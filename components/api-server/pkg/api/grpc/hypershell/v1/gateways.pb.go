@@ -332,8 +332,12 @@ type Gateway struct {
 	ServiceRoutingCutoverPhase string `protobuf:"bytes,42,opt,name=service_routing_cutover_phase,json=serviceRoutingCutoverPhase,proto3" json:"service_routing_cutover_phase,omitempty"`
 	// Stable reason code for a blocked or stalled cutover.
 	ServiceRoutingCutoverReason string `protobuf:"bytes,43,opt,name=service_routing_cutover_reason,json=serviceRoutingCutoverReason,proto3" json:"service_routing_cutover_reason,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	// User-supplied PEM bundle of additional destination CA certificates for
+	// sandbox egress to private-PKI destinations; empty means default trust roots.
+	// User-writable (create and update) per PLAT-DATA-23's allowlist.
+	AdditionalCaBundle *string `protobuf:"bytes,45,opt,name=additional_ca_bundle,json=additionalCaBundle,proto3,oneof" json:"additional_ca_bundle,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Gateway) Reset() {
@@ -625,6 +629,13 @@ func (x *Gateway) GetServiceRoutingCutoverReason() string {
 	return ""
 }
 
+func (x *Gateway) GetAdditionalCaBundle() string {
+	if x != nil && x.AdditionalCaBundle != nil {
+		return *x.AdditionalCaBundle
+	}
+	return ""
+}
+
 type CreateGatewayRequest struct {
 	state            protoimpl.MessageState  `protogen:"open.v1"`
 	Name             string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -648,9 +659,13 @@ type CreateGatewayRequest struct {
 	// source_path is the repository-relative path of the file that declared the
 	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
 	// stores it only for an import write and ignores it on any other write.
-	SourcePath    *string `protobuf:"bytes,21,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SourcePath *string `protobuf:"bytes,21,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	// User-supplied PEM bundle of additional destination CA certificates for
+	// sandbox egress to private-PKI destinations; empty means default trust roots.
+	// User-writable (create and update) per PLAT-DATA-23's allowlist.
+	AdditionalCaBundle *string `protobuf:"bytes,22,opt,name=additional_ca_bundle,json=additionalCaBundle,proto3,oneof" json:"additional_ca_bundle,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateGatewayRequest) Reset() {
@@ -798,6 +813,13 @@ func (x *CreateGatewayRequest) GetDedicatedRoute() bool {
 func (x *CreateGatewayRequest) GetSourcePath() string {
 	if x != nil && x.SourcePath != nil {
 		return *x.SourcePath
+	}
+	return ""
+}
+
+func (x *CreateGatewayRequest) GetAdditionalCaBundle() string {
+	if x != nil && x.AdditionalCaBundle != nil {
+		return *x.AdditionalCaBundle
 	}
 	return ""
 }
@@ -980,9 +1002,13 @@ type UpdateGatewayRequest struct {
 	// source_path is the repository-relative path of the file that declared the
 	// resource (data-model.spec.md PLAT-DATA-11, "Source path"). The API server
 	// stores it only for an import write and ignores it on any other write.
-	SourcePath    *string `protobuf:"bytes,26,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SourcePath *string `protobuf:"bytes,26,opt,name=source_path,json=sourcePath,proto3,oneof" json:"source_path,omitempty"`
+	// User-supplied PEM bundle of additional destination CA certificates for
+	// sandbox egress to private-PKI destinations; empty means default trust roots.
+	// User-writable (create and update) per PLAT-DATA-23's allowlist.
+	AdditionalCaBundle *string `protobuf:"bytes,27,opt,name=additional_ca_bundle,json=additionalCaBundle,proto3,oneof" json:"additional_ca_bundle,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpdateGatewayRequest) Reset() {
@@ -1158,6 +1184,13 @@ func (x *UpdateGatewayRequest) GetDeployedBundle() string {
 func (x *UpdateGatewayRequest) GetSourcePath() string {
 	if x != nil && x.SourcePath != nil {
 		return *x.SourcePath
+	}
+	return ""
+}
+
+func (x *UpdateGatewayRequest) GetAdditionalCaBundle() string {
+	if x != nil && x.AdditionalCaBundle != nil {
+		return *x.AdditionalCaBundle
 	}
 	return ""
 }
@@ -2845,7 +2878,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xf9\x10\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xc9\x11\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2889,7 +2922,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x17service_exposure_reason\x18( \x01(\tR\x15serviceExposureReason\x12;\n" +
 	"\x17gateway_service_routing\x18) \x01(\tH\x17R\x15gatewayServiceRouting\x88\x01\x01\x12A\n" +
 	"\x1dservice_routing_cutover_phase\x18* \x01(\tR\x1aserviceRoutingCutoverPhase\x12C\n" +
-	"\x1eservice_routing_cutover_reason\x18+ \x01(\tR\x1bserviceRoutingCutoverReasonB\x0f\n" +
+	"\x1eservice_routing_cutover_reason\x18+ \x01(\tR\x1bserviceRoutingCutoverReason\x125\n" +
+	"\x14additional_ca_bundle\x18- \x01(\tH\x18R\x12additionalCaBundle\x88\x01\x01B\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2913,7 +2947,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x12_source_commit_shaB\x0e\n" +
 	"\f_source_pathB\x1c\n" +
 	"\x1a_service_discovery_enabledB\x1a\n" +
-	"\x18_gateway_service_routing\"\xd4\x06\n" +
+	"\x18_gateway_service_routingB\x17\n" +
+	"\x15_additional_ca_bundle\"\xa4\a\n" +
 	"\x14CreateGatewayRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -2935,7 +2970,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"R\rworkspaceMode\x88\x01\x01\x12,\n" +
 	"\x0fdedicated_route\x18\x14 \x01(\bH\vR\x0ededicatedRoute\x88\x01\x01\x12$\n" +
 	"\vsource_path\x18\x15 \x01(\tH\fR\n" +
-	"sourcePath\x88\x01\x01B\x0f\n" +
+	"sourcePath\x88\x01\x01\x125\n" +
+	"\x14additional_ca_bundle\x18\x16 \x01(\tH\rR\x12additionalCaBundle\x88\x01\x01B\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2948,14 +2984,15 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x12_credential_driverB\x11\n" +
 	"\x0f_workspace_modeB\x12\n" +
 	"\x10_dedicated_routeB\x0e\n" +
-	"\f_source_path\"I\n" +
+	"\f_source_pathB\x17\n" +
+	"\x15_additional_ca_bundle\"I\n" +
 	"\x15CreateGatewayResponse\x120\n" +
 	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"L\n" +
 	"\x11GetGatewayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
 	"\x0finclude_deleted\x18\x02 \x01(\bR\x0eincludeDeleted\"F\n" +
 	"\x12GetGatewayResponse\x120\n" +
-	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"\xec\b\n" +
+	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"\xbc\t\n" +
 	"\x14UpdateGatewayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\"\n" +
@@ -2981,7 +3018,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x0eworkspace_mode\x18\x18 \x01(\tH\x0fR\rworkspaceMode\x88\x01\x01\x12,\n" +
 	"\x0fdeployed_bundle\x18\x19 \x01(\tH\x10R\x0edeployedBundle\x88\x01\x01\x12$\n" +
 	"\vsource_path\x18\x1a \x01(\tH\x11R\n" +
-	"sourcePath\x88\x01\x01B\a\n" +
+	"sourcePath\x88\x01\x01\x125\n" +
+	"\x14additional_ca_bundle\x18\x1b \x01(\tH\x12R\x12additionalCaBundle\x88\x01\x01B\a\n" +
 	"\x05_nameB\r\n" +
 	"\v_cluster_idB\x0f\n" +
 	"\r_external_dnsB\v\n" +
@@ -2999,7 +3037,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x14_observed_generationB\x11\n" +
 	"\x0f_workspace_modeB\x12\n" +
 	"\x10_deployed_bundleB\x0e\n" +
-	"\f_source_path\"I\n" +
+	"\f_source_pathB\x17\n" +
+	"\x15_additional_ca_bundle\"I\n" +
 	"\x15UpdateGatewayResponse\x120\n" +
 	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"U\n" +
 	"\x1fAdjustActiveSandboxCountRequest\x12\x1c\n" +
