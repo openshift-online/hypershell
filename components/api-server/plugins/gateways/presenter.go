@@ -16,7 +16,7 @@ import (
 // here. The workspace_mode value is validated and entitlement-gated downstream (the
 // operator authorizer and the service funnel).
 func ConvertGateway(gateway openapi.GatewayCreateRequest) *Gateway {
-	return &Gateway{Name: gateway.Name, DedicatedRoute: gateway.DedicatedRoute, WorkspaceMode: gateway.WorkspaceMode}
+return &Gateway{Name: gateway.Name, DedicatedRoute: gateway.DedicatedRoute, WorkspaceMode: gateway.WorkspaceMode, AdditionalCABundle: gateway.AdditionalCaBundle.Get()}
 }
 
 // PresentGateway converts a Gateway model to its REST representation.
@@ -40,6 +40,7 @@ func PresentGateway(gateway *Gateway, createdBy string, canDelete bool, canEdit 
 		Phase:              gateway.Phase,
 		Image:              gateway.Image,
 		SupervisorImage:    gateway.SupervisorImage,
+		AdditionalCaBundle: gateway.AdditionalCABundle,
 		RouteAddress:       gateway.RouteAddress,
 		ConsoleAddress:     gateway.ConsoleAddress,
 		GatewayVersion:     gateway.GatewayVersion,

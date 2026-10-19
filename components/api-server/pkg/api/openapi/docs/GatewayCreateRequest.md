@@ -9,6 +9,7 @@ Name | Type | Description | Notes
 **DedicatedRoute** | Pointer to **bool** | Create-only. Requires the gateway:dedicated-route-creator role and opts the gateway in to a dedicated route and per-gateway wildcard certificate. The platform manages how the dedicated route and certificate are provided. | [optional]
 **WorkspaceMode** | Pointer to **string** | Create-only per-gateway operator-managed workspace opt-in. The only accepted value is \&quot;operator\&quot;, which requires the gateway:operator-workspace-creator role (platform:admin also qualifies) and provisions the gateway with operator-owned workspace namespaces (OSG-OPWS-01). Omit for the default managed mode; shared and managed are platform-managed and not caller-settable. Immutable after creation. | [optional]
 **Placement** | Pointer to [**GatewayPlacementIntent**](GatewayPlacementIntent.md) |  | [optional]
+**AdditionalCaBundle** | Pointer to **string** | User-supplied PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations; empty means default trust roots. User-writable on create (PLAT-DATA-23 allowlist exception) | [optional]
 
 ## Methods
 
@@ -148,6 +149,31 @@ SetPlacement sets Placement field to given value.
 `func (o *GatewayCreateRequest) HasPlacement() bool`
 
 HasPlacement returns a boolean if a field has been set.
+
+### GetAdditionalCaBundle
+
+`func (o *GatewayCreateRequest) GetAdditionalCaBundle() string`
+
+GetAdditionalCaBundle returns the AdditionalCaBundle field if non-nil, zero value otherwise.
+
+### GetAdditionalCaBundleOk
+
+`func (o *GatewayCreateRequest) GetAdditionalCaBundleOk() (*string, bool)`
+
+GetAdditionalCaBundleOk returns a tuple with the AdditionalCaBundle field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetAdditionalCaBundle
+
+`func (o *GatewayCreateRequest) SetAdditionalCaBundle(v string)`
+
+SetAdditionalCaBundle sets AdditionalCaBundle field to given value.
+
+### HasAdditionalCaBundle
+
+`func (o *GatewayCreateRequest) HasAdditionalCaBundle() bool`
+
+HasAdditionalCaBundle returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
