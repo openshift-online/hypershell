@@ -12,7 +12,7 @@ import (
 )
 
 // PolicyDefaultsHashNeedsUpdate lets a fleet-defaults change bypass the gateway
-// spec generation gate, like DestinationCATrustNeedsUpdate (PLAT-PGP-08.04): it
+// spec generation gate (PLAT-PGP-08.04): it
 // reports whether the gateway workload's pod template carries a
 // policy-defaults hash other than want. A missing annotation (a gateway
 // rendered before the sidecar or before the hash existed) is drift. A gateway

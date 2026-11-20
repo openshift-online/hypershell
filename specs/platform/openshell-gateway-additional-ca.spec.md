@@ -173,12 +173,14 @@ ConfigMap and subPath mounts are not live-updated, SHALL roll the gateway
 workload when the effective bundle changes. The roll is INHERENT to the
 content-addressed naming (OSG-ACA-01): a changed bundle produces a new
 `openshell-destination-ca-<digest>` name, which changes the workload volume
-reference, so the Helm upgrade rolls the gateway Deployment with no imperative
-restart and no pod annotation. Because the name is derived from content rather
-than from the Gateway spec generation, trust changes also bypass the
-generation-gate convergence check (`DestinationCATrustNeedsUpdate`), so
-operator-tier and user-tier rotations apply to converged gateways. The control
-plane SHALL NOT attempt hot-reload (startup-only gateway configuration
+reference and rolls the gateway Deployment with no imperative restart and no pod
+annotation. A user-tier change advances the Gateway generation, so the normal
+Helm upgrade applies it. An operator-tier change does not, so the control plane
+SHALL apply it to a converged gateway in place, without a Helm upgrade
+(`RefreshDestinationCATrust`;
+[`openshell-gateway-tls.spec.md`](./openshell-gateway-tls.spec.md) OSG-TLS-07.03
+and OSG-TLS-07.05). That refresh SHALL keep the user tier in the effective bundle.
+The control plane SHALL NOT attempt hot-reload (startup-only gateway configuration
 upstream). Running sandboxes retain their trust generation until stopped;
 stop/start of a sandbox reconciles it to the new generation while preserving
 sandbox identity and durable workspace contents (upstream lifecycle behavior).
@@ -316,8 +318,8 @@ rather than duplicating it:
    `openshell.supervisor.network` through `gatewayConfig` -- the chart fails
    rendering if that table is set there (enforced upstream).
 5. **Gateway roll on change**: inherent to the content-addressed naming (see
-   OSG-ACA-02) -- a changed effective bundle changes the volume reference and
-   the Helm upgrade rolls the Deployment. No pod annotation, no imperative
+   OSG-ACA-02) -- a changed effective bundle changes the volume reference, which
+   rolls the Deployment. No pod annotation, no imperative
    restart.
 6. **Tests** (landed): API validation/presenter/desired-state/gRPC CRUD
    coverage; `values_test.go` (name set only when present, omitted when empty;
