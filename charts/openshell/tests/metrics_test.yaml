@@ -51,10 +51,12 @@ tests:
         matchRegex:
           path: data["gateway.toml"]
           pattern: '(?m)^health_bind_address = "0\.0\.0\.0:8081"$'
+      # HyperShell-local: 0001-service-http-port.patch adds the http port, so
+      # the Service keeps grpc and http when metrics are off.
       - template: templates/service.yaml
         lengthEqual:
           path: spec.ports
-          count: 1
+          count: 2
       - template: templates/statefulset.yaml
         lengthEqual:
           path: spec.template.spec.containers[0].ports
