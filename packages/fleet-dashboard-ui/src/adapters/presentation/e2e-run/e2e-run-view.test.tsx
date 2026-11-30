@@ -1522,8 +1522,9 @@ describe("log pagination and degraded log pane", () => {
     if (!summaryRow) throw new Error("expected bundle summary row");
     // No trusted instance resolves, so the target falls back to cluster and namespace.
     expect(within(summaryRow).getByText("run-namespace")).toBeDefined();
-    // One run means one revision and duration, so the summary shows both.
-    expect(within(summaryRow).getByText("abc1234")).toBeDefined();
+    expect(
+      summaryRow.querySelector('[data-label="Revision"]')?.textContent,
+    ).toBe("-");
     expect(within(summaryRow).getByText("5m 0s")).toBeDefined();
     expect(screen.queryByText("Most Recent")).toBeNull();
     expect(screen.queryByRole("link", { name: /Open run/ })).toBeNull();
@@ -1539,6 +1540,9 @@ describe("log pagination and degraded log pane", () => {
     if (!runRow) throw new Error("expected expanded run row");
     expect(within(runRow).getByText("Run 1", { exact: true })).toBeDefined();
     expect(within(runRow).getByText("run-namespace")).toBeDefined();
+
+    expect(within(runRow).getByText("abc1234")).toBeDefined();
+    expect(within(runRow).getByText("5m 0s")).toBeDefined();
 
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -1588,6 +1592,7 @@ describe("log pagination and degraded log pane", () => {
     // The summary shows the bundle's total count and each environment's status.
     const summaryRow = screen.getByText("3 runs").closest("tr");
     if (!summaryRow) throw new Error("expected bundle summary row");
+    expect(within(summaryRow).getByText("15m 0s")).toBeDefined();
     expect(within(summaryRow).getByText("tenant-1")).toBeDefined();
     expect(within(summaryRow).getByText("tenant-2")).toBeDefined();
     expect(within(summaryRow).getByText("tenant-3")).toBeDefined();
@@ -1637,6 +1642,7 @@ describe("log pagination and degraded log pane", () => {
     expect(hiddenAttempt?.hasAttribute("inert")).toBe(true);
     expect(hiddenAttempt?.getAttribute("aria-hidden")).toBe("true");
     await user.click(toggle);
+    expect(within(summaryRow).getByText("15m 0s")).toBeDefined();
     expect(
       screen
         .getByRole("button", { name: "Hide runs" })
@@ -1660,9 +1666,16 @@ describe("log pagination and degraded log pane", () => {
     expect(hiddenAttempt?.getAttribute("aria-hidden")).not.toBe("true");
   });
 
-  it("sorts attempt groups by the latest visible attempt", async () => {
+  it("sorts bundles by summed run durations with unavailable totals last", async () => {
     const user = userEvent.setup();
     const { api } = makeApi(detail());
+    const bundle = {
+      version: "bundle-a",
+      digest: "sha256:bundle-a",
+      tag: null,
+      date: null,
+      prs: [],
+    };
     renderView(
       api,
       enabled([
@@ -1670,13 +1683,7 @@ describe("log pagination and degraded log pane", () => {
           id: "old",
           runId: "old",
           revision: "group-a",
-          bundle: {
-            version: "bundle-a",
-            digest: "sha256:bundle-a",
-            tag: null,
-            date: null,
-            prs: [],
-          },
+          bundle,
           startedAt: "2026-01-01T00:00:00Z",
           durationMs: 1000,
         }),
@@ -1684,13 +1691,7 @@ describe("log pagination and degraded log pane", () => {
           id: "latest",
           runId: "latest",
           revision: "group-a",
-          bundle: {
-            version: "bundle-a",
-            digest: "sha256:bundle-a",
-            tag: null,
-            date: null,
-            prs: [],
-          },
+          bundle,
           startedAt: "2026-01-01T00:40:00Z",
           durationMs: 10_000,
         }),
@@ -1706,15 +1707,39 @@ describe("log pagination and degraded log pane", () => {
             prs: [],
           },
           startedAt: "2026-01-01T00:20:00Z",
-          durationMs: 5000,
+          durationMs: 10_500,
+        }),
+        summary({
+          id: "unknown-in-a",
+          runId: "unknown-in-a",
+          revision: "group-a",
+          bundle,
+          endedAt: "unavailable",
+          durationMs: null,
+        }),
+        summary({
+          id: "unknown",
+          runId: "unknown",
+          revision: "unknown",
+          endedAt: "unavailable",
+          durationMs: null,
         }),
       ]),
     );
-    await user.click(screen.getByRole("button", { name: "Duration" }));
+    const durationSort = screen.getByRole("button", { name: "Duration" });
     const table = screen.getByRole("grid", { name: "Recent end-to-end runs" });
-    expect(table.querySelector("tbody")?.textContent).toContain("bundle-b");
-    await user.click(screen.getByRole("button", { name: "Duration" }));
-    expect(table.querySelector("tbody")?.textContent).toContain("bundle-a");
+    const durations = () =>
+      Array.from(
+        table.querySelectorAll(
+          'tbody > tr:first-child [data-label="Duration"]',
+        ),
+        (cell) => cell.textContent,
+      );
+
+    await user.click(durationSort);
+    expect(durations()).toEqual(["0m 10s", "0m 11s", "-"]);
+    await user.click(durationSort);
+    expect(durations()).toEqual(["0m 11s", "0m 10s", "-"]);
   });
 
   it("restores focus to the group toggle when the selected attempt is collapsed", async () => {

@@ -379,11 +379,13 @@ environment. It SHALL group recent runs by resolved release bundle across target
 environments and deployed revisions. Every bundle, including a bundle with a
 single run, SHALL have one collapsible summary row displaying each observed
 environment's latest status, an overall status, the latest start time, and the
-total run count. A single-run summary SHALL also show that run's revision and
-duration; a multi-run summary SHALL leave them empty, and sorting by Revision or
-Duration SHALL order bundles by their latest run. While a history search is
-active, matching runs SHALL be listed individually rather than grouped, each
-showing its own bundle identity, and grouping SHALL return when the search is
+total run count. Each summary SHALL leave Revision empty and show the sum of
+available durations for all its runs, including superseded attempts and repeated
+targets. If no run has a computable duration, the summary Duration SHALL be empty.
+Sorting by Duration SHALL use that same total and place empty durations last in
+either direction. Sorting by Revision SHALL order bundles by their latest run.
+While a history search is active, matching runs SHALL be listed individually,
+each showing its own bundle identity. Grouping SHALL return when the search is
 cleared. Environment statuses SHALL
 use icons with localized accessible names and tooltips available on hover and
 keyboard focus, alongside the environment names. The summary Verdict column SHALL
@@ -481,7 +483,8 @@ overlap, and surface truncated history or dropped events.
 - GIVEN runs sharing a resolved release bundle digest across multiple target environments and deployed revisions
 - WHEN the E2E Runs table renders
 - THEN they SHALL form one expandable bundle summary with each observed environment's latest status and all runs newest-first beneath it
-- AND each attempt SHALL display its own target environment and deployed revision
+- AND the summary SHALL show the sum of available run durations and an empty Revision cell
+- AND each attempt SHALL display its own target environment, deployed revision, and duration
 - AND different bundle digests SHALL remain separate even when their version labels match
 - AND unresolved bundles SHALL NOT be combined across target environments or deployed revisions
 - AND this display grouping SHALL NOT change exact-revision promotion-gate evidence correlation (E2E-LOG-09)
@@ -490,9 +493,9 @@ overlap, and surface truncated history or dropped events.
 
 - GIVEN a resolved release bundle with exactly one run
 - WHEN the history table renders
-- THEN the bundle SHALL show a collapsed summary row with its target, revision, start time, duration, a run count of one, and overall status
+- THEN the bundle SHALL show a collapsed summary row with its target, start time, duration, a run count of one, overall status, and an empty Revision cell
 - AND an unresolved or ambiguous target instance SHALL show cluster and namespace in the summary
-- AND expanding the summary SHALL reveal the run as a selectable row labeled "Run 1"
+- AND expanding the summary SHALL reveal the run as a selectable row labeled "Run 1" with its revision and duration
 
 #### Scenario: E2E-LOG-12.10 -- Search lists matching runs individually
 

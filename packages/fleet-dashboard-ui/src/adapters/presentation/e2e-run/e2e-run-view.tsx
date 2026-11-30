@@ -822,12 +822,20 @@ function RunsTable({
     [runs, promotion, showIndividualRuns],
   );
   const { sorted, column } = useTableSort(
-    rows,
-    ({ run, verdict }) => [
+    rows.map((row) => ({
+      ...row,
+      durationMs: row.group
+        ? row.group.attempts.reduce<number | null>((total, { run }) => {
+            const durationMs = runDurationMs(run, nowMs);
+            return durationMs === null ? total : (total ?? 0) + durationMs;
+          }, null)
+        : runDurationMs(row.run, nowMs),
+    })),
+    ({ run, verdict, durationMs }) => [
       run.revision,
       run.runId,
       Date.parse(run.startedAt),
-      runDurationMs(run, nowMs),
+      durationMs,
       verdict,
       runBundle(run, promotion)?.version ?? null,
       runTargetInstance(run, promotion) ?? run.cluster,
@@ -976,16 +984,12 @@ function RunsTable({
       {showIndividualRuns ? (
         <Tbody>{sorted.map(({ run }) => renderRunRow(run))}</Tbody>
       ) : (
-        sorted.map(({ group }) => {
+        sorted.map(({ group, durationMs }) => {
           if (!group) return null;
           const selected = group.attempts.some(
             (item) => item.run.id === selectedId,
           );
           const isExpanded = overrides.get(group.key) ?? selected;
-          // A single-run bundle has one revision and duration, so its summary
-          // shows them; a multi-run bundle spans revisions and shows none.
-          const singleRun =
-            group.attempts.length === 1 ? group.latest.run : null;
           const toggleLabel = intl.formatMessage(messages.e2eAttemptsToggle, {
             expanded: String(isExpanded),
             count: group.attempts.length,
@@ -1048,11 +1052,7 @@ function RunsTable({
                   </div>
                 </Td>
                 <Td dataLabel={intl.formatMessage(messages.e2eColumnRevision)}>
-                  {singleRun && singleRun.revision !== "" ? (
-                    singleRun.revision.slice(0, 8)
-                  ) : (
-                    <FormattedMessage {...messages.valueNone} />
-                  )}
+                  <FormattedMessage {...messages.valueNone} />
                 </Td>
                 <Td dataLabel={intl.formatMessage(messages.e2eColumnAttempt)}>
                   <Label isCompact>
@@ -1066,11 +1066,7 @@ function RunsTable({
                   {formatAgo(intl, group.latest.run.startedAt, nowMs)}
                 </Td>
                 <Td dataLabel={intl.formatMessage(messages.e2eColumnDuration)}>
-                  {singleRun ? (
-                    formatDuration(intl, runDurationMs(singleRun, nowMs))
-                  ) : (
-                    <FormattedMessage {...messages.valueNone} />
-                  )}
+                  {formatDuration(intl, durationMs)}
                 </Td>
                 <Td dataLabel={intl.formatMessage(messages.e2eColumnVerdict)}>
                   <StatusChip
