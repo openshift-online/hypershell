@@ -1,0 +1,122 @@
+HyperShell-local patch to the vendored OpenShell chart: service.httpPort.
+
+Adds a second Service port (name http, appProtocol http, default 8090) that
+targets the same pod port as the gRPC port. The sandbox HTTPRoute forwards to
+it so WebSocket upgrades reach the gateway over HTTP/1.1 (OSG-ROUT-13,
+specs/platform/openshell-gateway-routing.spec.md). The control plane uses the
+port by number (gatewayServiceHTTPPort in
+components/control-plane/internal/gateway/reconciler.go).
+
+Drop this patch when upstream ships an equivalent port, after checking that
+its port number, name and appProtocol match what the reconciler expects.
+
+Applied by `make vendor-openshell-chart` with paths relative to
+charts/openshell/.
+
+diff --git a/templates/service.yaml b/templates/service.yaml
+index c0a9048..2185983 100644
+--- a/templates/service.yaml
++++ b/templates/service.yaml
+@@ -18,6 +18,17 @@ spec:
+       {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
+       nodePort: {{ .Values.service.nodePort }}
+       {{- end }}
++    {{- if .Values.service.httpPort }}
++    # HTTP/1.1 backend path for sandbox-service / WebSocket traffic. Targets the
++    # same pod listener as the grpc port (targetPort: grpc); the pod selects the
++    # protocol per connection. appProtocol http makes the ingress proxy dial
++    # HTTP/1.1 so a WebSocket upgrade completes (OSG-ROUT-13).
++    - port: {{ .Values.service.httpPort }}
++      targetPort: grpc
++      protocol: TCP
++      name: http
++      appProtocol: http
++    {{- end }}
+     {{- if include "openshell.metricsEnabled" . }}
+     - port: {{ .Values.service.metricsPort }}
+       targetPort: metrics
+diff --git a/tests/service_test.yaml b/tests/service_test.yaml
+new file mode 100644
+index 0000000..9321dd5
+--- /dev/null
++++ b/tests/service_test.yaml
+@@ -0,0 +1,61 @@
++# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++# SPDX-License-Identifier: Apache-2.0
++#
++# HyperShell-local addition (not upstream), added by
++# charts/patches/0001-service-http-port.patch. See
++# specs/platform/openshell-gateway-routing.spec.md OSG-ROUT-13.
++
++suite: Gateway Service
++templates:
++  - templates/service.yaml
++release:
++  name: openshell
++  namespace: my-namespace
++
++tests:
++  # OSG-ROUT-13.03 -- the Service exposes a grpc port (appProtocol: grpc) and an
++  # http port (appProtocol: http), both targeting the single gateway pod port.
++  - it: exposes dual-protocol grpc and http ports on the same backend pod port
++    asserts:
++      - isKind:
++          of: Service
++      - equal:
++          path: metadata.name
++          value: openshell
++      # gRPC port carries the Gateway's HTTP/2 traffic.
++      - equal:
++          path: spec.ports[0].name
++          value: grpc
++      - equal:
++          path: spec.ports[0].port
++          value: 8080
++      - equal:
++          path: spec.ports[0].appProtocol
++          value: grpc
++      - equal:
++          path: spec.ports[0].targetPort
++          value: grpc
++      # HTTP/1.1 port carries sandbox-service / WebSocket traffic; it targets the
++      # same pod container port (grpc) as the gRPC port.
++      - equal:
++          path: spec.ports[1].name
++          value: http
++      - equal:
++          path: spec.ports[1].port
++          value: 8090
++      - equal:
++          path: spec.ports[1].appProtocol
++          value: http
++      - equal:
++          path: spec.ports[1].targetPort
++          value: grpc
++
++  - it: omits the http port when service.httpPort is unset
++    set:
++      service.httpPort: null
++    asserts:
++      - notContains:
++          path: spec.ports
++          content:
++            name: http
++          any: true
+diff --git a/values.yaml b/values.yaml
+index f6b1814..fded28b 100644
+--- a/values.yaml
++++ b/values.yaml
+@@ -266,6 +266,13 @@ service:
+   type: ClusterIP
+   # -- Gateway gRPC/HTTP service port.
+   port: 8080
++  # -- Gateway HTTP/1.1 service port for sandbox-service (ExposeService) and
++  #    WebSocket traffic. It targets the same pod port as the gRPC port but
++  #    declares appProtocol http, so the ingress proxy dials HTTP/1.1; a
++  #    WebSocket upgrade cannot cross an appProtocol grpc (HTTP/2) hop.
++  #    HyperShell-local patch (OSG-ROUT-13). The control plane routes to this
++  #    port by number, so do not override it independently of the control plane.
++  httpPort: 8090
+   # -- Gateway health service port.
+   healthPort: 8081
+   # -- Gateway metrics service port (1-65535). Disable the endpoint with metrics.enabled, not port 0 or false.
