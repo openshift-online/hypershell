@@ -329,7 +329,33 @@ vendor-openshell-chart:
 	  rm -rf /tmp/openshell-chart-vendor && \
 	  grep -rl $$'\xe2\x80\x94' charts/openshell/ | xargs -r perl -pi -e 's/\xe2\x80\x94/-/g' && \
 	  echo "Vendored charts/openshell/ at $$OPENSHELL_TAG"
+	$(MAKE) apply-openshell-chart-patches
 	$(MAKE) sync-openshell-version
+
+# HyperShell-local changes to the vendored chart live as patch files in
+# charts/patches/ and are applied in name order after every re-vendor. A patch
+# that no longer applies stops the target: upstream changed those lines or
+# shipped its own version, and a person must decide (see
+# skills/tooling/update-openshell/SKILL.md "Local patches to the vendored chart").
+OPENSHELL_CHART_PATCHES := $(sort $(wildcard charts/patches/*.patch))
+
+.PHONY: apply-openshell-chart-patches
+apply-openshell-chart-patches:
+	@set -e; for p in $(OPENSHELL_CHART_PATCHES); do \
+	  echo "Applying $$p"; \
+	  git apply --directory=charts/openshell "$$p" || { \
+	    echo "ERROR: $$p does not apply to the vendored chart. Refresh or drop it." >&2; exit 1; }; \
+	done
+
+# Fail when a chart patch is missing from charts/openshell/, for example after a
+# re-vendor that skipped apply-openshell-chart-patches. Offline: it only checks
+# that each patch reverse-applies to the committed tree.
+.PHONY: check-openshell-chart-patches
+check-openshell-chart-patches:
+	@set -e; for p in $(OPENSHELL_CHART_PATCHES); do \
+	  git apply --reverse --check --directory=charts/openshell "$$p" || { \
+	    echo "ERROR: $$p is not applied in charts/openshell/. Run make apply-openshell-chart-patches." >&2; exit 1; }; \
+	done; echo "OpenShell chart patches present: $(words $(OPENSHELL_CHART_PATCHES))"
 
 .PHONY: test-openshell-version-policy
 test-openshell-version-policy:
@@ -379,7 +405,7 @@ check-ci-impact-scopes: test-ci-impact-scopes-policy
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_ci_impact_scopes.py
 
 .PHONY: check
-check: check-forbidden-terms check-forbidden-dom-injection check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-inlined-skill check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-delivery-replay test-coverage-report
+check: check-forbidden-terms check-openshell-chart-patches check-forbidden-dom-injection check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-inlined-skill check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-delivery-replay test-coverage-report
 
 # ============================================================================
 # Git hooks

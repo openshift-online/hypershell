@@ -347,85 +347,48 @@ be investigated rather than retaining the old pin silently.
 
 ## Local patches to the vendored chart
 
+`charts/openshell/` is upstream's chart plus the HyperShell-local patches in
+`charts/patches/`. Each patch file's header says what it adds, which spec
+requires it, and when to drop it. `make vendor-openshell-chart` replaces the
+chart from the upstream tag, then runs `make apply-openshell-chart-patches`,
+which applies every `charts/patches/*.patch` in name order.
+
 The `+hs` build metadata on the packaged chart version (stamped in
 `components/control-plane/Dockerfile`, OSG-HELM-07) marks that the deployed
-chart carries the patches below. Keep it while any local patch remains.
+chart carries these patches. Keep it while any patch remains in
+`charts/patches/`.
 
-`charts/openshell/` is documented everywhere else in this skill as "replaced
-wholesale" from the upstream tag - that is true of everything **except** one
-spot, and getting this wrong silently reintroduces a real, previously-fixed
-production bug with no test failure to catch it.
+`make check` runs `make check-openshell-chart-patches`. It goes red when any
+patch is missing from the committed chart, so a re-vendor that lost a patch
+cannot pass the pre-commit hook.
 
-**`charts/openshell/templates/service.yaml`, `values.yaml`, `README.md`, and
-`tests/service_test.yaml` carry a HyperShell-authored patch that does not exist
-upstream**: the `service.httpPort` Service port (`appProtocol: http`,
-default `8090`) implementing OSG-ROUT-13 (Dual-Protocol Backend for
-Sandbox-Service Traffic, `specs/platform/openshell-gateway-routing.spec.md`).
-It was added directly to the vendored tree in commit `50b58030` rather than
-contributed upstream, because the WebSocket-routing fix was needed immediately
-and upstream contribution takes longer. `components/control-plane/internal/gateway/reconciler.go`'s
-`gatewayServiceHTTPPort = 8090` constant and the sandbox `HTTPRoute` it builds
-depend on this port existing on the Service by number; nothing re-derives it
-from the chart at runtime.
+**When a patch no longer applies**, the vendor target stops with
+`ERROR: <patch> does not apply`. Upstream changed those lines or shipped its own
+version of the feature. Treat it as a `needs-decision` item:
 
-**`make vendor-openshell-chart`'s `rm -rf charts/openshell && cp -r ...` erases
-this patch on every single bump**, because it is a real local diff against the
-pristine upstream tree, not something upstream carries forward. This was
-discovered on the v0.1.6-rhaiv.2 -> v0.1.6-rhaiv.4 bump (2026-11-04): the
-vendor step silently dropped the `http` Service port, which would have broken
-every dedicated-route sandbox WebSocket connection with no build or test
-failure (see that Learnings entry for why `go test` cannot catch this).
+1. Read the upstream diff for the files the patch touches.
+2. If upstream now ships an equivalent, confirm it matches what the control
+   plane expects (the patch header names the constant or value), switch the
+   control plane to it if needed, and delete the patch file.
+3. Otherwise refresh the patch against the new chart: make the same change by
+   hand in `charts/openshell/`, then regenerate the patch file from a pristine
+   copy of the upstream chart, keeping its header.
+4. Run `make vendor-openshell-chart` again. Done when it ends with every patch
+   applied and `make check-openshell-chart-patches` passes.
 
-**After every `make vendor-openshell-chart`, before running `make check` or
-committing:**
+**When adding a patch**, put the change in a new numbered file
+(`000N-<topic>.patch`) with paths relative to `charts/openshell/`, a header in
+the same shape as the existing ones, and a `helm unittest` test file for the
+change inside the same patch. Change only the lines the feature needs; every
+edited upstream line is a future conflict. Leave `README.md` out: upstream
+generates it from `README.md.gotmpl`.
 
-```bash
-git diff -- charts/openshell/templates/service.yaml charts/openshell/values.yaml \
-  charts/openshell/README.md charts/openshell/tests/service_test.yaml
-```
-
-If this shows the `httpPort` block, the `service.httpPort: 8090` value, the
-README row, or the whole `service_test.yaml` file as *removed*, the patch did
-not survive vendoring. Re-apply it (the full patch is commit `50b58030` in this
-repo's history: `git show 50b58030 -- charts/openshell/`) before proceeding.
-Confirm the restored diff against `HEAD` shows **zero** change to
-`templates/service.yaml` (it must be byte-identical to the pre-vendor file) and
-only the explanatory-comment addition to `service_test.yaml`.
-
-**`charts/openshell/templates/_gateway-workload.tpl` carries a second
-HyperShell-authored patch**: the `server.extraInitContainers` block (rendered
-as the pod's `initContainers`, placed just before `containers:`) implementing
-OSG-HELM-06 (native sidecar support for the platform gateway policy
-interceptor, `specs/platform/openshell-gateway-helm-adoption.spec.md`). The
-control plane sets that value (`components/control-plane/internal/helm/policy_interceptor.go`);
-without the block the interceptor sidecar is silently not rendered and the
-gateway refuses to start because its `gateway.toml` registers an interceptor
-nobody serves. It tracks upstream chart sidecar support (upstream `#5566`).
-After every `make vendor-openshell-chart`, confirm with
-`git diff -- charts/openshell/templates/_gateway-workload.tpl` that the
-`extraInitContainers` block was not removed, and re-apply it from this repo's
-history if it was. The matching default `server.extraInitContainers: []` in
-`charts/openshell/values.yaml` (with its comment, as the first key under
-`server:`) is part of the same patch; confirm it with
-`git diff -- charts/openshell/values.yaml` and restore it the same way. When upstream ships an equivalent value, switch the control
-plane to it and drop the patch.
-
-If a future upstream release adds its own equivalent of this port (check the
-`service.yaml`/`values.yaml` diff for anything port- or protocol-related on
-every bump, not just this check), stop re-applying the local patch and instead
-treat the upstream version as a `needs-decision` item: confirm the port number,
-name, and `appProtocol` the reconciler expects still match before switching
-over, then delete this section's patch-reapplication step.
-
-**Known gap, not fixed by this entry:** `charts/openshell/tests/*.yaml` (the
-Helm `helm-unittest` suite, including `service_test.yaml` above) is not wired
-into `make check` or any CI target in this repo - `grep -rl "helm.*unittest"`
-over the Makefile and CI workflows returns nothing. A removed or broken chart
-template is invisible to every check this skill's Step 5 runs; only a manual
-`git diff` of the vendored tree (as required above) catches it. Wiring
-`helm unittest` into `make check` would close this gap properly; filed as a
-follow-up rather than done in-line here since it is a CI/tooling change, not a
-version bump.
+**Known gap:** the chart's `helm unittest` suite (`charts/openshell/tests/`) is
+not wired into `make check` or CI. `check-openshell-chart-patches` proves a
+patch is present, not that it renders correctly; run
+`helm unittest charts/openshell` when the plugin is installed, or at least
+`helm template` the changed templates with
+`--set agentSandbox.preflight.enabled=false`.
 
 ## Workflow
 
@@ -601,6 +564,11 @@ version bump.
    pre-commit hook rejects. The resulting diff will be ~48 files and thousands
    of lines - that is expected. Every bump will look like this.
 
+   It then applies the HyperShell-local chart patches from `charts/patches/`.
+   If one fails to apply, follow
+   [Local patches to the vendored chart](#local-patches-to-the-vendored-chart)
+   before going on.
+
    The vendor target also runs `make sync-openshell-version`. This updates
    `OPENSHELL_SANDBOX_IMAGE` from the newly vendored chart's `sandbox.image`
    mapping, respecting digest precedence. Review that image change in the same
@@ -712,7 +680,8 @@ version bump.
      carries a HyperShell-local patch (the `httpPort` dual-protocol port,
      OSG-ROUT-13) that upstream does not have** - see
      [Local patches to the vendored chart](#local-patches-to-the-vendored-chart).
-     A silent port removal here is not caught by `go test` (see that section).
+     `go test` cannot see the chart, so a port change upstream shows up only as
+     a patch that fails to apply or as a diff in this file.
    - **Sandbox API version**: confirm the `agents.x-k8s.io` API version the new
      gateway requires still matches `charts/openshell/templates/clusterrole.yaml`
      and `role.yaml` against `deploy/base/platform-resources/controller-rbac.yaml`.
@@ -808,6 +777,15 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
 
+- **Chart patches as files (2026-11-27, no version bump):** the two
+  HyperShell-local chart changes (`service.httpPort`, OSG-ROUT-13;
+  `server.extraInitContainers`, OSG-HELM-06) moved from hand-restored edits to
+  `charts/patches/0001-service-http-port.patch` and
+  `0002-extra-init-containers.patch`. `make vendor-openshell-chart` applies them
+  and `make check` fails if one is missing. Dropped two non-feature edits that
+  only widened the conflict surface: a hand-added `README.md` row and a reworded
+  `service.port` comment. Added a chart test for `extraInitContainers`. Older
+  entries below that describe re-applying the patches by hand predate this.
 - **Console repo move + v0.1.4 + USER_ROLE (2026-11-19, console 0.1.3 -> 0.1.4,
   HYPERSHELL-546 / issue #1129):** The console moved to a new upstream and image
   repository and got its first release there.
