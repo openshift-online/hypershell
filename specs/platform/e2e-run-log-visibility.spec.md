@@ -381,7 +381,9 @@ single run, SHALL have one collapsible summary row displaying each observed
 environment's latest status, an overall status, the latest start time, and the
 total run count. Each summary SHALL leave Revision empty and show the sum of
 available durations for all its runs, including superseded attempts and repeated
-targets. If no run has a computable duration, the summary Duration SHALL be empty.
+targets. The summary SHALL identify the value as a total, and as a partial total
+when some durations are unavailable. If no run has a computable duration, the
+summary Duration SHALL be empty.
 Sorting by Duration SHALL use that same total and place empty durations last in
 either direction. Sorting by Revision SHALL order bundles by their latest run.
 While a history search is active, matching runs SHALL be listed individually,

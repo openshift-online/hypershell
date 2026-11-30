@@ -339,6 +339,12 @@ export const messages = defineMessages({
     description:
       "Degraded state shown when the e2e backend (Loki source) cannot be reached.",
   },
+  e2eBundleDuration: {
+    id: "fleet.e2e.bundleDuration",
+    defaultMessage: "{duration} total",
+    description:
+      "Bundle history duration summed across all runs. Duration includes units.",
+  },
   e2eBundleUnknown: {
     id: "fleet.e2eBundleUnknown",
     defaultMessage: "Bundle unavailable",
@@ -643,6 +649,12 @@ export const messages = defineMessages({
     defaultMessage: "No structured steps",
     description:
       "Marker for a pre-reporting run with logs but no structured step events (not a stepless pass).",
+  },
+  e2ePartialBundleDuration: {
+    id: "fleet.e2e.partialBundleDuration",
+    defaultMessage: "{duration} (partial total)",
+    description:
+      "Bundle history duration when some runs have unavailable durations. Duration includes units.",
   },
   e2ePause: {
     id: "fleet.e2e.pause",

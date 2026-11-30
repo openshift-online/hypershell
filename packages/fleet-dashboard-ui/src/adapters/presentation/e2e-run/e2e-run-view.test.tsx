@@ -1494,7 +1494,7 @@ describe("log pagination and degraded log pane", () => {
     // The single-run bundle summary shows the derived duration without expanding.
     const summaryRow = screen.getByText("1 run", { exact: true }).closest("tr");
     if (!summaryRow) throw new Error("expected bundle summary row");
-    expect(within(summaryRow).getByText("2m 15s")).toBeDefined();
+    expect(within(summaryRow).getByText("2m 15s total")).toBeDefined();
   });
 
   // Verifies: E2E-LOG-12.09
@@ -1525,7 +1525,7 @@ describe("log pagination and degraded log pane", () => {
     expect(
       summaryRow.querySelector('[data-label="Revision"]')?.textContent,
     ).toBe("-");
-    expect(within(summaryRow).getByText("5m 0s")).toBeDefined();
+    expect(within(summaryRow).getByText("5m 0s total")).toBeDefined();
     expect(screen.queryByText("Most Recent")).toBeNull();
     expect(screen.queryByRole("link", { name: /Open run/ })).toBeNull();
 
@@ -1592,7 +1592,7 @@ describe("log pagination and degraded log pane", () => {
     // The summary shows the bundle's total count and each environment's status.
     const summaryRow = screen.getByText("3 runs").closest("tr");
     if (!summaryRow) throw new Error("expected bundle summary row");
-    expect(within(summaryRow).getByText("15m 0s")).toBeDefined();
+    expect(within(summaryRow).getByText("15m 0s total")).toBeDefined();
     expect(within(summaryRow).getByText("tenant-1")).toBeDefined();
     expect(within(summaryRow).getByText("tenant-2")).toBeDefined();
     expect(within(summaryRow).getByText("tenant-3")).toBeDefined();
@@ -1642,7 +1642,7 @@ describe("log pagination and degraded log pane", () => {
     expect(hiddenAttempt?.hasAttribute("inert")).toBe(true);
     expect(hiddenAttempt?.getAttribute("aria-hidden")).toBe("true");
     await user.click(toggle);
-    expect(within(summaryRow).getByText("15m 0s")).toBeDefined();
+    expect(within(summaryRow).getByText("15m 0s total")).toBeDefined();
     expect(
       screen
         .getByRole("button", { name: "Hide runs" })
@@ -1715,7 +1715,7 @@ describe("log pagination and degraded log pane", () => {
           revision: "group-a",
           bundle,
           endedAt: "unavailable",
-          durationMs: null,
+          durationMs: -2000,
         }),
         summary({
           id: "unknown",
@@ -1737,9 +1737,17 @@ describe("log pagination and degraded log pane", () => {
       );
 
     await user.click(durationSort);
-    expect(durations()).toEqual(["0m 10s", "0m 11s", "-"]);
+    expect(durations()).toEqual([
+      "0m 10s total",
+      "0m 11s (partial total)",
+      "-",
+    ]);
     await user.click(durationSort);
-    expect(durations()).toEqual(["0m 11s", "0m 10s", "-"]);
+    expect(durations()).toEqual([
+      "0m 11s (partial total)",
+      "0m 10s total",
+      "-",
+    ]);
   });
 
   it("restores focus to the group toggle when the selected attempt is collapsed", async () => {

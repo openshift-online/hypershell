@@ -742,7 +742,8 @@ export function applyEvents(
  * A run's wall-clock duration in milliseconds. Prefers a positive reported durationMs;
  * when durationMs is null or 0 (for example when a failed run's summary omits or
  * zeroes durationMs), derives it from start/end, step timestamps/durations, or
- * from start to `nowMs` while still running. Returns null when the start is unparseable.
+ * from start to `nowMs` while still running. Negative reported durations are
+ * unavailable unless the duration can be derived.
  */
 export function runDurationMs(
   run: Pick<E2eRunSummary, "startedAt" | "endedAt" | "durationMs"> & {
@@ -812,8 +813,8 @@ export function runDurationMs(
   if (!Number.isNaN(start) && !Number.isNaN(end) && end > start) {
     return end - start;
   }
-  if (run.durationMs !== null) {
-    return run.durationMs;
+  if (run.durationMs === 0) {
+    return 0;
   }
   if (!Number.isNaN(start) && !Number.isNaN(end)) {
     return Math.max(end - start, 0);

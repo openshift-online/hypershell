@@ -772,6 +772,20 @@ function RunBundleIdentity({
   );
 }
 
+function bundleRunDuration(group: E2eRunAttemptGroup, nowMs: number) {
+  let durationMs: number | null = null;
+  let hasUnavailableDuration = false;
+  for (const { run } of group.attempts) {
+    const runMs = runDurationMs(run, nowMs);
+    if (runMs === null) {
+      hasUnavailableDuration = true;
+    } else {
+      durationMs = (durationMs ?? 0) + runMs;
+    }
+  }
+  return { durationMs, hasUnavailableDuration };
+}
+
 function RunsTable({
   runs,
   showIndividualRuns,
@@ -824,12 +838,12 @@ function RunsTable({
   const { sorted, column } = useTableSort(
     rows.map((row) => ({
       ...row,
-      durationMs: row.group
-        ? row.group.attempts.reduce<number | null>((total, { run }) => {
-            const durationMs = runDurationMs(run, nowMs);
-            return durationMs === null ? total : (total ?? 0) + durationMs;
-          }, null)
-        : runDurationMs(row.run, nowMs),
+      ...(row.group
+        ? bundleRunDuration(row.group, nowMs)
+        : {
+            durationMs: runDurationMs(row.run, nowMs),
+            hasUnavailableDuration: false,
+          }),
     })),
     ({ run, verdict, durationMs }) => [
       run.revision,
@@ -984,7 +998,7 @@ function RunsTable({
       {showIndividualRuns ? (
         <Tbody>{sorted.map(({ run }) => renderRunRow(run))}</Tbody>
       ) : (
-        sorted.map(({ group, durationMs }) => {
+        sorted.map(({ group, durationMs, hasUnavailableDuration }) => {
           if (!group) return null;
           const selected = group.attempts.some(
             (item) => item.run.id === selectedId,
@@ -1066,7 +1080,16 @@ function RunsTable({
                   {formatAgo(intl, group.latest.run.startedAt, nowMs)}
                 </Td>
                 <Td dataLabel={intl.formatMessage(messages.e2eColumnDuration)}>
-                  {formatDuration(intl, durationMs)}
+                  {durationMs === null ? (
+                    <FormattedMessage {...messages.valueNone} />
+                  ) : (
+                    <FormattedMessage
+                      {...(hasUnavailableDuration
+                        ? messages.e2ePartialBundleDuration
+                        : messages.e2eBundleDuration)}
+                      values={{ duration: formatDuration(intl, durationMs) }}
+                    />
+                  )}
                 </Td>
                 <Td dataLabel={intl.formatMessage(messages.e2eColumnVerdict)}>
                   <StatusChip
