@@ -22,7 +22,7 @@ func patchGateway(h *test.Helper, p principal, id, body string) (int, string) {
 	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", p.token))
 	resp, err := http.DefaultClient.Do(req)
 	Expect(err).NotTo(HaveOccurred())
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(raw)
 }
