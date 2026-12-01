@@ -1582,16 +1582,16 @@ user-facing, kube-free depth; see
 for each covered cluster. It SHALL NOT run a suite per capability label, and it
 SHALL NOT run a cluster twice in one run.
 
-**Pinned placement.** Each suite SHALL place its positive-workflow and
-provisioning gateways with a selector made of every capability label the
-cluster advertises, sorted, followed by the identity token
-`managed-cluster/<name>` (PLAT-DATA-31):
-`placement.selector = [<cluster labels...>, managed-cluster/<name>]`. Each such
-gateway SHALL be asserted to land on exactly that cluster. Because the API
-rejects a named cluster that does not satisfy the other labels, the suite also
-proves that the labels the cluster advertises resolve to it. The matrix runner's
-identity SHALL hold `gateway:cluster-targeting` or `platform:admin`, which both
-the identity token (SEC-RBAC-33) and any `purpose/` label (SEC-RBAC-35) require.
+**Direct targeting.** Each suite SHALL place its positive-workflow and
+provisioning gateways by the identity token alone (PLAT-DATA-31):
+`placement.selector = [managed-cluster/<name>]`. The token is not a label any
+cluster advertises: the API resolves it by name to exactly one registered
+cluster, or rejects the create with 400. The selector SHALL NOT carry capability
+labels. The opt-in label only chooses which clusters run, and the cluster's own
+labels play no part in where its suite's gateways go. Each such gateway SHALL be
+asserted to land on exactly that cluster. The matrix runner's identity SHALL hold
+`gateway:cluster-targeting` or `platform:admin`, which the identity token
+requires (SEC-RBAC-33).
 
 Short mode never relies on a Kubernetes context, so the matrix needs no kube
 access and runs uniformly whether a cluster is the hub's own cluster or another
@@ -1616,7 +1616,7 @@ and result. The number of `E2ESuite` runs SHALL equal the covered cluster count.
 **Opt-in fleet.** When `E2E_MATRIX_REQUIRED_CAPABILITY` names a capability label
 (for example `purpose/release-matrix`), the matrix SHALL cover only the registered
 clusters that advertise that label (the opted-in fleet). Every opted-in cluster
-carries the label, so it is part of each suite's selector. If no registered
+carries the label; the label is not part of any suite's selector. If no registered
 cluster opts in, the matrix SHALL fail rather than pass with zero suites. When the
 variable is unset, the matrix SHALL cover every registered cluster. This lets a
 fleet keep a cluster that is not release quality (for example an experimental
@@ -1637,18 +1637,17 @@ required = env E2E_MATRIX_REQUIRED_CAPABILITY            # optional opt-in label
 if required: covered = [mc for mc in covered if required in mc.capabilities]
 if not covered: fail
 for mc in sorted(covered, by=name):                      # cost = len(covered)
-    selector = sorted(mc.capabilities) + ["managed-cluster/" + mc.name]
-    suite = E2ESuite { mode: short, placement: selector } # user-facing, kube-free
+    suite = E2ESuite { mode: short, placement: ["managed-cluster/" + mc.name] }  # targets mc directly
     run suite                                            # positive creates place via that selector
     assert gateway landed on mc
 assert every covered cluster ran once                    # full cluster coverage
 ```
 
-#### Scenario: E2E-CORE-30.01 -- Each suite is pinned to its cluster
+#### Scenario: E2E-CORE-30.01 -- Each suite targets its cluster by name
 
 - GIVEN registered cluster `spoke2` advertises `provider/ibm`, `network/public`, `runtime/kata`, and `purpose/release-matrix`
 - WHEN `TestMatrix` runs a suite for `spoke2`
-- THEN the suite SHALL place its positive-workflow and provisioning gateways by `placement.selector = [network/public, provider/ibm, purpose/release-matrix, runtime/kata, managed-cluster/spoke2]`
+- THEN the suite SHALL place its positive-workflow and provisioning gateways by `placement.selector = [managed-cluster/spoke2]`, with no capability label
 - AND each such gateway SHALL be asserted to land on `spoke2`
 - AND the request SHALL NOT carry `cluster_id`
 
@@ -1671,7 +1670,7 @@ assert every covered cluster ran once                    # full cluster coverage
 
 - GIVEN a matrix run against the fleet
 - WHEN each per-cluster `E2ESuite` executes
-- THEN it SHALL run in short mode, exercising only the user-facing API and CLI checks (authenticate, create on the pinned cluster, `Running` plus `route_address` via the API, connect over the route, and a sandbox via the CLI)
+- THEN it SHALL run in short mode, exercising only the user-facing API and CLI checks (authenticate, create on the targeted cluster, `Running` plus `route_address` via the API, connect over the route, and a sandbox via the CLI)
 - AND it SHALL NOT require, open, or depend on a Kubernetes context for any cluster
 - AND it SHALL apply no `last_seen_at` health gate (while still covering only registered clusters) and SHALL NOT send `cluster_id`
 
@@ -1682,7 +1681,7 @@ assert every covered cluster ran once                    # full cluster coverage
 - AND registered cluster `hub` advertises only `purpose/hub`, and registered cluster `spoke3` advertises `provider/ibm` and `environment/experimental` but not `purpose/release-matrix`
 - WHEN `TestMatrix` runs
 - THEN it SHALL run one suite for `spoke1` and one for `spoke2`, and none for `hub` or `spoke3`
-- AND each suite's selector SHALL include `purpose/release-matrix`
+- AND each suite SHALL target its cluster by `managed-cluster/<name>` alone
 - AND if no registered cluster advertises `purpose/release-matrix`, `TestMatrix` SHALL fail
 
 ### Requirement: E2E-CORE-31 -- Single Functional E2E Implementation

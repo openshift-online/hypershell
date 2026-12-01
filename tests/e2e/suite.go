@@ -71,8 +71,7 @@ type E2ESuite struct {
 
 	// matrixTarget, when set (by the matrix runner), pins every positive
 	// workflow and provisioning create to one cluster: it places by the
-	// target's selector (its advertised labels plus managed-cluster/<name>) and
-	// asserts the gateway lands on that cluster (E2E-CORE-30). A plain
+	// target's selector (managed-cluster/<name>) and asserts the gateway lands on that cluster (E2E-CORE-30). A plain
 	// single-cluster or performance run leaves it nil and keeps the driver's
 	// requirement selector. nameSuffix is appended to the run id so each
 	// per-cluster suite's gateway names are unique.
@@ -913,7 +912,6 @@ func conciseFailure(message string) string {
 type matrixTarget struct {
 	ID   string
 	Name string
-	// Selector is the cluster's advertised capability labels, sorted, followed
-	// by managed-cluster/<name>.
+	// Selector is [managed-cluster/<name>], which targets the cluster directly.
 	Selector []string
 }

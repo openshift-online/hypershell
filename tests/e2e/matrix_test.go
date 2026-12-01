@@ -24,13 +24,11 @@ import (
 // oidc_subject). E2E_MATRIX_REQUIRED_CAPABILITY=<label> keeps only the clusters
 // that opt in by advertising <label>. It then runs the E2ESuite in short mode
 // exactly once per covered cluster, in parallel up to E2E_CONCURRENCY. Each
-// suite pins its positive-workflow and provisioning gateways to its cluster with
-// the platform-admin identity selector managed-cluster/<name> (PLAT-DATA-31),
-// together with every capability label the cluster advertises, and asserts the
-// gateway lands on exactly that cluster. Because the API rejects a named
-// cluster that does not satisfy the other labels, each suite also checks that
-// the cluster's advertised labels resolve. The suite count equals the covered
-// cluster count, and no cluster is run twice.
+// suite places its positive-workflow and provisioning gateways by the identity
+// selector managed-cluster/<name> alone (PLAT-DATA-31), which targets that one
+// cluster directly, and asserts the gateway lands on it. The opt-in label only
+// chooses which clusters run; it is not part of the selector. The suite count
+// equals the covered cluster count, and no cluster is run twice.
 //
 // Short mode is user-facing and kube-free, so the matrix needs no Kubernetes context
 // for any cluster and applies no last_seen_at health gate; it enumerates only
@@ -220,13 +218,9 @@ func buildMatrixFleet(clusters []matrixCluster, required string) matrixFleet {
 	return fleet
 }
 
-// matrixSelector pins a placement to the cluster by name and requires every
-// label it advertises. The required opt-in label is one of them. The API
-// rejects a named cluster that does not satisfy the other labels (PLAT-DATA-31),
-// so the suite also proves the cluster's advertised labels resolve.
+// matrixSelector targets the cluster directly by name (PLAT-DATA-31). It
+// carries no capability label: the API resolves the token to exactly one
+// registered cluster, or rejects the create with 400.
 func matrixSelector(c matrixCluster) []string {
-	labels := slices.Clone(c.Capabilities)
-	sort.Strings(labels)
-	labels = slices.Compact(labels)
-	return append(labels, managedClusterSelectorPrefix+c.Name)
+	return []string{managedClusterSelectorPrefix + c.Name}
 }

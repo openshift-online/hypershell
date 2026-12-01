@@ -54,15 +54,15 @@ func TestBuildMatrixFleetRequiredCapability(t *testing.T) {
 	}
 }
 
-// Each suite pins its cluster by name and requires every label the cluster
-// advertises, sorted, so the API also checks those labels resolve.
+// Each suite targets its cluster directly by name, with no capability label: the
+// opt-in label only chooses which clusters run.
 // Verifies: E2E-CORE-30.01
 func TestMatrixTargetSelector(t *testing.T) {
 	fleet := buildMatrixFleet(fleetFixture(), "purpose/release-matrix")
 
 	want := map[string][]string{
-		"spoke1": {"network/public", "provider/ibm", "purpose/release-check", "purpose/release-matrix", "managed-cluster/spoke1"},
-		"spoke2": {"network/public", "provider/ibm", "purpose/release-matrix", "runtime/kata", "managed-cluster/spoke2"},
+		"spoke1": {"managed-cluster/spoke1"},
+		"spoke2": {"managed-cluster/spoke2"},
 	}
 	for _, target := range fleet.targets {
 		if !slices.Equal(target.Selector, want[target.Name]) {
@@ -87,7 +87,7 @@ func TestBuildMatrixFleetNoClusterOptedIn(t *testing.T) {
 // A matrix suite sends its target's selector and never cluster_id.
 // Verifies: E2E-CORE-30.01
 func TestGatewayCreateRequestForSuiteMatrixTarget(t *testing.T) {
-	target := matrixTarget{ID: "id-spoke2", Name: "spoke2", Selector: []string{"provider/ibm", "purpose/release-matrix", "managed-cluster/spoke2"}}
+	target := matrixTarget{ID: "id-spoke2", Name: "spoke2", Selector: []string{"managed-cluster/spoke2"}}
 	s := &E2ESuite{driver: nameDriver{name: "openshift"}, matrixTarget: &target}
 
 	got := decodeRequest(t, s.gatewayCreateRequestForSuite("e2e-gw"))
