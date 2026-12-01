@@ -19,6 +19,7 @@ import { useTerminalInternals, useTerminalSnapshot } from "./terminal-context";
 import { terminalMessages } from "./terminal-messages";
 import { TerminalPanel } from "./terminal-panel";
 import { useBeforeUnloadGuard } from "./use-before-unload-guard";
+import { identityKey } from "./terminal-store";
 import { useTerminalLayout } from "./use-terminal-layout";
 import styles from "./terminal.module.css";
 
@@ -45,6 +46,24 @@ export function TerminalDrawer({ children }: { children: ReactNode }) {
   const [input, setInput] = useState("");
   const [inputFocused, setInputFocused] = useState(false);
   const { isOpen } = snapshot;
+
+  // Sign-out or a different identity clears the history in the store; the
+  // unsent line is local state, so it is cleared here, which also releases
+  // the beforeunload guard (WEB-TERM-07).
+  const sessionKey = identityKey(snapshot.session);
+  const [inputOwner, setInputOwner] = useState(sessionKey);
+  if (sessionKey !== null && sessionKey !== inputOwner) {
+    setInputOwner(sessionKey);
+    if (inputOwner !== null) {
+      setInput("");
+    }
+  }
+  // Without a signed-in session the prompt unmounts, and React does not call
+  // onBlur for a focused element that unmounts; drop the focus flag so it
+  // does not hold the beforeunload guard (WEB-TERM-06).
+  if (snapshot.session.status !== "signed-in" && inputFocused) {
+    setInputFocused(false);
+  }
 
   useBeforeUnloadGuard(
     isOpen && (inputFocused || input.length > 0 || snapshot.running !== null),

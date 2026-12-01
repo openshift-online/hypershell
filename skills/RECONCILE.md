@@ -106,6 +106,36 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   terminal correlation IDs on API requests, and the public SPA document's build
   metadata.
 
+**Third pass (2026-12-01):**
+
+- CI: the shared `CommandBlock` code `pre` wraps long lines
+  (`white-space: pre-wrap; overflow-wrap: anywhere`) instead of scrolling, so
+  axe `scrollable-region-focusable` no longer fails on the refusal page, the
+  Connection tab, or the connection modal. The WEB-TERM-09.01 journey matches
+  only its end states (load error or an editable input).
+- CLI-WASM-02: `localOnlyFlagError` uses `VisitAll` with `Changed`, because
+  pflag's `Visit` keeps every flag ever parsed; a local-only flag no longer
+  blocks later runs of the same command (`TestLocalOnlyFlagDoesNotBlockLaterRuns`).
+- WEB-TERM-05/09: a read-only prompt (loading or load failed) still blocks the
+  browser default of the line-editing shortcuts but does not edit, recall, or
+  interrupt the line, and its hint says hsctl is not ready.
+- WEB-TERM-06/07: an identity change or sign-out clears the unsent line, and
+  sign-out drops the focus flag of the unmounted prompt, so the `beforeunload`
+  guard is released; terminal mutations also invalidate the placement
+  availability queries.
+- WEB-UDOC-08: the install command chains `chmod`, `mkdir -p`, and `mv`, and
+  runs `hsctl version` only after they succeed.
+- WEB-PADM-13: the spec states the existing name condition (13.03).
+- The web console Dockerfile no longer sets `GOFLAGS=-mod=mod` for the wasm
+  build, so the hermetic build stays read-only.
+- Not changed: E2E / Kind failed in `console.live.spec.ts` "deletes the gateway"
+  (the API still returned 200 for 60 s after a successful UI delete) and the
+  Konflux fullsend-sandbox pipeline failed; this PR touches neither the
+  API server, the control plane, nor the sandbox image, and both also fail on
+  `main`. WEB-TERM-09.01 and WEB-TERM-14 still run without a real runtime in
+  CI (no `.hsctl-runtime/` in the quality-gates job); building it there is a
+  follow-up.
+
 ### PlatformGatewayPolicy / Cedar (complete, e2e verified, branch spec/HYPERSHELL-1151-policy-mockups, PR #1159, issue #1151)
 
 Scoped reconciliation of the PlatformGatewayPolicy spec set introduced by #1148

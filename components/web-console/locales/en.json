@@ -5563,6 +5563,10 @@
     "defaultMessage": "hsctl command",
     "description": "Accessible name of the terminal command input."
   },
+  "app.terminal.input.notReady": {
+    "defaultMessage": "hsctl is not ready to run commands.",
+    "description": "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded."
+  },
   "app.terminal.log.droppedLines": {
     "defaultMessage": "{count, plural, one {# older line was} other {# older lines were}} removed. The log keeps the latest {limit, number} lines.",
     "description": "Notice at the top of the log after old lines are removed to respect the line limit."

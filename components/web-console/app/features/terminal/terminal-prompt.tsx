@@ -57,6 +57,18 @@ function hasNoModifier(event: KeyboardEvent): boolean {
  * Keys are handled only while this input has focus, and each handled key
  * prevents the browser default when the browser delivers it to the page.
  */
+/** Ctrl shortcuts of WEB-TERM-05 whose browser default stays blocked while read-only. */
+const readOnlyBlockedCtrlKeys: ReadonlySet<string> = new Set([
+  "l",
+  "u",
+  "k",
+  "a",
+  "e",
+  "c",
+  "w",
+  "Backspace",
+]);
+
 export function TerminalPrompt({
   acceptsCommands,
   commandHistory,
@@ -101,6 +113,29 @@ export function TerminalPrompt({
       if (acceptsCommands && onSubmit(value)) {
         setRecall(initialCommandRecall);
         onChange("");
+      }
+      return;
+    }
+    if (!acceptsCommands) {
+      // The input is read-only while the runtime loads or after it failed.
+      // The line-editing shortcuts still block the browser default
+      // (WEB-TERM-05), but only Ctrl+L and the cursor keys act: no key edits,
+      // recalls, or interrupts the line.
+      if (hasOnlyCtrl(event) && readOnlyBlockedCtrlKeys.has(key)) {
+        event.preventDefault();
+        if (key === "l") {
+          onClear();
+        } else if (key === "a" || key === "e") {
+          const position = key === "a" ? 0 : value.length;
+          input.setSelectionRange(position, position);
+        }
+      } else if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        event.key === "Backspace"
+      ) {
+        event.preventDefault();
       }
       return;
     }
@@ -208,7 +243,11 @@ export function TerminalPrompt({
       </InputGroup>
       <p className={styles.hint} id={helpId}>
         {intl.formatMessage(
-          isRunning ? terminalMessages.running : terminalMessages.inputHelp,
+          isRunning
+            ? terminalMessages.running
+            : acceptsCommands
+              ? terminalMessages.inputHelp
+              : terminalMessages.inputNotReady,
         )}
       </p>
     </div>

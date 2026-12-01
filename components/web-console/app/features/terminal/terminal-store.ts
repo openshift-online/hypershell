@@ -106,7 +106,11 @@ const refusalNotices: Partial<
   "shell-operator": { kind: "shell-operators" },
 };
 
-function identityKey(session: TerminalSessionState): string | null {
+/**
+ * The session the terminal state belongs to, or null while the session is
+ * unknown. History and the unsent line are cleared when it changes.
+ */
+export function identityKey(session: TerminalSessionState): string | null {
   if (session.status === "unknown") {
     return null;
   }

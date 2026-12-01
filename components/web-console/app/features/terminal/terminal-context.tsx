@@ -101,6 +101,16 @@ function isTerminalToggleKey(event: KeyboardEvent): boolean {
 }
 
 /**
+ * Root of the placement availability queries in the gateway create form and
+ * runbook Step 1. Declared here so the always-loaded terminal does not import
+ * the lazy docs route modules.
+ */
+const placementAvailabilityQueryRoot = [
+  "gateway",
+  "placement-availability",
+] as const;
+
+/**
  * Owns the page-session terminal: one in-memory history shared by typed
  * commands and runbook cells, the drawer open state, Ctrl+` from anywhere,
  * and focus return on close (WEB-TERM-01/07). History is cleared on sign-out
@@ -121,9 +131,13 @@ export function TerminalProvider({
       ...(lineLimit === undefined ? {} : { lineLimit }),
       onGatewayStateMayHaveChanged: () => {
         // Covers the gateway detail, list, and homepage summary roots
-        // (WEB-TERM-07). hsctl also changes platform gateway policies, so an
-        // open policy page refreshes too.
+        // (WEB-TERM-07). A gateway change also changes placement availability,
+        // which runbook Step 1 and the create form read. hsctl also changes
+        // platform gateway policies, so an open policy page refreshes too.
         void queryClient.invalidateQueries({ queryKey: ["gateways"] });
+        void queryClient.invalidateQueries({
+          queryKey: placementAvailabilityQueryRoot,
+        });
         void queryClient.invalidateQueries({
           queryKey: platformPolicyQueryRoot,
         });

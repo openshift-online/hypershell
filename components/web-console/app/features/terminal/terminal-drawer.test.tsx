@@ -543,6 +543,9 @@ describe("terminal drawer", () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["gateways"] });
     });
     expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["gateway", "placement-availability"],
+    });
+    expect(invalidate).toHaveBeenCalledWith({
       queryKey: ["platform-policies"],
     });
   });
@@ -792,6 +795,48 @@ describe("terminal drawer", () => {
     expect(
       screen.getByRole("link", { name: "Sign in to use the hsctl terminal" }),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-TERM-07
+  it("clears the unsent line when the session identity changes", async () => {
+    const user = userEvent.setup();
+    const view = renderTerminal();
+    const input = await openTerminal(user);
+    await user.type(input, "describe gateway g1");
+    expect(input.value).toBe("describe gateway g1");
+
+    view.rerenderSession({ identity: "grace", status: "signed-in" });
+
+    await waitFor(() => {
+      const next = screen.getByRole("textbox", { name: "hsctl command" });
+      expect((next as HTMLInputElement).value).toBe("");
+    });
+  });
+
+  // Verifies: WEB-TERM-06, WEB-TERM-07
+  it("releases the beforeunload guard on sign-out while the input has focus", async () => {
+    const user = userEvent.setup();
+    const view = renderTerminal();
+    const fire = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const input = await openTerminal(user);
+    await user.type(input, "list");
+    expect(document.activeElement).toBe(input);
+    expect(fire()).toBe(true);
+
+    view.rerenderSession({ status: "signed-out" });
+
+    expect(
+      await screen.findByRole("link", {
+        name: "Sign in to use the hsctl terminal",
+      }),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(fire()).toBe(false);
+    });
   });
 
   // Verifies: WEB-TERM-07.02

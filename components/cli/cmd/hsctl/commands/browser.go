@@ -167,9 +167,12 @@ func guardLocalOnlyFlags(cmd *cobra.Command) {
 
 func localOnlyFlagError(cmd *cobra.Command) error {
 	var err error
-	cmd.Flags().Visit(func(f *pflag.Flag) {
+	// pflag's Visit walks every flag the FlagSet has ever parsed, and ResetFlags
+	// cannot clear that record. Check Changed, which ResetFlags does clear, so a
+	// local-only flag from an earlier run does not block later runs.
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		allowed, local := LocalOnlyFlags[f.Name]
-		if !local || err != nil || (allowed != "" && f.Value.String() == allowed) {
+		if !f.Changed || !local || err != nil || (allowed != "" && f.Value.String() == allowed) {
 			return
 		}
 		err = fmt.Errorf("%s --%s needs the installed hsctl: it reads or writes a local file or standard input, "+

@@ -441,6 +441,33 @@ func TestLocalOnlyCommandsAndFlags(t *testing.T) {
 	}
 }
 
+// Verifies: CLI-WASM-02, CLI-WASM-06
+func TestLocalOnlyFlagDoesNotBlockLaterRuns(t *testing.T) {
+	rec := install(t)
+	if res := run(t, "create", "gateway", "--body", "gateway.json"); res.exitCode != 1 ||
+		!strings.Contains(res.stderr, "--body needs the installed hsctl") {
+		t.Fatalf("create --body = %+v, want exit code 1 and the installed-hsctl message", res)
+	}
+	if sent := rec.sent(); len(sent) != 0 {
+		t.Fatalf("create --body sent %+v, want no request", sent)
+	}
+
+	rec.respond = func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusCreated, `{"kind":"Gateway","id":"g1","name":"foo"}`), nil
+	}
+	res := run(t, "create", "gateway", "--name", "foo")
+	if strings.Contains(res.stderr, "needs the installed hsctl") {
+		t.Fatalf("second create = %+v, still refused by the local-only flag of the first call", res)
+	}
+	if res.exitCode != 0 || !res.mutated {
+		t.Errorf("second create = %+v, want success with mutated true", res)
+	}
+	sent := rec.sent()
+	if len(sent) != 1 || sent[0].method != http.MethodPost {
+		t.Errorf("second create sent %+v, want one POST", sent)
+	}
+}
+
 // Verifies: CLI-WASM-04, CLI-WASM-02
 func TestHelpVersionAndErrorsMatchNative(t *testing.T) {
 	rec := install(t)

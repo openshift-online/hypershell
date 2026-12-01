@@ -89,11 +89,13 @@ test("requests no runtime asset before the drawer opens, then each at most once"
   const region = page.getByRole("region", { name: "hsctl terminal" });
   await expect(region).toBeVisible();
   // A dev server without runtime files shows the localized load error; with
-  // them, the input becomes editable once the runtime has started.
+  // them, the input becomes editable once the runtime has started. Match only
+  // these end states: the read-only input is visible while the runtime loads
+  // and next to the load error.
   await expect(
     region
       .getByText("hsctl could not be loaded")
-      .or(region.getByRole("textbox", { name: "hsctl command", exact: true })),
+      .or(region.locator('input[aria-label="hsctl command"]:not([readonly])')),
   ).toBeVisible();
   await page.waitForLoadState("networkidle");
   const urls = runtimeRequests.map((request) => request.url());

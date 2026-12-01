@@ -105,6 +105,12 @@ export const terminalMessages = defineMessages({
     defaultMessage: "hsctl command",
     description: "Accessible name of the terminal command input.",
   },
+  inputNotReady: {
+    id: "app.terminal.input.notReady",
+    defaultMessage: "hsctl is not ready to run commands.",
+    description:
+      "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded.",
+  },
   inputHelp: {
     id: "app.terminal.input.help",
     defaultMessage:

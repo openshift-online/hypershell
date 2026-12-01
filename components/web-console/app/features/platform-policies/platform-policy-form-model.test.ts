@@ -172,7 +172,7 @@ describe("platform policy form model", () => {
     );
   });
 
-  // Verifies: WEB-PADM-13.02
+  // Verifies: WEB-PADM-13.02, WEB-PADM-13.03
   it("suggests the help page only for a CPU or memory rule with no URL", () => {
     expect(
       shouldSuggestResourceLimitHelp({

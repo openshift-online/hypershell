@@ -111,7 +111,11 @@ describe.runIf(hasShellTools)("install hsctl command in a shell", () => {
     }
   });
 
-  function runInstall(options: { corruptChecksum?: boolean; arch?: string }) {
+  function runInstall(options: {
+    corruptChecksum?: boolean;
+    arch?: string;
+    blockInstallDir?: boolean;
+  }) {
     root = mkdtempSync(path.join(tmpdir(), "hsctl-install-"));
     const home = path.join(root, "home");
     const release = path.join(root, "release");
@@ -119,6 +123,17 @@ describe.runIf(hasShellTools)("install hsctl command in a shell", () => {
     mkdirSync(home);
     mkdirSync(release);
     mkdirSync(bin);
+    if (options.blockInstallDir) {
+      // A file where ~/.local/bin should be makes mkdir -p fail, and an older
+      // hsctl on PATH must not be reported as the new installation.
+      mkdirSync(path.join(home, ".local"));
+      writeFileSync(path.join(home, ".local/bin"), "");
+      writeFileSync(
+        path.join(bin, "hsctl"),
+        "#!/bin/sh\necho 'hsctl version old-0'\n",
+      );
+      chmodSync(path.join(bin, "hsctl"), 0o755);
+    }
     const asset = "#!/bin/sh\necho 'hsctl version test-1'\n";
     writeFileSync(path.join(release, "hsctl-linux-amd64"), asset);
     const digest = createHash("sha256")
@@ -164,6 +179,13 @@ describe.runIf(hasShellTools)("install hsctl command in a shell", () => {
     const { home, result } = runInstall({ corruptChecksum: true });
     expect(result.stderr).toContain("nothing was installed");
     expect(existsSync(path.join(home, ".local/bin/hsctl"))).toBe(false);
+  });
+
+  // Verifies: WEB-UDOC-08
+  it("does not run hsctl version when the install step fails", () => {
+    const { result } = runInstall({ blockInstallDir: true });
+    expect(result.stderr).toContain("could not install hsctl");
+    expect(result.stdout).not.toContain("hsctl version");
   });
 
   // Verifies: WEB-UDOC-08

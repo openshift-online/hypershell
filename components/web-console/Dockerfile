@@ -38,7 +38,7 @@ COPY components/cli/cmd/ components/cli/cmd/
 COPY components/cli/pkg/ components/cli/pkg/
 COPY components/cli/data/ components/cli/data/
 COPY scripts/build-hsctl-wasm.sh scripts/build-hsctl-wasm.sh
-RUN GOFLAGS=-mod=mod sh scripts/build-hsctl-wasm.sh /workspace/hsctl-runtime
+RUN sh scripts/build-hsctl-wasm.sh /workspace/hsctl-runtime
 
 FROM --platform=linux/amd64 registry.access.redhat.com/hi/nodejs:24.18.1-builder@sha256:7d3b87dbb6bbf8fc85c865f8a00c5355961dae0e0e4ead15d530af3c8d6e3ebe AS build-amd64
 FROM --platform=linux/arm64 registry.access.redhat.com/hi/nodejs:24.18.1-builder@sha256:5034714f7a4bdd7423231f880b0863b8e69c5aa9b8f5ab69ed1cd1e76760f0e0 AS build-arm64

@@ -265,8 +265,9 @@ a governing story state.
 
 ### Requirement: WEB-PADM-13 -- Console Help Page Suggestion for the Documentation URL
 
-When the draft contains a CPU or memory rule (WEB-PADM-06) and its
-`documentationUrl` is empty, the editor SHALL offer a one-click suggestion that
+When the draft has a non-empty name, contains a CPU or memory rule
+(WEB-PADM-06), and its `documentationUrl` is empty, the editor SHALL offer a
+one-click suggestion that
 fills `documentationUrl` with the console resource limit help page:
 `<console origin>/docs/refusals/resource-limits?policy=<policy name>`, with the
 policy name URL-encoded (`user-documentation.spec.md` WEB-UDOC-09). The
@@ -287,3 +288,9 @@ without a sign-in first (WEB-UDOC-02).
 - WHEN the editor renders
 - THEN the editor SHALL NOT offer to replace it
 - AND `documentationUrl` SHALL stay `https://example.com/limits`
+
+#### Scenario: WEB-PADM-13.03 -- No suggestion before the draft has a name
+
+- GIVEN a new draft with a CPU limit maximum rule, an empty name, and an empty `documentationUrl`
+- WHEN the editor renders
+- THEN the editor SHALL NOT offer the suggestion, so a suggested link always names the policy
