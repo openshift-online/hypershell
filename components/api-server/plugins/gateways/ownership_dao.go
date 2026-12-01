@@ -3,6 +3,7 @@ package gateways
 import (
 	"context"
 
+	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 )
@@ -84,4 +85,36 @@ func (d *gatewayOwnershipDao) OtherOwnerGatewayExists(ctx context.Context, userI
 		return false, err
 	}
 	return exists, nil
+}
+
+// GatewayBillingOwner is the one user a gateway's cost is charged to
+// (API-OBS-12, cost-dashboard.spec.md "Billing owner").
+type GatewayBillingOwner struct {
+	GatewayID string `gorm:"column:gateway_id"`
+	Namespace string `gorm:"column:namespace"`
+	OwnerID   string `gorm:"column:owner_id"`
+}
+
+// BillingOwners returns the billing owner of every non-deleted gateway: the
+// current gateway:owner RoleBinding with the earliest created_at, ties broken
+// by the lowest RoleBinding ID. This is the order the gateway access API lists
+// grants in, which the web-console BFF uses for the same rule. A role change
+// keeps the binding's created_at; a revoked or demoted owner drops out, so the
+// next-oldest owner takes over. Bindings of deleted users are ignored, as the
+// access API ignores them. A gateway with no current owner is left out.
+func (d *gatewayOwnershipDao) BillingOwners(ctx context.Context) ([]GatewayBillingOwner, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var owners []GatewayBillingOwner
+	const query = `
+		SELECT DISTINCT ON (g.id) g.id AS gateway_id, g.namespace AS namespace, rb.user_id AS owner_id
+		FROM gateways g
+		JOIN role_bindings rb ON rb.gateway_id = g.id AND rb.scope = ? AND rb.deleted_at IS NULL
+		JOIN roles r ON r.id = rb.role_id AND r.deleted_at IS NULL AND r.name = ?
+		JOIN users u ON u.id = rb.user_id AND u.deleted_at IS NULL
+		WHERE g.deleted_at IS NULL
+		ORDER BY g.id, rb.created_at ASC, rb.id ASC`
+	if err := g2.Raw(query, roleBindings.ScopeGateway, roles.RoleGatewayOwner).Scan(&owners).Error; err != nil {
+		return nil, err
+	}
+	return owners, nil
 }

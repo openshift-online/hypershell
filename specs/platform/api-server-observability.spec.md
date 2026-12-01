@@ -348,6 +348,48 @@ in-repo code for API-OBS-11.
 - THEN the log output SHALL contain the original failing statement's error as the root cause
 - AND the operator SHALL be able to identify the failing statement from the logs without additional instrumentation
 
+### Requirement: API-OBS-12 -- Gateway Billing Owner Metric
+
+The API server SHALL expose the gauge `hypershell_gateway_billing_owner_info` on its Prometheus `/metrics` endpoint, with value `1` and the labels `gateway_id`, `gateway_namespace` and `owner_id`. It SHALL emit one series per non-deleted gateway that has a current `gateway:owner`. The series names the gateway's **billing owner**, chosen by the rule in `web-console/cost-dashboard.spec.md` ("Billing owner"): the current `gateway:owner` RoleBinding with the earliest `created_at`, ties broken by the lowest RoleBinding ID. Bindings of deleted users SHALL NOT count, as the gateway access API does not list them.
+
+- `gateway_namespace` SHALL be the gateway's namespace (`openshell-<id>`). Workspace namespaces (`openshell-<id>-<workspace>`) are not listed: the API does not know every workspace namespace. A consumer SHALL map a workspace namespace to its gateway namespace by the prefix.
+- The label is `gateway_namespace`, not `namespace`, because a ServiceMonitor scrape sets its own `namespace` target label and would rename the metric's label to `exported_namespace`.
+- `owner_id` SHALL be the opaque HyperShell user ID. The metric SHALL NOT carry a username, display name or email (API-OBS-06).
+- The API server SHALL read the owners from the database on every scrape, so the series follow the current RoleBindings. A query failure SHALL fail the scrape of this metric, not report stale or empty owners.
+- Cardinality is one series per gateway.
+
+The fleet cost dashboards in hypershell-gitops join this metric to namespace cost to show cost by billing owner.
+
+**Verification:** A unit test feeds the collector two gateways and compares the exposition, checks the label names, and checks that a query error fails the scrape. A database integration test checks the owner selection: oldest owner, viewer ignored, fallback after demotion and after revocation, a promoted viewer keeping the first grant time, the RoleBinding ID tie-break, and deleted gateways left out.
+
+#### Scenario: API-OBS-12.01 -- One series per gateway names its billing owner
+
+- GIVEN gateways A and B with billing owners U1 and U2
+- WHEN Prometheus scrapes the API server's `/metrics`
+- THEN it SHALL find `hypershell_gateway_billing_owner_info{gateway_id="A",gateway_namespace="openshell-<A>",owner_id="U1"} 1`
+- AND the same for B and U2, and no other series of this metric
+
+#### Scenario: API-OBS-12.02 -- The oldest current owner is the billing owner
+
+- GIVEN gateway A where U3 has been a viewer since January, U1 an owner since February and U2 an owner since March
+- WHEN the metric is scraped
+- THEN `owner_id` SHALL be U1
+- AND if two owner bindings have the same `created_at`, the one with the lower RoleBinding ID SHALL win
+
+#### Scenario: API-OBS-12.03 -- The next-oldest owner takes over
+
+- GIVEN U1 is A's billing owner and U2 is the next-oldest owner
+- WHEN U1 is demoted to viewer or has access revoked
+- THEN the next scrape SHALL report `owner_id` U2 for A
+- AND when A is deleted, the metric SHALL report no series for A
+
+#### Scenario: API-OBS-12.04 -- Labels carry IDs only
+
+- GIVEN any gateway and billing owner
+- WHEN the metric is scraped
+- THEN its only labels SHALL be `gateway_id`, `gateway_namespace` and `owner_id`
+- AND no label SHALL hold a username, display name or email
+
 ## Design Decisions
 
 | Decision | Rationale |
@@ -368,6 +410,7 @@ in-repo code for API-OBS-11.
 | Operation-and-table span names, parameterized statement as an attribute | Keeps span-name cardinality bounded like the HTTP route templates while still allowing per-trace query detail; bound values and secrets are excluded per API-OBS-06 |
 | Placeholder-and-continue when a log field is non-serializable, not drop the record | A single non-serializable field value (for example a `func(int64)`) must never blank the whole request/response record; the logger that masks the data needed to debug a failure is worse than the failure. A bounded placeholder keeps the rest of the record, so the root error (such as the failing SQL behind a `25P02`) stays visible |
 | API-OBS-11 delivered upstream (rh-trex-ai) plus a pin bump, not in-repo | Both defects (the swallowed `Count()` error and the `func(int64)` logger drop) are rh-trex-ai framework code this repository only consumes through its pinned dependency, so they cannot be fixed here; tracked by GitHub issue #895 |
+| Billing owner metric from the API, with IDs only | The API holds the RoleBindings, so Prometheus can join owner to namespace cost without the BFF. Opaque user IDs keep personal data out of the metrics store; a reader maps an ID to a user in the console |
 
 ## Primary Basis
 
