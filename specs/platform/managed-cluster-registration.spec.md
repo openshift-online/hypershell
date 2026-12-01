@@ -256,14 +256,29 @@ malformed labels, duplicate labels, an empty set, and more than one label in the
 single-valued `provider`, `region`, or `environment` namespaces SHALL return
 400. The value segment SHALL also use lowercase DNS-label syntax.
 
-The `purpose` namespace is multi-valued. Its labels say what a cluster is set
-aside for (for example `purpose/release-check`,
-`purpose/release-matrix`). A cluster advertises them like any other
-capability, but requiring one in a placement selector needs the
-`gateway:cluster-targeting` role (SEC-RBAC-35 in
+**What the labels mean.** The namespaces fall into two groups.
+
+- **What a cluster offers.** `provider`, `network`, `region`, `runtime`, and
+  `environment` describe the cluster to the people who place gateways on it.
+  A user places a gateway by requiring these labels.
+- **What operators use a cluster for.** `purpose` labels say what role a
+  cluster has in running the platform. They are not features a user places
+  by.
+
+The `purpose` namespace is multi-valued. Requiring one of its labels in a
+placement selector needs the `gateway:cluster-targeting` role (SEC-RBAC-35 in
 [`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)).
-They replace the earlier `runtime/release-check` and `runtime/release-matrix`
-labels.
+Any lowercase DNS-label value is accepted; the values the platform uses today
+are:
+
+| Label | Advertised by | Used for |
+|-------|---------------|----------|
+| `purpose/hub` | The hub's own control plane. | Gives the hub a non-empty capability set without any label a user selects by, so a selector of `provider`, `network`, `region`, `runtime`, or `environment` labels never matches the hub. |
+| `purpose/release-check` | One spoke per instance: the spoke on the hub's own cluster. | The single-cluster release gate places its gateways by this label after each rollout. |
+| `purpose/release-matrix` | Each cluster an operator chose to represent a distinct configuration, for example a spoke on another cluster or a Kata spoke. | The release matrix runs the release once on each of these clusters (E2E-CORE-30 in [`e2e-testing.spec.md`](./e2e-testing.spec.md)). |
+
+A cluster MAY carry more than one `purpose` label. They replace the earlier
+`runtime/release-check` and `runtime/release-matrix` labels.
 
 **Retired labels.** `runtime/release-check` and `runtime/release-matrix` are
 retired. The API SHALL reject each one with 400 wherever it validates a

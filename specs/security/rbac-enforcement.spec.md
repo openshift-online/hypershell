@@ -2348,9 +2348,10 @@ Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 ### Requirement: SEC-RBAC-35 -- Purpose Label Gate
 
 The `purpose` capability namespace holds labels a cluster advertises to say what
-it is set aside for, for example `purpose/release-check` on a hub that runs
-the post-rollout release check, or `purpose/release-matrix` on clusters that
-opt in to the release matrix (E2E-CORE-30). The namespace is defined in
+operators use it for, for example `purpose/hub` on a hub,
+`purpose/release-check` on the spoke the post-rollout release check places its
+gateways on, or `purpose/release-matrix` on clusters that opt in to the release
+matrix (E2E-CORE-30). The namespace and its values are defined in
 [`platform/managed-cluster-registration.spec.md`](../platform/managed-cluster-registration.spec.md)
 (PLAT-CLUS-06).
 
