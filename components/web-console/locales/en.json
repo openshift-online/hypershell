@@ -2279,6 +2279,14 @@
     "defaultMessage": "Copy gateway endpoint for {gatewayName}",
     "description": "Accessible label for copying a specific gateway's network endpoint."
   },
+  "app.gateway.defaultWorkspace.bootstrapError": {
+    "defaultMessage": "Could not add to the default workspace",
+    "description": "Error title when a user or service account cannot be added to the default workspace."
+  },
+  "app.gateway.defaultWorkspace.retryWithout": {
+    "defaultMessage": "Retry without adding to the default workspace",
+    "description": "Action to retry a failed user grant or service-account creation and skip the default workspace membership step."
+  },
   "app.gateway.delete": {
     "defaultMessage": "Delete gateway",
     "description": "Action that permanently deletes a gateway."

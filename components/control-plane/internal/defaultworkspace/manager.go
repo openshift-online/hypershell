@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -37,8 +38,17 @@ const (
 
 var (
 	errBootstrapAdminCredentialMissing = errors.New("gateway bootstrap admin exists but its Kubernetes credential is missing")
+	errGatewayTLS                      = errors.New("gateway client TLS configuration failed")
 	ErrInvalidRequest                  = errors.New("invalid default-workspace bootstrap request")
 )
+
+type BootstrapError struct {
+	Reason pb.BootstrapFailure
+	Cause  error
+}
+
+func (e *BootstrapError) Error() string { return e.Cause.Error() }
+func (e *BootstrapError) Unwrap() error { return e.Cause }
 
 type Provider interface {
 	Configured() bool
@@ -121,11 +131,11 @@ func (m *Manager) AddMember(ctx context.Context, request MemberRequest) error {
 	}
 	admin, err := m.ensureAdmin(ctx, request.AdminSpec)
 	if err != nil {
-		return err
+		return &BootstrapError{Reason: pb.BootstrapAdminUnavailable, Cause: err}
 	}
 	accessToken, err := m.accessToken(ctx, m.provider.Issuer(), admin)
 	if err != nil {
-		return fmt.Errorf("authenticate gateway bootstrap admin: %w", err)
+		return &BootstrapError{Reason: pb.BootstrapAdminAuthentication, Cause: err}
 	}
 	endpoint := clusterLocalGatewayEndpoint(request.GatewayNamespace)
 	if err := m.openShell.AddMember(
@@ -140,15 +150,31 @@ func (m *Manager) AddMember(ctx context.Context, request MemberRequest) error {
 				ctx, endpoint, request.GatewayNamespace, accessToken, "default", request.Subject,
 			)
 			if checkErr != nil {
-				return fmt.Errorf("recheck default-workspace member: %w", checkErr)
+				return workspaceWriteError(checkErr)
 			}
 			if alreadyMember {
 				return nil
 			}
 		}
-		return fmt.Errorf("add default-workspace member: %w", err)
+		return workspaceWriteError(err)
 	}
 	return nil
+}
+
+func workspaceWriteError(err error) error {
+	reason := pb.BootstrapWorkspaceRejected
+	switch status.Code(err) {
+	case codes.Unavailable:
+		reason = pb.BootstrapGatewayConnection
+	case codes.Unimplemented:
+		reason = pb.BootstrapGatewayUnsupported
+	case codes.PermissionDenied, codes.Unauthenticated:
+		reason = pb.BootstrapGatewayDenied
+	}
+	if errors.Is(err, errGatewayTLS) {
+		reason = pb.BootstrapGatewayConnection
+	}
+	return &BootstrapError{Reason: reason, Cause: err}
 }
 
 func (m *Manager) ListWorkspaceMemberships(ctx context.Context, request VisibilityRequest) ([]WorkspaceMembership, error) {

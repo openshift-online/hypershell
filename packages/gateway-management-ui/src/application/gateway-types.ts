@@ -315,10 +315,14 @@ export type GatewayFailureKind =
   "cancelled" | "conflict" | "denied" | "not-found" | "unavailable" | "unknown";
 
 export type GatewayFailureCode =
-  "role-not-allowed" | "service-account-name-exists";
+  | "default-workspace-bootstrap-failed"
+  | "default-workspace-bootstrap-cleanup-failed"
+  | "role-not-allowed"
+  | "service-account-name-exists";
 
 export class GatewayOperationError extends Error {
   readonly code?: GatewayFailureCode;
+  readonly detail?: string;
   readonly kind: GatewayFailureKind;
   readonly operationId?: string;
 
@@ -326,12 +330,14 @@ export class GatewayOperationError extends Error {
     kind: GatewayFailureKind,
     options: ErrorOptions & {
       code?: GatewayFailureCode;
+      detail?: string;
       operationId?: string;
     } = {},
   ) {
     super(`Gateway operation failed: ${kind}`, options);
     this.name = "GatewayOperationError";
     this.code = options.code;
+    this.detail = options.detail;
     this.kind = kind;
     this.operationId = options.operationId;
   }

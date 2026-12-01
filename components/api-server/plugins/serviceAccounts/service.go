@@ -333,8 +333,12 @@ func (s *service) Create(ctx context.Context, gatewayID, userID string, input Cr
 	account.Subject = provisioned.Subject
 	if input.Role == RoleUser && !input.SkipDefaultWorkspaceBootstrap {
 		if problem := s.bootstrapDefaultWorkspace(ctx, gateway, oidc, provisioned.Subject); problem != nil {
-			const safe = "default_workspace_bootstrap_failed"
-			_ = s.cleanupUndeliveredAccount(ctx, account, userID, safe)
+			if err := s.cleanupUndeliveredAccount(ctx, account, userID, problem.Code); err != nil {
+				return nil, &APIError{
+					Status: http.StatusInternalServerError, Code: "default_workspace_bootstrap_cleanup_failed",
+					Message: problem.Message + " HyperShell could not finish cleaning up the service account. Check the Service Accounts list before trying again.",
+				}
+			}
 			return nil, problem
 		}
 	}

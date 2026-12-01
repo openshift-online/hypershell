@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/logger"
 )
 
@@ -101,7 +102,7 @@ func (s *service) Bootstrap(ctx context.Context, input Input) *APIError {
 		return &APIError{Status: http.StatusInternalServerError, Code: "default_workspace_bootstrap_audit_failed", Message: "Default-workspace bootstrap could not be recorded"}
 	}
 	if bootstrapErr != nil {
-		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "OpenShell could not add the identity to the default workspace"}
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: pb.BootstrapFailureMessage(bootstrapErr)}
 	}
 	return nil
 }

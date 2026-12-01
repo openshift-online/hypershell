@@ -170,7 +170,7 @@ func (c *GRPCOpenShellClient) grpcTarget(ctx context.Context, endpoint, namespac
 	case "https":
 		clientCertificate, rootCAs, err := c.clientTLS(ctx, namespace)
 		if err != nil {
-			return "", nil, err
+			return "", nil, fmt.Errorf("%w: %w", errGatewayTLS, err)
 		}
 		tlsConfig := &tls.Config{
 			MinVersion: tls.VersionTLS12, RootCAs: rootCAs, Certificates: []tls.Certificate{clientCertificate},

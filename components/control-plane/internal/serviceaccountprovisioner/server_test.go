@@ -75,6 +75,17 @@ func TestBootstrapDefaultWorkspaceMapsInvalidRequestsToInvalidArgument(t *testin
 	}
 }
 
+func TestDefaultWorkspaceErrorReturnsOnlyRecognizedFailureStage(t *testing.T) {
+	err := defaultWorkspaceError(&defaultworkspace.BootstrapError{
+		Reason: pb.BootstrapGatewayDenied,
+		Cause:  status.Error(codes.PermissionDenied, "upstream returned super-secret"),
+	})
+	if status.Code(err) != codes.Internal || strings.Contains(err.Error(), "super-secret") ||
+		pb.BootstrapFailureMessage(err) != "The OpenShell gateway denied the bootstrap admin's request to add a default workspace member." {
+		t.Fatalf("defaultWorkspaceError() = %v", err)
+	}
+}
+
 func TestProvisionFailsClosedWithoutKeycloakConfiguration(t *testing.T) {
 	_, err := NewServer(&fakeProvider{}).Provision(t.Context(), &pb.ProvisionRequest{Spec: &pb.ServiceAccountSpec{}})
 	if status.Code(err) != codes.Unavailable {

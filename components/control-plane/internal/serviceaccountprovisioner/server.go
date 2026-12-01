@@ -233,13 +233,16 @@ func providerError(err error) error {
 }
 
 func defaultWorkspaceError(err error) error {
+	var bootstrapErr *defaultworkspace.BootstrapError
 	switch {
 	case errors.Is(err, defaultworkspace.ErrInvalidRequest):
 		return status.Error(codes.InvalidArgument, "default-workspace bootstrap request is invalid")
-	case errors.Is(err, context.Canceled):
+	case errors.Is(err, context.Canceled), status.Code(err) == codes.Canceled:
 		return status.Error(codes.Canceled, "default-workspace bootstrap canceled")
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), status.Code(err) == codes.DeadlineExceeded:
 		return status.Error(codes.DeadlineExceeded, "default-workspace bootstrap timed out")
+	case errors.As(err, &bootstrapErr):
+		return pb.BootstrapFailureStatus(bootstrapErr.Reason)
 	default:
 		return status.Error(codes.Internal, "default-workspace bootstrap failed")
 	}

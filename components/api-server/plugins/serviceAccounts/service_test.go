@@ -175,6 +175,20 @@ func TestCreateCanSkipDefaultWorkspaceBootstrap(t *testing.T) {
 	}
 }
 
+func TestCreateReportsIncompleteCleanupAfterBootstrapFailure(t *testing.T) {
+	dao := newMemoryDAO()
+	kc := &fakeKeycloak{configured: true, deleteErr: errors.New("private Keycloak error")}
+	bootstrap := &fakeDefaultWorkspaceBootstrap{problem: &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "Gateway rejected the membership.",
+	}}
+	svc := NewService(dao, fakeGateway{gateway: testGateway()}, testBindings("creator", "gateway:owner"), kc, bootstrap, db.NewNoOpLockFactory())
+	result, problem := svc.Create(t.Context(), "gateway-id", "creator", CreateInput{Name: "bot", Role: RoleUser})
+	if result != nil || problem == nil || problem.Status != http.StatusInternalServerError ||
+		problem.Code != "default_workspace_bootstrap_cleanup_failed" || strings.Contains(problem.Message, "private Keycloak error") {
+		t.Fatalf("Create() result = %#v, problem = %#v", result, problem)
+	}
+}
+
 func TestListEnrichesWorkspaceVisibilityForUserAccountsOnly(t *testing.T) {
 	dao := newMemoryDAO()
 	now := time.Now().UTC()

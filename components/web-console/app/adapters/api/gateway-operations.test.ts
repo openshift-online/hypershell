@@ -911,10 +911,43 @@ describe("gateway API operations adapter", () => {
     expect(failure).toBeInstanceOf(GatewayOperationError);
     expect(failure).toMatchObject({
       code: undefined,
+      detail: undefined,
       kind: "conflict",
       operationId: "operation-2",
     });
     expect((failure as Error).message).not.toContain("raw provider detail");
+  });
+
+  it("preserves the user-facing workspace bootstrap failure detail", async () => {
+    const detail =
+      "HyperShell could not connect to the OpenShell gateway to add a default workspace member.";
+    serviceAccountApi.create.mockRejectedValue(
+      new SDKAPIError({
+        code: "default_workspace_bootstrap_failed",
+        href: "",
+        id: "",
+        kind: "Error",
+        operation_id: "operation-1",
+        reason: detail,
+        status_code: 503,
+      }),
+    );
+
+    await expect(
+      controlPlane.createOpenShellGatewayServiceAccount(
+        "gateway-1",
+        {
+          expiresAt: "2026-11-19T12:00:00Z",
+          name: "deploy-bot",
+          role: "openshell-user",
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "default-workspace-bootstrap-failed",
+      detail,
+      kind: "unavailable",
+    });
   });
 
   it("maps the gateway access list to a domain page with joined fields", async () => {

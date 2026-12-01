@@ -376,6 +376,15 @@ function gatewayFailureKind(statusCode: number): GatewayFailureKind {
 }
 
 function gatewayFailureCode(code: string): GatewayFailureCode | undefined {
+  if (
+    code === "default_workspace_bootstrap_failed" ||
+    code === "default_workspace_bootstrap_unavailable"
+  ) {
+    return "default-workspace-bootstrap-failed";
+  }
+  if (code === "default_workspace_bootstrap_cleanup_failed") {
+    return "default-workspace-bootstrap-cleanup-failed";
+  }
   if (code === "service_account_name_exists") {
     return "service-account-name-exists";
   }
@@ -390,9 +399,15 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
     return await task();
   } catch (error) {
     if (error instanceof SDKAPIError) {
+      const code = gatewayFailureCode(error.code);
       throw new GatewayOperationError(gatewayFailureKind(error.statusCode), {
         cause: error,
-        code: gatewayFailureCode(error.code),
+        code,
+        detail:
+          code === "default-workspace-bootstrap-failed" ||
+          code === "default-workspace-bootstrap-cleanup-failed"
+            ? error.reason
+            : undefined,
         operationId: error.operationId || undefined,
       });
     }
