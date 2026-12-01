@@ -13,9 +13,12 @@ import {
   type RateCardSource,
   type RateCardState,
 } from "../src/cost-rate-card.js";
-
-const testSessionSecret =
-  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+import {
+  createMemorySessionRepository,
+  type MemorySessionRepository,
+  signIn,
+  testSessionSecret,
+} from "./session-fixture.js";
 
 function listen(server: Server): Promise<string> {
   return new Promise((resolve) => {
@@ -75,6 +78,7 @@ describe("cost metrics routes", () => {
   let apiOrigin: string;
   let prometheusOrigin: string;
   let oidcIssuer: string;
+  let repository: MemorySessionRepository;
   let prometheusQueries: string[];
   let apiRequests: string[];
   let gateways: {
@@ -94,6 +98,7 @@ describe("cost metrics routes", () => {
   >;
 
   beforeEach(async () => {
+    repository = createMemorySessionRepository();
     prometheusQueries = [];
     apiRequests = [];
     gateways = [
@@ -275,18 +280,20 @@ describe("cost metrics routes", () => {
       webVersion: "unknown",
       webBuildTime: "unknown",
     };
-    return buildApp(config, undefined, staticRates(rates));
+    return buildApp(config, undefined, staticRates(rates), repository);
   }
 
-  function cookie(username: string, roles: string[] = ["hypershell-users"]) {
-    const session = app.createSecureSession({
+  function cookie(
+    username: string,
+    roles: string[] = ["hypershell-users"],
+  ): Promise<string> {
+    return signIn(repository, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       preferredUsername: username,
       roles,
       sub: `sub-${username}`,
     });
-    return `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
   }
 
   // Verifies: WEB-COST-02.01
@@ -294,7 +301,7 @@ describe("cost metrics routes", () => {
     app = await buildTestApp();
     for (const route of ["summary", "breakdown", "gateways"]) {
       const response = await app.inject({
-        headers: { cookie: cookie("alice") },
+        headers: { cookie: await cookie("alice") },
         method: "GET",
         url: `/api/metrics/cost/${route}`,
       });
@@ -307,7 +314,7 @@ describe("cost metrics routes", () => {
   it("returns not-configured without a rate card", async () => {
     app = await buildTestApp({ status: "not-configured" });
     const response = await app.inject({
-      headers: { cookie: cookie("admin", ["platform:admin"]) },
+      headers: { cookie: await cookie("admin", ["platform:admin"]) },
       method: "GET",
       url: "/api/metrics/cost/summary",
     });
@@ -327,7 +334,7 @@ describe("cost metrics routes", () => {
   it("serves the platform summary to an admin without exposing rates", async () => {
     app = await buildTestApp();
     const response = await app.inject({
-      headers: { cookie: cookie("admin", ["platform:admin"]) },
+      headers: { cookie: await cookie("admin", ["platform:admin"]) },
       method: "GET",
       url: "/api/metrics/cost/summary",
     });
@@ -347,7 +354,7 @@ describe("cost metrics routes", () => {
   it("charges each gateway to its oldest owner and scopes queries", async () => {
     app = await buildTestApp();
     const summary = await app.inject({
-      headers: { cookie: cookie("alice") },
+      headers: { cookie: await cookie("alice") },
       method: "GET",
       url: "/api/metrics/cost/me/summary",
     });
@@ -370,7 +377,7 @@ describe("cost metrics routes", () => {
     }
 
     const bob = await app.inject({
-      headers: { cookie: cookie("bob") },
+      headers: { cookie: await cookie("bob") },
       method: "GET",
       url: "/api/metrics/cost/me/gateways",
     });
@@ -398,7 +405,7 @@ describe("cost metrics routes", () => {
   it("hides workspaces on gateways the caller only views", async () => {
     app = await buildTestApp();
     const response = await app.inject({
-      headers: { cookie: cookie("alice") },
+      headers: { cookie: await cookie("alice") },
       method: "GET",
       url: "/api/metrics/cost/me/gateways",
     });
@@ -409,7 +416,7 @@ describe("cost metrics routes", () => {
   it("shows an admin only their own bindings in My cost", async () => {
     app = await buildTestApp();
     const response = await app.inject({
-      headers: { cookie: cookie("dave", ["platform:admin"]) },
+      headers: { cookie: await cookie("dave", ["platform:admin"]) },
       method: "GET",
       url: "/api/metrics/cost/me/summary",
     });

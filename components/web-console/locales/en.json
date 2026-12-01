@@ -5015,6 +5015,18 @@
     "defaultMessage": "Loading session",
     "description": "Accessible label for the session loading spinner."
   },
+  "app.session.unavailable.body": {
+    "defaultMessage": "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+    "description": "Recovery guidance shown when the BFF session store is temporarily unavailable."
+  },
+  "app.session.unavailable.retry": {
+    "defaultMessage": "Retry",
+    "description": "Button that re-reads the browser session while the session store is unavailable."
+  },
+  "app.session.unavailable.title": {
+    "defaultMessage": "Service temporarily unavailable",
+    "description": "Heading shown when the BFF session store is temporarily unavailable."
+  },
   "app.skipToContent": {
     "defaultMessage": "Skip to content",
     "description": "Accessibility link that moves focus to the main page content."
