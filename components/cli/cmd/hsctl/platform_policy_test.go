@@ -58,7 +58,9 @@ func policyServer(t *testing.T, responses map[string]func(w http.ResponseWriter)
 
 func runHsctl(t *testing.T, argv ...string) (string, error) {
 	t.Helper()
-	commands.ResetFlags(root)
+	if err := commands.ResetFlags(root); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	root.SetArgs(argv)
 	root.SetOut(&out)

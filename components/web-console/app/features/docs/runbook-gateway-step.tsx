@@ -625,8 +625,27 @@ export function RunbookGatewayStep({
     [],
   );
 
+  // Starts the step over with a choice: no response of an earlier run applies.
+  const resetStep = useCallback((next: string) => {
+    runTokenRef.current += 1;
+    runActiveRef.current = false;
+    lastStageRef.current = undefined;
+    entryRef.current?.finish({ exitCode: 130 });
+    entryRef.current = undefined;
+    setChoice(next);
+    setActiveGatewayId(undefined);
+    setPhase("idle");
+    setFailed(false);
+    setLines([]);
+    setSessionExpired(false);
+    setTerminalEntryId(undefined);
+  }, []);
+
   // Polled detail responses report lifecycle changes through a query cache
-  // subscription, so the effect itself never sets state synchronously.
+  // subscription, so the effect itself never sets state synchronously. When
+  // the followed gateway no longer exists (for example, the reader deleted it
+  // in the hsctl terminal), the step starts over instead of showing the last
+  // cached record (WEB-TERM-07.01).
   useEffect(() => {
     if (activeGatewayId === undefined) {
       return;
@@ -635,9 +654,20 @@ export function RunbookGatewayStep({
     return queryClient.getQueryCache().subscribe((event) => {
       if (
         event.type !== "updated" ||
-        event.action.type !== "success" ||
         JSON.stringify(event.query.queryKey) !== activeKey
       ) {
+        return;
+      }
+      if (event.action.type === "error") {
+        if (failureKindOf(event.action.error) === "not-found") {
+          if (runActiveRef.current) {
+            finishRun(false, "not-found");
+          }
+          resetStep(newGatewayChoice);
+        }
+        return;
+      }
+      if (event.action.type !== "success") {
         return;
       }
       const data = event.query.state.data as GatewayRecord | undefined;
@@ -645,7 +675,7 @@ export function RunbookGatewayStep({
         reportStage(data);
       }
     });
-  }, [activeGatewayId, queryClient, reportStage]);
+  }, [activeGatewayId, finishRun, queryClient, reportStage, resetStep]);
 
   // Until availability answers (or for a signed-out reader), show the first
   // production placement rather than the local development one.
@@ -832,21 +862,7 @@ export function RunbookGatewayStep({
       gatewayName={gateway?.name}
       hasTerminalEntry={terminalEntryId !== undefined}
       name={name}
-      onChoiceChange={(next) => {
-        // A new choice starts over: no response of an earlier run applies.
-        runTokenRef.current += 1;
-        runActiveRef.current = false;
-        lastStageRef.current = undefined;
-        entryRef.current?.finish({ exitCode: 130 });
-        entryRef.current = undefined;
-        setChoice(next);
-        setActiveGatewayId(undefined);
-        setPhase("idle");
-        setFailed(false);
-        setLines([]);
-        setSessionExpired(false);
-        setTerminalEntryId(undefined);
-      }}
+      onChoiceChange={resetStep}
       onNameChange={setName}
       onOpenInTerminal={() => {
         terminal.open(

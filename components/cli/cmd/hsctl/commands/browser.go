@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -180,21 +181,35 @@ func localOnlyFlagError(cmd *cobra.Command) error {
 
 // ResetFlags restores every flag in the tree to its default and marks it unset,
 // so a flag given to one run of a package-level command does not leak into the
-// next run (CLI-WASM-02).
-func ResetFlags(cmd *cobra.Command) {
+// next run (CLI-WASM-02). It reports every flag whose default does not parse
+// back, because such a flag would keep the previous run's value.
+//
+// pflag slice flags remember internally that they were set, so a later run that
+// sets one again appends to the restored default. That is harmless for an empty
+// default; the drift tests require a slice flag with a non-empty default to be
+// local-only in the browser.
+func ResetFlags(cmd *cobra.Command) error {
+	var errs []error
 	reset := func(f *pflag.Flag) {
+		var err error
 		if slice, ok := f.Value.(pflag.SliceValue); ok {
-			_ = slice.Replace(sliceDefault(f.DefValue))
+			err = slice.Replace(sliceDefault(f.DefValue))
 		} else {
-			_ = f.Value.Set(f.DefValue)
+			err = f.Value.Set(f.DefValue)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("reset %s --%s to its default %q: %w", cmd.CommandPath(), f.Name, f.DefValue, err))
 		}
 		f.Changed = false
 	}
 	cmd.Flags().VisitAll(reset)
 	cmd.PersistentFlags().VisitAll(reset)
 	for _, sub := range cmd.Commands() {
-		ResetFlags(sub)
+		if err := ResetFlags(sub); err != nil {
+			errs = append(errs, err)
+		}
 	}
+	return errors.Join(errs...)
 }
 
 // sliceDefault parses the "[a,b]" default pflag records for slice flags.

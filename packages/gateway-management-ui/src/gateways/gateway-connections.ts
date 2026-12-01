@@ -259,15 +259,6 @@ export function buildInferenceSetCommand(
 }
 
 /**
- * Builds a complete shell script for creating an OpenShell sandbox with resource limits.
- * Returns a multi-line string containing:
- * 1. DRIVER_CONFIG variable assignment with JSON resource specification
- * 2. openshell sandbox create command referencing $DRIVER_CONFIG
- *
- * The DRIVER_CONFIG variable is extracted into a shell variable for readability,
- * avoiding an unwieldy inline JSON argument in the command itself.
- */
-/**
  * The `--driver-config-json` value that sets the console's standard sandbox
  * resource requests and limits (WEB-UIEX-05). The docs runbooks reuse it so
  * every console surface proposes the same sandbox resources.
@@ -284,6 +275,15 @@ export function buildSandboxDriverConfigJson(): string {
   });
 }
 
+/**
+ * Builds a complete shell script for creating an OpenShell sandbox with resource limits.
+ * Returns a multi-line string containing:
+ * 1. DRIVER_CONFIG variable assignment with JSON resource specification
+ * 2. openshell sandbox create command referencing $DRIVER_CONFIG
+ *
+ * The DRIVER_CONFIG variable is extracted into a shell variable for readability,
+ * avoiding an unwieldy inline JSON argument in the command itself.
+ */
 export function buildSandboxCreateCommand(
   name: string = sandboxName,
   model: string = claudeModel,

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import type { HsctlWorkerResponse } from "./hsctl-worker-protocol";
+import type { HsctlWorkerResponse } from "./terminal-worker-protocol";
 
 const posted: HsctlWorkerResponse[] = [];
 const fetchMock = vi.fn();

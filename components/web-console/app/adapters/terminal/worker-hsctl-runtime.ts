@@ -13,7 +13,7 @@ import {
   isHsctlWorkerResponse,
   type HsctlWorkerRequest,
   type HsctlWorkerResponse,
-} from "./hsctl-worker-protocol";
+} from "./terminal-worker-protocol";
 
 /** The subset of `Worker` this adapter uses, for tests and alternatives. */
 export interface HsctlWorkerHandle {

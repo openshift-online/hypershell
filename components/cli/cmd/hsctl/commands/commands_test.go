@@ -89,7 +89,9 @@ func TestResetFlagsRestoresDefaults(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	ResetFlags(root)
+	if err := ResetFlags(root); err != nil {
+		t.Fatal(err)
+	}
 
 	if search != "" || yes || len(params) != 0 {
 		t.Errorf("after reset search=%q yes=%t parameter=%q, want defaults", search, yes, params)
@@ -99,5 +101,20 @@ func TestResetFlagsRestoresDefaults(t *testing.T) {
 	}
 	if cmd.Flags().Lookup("search").Changed {
 		t.Error("--search still marked as set")
+	}
+}
+
+// A flag whose default does not parse back would keep the previous run's value,
+// so ResetFlags must report it instead of ignoring it.
+// Verifies: CLI-WASM-02.01
+func TestResetFlagsReportsADefaultThatDoesNotParse(t *testing.T) {
+	var labels map[string]string
+	cmd := leaf("gateways", "List gateways")
+	cmd.Flags().StringToStringVar(&labels, "label", map[string]string{}, "")
+	root := tree(cmd)
+
+	err := ResetFlags(root)
+	if err == nil || !strings.Contains(err.Error(), "--label") {
+		t.Fatalf("ResetFlags error = %v, want one naming --label", err)
 	}
 }

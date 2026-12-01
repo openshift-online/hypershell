@@ -18,6 +18,7 @@ import {
   terminalOperations,
   terminalPreferences,
 } from "../../composition/terminal-composition";
+import { platformPolicyQueryRoot } from "../platform-policies/platform-policy-query-keys";
 import { useSession } from "../shell/use-session";
 import {
   createTerminalStore,
@@ -119,8 +120,13 @@ export function TerminalProvider({
     createTerminalStore({
       ...(lineLimit === undefined ? {} : { lineLimit }),
       onGatewayStateMayHaveChanged: () => {
-        // Covers the detail, list, and homepage summary roots.
+        // Covers the gateway detail, list, and homepage summary roots
+        // (WEB-TERM-07). hsctl also changes platform gateway policies, so an
+        // open policy page refreshes too.
         void queryClient.invalidateQueries({ queryKey: ["gateways"] });
+        void queryClient.invalidateQueries({
+          queryKey: platformPolicyQueryRoot,
+        });
       },
       operations,
     }),

@@ -137,3 +137,38 @@ func TestFileFlagsAreLocalOnlyInTheBrowser(t *testing.T) {
 	}
 	walk(root, "")
 }
+
+// Every flag of every command must parse its own default back, or the browser
+// module could not reset it between commands (CLI-WASM-02).
+// Verifies: CLI-WASM-02.01
+func TestEveryFlagResetsToItsDefault(t *testing.T) {
+	if err := commands.ResetFlags(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A pflag slice flag that was set once appends to its restored default the next
+// time it is set, so in the long-lived browser module a slice flag with a
+// non-empty default must belong to a local-only command.
+// Verifies: CLI-WASM-02.01
+func TestSliceFlagsWithDefaultsAreLocalOnly(t *testing.T) {
+	var walk func(cmd *cobra.Command, path string)
+	walk = func(cmd *cobra.Command, path string) {
+		if path != "" && !commands.IsLocalOnlyPath(path) {
+			cmd.NonInheritedFlags().VisitAll(func(f *pflag.Flag) {
+				if _, ok := f.Value.(pflag.SliceValue); ok && f.DefValue != "" && f.DefValue != "[]" {
+					t.Errorf("hsctl %s --%s is a slice flag with the default %s; give it an empty default "+
+						"or make the command local-only in the browser", path, f.Name, f.DefValue)
+				}
+			})
+		}
+		for _, c := range cmd.Commands() {
+			child := c.Name()
+			if path != "" {
+				child = path + " " + child
+			}
+			walk(c, child)
+		}
+	}
+	walk(root, "")
+}

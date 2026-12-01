@@ -343,6 +343,46 @@ describe("runbook pages", () => {
     expect(terminal.open).toHaveBeenCalledWith({ entryId: "entry-1" });
   });
 
+  // Verifies: WEB-TERM-07.01
+  it("starts the step over when the followed gateway is deleted elsewhere", async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+    const operations = fakeOperations({
+      getGateway: vi.fn(() =>
+        deleted
+          ? Promise.reject(new GatewayOperationError("not-found"))
+          : Promise.resolve({ ...runningGateway, name: "team-gateway" }),
+      ),
+    });
+    const { onGatewayChange, queryClient } = renderStep(operations, {
+      prefillName: "team-gateway",
+    });
+
+    const run = await screen.findByRole("button", { name: "Run" });
+    await waitFor(() => {
+      expect(run.getAttribute("aria-disabled") === "true").toBe(false);
+    });
+    await user.click(run);
+    expect(
+      await screen.findByRole("button", { name: "Re-check" }),
+    ).toBeTruthy();
+    expect(onGatewayChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "gw-1", phase: "Running" }),
+    );
+
+    // A terminal delete invalidates the gateway queries (WEB-TERM-07); the
+    // refetch answers not found, and the runbook must not keep the old record.
+    deleted = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["gateways"] });
+    });
+
+    expect(await screen.findByRole("button", { name: "Run" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Re-check" })).toBeNull();
+    expect(screen.queryByText(/Status: Running/u)).toBeNull();
+    expect(onGatewayChange).toHaveBeenLastCalledWith(undefined);
+  });
+
   // Verifies: WEB-UDOC-06.02
   it("shows the Connection tab gateway command once the gateway runs", async () => {
     const user = userEvent.setup();

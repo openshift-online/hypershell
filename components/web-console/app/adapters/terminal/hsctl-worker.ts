@@ -17,7 +17,7 @@ import {
   type HsctlWorkerLoadStage,
   type HsctlWorkerRequest,
   type HsctlWorkerResponse,
-} from "./hsctl-worker-protocol";
+} from "./terminal-worker-protocol";
 
 interface GoProgram {
   readonly importObject: WebAssembly.Imports;

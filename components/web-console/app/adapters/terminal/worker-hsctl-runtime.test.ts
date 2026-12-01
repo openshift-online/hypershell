@@ -4,7 +4,7 @@ import { HsctlRuntimeError } from "../../application/terminal/terminal-operation
 import type {
   HsctlWorkerRequest,
   HsctlWorkerResponse,
-} from "./hsctl-worker-protocol";
+} from "./terminal-worker-protocol";
 import {
   createWorkerHsctlRuntime,
   type HsctlWorkerHandle,

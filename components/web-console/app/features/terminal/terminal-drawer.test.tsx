@@ -542,6 +542,9 @@ describe("terminal drawer", () => {
     await waitFor(() => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["gateways"] });
     });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["platform-policies"],
+    });
   });
 
   // Verifies: WEB-TERM-10.02

@@ -86,6 +86,26 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   OpenShell release the fleet runs.
 - The online external-link check skips `gitlab.cee.redhat.com` (VPN-only).
 
+**Second pass (2026-12-01, rebased on main):**
+
+- CI: the dev-server Playwright journeys counted the main-thread
+  `hsctl-worker-protocol.ts` source module as a runtime asset; renamed it to
+  `terminal-worker-protocol.ts`. The refusal journey's rule locator is exact.
+- WEB-TERM-07.01: a runbook Step 1 that follows a gateway deleted elsewhere
+  (for example `hsctl delete gateway` in the terminal) now starts over instead
+  of showing the last cached record (`runbook-page.test.tsx`).
+- CLI-WASM-02: `commands.ResetFlags` reports a flag whose default does not parse
+  back, and the bridge refuses to run with leftover flags; drift tests require
+  every flag to reset and slice flags with non-empty defaults to be local-only.
+- Terminal mutations also invalidate the platform policy queries.
+- WEB-UDOC-13: home, install, and refusal pages have signed-out, signed-in, and
+  session-error stories rendered in the application shell.
+- Open follow-ups (no spec change made): runtime config key casing
+  (`hsctl_download_base_url` follows the spec), WEB-TERM-14 cross-browser
+  production-BFF journeys (dev-server journeys plus BFF `inject` tests today),
+  terminal correlation IDs on API requests, and the public SPA document's build
+  metadata.
+
 ### PlatformGatewayPolicy / Cedar (complete, e2e verified, branch spec/HYPERSHELL-1151-policy-mockups, PR #1159, issue #1151)
 
 Scoped reconciliation of the PlatformGatewayPolicy spec set introduced by #1148

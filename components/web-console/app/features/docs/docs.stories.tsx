@@ -1,7 +1,12 @@
 import type { GatewayRecord } from "@openshift-online/hypershell-gateway-management-ui";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { MemoryRouter } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
 
+import type { BrowserSession } from "../../adapters/session/session-adapter";
+import { ApplicationShell } from "../shell/application-shell";
+import { sessionQueryKey } from "../shell/use-session";
 import { DocsHomeSurface } from "./docs-home-page";
 import { InstallHsctlSurface } from "./install-hsctl-page";
 import { ResourceLimitsSurface } from "./resource-limits-page";
@@ -18,13 +23,99 @@ import { RunbookPageSurface } from "./runbook-page";
  * specs/web-console/mockups/docs/).
  */
 
+/*
+ * The docs pages render the same content for every reader; the session only
+ * changes the application masthead (a sign-in action in place of the user
+ * identity) and the executable cells (WEB-UDOC-03). Page session stories
+ * therefore render inside the application shell with a seeded session. A
+ * session resource that cannot be read renders as signed out.
+ */
+type DocsStorySession = "session-error" | "signed-in" | "signed-out";
+
+const signedInSession: BrowserSession = {
+  authEnabled: true,
+  authenticated: true,
+  roles: ["hypershell-users"],
+  user: { name: "Ada Lovelace", preferredUsername: "ada" },
+};
+
+const signedOutSession: BrowserSession = {
+  authEnabled: true,
+  authenticated: false,
+  roles: [],
+};
+
+function createSessionQueryClient(session: DocsStorySession): QueryClient {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      mutations: { retry: false },
+      queries: { retry: false },
+    },
+  });
+  if (session === "session-error") {
+    // The in-flight request is shared with the shell's session query, so the
+    // shell sees the failure instead of reading the session resource itself.
+    void queryClient.prefetchQuery({
+      queryFn: () => Promise.reject(new Error("Session resource unavailable")),
+      queryKey: sessionQueryKey,
+    });
+  } else {
+    queryClient.setQueryData(
+      sessionQueryKey,
+      session === "signed-in" ? signedInSession : signedOutSession,
+    );
+  }
+  return queryClient;
+}
+
+function DocsInShell({
+  children,
+  path,
+  session,
+}: {
+  children: ReactNode;
+  path: string;
+  session: DocsStorySession;
+}) {
+  const [queryClient] = useState(() => createSessionQueryClient(session));
+  return (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<ApplicationShell />}>
+            <Route element={children} path="*" />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+function shellStory(
+  path: string,
+  session: DocsStorySession,
+  page: () => ReactNode,
+): Story {
+  return {
+    parameters: { docsShell: true },
+    render: () => (
+      <DocsInShell path={path} session={session}>
+        {page()}
+      </DocsInShell>
+    ),
+  };
+}
+
 const meta = {
   decorators: [
-    (Story) => (
-      <MemoryRouter>
+    (Story, context) =>
+      context.parameters.docsShell === true ? (
         <Story />
-      </MemoryRouter>
-    ),
+      ) : (
+        <MemoryRouter>
+          <Story />
+        </MemoryRouter>
+      ),
   ],
   parameters: { layout: "fullscreen" },
   title: "Production/Docs",
@@ -103,9 +194,13 @@ function runbookStory(
   };
 }
 
-export const HomeSignedOut: Story = { render: () => <DocsHomeSurface /> };
+const homePage = () => <DocsHomeSurface />;
 
-export const HomeSignedIn: Story = { render: () => <DocsHomeSurface /> };
+export const HomeSignedOut = shellStory("/docs", "signed-out", homePage);
+
+export const HomeSignedIn = shellStory("/docs", "signed-in", homePage);
+
+export const HomeSessionError = shellStory("/docs", "session-error", homePage);
 
 export const RunbookSignedOut = runbookStory({ session: "signed-out" });
 
@@ -216,3 +311,56 @@ export const RefusalWithContext: Story = {
 export const RefusalWithoutContext: Story = {
   render: () => <ResourceLimitsSurface context={{}} />,
 };
+
+const installPath = "/docs/cli/install-hsctl";
+const installPage = () => (
+  <InstallHsctlSurface
+    onOpenTerminal={() => undefined}
+    onSelectOs={() => undefined}
+    selectedOs="linux"
+  />
+);
+
+export const InstallSignedOut = shellStory(
+  installPath,
+  "signed-out",
+  installPage,
+);
+
+export const InstallSignedIn = shellStory(
+  installPath,
+  "signed-in",
+  installPage,
+);
+
+export const InstallSessionError = shellStory(
+  installPath,
+  "session-error",
+  installPage,
+);
+
+const refusalPath =
+  "/docs/refusals/resource-limits?policy=sandbox-cpu-limit&gateway=team-a";
+const refusalPage = () => (
+  <ResourceLimitsSurface
+    context={{ gateway: "team-a", policy: "sandbox-cpu-limit" }}
+  />
+);
+
+export const RefusalSignedOut = shellStory(
+  refusalPath,
+  "signed-out",
+  refusalPage,
+);
+
+export const RefusalSignedIn = shellStory(
+  refusalPath,
+  "signed-in",
+  refusalPage,
+);
+
+export const RefusalSessionError = shellStory(
+  refusalPath,
+  "session-error",
+  refusalPage,
+);

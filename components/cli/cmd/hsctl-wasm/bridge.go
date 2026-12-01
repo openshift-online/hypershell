@@ -143,7 +143,13 @@ func (b *bridge) execute(argv []string) (res result) {
 		return newSessionClient(origin, b.transport, call)
 	})
 
-	commands.ResetFlags(b.root)
+	if err := commands.ResetFlags(b.root); err != nil {
+		// Running with a flag left over from the previous command could act on
+		// the wrong values, so refuse instead (CLI-WASM-02).
+		fmt.Fprintf(os.Stderr, "Error: can't reset the command flags: %s\n", err)
+		res.exitCode = 1
+		return res
+	}
 	b.root.SetArgs(append([]string{}, argv...))
 	// Standard input is empty and not a terminal, so a command that asks for
 	// confirmation needs --yes, as in a script (CLI-WASM-02).

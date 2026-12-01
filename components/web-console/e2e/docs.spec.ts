@@ -72,7 +72,9 @@ test("a signed-out reader opens a refusal link without signing in", async ({
       name: "Your sandbox asked for too much CPU or memory",
     }),
   ).toBeVisible();
-  await expect(page.getByText("Rule: sandbox-cpu-limit")).toBeVisible();
+  await expect(
+    page.getByText("Rule: sandbox-cpu-limit", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText("openshell sandbox create --name my-sandbox").first(),
   ).toBeVisible();
