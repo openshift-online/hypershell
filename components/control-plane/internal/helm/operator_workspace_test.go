@@ -62,3 +62,45 @@ func TestOperatorWorkspaceConfiguration(t *testing.T) {
 		t.Fatal("operator mode without an explicit trust configuration must fail closed")
 	}
 }
+
+// Verifies: OSG-OPWS-03.02
+func TestOperatorSettingsHashCoversEveryRenderedInput(t *testing.T) {
+	base := func() *OperatorSettings {
+		return OperatorSettingsFor(&OperatorWorkspaceConfig{
+			NamespaceLabelKey: "hypershell.io/gateway",
+			AllowedPodLabels:  []string{"openclaw.dev/*", "app.kubernetes.io/name"},
+		}, "hypershell.io/gateway", "openshell-sandbox")
+	}
+	if got, want := base().Hash(), base().Hash(); got != want {
+		t.Fatalf("identical settings must hash identically, got %q want %q", got, want)
+	}
+	for name, mutate := range map[string]func(*OperatorSettings){
+		"added pod label": func(s *OperatorSettings) {
+			s.Workspace.AllowedPodLabels = append(s.Workspace.AllowedPodLabels, "app.kubernetes.io/managed-by")
+		},
+		// The rendered gateway.toml keeps the configured order, so a reordering is
+		// a rendered-config change and must not compare equal.
+		"reordered pod labels": func(s *OperatorSettings) {
+			s.Workspace.AllowedPodLabels[0], s.Workspace.AllowedPodLabels[1] = s.Workspace.AllowedPodLabels[1], s.Workspace.AllowedPodLabels[0]
+		},
+		"driver configuration":    func(s *OperatorSettings) { s.Workspace.AllowDriverConfig = true },
+		"resource admission":      func(s *OperatorSettings) { s.Workspace.DisableResourceAdmission = true },
+		"client-certificate auth": func(s *OperatorSettings) { s.Workspace.MTLSAuth = true },
+		"namespace label key":     func(s *OperatorSettings) { s.NamespaceLabelKey = "example.org/workspace" },
+		"sandbox runtime class":   func(s *OperatorSettings) { s.SandboxRuntimeClass = "kata" },
+	} {
+		changed := base()
+		mutate(changed)
+		if changed.Hash() == base().Hash() {
+			t.Errorf("a change to the %s must change the settings hash", name)
+		}
+	}
+	// namespaceLabelKey inside the JSON only validates the configuration; the
+	// selector key above is what the chart renders, and startup requires the two
+	// to match. Re-rendering for the unused copy would roll pods for nothing.
+	validationOnly := base()
+	validationOnly.Workspace.NamespaceLabelKey = "example.org/workspace"
+	if validationOnly.Hash() != base().Hash() {
+		t.Fatal("a validation-only field must not change the settings hash")
+	}
+}

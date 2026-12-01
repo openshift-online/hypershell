@@ -945,6 +945,51 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 	}
 }
 
+// TestBuild_RenderedSettingsHashAnnotation proves the values carry the
+// deployment-settings hash the controller compares on a converged gateway
+// (OSG-OPWS-03.02, OSG-CORE-20), that a change to an administrator setting
+// changes it, and that every workspace mode records one, because the
+// deployment-wide allowlist reaches every mode.
+func TestBuild_RenderedSettingsHashAnnotation(t *testing.T) {
+	recorded := func(t *testing.T, builder ValuesBuilder) interface{} {
+		t.Helper()
+		if builder.Namespace == "" {
+			builder.Namespace = "openshell-deadbeefdeadbeef"
+		}
+		values, err := builder.Build()
+		if err != nil {
+			t.Fatalf("Build() returned error: %v", err)
+		}
+		annotations, _ := values["podAnnotations"].(map[string]interface{})
+		want := RenderedSettingsFor(builder.Gateway.WorkspaceMode, builder.AllowedPodLabels,
+			builder.OperatorWorkspace, builder.OperatorNamespaceLabelKey, builder.OperatorSandboxRuntimeClass).Hash()
+		if got := annotations[RenderedSettingsHashAnnotation]; got != want {
+			t.Fatalf("podAnnotations[%s] = %v, want the hash of the settings it rendered (%s)", RenderedSettingsHashAnnotation, got, want)
+		}
+		return annotations[RenderedSettingsHashAnnotation]
+	}
+	operatorWorkspace := &OperatorWorkspaceConfig{NamespaceLabelKey: "hypershell.io/gateway", AllowedPodLabels: []string{"openclaw.dev/*"}}
+
+	for _, mode := range []string{"shared", "managed", "operator"} {
+		builder := func(labels ...string) ValuesBuilder {
+			return ValuesBuilder{
+				Gateway:                     GatewayConfig{WorkspaceMode: mode, Image: "quay.io/test/gateway:v1"},
+				AllowedPodLabels:            labels,
+				OperatorWorkspace:           operatorWorkspace,
+				OperatorNamespaceLabelKey:   "hypershell.io/gateway",
+				OperatorSandboxRuntimeClass: "openshell-sandbox",
+			}
+		}
+		unset, changed := recorded(t, builder()), recorded(t, builder("openclaw.dev/*", "app.kubernetes.io/name"))
+		if unset == changed {
+			t.Fatalf("%s gateway: a changed GATEWAY_ALLOWED_POD_LABELS must change the recorded settings hash", mode)
+		}
+		if again := recorded(t, builder("openclaw.dev/*", "app.kubernetes.io/name")); again != changed {
+			t.Fatalf("%s gateway: unchanged settings must record the same hash, got %v then %v", mode, changed, again)
+		}
+	}
+}
+
 // TestBuild_WorkspaceModeRendersInChart guards the value path end-to-end: the
 // control-plane-built values must reach the chart's rendered gateway.toml as
 // workspace_mode = "managed" and the derived gateway_id must land in both the
@@ -1031,6 +1076,12 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 			if mode == "managed" {
 				want = append(want, `gateway_id = "deadbeefdeadbeef"`)
 			}
+			// The settings hash must reach the pod template, where the controller
+			// compares it on a converged gateway and where a change rolls the pods
+			// (OSG-OPWS-03.02, OSG-CORE-20). Every workspace mode records one, since
+			// the deployment-wide allowlist reaches every mode.
+			want = append(want, RenderedSettingsHashAnnotation+`: `+RenderedSettingsFor(builder.Gateway.WorkspaceMode, builder.AllowedPodLabels,
+				builder.OperatorWorkspace, builder.OperatorNamespaceLabelKey, builder.OperatorSandboxRuntimeClass).Hash())
 			if mode == "operator" {
 				want = append(want, `operator_namespace_label = "hypershell.io/gateway=openshell-deadbeefdeadbeef"`, fmt.Sprintf("allow_driver_config = %t", tc.optIn))
 				want = append(want, fmt.Sprintf("[openshell.drivers.kubernetes.resource_admission]\n    enabled = %t", !tc.optIn), fmt.Sprintf("[openshell.gateway.mtls_auth]\n    enabled = %t", tc.optIn))

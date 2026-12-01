@@ -165,9 +165,5 @@ func (r *GatewayReconciler) policyDefaultsNeedUpdate(ctx context.Context, namesp
 	if err != nil {
 		return false, fmt.Errorf("policy interceptor fleet defaults: %w", err)
 	}
-	var kube kubernetes.Interface = r.clientset
-	if r.policyKubeOverride != nil {
-		kube = r.policyKubeOverride
-	}
-	return gateway.PolicyDefaultsHashNeedsUpdate(ctx, kube, namespace, d.Hash())
+	return gateway.PolicyDefaultsHashNeedsUpdate(ctx, r.driftKubeClient(), namespace, d.Hash())
 }

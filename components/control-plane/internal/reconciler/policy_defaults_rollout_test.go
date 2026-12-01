@@ -55,7 +55,7 @@ func newRolloutReconciler(t *testing.T, gatewayID, renderedHash, cpuRequest stri
 	r := &GatewayReconciler{
 		active:                make(map[string]struct{}),
 		dynamicClient:         fakedynamic.NewSimpleDynamicClient(runtime.NewScheme()),
-		policyKubeOverride:    kube,
+		kubeOverride:          kube,
 		controlPlaneNamespace: "hypershell-system",
 		keycloakClient:        keycloak.NewClient(mockKC.server.URL, mockKC.realm, mockKC.adminClient, mockKC.adminSecret),
 		gatewayClientOverride: client,

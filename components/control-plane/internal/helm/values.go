@@ -295,6 +295,12 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 		setNestedValue(values, b.OperatorWorkspace.AllowDriverConfig, "server", "drivers", "kubernetes", "allowDriverConfig")
 		setNestedValue(values, !b.OperatorWorkspace.DisableResourceAdmission, "server", "drivers", "kubernetes", "resourceAdmission", "enabled")
 		setNestedValue(values, b.OperatorWorkspace.MTLSAuth, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
+		// Record the settings this pass renders with, so a later reconcile can tell
+		// a converged gateway apart from one rendered under other administrator
+		// settings (OSG-OPWS-03.02). It sits on the pod template, so the change
+		// that reopens the gate is also the change that rolls the pods.
+		setNestedValue(values, OperatorSettingsFor(b.OperatorWorkspace, b.OperatorNamespaceLabelKey, b.OperatorSandboxRuntimeClass).Hash(),
+			"podAnnotations", OperatorSettingsHashAnnotation)
 	}
 
 	// Which Pod labels a gateway client may set on its sandbox Pods is a

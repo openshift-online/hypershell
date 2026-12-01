@@ -129,9 +129,10 @@ type GatewayReconciler struct {
 	// (PLAT-PGP-12.03); nil leaves the gateway reconcile failing, never
 	// deploying a sidecar without a bundle.
 	policyBundle func(ctx context.Context, gw *pb.Gateway, namespace string) error
-	// policyKubeOverride, when set by a test, replaces clientset for the
-	// policy-defaults drift read (clientset is a concrete type).
-	policyKubeOverride kubernetes.Interface
+	// kubeOverride, when set by a test, replaces clientset for the drift reads
+	// that compare a gateway's rendered state with the control plane's current
+	// configuration (clientset is a concrete type, so it cannot be faked).
+	kubeOverride kubernetes.Interface
 	// deployedBundle is written to deployed_bundle with observed_generation after
 	// every successful provisioning pass (PLAT-DATA-34); empty leaves the field
 	// unchanged.
@@ -348,6 +349,15 @@ func NewGatewayReconciler(
 		operatorSandboxRuntimeClass: operatorSandboxRuntimeClass,
 		bootstrapAdmin:              bootstrapAdmin,
 	}, nil
+}
+
+// driftKubeClient returns the client the rendered-state drift reads use,
+// honoring a test-injected fake.
+func (r *GatewayReconciler) driftKubeClient() kubernetes.Interface {
+	if r.kubeOverride != nil {
+		return r.kubeOverride
+	}
+	return r.clientset
 }
 
 func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.Gateway]) error {
@@ -683,18 +693,33 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("check policy fleet defaults: %w", err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
+		// Administrator-owned operator settings are deployment configuration, not
+		// gateway desired state, so changing them never advances a generation and
+		// the gate above would keep a converged operator gateway on its old
+		// settings forever (OSG-OPWS-03.02). Compare the settings hash the gateway
+		// was rendered from with the current one instead.
+		needsOperatorSettingsUpdate, err := r.operatorSettingsNeedUpdate(ctx, gw)
+		if err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = fmt.Errorf("check operator settings of gateway %s: %w", gw.Name, err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		}
 		// Provisioning acknowledges observed_generation at manifest apply, so a
 		// failure later in the same pass (for example a route update) leaves a
 		// converged generation behind a Failed outcome. Re-run provisioning until
 		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
 		lastPassFailed := lastProvisioningPassFailed(gw)
-		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
+		if !needsTrustUpdate && !needsDefaultsUpdate && !needsOperatorSettingsUpdate && !lastPassFailed {
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
 		}
 		if needsDefaultsUpdate {
 			slog.InfoContext(ctx, "Fleet policy defaults changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
+		}
+		if needsOperatorSettingsUpdate {
+			slog.InfoContext(ctx, "Administrator operator settings changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
 		}
 		if lastPassFailed {
 			slog.InfoContext(ctx, "Last provisioning pass failed; re-provisioning converged gateway", "gateway_id", event.ResourceID, "phase", gw.GetPhase())
