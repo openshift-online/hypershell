@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -213,7 +214,7 @@ func (st *primaryGatewayState) provision(s *E2ESuite, t *testing.T) {
 		created = gw
 	} else {
 		prefix := envOrDefault("E2E_GATEWAY_NAME", "e2e-gw")
-		if s.matrixCapability != "" {
+		if s.matrixTarget != nil {
 			prefix = envOrDefault("E2E_MANAGED_GATEWAY_PREFIX", prefix)
 		}
 		name := fmt.Sprintf("%s-%s", prefix, s.runID)
@@ -739,7 +740,7 @@ func (s *E2ESuite) p2_2RBACEnforcement(t *testing.T) {
 		var platformCreated sdktypes.Gateway
 		s.Require().NoError(json.Unmarshal(body, &platformCreated), "decode platform-admin-created gateway")
 		if platformCreated.ID != "" {
-			s.Assert().NoError(s.assertLandedOnEligibleCluster(platformCreated.ClusterID), "platform-admin-created gateway must land on an eligible cluster")
+			s.Assert().NoError(s.assertLandedOnMatrixCluster(platformCreated.ClusterID), "platform-admin-created gateway must land on the matrix cluster")
 			s.trackGateway(platformCreated.ID)
 		}
 	} else {
@@ -1110,10 +1111,10 @@ type gatewayPlacementIntent struct {
 // GatewayCreateRequest: a name and a placement selector. Every other gateway field
 // (route, oidc, credential_driver, image, ...) is platform-managed and
 // control-plane-only; the strict create endpoint rejects a user caller that supplies
-// one (data-model.spec.md, PLAT-DATA-23). The matrix places a gateway by a single
-// requirement-capability selector (E2E-CORE-30) and asserts it lands on some eligible
-// cluster. The cluster_id create path still exists on the API and is exercised by the
-// P2.4 contract-negative probe via a raw request body.
+// one (data-model.spec.md, PLAT-DATA-23). The matrix pins a gateway to one cluster
+// with the managed-cluster/<name> selector (E2E-CORE-30, PLAT-DATA-31). The
+// cluster_id create path still exists on the API and is exercised by the P2.4
+// contract-negative probe via a raw request body.
 type gatewayCreateRequest struct {
 	Name      string                  `json:"name"`
 	Placement *gatewayPlacementIntent `json:"placement,omitempty"`
@@ -1136,52 +1137,34 @@ func gatewayCreateRequestForDriver(name, driverName string) gatewayCreateRequest
 	}
 }
 
-// capabilityGatewayCreateRequest builds a create payload that places a gateway by a
-// single requirement-capability selector (placement.selector = [capability]). A
-// non-empty required capability (the matrix opt-in label) is appended, so the
-// selector becomes [capability, required]. The API server resolves it by random
-// selection among the eligible clusters that advertise every label (E2E-CORE-30,
-// E2E-CORE-30.05, PLAT-DATA-02).
-func capabilityGatewayCreateRequest(name, capability, required string) gatewayCreateRequest {
-	selector := []string{capability}
-	if required != "" && required != capability {
-		selector = append(selector, required)
-	}
-	return gatewayCreateRequest{
-		Name:      name,
-		Placement: &gatewayPlacementIntent{Selector: selector},
-	}
-}
-
 // gatewayCreateRequestForSuite builds the positive-create payload for this suite. A
-// matrix suite (matrixCapability set) places every positive-workflow gateway by that
-// one capability selector, so the gateway lands on some eligible cluster that
-// advertises the capability. A plain single-cluster or performance run keeps the
-// driver's requirement selector, preserving its existing late-binding behavior.
+// matrix suite (matrixTarget set) pins every positive-workflow gateway to its one
+// cluster by the target's selector. A plain single-cluster or performance run
+// keeps the driver's requirement selector, preserving its existing late-binding
+// behavior.
 func (s *E2ESuite) gatewayCreateRequestForSuite(name string) gatewayCreateRequest {
-	if s.matrixCapability != "" {
-		return capabilityGatewayCreateRequest(name, s.matrixCapability, s.matrixRequiredCapability)
+	if s.matrixTarget != nil {
+		return gatewayCreateRequest{
+			Name:      name,
+			Placement: &gatewayPlacementIntent{Selector: slices.Clone(s.matrixTarget.Selector)},
+		}
 	}
 	return gatewayCreateRequestForDriver(name, s.driver.Name())
 }
 
-// assertLandedOnEligibleCluster reports whether a positive matrix create landed on a
-// cluster that advertises the suite's capability. For a non-matrix suite (empty
-// matrixCapability) it is a no-op, so placement-based runs are unaffected. For a
-// matrix suite it fails when the gateway resolved to no cluster or to a cluster that
-// does not advertise the capability, and records the landed cluster for the matrix's
-// observational landed-cluster union (E2E-CORE-30).
-func (s *E2ESuite) assertLandedOnEligibleCluster(resolvedClusterID string) error {
-	if s.matrixCapability == "" {
+// assertLandedOnMatrixCluster reports whether a positive matrix create landed on
+// the suite's pinned cluster. For a non-matrix suite (nil matrixTarget) it is a
+// no-op, so placement-based runs are unaffected (E2E-CORE-30).
+func (s *E2ESuite) assertLandedOnMatrixCluster(resolvedClusterID string) error {
+	if s.matrixTarget == nil {
 		return nil
 	}
 	if resolvedClusterID == "" {
-		return fmt.Errorf("gateway placed by capability %q resolved to no cluster: a positive matrix create must land on some eligible cluster", s.matrixCapability)
+		return fmt.Errorf("gateway pinned to cluster %q resolved to no cluster", s.matrixTarget.Name)
 	}
-	if !s.matrixEligibleClusters[resolvedClusterID] {
-		return fmt.Errorf("gateway placed by capability %q landed on cluster %q, which does not advertise that capability", s.matrixCapability, resolvedClusterID)
+	if resolvedClusterID != s.matrixTarget.ID {
+		return fmt.Errorf("gateway pinned to cluster %q (id %s) landed on cluster %q", s.matrixTarget.Name, s.matrixTarget.ID, resolvedClusterID)
 	}
-	s.landed.record(resolvedClusterID)
 	return nil
 }
 
@@ -1299,11 +1282,10 @@ func (s *E2ESuite) createGateway(t *testing.T, name string) *sdktypes.Gateway {
 	var created sdktypes.Gateway
 	s.Require().NoError(json.Unmarshal(resp, &created), "unmarshal created gateway")
 	s.Require().NotEmpty(created.ID, "created gateway id")
-	// A matrix suite must land every positive create on some cluster that advertises
-	// its capability; a mismatch stops the gateway's workflow immediately rather than
-	// continuing against a gateway on an ineligible cluster. The resolved cluster_id
+	// A matrix suite must land every positive create on its pinned cluster; a
+	// mismatch stops the gateway's workflow immediately. The resolved cluster_id
 	// is a server-assigned read, not a user-supplied value.
-	s.Require().NoError(s.assertLandedOnEligibleCluster(created.ClusterID), "positive gateway create must land on an eligible cluster")
+	s.Require().NoError(s.assertLandedOnMatrixCluster(created.ClusterID), "positive gateway create must land on the matrix cluster")
 	return &created
 }
 

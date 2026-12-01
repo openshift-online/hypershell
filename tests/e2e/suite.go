@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,24 +69,15 @@ type E2ESuite struct {
 	clusterID    string
 	sandboxImage string
 
-	// matrixCapability, when set (by the matrix runner), makes every positive
-	// workflow and provisioning create place by that one capability selector
-	// (placement.selector=[matrixCapability]) and assert the gateway lands on some
-	// eligible cluster that advertises it (E2E-CORE-30). matrixEligibleClusters is
-	// the set of cluster ids advertising the capability, used for that assertion;
-	// landed records the clusters positive creates resolved to so the matrix can
-	// report the observational landed-cluster union. A plain single-cluster or
-	// performance run leaves matrixCapability empty and keeps the driver's
+	// matrixTarget, when set (by the matrix runner), pins every positive
+	// workflow and provisioning create to one cluster: it places by the
+	// target's selector (its advertised labels plus managed-cluster/<name>) and
+	// asserts the gateway lands on that cluster (E2E-CORE-30). A plain
+	// single-cluster or performance run leaves it nil and keeps the driver's
 	// requirement selector. nameSuffix is appended to the run id so each
-	// per-capability suite's gateway names are unique.
-	matrixCapability       string
-	matrixEligibleClusters map[string]bool
-	// matrixRequiredCapability, when set, is the opt-in label
-	// (E2E_MATRIX_REQUIRED_CAPABILITY) the matrix appends to every suite's placement
-	// selector, so gateways land only on clusters that opted in (E2E-CORE-30.05).
-	matrixRequiredCapability string
-	landed                   *landedTracker
-	nameSuffix               string
+	// per-cluster suite's gateway names are unique.
+	matrixTarget *matrixTarget
+	nameSuffix   string
 
 	// primary is the P1 gateway the read-only steps reuse.
 	primary driver.GatewayRef
@@ -186,40 +176,6 @@ func (r *failureRecorder) get() (recordedFailure, bool) {
 		return recordedFailure{}, false
 	}
 	return *r.first, true
-}
-
-// landedTracker records the distinct clusters a matrix suite's positive creates
-// resolved to, shared across step clones by pointer so the matrix can report the
-// observational landed-cluster union (E2E-CORE-30.02).
-type landedTracker struct {
-	mu  sync.Mutex
-	ids map[string]bool
-}
-
-func (l *landedTracker) record(id string) {
-	if l == nil || id == "" {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.ids == nil {
-		l.ids = map[string]bool{}
-	}
-	l.ids[id] = true
-}
-
-func (l *landedTracker) list() []string {
-	if l == nil {
-		return nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	out := make([]string, 0, len(l.ids))
-	for id := range l.ids {
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
 }
 
 type cliCache struct {
@@ -709,10 +665,7 @@ func (s *E2ESuite) cloneForStep(t *testing.T, stepID string) *E2ESuite {
 		admin:                    api,
 		clusterID:                s.clusterID,
 		sandboxImage:             s.sandboxImage,
-		matrixCapability:         s.matrixCapability,
-		matrixEligibleClusters:   s.matrixEligibleClusters,
-		matrixRequiredCapability: s.matrixRequiredCapability,
-		landed:                   s.landed,
+		matrixTarget:             s.matrixTarget,
 		nameSuffix:               s.nameSuffix,
 		primary:                  s.primary,
 		primaryRouteAddress:      s.primaryRouteAddress,
@@ -953,4 +906,14 @@ func conciseFailure(message string) string {
 		summary = string(runes[:maxFailureSummaryRunes]) + " ...[truncated]"
 	}
 	return summary
+}
+
+// matrixTarget is one cluster the matrix covers and the selector its suite
+// places by.
+type matrixTarget struct {
+	ID   string
+	Name string
+	// Selector is the cluster's advertised capability labels, sorted, followed
+	// by managed-cluster/<name>.
+	Selector []string
 }
