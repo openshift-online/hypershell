@@ -29,6 +29,23 @@ func ParseAllowedPodLabels(raw string) ([]string, error) {
 	return labels, nil
 }
 
+// mergeAllowedPodLabels is the effective sandbox Pod label allowlist for a
+// gateway: the deployment-wide setting for every workspace mode, plus an
+// operator gateway's own trust configuration (OSG-CORE-21, OSG-OPWS-08). Both
+// are administrator-owned, so neither narrows the other.
+func mergeAllowedPodLabels(workspaceMode string, deploymentWide []string, operatorWorkspace *OperatorWorkspaceConfig) []string {
+	allowed := slices.Clone(deploymentWide)
+	if workspaceMode != "operator" || operatorWorkspace == nil {
+		return allowed
+	}
+	for _, label := range operatorWorkspace.AllowedPodLabels {
+		if !slices.Contains(allowed, label) {
+			allowed = append(allowed, label)
+		}
+	}
+	return allowed
+}
+
 // validateAllowedPodLabels rejects a pattern that is neither a Kubernetes
 // qualified label name nor a `<DNS-1123 subdomain>/*` prefix. The same rule
 // validates the operator trust configuration (OSG-OPWS-08) and the

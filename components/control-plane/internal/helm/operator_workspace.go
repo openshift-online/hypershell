@@ -11,14 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
-// OperatorSettingsHashAnnotation records, on the gateway pod template, the hash
-// of the administrator-owned operator settings the rendered gateway
-// configuration is built from. A settings change changes it, which rolls the
-// pods; the control plane also compares it with the current settings to reopen
-// the gateway generation gate for a converged gateway, which no desired-state
-// change would otherwise do (OSG-OPWS-03.02).
-const OperatorSettingsHashAnnotation = "hypershell.redhat.io/operator-settings-hash"
-
 // OperatorWorkspaceConfig is deployment-owned: gateway users cannot grant access
 // to external Kubernetes resources or choose trusted workload labels.
 type OperatorWorkspaceConfig struct {

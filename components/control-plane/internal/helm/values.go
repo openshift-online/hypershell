@@ -295,12 +295,6 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 		setNestedValue(values, b.OperatorWorkspace.AllowDriverConfig, "server", "drivers", "kubernetes", "allowDriverConfig")
 		setNestedValue(values, !b.OperatorWorkspace.DisableResourceAdmission, "server", "drivers", "kubernetes", "resourceAdmission", "enabled")
 		setNestedValue(values, b.OperatorWorkspace.MTLSAuth, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
-		// Record the settings this pass renders with, so a later reconcile can tell
-		// a converged gateway apart from one rendered under other administrator
-		// settings (OSG-OPWS-03.02). It sits on the pod template, so the change
-		// that reopens the gate is also the change that rolls the pods.
-		setNestedValue(values, OperatorSettingsFor(b.OperatorWorkspace, b.OperatorNamespaceLabelKey, b.OperatorSandboxRuntimeClass).Hash(),
-			"podAnnotations", OperatorSettingsHashAnnotation)
 	}
 
 	// Which Pod labels a gateway client may set on its sandbox Pods is a
@@ -312,6 +306,15 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	if allowedPodLabels := b.allowedPodLabels(); len(allowedPodLabels) > 0 {
 		setNestedValue(values, allowedPodLabels, "gatewayConfig", "openshell.drivers.kubernetes", "allowed_pod_labels")
 	}
+
+	// Record the deployment-owned settings this pass renders with, so a later
+	// reconcile can tell a converged gateway apart from one rendered under other
+	// administrator settings (OSG-OPWS-03.02, OSG-CORE-21). It sits on the pod
+	// template, so the change that reopens the gate is also the change that rolls
+	// the pods. Every workspace mode records it: the deployment-wide settings
+	// reach every mode.
+	setNestedValue(values, RenderedSettingsFor(b.Gateway.WorkspaceMode, b.AllowedPodLabels, b.OperatorWorkspace, b.OperatorNamespaceLabelKey, b.OperatorSandboxRuntimeClass).Hash(),
+		"podAnnotations", RenderedSettingsHashAnnotation)
 
 	// Server DNS names for TLS certificate SANs
 	dnsNames := b.Gateway.ServerDnsNames
@@ -379,16 +382,7 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 // configuration keeps working whether or not the deployment-wide setting is
 // also used.
 func (b *ValuesBuilder) allowedPodLabels() []string {
-	allowed := slices.Clone(b.AllowedPodLabels)
-	if b.Gateway.WorkspaceMode != "operator" || b.OperatorWorkspace == nil {
-		return allowed
-	}
-	for _, label := range b.OperatorWorkspace.AllowedPodLabels {
-		if !slices.Contains(allowed, label) {
-			allowed = append(allowed, label)
-		}
-	}
-	return allowed
+	return mergeAllowedPodLabels(b.Gateway.WorkspaceMode, b.AllowedPodLabels, b.OperatorWorkspace)
 }
 
 // buildOIDCValues builds OIDC-related Helm chart values.

@@ -693,16 +693,17 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("check policy fleet defaults: %w", err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
-		// Administrator-owned operator settings are deployment configuration, not
-		// gateway desired state, so changing them never advances a generation and
-		// the gate above would keep a converged operator gateway on its old
-		// settings forever (OSG-OPWS-03.02). Compare the settings hash the gateway
-		// was rendered from with the current one instead.
-		needsOperatorSettingsUpdate, err := r.operatorSettingsNeedUpdate(ctx, gw)
+		// Administrator-owned deployment settings (the sandbox Pod label
+		// allowlist, the operator trust configuration) are deployment
+		// configuration, not gateway desired state, so changing one never advances
+		// a generation and the gate above would keep a converged gateway on its
+		// old settings forever (OSG-OPWS-03.02, OSG-CORE-21). Compare the settings
+		// hash the gateway was rendered from with the current one instead.
+		needsSettingsUpdate, err := r.renderedSettingsNeedUpdate(ctx, gw)
 		if err != nil {
 			outcome = cpotel.OutcomeRetryable
 			reason = cpotel.ReasonDependencyNotReady
-			reconcileErr = fmt.Errorf("check operator settings of gateway %s: %w", gw.Name, err)
+			reconcileErr = fmt.Errorf("check deployment settings of gateway %s: %w", gw.Name, err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
 		// Provisioning acknowledges observed_generation at manifest apply, so a
@@ -710,7 +711,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		// converged generation behind a Failed outcome. Re-run provisioning until
 		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
 		lastPassFailed := lastProvisioningPassFailed(gw)
-		if !needsTrustUpdate && !needsDefaultsUpdate && !needsOperatorSettingsUpdate && !lastPassFailed {
+		if !needsTrustUpdate && !needsDefaultsUpdate && !needsSettingsUpdate && !lastPassFailed {
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
@@ -718,8 +719,8 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		if needsDefaultsUpdate {
 			slog.InfoContext(ctx, "Fleet policy defaults changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
 		}
-		if needsOperatorSettingsUpdate {
-			slog.InfoContext(ctx, "Administrator operator settings changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
+		if needsSettingsUpdate {
+			slog.InfoContext(ctx, "Administrator deployment settings changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
 		}
 		if lastPassFailed {
 			slog.InfoContext(ctx, "Last provisioning pass failed; re-provisioning converged gateway", "gateway_id", event.ResourceID, "phase", gw.GetPhase())

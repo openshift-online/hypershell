@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	fakedynamic "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
 )
 
@@ -680,9 +681,14 @@ func TestGatewayReconciler_Handle_GatedPhases_ReconcilesKeycloakAndBypassesKuber
 			fakeDynamic := fakedynamic.NewSimpleDynamicClient(runtime.NewScheme())
 
 			r := &GatewayReconciler{
-				active:                make(map[string]struct{}),
-				dynamicClient:         fakeDynamic,
-				clientset:             nil, // nil client proves Kubernetes reprovisioning is completely bypassed without dereferencing
+				active:        make(map[string]struct{}),
+				dynamicClient: fakeDynamic,
+				// The converged path reads the gateway workload for deployment-settings
+				// drift. An empty fake proves that read is the only Kubernetes call:
+				// with no workload and nothing configured, there is no drift, so
+				// reprovisioning stays bypassed.
+				kubeOverride:          fake.NewSimpleClientset(),
+				clientset:             nil,
 				controlPlaneNamespace: "hypershell-system",
 				keycloakClient:        kcClient,
 				keycloakConfig: &gateway.KeycloakConfig{
@@ -816,8 +822,13 @@ func TestWatchGateways_KeycloakRetryPreservesGatedPayload(t *testing.T) {
 	r := &GatewayReconciler{
 		active:        make(map[string]struct{}),
 		dynamicClient: fakeDynamic,
-		clientset:     clientset,
-		grpcConn:      grpcConn,
+		// The converged path reads the gateway workload for deployment-settings
+		// drift. That read is not provisioning: the fake serves it, with no workload
+		// and nothing configured, so there is no drift and the recording clientset
+		// still sees no Kubernetes provisioning request.
+		kubeOverride: fake.NewSimpleClientset(),
+		clientset:    clientset,
+		grpcConn:     grpcConn,
 		keycloakClient: keycloak.NewClient(
 			mockKC.server.URL,
 			mockKC.realm,
@@ -918,8 +929,11 @@ func TestGatewayReconciler_Handle_GatedPhase_IdempotentWhenAlreadyEnabled(t *tes
 	fakeDynamic := fakedynamic.NewSimpleDynamicClient(runtime.NewScheme())
 
 	r := &GatewayReconciler{
-		active:                make(map[string]struct{}),
-		dynamicClient:         fakeDynamic,
+		active:        make(map[string]struct{}),
+		dynamicClient: fakeDynamic,
+		// nil clientset proves provisioning is bypassed; the converged path's
+		// deployment-settings read is served by the fake instead.
+		kubeOverride:          fake.NewSimpleClientset(),
 		clientset:             nil,
 		controlPlaneNamespace: "hypershell-system",
 		keycloakClient:        kcClient,
@@ -974,8 +988,12 @@ func TestGatewayReconciler_Handle_GatedPhase_ReportsMissingClientWithoutKubernet
 	grpcConn, gatewayServer := newRecordingGatewayConn(t)
 
 	r := &GatewayReconciler{
-		active:                make(map[string]struct{}),
-		dynamicClient:         fakeDynamic,
+		active:        make(map[string]struct{}),
+		dynamicClient: fakeDynamic,
+		// The converged path reads the gateway workload for deployment-settings
+		// drift; the fake serves that read, so provisioning stays bypassed
+		// (clientset is nil to prove it).
+		kubeOverride:          fake.NewSimpleClientset(),
 		clientset:             nil,
 		grpcConn:              grpcConn,
 		controlPlaneNamespace: "hypershell-system",
@@ -1060,7 +1078,10 @@ func TestGatewayReconciler_Handle_GatedPhase_InvalidIdentityIsTerminal(t *testin
 	r := &GatewayReconciler{
 		active:        make(map[string]struct{}),
 		dynamicClient: fakeDynamic,
-		grpcConn:      grpcConn,
+		// The converged path reads the gateway workload for deployment-settings
+		// drift; the fake serves that read, so provisioning stays bypassed.
+		kubeOverride: fake.NewSimpleClientset(),
+		grpcConn:     grpcConn,
 		keycloakClient: keycloak.NewClient(
 			keycloakServer.URL,
 			"realm",
@@ -1143,7 +1164,10 @@ func TestGatewayReconciler_Handle_GatedPhase_InvalidIdentityStatusFailureRetries
 	r := &GatewayReconciler{
 		active:        make(map[string]struct{}),
 		dynamicClient: fakeDynamic,
-		grpcConn:      grpcConn,
+		// The converged path reads the gateway workload for deployment-settings
+		// drift; the fake serves that read, so provisioning stays bypassed.
+		kubeOverride: fake.NewSimpleClientset(),
+		grpcConn:     grpcConn,
 		keycloakClient: keycloak.NewClient(
 			keycloakServer.URL,
 			"realm",
@@ -1209,8 +1233,12 @@ func TestGatewayReconciler_Handle_GatedPhase_ClearsMissingStatusAfterKeycloakRec
 	r := &GatewayReconciler{
 		active:        make(map[string]struct{}),
 		dynamicClient: fakeDynamic,
-		clientset:     nil,
-		grpcConn:      grpcConn,
+		// The converged path reads the gateway workload for deployment-settings
+		// drift; the fake serves that read, so provisioning stays bypassed
+		// (clientset is nil to prove it).
+		kubeOverride: fake.NewSimpleClientset(),
+		clientset:    nil,
+		grpcConn:     grpcConn,
 		keycloakClient: keycloak.NewClient(
 			mockKC.server.URL,
 			mockKC.realm,
@@ -1223,6 +1251,7 @@ func TestGatewayReconciler_Handle_GatedPhase_ClearsMissingStatusAfterKeycloakRec
 	gatewayResource := &pb.Gateway{
 		Metadata:           &pb.ObjectReference{Id: gatewayID},
 		Name:               gatewayName,
+		Namespace:          "openshell-0011223344556677",
 		Phase:              &phase,
 		Generation:         1,
 		ObservedGeneration: &obsGen,
@@ -1282,7 +1311,10 @@ func TestGatewayReconciler_Handle_GatedPhase_ClearsInvalidStatusAfterIdentityRec
 	r := &GatewayReconciler{
 		active:        make(map[string]struct{}),
 		dynamicClient: fakeDynamic,
-		grpcConn:      grpcConn,
+		// The converged path reads the gateway workload for deployment-settings
+		// drift; the fake serves that read, so provisioning stays bypassed.
+		kubeOverride: fake.NewSimpleClientset(),
+		grpcConn:     grpcConn,
 		keycloakClient: keycloak.NewClient(
 			mockKC.server.URL,
 			mockKC.realm,
@@ -1299,6 +1331,7 @@ func TestGatewayReconciler_Handle_GatedPhase_ClearsInvalidStatusAfterIdentityRec
 		Resource: &pb.Gateway{
 			Metadata:           &pb.ObjectReference{Id: gatewayID},
 			Name:               gatewayName,
+			Namespace:          "openshell-0011223344556677",
 			Phase:              &phase,
 			Status:             &invalidStatus,
 			Generation:         1,
@@ -1350,7 +1383,10 @@ func TestGatewayReconciler_Handle_GatedPhase_UsesPersistedClientIdentityAfterRen
 			r := &GatewayReconciler{
 				active:        make(map[string]struct{}),
 				dynamicClient: fakeDynamic,
-				clientset:     nil,
+				// The converged path reads the gateway workload for
+				// deployment-settings drift; the fake serves that read.
+				kubeOverride: fake.NewSimpleClientset(),
+				clientset:    nil,
 				keycloakClient: keycloak.NewClient(
 					mockKC.server.URL,
 					mockKC.realm,
@@ -1367,6 +1403,7 @@ func TestGatewayReconciler_Handle_GatedPhase_UsesPersistedClientIdentityAfterRen
 				Resource: &pb.Gateway{
 					Metadata:           &pb.ObjectReference{Id: gatewayID},
 					Name:               "renamed-gateway",
+					Namespace:          "openshell-0011223344556677",
 					Phase:              &phase,
 					Oidc:               &oidcValue,
 					Generation:         1,
@@ -1412,8 +1449,12 @@ func TestGatewayReconciler_Handle_GatedPhase_PropagatesKeycloakLookupError(t *te
 	)
 
 	r := &GatewayReconciler{
-		active:                make(map[string]struct{}),
-		dynamicClient:         fakedynamic.NewSimpleDynamicClient(runtime.NewScheme()),
+		active:        make(map[string]struct{}),
+		dynamicClient: fakedynamic.NewSimpleDynamicClient(runtime.NewScheme()),
+		// The converged path reads the gateway workload for deployment-settings
+		// drift; the fake serves that read, so provisioning stays bypassed
+		// (clientset is nil to prove it).
+		kubeOverride:          fake.NewSimpleClientset(),
 		clientset:             nil,
 		controlPlaneNamespace: "hypershell-system",
 		keycloakClient:        kcClient,
@@ -1472,8 +1513,12 @@ func TestGatewayReconciler_Handle_GatedPhase_PropagatesKeycloakUpdateError(t *te
 	)
 
 	r := &GatewayReconciler{
-		active:                make(map[string]struct{}),
-		dynamicClient:         fakedynamic.NewSimpleDynamicClient(runtime.NewScheme()),
+		active:        make(map[string]struct{}),
+		dynamicClient: fakedynamic.NewSimpleDynamicClient(runtime.NewScheme()),
+		// The converged path reads the gateway workload for deployment-settings
+		// drift; the fake serves that read, so provisioning stays bypassed
+		// (clientset is nil to prove it).
+		kubeOverride:          fake.NewSimpleClientset(),
 		clientset:             nil,
 		controlPlaneNamespace: "hypershell-system",
 		keycloakClient:        kcClient,

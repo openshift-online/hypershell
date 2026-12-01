@@ -947,7 +947,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 
 // TestBuild_RenderedSettingsHashAnnotation proves the values carry the
 // deployment-settings hash the controller compares on a converged gateway
-// (OSG-OPWS-03.02, OSG-CORE-20), that a change to an administrator setting
+// (OSG-OPWS-03.02, OSG-CORE-21), that a change to an administrator setting
 // changes it, and that every workspace mode records one, because the
 // deployment-wide allowlist reaches every mode.
 func TestBuild_RenderedSettingsHashAnnotation(t *testing.T) {
@@ -1078,7 +1078,7 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 			}
 			// The settings hash must reach the pod template, where the controller
 			// compares it on a converged gateway and where a change rolls the pods
-			// (OSG-OPWS-03.02, OSG-CORE-20). Every workspace mode records one, since
+			// (OSG-OPWS-03.02, OSG-CORE-21). Every workspace mode records one, since
 			// the deployment-wide allowlist reaches every mode.
 			want = append(want, RenderedSettingsHashAnnotation+`: `+RenderedSettingsFor(builder.Gateway.WorkspaceMode, builder.AllowedPodLabels,
 				builder.OperatorWorkspace, builder.OperatorNamespaceLabelKey, builder.OperatorSandboxRuntimeClass).Hash())
