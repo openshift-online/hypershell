@@ -422,7 +422,7 @@ test.describe("live console user journey", () => {
 
     // A "user" grant keeps the dialog open on the workspace-access step.
     const workspaceStep = page.getByRole("dialog", {
-      name: "Grant workspace access",
+      name: "Access granted",
     });
     await expect(workspaceStep).toBeVisible();
     await workspaceStep.getByRole("button", { name: "Close" }).first().click();
@@ -431,7 +431,7 @@ test.describe("live console user journey", () => {
     const row = accessRow(page, devUsername);
     await expect(row).toBeVisible({ timeout: pageTimeout });
     await expect(
-      row.getByRole("button", { name: /^Change role:/u }),
+      row.getByRole("button", { name: /^Change gateway role:/u }),
     ).toHaveText("User");
   });
 
@@ -539,7 +539,9 @@ test.describe("live console user journey", () => {
 
     const row = accessRow(page, devUsername);
     await expect(row).toBeVisible({ timeout: pageTimeout });
-    const roleControl = row.getByRole("button", { name: /^Change role:/u });
+    const roleControl = row.getByRole("button", {
+      name: /^Change gateway role:/u,
+    });
     await roleControl.click();
     await page.getByRole("option", { name: "Admin" }).click();
     await expect(roleControl).toHaveText("Admin", { timeout: pageTimeout });
