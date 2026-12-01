@@ -1011,6 +1011,40 @@ tests:
           path: data["gateway.toml"]
           pattern: 'allowed_pod_labels\s*='
 
+  # The allowed Pod label list is an administrator trust setting, not an
+  # operator-mode-only one: a managed gateway (the default mode) renders it too,
+  # so an integration that labels its own sandbox Pods works there, and an unset
+  # list still renders nothing (OSG-CORE-20.01, OSG-CORE-20.02).
+  - it: renders allowed pod labels for a managed-mode gateway
+    template: templates/gateway-config.yaml
+    set:
+      server.drivers.kubernetes.workspaceMode: managed
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          allowed_pod_labels:
+            - openclaw.dev/*
+            - app.kubernetes.io/name
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^\s*allowed_pod_labels\s*=\s*\["openclaw\.dev/\*", "app\.kubernetes\.io/name"\]$'
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^\s*workspace_mode\s*=\s*"managed"$'
+
+  - it: omits allowed pod labels for a managed-mode gateway when unset
+    template: templates/gateway-config.yaml
+    set:
+      server.drivers.kubernetes.workspaceMode: managed
+    asserts:
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^\s*workspace_mode\s*=\s*"managed"$'
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: 'allowed_pod_labels\s*='
+
+
   - it: does not render local mTLS user auth for Kubernetes deployments
     template: templates/gateway-config.yaml
     asserts:

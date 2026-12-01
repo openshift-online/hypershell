@@ -35,15 +35,8 @@ func ParseOperatorWorkspace(raw string) (*OperatorWorkspaceConfig, error) {
 	if len(config.AllowedPodLabels) == 0 {
 		return nil, fmt.Errorf("allowedPodLabels must not be empty")
 	}
-	for _, label := range config.AllowedPodLabels {
-		name := strings.TrimSuffix(label, "/*")
-		if strings.HasSuffix(label, "/*") {
-			if len(validation.IsDNS1123Subdomain(name)) != 0 {
-				return nil, fmt.Errorf("invalid Pod label prefix %q", label)
-			}
-		} else if len(validation.IsQualifiedName(label)) != 0 {
-			return nil, fmt.Errorf("invalid Pod label %q", label)
-		}
+	if err := validateAllowedPodLabels(config.AllowedPodLabels); err != nil {
+		return nil, err
 	}
 	return &config, nil
 }

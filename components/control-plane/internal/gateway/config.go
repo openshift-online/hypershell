@@ -347,6 +347,11 @@ type ReconcileOpts struct {
 	// Empty string uses the cluster default (runc). Set to "kata" or "kata-remote"
 	// to run sandboxes inside lightweight VMs for hardware-enforced isolation.
 	SandboxRuntimeClass string
+	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
+	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-20). It applies to every workspace mode.
+	// Empty allows none, the OpenShell driver default.
+	AllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY used to
 	// scope an operator-mode gateway to its own tenant namespaces, via the selector
 	// <key>=<gateway-namespace> (GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY, OSG-OPWS-02).
