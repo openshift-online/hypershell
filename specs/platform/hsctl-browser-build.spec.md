@@ -122,8 +122,10 @@ the browser module.
 ### Requirement: CLI-WASM-05 -- Packaging and Delivery
 
 The web console image build SHALL compile the browser module from `components/cli`
-at the same source commit, with the Go toolchain that `components/cli/go.mod`
-pins. It SHALL copy `wasm_exec.js` from that same toolchain. The BFF SHALL serve
+at the same source commit, with the same pinned Go builder image as the native
+CLI image (`components/cli/Dockerfile`), so the browser module and the release
+binaries use one toolchain and the images bump it together. It SHALL copy
+`wasm_exec.js` from that same toolchain. The BFF SHALL serve
 `hsctl.wasm`, `wasm_exec.js`, and the terminal worker script as content-hashed,
 compressed, immutable assets under `/assets/` (WEB-DPLY-02), with `hsctl.wasm`
 served as `application/wasm`. The compressed transfer size of `hsctl.wasm` SHALL

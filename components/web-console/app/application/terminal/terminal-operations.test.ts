@@ -61,6 +61,39 @@ describe("terminal operations", () => {
     });
   });
 
+  // Verifies: WEB-TERM-05.01, CLI-WASM-02
+  it("ends the session check and reports a discarded runtime on cancel", async () => {
+    const terminal = createFakeTerminal({
+      respond: () => ({
+        exitCode: 1,
+        mutated: false,
+        stderr: "request failed",
+        stdout: "",
+      }),
+      sessionCheckForever: true,
+    });
+    const running = terminal.operations.runCommand(["list", "gateways"]);
+    await Promise.resolve();
+    await Promise.resolve();
+    terminal.operations.cancelCommand();
+
+    await expect(running).resolves.toMatchObject({
+      kind: "finished",
+      runtimeDiscarded: true,
+      sessionExpired: false,
+    });
+    expect(terminal.runtime.cancelCount).toBe(1);
+  });
+
+  it("does not report a discarded runtime for a normal command", async () => {
+    const terminal = createFakeTerminal();
+    terminal.operations.cancelCommand();
+
+    await expect(
+      terminal.operations.runCommand(["version"]),
+    ).resolves.toMatchObject({ kind: "finished", runtimeDiscarded: false });
+  });
+
   // Verifies: WEB-TERM-05.01
   it("reports a cancelled command once", async () => {
     const terminal = createFakeTerminal({ respond: () => "forever" });

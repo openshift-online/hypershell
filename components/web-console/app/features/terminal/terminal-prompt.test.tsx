@@ -78,4 +78,20 @@ describe("TerminalPrompt", () => {
     expect(props.onChange).toHaveBeenCalledWith("list gateways");
     expect(props.onChange).toHaveBeenCalledTimes(2);
   });
+
+  // Verifies: WEB-TERM-05
+  it("leaves Ctrl+Shift shortcuts to the browser", () => {
+    const { input, props } = renderPrompt();
+
+    for (const key of ["c", "k", "a", "l", "u", "e", "w"]) {
+      // fireEvent returns true when no handler called preventDefault.
+      expect(
+        fireEvent.keyDown(input, { ctrlKey: true, key, shiftKey: true }),
+      ).toBe(true);
+    }
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onClear).not.toHaveBeenCalled();
+    expect(props.onInterrupt).not.toHaveBeenCalled();
+    expect(props.onCancel).not.toHaveBeenCalled();
+  });
 });

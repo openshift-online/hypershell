@@ -84,6 +84,12 @@ export type TerminalCommandOutcome =
   | {
       readonly kind: "finished";
       readonly result: HsctlRunResult;
+      /**
+       * True when the reader cancelled after the runtime returned but before
+       * the session check ended. Cancelling discards the runtime, so it must
+       * load again before the next command (CLI-WASM-02, WEB-TERM-09).
+       */
+      readonly runtimeDiscarded: boolean;
       readonly sessionExpired: boolean;
     }
   | { readonly kind: "runtime-error" };
@@ -128,9 +134,20 @@ export function createTerminalOperations({
   });
   const durationSince = (start: number) =>
     Math.max(0, Math.round(runtimeContext.elapsedMilliseconds() - start));
+  // State of the one command in progress, so a cancel that arrives after the
+  // runtime answered still ends the session check and is reported.
+  interface CommandInProgress {
+    cancelRequested: boolean;
+    stopSessionCheck: (() => void) | null;
+  }
+  let inProgress: CommandInProgress | null = null;
 
   return {
     cancelCommand() {
+      if (inProgress !== null) {
+        inProgress.cancelRequested = true;
+        inProgress.stopSessionCheck?.();
+      }
       runtime.cancel();
     },
     drawerClosed() {
@@ -216,17 +233,41 @@ export function createTerminalOperations({
       );
       let outcome: TerminalCommandOutcome;
       let exitStatusClass: TerminalExitStatusClass;
+      const command: CommandInProgress = {
+        cancelRequested: false,
+        stopSessionCheck: null,
+      };
+      inProgress = command;
       try {
         const result = await runtime.run(argv);
-        const sessionExpired =
-          result.exitCode !== 0 &&
-          (await session.isSessionExpired().catch(() => false));
-        outcome = { kind: "finished", result, sessionExpired };
+        let sessionExpired = false;
+        if (result.exitCode !== 0 && !command.cancelRequested) {
+          const cancelled = new Promise<boolean>((resolve) => {
+            command.stopSessionCheck = () => {
+              resolve(false);
+            };
+          });
+          sessionExpired = await Promise.race([
+            session.isSessionExpired().catch(() => false),
+            cancelled,
+          ]);
+        }
+        const runtimeDiscarded = command.cancelRequested;
+        outcome = {
+          kind: "finished",
+          result,
+          runtimeDiscarded,
+          sessionExpired: sessionExpired && !runtimeDiscarded,
+        };
         exitStatusClass = result.exitCode === 0 ? "zero" : "non-zero";
       } catch (error) {
         const cancelled = runtimeFailureKind(error) === "cancelled";
         outcome = { kind: cancelled ? "cancelled" : "runtime-error" };
         exitStatusClass = cancelled ? "cancelled" : "runtime-error";
+      } finally {
+        if (inProgress === command) {
+          inProgress = null;
+        }
       }
       probes.publish(
         freezeTerminalProbe<TerminalCommandFinishedProbe>(

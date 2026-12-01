@@ -419,6 +419,10 @@ func TestLocalOnlyCommandsAndFlags(t *testing.T) {
 		{[]string{"update", "gateway", "3f2a", "--body", "gateway.json"}, false},
 		{[]string{"create", "platformGatewayPolicy", "--name", "p", "--cedar-file", "-"}, false},
 		{[]string{"create", "serviceAccount", "--gateway-id", "g1", "--name", "ci", "--output-file", "bundle.json"}, false},
+		// A flag error must not hide the installed-hsctl message.
+		{[]string{"apply", "-f"}, false},
+		{[]string{"apply", "--no-such-flag"}, false},
+		{[]string{"login", "--token-file"}, true},
 	} {
 		t.Run(strings.Join(tc.argv, " "), func(t *testing.T) {
 			res := run(t, tc.argv...)
@@ -465,6 +469,25 @@ func TestLocalOnlyFlagDoesNotBlockLaterRuns(t *testing.T) {
 	sent := rec.sent()
 	if len(sent) != 1 || sent[0].method != http.MethodPost {
 		t.Errorf("second create sent %+v, want one POST", sent)
+	}
+}
+
+// Verifies: CLI-WASM-04, CLI-WASM-06
+func TestOutputFileToStdoutRunsInTheBrowser(t *testing.T) {
+	for _, value := range []string{"", "-"} {
+		t.Run("output-file="+value, func(t *testing.T) {
+			rec := install(t)
+			rec.respond = func(req *http.Request) (*http.Response, error) {
+				return jsonResponse(req, http.StatusCreated, `{"kind":"ServiceAccount","id":"sa1","name":"ci"}`), nil
+			}
+			res := run(t, "create", "serviceAccount", "--gateway-id", "g1", "--name", "ci", "--output-file="+value)
+			if strings.Contains(res.stderr, "needs the installed hsctl") {
+				t.Fatalf("--output-file=%q = %+v, refused as local-only", value, res)
+			}
+			if sent := rec.sent(); len(sent) != 1 || sent[0].method != http.MethodPost {
+				t.Errorf("--output-file=%q sent %+v, want one POST", value, sent)
+			}
+		})
 	}
 }
 

@@ -201,9 +201,8 @@ export function createTerminalStore({
     const runGeneration = generation;
     const outcome = await operations.runCommand(argv);
     if (runGeneration !== generation) {
-      if (outcome.kind !== "runtime-error") {
-        onGatewayStateMayHaveChanged();
-      }
+      // Any command of the earlier identity may have changed gateway state.
+      onGatewayStateMayHaveChanged();
       return;
     }
     let history = snapshot.history;
@@ -243,8 +242,10 @@ export function createTerminalStore({
     }
     // Cancelling or a runtime failure discards the worker (CLI-WASM-02). The
     // runtime loads again through the normal progress and Retry UI
-    // (WEB-TERM-09) before the next command can run.
-    const runtimeDiscarded = outcome.kind !== "finished";
+    // (WEB-TERM-09) before the next command can run. A cancel during the
+    // session check after a finished command discards it too.
+    const runtimeDiscarded =
+      outcome.kind !== "finished" || outcome.runtimeDiscarded;
     update({
       announcement,
       history,
@@ -254,11 +255,9 @@ export function createTerminalStore({
     if (runtimeDiscarded && snapshot.isOpen) {
       loadRuntime();
     }
-    // A cancelled command may already have sent a state-changing request.
-    if (
-      outcome.kind === "cancelled" ||
-      (outcome.kind === "finished" && outcome.result.mutated)
-    ) {
+    // A cancelled command, or one whose runtime failed, may already have sent
+    // a state-changing request.
+    if (outcome.kind !== "finished" || outcome.result.mutated) {
       onGatewayStateMayHaveChanged();
     }
   }

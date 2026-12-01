@@ -274,6 +274,13 @@ export const docsMessages = defineMessages({
     defaultMessage: "Status: {status}",
     description: "Output line for a gateway lifecycle status",
   },
+  outputWaitingForPlacement: {
+    id: "app.docs.output.waitingForPlacement",
+    defaultMessage:
+      "No cluster can host this gateway yet. This step keeps checking. You can choose another gateway or try again later.",
+    description:
+      "Output line when a created gateway waits for a matching cluster (WEB-PLC-07); the run ends but polling continues",
+  },
   outputFailed: {
     id: "app.docs.output.failed",
     defaultMessage: "Failed: {reason}",

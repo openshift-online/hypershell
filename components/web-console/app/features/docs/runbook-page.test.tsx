@@ -129,10 +129,11 @@ function fakeOperations(
     listGateways: vi.fn(() =>
       Promise.resolve({ items: [], page: 1, size: 20, total: 0 }),
     ),
+    // The API server places a gateway when it creates it (PLAT-DATA-02), so
+    // a new gateway normally has a cluster while it is Pending.
     provisionGateway: vi.fn(({ name }: { name: string }) =>
       Promise.resolve({
         ...runningGateway,
-        clusterId: "",
         id: "gw-1",
         name,
         phase: "Pending",
@@ -160,7 +161,7 @@ function renderStep(
     defaultOptions: { queries: { retry: false } },
   });
   const onGatewayChange = vi.fn();
-  const view = render(
+  const tree = (current: "signed-in" | "signed-out") => (
     <IntlProvider locale="en" messages={englishMessages}>
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[path]}>
@@ -170,14 +171,41 @@ function renderStep(
               operations={fake as unknown as GatewayOperations}
               {...(prefillName === undefined ? {} : { prefillName })}
               runbook={runbook}
-              session={session}
+              session={current}
             />
           </ol>
         </MemoryRouter>
       </QueryClientProvider>
-    </IntlProvider>,
+    </IntlProvider>
   );
-  return { ...view, onGatewayChange, queryClient };
+  const view = render(tree(session));
+  return {
+    ...view,
+    onGatewayChange,
+    queryClient,
+    setSession: (current: "signed-in" | "signed-out") => {
+      view.rerender(tree(current));
+    },
+  };
+}
+
+/** Evaluates the polling decision of the followed gateway detail query. */
+function pollIntervalOf(queryClient: QueryClient, gatewayId: string): unknown {
+  const query = queryClient
+    .getQueryCache()
+    .find({ queryKey: ["gateways", "detail", gatewayId] });
+  const refetchInterval = query?.observers[0]?.options.refetchInterval;
+  return typeof refetchInterval === "function"
+    ? refetchInterval(query as never)
+    : refetchInterval;
+}
+
+async function clickRunWhenEnabled(user: ReturnType<typeof userEvent.setup>) {
+  const run = await screen.findByRole("button", { name: "Run" });
+  await waitFor(() => {
+    expect(run.getAttribute("aria-disabled") === "true").toBe(false);
+  });
+  await user.click(run);
 }
 
 describe("runbook pages", () => {
@@ -298,9 +326,8 @@ describe("runbook pages", () => {
         },
       });
     });
-    expect(
-      await screen.findByText(/Status: Waiting for placement/u),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Status: Pending/u)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Running/u })).toBeTruthy();
 
     phase = "Provisioning";
     await act(async () => {
@@ -341,6 +368,118 @@ describe("runbook pages", () => {
 
     await user.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(terminal.open).toHaveBeenCalledWith({ entryId: "entry-1" });
+  });
+
+  // Verifies: WEB-UDOC-06.03, WEB-PLC-07
+  it("ends the run when the new gateway waits for placement and keeps following it", async () => {
+    const user = userEvent.setup();
+    let record: GatewayRecord = {
+      ...runningGateway,
+      clusterId: "",
+      name: "team-gateway",
+      phase: "Pending",
+    };
+    const operations = fakeOperations({
+      getGateway: vi.fn(() => Promise.resolve(record)),
+      provisionGateway: vi.fn(() => Promise.resolve(record)),
+    });
+    const { queryClient } = renderStep(operations, {
+      prefillName: "team-gateway",
+    });
+
+    await clickRunWhenEnabled(user);
+
+    expect(
+      await screen.findByText(/Status: Waiting for placement/u),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText(/No cluster can host this gateway yet/u),
+    ).toBeTruthy();
+    // The run ends, so the reader can choose a different gateway.
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole("combobox", { name: "Gateway" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+    });
+    expect(screen.queryByRole("button", { name: /Running/u })).toBeNull();
+    expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
+    expect(terminal.entries[0]?.finished).toBe(1);
+    expect(facts.runbookStepRun).toHaveBeenCalledWith("failed", {
+      action: "create",
+      failureKind: "unavailable",
+      runbook: "github-jira",
+    });
+    // Polling continues while the gateway waits.
+    expect(pollIntervalOf(queryClient, "gw-1")).toBeGreaterThan(0);
+
+    record = { ...runningGateway, name: "team-gateway" };
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["gateways", "detail", "gw-1"],
+      });
+    });
+    expect(await screen.findByText(/Status: Running/u)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Re-check" })).toBeTruthy();
+  });
+
+  // Verifies: WEB-UDOC-06.04, WEB-UDOC-03
+  it("offers sign-in when the session expires during background polling", async () => {
+    const user = userEvent.setup();
+    let expired = false;
+    const provisioning: GatewayRecord = {
+      ...runningGateway,
+      name: "team-gateway",
+      phase: "Provisioning",
+    };
+    const operations = fakeOperations({
+      getGateway: vi.fn(() =>
+        expired
+          ? Promise.reject(new GatewayOperationError("denied"))
+          : Promise.resolve(provisioning),
+      ),
+      provisionGateway: vi.fn(() => Promise.resolve(provisioning)),
+    });
+    const { queryClient, setSession } = renderStep(operations, {
+      prefillName: "team-gateway",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await clickRunWhenEnabled(user);
+    expect(await screen.findByText(/Status: Provisioning/u)).toBeTruthy();
+    expect(pollIntervalOf(queryClient, "gw-1")).toBeGreaterThan(0);
+
+    // The next poll gets a 401.
+    expired = true;
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: ["gateways", "detail", "gw-1"],
+      });
+    });
+
+    expect(
+      await screen.findByText("Failed: you are not allowed to do this."),
+    ).toBeTruthy();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session"] });
+    expect(terminal.entries[0]?.finished).toBe(1);
+    expect(facts.runbookStepRun).toHaveBeenCalledWith("failed", {
+      action: "create",
+      failureKind: "denied",
+      runbook: "github-jira",
+    });
+    // Polling stops while the query has an error.
+    expect(pollIntervalOf(queryClient, "gw-1")).toBe(false);
+
+    // The re-read session reports the reader signed out.
+    setSession("signed-out");
+    const signIn = screen.getByRole("link", {
+      name: "Sign in to run this step here",
+    });
+    expect(signIn.getAttribute("href")).toBe(
+      "/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira",
+    );
+    expect(screen.getByText("Your console session expired.")).toBeTruthy();
   });
 
   // Verifies: WEB-TERM-07.01
@@ -644,6 +783,45 @@ describe("runbook pages", () => {
         expect.objectContaining({ id: "gw-1" }),
       );
     });
+  });
+
+  // Verifies: WEB-UDOC-06
+  it("ends a check of a Failed gateway as failed", async () => {
+    const user = userEvent.setup();
+    const broken: GatewayRecord = {
+      ...runningGateway,
+      id: "gw-3",
+      name: "broken-gateway",
+      phase: "Failed",
+    };
+    const fake = fakeOperations({
+      getGateway: vi.fn(() => Promise.resolve(broken)),
+      listGateways: vi.fn(() =>
+        Promise.resolve({ items: [broken], page: 1, size: 20, total: 1 }),
+      ),
+    });
+    renderStep(fake);
+
+    const choice = await screen.findByRole("combobox", { name: "Gateway" });
+    await waitFor(() => {
+      expect(within(choice).getAllByRole("option")).toHaveLength(2);
+    });
+    await user.selectOptions(choice, "gw-3");
+    await user.click(screen.getByRole("button", { name: "Run" }));
+
+    expect(await screen.findByText(/Status: Failed/u)).toBeTruthy();
+    await waitFor(() => {
+      expect(terminal.entries.at(-1)?.finished).toBe(1);
+    });
+    expect(facts.runbookStepRun).toHaveBeenCalledWith("failed", {
+      action: "check",
+      failureKind: "unavailable",
+      runbook: "github-jira",
+    });
+    expect(facts.runbookStepRun).not.toHaveBeenCalledWith(
+      "succeeded",
+      expect.anything(),
+    );
   });
 
   // Verifies: WEB-UDOC-03, WEB-UDOC-05

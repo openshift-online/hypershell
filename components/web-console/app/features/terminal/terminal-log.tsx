@@ -1,6 +1,7 @@
 import { Button } from "@patternfly/react-core";
 import { ExclamationCircleIcon } from "@patternfly/react-icons";
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -156,8 +157,11 @@ export interface TerminalLogProps {
  * text, so output such as markup stays visible characters. Lines added after
  * the log mounts animate once; existing lines keep stable keys. New output
  * scrolls into view only while the log is scrolled to the bottom.
+ *
+ * Memoized: its props are store snapshot values, so typing in the prompt
+ * does not render up to 5,000 history rows again on each keystroke.
  */
-export function TerminalLog({
+export const TerminalLog = memo(function TerminalLog({
   history,
   scrollRequest,
   signInHref,
@@ -248,4 +252,4 @@ export function TerminalLog({
       })}
     </div>
   );
-}
+});

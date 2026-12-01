@@ -551,7 +551,10 @@ export function RunbookGatewayStep({
       operations.getGateway(activeGatewayId ?? "", signal),
     queryKey: gatewayQueryKey(activeGatewayId ?? ""),
     refetchInterval: ({ state }) => {
-      if (!state.data) {
+      // An error keeps the last record in `data`, so polling would go on
+      // sending a failing request. The subscription below ends the run, and
+      // Run or Re-check reads the gateway again.
+      if (!state.data || state.status === "error") {
         return false;
       }
       return gatewayNeedsStatusPolling(
@@ -593,7 +596,10 @@ export function RunbookGatewayStep({
 
   // Lifecycle changes append to the output pane and are announced politely
   // without moving focus (WEB-UDOC-11). A create run ends when its gateway
-  // settles in Running, Degraded, or Failed.
+  // settles in Running, Degraded, or Failed, or waits for a matching cluster
+  // (WEB-PLC-07). The API server places a gateway when it creates it, so a
+  // gateway with no cluster can wait indefinitely; ending the run gives the
+  // reader the controls back while polling continues.
   const reportStage = useCallback(
     (record: GatewayRecord) => {
       const next = runbookGatewayStage(record);
@@ -610,9 +616,41 @@ export function RunbookGatewayStep({
         finishRun(true);
       } else if (next === "failed" || next === "degraded") {
         finishRun(false, "unavailable");
+      } else if (
+        next === "waiting-for-placement" &&
+        runActiveRef.current &&
+        actionRef.current === "create"
+      ) {
+        const waiting = intl.formatMessage(
+          docsMessages.outputWaitingForPlacement,
+        );
+        setLines((current) => [...current, waiting]);
+        entryRef.current?.appendOutput([waiting], "stderr");
+        finishRun(false, "unavailable");
       }
     },
     [finishRun, intl],
+  );
+
+  // Ends the active run with a failure line. A denied request can mean the
+  // session expired, so the session is read again and the cell can offer
+  // sign-in instead of navigating away (WEB-UDOC-03).
+  const reportFailure = useCallback(
+    (kind: DocsRunFailureKind) => {
+      if (runActiveRef.current) {
+        const line = intl.formatMessage(docsMessages.outputFailed, {
+          reason: intl.formatMessage(failureMessages[kind]),
+        });
+        setLines((current) => [...current, line]);
+        entryRef.current?.appendOutput([line], "stderr");
+        finishRun(false, kind);
+      }
+      if (kind === "denied") {
+        setSessionExpired(true);
+        void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+      }
+    },
+    [finishRun, intl, queryClient],
   );
 
   // Leaving the page mid-run finishes its terminal entry.
@@ -659,12 +697,18 @@ export function RunbookGatewayStep({
         return;
       }
       if (event.action.type === "error") {
-        if (failureKindOf(event.action.error) === "not-found") {
+        const kind = failureKindOf(event.action.error);
+        if (kind === "not-found") {
           if (runActiveRef.current) {
             finishRun(false, "not-found");
           }
           resetStep(newGatewayChoice);
+          return;
         }
+        // A background poll that fails (for example with an expired session)
+        // ends the run instead of leaving it in progress; polling stops while
+        // the query has an error.
+        reportFailure(kind);
         return;
       }
       if (event.action.type !== "success") {
@@ -675,7 +719,14 @@ export function RunbookGatewayStep({
         reportStage(data);
       }
     });
-  }, [activeGatewayId, finishRun, queryClient, reportStage, resetStep]);
+  }, [
+    activeGatewayId,
+    finishRun,
+    queryClient,
+    reportFailure,
+    reportStage,
+    resetStep,
+  ]);
 
   // Until availability answers (or for a signed-out reader), show the first
   // production placement rather than the local development one.
@@ -722,20 +773,21 @@ export function RunbookGatewayStep({
     if (token !== runTokenRef.current) {
       return;
     }
-    const kind = failureKindOf(error);
-    const line = intl.formatMessage(docsMessages.outputFailed, {
-      reason: intl.formatMessage(failureMessages[kind]),
-    });
-    setLines((current) => [...current, line]);
-    setPhase("failed");
-    setFailed(true);
-    entryRef.current?.appendOutput([line], "stderr");
-    finishRun(false, kind);
-    if (kind === "denied") {
-      // A denied request can mean the session expired; re-read the session so
-      // the cell can offer sign-in instead of navigating away (WEB-UDOC-03).
-      setSessionExpired(true);
-      void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+    reportFailure(failureKindOf(error));
+  };
+
+  // reportStage ends a run only when the stage changes, and the cache
+  // subscription can report the same record first. A check therefore ends
+  // itself here from the record's stage.
+  const endCheck = (record: GatewayRecord) => {
+    if (!runActiveRef.current) {
+      return;
+    }
+    const checked = runbookGatewayStage(record);
+    if (checked === "failed" || checked === "degraded") {
+      finishRun(false, "unavailable");
+    } else {
+      finishRun(true);
     }
   };
 
@@ -795,10 +847,9 @@ export function RunbookGatewayStep({
         }
         setActiveGatewayId(gatewayId);
         reportStage(record);
-        // A check reports the current status and ends, whatever the stage.
-        if (runActiveRef.current) {
-          finishRun(true);
-        }
+        // A check reports the current status and ends. It fails for a gateway
+        // that is Failed or Degraded and succeeds for any other stage.
+        endCheck(record);
       })
       .catch((error: unknown) => {
         failRun(token, error);
@@ -823,8 +874,8 @@ export function RunbookGatewayStep({
       }
       if (result.data) {
         reportStage(result.data);
-      }
-      if (runActiveRef.current) {
+        endCheck(result.data);
+      } else if (runActiveRef.current) {
         finishRun(true);
       }
     });

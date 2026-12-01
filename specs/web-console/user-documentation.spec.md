@@ -221,7 +221,14 @@ load, on navigation, or when a prefilled value changes.
    After create, the cell SHALL show the lifecycle as it moves through `Pending`,
    `Provisioning`, and `Running`, using the bounded polling rules of
    WEB-UIEX-03. A gateway that is waiting for a matching cluster (WEB-PLC-07)
-   SHALL be shown as waiting for placement.
+   SHALL be shown as waiting for placement. Because the API server places a
+   gateway when it creates it (PLAT-DATA-02), a created gateway that is waiting
+   for placement SHALL end the run as failed and say that no cluster can host
+   it yet. The cell SHALL keep following the gateway and SHALL enable its
+   controls again, so the reader can choose another gateway. A run SHALL also
+   end when a background status request fails; polling SHALL stop until the
+   reader runs the step again, and a request that needs re-authentication SHALL
+   show the sign-in link of WEB-UDOC-03.
 2. **Connect the OpenShell CLI (run in your local terminal).** The cell SHALL show
    the OpenShell CLI installation command and the `openshell gateway add` command,
    built with the same builders, shell-argument encoding, readiness rule, and
@@ -247,6 +254,22 @@ load, on navigation, or when a prefilled value changes.
 - WHEN Step 2 renders
 - THEN its `openshell gateway add` command SHALL equal the command the gateway Connection tab builds for the same gateway
 
+#### Scenario: WEB-UDOC-06.03 -- New gateway waits for placement
+
+- GIVEN a signed-in reader runs Step 1 to create a gateway
+- AND the created gateway stays `Pending` with no cluster
+- WHEN the create response arrives
+- THEN the cell SHALL show the gateway as waiting for placement and SHALL say that no cluster can host it yet
+- AND the run SHALL end, and the gateway choice and name controls SHALL be enabled
+- AND the cell SHALL keep following the gateway until it runs or the reader chooses another
+
+#### Scenario: WEB-UDOC-06.04 -- Session expires while the cell follows a gateway
+
+- GIVEN Step 1 follows a gateway that is `Provisioning`
+- WHEN a background status request needs re-authentication
+- THEN the run SHALL end as failed and polling SHALL stop
+- AND the cell SHALL show "Sign in to run this step here" with the current docs path as `return_to`
+
 ### Requirement: WEB-UDOC-07 -- GitLab and Jira Sandbox Runbook
 
 `/docs/runbooks/gitlab-jira` SHALL state "Requires Red Hat VPN" in plain text in
@@ -254,7 +277,9 @@ its subtitle and SHALL contain three steps.
 
 1. **Choose or create a Red Hat VPN gateway (runs in the browser).** The step
    SHALL behave as WEB-UDOC-06 Step 1, except that an existing gateway is
-   eligible only when its placement requires `network/vpn`, and a new gateway uses
+   eligible only when the managed cluster it is placed on has the `network/vpn`
+   capability (the gateway API does not return the placement intent, so a
+   gateway that is still waiting for placement is not eligible), and a new gateway uses
    `selector: ["network/vpn", "provider/aws"]` (WEB-PLC-01). When the availability
    response reports no eligible VPN cluster, Run SHALL be disabled and the cell
    SHALL show the unavailability reason (WEB-PLC-04).

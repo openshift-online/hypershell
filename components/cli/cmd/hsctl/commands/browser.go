@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -35,16 +36,19 @@ var signInCommands = map[string]bool{"login": true, "logout": true, "whoami": tr
 
 // LocalOnlyFlags are the flags that read or write a local file or read standard
 // input. A browser command fails when one of them is set (CLI-WASM-04). The
-// value maps to the one flag value that stays in the browser, if any.
-var LocalOnlyFlags = map[string]string{
-	"body":        "",  // create and update: request body file
-	"cedar-file":  "",  // platform gateway policies: Cedar file or '-' for stdin
-	"filename":    "",  // apply -f
-	"kustomize":   "",  // apply -k
-	"value-file":  "",  // secret-source upload
-	"value-stdin": "",  // secret-source upload
-	"token-file":  "",  // login
-	"output-file": "-", // create serviceAccount: a new file; '-' is stdout
+// value lists the flag values that stay in the browser, if any. A value is
+// listed only when the command treats it as "no local file": for example an
+// empty or '-' --output-file writes to stdout, but an empty --cedar-file still
+// reads a file.
+var LocalOnlyFlags = map[string][]string{
+	"body":        nil,       // create and update: request body file
+	"cedar-file":  nil,       // platform gateway policies: Cedar file or '-' for stdin
+	"filename":    nil,       // apply -f
+	"kustomize":   nil,       // apply -k
+	"value-file":  nil,       // secret-source upload
+	"value-stdin": nil,       // secret-source upload
+	"token-file":  nil,       // login
+	"output-file": {"", "-"}, // create serviceAccount: a new file; '' and '-' are stdout
 }
 
 // NewBrowserRoot builds the browser module's command tree: the shared commands,
@@ -135,6 +139,12 @@ func makeLocalOnly(cmd *cobra.Command, top string) {
 	}
 	cmd.Flags().VisitAll(clearGroups)
 	cmd.PersistentFlags().VisitAll(clearGroups)
+	// A flag error, such as "-f" with no value, would otherwise stop the
+	// command at parsing, before RunE can say that it needs the installed
+	// hsctl (CLI-WASM-04).
+	cmd.SetFlagErrorFunc(func(*cobra.Command, error) error {
+		return localOnlyCommandError(top)
+	})
 }
 
 func localOnlyCommandError(top string) error {
@@ -172,7 +182,7 @@ func localOnlyFlagError(cmd *cobra.Command) error {
 	// local-only flag from an earlier run does not block later runs.
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		allowed, local := LocalOnlyFlags[f.Name]
-		if !f.Changed || !local || err != nil || (allowed != "" && f.Value.String() == allowed) {
+		if !f.Changed || !local || err != nil || slices.Contains(allowed, f.Value.String()) {
 			return
 		}
 		err = fmt.Errorf("%s --%s needs the installed hsctl: it reads or writes a local file or standard input, "+

@@ -45,7 +45,7 @@ export interface TerminalPromptProps {
 const promptSymbol = "$";
 
 function hasOnlyCtrl(event: KeyboardEvent): boolean {
-  return event.ctrlKey && !event.altKey && !event.metaKey;
+  return event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
 }
 
 function hasNoModifier(event: KeyboardEvent): boolean {

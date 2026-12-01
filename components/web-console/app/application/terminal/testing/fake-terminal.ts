@@ -26,6 +26,8 @@ export interface FakeRuntimeScript {
   loadFailure?: HsctlRuntimeFailureKind;
   /** Progress reported before the load settles. */
   progress?: HsctlLoadProgress;
+  /** Never settle the session check after a failing command. */
+  sessionCheckForever?: boolean;
   /** Result for each argv; defaults to empty success. */
   respond?: (argv: readonly string[]) => HsctlRunResult | "forever";
 }
@@ -115,7 +117,10 @@ export function createFakeTerminal(
       now: () => "2026-11-24T12:00:00.000Z",
     },
     session: {
-      isSessionExpired: () => Promise.resolve(sessionExpired.value),
+      isSessionExpired: () =>
+        script.sessionCheckForever === true
+          ? new Promise<boolean>(() => undefined)
+          : Promise.resolve(sessionExpired.value),
     },
   });
   return { operations, probes, runtime, sessionExpired };

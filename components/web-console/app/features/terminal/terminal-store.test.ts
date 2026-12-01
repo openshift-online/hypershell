@@ -109,4 +109,50 @@ describe("terminal store", () => {
     await settle();
     expect(terminal.runtime.loadCount).toBe(2);
   });
+
+  // Verifies: WEB-TERM-09, WEB-TERM-05.01, CLI-WASM-02
+  it("reloads the runtime when Ctrl+C arrives during the session check", async () => {
+    const { store, terminal } = setup({
+      respond: () => ({
+        exitCode: 1,
+        mutated: false,
+        stderr: "request failed",
+        stdout: "",
+      }),
+      sessionCheckForever: true,
+    });
+    store.open();
+    await settle();
+    expect(terminal.runtime.loadCount).toBe(1);
+
+    store.submit("list gateways");
+    await settle();
+    expect(store.getSnapshot().running).not.toBeNull();
+    store.cancelRunning();
+    await settle();
+
+    expect(terminal.runtime.cancelCount).toBe(1);
+    expect(store.getSnapshot().running).toBeNull();
+    // The worker was terminated, so the runtime loads again through the
+    // normal progress flow instead of staying "ready" with no worker.
+    expect(terminal.runtime.loadCount).toBe(2);
+    expect(store.getSnapshot().runtime).toEqual({ kind: "ready" });
+  });
+
+  // Verifies: WEB-TERM-07
+  it("refreshes gateway queries after a runtime error", async () => {
+    const script: FakeRuntimeScript = {};
+    const { onGatewayStateMayHaveChanged, store, terminal } = setup(script);
+    store.open();
+    await settle();
+    terminal.runtime.run = () => Promise.reject(new Error("worker crashed"));
+
+    store.submit("delete gateway 3f2a --yes");
+    await settle();
+
+    expect(store.getSnapshot().announcement).toMatchObject({
+      kind: "runtime-error",
+    });
+    expect(onGatewayStateMayHaveChanged).toHaveBeenCalledTimes(1);
+  });
 });
