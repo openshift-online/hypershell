@@ -54,9 +54,19 @@ const httpOrigin = z
   .transform((value) => new URL(value).origin);
 
 /**
+ * True when a value has whitespace, a control character, or an invisible
+ * format character (such as a bidirectional override). The URL parser drops
+ * tab, CR, and LF, so a value that passes the parsed checks could still reach
+ * the browser with them and break or disguise the copyable install command.
+ */
+function hasWhitespaceOrControl(value: string): boolean {
+  return /[\s\p{Cc}\p{Cf}]/u.test(value);
+}
+
+/**
  * Optional `hsctl` release download location (WEB-UDOC-08): the absolute HTTPS
- * URL of one release's download directory, with no credentials, query, or
- * fragment. A trailing slash is removed so the browser can append asset names.
+ * URL of one release's download directory, with no credentials, whitespace,
+ * control or format characters, query, or fragment. A trailing slash is removed so the browser can append asset names.
  * A blank value means the setting is omitted.
  */
 const hsctlDownloadBaseUrl = z
@@ -83,9 +93,10 @@ const hsctlDownloadBaseUrl = z
       !url.search &&
       !url.hash &&
       !value.includes("?") &&
-      !value.includes("#")
+      !value.includes("#") &&
+      !hasWhitespaceOrControl(value)
     );
-  }, "must be an absolute HTTPS URL without credentials, query, or fragment")
+  }, "must be an absolute HTTPS URL without credentials, whitespace, control or format characters, query, or fragment")
   .transform((value) =>
     value === undefined ? undefined : value.replace(/\/+$/u, ""),
   );

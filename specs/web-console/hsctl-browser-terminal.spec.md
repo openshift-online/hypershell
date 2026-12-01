@@ -190,6 +190,13 @@ pages and runbook cells show the change.
 - WHEN browser storage, caches, and the URL are inspected
 - THEN none of them SHALL contain a command or its output
 
+#### Scenario: WEB-TERM-07.03 -- Terminal deletes a selected gateway
+
+- GIVEN a runbook Step 1 has an existing gateway selected that the step has not run
+- WHEN the user deletes that gateway in the terminal
+- THEN the gateway SHALL leave the Step 1 choice
+- AND Step 1 SHALL show the new gateway choice, its create command, and a Run action that creates a gateway
+
 ### Requirement: WEB-TERM-08 -- Motion and Scrolling
 
 Under `prefers-reduced-motion: no-preference`, each newly added log line SHALL

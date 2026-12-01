@@ -855,6 +855,271 @@ describe("runbook pages", () => {
     });
   });
 
+  // Verifies: WEB-UDOC-03, WEB-UDOC-03.03
+  it.each([
+    [
+      "gateway list",
+      "github-jira" as const,
+      {
+        listGateways: vi.fn(() =>
+          Promise.reject(new GatewayOperationError("denied")),
+        ),
+      },
+    ],
+    [
+      "placement availability",
+      "github-jira" as const,
+      {
+        getGatewayPlacementAvailability: vi.fn(() =>
+          Promise.reject(new GatewayOperationError("denied")),
+        ),
+      },
+    ],
+    [
+      "cluster placements",
+      "gitlab-jira" as const,
+      {
+        getGatewayPlacements: vi.fn(() =>
+          Promise.reject(new GatewayOperationError("denied")),
+        ),
+        listGateways: vi.fn(() =>
+          Promise.resolve({
+            items: [{ ...runningGateway, clusterId: "vpn-cluster" }],
+            page: 1,
+            size: 20,
+            total: 1,
+          }),
+        ),
+      },
+    ],
+  ])(
+    "offers sign-in when the %s request on page load is denied",
+    async (_label, runbook, overrides) => {
+      const operations = fakeOperations(overrides);
+      const path = `/docs/runbooks/${runbook}`;
+      const { queryClient, setSession } = renderStep(operations, {
+        path,
+        runbook,
+      });
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+      // The session resource said signed in, but the API proxy could not
+      // refresh the token, so the read is denied and the session is read again.
+      await waitFor(() => {
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session"] });
+      });
+
+      // The re-read session reports the reader signed out.
+      setSession("signed-out");
+      const signIn = screen.getByRole("link", {
+        name: "Sign in to run this step here",
+      });
+      expect(signIn.getAttribute("href")).toBe(
+        `/auth/login?return_to=${encodeURIComponent(path)}`,
+      );
+      expect(screen.getByText("Your console session expired.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+    },
+  );
+
+  // Verifies: WEB-UDOC-03
+  it("does not re-read the session when a page load read fails for another reason", async () => {
+    const operations = fakeOperations({
+      getGatewayPlacementAvailability: vi.fn(() =>
+        Promise.reject(new GatewayOperationError("unavailable")),
+      ),
+    });
+    const { queryClient } = renderStep(operations);
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    expect(
+      await screen.findByText(
+        "Placement availability could not be checked. Try again in a moment.",
+      ),
+    ).toBeTruthy();
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["session"] });
+  });
+
+  // Verifies: WEB-TERM-07.03
+  it("falls back to a new gateway when a selected gateway is deleted before it runs", async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+    const operations = fakeOperations({
+      listGateways: vi.fn(() =>
+        Promise.resolve(
+          deleted
+            ? { items: [], page: 1, size: 20, total: 0 }
+            : { items: [runningGateway], page: 1, size: 20, total: 1 },
+        ),
+      ),
+    });
+    const { queryClient } = renderStep(operations, {
+      prefillName: "team-gateway",
+    });
+
+    const choice = await screen.findByRole("combobox", { name: "Gateway" });
+    await waitFor(() => {
+      expect(within(choice).getAllByRole("option")).toHaveLength(2);
+    });
+    await user.selectOptions(choice, "gw-1");
+    expect(codeContaining("hsctl get gateway gw-1").length).toBeGreaterThan(0);
+
+    // The reader deletes the gateway in the hsctl terminal, which invalidates
+    // the gateway queries.
+    deleted = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["gateways"] });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole<HTMLSelectElement>("combobox", { name: "Gateway" })
+          .value,
+      ).toBe("__new__");
+    });
+    expect(codeContaining("hsctl create gateway").length).toBeGreaterThan(0);
+    expect(
+      screen.queryAllByText(
+        (_content, element) =>
+          element?.tagName === "CODE" &&
+          element.textContent.includes("hsctl get gateway gw-1"),
+      ),
+    ).toHaveLength(0);
+
+    await clickRunWhenEnabled(user);
+    await waitFor(() => {
+      expect(operations.provisionGateway).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "team-gateway" }),
+      );
+    });
+    expect(facts.runbookStepRun).toHaveBeenCalledWith("started", {
+      action: "create",
+      runbook: "github-jira",
+    });
+    expect(facts.runbookStepRun).not.toHaveBeenCalledWith("started", {
+      action: "check",
+      runbook: "github-jira",
+    });
+  });
+
+  // Verifies: WEB-TERM-07.03
+  it("keeps the new gateway choice while cluster placements reload after a deletion", async () => {
+    const user = userEvent.setup();
+    const vpnGateway = {
+      ...runningGateway,
+      clusterId: "vpn-cluster",
+      id: "a",
+      name: "vpn-gw",
+    };
+    let items: GatewayRecord[] = [vpnGateway];
+    let releasePlacements: () => void = () => undefined;
+    const operations = fakeOperations({
+      getGatewayPlacements: vi.fn((clusterIds: readonly string[]) => {
+        const clusters = clusterIds.map((id) => ({
+          capabilities: ["network/vpn"],
+          id,
+          name: id,
+        }));
+        return clusterIds.includes("vpn-cluster-2")
+          ? new Promise((resolve) => {
+              releasePlacements = () => {
+                resolve(clusters);
+              };
+            })
+          : Promise.resolve(clusters);
+      }),
+      listGateways: vi.fn(() =>
+        Promise.resolve({ items, page: 1, size: 20, total: items.length }),
+      ),
+    });
+    const { queryClient } = renderStep(operations, {
+      path: "/docs/runbooks/gitlab-jira",
+      prefillName: "team-gateway",
+      runbook: "gitlab-jira",
+    });
+
+    const choice = await screen.findByRole("combobox", { name: "Gateway" });
+    await waitFor(() => {
+      expect(within(choice).getAllByRole("option")).toHaveLength(2);
+    });
+    await user.selectOptions(choice, "a");
+
+    // The reader deletes the gateway in the hsctl terminal.
+    items = [];
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["gateways"] });
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole<HTMLSelectElement>("combobox", { name: "Gateway" })
+          .value,
+      ).toBe("__new__");
+    });
+
+    // Later another gateway lands on a new cluster, so the cluster
+    // placements load again. The deleted gateway does not come back.
+    items = [{ ...vpnGateway, clusterId: "vpn-cluster-2", id: "c" }];
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["gateways"] });
+    });
+    await waitFor(() => {
+      expect(operations.getGatewayPlacements).toHaveBeenCalledWith(
+        ["vpn-cluster-2"],
+        expect.anything(),
+      );
+    });
+    expect(
+      screen.getByRole("textbox", { name: "New gateway name" }),
+    ).toBeTruthy();
+
+    act(() => {
+      releasePlacements();
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("combobox", { name: "Gateway" }))
+          .getAllByRole("option")
+          .map((option) => option.getAttribute("value")),
+      ).toEqual(["__new__", "c"]);
+    });
+    expect(
+      screen.getByRole<HTMLSelectElement>("combobox", { name: "Gateway" })
+        .value,
+    ).toBe("__new__");
+  });
+
+  // Verifies: WEB-UDOC-12, WEB-UDOC-12.02
+  it("ends the run facts as cancelled when the reader leaves mid-run", async () => {
+    const user = userEvent.setup();
+    const operations = fakeOperations({
+      // The create request never answers, so the run is still active.
+      provisionGateway: vi.fn(
+        () => new Promise<GatewayRecord>(() => undefined),
+      ),
+    });
+    const { unmount } = renderStep(operations, {
+      prefillName: "team-gateway",
+    });
+
+    await clickRunWhenEnabled(user);
+    await waitFor(() => {
+      expect(facts.runbookStepRun).toHaveBeenCalledWith("started", {
+        action: "create",
+        runbook: "github-jira",
+      });
+    });
+
+    unmount();
+
+    expect(terminal.entries[0]?.finished).toBe(130);
+    expect(facts.runbookStepRun).toHaveBeenLastCalledWith("failed", {
+      action: "create",
+      failureKind: "cancelled",
+      runbook: "github-jira",
+    });
+    expect(facts.runbookStepRun).toHaveBeenCalledTimes(2);
+  });
+
   // Verifies: WEB-UDOC-05
   it("blocks Run for an invalid gateway name", async () => {
     const user = userEvent.setup();

@@ -478,7 +478,7 @@ export function RunbookGatewayStep({
       ? prefillName
       : generateName(),
   );
-  const [choice, setChoice] = useState(newGatewayChoice);
+  const [selectedChoice, setChoice] = useState(newGatewayChoice);
   const [activeGatewayId, setActiveGatewayId] = useState<string>();
   const [phase, setPhase] = useState<RunbookStepPhase>("idle");
   const [lines, setLines] = useState<readonly string[]>([]);
@@ -528,23 +528,6 @@ export function RunbookGatewayStep({
     );
   }, [clustersQuery.data, gatewaysQuery.data, runbook]);
 
-  const getAvailability =
-    operations.getGatewayPlacementAvailability?.bind(operations);
-  const availabilityQuery = useQuery({
-    enabled: signedIn && choice === newGatewayChoice,
-    queryFn: ({ signal }) => {
-      if (getAvailability === undefined) {
-        throw new GatewayOperationError("unknown");
-      }
-      return getAvailability(runbookAvailabilitySelectors(runbook), signal);
-    },
-    queryKey: [...availabilityQueryRoot, "docs", runbook],
-    staleTime: 30_000,
-  });
-  const decision = availabilityQuery.data
-    ? chooseRunbookPlacement(runbook, availabilityQuery.data)
-    : undefined;
-
   const gatewayQuery = useQuery({
     enabled: signedIn && activeGatewayId !== undefined,
     queryFn: ({ signal }) =>
@@ -568,6 +551,67 @@ export function RunbookGatewayStep({
   });
   const gateway = activeGatewayId === undefined ? undefined : gatewayQuery.data;
   const stage = gateway ? runbookGatewayStage(gateway) : undefined;
+
+  // A gateway this step created or checked stays selectable even before it
+  // has a cluster, so the choice always shows the gateway the step follows.
+  const choiceGateways =
+    gateway !== undefined &&
+    !eligibleGateways.some((item) => item.id === gateway.id)
+      ? [...eligibleGateways, gateway]
+      : eligibleGateways;
+  const choicesSettled =
+    gatewaysQuery.isSuccess &&
+    !(needsCapabilities && clusterIds.length > 0 && clustersQuery.isPending);
+  // A selected gateway that leaves the list before the step follows it (for
+  // example, the reader deleted it in the hsctl terminal) gives way to a new
+  // gateway. The select, the command, and Run then agree, and Run never
+  // targets a gateway that is gone (WEB-TERM-07.03). The fallback is written
+  // back to state during render (not in an effect), so a later reload of the
+  // choices never brings the deleted gateway back as the selection.
+  const selectionGone =
+    selectedChoice !== newGatewayChoice &&
+    activeGatewayId === undefined &&
+    phase !== "running" &&
+    choicesSettled &&
+    !choiceGateways.some((item) => item.id === selectedChoice);
+  if (selectionGone) {
+    setChoice(newGatewayChoice);
+  }
+  const choice = selectionGone ? newGatewayChoice : selectedChoice;
+
+  const getAvailability =
+    operations.getGatewayPlacementAvailability?.bind(operations);
+  const availabilityQuery = useQuery({
+    enabled: signedIn && choice === newGatewayChoice,
+    queryFn: ({ signal }) => {
+      if (getAvailability === undefined) {
+        throw new GatewayOperationError("unknown");
+      }
+      return getAvailability(runbookAvailabilitySelectors(runbook), signal);
+    },
+    queryKey: [...availabilityQueryRoot, "docs", runbook],
+    staleTime: 30_000,
+  });
+  const decision = availabilityQuery.data
+    ? chooseRunbookPlacement(runbook, availabilityQuery.data)
+    : undefined;
+
+  // `/auth/session` reports a session with an access token as signed in even
+  // when the token has expired. The API proxy then cannot refresh it and
+  // answers 401, so a read on page load can be denied. That read offers sign-in
+  // like a denied run: the session is read again, and the cell shows the
+  // sign-in link once it reports the reader signed out (WEB-UDOC-03.03). A
+  // disabled query keeps its error, so the notice stays after sign-out.
+  const readDenied = [
+    gatewaysQuery.error,
+    clustersQuery.error,
+    availabilityQuery.error,
+  ].some((error) => failureKindOf(error) === "denied");
+  useEffect(() => {
+    if (readDenied) {
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+    }
+  }, [queryClient, readDenied]);
 
   useEffect(() => {
     onGatewayChange(gateway);
@@ -653,14 +697,23 @@ export function RunbookGatewayStep({
     [finishRun, intl, queryClient],
   );
 
-  // Leaving the page mid-run finishes its terminal entry.
+  // Leaving the page mid-run finishes its terminal entry and ends the run's
+  // facts with a cancelled failure, so every started run has a final fact.
   useEffect(
     () => () => {
       const entry = entryRef.current;
       entryRef.current = undefined;
       entry?.finish({ exitCode: 130 });
+      if (runActiveRef.current) {
+        runActiveRef.current = false;
+        docsFacts.runbookStepRun("failed", {
+          action: actionRef.current,
+          failureKind: "cancelled",
+          runbook,
+        });
+      }
     },
-    [],
+    [runbook],
   );
 
   // Starts the step over with a choice: no response of an earlier run applies.
@@ -739,9 +792,7 @@ export function RunbookGatewayStep({
   const selectedExisting =
     choice === newGatewayChoice
       ? undefined
-      : [...eligibleGateways, ...(gateway ? [gateway] : [])].find(
-          (item) => item.id === choice,
-        );
+      : choiceGateways.find((item) => item.id === choice);
   const command =
     choice === newGatewayChoice || selectedExisting === undefined
       ? candidate === undefined
@@ -881,13 +932,6 @@ export function RunbookGatewayStep({
     });
   };
 
-  // A gateway this step created or checked stays selectable even before it
-  // has a cluster, so the choice always shows the gateway the step follows.
-  const choiceGateways =
-    gateway !== undefined &&
-    !eligibleGateways.some((item) => item.id === gateway.id)
-      ? [...eligibleGateways, gateway]
-      : eligibleGateways;
   const existingGatewaysState: RunbookGatewayStepViewProps["existingGateways"] =
     gatewaysQuery.isError || (needsCapabilities && clustersQuery.isError)
       ? { state: "error" }
@@ -926,7 +970,7 @@ export function RunbookGatewayStep({
       phase={phase}
       runbook={runbook}
       session={session}
-      sessionExpired={sessionExpired}
+      sessionExpired={sessionExpired || readDenied}
       signInHref={signInHref(currentPathAndQuery(location))}
       {...(stage === undefined ? {} : { stage })}
     />

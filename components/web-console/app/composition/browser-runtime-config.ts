@@ -48,8 +48,8 @@ function versionOrUnknown(value: unknown): string {
 }
 
 // The BFF validates the setting at startup; the browser checks it again so a
-// tampered surface can never put a non-HTTPS or query-carrying URL into a
-// copyable install command.
+// tampered surface can never put a non-HTTPS, query-carrying, or
+// whitespace- or format-character-carrying URL into a copyable install command.
 function downloadBaseUrlOrUndefined(value: unknown): string | undefined {
   if (typeof value !== "string" || value === "") {
     return undefined;
@@ -62,7 +62,8 @@ function downloadBaseUrlOrUndefined(value: unknown): string | undefined {
       !url.search &&
       !url.hash &&
       !value.includes("?") &&
-      !value.includes("#")
+      !value.includes("#") &&
+      !/[\s\p{Cc}\p{Cf}]/u.test(value)
       ? value.replace(/\/+$/u, "")
       : undefined;
   } catch {

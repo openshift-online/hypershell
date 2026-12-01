@@ -317,6 +317,12 @@ describe("HSCTL_DOWNLOAD_BASE_URL", () => {
     ["a fragment", `${releaseUrl}#assets`],
     ["credentials", "https://user:secret@example.com/releases/download/v1"],
     ["a non-URL", "not a url"],
+    ["an embedded line feed", "https://example.com/rel\nease/v1"],
+    ["an embedded tab", "https://example.com/rel\tease/v1"],
+    ["an embedded space", "https://example.com/rel ease/v1"],
+    ["a control character", "https://example.com/rel\u0007ease/v1"],
+    ["a bidirectional override", "https://example.com/rel\u202Eease/v1"],
+    ["a zero-width space", "https://example.com/rel\u200Bease/v1"],
   ])("fails startup for %s", (_label, value) => {
     expect(() =>
       loadConfig({ HSCTL_DOWNLOAD_BASE_URL: value, STATIC_ROOT: "./public" }),

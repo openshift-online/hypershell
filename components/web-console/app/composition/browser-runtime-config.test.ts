@@ -107,6 +107,12 @@ describe("readBrowserRuntimeConfig", () => {
     ["carrying a query", "https://example.com/releases?tag=latest"],
     ["carrying a fragment", "https://example.com/releases#v1"],
     ["not a URL", "release-1"],
+    ["carrying a line feed", "https://example.com/rel\nease/v1"],
+    ["carrying a space", "https://example.com/rel ease/v1"],
+    [
+      "carrying a bidirectional override",
+      "https://example.com/rel\u202Eease/v1",
+    ],
     ["not a string", 42],
   ])("ignores a download location that is %s", (_label, value) => {
     const config = readBrowserRuntimeConfig(

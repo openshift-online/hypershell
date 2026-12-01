@@ -128,6 +128,13 @@ sign-in link with the current docs path as `return_to`.
 - WHEN the reader signs in through the cell link
 - THEN the console SHALL return the reader to `/docs/refusals/resource-limits?policy=sandbox-cpu-limit`
 
+#### Scenario: WEB-UDOC-03.03 -- Expired session on page load offers sign-in
+
+- GIVEN the session resource reports a signed-in reader whose session can no longer be refreshed
+- WHEN the reader opens `/docs/runbooks/github-jira` and any Step 1 read on page load (the gateway list, cluster placements, or placement availability) needs re-authentication
+- THEN the console SHALL read the session resource again
+- AND when it reports the reader signed out, Step 1 SHALL show "Sign in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
+
 ### Requirement: WEB-UDOC-04 -- Calm Layout and Docs Home
 
 Docs pages SHALL use a single readable column no wider than 760 CSS pixels, with
@@ -326,7 +333,8 @@ The release location SHALL come from the optional BFF setting
 `HSCTL_DOWNLOAD_BASE_URL`: the absolute `https` URL of one release's download
 directory (for example
 `https://github.com/openshift-online/hypershell/releases/download/<release-bundle-tag>`),
-with no query or fragment. The BFF SHALL fail startup when the value is set and
+with no credentials, whitespace, control or format characters, query, or
+fragment. The BFF SHALL fail startup when the value is set and
 invalid, and SHALL expose a valid value to the browser through the runtime
 configuration allowlist as `hsctl_download_base_url` (WEB-DPLY-02). When the
 setting is omitted, the commands SHALL read the release tag from an `HSCTL_RELEASE`
@@ -454,7 +462,9 @@ boundary (UIS-HEX). Gateway data in runbook cells SHALL use TanStack Query with
 explicit freshness and SHALL be invalidated after a successful create
 (WEB-DATA-01, WEB-DATA-03). Docs pages SHALL publish typed domain facts through
 the fan-out probe port (UIS-OBS) for docs page viewed, sign-in prompt shown, and
-runbook step run started, succeeded, and failed. Probe payloads SHALL use route
+runbook step run started, succeeded, and failed. Each started run SHALL publish
+one final fact; a run that the reader leaves before it ends SHALL publish its
+failed fact with failure kind `cancelled`. Probe payloads SHALL use route
 templates and SHALL NOT contain query values, gateway or policy names, commands,
 or command output. All user-facing copy SHALL be FormatJS messages in
 `components/web-console/locales/en.json` (WEB-I18N-01, UIS-I18N).
@@ -465,6 +475,13 @@ or command output. All user-facing copy SHALL be FormatJS messages in
 - WHEN the docs page viewed fact is published
 - THEN its payload SHALL contain the route template `/docs/refusals/resource-limits`
 - AND it SHALL NOT contain `sandbox-cpu-limit` or `team-a`
+
+#### Scenario: WEB-UDOC-12.02 -- Leaving mid-run ends the run's facts
+
+- GIVEN a signed-in reader activated Run in Step 1 and the run has not ended
+- WHEN the reader leaves the page
+- THEN the console SHALL publish the runbook step run failed fact with failure kind `cancelled`
+- AND it SHALL publish no further fact for that run
 
 ### Requirement: WEB-UDOC-13 -- Verification
 
