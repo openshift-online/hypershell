@@ -1,9 +1,9 @@
 # Cost Dashboard
 
 **Status:** Draft
-**Version:** 0.4.1
+**Version:** 0.5.0
 **Created:** 2026-11-26
-**Changed:** 0.2.0 adds the per-user "My cost" view and namespace-based workspace attribution. 0.3.0 charges every gateway to a single **billing owner**, the oldest current owner (decided 2026-11-27). 0.4.0 records implementation choices: JSON rate card file, `COST_PROMETHEUS_*` and `COST_CLUSTERS` settings, the four hub recording rules, and the extended mockups. 0.4.1 ships the default rate card as an optional Kustomize component that sites add in their overlay
+**Changed:** 0.2.0 adds the per-user "My cost" view and namespace-based workspace attribution. 0.3.0 charges every gateway to a single **billing owner**, the oldest current owner (decided 2026-11-27). 0.4.0 records implementation choices: JSON rate card file, `COST_PROMETHEUS_*` and `COST_CLUSTERS` settings, the four hub recording rules, and the extended mockups. 0.4.1 ships the default rate card as an optional Kustomize component that sites add in their overlay. 0.5.0 exports each gateway's billing owner as the API metric `hypershell_gateway_billing_owner_info` (API-OBS-12), which the Grafana fleet cost dashboard uses for cost by billing owner; its labels carry IDs only
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF, hub Prometheus recording rules (gitops `bases/observability`, `clusters/hypc-ibm-infra/.../metrics-hub`)
 **Tracks:** _TBD_
 
@@ -240,6 +240,28 @@ Properties that follow from existing rules:
 - Attribution is resolved from current bindings at query time. When the billing
   owner changes, past cost of that gateway moves to the new billing owner too.
   This is accepted for v0.3; see open question 9.
+
+**Billing owner in Grafana (0.5.0).** The API server exports the same choice as
+the metric `hypershell_gateway_billing_owner_info{gateway_id, gateway_namespace,
+owner_id}` (`platform/api-server-observability.spec.md`, API-OBS-12). The
+Grafana fleet cost dashboard in hypershell-gitops joins it to namespace cost to
+show **cost by billing owner**:
+
+- A workspace namespace `openshell-<id>-<workspace>` is mapped to its gateway
+  namespace `openshell-<id>` by the prefix, the same way the BFF maps it.
+- The join is on the HyperShell instance and the namespace, never on the
+  cluster: the API runs on the hub cluster, while a gateway's namespaces may be
+  on a spoke cluster.
+- Metric labels carry **IDs only**: `owner_id` is the opaque HyperShell user ID.
+  Usernames, display names and emails stay out of Prometheus; the console shows
+  the username.
+- The hub keeps an hourly copy of the owner in its cost archive, so Grafana
+  charges each past hour to the owner of that hour. This differs from the
+  console, which charges the whole range to the current owner (open question
+  9).
+- Only the fleet dashboard on the HyperShell hub shows owners. The per-cluster
+  Grafana cost dashboards have no owner panel, because the metric exists only
+  where the API server runs.
 
 The more precise model (sandbox cost to its creator, projects and teams) is
 deferred; see `cost-attribution-design.md`.

@@ -27,7 +27,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `API-OBS` | `platform/api-server-observability.spec.md` | 11 |
+| `API-OBS` | `platform/api-server-observability.spec.md` | 12 |
 
 ### CICD
 
