@@ -354,7 +354,7 @@ The API server SHALL expose the gauge `hypershell_gateway_billing_owner_info` on
 
 - `gateway_namespace` SHALL be the gateway's namespace (`openshell-<id>`). Workspace namespaces (`openshell-<id>-<workspace>`) are not listed: the API does not know every workspace namespace. A consumer SHALL map a workspace namespace to its gateway namespace by the prefix.
 - The label is `gateway_namespace`, not `namespace`, because a ServiceMonitor scrape sets its own `namespace` target label and would rename the metric's label to `exported_namespace`.
-- `owner_id` SHALL be the opaque HyperShell user ID. The metric SHALL NOT carry a username, display name or email (API-OBS-06).
+- `owner_id` SHALL be the opaque HyperShell user ID. The metric SHALL NOT carry a username, display name or email (API-OBS-06); names are in the separate current-state metric of API-OBS-13.
 - The API server SHALL read the owners from the database on every scrape, so the series follow the current RoleBindings. A query failure SHALL fail the scrape of this metric, not report stale or empty owners.
 - Cardinality is one series per gateway.
 
@@ -390,6 +390,32 @@ The fleet cost dashboards in hypershell-gitops join this metric to namespace cos
 - THEN its only labels SHALL be `gateway_id`, `gateway_namespace` and `owner_id`
 - AND no label SHALL hold a username, display name or email
 
+### Requirement: API-OBS-13 -- Billing Owner Name Metric
+
+Next to `hypershell_gateway_billing_owner_info` (API-OBS-12), the API server SHALL expose the gauge `hypershell_billing_owner_info` with value `1` and the labels `owner_id` and `owner_name`. It SHALL emit one series per user who is the billing owner of at least one gateway in the same scrape, read by the same query as API-OBS-12, so Grafana can show a name next to an owner ID.
+
+- `owner_name` SHALL be the user's display name (`users.name`), trimmed. When the user has no display name, it SHALL be the username. A username that contains `@` SHALL be cut before the `@`, so no email address is exported. The email field SHALL NOT be read.
+- `owner_name` SHALL be valid UTF-8 and at most 64 characters. When no name is known, the series SHALL be omitted, and consumers SHALL show the ID.
+- Cardinality is one series per billing owner, never more than the number of gateways.
+- Names SHALL be exposed only as this current-state info metric. Recording rules and archives that keep cost history SHALL keep the owner ID only and SHALL NOT copy `owner_name`; dashboards join the name at query time.
+
+**Verification:** A unit test feeds the collector owners with a display name, a blank display name and an email-like username, with one owner on two gateways, and compares the exposition. A table test checks the name rule, including truncation and invalid UTF-8. The database integration test of API-OBS-12 checks the display name and username reach the collector.
+
+#### Scenario: API-OBS-13.01 -- One name series per owner
+
+- GIVEN user U1 ("Jane Doe") owns gateways A and B, and user U2 with no display name and username `rsmith` owns gateway C
+- WHEN Prometheus scrapes the API server's `/metrics`
+- THEN it SHALL find `hypershell_billing_owner_info{owner_id="U1",owner_name="Jane Doe"} 1` once
+- AND `hypershell_billing_owner_info{owner_id="U2",owner_name="rsmith"} 1`
+- AND no series for users who own no gateway
+
+#### Scenario: API-OBS-13.02 -- No email address is exported
+
+- GIVEN a billing owner with no display name and the username `jane.doe@example.com`
+- WHEN the metric is scraped
+- THEN `owner_name` SHALL be `jane.doe`
+- AND no label of either billing owner metric SHALL hold the user's email address
+
 ## Design Decisions
 
 | Decision | Rationale |
@@ -411,6 +437,7 @@ The fleet cost dashboards in hypershell-gitops join this metric to namespace cos
 | Placeholder-and-continue when a log field is non-serializable, not drop the record | A single non-serializable field value (for example a `func(int64)`) must never blank the whole request/response record; the logger that masks the data needed to debug a failure is worse than the failure. A bounded placeholder keeps the rest of the record, so the root error (such as the failing SQL behind a `25P02`) stays visible |
 | API-OBS-11 delivered upstream (rh-trex-ai) plus a pin bump, not in-repo | Both defects (the swallowed `Count()` error and the `func(int64)` logger drop) are rh-trex-ai framework code this repository only consumes through its pinned dependency, so they cannot be fixed here; tracked by GitHub issue #895 |
 | Billing owner metric from the API, with IDs only | The API holds the RoleBindings, so Prometheus can join owner to namespace cost without the BFF. Opaque user IDs keep personal data out of the metrics store; a reader maps an ID to a user in the console |
+| Owner names in a separate per-owner info metric | Cost history stays keyed by opaque IDs, so a 13-month archive never holds personal names; Grafana joins the current name at query time. Display name first, then username cut at `@`, never email |
 
 ## Primary Basis
 
