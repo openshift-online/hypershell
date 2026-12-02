@@ -47,6 +47,7 @@ import { usePlatformPolicy } from "../platform-policies/use-platform-policies";
 import { usePlatformPolicyAccess } from "../platform-policies/use-platform-policy-access";
 import { useColorScheme } from "./use-color-scheme";
 import { useRouteHeadingFocus } from "./route-focus";
+import { SessionUnavailable } from "./session-unavailable";
 import { useSession } from "./use-session";
 import { UserMenu } from "./user-menu";
 import {
@@ -58,7 +59,8 @@ import styles from "./application-shell.module.css";
 
 export function ApplicationShell() {
   const intl = useIntl();
-  const { data: session } = useSession();
+  const sessionQuery = useSession();
+  const session = sessionQuery.data;
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const gatewayNavigation = useMemo<GatewayUiNavigation>(
@@ -302,7 +304,19 @@ export function ApplicationShell() {
           sidebar={sidebar}
           skipToContent={skipToContent}
         >
-          <Outlet />
+          {session?.unavailable ? (
+            // The session store is down (SEC-OIDC-16.03): the session is
+            // unknown, so show a retryable state instead of route content and
+            // never send the browser through the identity provider.
+            <SessionUnavailable
+              isRetrying={sessionQuery.isFetching}
+              onRetry={() => {
+                void sessionQuery.refetch();
+              }}
+            />
+          ) : (
+            <Outlet />
+          )}
         </Page>
       </GatewayUiProvider>
     </DashboardUiProvider>

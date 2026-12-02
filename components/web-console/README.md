@@ -67,6 +67,14 @@ pnpm test:e2e:chromium
 
 The complete browser matrix is available through `pnpm test:e2e` after installing Chromium, Firefox, and WebKit.
 
+The BFF session store's PostgreSQL adapter (row locks, rollback, migrations, and connection pools) has integration tests that need a real PostgreSQL server. Point `SESSION_STORE_TEST_DATABASE_URL` at a role that can create databases; each test creates and drops its own database:
+
+```sh
+podman run -d --rm --name console-session-it -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5432:5432 postgres:18
+SESSION_STORE_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres \
+  pnpm --filter @openshift-online/hypershell-web-console-bff test:integration
+```
+
 The deployed-cluster user journey runs with `make e2e-console`. Its shell
 launcher only discovers the Kind or OpenShift console route; all browser
 interactions and assertions are TypeScript Playwright tests using accessible

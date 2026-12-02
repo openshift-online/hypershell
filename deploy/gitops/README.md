@@ -53,6 +53,12 @@ remain external prerequisites. These packages do not install them.
   owners, and orphan-delete their Applications without deleting live resources.
 - Platform prerequisites must be ready before the initial application sync.
   Sync waves do not coordinate independent Argo instances.
+- The web console Deployment mounts the `hypershell-web-console-session-db`
+  Secret (not optional). Before syncing, create a database and login role
+  dedicated to the instance's console sessions on a TLS PostgreSQL server (the
+  role owns only that database) and the Secret with `host`, `port`, `dbname`,
+  `user`, `password`, `sslrootcert`, and optional `sslmode: verify-full`. See
+  `specs/platform/oidc-integration.spec.md` (Session Store).
 - **This split is not runtime isolation.** Resources still share the existing
   namespace by default. Broad Pod/Secret access can expose the controller's
   privileged identity or credentials. Agree on namespace separation or suitable
