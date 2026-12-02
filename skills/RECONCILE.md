@@ -897,7 +897,7 @@ Local-dev lifecycle (`make openshift-up` / `down` / component swaps) is implemen
 | WEB-SDK-01 | Browser-compatible SDK | Present | - | `components/sdk-typescript/` | - |
 | WEB-AUTH-04 | No-auth dev mode | Present | - | `vite.config.ts` | - |
 | WEB-AUTH-01 | OIDC BFF | Present | Auth code flow with PKCE via openid-client v6; /auth/login, /auth/callback, /auth/logout, /auth/session endpoints; proxy injects Bearer token | `bff/src/auth.ts`, `bff/src/app.ts` | OIDC ✅ |
-| WEB-AUTH-02 | Session + CSRF protection | Present | Shared PostgreSQL session store with an opaque `hypershell_session` ID cookie (SEC-OIDC-13); Origin header CSRF validation on mutating requests; session ID rotation on login | `bff/src/auth.ts`, `bff/src/session-store.ts`, `bff/src/app.ts` | OIDC ✅, HYPERSHELL-575 ✅ |
+| WEB-AUTH-02 | Session + CSRF protection | Present | @fastify/secure-session encrypted cookies; Origin header CSRF validation on mutating requests; session rotation on login | `bff/src/auth.ts`, `bff/src/app.ts` | OIDC ✅ |
 | WEB-AUTH-03 | Browser session contract | Present | GET /auth/session returns display identity, roles, expiry; no tokens exposed | `bff/src/auth.ts` | OIDC ✅ |
 | WEB-BFF-01 | Same-origin static + API BFF | Present | - | `bff/src/app.ts` | - |
 | WEB-DATA-01 | Server-state ownership (TanStack Query) | Present | - | `root.tsx`, `gateway-data.ts` | - |
@@ -1326,19 +1326,12 @@ Test-tier Keycloak principals `admin` / `developer` / `platform-admin` are not b
 | # | Requirement | Status | Gap | Code Location | Wave |
 |---|-------------|--------|-----|---------------|------|
 | OI-1 | API Server JWT Validation (`development_oidc` env) | Present | New environment with JWT enabled, JWKS config, gRPC bypass methods | `environments/e_development_oidc.go`, `environments.go` | OIDC ✅ |
-| OI-2 | BFF OIDC Authorization Code Flow | Present | Auth code + PKCE (encrypted `hypershell_login` flow cookie), tokens in the session store, token refresh, RP-initiated logout | `bff/src/auth.ts`, `bff/src/app.ts` | OIDC ✅, HYPERSHELL-575 ✅ |
-| OI-3 | BFF Session Security | Present | Opaque host-only session ID cookie, ID rotation on login with revocation of the previous record, CSRF Origin validation | `bff/src/auth.ts`, `bff/src/app.ts` | OIDC ✅, HYPERSHELL-575 ✅ |
+| OI-2 | BFF OIDC Authorization Code Flow | Present | Auth code + PKCE, encrypted cookies, token refresh, RP-initiated logout | `bff/src/auth.ts`, `bff/src/app.ts` | OIDC ✅ |
+| OI-3 | BFF Session Security | Present | @fastify/secure-session, CSRF Origin validation, session rotation | `bff/src/auth.ts`, `bff/src/app.ts` | OIDC ✅ |
 | OI-4 | BFF Browser Session Contract | Present | GET /auth/session with identity, roles, expiry; no tokens | `bff/src/auth.ts` | OIDC ✅ |
 | OI-5 | Kind OIDC Always-On | Present | OIDC enabled unconditionally in kind-up; KIND_ENABLE_OIDC removed | `scripts/kind/`, `Makefile` | OIDC ✅ |
 | OI-6 | Identity Provider Client Security | Partial | redirectUris restricted but port wildcard pattern not supported by Keycloak; needs explicit port URIs | `keycloak.yaml` | Follow-up |
 | OI-7 | Control Plane Service Token Reuse | Present | - | `components/control-plane/internal/auth/token_provider.go`, `components/control-plane/internal/auth/token_provider_test.go` | KC-ES-W1 |
-| OI-8 | SEC-OIDC-09 Bounded Session Cookie | Present | One 43-character `hypershell_session` cookie; `return_to` over 1024 characters ignored | `bff/src/auth.ts`, `bff/test/session-store.test.ts` | HYPERSHELL-575 ✅ |
-| OI-9 | SEC-OIDC-13 Shared Session Store | Present | PostgreSQL repository with versioned migrations under an advisory lock, absolute expiry, 5-minute expired-record sweep, `SESSION_DATABASE_DIR` validation; Kind and OpenShift create the `hypershell-web-console-session-db` Secret, database, and role | `bff/src/session-store.ts`, `bff/src/adapters/session/postgres-session-repository.ts`, `bff/src/config.ts`, `scripts/kind/`, `scripts/cluster/`, `deploy/` | HYPERSHELL-575 ✅ |
-| OI-10 | SEC-OIDC-14 Session Store Protection | Present | SHA-256 ID digests; AES-256-GCM record encryption with the digest as AAD (HKDF key from `SESSION_SECRET`); only the web console mounts the Secret | `bff/src/session-store.ts`, `deploy/base/applications/web-console.yaml` | HYPERSHELL-575 ✅ |
-| OI-11 | SEC-OIDC-15 Cross-Replica Refresh | Present | `SELECT ... FOR UPDATE` with a 10 s `lock_timeout`, re-read and compare before the exchange, atomic update in the same transaction; a failed transaction destroys its connection | `bff/src/session-store.ts`, `bff/src/adapters/session/postgres-session-repository.ts` | HYPERSHELL-575 ✅ |
-| OI-12 | SEC-OIDC-16 Store Failure Without Redirect Loops | Present | 503 `session_store_unavailable` with `Retry-After: 5`; HTML 503 for navigations and the callback; readiness reports `session-store-unavailable`; the browser shows a retryable state | `bff/src/auth.ts`, `bff/src/app.ts`, `app/features/shell/` | HYPERSHELL-575 ✅ |
-| OI-13 | SEC-OIDC-17 Large Membership Claims | Present | BFF tests with 0, 63, and 500 `memberOf` entries (constant cookie length, complete claim forwarded, refresh, logout). Chromium cookie acceptance and the hyp0/hyp1 canary remain live verification | `bff/test/session-store.test.ts` | HYPERSHELL-575 ✅ |
-| OIT-1 | SEC-OIDT-01 Legacy Session Cookies Expire (transitional) | Present | `session` and `session_tok` are ignored and cleared with `Max-Age=0` | `bff/src/auth.ts` (marked SEC-OIDT-01) | HYPERSHELL-575 ✅ |
 
 ### rbac-enforcement.spec.md
 

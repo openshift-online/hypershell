@@ -556,4 +556,3 @@ does not exist. "Former file" is the spec the ID lived in, relative to
 | `OBS-CPL-07.03` | `platform/control-plane-observability.spec.md` | `OBS-SLI-04` | Gateway provision duration moved from the control-plane in-memory histogram to durable API-server emission (HYPERSHELL-548). |
 | `OBS-CPL-07.04` | `platform/control-plane-observability.spec.md` | `OBS-SLI-04` | Gateway provision success outcome moved to durable API-server emission (HYPERSHELL-548). |
 | `OBS-CPL-07.05` | `platform/control-plane-observability.spec.md` | `OBS-SLI-04` | Gateway provision failure outcome moved to durable API-server emission (HYPERSHELL-548). |
-| `SEC-OIDC-09.01` | `platform/oidc-integration.spec.md` | `SEC-OIDC-09.03` | Required the tokens in two encrypted cookies, `session` and `session_tok`; the BFF now keeps tokens in a server-side session store and sets one opaque session ID cookie (HYPERSHELL-575). |

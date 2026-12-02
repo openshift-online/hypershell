@@ -56,37 +56,6 @@ describe("correlated API fetch", () => {
     });
   });
 
-  // Verifies: SEC-OIDC-16
-  it("passes through a session_store_unavailable 503 without re-authenticating", async () => {
-    const onReauth = vi.fn();
-    const fetchImplementation = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ error: "session_store_unavailable" }), {
-          headers: {
-            "cache-control": "no-store",
-            "content-type": "application/json",
-            "retry-after": "5",
-          },
-          status: 503,
-        }),
-      );
-    const correlatedFetch = createCorrelatedFetch(
-      "99999999-9999-4999-8999-999999999999",
-      fetchImplementation,
-      onReauth,
-    );
-
-    const response = await correlatedFetch("/api/hypershell/v1/gateways");
-
-    expect(onReauth).not.toHaveBeenCalled();
-    expect(response.status).toBe(503);
-    expect(response.headers.get("retry-after")).toBe("5");
-    await expect(response.json()).resolves.toEqual({
-      error: "session_store_unavailable",
-    });
-  });
-
   it("passes through a 401 that is not a re-authentication signal", async () => {
     const onReauth = vi.fn();
     const fetchImplementation = vi

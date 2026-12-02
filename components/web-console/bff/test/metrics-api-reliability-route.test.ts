@@ -25,12 +25,9 @@ import {
   prometheusRangeSampleBody,
   rejectPrometheusRange,
 } from "./prometheus-stub.js";
-import {
-  createMemorySessionRepository,
-  type MemorySessionRepository,
-  signIn,
-  testSessionSecret,
-} from "./session-fixture.js";
+
+const testSessionSecret =
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 function createOidcServer(): Promise<{ close: () => void; issuer: string }> {
   const server = createServer((request, response) => {
@@ -84,10 +81,8 @@ describe("GET /api/metrics/api-reliability", () => {
   let oidcServer: { close: () => void; issuer: string } | undefined;
   let staticRoot: string;
   let apiOrigin = "";
-  let repository: MemorySessionRepository;
 
   beforeEach(async () => {
-    repository = createMemorySessionRepository();
     apiServer = createServer((_request, response) => {
       response.setHeader("content-type", "application/json");
       response.end('{"kind":"GatewayList","items":[]}');
@@ -154,7 +149,7 @@ describe("GET /api/metrics/api-reliability", () => {
       webBuildTime: "unknown",
       ...overrides,
     };
-    return buildApp(config, undefined, undefined, repository);
+    return buildApp(config);
   }
 
   async function startPrometheusStub(
@@ -328,7 +323,7 @@ describe("GET /api/metrics/api-reliability", () => {
       sessionSecret: Buffer.from(testSessionSecret, "hex"),
     });
 
-    const cookie = await signIn(repository, {
+    const session = app.createSecureSession({
       accessToken: "test-access-token",
       email: "test@example.com",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
@@ -340,7 +335,7 @@ describe("GET /api/metrics/api-reliability", () => {
 
     const response = await app.inject({
       headers: {
-        cookie,
+        cookie: `session=${encodeURIComponent(app.encodeSecureSession(session))}`,
       },
       method: "GET",
       url: "/api/metrics/api-reliability",
@@ -364,7 +359,7 @@ describe("GET /api/metrics/api-reliability", () => {
       sessionSecret: Buffer.from(testSessionSecret, "hex"),
     });
 
-    const cookie = await signIn(repository, {
+    const session = app.createSecureSession({
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
@@ -373,7 +368,7 @@ describe("GET /api/metrics/api-reliability", () => {
 
     const response = await app.inject({
       headers: {
-        cookie,
+        cookie: `session=${encodeURIComponent(app.encodeSecureSession(session))}`,
       },
       method: "GET",
       url: "/api/metrics/api-reliability",

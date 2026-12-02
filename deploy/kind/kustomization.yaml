@@ -11,13 +11,6 @@ resources:
   # sslmode=verify-full, sslrootcert=the stand-in CA) in hypershell-system
   # before this overlay is applied, because deploy/base/platform-resources/controller.yaml mounts
   # it and the controller refuses to start without it.
-  # It likewise creates the web console's hypershell-web-console-session-db
-  # Secret (a dedicated session database and login role on the same server,
-  # sslmode=verify-full, sslrootcert=the stand-in CA), which
-  # deploy/base/applications/web-console.yaml mounts at
-  # /etc/hypershell/session-database; the OIDC-enabled BFF refuses to start
-  # without it. up.sh pins the server FQDN into both Deployments' hostAliases
-  # after this overlay is applied.
   # keycloak/ wraps ../base/keycloak with the Kind issuer patch; up.sh also
   # applies it on its own early so Keycloak boots during infrastructure setup.
   - keycloak/

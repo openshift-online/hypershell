@@ -42,22 +42,9 @@ spec:
               value: "production"
             - name: HYPERSHELL_API_ORIGIN
               value: "http://hypershell-api-server.hypershell-system.svc.cluster.local:8000"
-            # Directory the console session database Secret is mounted at (one
-            # file per key). With OIDC enabled the BFF refuses to start without
-            # it; in no-auth mode it never reads it (oidc-integration.spec.md,
-            # Session Store).
-            - name: SESSION_DATABASE_DIR
-              value: /etc/hypershell/session-database
-          volumeMounts:
-            - name: session-database
-              mountPath: /etc/hypershell/session-database
-              readOnly: true
-          # Liveness, not readiness: an unreachable session store keeps the
-          # pod not-ready but must not restart it (oidc-integration.spec.md,
-          # Session Store).
           startupProbe:
             httpGet:
-              path: /health/live
+              path: /health/ready
               port: 8080
             periodSeconds: 2
             failureThreshold: 30
@@ -78,21 +65,6 @@ spec:
             limits:
               cpu: 250m
               memory: 256Mi
-      volumes:
-        # Connection to the database dedicated to this instance's web console
-        # sessions. Keys: host, port, dbname, user, password, sslrootcert (PEM CA
-        # bundle) required; sslmode (verify-full only) optional. Created outside
-        # the Kustomize build, like hypershell-db-app, by the deployment that
-        # creates the database and its login role (scripts/kind/up.sh and
-        # scripts/cluster/drivers/openshift.sh for dev; the instance's GitOps
-        # overlay in production). Only this Deployment mounts it
-        # (naming-multitenancy.spec.md; oidc-integration.spec.md SEC-OIDC-13,
-        # SEC-OIDC-14). Not optional: every consumer of this manifest runs the
-        # BFF with OIDC, which fails startup without the Secret.
-        - name: session-database
-          secret:
-            secretName: hypershell-web-console-session-db
-            defaultMode: 288
 ---
 apiVersion: v1
 kind: Service

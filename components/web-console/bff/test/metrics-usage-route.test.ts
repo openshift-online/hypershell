@@ -8,24 +8,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../src/app.js";
 import type { ServerConfig } from "../src/config.js";
-import {
-  createMemorySessionRepository,
-  type MemorySessionRepository,
-  signIn,
-  testSessionSecret,
-} from "./session-fixture.js";
 
-interface OidcServer {
-  close: () => void;
-  issuer: string;
-  /** Refresh tokens presented to the token endpoint, in order. */
-  refreshTokens: string[];
-}
+const testSessionSecret =
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-function createOidcServer(
-  options: { rejectRefresh?: boolean } = {},
-): Promise<OidcServer> {
-  const refreshTokens: string[] = [];
+function createOidcServer(): Promise<{ close: () => void; issuer: string }> {
   const server = createServer((request, response) => {
     const address = server.address();
     if (address === null || typeof address === "string") {
@@ -52,34 +39,6 @@ function createOidcServer(
       response.end(JSON.stringify({ keys: [] }));
       return;
     }
-    if (url.pathname === "/token" && request.method === "POST") {
-      const chunks: Buffer[] = [];
-      request.on("data", (chunk: Buffer) => chunks.push(chunk));
-      request.on("end", () => {
-        const params = new URLSearchParams(
-          Buffer.concat(chunks).toString("utf8"),
-        );
-        refreshTokens.push(params.get("refresh_token") ?? "");
-        response.setHeader("content-type", "application/json");
-        if (
-          options.rejectRefresh === true ||
-          params.get("grant_type") !== "refresh_token"
-        ) {
-          response.statusCode = 400;
-          response.end(JSON.stringify({ error: "invalid_grant" }));
-          return;
-        }
-        response.end(
-          JSON.stringify({
-            access_token: "refreshed-access-token",
-            expires_in: 3600,
-            refresh_token: "rotated-refresh-token",
-            token_type: "Bearer",
-          }),
-        );
-      });
-      return;
-    }
     response.statusCode = 404;
     response.end();
   });
@@ -93,7 +52,6 @@ function createOidcServer(
       resolve({
         close: () => server.close(),
         issuer: `http://127.0.0.1:${String(address.port)}`,
-        refreshTokens,
       });
     });
   });
@@ -110,8 +68,7 @@ describe("usage metrics routes", () => {
   let app: FastifyInstance;
   let apiServer: Server;
   let prometheusServer: Server;
-  let oidcServer: OidcServer | undefined;
-  let repository: MemorySessionRepository;
+  let oidcServer: { close: () => void; issuer: string } | undefined;
   let staticRoot: string;
   let apiRequests: {
     authorization: string | undefined;
@@ -121,7 +78,6 @@ describe("usage metrics routes", () => {
   let gatewayListResponse: unknown;
 
   beforeEach(async () => {
-    repository = createMemorySessionRepository();
     apiRequests = [];
     prometheusQueries = [];
     gatewayListResponse = {
@@ -217,13 +173,11 @@ describe("usage metrics routes", () => {
       webBuildTime: "unknown",
       ...overrides,
     };
-    return buildApp(config, undefined, undefined, repository);
+    return buildApp(config);
   }
 
-  async function buildOidcApp(
-    options: { rejectRefresh?: boolean } = {},
-  ): Promise<FastifyInstance> {
-    oidcServer = await createOidcServer(options);
+  async function buildOidcApp(): Promise<FastifyInstance> {
+    oidcServer = await createOidcServer();
     return buildTestApp({
       oidcClientId: "test-client",
       oidcIssuer: oidcServer.issuer,
@@ -232,23 +186,32 @@ describe("usage metrics routes", () => {
     });
   }
 
-  function sessionCookie(roles: string[]): Promise<string> {
-    return signIn(repository, {
+  function sessionCookie(roles: string[]): string {
+    const session = app.createSecureSession({
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles,
       sub: "user-123",
     });
+    return `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
   }
 
-  function expiredSessionCookie(roles: string[]): Promise<string> {
-    return signIn(repository, {
+  function expiredSessionCookie(roles: string[]): string {
+    const session = app.createSecureSession({
       accessToken: "expired-access-token",
       expiresAt: Math.floor(Date.now() / 1000) - 1,
-      refreshToken: "test-refresh-token",
       roles,
       sub: "user-123",
     });
+    const tokenSession = app.createSecureSession({
+      refreshToken: "test-refresh-token",
+    });
+    return [
+      `session=${encodeURIComponent(app.encodeSecureSession(session))}`,
+      `session_tok=${encodeURIComponent(
+        app.encodeSecureSession(tokenSession),
+      )}`,
+    ].join("; ");
   }
 
   // Verifies: WEB-USE-03.03
@@ -271,25 +234,34 @@ describe("usage metrics routes", () => {
 
   it("refreshes an expired access token before resolving usage scope", async () => {
     app = await buildOidcApp();
+    app.refreshAccessToken = (refreshToken) => {
+      expect(refreshToken).toBe("test-refresh-token");
+      return Promise.resolve({
+        accessToken: "refreshed-access-token",
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        refreshToken: "rotated-refresh-token",
+      });
+    };
 
     const response = await app.inject({
-      headers: { cookie: await expiredSessionCookie(["hypershell-users"]) },
+      headers: { cookie: expiredSessionCookie(["hypershell-users"]) },
       method: "GET",
       url: "/api/metrics/usage/gateways",
     });
 
     expect(response.statusCode).toBe(200);
-    expect(oidcServer?.refreshTokens).toEqual(["test-refresh-token"]);
     expect(apiRequests[0]).toMatchObject({
       authorization: "Bearer refreshed-access-token",
     });
   });
 
   it("signals re-authentication when a usage token cannot be refreshed", async () => {
-    app = await buildOidcApp({ rejectRefresh: true });
+    app = await buildOidcApp();
+    app.refreshAccessToken = () =>
+      Promise.reject(new Error("refresh rejected"));
 
     const response = await app.inject({
-      headers: { cookie: await expiredSessionCookie(["hypershell-users"]) },
+      headers: { cookie: expiredSessionCookie(["hypershell-users"]) },
       method: "GET",
       url: "/api/metrics/usage/sandboxes",
     });
@@ -306,7 +278,7 @@ describe("usage metrics routes", () => {
   it("allows non-admins and scopes queries to authorized namespaces", async () => {
     app = await buildOidcApp();
     const response = await app.inject({
-      headers: { cookie: await sessionCookie(["hypershell-users"]) },
+      headers: { cookie: sessionCookie(["hypershell-users"]) },
       method: "GET",
       url: "/api/metrics/usage/gateways",
     });
@@ -331,7 +303,7 @@ describe("usage metrics routes", () => {
   it("uses fleet scope for platform administrators", async () => {
     app = await buildOidcApp();
     const response = await app.inject({
-      headers: { cookie: await sessionCookie(["platform:admin"]) },
+      headers: { cookie: sessionCookie(["platform:admin"]) },
       method: "GET",
       url: "/api/metrics/usage/gateways?range=30",
     });
@@ -354,7 +326,7 @@ describe("usage metrics routes", () => {
     gatewayListResponse = { items: [], page: 1, total: 0 };
     app = await buildOidcApp();
     const response = await app.inject({
-      headers: { cookie: await sessionCookie(["hypershell-users"]) },
+      headers: { cookie: sessionCookie(["hypershell-users"]) },
       method: "GET",
       url: "/api/metrics/usage/sandboxes",
     });

@@ -34,16 +34,11 @@ import {
 
 export interface CostRouteDependencies {
   config: ServerConfig;
-  freshAccessToken: (
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ) => Promise<string | undefined>;
+  freshAccessToken: (request: FastifyRequest) => Promise<string | undefined>;
   rateCards: RateCardSource;
   requireAdmin: preHandlerAsyncHookHandler;
   requireSignedIn: preHandlerAsyncHookHandler;
   respondReauth: (reply: FastifyReply) => unknown;
-  /** Maps a session store failure to its 503 response, else undefined. */
-  storeFailure: (error: unknown, reply: FastifyReply) => unknown;
 }
 
 function costRange(request: FastifyRequest): CostRange {
@@ -97,10 +92,6 @@ export function registerCostRoutes(
     error: unknown,
     message: string,
   ) => {
-    const storeUnavailable = deps.storeFailure(error, reply);
-    if (storeUnavailable !== undefined) {
-      return storeUnavailable;
-    }
     request.log.warn(
       { err: error, missingSeries: error instanceof CostSeriesMissingError },
       message,
@@ -109,11 +100,8 @@ export function registerCostRoutes(
     return { error: "Metrics unavailable", statusCode: 502 };
   };
 
-  const adminGateways = async (
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ) => {
-    const accessToken = await deps.freshAccessToken(request, reply);
+  const adminGateways = async (request: FastifyRequest) => {
+    const accessToken = await deps.freshAccessToken(request);
     const gateways = await listCostGateways(
       config.apiOrigin,
       accessToken,
@@ -145,7 +133,7 @@ export function registerCostRoutes(
       if (!context) return notConfigured(reply);
       try {
         const range = costRange(request);
-        const { gateways } = await adminGateways(request, reply);
+        const { gateways } = await adminGateways(request);
         const [snapshot, daily, activeNamespaces, activeUsers, sandboxes] =
           await Promise.all([
             queryPlatformSnapshot(context, range, gateways),
@@ -175,7 +163,7 @@ export function registerCostRoutes(
       if (!context) return notConfigured(reply);
       try {
         const range = costRange(request);
-        const { accessToken, gateways } = await adminGateways(request, reply);
+        const { accessToken, gateways } = await adminGateways(request);
         const [snapshot, daily, owners] = await Promise.all([
           queryPlatformSnapshot(context, range, gateways),
           queryPlatformDaily(context, range).catch(() => undefined),
@@ -204,7 +192,7 @@ export function registerCostRoutes(
       if (!context) return notConfigured(reply);
       try {
         const range = costRange(request);
-        const { accessToken, gateways } = await adminGateways(request, reply);
+        const { accessToken, gateways } = await adminGateways(request);
         const [snapshot, activeNamespaces] = await Promise.all([
           queryPlatformSnapshot(context, range, gateways),
           queryActiveGatewayNamespaces(context, range),
@@ -274,7 +262,7 @@ export function registerCostRoutes(
     request: FastifyRequest,
     reply: FastifyReply,
   ) => {
-    const accessToken = await deps.freshAccessToken(request, reply);
+    const accessToken = await deps.freshAccessToken(request);
     if (config.oidcIssuer && accessToken === undefined) {
       return { reauth: deps.respondReauth(reply) } as const;
     }

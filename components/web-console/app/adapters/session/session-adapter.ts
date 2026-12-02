@@ -4,11 +4,7 @@
  * This exposes only display identity and re-authentication state; it never
  * carries access, refresh, or ID tokens, which remain server-side per
  * WEB-AUTH-01/03. In no-auth mode the endpoint is absent, so a non-OK response
- * is treated as an unauthenticated session rather than an error. The one
- * exception is HTTP 503 (`session_store_unavailable`, SEC-OIDC-16): the BFF
- * session store is down, so the session state is unknown rather than absent,
- * and the result carries `unavailable` so callers show a retryable state
- * instead of starting a new sign-in.
+ * is treated as an unauthenticated session rather than an error.
  */
 export interface BrowserSessionUser {
   email?: string;
@@ -24,16 +20,6 @@ export interface BrowserSession {
   expiresAt?: number;
   roles: string[];
   user?: BrowserSessionUser;
-  /**
-   * Present when the BFF session store is unavailable (SEC-OIDC-16). The
-   * session state is unknown: callers must not treat it as signed out or
-   * navigate to `/auth/login`, and should retry after `retryAfterSeconds`.
-   */
-  unavailable?: SessionUnavailable;
-}
-
-export interface SessionUnavailable {
-  retryAfterSeconds: number;
 }
 
 export interface SessionGateway {
@@ -51,30 +37,6 @@ const unauthenticatedSession: BrowserSession = {
   authEnabled: true,
   roles: [],
 };
-
-/** Retry delay used when `Retry-After` is absent or not delta-seconds. */
-export const defaultSessionRetryAfterSeconds = 5;
-const maxSessionRetryAfterSeconds = 60;
-
-function retryAfterSeconds(header: string | null): number {
-  const trimmed = header?.trim() ?? "";
-  if (!/^\d+$/.test(trimmed)) {
-    return defaultSessionRetryAfterSeconds;
-  }
-  const seconds = Number.parseInt(trimmed, 10);
-  return Math.min(Math.max(seconds, 1), maxSessionRetryAfterSeconds);
-}
-
-function unavailableSession(response: Response): BrowserSession {
-  return {
-    authenticated: false,
-    authEnabled: true,
-    roles: [],
-    unavailable: {
-      retryAfterSeconds: retryAfterSeconds(response.headers.get("retry-after")),
-    },
-  };
-}
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
@@ -143,12 +105,6 @@ export function createSessionAdapter(
       } catch {
         // Network failure or absent endpoint (no-auth mode): treat as no session.
         return noAuthSession;
-      }
-      if (response.status === 503) {
-        // The BFF session store is down (`session_store_unavailable`). Any 503
-        // is treated the same way: the session is unknown, not absent, so a
-        // retry - never a new sign-in - is the recovery path.
-        return unavailableSession(response);
       }
       if (!response.ok) {
         return response.status === 404 ? noAuthSession : unauthenticatedSession;

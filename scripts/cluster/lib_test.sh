@@ -1160,14 +1160,6 @@ if bad:
       FAIL=$((FAIL + 1))
       echo 'FAIL: OpenShift overlay does not set GATEWAY_API_HTTP_LISTENER_NAME=grpc'
     fi
-    # SEC-OIDC-14.03: only the web console mounts the session database Secret,
-    # whose name carries no environment suffix after the namespace rewrite.
-    if [[ "$(grep -c 'secretName: hypershell-web-console-session-db$' "${os_out}")" == "1" ]]; then
-      PASS=$((PASS + 1))
-    else
-      FAIL=$((FAIL + 1))
-      echo 'FAIL: rewritten OpenShift overlay must mount hypershell-web-console-session-db exactly once (web console)'
-    fi
   else
     FAIL=$((FAIL + 1))
     echo 'FAIL: rewritten overlay render'

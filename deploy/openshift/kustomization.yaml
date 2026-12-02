@@ -9,10 +9,6 @@ resources:
   # with the controller's hypershell-gateway-database-admin Secret before
   # applying these manifests. Anyone applying this overlay directly must create
   # both Secrets first (see deploy/components/gateway-database-admin-secret).
-  # The driver also creates the web console's session database and login role
-  # on this server and the hypershell-web-console-session-db Secret the web
-  # console mounts (deploy/base/applications/web-console.yaml); direct
-  # consumers must create that Secret too.
   - ../base/postgres.yaml
   - ../base/keycloak/
   - ../base

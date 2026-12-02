@@ -25,72 +25,6 @@ function readStampedBuildTime(
   }
 }
 
-/** Connection to the dedicated console session database (SEC-OIDC-13). */
-export interface SessionDatabaseConfig {
-  database: string;
-  host: string;
-  password: string;
-  port: number;
-  sslRootCert: string;
-  user: string;
-}
-
-export const DEFAULT_SESSION_DATABASE_DIR = "/etc/hypershell/session-database";
-
-/**
- * Reads the session database Secret mounted at `directory`. Every problem names
- * the file so a misconfigured mount fails startup with an actionable error.
- * File contents (notably the password) never appear in an error message.
- */
-export function readSessionDatabaseConfig(
-  directory: string,
-): SessionDatabaseConfig {
-  const read = (name: string, required: boolean): string | undefined => {
-    const filePath = path.join(directory, name);
-    let value: string;
-    try {
-      value = readFileSync(filePath, "utf8");
-    } catch {
-      if (required) {
-        throw new Error(
-          `session database file ${filePath} is missing or unreadable`,
-        );
-      }
-      return undefined;
-    }
-    // A Secret file may end with a newline; certificates keep their content.
-    const trimmed = name === "sslrootcert" ? value : value.trim();
-    if (trimmed.trim() === "") {
-      throw new Error(`session database file ${filePath} is empty`);
-    }
-    return trimmed;
-  };
-  const host = read("host", true) ?? "";
-  const portText = read("port", true) ?? "";
-  const database = read("dbname", true) ?? "";
-  const user = read("user", true) ?? "";
-  const password = read("password", true) ?? "";
-  const sslRootCert = read("sslrootcert", true) ?? "";
-  const sslMode = read("sslmode", false);
-  if (sslMode !== undefined && sslMode !== "verify-full") {
-    throw new Error(
-      `session database file ${path.join(directory, "sslmode")} must be "verify-full"`,
-    );
-  }
-  if (!sslRootCert.includes("-----BEGIN CERTIFICATE-----")) {
-    throw new Error(
-      `session database file ${path.join(directory, "sslrootcert")} must contain a PEM certificate`,
-    );
-  }
-  const port = Number(portText);
-  if (!/^[0-9]+$/u.test(portText) || port < 1 || port > 65_535) {
-    throw new Error(
-      `session database file ${path.join(directory, "port")} must be a TCP port number`,
-    );
-  }
-  return { database, host, password, port, sslRootCert, user };
-}
-
 const httpUrl = z
   .url()
   .trim()
@@ -236,11 +170,6 @@ const configSchema = z.object({
     .string()
     .regex(/^[0-9a-f]{64}$/iu, "must be a 64-character hex string (32 bytes)")
     .optional(),
-  SESSION_DATABASE_DIR: z
-    .string()
-    .trim()
-    .min(1)
-    .default(DEFAULT_SESSION_DATABASE_DIR),
   SESSION_TTL_SECONDS: z.coerce
     .number()
     .int()
@@ -293,8 +222,6 @@ export interface ServerConfig {
   costPrometheusTokenFile?: string;
   costPrometheusUrl?: string;
   costRateCardFile?: string;
-  /** Present only when OIDC is enabled; no-auth mode never reads it. */
-  sessionDatabase?: SessionDatabaseConfig;
   sessionSecret?: Buffer;
   sessionTtlSeconds: number;
   staticRoot: string;
@@ -405,21 +332,6 @@ export function loadConfig(
     }
   }
 
-  let sessionDatabase: SessionDatabaseConfig | undefined;
-  if (result.data.OIDC_ISSUER) {
-    try {
-      sessionDatabase = readSessionDatabaseConfig(
-        result.data.SESSION_DATABASE_DIR,
-      );
-    } catch (error) {
-      throw new Error(
-        `Invalid web-console BFF configuration: SESSION_DATABASE_DIR: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
-  }
-
   return {
     apiOrigin: result.data.HYPERSHELL_API_ORIGIN,
     apiTimeoutMs: result.data.HYPERSHELL_API_TIMEOUT_MS,
@@ -447,7 +359,6 @@ export function loadConfig(
     costPrometheusTokenFile: result.data.COST_PROMETHEUS_TOKEN_FILE,
     costPrometheusUrl: result.data.COST_PROMETHEUS_URL,
     costRateCardFile: result.data.COST_RATE_CARD_FILE,
-    sessionDatabase,
     sessionSecret: result.data.SESSION_SECRET
       ? Buffer.from(result.data.SESSION_SECRET, "hex")
       : undefined,
