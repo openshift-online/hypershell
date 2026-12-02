@@ -4,6 +4,8 @@ import {
   Button,
   Checkbox,
   Dropdown,
+  Flex,
+  FlexItem,
   DropdownItem,
   DropdownList,
   EmptyState,
@@ -18,9 +20,11 @@ import {
   ModalFooter,
   ModalHeader,
   ModalVariant,
+  PageSection,
   Pagination,
   SearchInput,
   Switch,
+  Title,
   Toolbar,
   ToolbarContent,
   ToolbarGroup,
@@ -30,14 +34,17 @@ import {
 import { EllipsisVIcon } from "@patternfly/react-icons";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useId, useState } from "react";
+import { IntlProvider } from "react-intl";
 
 import { ProvisionGatewayButton } from "../common/provision-gateway-button";
 import { MockupShell } from "../shell/mockup-template";
-import { GatewayBulkSelectControl } from "../../../../packages/gateway-management-ui/src/gateways/gateway-bulk-delete";
-import { GatewayConnectionCommandModal } from "../../../../packages/gateway-management-ui/src/gateways/gateway-connection-command-modal";
+import {
+  GatewayBulkSelectControl,
+  GatewayConnectionCommandModal,
+  ResourceRefreshButton,
+  type GatewayConnection,
+} from "./gateway-mockup-support";
 import { HealthStatus } from "../common/health-status";
-import type { GatewayConnection } from "../../../../packages/gateway-management-ui/src/gateways/gateway-connections";
-import { GatewayListPageSurface } from "./gateway-list-page-surface";
 
 export type GatewayListState = "loaded" | "empty" | "error";
 
@@ -552,6 +559,65 @@ export function GatewayListContent({
       {state === "empty" ? <EmptyGatewayList /> : null}
       {state === "error" ? <ErrorGatewayList /> : null}
     </>
+  );
+}
+
+export function GatewayListPageSurface({
+  bulk = "none",
+  connectionModalGateway,
+  isPlatformAdmin = false,
+  ownershipFilterOn = false,
+  state,
+}: {
+  bulk?: GatewayBulkScenario;
+  connectionModalGateway?: string;
+  isPlatformAdmin?: boolean;
+  ownershipFilterOn?: boolean;
+  state: GatewayListState;
+}) {
+  return (
+    <IntlProvider locale="en">
+      {state === "error" ? null : (
+        <PageSection
+          data-page-region="header"
+          hasBodyWrapper={false}
+          variant="default"
+        >
+          <Flex
+            alignItems={{ default: "alignItemsCenter" }}
+            justifyContent={{ default: "justifyContentSpaceBetween" }}
+          >
+            <FlexItem>
+              <Content>
+                <Title headingLevel="h1" size="2xl">
+                  OpenShell Gateways
+                </Title>
+              </Content>
+            </FlexItem>
+            <FlexItem>
+              <ResourceRefreshButton
+                ariaLabel="Refresh gateways"
+                onRefresh={() => undefined}
+              />
+            </FlexItem>
+          </Flex>
+        </PageSection>
+      )}
+      <PageSection
+        data-page-region="body"
+        hasBodyWrapper={false}
+        isFilled
+        variant="secondary"
+      >
+        <GatewayListContent
+          bulk={bulk}
+          connectionModalGateway={connectionModalGateway}
+          isPlatformAdmin={isPlatformAdmin}
+          ownershipFilterOn={ownershipFilterOn}
+          state={state}
+        />
+      </PageSection>
+    </IntlProvider>
   );
 }
 

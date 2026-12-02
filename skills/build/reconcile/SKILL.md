@@ -23,12 +23,9 @@ For every new or changed web-console UI, execute
 records the UI tier, applicable checks, validation loop, and human-review
 decision.
 
-For a new or materially changed production page with an approved mockup, do not
-close its FE gap until `skills/build/ui-build-gate/SKILL.md` returns `Complete`
-(or `Skipped in Fullsend` in a Fullsend agent run, where no screenshots are
-taken).
-If the UI change has no corresponding mockup, do not create one; continue the
-remaining FE checks.
+Production is not compared against a mockup by screenshot. If the UI change
+has no corresponding mockup, do not create one; continue the remaining FE
+checks.
 
 ## User Input
 
@@ -166,15 +163,8 @@ For each wave:
 6. Update `RECONCILE.md`: mark items done, update coverage, update date/commit
 7. Commit `RECONCILE.md` with code changes
 
-For a new or materially changed production page with an approved mockup, read
-and execute `skills/build/ui-build-gate/SKILL.md` after the production page and
-story render together. Do not continue to Phase 7 or close the FE gap until the
-gate returns `Complete`. Record the validated manifest path in `RECONCILE.md`.
-In a Fullsend agent run the gate returns `Skipped in Fullsend`; note the skip
-and continue after the remaining FE checks pass.
-
-If no corresponding mockup exists, note in `RECONCILE.md` that the parity gate
-was skipped, and continue to Phase 7 after the remaining FE checks pass.
+Continue to Phase 7 after the FE checks pass. A mockup, when one exists, is
+design intent only; there is no screenshot comparison step.
 
 ### Phase 7-8: Report & Self-Review
 

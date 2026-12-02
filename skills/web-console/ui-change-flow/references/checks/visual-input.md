@@ -158,11 +158,11 @@ Do not infer unseen behavior from pixels.
 
 ### VI-012 - Transient visual artifacts
 
-- **Applies to:** screenshots, HAR files, generated bitmaps, and parity output.
+- **Applies to:** screenshots, HAR files, and generated bitmaps.
 - **Check:** keep visual artifacts transient and do not commit them unless an
   owning repository policy explicitly requires committed evidence.
 - **Evidence:** artifact handling statement.
-- **Fail when:** screenshots, HAR files, generated bitmaps, or parity artifacts
+- **Fail when:** screenshots, HAR files, or generated bitmaps
   are committed without an explicit policy exception.
 
 ### VI-013 - Mockup reuse

@@ -35,7 +35,7 @@ React elements or use an approved parser that returns React elements.
 - `packages/operational-dashboard-ui/` - Private reusable React package containing the operational metrics dashboard
 - `packages/spec-viewer-ui/` - Spec viewer: search and read `specs/` with test traceability; local via `make spec-ui`, deployed inside the fleet dashboard at `/specs/`
 - `specs/` - Desired state of the system ([platform](specs/platform/), [standards](specs/standards/))
-- `skills/` - Agent skills: [reconcile](skills/build/reconcile), [spec](skills/plan/spec), [full-stack-pipeline](skills/build/full-stack-pipeline), [ui-change-flow](skills/web-console/ui-change-flow), [dev-cluster](skills/build/dev-cluster), [ibm-cluster](skills/deploy/ibm-cluster), [deploy-cluster](skills/deploy/deploy-cluster), [cloud-hub-ingress-bootstrap](skills/deploy/cloud-hub-ingress-bootstrap), [review](skills/review/review-guidance), [amber-review](skills/review/amber-review), [tooling](skills/tooling/), [security-audit](skills/security/run-security-audit)
+- `skills/` - Agent skills: [reconcile](skills/build/reconcile), [spec](skills/plan/spec), [full-stack-pipeline](skills/build/full-stack-pipeline), [ui-change-flow](skills/web-console/ui-change-flow), [mockup-builder](skills/web-console/mockup-builder), [dev-cluster](skills/build/dev-cluster), [ibm-cluster](skills/deploy/ibm-cluster), [deploy-cluster](skills/deploy/deploy-cluster), [cloud-hub-ingress-bootstrap](skills/deploy/cloud-hub-ingress-bootstrap), [review](skills/review/review-guidance), [amber-review](skills/review/amber-review), [tooling](skills/tooling/), [security-audit](skills/security/run-security-audit)
 - `apm.yml` - APM manifest declaring upstream skill dependencies
 
 ## Key Files
@@ -93,6 +93,7 @@ Support skills available at any point:
 - `/review-guidance` -- PR review checklist
 - `/amber-review` -- Amber agent comprehensive code review
 - `/ui-change-flow` -- End-to-end UI intake, implementation, validation, and review flow
+- `/mockup-builder` -- Create or change a web-console Storybook mockup through conversation (local, not Fullsend)
 - `/align` -- convention health check
 - `/maintain-ci` -- CI workflow and component registration maintenance
 - `/update-openshell` -- sync HyperShell to a new upstream OpenShell release (self-reinforcing)

@@ -9,11 +9,9 @@ before reporting the UI work.
 
 Mockups are helpful, optional inputs and never required deliverables. Do not
 create a repository mockup unless the task explicitly asks for one; creating
-mockups is a separate developer workflow (`docs/mockup-authoring/`).
-For a new or materially changed production page with an approved mockup, invoke
-the UI build gate from the canonical UI flow and wait for its terminal state.
-Fullsend agent runs never take or compare screenshots; the gate returns
-`Skipped in Fullsend`.
+mockups is a separate developer workflow (`skills/web-console/mockup-builder/`).
+A mockup is design intent, not a spec; production is never compared against it
+by screenshot.
 Human UI review, when triggered by the canonical flow, blocks automatic merge
 eligibility but not automated code review.
 

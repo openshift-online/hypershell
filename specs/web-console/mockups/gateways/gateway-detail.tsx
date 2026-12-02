@@ -83,15 +83,15 @@ import { useState } from "react";
 import { IntlProvider } from "react-intl";
 
 import { HealthStatus } from "../common/health-status";
-import { GatewayProvisioningStepper } from "../../../../packages/gateway-management-ui/src/gateways/gateway-provisioning-stepper";
-import { CommandBlock } from "../../../../packages/gateway-management-ui/src/gateways/editable-command";
 import {
   buildGatewayAddCommand,
   buildOpenShellInstallCommand,
+  CommandBlock,
+  GatewayProvisioningStepper,
   sandboxConnectDocsUrl,
   shellArgument,
   type GatewayConnection,
-} from "../../../../packages/gateway-management-ui/src/gateways/gateway-connections";
+} from "./gateway-mockup-support";
 import { GatewayPoliciesTab } from "./gateway-policies-tab";
 import type { PolicyEnforcementMode } from "../common/policy-rules";
 import styles from "./gateway-detail.module.css";

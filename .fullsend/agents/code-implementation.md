@@ -133,9 +133,7 @@ human-review decision are required before this phase can emit `completed`. Use
 the Tier 0 copy-only fast path only when every eligibility condition in that
 flow is met.
 
-Screenshot comparison is not part of this process. Do not capture or compare
-screenshots; `skills/build/ui-build-gate` returns `Skipped in Fullsend` in this
-run. When the spec or issue has a mockup reference, read the mockup as intent
+Screenshot comparison is not part of this process. When the spec or issue has a mockup reference, read the mockup as intent
 (see "Interactive mockups" in
 `skills/web-console/ui-change-flow/references/visual-input.md`) and implement
 to the spec. Never copy mockup files into the pull request.

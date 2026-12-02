@@ -1,9 +1,5 @@
 # PatternFly mockup implementation
 
-> Staging material for the upcoming mockup-authoring skills. This is not part
-> of the UI change flow or any Fullsend agent process. Moved from
-> `skills/web-console/ui-change-flow/references/patternfly-mockup-implementation.md`.
-
 Build implementation-intent mockups from PatternFly 6 and existing HyperShell
 components. A visually similar custom recreation is a failed mockup.
 
@@ -48,14 +44,11 @@ the component's documented purpose, select the semantically correct component
 for the user outcome and record the correction as an intentional mockup
 deviation.
 
-For full pages, the parity root is the page surface, not an inner content grid.
-Use `PageSection data-page-region="header" variant="default"` for the visible
-header and a `PageSection data-page-region="body" isFilled` for the main
+For full pages, use a header `PageSection` with the default variant for the
+visible title and description, and a filled body `PageSection` for the main
 region. Use the secondary body variant for multi-section pages whose distinct
 content is grouped in cards; use the default white body variant for pages with
-a single primary content type. Preserve the approved variant or background
-treatment in the surface component. Put neither region in a story decorator or
-shell.
+a single primary content type.
 
 ## CSS admission
 

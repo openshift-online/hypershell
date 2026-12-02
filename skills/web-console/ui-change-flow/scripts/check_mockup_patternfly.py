@@ -43,27 +43,24 @@ UTILITY_CLASS = re.compile(r"\b(pf-v6-u-[A-Za-z0-9_-]+)\b")
 CSS_GAP = re.compile(
     r"/\*\s*patternfly-gap:\s*specs/[^*\n]+\.md\s+-\s+[^*\n]+\*/"
 )
-PARITY_SHELL_COMPONENTS = (
-    "MockupShell",
-    "MockupTemplate",
-    "Masthead",
-    "MastheadBrand",
-    "MastheadContent",
-    "MastheadMain",
+PRODUCTION_IMPORT = re.compile(
+    r"""from\s+["'](?:\.\./)+(?:components|packages)/|from\s+["']@openshift-online/"""
 )
 
 
 def check_tsx(path: Path, text: str) -> list[str]:
     findings: list[str] = []
-    is_parity_story = ".parity.stories." in path.name or re.search(
-        r"\btitle\s*:\s*[\"']Parity/", text
-    )
     for line_number, line in enumerate(text.splitlines(), 1):
         match = RAW_TAG.search(line)
         if match:
             findings.append(
                 f"{path}:{line_number}: raw <{match.group(1)}> recreates a "
                 "PatternFly component or pattern"
+            )
+        if PRODUCTION_IMPORT.search(line):
+            findings.append(
+                f"{path}:{line_number}: mockups are self-contained; do not "
+                "import production code from components/ or packages/"
             )
         if LEGACY_PATTERNFLY.search(line):
             findings.append(f"{path}:{line_number}: legacy PatternFly class")
@@ -104,19 +101,6 @@ def check_tsx(path: Path, text: str) -> list[str]:
         findings.append(
             f"{path}: mockup imports neither PatternFly React nor a shared mockup component"
         )
-    if is_parity_story:
-        component = re.search(r"\bcomponent\s*:\s*([A-Za-z0-9_]+)", text)
-        if component is None or not component.group(1).endswith("PageSurface"):
-            findings.append(
-                f"{path}: page parity story must render a <Name>PageSurface "
-                "containing the title, page sections, background, and content"
-            )
-        for shell_component in PARITY_SHELL_COMPONENTS:
-            if re.search(rf"\b{re.escape(shell_component)}\b", text):
-                findings.append(
-                    f"{path}: parity story includes application-shell component "
-                    f"{shell_component}; use only the shell-free parity frame"
-                )
     return findings
 
 

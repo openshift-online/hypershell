@@ -109,11 +109,9 @@ For every new or changed web-console UI, execute
 records the UI tier, applicable checks, validation loop, and human-review
 decision.
 
-For a new or materially changed production page with an approved mockup, execute
-`skills/build/ui-build-gate/SKILL.md` from the canonical flow. Pending gate work
-is not a terminal state. In a Fullsend agent run the gate returns `Skipped in
-Fullsend` and takes no screenshots. If the UI change has no corresponding mockup, do not
-create one; continue the remaining wave checks.
+Production is not compared against a mockup by screenshot. If the UI change
+has no corresponding mockup, do not create one; continue the remaining wave
+checks.
 
 ## User Input
 
@@ -153,12 +151,10 @@ it has one (it may point at another branch or fork; read it as described in
 `skills/web-console/ui-change-flow/references/visual-input.md`). Otherwise, check
 `specs/web-console/mockups/` for the corresponding mockup before implementation.
 
-- If no corresponding mockup exists, continue without mockup-to-production
-  parity checks and note in the handoff that they were skipped. A missing
-  mockup is not a problem to report.
-- If an approved mockup exists, read its stories and relevant shared components
-  and use it as the visual and interaction reference. The browser experience
-  SHOULD remain recognizably consistent with it.
+- If no corresponding mockup exists, continue. A missing mockup is not a
+  problem to report.
+- If a mockup exists, read its stories and use it as design intent. Implement
+  to the spec; the mockup is not a spec production must match.
 
 Do not copy mockup code into production. The implementer MAY refine structure,
 component selection, responsive behavior, accessibility, localization, and
@@ -250,20 +246,6 @@ Gateway         CLI         partial     get/list implemented, delete missing
   (OpenShift: `E2E_INFRA_DRIVER=openshift`; pull-request CI is the ephemeral
   PR environment workflow. The legacy `components/pr-test/e2e-openshell.sh`
   script has been removed.)
-
-#### Capability-gated Storybook screenshot hard stop
-
-For a new or materially changed production page with an approved mockup, read
-and execute `skills/build/ui-build-gate/SKILL.md` after the production page and
-story render together. If the agent runtime can inspect images, wait for
-`Complete`, and record the validated manifest path in the wave handoff.
-
-If the runtime cannot inspect images, record `Complete without visual review`
-and the capability reason in the wave handoff, then continue all non-parity
-checks. Do not block the wave on unavailable visual comparison.
-
-If no corresponding mockup exists, keep the earlier note in the wave handoff
-and skip this hard stop.
 
 Each wave is a gate. Do not start downstream work against an unstable upstream.
 

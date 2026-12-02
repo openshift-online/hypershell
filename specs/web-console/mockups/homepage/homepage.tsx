@@ -50,7 +50,8 @@ import { ChartDonut } from "@patternfly/react-charts/victory";
 
 import { useId, useState } from "react";
 
-import { externalLinkUrls } from "../../../../packages/gateway-management-ui/src/application/external-links";
+const supportSlackChannelUrl =
+  "https://redhat.enterprise.slack.com/archives/C0BR5Q2NNJ0";
 import { HealthStatus } from "../common/health-status";
 
 export type HomepageState =
@@ -683,7 +684,7 @@ function SlackCard() {
           <FlexItem>
             <Button
               component="a"
-              href={externalLinkUrls.supportSlackChannel}
+              href={supportSlackChannelUrl}
               target="_blank"
               variant="primary"
             >

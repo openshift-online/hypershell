@@ -157,15 +157,13 @@ sources cannot determine it and the choice materially changes implementation.
 ## Screenshot and mockup handling
 
 - Treat a screenshot as intent evidence, not implementation law.
-- Do not commit screenshots, HAR files, or generated parity artifacts.
+- Do not commit screenshots or HAR files.
 - Do not create a screenshot archive or expand app-wide mockup coverage as part
   of a normal implementation task.
 - Reuse or extend the closest existing mockup instead of creating a competing
   variant.
 - Keep mockups deterministic and independent of production imports and live
   services.
-- When an approved mockup exists and the parity gate runs, use the same
-  Storybook state names for the mockup and production stories.
 
 ## Completion checks
 
@@ -173,10 +171,7 @@ Run the checks required by the classification. At minimum:
 
 - changed mockup TSX/CSS through `check_mockup_patternfly.py`;
 - `make check-forbidden-dom-injection` for browser UI changes;
-- relevant unit, type, lint, formatting, Storybook, and interaction tests;
-- `skills/build/ui-build-gate/SKILL.md` when an approved mockup exists for a
-  new or materially changed page (skipped in Fullsend agent runs).
+- relevant unit, type, lint, formatting, Storybook, and interaction tests.
 
-When visual comparison is skipped because no comparison is required or the user
-explicitly disabled it, state that no screenshot comparison was performed. Do
-not fabricate parity evidence.
+Production is not compared against a mockup by screenshot. Do not claim visual
+comparison evidence.

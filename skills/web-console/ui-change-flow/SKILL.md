@@ -10,9 +10,8 @@ description: >
 # UI change flow
 
 This is the only entry point for HyperShell web-console UI work. Other UI
-documents under this skill are references; the build gate under
-`skills/build/ui-build-gate` is an optional completion utility invoked from this
-flow outside Fullsend; Fullsend agent runs never take or compare screenshots. Do not follow a separate UI-spec, visual-input, check-catalog, UI-standards,
+documents under this skill are references. This flow does not take or compare
+screenshots against a mockup. Do not follow a separate UI-spec, visual-input, check-catalog, UI-standards,
 or PatternFly workflow.
 
 ## Non-negotiable rules
@@ -21,7 +20,7 @@ or PatternFly workflow.
 - A mockup is helpful but never required. This flow does not create mockups.
   When no mockup is attached, work from the issue text and the owning spec.
   Creating a mockup is a separate developer workflow
-  (`docs/mockup-authoring/`).
+  (`skills/web-console/mockup-builder/`).
 - Classify risk as Tier 0, Tier 1, or Tier 2. Use the Tier 0 copy-only fast
   path only when every eligibility condition in this flow is met; otherwise do
   not use the tier to narrow validation. A check may be omitted only when it
@@ -174,8 +173,7 @@ spec would omit required error identification, keyboard access, semantics,
 contrast, or another accessibility obligation, implement the minimum compliant
 behavior, update the target spec to record it, and document the intentional
 deviation from the conflicting input. Such a deviation requires Tier 2 and human
-review; the agent must not ship a known inaccessible result to preserve visual
-parity.
+review; the agent must not ship a known inaccessible result to match a mockup.
 
 Use the usability severity ladder:
 
@@ -302,17 +300,11 @@ index entry, story, checker result, and human-review trigger.
    replace type, lint, unit, build, or Storybook checks with a visual review.
    For a Tier 0 copy-only change, run the affected package gate and repository
    policy checks; do not run unrelated frontend package gates.
-6. For a new or materially changed production page with an approved repository
-   mockup, execute `skills/build/ui-build-gate/SKILL.md` and wait for its terminal
-   state. In a Fullsend agent run (`FULLSEND_OUTPUT_DIR` is set) the gate returns
-   `Skipped in Fullsend` without taking screenshots. If the runtime cannot
-   inspect images, use its documented `Complete without visual review` path.
-   Either way, continue all non-parity checks.
-7. Do not commit generated screenshots, HAR files, or parity artifacts. Store
-   task-local evidence outside the PR or use the gate's untracked evidence path.
+6. Do not commit generated screenshots or HAR files. Store task-local evidence
+   outside the PR.
 
 Required evidence: command or inspection, result, failures found, fixes made,
-rerun result, build-gate terminal state when applicable, and any documented blocker.
+rerun result, and any documented blocker.
 
 ## 7. Determine human UI review
 
@@ -411,8 +403,5 @@ Fullsend maps the result to the lifecycle:
 - `references/ui-standards.md`
 - `references/visual-input.md`
 - `references/patternfly.md`
-- `references/mockup-story-structure.md` (used by the UI build gate when an
-  approved mockup already exists)
 - `references/checks/`
 - `specs/web-console/patterns/`
-- `skills/build/ui-build-gate/SKILL.md`

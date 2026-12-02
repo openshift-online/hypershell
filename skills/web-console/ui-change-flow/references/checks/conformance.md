@@ -58,17 +58,9 @@ check-catalog skill, update this matrix in the same change.
 - Do not delete or weaken a test to make a change pass.
 - Do not add broad exclusions, lint ignores, type ignores, or snapshot updates
   without an implementation-record reason.
-- Do not commit generated screenshots, HAR files, or parity artifacts.
+- Do not commit generated screenshots or HAR files.
 
-## Approved-mockup policy
+## Mockups
 
-For a new or materially changed production page with an approved mockup, follow
-`skills/build/ui-build-gate/SKILL.md` and do not report the page complete until
-the gate reaches a completion state. If the runtime cannot inspect images, follow
-the gate's documented complete-without-visual-review path. In a Fullsend agent
-run the gate returns `Skipped in Fullsend`: no screenshots are taken or
-compared, and the page may be reported complete once every other applicable
-check passes.
-
-When no approved mockup exists, skip visual parity but continue every other
-applicable check. State the reason in the implementation record.
+A mockup is design intent, not a spec. Production is not compared against it.
+Implement to the spec and run every applicable check.

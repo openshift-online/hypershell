@@ -185,10 +185,6 @@ export function MockupShell({
   );
 }
 
-export function MockupParityFrame({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
-}
-
 export function MockupTemplate({
   activeSection = "overview",
   breadcrumbs = [],

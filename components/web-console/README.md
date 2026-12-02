@@ -49,7 +49,7 @@ Mockups in `specs/web-console/mockups/` have their own Storybook configuration. 
 pnpm --dir components/web-console storybook:mockups
 ```
 
-Then open <http://127.0.0.1:6007>. Full-shell design-review stories are under `Mockups/...`; shell-free `Parity/...` stories are used for production screenshot comparison. To build the mockups without starting a server, run:
+Then open <http://127.0.0.1:6007>. Mockup stories are under `Mockups/...`. Use the `mockup-builder` skill (`skills/web-console/mockup-builder/`) to create or change them. To build the mockups without starting a server, run:
 
 ```sh
 pnpm --dir components/web-console build:storybook:mockups

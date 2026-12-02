@@ -97,9 +97,8 @@ When the spec has a mockup reference, read the mockup as intent (see
 the implementation follows the spec it informed. Reject a PR that commits files
 copied from a mockup branch.
 
-Fullsend runs do not take or compare screenshots by design. Do not reject a PR
-for missing visual-parity evidence, screenshots, or a `visual-parity.json`
-manifest.
+Screenshot comparison is not part of this process. Do not reject a PR for
+missing screenshot evidence.
 
 Review must be rejected for any of the following reasons:
 - Implementation review has findings

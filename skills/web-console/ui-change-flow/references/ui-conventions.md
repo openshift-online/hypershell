@@ -3,7 +3,8 @@
 These conventions define product-specific UI rules that go beyond or clarify
 PatternFly guidance. Apply these conventions to all web-console UI work,
 including production pages, shared components, and any existing mockup you
-update. Mockup-authoring conventions live in `docs/mockup-authoring/`.
+update. Mockup conventions live in
+`skills/web-console/mockup-builder/references/mockup-conventions.md`.
 
 ## Terminology
 
@@ -55,7 +56,7 @@ update. Mockup-authoring conventions live in `docs/mockup-authoring/`.
   into a section. The parent breadcrumb should link back to its collection or
   parent page.
 - Do not add masthead, product branding, global navigation, user controls, or
-  the outer application `Page` to a page-owned parity component.
+  the outer application `Page` to a page-owned component.
 - Use PatternFly layouts, collections, content, status, and action components.
   Do not recreate them with styled native elements.
 
