@@ -196,6 +196,12 @@ export function createPostgresSessionRepository(
           await client.query(
             `SET LOCAL lock_timeout = '${String(Math.max(1, Math.floor(lockWaitMs)))}ms'`,
           );
+          // A holder that vanishes without closing its connection (node loss)
+          // must not keep the row lock until TCP keepalive notices: the server
+          // ends the idle transaction after the IdP exchange could have run.
+          await client.query(
+            `SET LOCAL idle_in_transaction_session_timeout = '${String(Math.floor(lockWaitMs) + 35_000)}ms'`,
+          );
           const result = await client.query<DbRow>({
             query_timeout: lockWaitMs + STORE_OPERATION_TIMEOUT_MS,
             text: `SELECT id_digest, data, created_at, expires_at

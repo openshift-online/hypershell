@@ -52,9 +52,12 @@ spec:
             - name: session-database
               mountPath: /etc/hypershell/session-database
               readOnly: true
+          # Liveness, not readiness: an unreachable session store keeps the
+          # pod not-ready but must not restart it (oidc-integration.spec.md,
+          # Session Store).
           startupProbe:
             httpGet:
-              path: /health/ready
+              path: /health/live
               port: 8080
             periodSeconds: 2
             failureThreshold: 30

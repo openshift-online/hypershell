@@ -760,10 +760,8 @@ export async function registerAuth(
 
     reply.setCookie(SESSION_COOKIE_NAME, created.id, {
       ...sessionCookieOptions,
-      maxAge: Math.max(
-        0,
-        Math.floor((created.expiresAtMs - Date.now()) / 1000),
-      ),
+      // A new session has its whole absolute lifetime left.
+      maxAge: config.sessionTtlSeconds,
     });
     reply.redirect(storedReturnTo ?? "/");
   });
