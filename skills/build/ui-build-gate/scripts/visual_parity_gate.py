@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -224,7 +225,7 @@ def capture(args: argparse.Namespace) -> None:
         sys.executable,
         str(
             ROOT
-            / "skills/web-console/ui-spec/scripts/check_mockup_patternfly.py"
+            / "skills/web-console/ui-change-flow/scripts/check_mockup_patternfly.py"
         ),
         args.mockup_story_file,
         args.mockup_view,
@@ -479,6 +480,13 @@ def parser() -> argparse.ArgumentParser:
 
 if __name__ == "__main__":
     arguments = parser().parse_args()
+    if os.environ.get("FULLSEND_OUTPUT_DIR"):
+        # Screenshot comparison is not part of the Fullsend process.
+        print(
+            "Skipped in Fullsend: FULLSEND_OUTPUT_DIR is set, so no screenshots "
+            "are captured or compared. Continue all non-parity checks."
+        )
+        raise SystemExit(0)
     try:
         arguments.handler(arguments)
     except (OSError, RuntimeError, subprocess.CalledProcessError, KeyError, json.JSONDecodeError) as error:

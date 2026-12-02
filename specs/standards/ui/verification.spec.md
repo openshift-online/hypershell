@@ -80,6 +80,11 @@ reporting a mismatch is not completion evidence. A page SHALL NOT be reported
 complete while the latest comparison failed or while any mismatch remains
 unresolved.
 
+Fullsend agent runs SHALL NOT perform this comparison. A Fullsend run SHALL
+record that visual reconciliation was skipped by design and SHALL continue
+every other applicable verification. This comparison is a developer-run check
+outside the Fullsend process.
+
 **Verification:** Inspect the visual-parity manifest and its attempt history.
 Confirm that each failed attempt contains a structured mismatch ledger, each
 subsequent attempt follows a relevant implementation change, all four images

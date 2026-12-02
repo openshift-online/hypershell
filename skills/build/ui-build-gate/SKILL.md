@@ -4,7 +4,7 @@ description: >
   Executes and enforces Storybook screenshot parity for new or materially
   changed HyperShell web-console UI with an approved mockup when the current
   agent runtime can inspect images. Produces required evidence; use before
-  reporting UI implementation complete.
+  reporting UI implementation complete. Not used in Fullsend agent runs.
 ---
 
 # UI build gate
@@ -13,9 +13,24 @@ Own Storybook parity completion. Calling skills must stop their completion path
 until this gate returns `Complete` or `Blocked` when the current agent runtime
 can inspect images.
 
+## Fullsend agent runs
+
+Screenshot comparison is not part of the Fullsend process. When the
+`FULLSEND_OUTPUT_DIR` environment variable is set, the run is a Fullsend agent
+run: do not build Storybook for parity, capture, or inspect screenshots, and do
+not create `visual-parity.json`. Return `Skipped in Fullsend` immediately,
+continue every non-parity check, and record the skip in the handoff. An
+approved mockup is still read as intent from its source. The
+`visual_parity_gate.py` commands enforce this: they print the skip message and
+exit without capturing when the variable is set.
+
 ## Terminal states
 
 The gate has these terminal states:
+
+- `Skipped in Fullsend`: the run is a Fullsend agent run. Visual comparison is
+  not performed by design; continue all non-parity checks and record the skip
+  in the handoff.
 
 - `Complete`: `visual-parity.json` validates with `status: complete`.
 - `Complete without visual review`: the current agent runtime has no
@@ -58,7 +73,7 @@ frame, and desktop `1440x900` plus narrow `390x844` viewports unless the spec
 requires other dimensions.
 
 If the approved mockup has only a full-shell story, split it according to
-`skills/web-console/ui-spec/references/mockup-story-structure.md` before
+`skills/web-console/ui-change-flow/references/mockup-story-structure.md` before
 implementing or capturing production. Do not recreate mock shell chrome in the
 production component.
 

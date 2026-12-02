@@ -42,11 +42,16 @@ export type MockupNavigationSection =
 const primaryNavigation = [
   { href: "/", label: "Overview", section: "overview" },
   { href: "/gateways", label: "Gateways", section: "gateways" },
+  {
+    href: "/gateways/compare",
+    label: "Gateway compare",
+    section: "gateway-compare",
+  },
   { href: "/dashboard", label: "Dashboard", section: "dashboard" },
 ] as const;
 
 export type MockupTemplateProps = {
-  activeSection?: "overview" | "gateways" | "dashboard";
+  activeSection?: MockupNavigationSection;
   breadcrumbs?: string[];
   children: React.ReactNode;
   contentVariant?: "default" | "secondary";

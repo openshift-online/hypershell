@@ -14,6 +14,41 @@ host_files:
   - src: ${GOOGLE_APPLICATION_CREDENTIALS}
     dest: /tmp/.gcp-credentials.json
     optional: true
+  # Authorized issue images staged by scripts/lib/issue-images.sh (pre-script).
+  # Keep in sync with ISSUE_IMAGES_MAX there.
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/manifest.json
+    dest: /tmp/issue-images/manifest.json
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-1
+    dest: /tmp/issue-images/image-1
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-2
+    dest: /tmp/issue-images/image-2
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-3
+    dest: /tmp/issue-images/image-3
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-4
+    dest: /tmp/issue-images/image-4
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-5
+    dest: /tmp/issue-images/image-5
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-6
+    dest: /tmp/issue-images/image-6
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-7
+    dest: /tmp/issue-images/image-7
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-8
+    dest: /tmp/issue-images/image-8
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-9
+    dest: /tmp/issue-images/image-9
+    optional: true
+  - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-10
+    dest: /tmp/issue-images/image-10
+    optional: true
 model: claude-sonnet-5
 effort: high
 # Lifecycle hooks (SDLC-HOOK): the pre-script records starting state (including
@@ -65,7 +100,7 @@ timeout_minutes: 30
 trigger: |
   event.transition.kind == "label_changed"
     && event.transition.label.action == "added"
-    && (event.transition.label.name == "agent/reviewable-code")
+    && event.transition.label.name == "agent/reviewable-code"
     && event.entity.kind == "work_item"
     && event.state.labels.exists(l, l.startsWith("agent/scope/"))
     && !event.state.labels.exists(l, l == "agent/review-code-approved")

@@ -104,14 +104,16 @@ as incomplete as implementation work, exactly like a failing test.
 
 ## UI completion contract
 
-For a new or materially changed production page with an approved mockup,
-execute `skills/build/ui-build-gate/SKILL.md` before closing its wave. Pending
-gate work is not a terminal state.
+For every new or changed web-console UI, execute
+`skills/web-console/ui-change-flow/SKILL.md` before closing its wave. The flow
+records the UI tier, applicable checks, validation loop, and human-review
+decision.
 
-If the UI change has no corresponding mockup, warn the user and continue the
-wave. Do not create a mockup unless the task includes mockup or spec work. Skip
-`ui-build-gate` and all mockup-to-production parity checks; run the remaining
-wave checks.
+For a new or materially changed production page with an approved mockup, execute
+`skills/build/ui-build-gate/SKILL.md` from the canonical flow. Pending gate work
+is not a terminal state. In a Fullsend agent run the gate returns `Skipped in
+Fullsend` and takes no screenshots. If the UI change has no corresponding mockup, do not
+create one; continue the remaining wave checks.
 
 ## User Input
 
@@ -146,11 +148,14 @@ Read the relevant spec in full. Extract:
 - All relationships and API routes
 - Design decisions
 
-For any spec that includes web-console UI, check
+For any spec that includes web-console UI, use the spec's mockup reference when
+it has one (it may point at another branch or fork; read it as described in
+`skills/web-console/ui-change-flow/references/visual-input.md`). Otherwise, check
 `specs/web-console/mockups/` for the corresponding mockup before implementation.
 
-- If no corresponding mockup exists, warn the user and continue without
-  mockup-to-production parity checks.
+- If no corresponding mockup exists, continue without mockup-to-production
+  parity checks and note in the handoff that they were skipped. A missing
+  mockup is not a problem to report.
 - If an approved mockup exists, read its stories and relevant shared components
   and use it as the visual and interaction reference. The browser experience
   SHOULD remain recognizably consistent with it.
@@ -257,8 +262,8 @@ If the runtime cannot inspect images, record `Complete without visual review`
 and the capability reason in the wave handoff, then continue all non-parity
 checks. Do not block the wave on unavailable visual comparison.
 
-If no corresponding mockup exists, retain the earlier warning in the wave
-handoff and skip this hard stop.
+If no corresponding mockup exists, keep the earlier note in the wave handoff
+and skip this hard stop.
 
 Each wave is a gate. Do not start downstream work against an unstable upstream.
 

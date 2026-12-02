@@ -65,6 +65,8 @@ A static or unit check SHALL reject new hard-coded production path literals for 
 
 The homepage SHALL follow the approved `Parity/Homepage` surface. On extra-large viewports it SHALL use a two-column grid whose first column is twice as wide as the second. Column one SHALL contain the primary CTA card, Gateway health, and the configured support-channel card. Column two SHALL contain the role-dependent dashboard or platform-overview card and Learn and explore. Learn and explore SHALL list HyperShell repository, OpenShell docs, and OpenShell CLI links in one column.
 
+The page-owned surface SHALL begin with a default PatternFly page-section header containing the visible `HyperShell homepage` title and its page description, followed by a filled secondary PatternFly body section that owns the homepage content and background.
+
 When an announcement is configured, the homepage SHALL render an inline PatternFly info alert above the two-column grid. When no announcement is configured, the homepage SHALL render no alert.
 
 The production page SHALL preserve the approved mockup's icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment.
@@ -243,12 +245,12 @@ Each data-backed card SHALL render a stable loading state that avoids layout shi
 
 ### Requirement: WEB-HOME-11 -- Homepage Actions
 
-Create a gateway SHALL navigate to `/gateways/new`. View gateways and View my gateways SHALL navigate to `/gateways`. Dashboard links SHALL navigate to `/dashboard`. Every action SHALL use the internal route registry and preserve normal browser behavior for modifier keys and middle-click navigation.
+The gateway-creation action SHALL navigate to `/gateways/new`. Gateway-list actions, including role-specific variants, SHALL navigate to `/gateways`. Dashboard actions SHALL navigate to `/dashboard`. Every action SHALL use the internal route registry and preserve normal browser behavior for modifier keys and middle-click navigation. Localized action wording SHALL identify the destination without binding the spec to exact link text.
 
 #### Scenario: WEB-HOME-11.01 -- Primary actions navigate correctly
 
 - GIVEN the homepage is rendered
-- WHEN the user activates Create a gateway, View gateways, or a dashboard link
+- WHEN the user activates a gateway-creation, gateway-list, or dashboard action
 - THEN the SPA SHALL navigate to the corresponding registry-backed route
 
 ### Requirement: WEB-HOME-12 -- Quick Create Gateway
