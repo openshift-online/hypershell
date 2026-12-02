@@ -78,6 +78,7 @@ function accessPage(
     page: 1,
     size: 20,
     total: items.length,
+    workspaceVisibility: { status: "available" },
     workspaces,
   };
 }
@@ -190,6 +191,44 @@ describe("AccessPage", () => {
         expect.objectContaining({ page: 1, workspace: "research" }),
         expect.any(AbortSignal),
       );
+    });
+  });
+
+  // Verifies: GTW-BOOT-08.03
+  it("shows access rows with a warning when workspace memberships are unavailable", async () => {
+    mocks.list.mockResolvedValue({
+      ...accessPage([creator, user], ownerCapabilities, []),
+      items: [creator, { ...user, workspaces: [] }],
+      workspaceVisibility: {
+        detail:
+          "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+        status: "unavailable",
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText("Uma User")).toBeTruthy();
+    expect(screen.getByText("Olivia Owner")).toBeTruthy();
+    expect(
+      screen.getByText("Workspace memberships can't be shown right now"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(screen.queryByText("Access could not be loaded")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Filter by workspace" }),
+    ).toBeNull();
+
+    mocks.list.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenCalled();
     });
   });
 

@@ -52,6 +52,8 @@ The table SHALL show localized empty, loading, no-results, and error states and 
 
 For a `user` row, the **Workspaces** column SHALL show every gateway-scoped workspace name returned by GTW-ACC-03, regardless of the user's OpenShell workspace-level role. For `owner` and `admin` rows, the console SHALL show **All workspaces** and SHALL NOT list workspace memberships; admin-scope presentation takes precedence over user-scope membership.
 
+When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden, and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. This state has no approved mockup; it reuses the inline alert pattern of the table's error state.
+
 #### Scenario: WEB-ACC-02.01 -- Access rows render user name, user ID, and role
 
 - GIVEN the access list returns two owners, one admin, and one user

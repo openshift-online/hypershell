@@ -88,6 +88,7 @@ function page(
     page: 1,
     size: 20,
     total: items.length,
+    workspaceVisibility: { status: "available" } as const,
   };
 }
 
@@ -171,6 +172,41 @@ describe("ServiceAccountsPage", () => {
       },
       { timeout: 1_000 },
     );
+  });
+
+  // Verifies: GTW-BOOT-08.03
+  it("shows service accounts with a warning when workspace memberships are unavailable", async () => {
+    mocks.list.mockResolvedValue({
+      ...page([
+        { ...account, name: "admin-bot" },
+        {
+          ...account,
+          id: "account-2",
+          name: "user-bot",
+          role: "openshell-user",
+          workspaces: [],
+        },
+      ]),
+      workspaceVisibility: { status: "unavailable" },
+    });
+    renderPage();
+
+    expect(await screen.findByText("user-bot")).toBeTruthy();
+    expect(screen.getByText("admin-bot")).toBeTruthy();
+    expect(
+      screen.getByText("Workspace memberships can't be shown right now"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(
+      screen.queryByText("Service accounts could not be loaded"),
+    ).toBeNull();
   });
 
   it("renders workspace memberships for user service accounts only", async () => {

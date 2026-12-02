@@ -1725,6 +1725,25 @@ export const messages = defineMessages({
     defaultMessage: "None",
     description: "Placeholder when a user-scope identity has no workspaces.",
   },
+  workspacesUnavailable: {
+    id: "app.gateway.workspace.unavailable",
+    defaultMessage: "Unavailable",
+    description:
+      "Workspaces cell text when workspace memberships could not be read from the gateway.",
+  },
+  workspaceVisibilityUnavailableTitle: {
+    id: "app.gateway.workspace.visibilityUnavailable",
+    defaultMessage: "Workspace memberships can't be shown right now",
+    description:
+      "Warning title above a user or service-account list when the list loaded but workspace memberships could not be read.",
+  },
+  workspaceVisibilityUnavailableBody: {
+    id: "app.gateway.workspace.visibilityUnavailableBody",
+    defaultMessage:
+      "The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.",
+    description:
+      "Fallback warning body when workspace memberships are unavailable and the server gave no reason.",
+  },
   accessRoleOwner: {
     id: "app.gateway.access.role.owner",
     defaultMessage: "Owner",

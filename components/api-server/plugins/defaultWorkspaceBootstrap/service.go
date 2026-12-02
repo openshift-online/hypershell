@@ -166,3 +166,34 @@ func validateWorkspaceVisibilityInput(input Input) error {
 	}
 	return nil
 }
+
+// Workspace visibility states reported on list responses (GTW-BOOT-08).
+const (
+	VisibilityAvailable   = "available"
+	VisibilityUnavailable = "unavailable"
+)
+
+// VisibilityStatus tells a list caller whether the per-item workspaces arrays
+// are real data. When Status is VisibilityUnavailable the arrays are empty
+// placeholders and Code/Message explain why.
+type VisibilityStatus struct {
+	Status  string
+	Code    string
+	Message string
+}
+
+// AvailableVisibility reports that workspace memberships were read.
+func AvailableVisibility() VisibilityStatus {
+	return VisibilityStatus{Status: VisibilityAvailable}
+}
+
+// DegradedVisibility converts a workspace lookup problem into an unavailable
+// status when the list can still be shown without workspace data. It returns
+// false for problems that must fail the whole request, such as a missing
+// gateway or an internal error.
+func DegradedVisibility(status int, code, message string) (VisibilityStatus, bool) {
+	if status != http.StatusServiceUnavailable && status != http.StatusConflict {
+		return VisibilityStatus{}, false
+	}
+	return VisibilityStatus{Status: VisibilityUnavailable, Code: code, Message: message}, true
+}

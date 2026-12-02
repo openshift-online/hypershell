@@ -177,7 +177,7 @@ type Service interface {
 	Capabilities(context.Context, string, string) (Access, *APIError)
 	Create(context.Context, string, string, CreateInput) (*CreateResult, *APIError)
 	Get(context.Context, string, string, string) (*OpenShellGatewayServiceAccount, Connection, *APIError)
-	List(context.Context, string, string, ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, *APIError)
+	List(context.Context, string, string, ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, defaultWorkspaceBootstrap.VisibilityStatus, *APIError)
 	Revoke(context.Context, string, string, string) (*OpenShellGatewayServiceAccount, bool, *APIError)
 	UpdateRole(context.Context, string, string, string, RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError)
 	Delete(context.Context, string, string, string) (*OpenShellGatewayServiceAccount, bool, *APIError)
@@ -372,34 +372,45 @@ func (s *service) Get(ctx context.Context, gatewayID, id, userID string) (*OpenS
 	return account, connectionFor(account, gateway, oidc), nil
 }
 
-func (s *service) List(ctx context.Context, gatewayID, userID string, options ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, *APIError) {
+func (s *service) List(ctx context.Context, gatewayID, userID string, options ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, defaultWorkspaceBootstrap.VisibilityStatus, *APIError) {
+	none := defaultWorkspaceBootstrap.VisibilityStatus{}
 	gateway, oidc, problem := s.gateway(ctx, gatewayID, false)
 	if problem != nil {
-		return nil, 0, Access{}, problem
+		return nil, 0, Access{}, none, problem
 	}
 	access, err := s.access(ctx, gatewayID, userID)
 	if err != nil {
-		return nil, 0, Access{}, internalProblem()
+		return nil, 0, Access{}, none, internalProblem()
 	}
 	if !access.CanCreate {
-		return nil, 0, Access{}, notFoundProblem()
+		return nil, 0, Access{}, none, notFoundProblem()
 	}
 	if !access.CanManageAll {
 		options.CreatorUserID = userID
 	}
 	accounts, total, err := s.dao.List(ctx, gatewayID, options)
 	if err != nil {
-		return nil, 0, Access{}, internalProblem()
+		return nil, 0, Access{}, none, internalProblem()
 	}
 	for index := range accounts {
 		accounts[index].Workspaces = []string{}
 	}
+	visibility := defaultWorkspaceBootstrap.AvailableVisibility()
 	if len(accounts) > 0 {
 		if problem := s.enrichWorkspaceVisibility(ctx, gateway, oidc, accounts); problem != nil {
-			return nil, 0, Access{}, problem
+			// The accounts are still correct without workspace data, so show
+			// them and mark workspace data unavailable (GTW-BOOT-08.03).
+			degraded, ok := defaultWorkspaceBootstrap.DegradedVisibility(problem.Status, problem.Code, problem.Message)
+			if !ok {
+				return nil, 0, Access{}, none, problem
+			}
+			for index := range accounts {
+				accounts[index].Workspaces = []string{}
+			}
+			visibility = degraded
 		}
 	}
-	return accounts, total, access, nil
+	return accounts, total, access, visibility, nil
 }
 
 func (s *service) Revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {

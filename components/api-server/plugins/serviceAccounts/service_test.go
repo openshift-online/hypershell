@@ -190,6 +190,43 @@ func TestCreateReportsIncompleteCleanupAfterBootstrapFailure(t *testing.T) {
 	}
 }
 
+func TestListShowsAccountsWhenWorkspaceLookupFails(t *testing.T) {
+	dao := newMemoryDAO()
+	now := time.Now().UTC()
+	dao.seed(&OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "bot", CreatedByUserID: "creator", Status: StatusReady, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-a", ExpiresAt: now.Add(time.Hour)})
+	bootstrap := &fakeDefaultWorkspaceBootstrap{listProblem: &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable",
+		Message: "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+	}}
+	svc := NewService(dao, fakeGateway{gateway: testGateway()}, testBindings("owner", "gateway:owner"), &fakeKeycloak{configured: true}, bootstrap, db.NewNoOpLockFactory())
+
+	items, total, _, visibility, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	if problem != nil {
+		t.Fatalf("List() problem = %#v, want accounts with unavailable workspace data", problem)
+	}
+	if total != 1 || len(items) != 1 || items[0].Workspaces == nil || len(items[0].Workspaces) != 0 {
+		t.Fatalf("total = %d, items = %#v, want one account with an empty placeholder", total, items)
+	}
+	if visibility.Status != defaultWorkspaceBootstrap.VisibilityUnavailable || visibility.Code != "workspace_visibility_unavailable" ||
+		visibility.Message != "HyperShell could not connect to the OpenShell gateway to read workspace memberships." {
+		t.Fatalf("visibility = %#v, want unavailable with the lookup reason", visibility)
+	}
+}
+
+func TestListStillFailsWhenWorkspaceLookupHasInternalError(t *testing.T) {
+	dao := newMemoryDAO()
+	now := time.Now().UTC()
+	dao.seed(&OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "bot", CreatedByUserID: "creator", Status: StatusReady, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-a", ExpiresAt: now.Add(time.Hour)})
+	bootstrap := &fakeDefaultWorkspaceBootstrap{listProblem: &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusBadRequest, Code: "default_workspace_bootstrap_invalid", Message: "invalid",
+	}}
+	svc := NewService(dao, fakeGateway{gateway: testGateway()}, testBindings("owner", "gateway:owner"), &fakeKeycloak{configured: true}, bootstrap, db.NewNoOpLockFactory())
+
+	if _, _, _, _, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"}); problem == nil {
+		t.Fatal("List() problem = nil, want the non-retryable lookup error")
+	}
+}
+
 func TestListEnrichesWorkspaceVisibilityForUserAccountsOnly(t *testing.T) {
 	dao := newMemoryDAO()
 	now := time.Now().UTC()
@@ -206,9 +243,12 @@ func TestListEnrichesWorkspaceVisibilityForUserAccountsOnly(t *testing.T) {
 	bindings := testBindings("owner", "gateway:owner")
 	svc := NewService(dao, fakeGateway{gateway: testGateway()}, bindings, &fakeKeycloak{configured: true}, bootstrap, db.NewNoOpLockFactory())
 
-	items, _, _, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	items, _, _, visibility, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil {
 		t.Fatalf("List() problem = %#v", problem)
+	}
+	if visibility.Status != defaultWorkspaceBootstrap.VisibilityAvailable {
+		t.Fatalf("visibility = %#v, want available", visibility)
 	}
 	if bootstrap.listInput.GatewayClusterID != "aws-spoke" || bootstrap.listInput.GatewayEndpoint != "https://gateway.example:443" {
 		t.Fatalf("workspace visibility input = %#v, want the gateway's cluster and public endpoint", bootstrap.listInput)
@@ -322,14 +362,14 @@ func TestViewerVisibilityIsCreatorOnlyWhileOwnerCanManageAll(t *testing.T) {
 	}}
 	service := newTestService(dao, &fakeKeycloak{configured: true}, bindings, now)
 
-	items, total, access, problem := service.List(t.Context(), "gateway-id", "viewer-a", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	items, total, access, _, problem := service.List(t.Context(), "gateway-id", "viewer-a", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil || len(items) != 1 || total != 1 || items[0].CreatedByUserID != "viewer-a" || access.CanManageAll {
 		t.Fatalf("viewer list = %#v total=%d access=%#v problem=%v", items, total, access, problem)
 	}
 	if _, _, problem := service.Get(t.Context(), "gateway-id", itemsIDByCreator(dao, "viewer-b"), "viewer-a"); problem == nil || problem.Status != 404 {
 		t.Fatalf("viewer cross-account Get() problem = %#v, want 404", problem)
 	}
-	ownerItems, ownerTotal, ownerAccess, problem := service.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	ownerItems, ownerTotal, ownerAccess, _, problem := service.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil || len(ownerItems) != 2 || ownerTotal != 2 || !ownerAccess.CanManageAll {
 		t.Fatalf("owner list = %#v total=%d access=%#v problem=%v", ownerItems, ownerTotal, ownerAccess, problem)
 	}

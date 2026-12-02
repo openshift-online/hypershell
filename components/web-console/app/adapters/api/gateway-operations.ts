@@ -17,6 +17,7 @@ import type {
   OpenShellGatewayServiceAccountRecord,
   ProvisioningCondition,
   ProvisioningConditionStatus,
+  WorkspaceVisibility,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   defaultGatewayListRequest,
@@ -231,6 +232,26 @@ function workspaceNames(value: unknown): string[] {
   return Array.isArray(value) && value.every((name) => typeof name === "string")
     ? value
     : [];
+}
+
+function toWorkspaceVisibility(value: unknown): WorkspaceVisibility {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "status" in value &&
+    value.status === "unavailable"
+  ) {
+    const detail =
+      "message" in value && typeof value.message === "string" && value.message
+        ? value.message
+        : undefined;
+    return detail === undefined
+      ? { status: "unavailable" }
+      : { detail, status: "unavailable" };
+  }
+  // An API server that predates workspace_visibility fails the whole list
+  // when memberships are unavailable, so a missing value means available.
+  return { status: "available" };
 }
 
 type ApiServiceAccountRecord =
@@ -499,6 +520,9 @@ export function createGatewayControlPlaneAdapter(
           page: response.page,
           size: response.size,
           total: response.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            response.workspace_visibility,
+          ),
           workspaces: workspaceNames(response.workspaces),
         };
       });
@@ -774,6 +798,9 @@ export function createGatewayControlPlaneAdapter(
           page: result.page,
           size: result.size,
           total: result.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            result.workspace_visibility,
+          ),
         };
       });
     },

@@ -40,7 +40,11 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, problem)
 		return
 	}
-	response := listResponse{Page: options.Page, Size: options.Size, Total: total, Workspaces: workspaces, Capabilities: presentCapabilities(caps), Items: make([]grantItemResponse, 0, len(items))}
+	response := listResponse{
+		Page: options.Page, Size: options.Size, Total: total, Workspaces: workspaces.Names,
+		WorkspaceVisibility: presentWorkspaceVisibility(workspaces.Visibility),
+		Capabilities:        presentCapabilities(caps), Items: make([]grantItemResponse, 0, len(items)),
+	}
 	for _, item := range items {
 		response.Items = append(response.Items, presentGrant(item))
 	}

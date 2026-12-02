@@ -189,12 +189,21 @@ export interface OpenShellGatewayServiceAccountCapabilities {
   expirationPolicy: OpenShellGatewayServiceAccountExpirationPolicy;
 }
 
+/**
+ * Whether per-row workspace lists are real data. When unavailable, the rows
+ * are still correct but HyperShell could not read workspace memberships from
+ * OpenShell, so every row's workspace list is an empty placeholder.
+ */
+export type WorkspaceVisibility =
+  { status: "available" } | { detail?: string; status: "unavailable" };
+
 export interface OpenShellGatewayServiceAccountPage {
   capabilities: OpenShellGatewayServiceAccountCapabilities;
   items: readonly OpenShellGatewayServiceAccountRecord[];
   page: number;
   size: number;
   total: number;
+  workspaceVisibility: WorkspaceVisibility;
 }
 
 export interface OpenShellGatewayServiceAccountDetail {
@@ -270,6 +279,7 @@ export interface GatewayAccessPage {
   page: number;
   size: number;
   total: number;
+  workspaceVisibility: WorkspaceVisibility;
   workspaces: readonly string[];
 }
 

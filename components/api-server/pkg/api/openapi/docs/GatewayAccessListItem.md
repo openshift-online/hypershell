@@ -11,7 +11,7 @@ Name | Type | Description | Notes
 **Email** | Pointer to **NullableString** |  | [optional]
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
 **GrantedAt** | **time.Time** |  |
-**Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows |
+**Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
 
 ## Methods
 

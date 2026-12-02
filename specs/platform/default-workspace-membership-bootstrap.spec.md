@@ -287,7 +287,9 @@ The gateway access list response SHALL also return a gateway-level `workspaces` 
 
 The API server SHALL use the gateway bootstrap admin to retrieve workspace memberships from OpenShell. The API server SHALL assemble the list response server-side and SHALL NOT require the web console to call OpenShell directly or issue one lookup per row. The bootstrap-admin credential SHALL NOT appear in a list response, event, log, or error.
 
-If OpenShell cannot return the gateway-scoped membership data, the affected list request SHALL return a retryable error rather than an empty or incomplete `workspaces` array.
+Both list responses SHALL include a `workspace_visibility` object with `status` `available` or `unavailable`. When workspace memberships cannot be read because the lookup is unavailable or the gateway is not ready for it (a retryable or not-ready condition), the list request SHALL still succeed with its rows: every per-item `workspaces` array and the gateway-level `workspaces` array SHALL be empty placeholders, and `workspace_visibility` SHALL have `status` `unavailable` with a stable `code` and a human-readable `message` that does not contain the bootstrap-admin credential. The console SHALL show **Unavailable** in the **Workspaces** cell of user-scope rows and a retryable warning above the list, and SHALL NOT present the placeholders as memberships.
+
+An access-list request with a `workspace` filter cannot be answered without membership data and SHALL return a retryable error when memberships are unavailable. A missing gateway or an internal failure SHALL still fail the request.
 
 #### Scenario: GTW-BOOT-08.01 -- User-scope item lists all attached workspaces
 
@@ -303,12 +305,19 @@ If OpenShell cannot return the gateway-scoped membership data, the affected list
 - THEN user C's item SHALL contain an empty `workspaces` array
 - AND the console SHALL display **All workspaces**
 
-#### Scenario: GTW-BOOT-08.03 -- Workspace visibility failure is explicit
+#### Scenario: GTW-BOOT-08.03 -- Workspace visibility failure keeps the list usable
+
+- GIVEN OpenShell is unavailable while the API server assembles the gw-1 access or service-account list
+- WHEN an authorized caller requests that list without a `workspace` filter
+- THEN the API SHALL return the list rows with `workspace_visibility.status` `unavailable` and a reason
+- AND the console SHALL show **Unavailable** in the **Workspaces** column for user-scope rows and a retryable warning
+- AND the console SHALL NOT present the empty `workspaces` placeholders as memberships
+
+#### Scenario: GTW-BOOT-08.04 -- Workspace filter requires membership data
 
 - GIVEN OpenShell is unavailable while the API server assembles the gw-1 access list
-- WHEN an authorized caller requests that list
+- WHEN an authorized caller requests that list with a `workspace` filter
 - THEN the API SHALL return a retryable error
-- AND the response SHALL NOT present an empty `workspaces` array as successful data
 
 ### Requirement: GTW-BOOT-09 -- Gateways on Other Managed Clusters
 

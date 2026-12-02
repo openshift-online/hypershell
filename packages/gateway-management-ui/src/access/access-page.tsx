@@ -36,6 +36,7 @@ import {
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
 import { WorkspaceList } from "../shared/workspace-list";
+import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
   accessListQueryKey,
@@ -295,13 +296,15 @@ export function AccessPage({
       id: "workspaces",
       label: intl.formatMessage(messages.accessWorkspacesColumn),
       render: (grant) =>
-        grant.role === "user" ? (
+        grant.role !== "user" ? (
+          intl.formatMessage(messages.adminWorkspaceAccess)
+        ) : page?.workspaceVisibility.status === "unavailable" ? (
+          intl.formatMessage(messages.workspacesUnavailable)
+        ) : (
           <WorkspaceList
             emptyLabel={intl.formatMessage(messages.noWorkspaces)}
             workspaces={grant.workspaces}
           />
-        ) : (
-          intl.formatMessage(messages.adminWorkspaceAccess)
         ),
       sortable: false,
       width: 50,
@@ -383,6 +386,14 @@ export function AccessPage({
           >
             {intl.formatMessage(messages.accessLoadErrorBody)}
           </Alert>
+        </StackItem>
+      ) : null}
+      {page && page.workspaceVisibility.status === "unavailable" ? (
+        <StackItem>
+          <WorkspaceVisibilityAlert
+            onRetry={() => void access.refetch()}
+            visibility={page.workspaceVisibility}
+          />
         </StackItem>
       ) : null}
       {!page && access.isPending ? (

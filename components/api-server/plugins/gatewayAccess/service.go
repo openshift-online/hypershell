@@ -131,7 +131,7 @@ type daoService interface {
 }
 
 type Service interface {
-	List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, []string, int64, Capabilities, *APIError)
+	List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, WorkspaceSummary, int64, Capabilities, *APIError)
 	Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError)
 	ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError)
 	Revoke(ctx context.Context, gatewayID, callerUserID, targetUserID string) *APIError
@@ -220,13 +220,13 @@ func (s *service) callerTier(ctx context.Context, userID, gatewayID string) (str
 	return highestGatewayTier(summaries, gatewayID), nil
 }
 
-func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, []string, int64, Capabilities, *APIError) {
+func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, WorkspaceSummary, int64, Capabilities, *APIError) {
 	allRowsOptions := opts
 	allRowsOptions.Page = 1
 	allRowsOptions.Size = 0
 	rows, _, err := s.dao.list(ctx, gatewayID, allRowsOptions)
 	if err != nil {
-		return nil, nil, 0, Capabilities{}, serverError("unable to list gateway access")
+		return nil, WorkspaceSummary{}, 0, Capabilities{}, serverError("unable to list gateway access")
 	}
 	items := make([]GrantItem, 0, len(rows))
 	for _, r := range rows {
@@ -234,23 +234,34 @@ func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts
 		item.Workspaces = []string{}
 		items = append(items, item)
 	}
-	workspaces := []string{}
+	summary := WorkspaceSummary{Names: []string{}, Visibility: defaultWorkspaceBootstrap.AvailableVisibility()}
 	if len(items) > 0 || opts.Workspace != "" {
 		visibility, aerr := s.enrichWorkspaceVisibility(ctx, gatewayID, items)
 		if aerr != nil {
-			return nil, nil, 0, Capabilities{}, aerr
-		}
-		workspaces = uniqueSortedWorkspaces(visibility.Workspaces)
-		if opts.Workspace != "" && !containsWorkspace(workspaces, opts.Workspace) {
-			return nil, nil, 0, Capabilities{}, validationProblem("workspace filter is not valid")
-		}
-		if opts.Workspace != "" {
-			items = filterItemsByWorkspace(items, opts.Workspace)
+			// Without a workspace filter the access rows are still correct, so
+			// show them and mark workspace data unavailable (GTW-BOOT-08.03).
+			// A filtered request cannot be answered without workspace data.
+			degraded, ok := defaultWorkspaceBootstrap.DegradedVisibility(aerr.Status, aerr.Code, aerr.Message)
+			if !ok || opts.Workspace != "" {
+				return nil, WorkspaceSummary{}, 0, Capabilities{}, aerr
+			}
+			for index := range items {
+				items[index].Workspaces = []string{}
+			}
+			summary.Visibility = degraded
+		} else {
+			summary.Names = uniqueSortedWorkspaces(visibility.Workspaces)
+			if opts.Workspace != "" && !containsWorkspace(summary.Names, opts.Workspace) {
+				return nil, WorkspaceSummary{}, 0, Capabilities{}, validationProblem("workspace filter is not valid")
+			}
+			if opts.Workspace != "" {
+				items = filterItemsByWorkspace(items, opts.Workspace)
+			}
 		}
 	}
 	tier, aerr := s.callerTier(ctx, callerUserID, gatewayID)
 	if aerr != nil {
-		return nil, nil, 0, Capabilities{}, aerr
+		return nil, WorkspaceSummary{}, 0, Capabilities{}, aerr
 	}
 	caps := Capabilities{
 		CallerRole:      tier,
@@ -270,7 +281,14 @@ func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts
 			items = items[start:end]
 		}
 	}
-	return items, workspaces, total, caps, nil
+	return items, summary, total, caps, nil
+}
+
+// WorkspaceSummary carries the gateway-level workspace names for an access
+// list and whether workspace data could be read.
+type WorkspaceSummary struct {
+	Names      []string
+	Visibility defaultWorkspaceBootstrap.VisibilityStatus
 }
 
 func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError) {
