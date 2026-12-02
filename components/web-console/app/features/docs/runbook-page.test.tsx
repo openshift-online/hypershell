@@ -1088,6 +1088,113 @@ describe("runbook pages", () => {
     ).toBe("__new__");
   });
 
+  // Verifies: WEB-TERM-07.03
+  it("keeps a selected VPN gateway when the cluster placement read fails", async () => {
+    const user = userEvent.setup();
+    const vpnGateway = {
+      ...runningGateway,
+      clusterId: "vpn-cluster",
+      id: "a",
+      name: "vpn-gw",
+    };
+    let items: GatewayRecord[] = [vpnGateway];
+    const operations = fakeOperations({
+      getGatewayPlacements: vi.fn((clusterIds: readonly string[]) =>
+        clusterIds.includes("vpn-cluster-2")
+          ? Promise.reject(new GatewayOperationError("unavailable"))
+          : Promise.resolve(
+              clusterIds.map((id) => ({
+                capabilities: ["network/vpn"],
+                id,
+                name: id,
+              })),
+            ),
+      ),
+      listGateways: vi.fn(() =>
+        Promise.resolve({ items, page: 1, size: 20, total: items.length }),
+      ),
+    });
+    const { queryClient } = renderStep(operations, {
+      path: "/docs/runbooks/gitlab-jira",
+      prefillName: "team-gateway",
+      runbook: "gitlab-jira",
+    });
+
+    const choice = await screen.findByRole("combobox", { name: "Gateway" });
+    await waitFor(() => {
+      expect(within(choice).getAllByRole("option")).toHaveLength(2);
+    });
+    await user.selectOptions(choice, "a");
+
+    // Another gateway lands on a new cluster, and the cluster placement read
+    // for the new set of clusters fails. The selected gateway is not gone.
+    items = [
+      vpnGateway,
+      { ...vpnGateway, clusterId: "vpn-cluster-2", id: "c" },
+    ];
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["gateways"] });
+    });
+    expect(
+      await screen.findByText(
+        "Your gateways could not be loaded. You can still create a new one.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLSelectElement>("combobox", { name: "Gateway" })
+        .value,
+    ).toBe("a");
+    expect(codeContaining("hsctl get gateway a").length).toBeGreaterThan(0);
+  });
+
+  // Verifies: WEB-TERM-07.03
+  it("keeps the selected gateway as an option when the gateway list refetch fails", async () => {
+    const user = userEvent.setup();
+    let failing = false;
+    const operations = fakeOperations({
+      listGateways: vi.fn(() =>
+        failing
+          ? Promise.reject(new GatewayOperationError("unavailable"))
+          : Promise.resolve({
+              items: [runningGateway],
+              page: 1,
+              size: 20,
+              total: 1,
+            }),
+      ),
+    });
+    const { queryClient } = renderStep(operations, {
+      prefillName: "team-gateway",
+    });
+
+    const choice = await screen.findByRole("combobox", { name: "Gateway" });
+    await waitFor(() => {
+      expect(within(choice).getAllByRole("option")).toHaveLength(2);
+    });
+    await user.selectOptions(choice, "gw-1");
+
+    failing = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["gateways"] });
+    });
+    expect(
+      await screen.findByText(
+        "Your gateways could not be loaded. You can still create a new one.",
+      ),
+    ).toBeTruthy();
+    const select = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Gateway",
+    });
+    // The select, the command, and Run agree on the selected gateway.
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value")),
+    ).toEqual(["__new__", "gw-1"]);
+    expect(select.value).toBe("gw-1");
+    expect(codeContaining("hsctl get gateway gw-1").length).toBeGreaterThan(0);
+  });
+
   // Verifies: WEB-UDOC-12, WEB-UDOC-12.02
   it("ends the run facts as cancelled when the reader leaves mid-run", async () => {
     const user = userEvent.setup();

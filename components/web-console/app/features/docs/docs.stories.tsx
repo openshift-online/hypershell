@@ -276,7 +276,7 @@ export const RunbookFailed = runbookStory({
 
 export const RunbookError = runbookStory({
   availability: { state: "error" },
-  existingGateways: { state: "error" },
+  existingGateways: { gateways: [], state: "error" },
 });
 
 export const InstallWithoutDownloadLocation: Story = {

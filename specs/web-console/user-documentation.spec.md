@@ -114,6 +114,12 @@ For a signed-in reader, executable cells (WEB-UDOC-05) and the `hsctl` terminal
 cookie. When a cell request needs re-authentication, the cell SHALL show the same
 sign-in link with the current docs path as `return_to`.
 
+No request on a docs page, including the application shell's own requests such
+as the platform policy access check (WEB-PADM-01), SHALL navigate to sign-in when
+it needs re-authentication. A shell request that is refused this way SHALL hide
+what it controls, and the console SHALL read the session resource again, so the
+masthead and the cells show the reader as signed out.
+
 #### Scenario: WEB-UDOC-03.01 -- Signed-out runbook renders without API traffic
 
 - GIVEN a signed-out reader
@@ -134,6 +140,14 @@ sign-in link with the current docs path as `return_to`.
 - WHEN the reader opens `/docs/runbooks/github-jira` and any Step 1 read on page load (the gateway list, cluster placements, or placement availability) needs re-authentication
 - THEN the console SHALL read the session resource again
 - AND when it reports the reader signed out, Step 1 SHALL show "Sign in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
+
+#### Scenario: WEB-UDOC-03.04 -- Expired session on a refusal link stays on the page
+
+- GIVEN the session resource reports a signed-in reader whose session can no longer be refreshed
+- WHEN the reader opens `/docs/refusals/resource-limits?policy=sandbox-cpu-limit` and the application shell's platform policy access check needs re-authentication
+- THEN the page SHALL NOT navigate to sign-in
+- AND the platform policy navigation item SHALL stay hidden
+- AND the console SHALL read the session resource again, and the masthead SHALL show the sign-in action linked to `/auth/login?return_to=%2Fdocs%2Frefusals%2Fresource-limits%3Fpolicy%3Dsandbox-cpu-limit`
 
 ### Requirement: WEB-UDOC-04 -- Calm Layout and Docs Home
 

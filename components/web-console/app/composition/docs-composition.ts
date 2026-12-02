@@ -7,7 +7,7 @@ import { createQuickCreateNameGenerator } from "../application/homepage/quick-cr
 import { createDocsObservability } from "../adapters/observability/docs-observability";
 import { createDocsFacts } from "../application/docs/docs-probes";
 import {
-  createPolicyTransportFor,
+  createInPagePolicyTransportFor,
   gatewayObservability,
   gatewayTracing,
 } from "./gateway-composition";
@@ -31,7 +31,7 @@ export const docsGatewayOperations = createGatewayOperations({
       createApiClient(correlationId, null, () =>
         gatewayTracing.traceParentFor(correlationId),
       ),
-    createPolicyTransportFor,
+    createInPagePolicyTransportFor,
   ),
   probes: gatewayObservability.probes,
   runtime: gatewayObservability.runtime,

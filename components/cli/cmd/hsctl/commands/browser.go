@@ -59,9 +59,35 @@ func NewBrowserRoot() *cobra.Command {
 	root := newRootCommand()
 	addSharedCommands(root)
 	root.AddCommand(newTUIStub())
+	// Cobra adds help and completion inside Execute. Add them now, so the
+	// unknown-subcommand and local-only wrapping below covers them too. Cobra
+	// keeps commands that already exist.
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
 	rejectUnknownSubcommands(root)
 	applyLocalOnly(root)
 	return root
+}
+
+// ErrShellCompletion answers Cobra's hidden shell completion request in the
+// browser module (CLI-WASM-04). Cobra adds that command inside Execute, after
+// NewBrowserRoot wraps the tree, so the bridge refuses the request before it
+// runs.
+var ErrShellCompletion = fmt.Errorf("shell completion needs the installed hsctl: the browser terminal has no shell; "+
+	"install hsctl from the console page %s to use it", InstallPage)
+
+// IsShellCompletionRequest reports whether argv names Cobra's hidden shell
+// completion command before any "--".
+func IsShellCompletionRequest(argv []string) bool {
+	for _, arg := range argv {
+		if arg == "--" {
+			return false
+		}
+		if arg == cobra.ShellCompRequestCmd || arg == cobra.ShellCompNoDescRequestCmd {
+			return true
+		}
+	}
+	return false
 }
 
 // newTUIStub stands in for hsctl tui (CLI-TUI-01), which links a terminal UI

@@ -509,6 +509,18 @@ describe("web-console BFF", () => {
     expect(response.headers["content-encoding"]).toBe("gzip");
     expect(response.headers["content-type"]).toBe("application/wasm");
     expect(response.rawPayload).toEqual(precompressed);
+    // A shared cache must not hand the gzip body to a client without gzip.
+    expect(String(response.headers.vary)).toMatch(/accept-encoding/i);
+
+    const identity = await app.inject({
+      headers: { "accept-encoding": "identity" },
+      method: "GET",
+      url: "/assets/hsctl-9f8e7d6c.wasm",
+    });
+    expect(identity.statusCode).toBe(200);
+    expect(identity.headers["content-encoding"]).toBeUndefined();
+    expect(identity.rawPayload.length).toBe(64 * 1024);
+    expect(String(identity.headers.vary)).toMatch(/accept-encoding/i);
   });
 
   // Verifies: WEB-TERM-11

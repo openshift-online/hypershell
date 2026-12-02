@@ -33,6 +33,10 @@ func TestHelperDescribeBrowserTree(t *testing.T) {
 // local-only set, fails here with the command named.
 // Verifies: CLI-WASM-01, CLI-WASM-01.01, CLI-WASM-06, CLI-WASM-06.01
 func TestBrowserTreeMatchesNativeTree(t *testing.T) {
+	// The native Execute adds help and completion, as NewBrowserRoot does, so
+	// compare the tree that the native binary runs.
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
 	native := commands.Describe(root)
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperDescribeBrowserTree$")
@@ -51,7 +55,9 @@ func TestBrowserTreeMatchesNativeTree(t *testing.T) {
 	for _, drift := range commands.TreeDrift(native, browser) {
 		t.Error(drift)
 	}
-	for _, path := range []string{"list gateways", "create gateway", "delete gateway", "secret-source"} {
+	// Cobra adds help and completion inside Execute. The browser tree has them
+	// before Execute, so the local-only wrapping covers them too.
+	for _, path := range []string{"list gateways", "create gateway", "delete gateway", "secret-source", "help", "completion"} {
 		if _, ok := browser[path]; !ok {
 			t.Errorf("hsctl %s is missing from the browser tree", path)
 		}

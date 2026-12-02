@@ -110,7 +110,11 @@ export function ApplicationShell() {
   });
   // Policy administration is visible only to platform-policy:admin or
   // platform:admin holders (WEB-PADM-01). The API remains the enforcement point.
-  const platformPolicyAccess = usePlatformPolicyAccess();
+  // Public docs pages offer their own sign-in link, so on them an expired
+  // session hides the item instead of navigating to sign-in (WEB-UDOC-03).
+  const platformPolicyAccess = usePlatformPolicyAccess({
+    signInInPage: segments[0] === "docs",
+  });
   const isPolicyAdminRoute =
     segments[0] === "admin" && segments[1] === "platform-policies";
   const policySegment = isPolicyAdminRoute ? segments[2] : undefined;

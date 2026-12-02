@@ -1,8 +1,22 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
-import { platformPolicyOperations } from "../../composition/platform-policy-composition";
-import { useSession } from "../shell/use-session";
+import {
+  inPagePlatformPolicyAccess,
+  platformPolicyOperations,
+} from "../../composition/platform-policy-composition";
+import { sessionQueryKey, useSession } from "../shell/use-session";
 import { platformPolicyQueryKeys } from "./platform-policy-query-keys";
+
+export interface PlatformPolicyAccessOptions {
+  /**
+   * The page offers its own sign-in link, so an expired session must not
+   * navigate to sign-in (public docs pages, WEB-UDOC-03). A `401` then counts
+   * as `denied` and hides the policy navigation, and the session is read again
+   * so the page can show the reader as signed out.
+   */
+  signInInPage?: boolean;
+}
 
 /**
  * Whether the caller may administer platform policies (WEB-PADM-01).
@@ -15,18 +29,36 @@ import { platformPolicyQueryKeys } from "./platform-policy-query-keys";
  * `403` means hide. Hiding is presentation only; every write is still
  * authorized by the API server.
  */
-export function usePlatformPolicyAccess() {
+export function usePlatformPolicyAccess({
+  signInInPage = false,
+}: PlatformPolicyAccessOptions = {}) {
+  const queryClient = useQueryClient();
   const { data: session, isPending: isSessionPending } = useSession();
   const signedIn = session
     ? !session.authEnabled || session.authenticated
     : false;
   const access = useQuery({
     enabled: signedIn,
-    queryFn: ({ signal }) => platformPolicyOperations.checkAccess(signal),
+    queryFn: ({ signal }) =>
+      (signInInPage
+        ? inPagePlatformPolicyAccess
+        : platformPolicyOperations
+      ).checkAccess(signal),
     queryKey: platformPolicyQueryKeys.access(),
     retry: false,
     staleTime: 300_000,
   });
+  // `/auth/session` reports a session with an expired access token as signed
+  // in. When the API proxy cannot refresh it, the check is denied and the BFF
+  // clears the session, so read the session again once for each denied answer.
+  // A missing permission (403) costs one extra session read and changes nothing.
+  const deniedInPage = signInInPage && access.data === "denied";
+  const { dataUpdatedAt } = access;
+  useEffect(() => {
+    if (deniedInPage) {
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+    }
+  }, [dataUpdatedAt, deniedInPage, queryClient]);
   return {
     isAuthorized: access.data === "authorized",
     isError: access.isError,

@@ -138,7 +138,7 @@ export interface RunbookGatewayStepViewProps {
   readonly choice: string;
   readonly command: string;
   readonly existingGateways:
-    | { readonly state: "error" }
+    | { readonly state: "error"; readonly gateways: readonly GatewayRecord[] }
     | { readonly state: "loading" }
     | { readonly state: "ready"; readonly gateways: readonly GatewayRecord[] };
   readonly gatewayName?: string;
@@ -203,7 +203,7 @@ export function RunbookGatewayStepView({
         availability.decision.kind !== "available"));
   const signedIn = session === "signed-in";
   const eligibleGateways =
-    existingGateways.state === "ready" ? existingGateways.gateways : [];
+    existingGateways.state === "loading" ? [] : existingGateways.gateways;
 
   let action: React.ReactNode;
   if (session === "signed-out") {
@@ -559,9 +559,17 @@ export function RunbookGatewayStep({
     !eligibleGateways.some((item) => item.id === gateway.id)
       ? [...eligibleGateways, gateway]
       : eligibleGateways;
+  // A failed read is not settled: on the GitLab runbook a failed cluster read
+  // leaves no capabilities, and a selected VPN gateway would look gone.
   const choicesSettled =
     gatewaysQuery.isSuccess &&
-    !(needsCapabilities && clusterIds.length > 0 && clustersQuery.isPending);
+    !(
+      needsCapabilities &&
+      clusterIds.length > 0 &&
+      (clustersQuery.isPending || clustersQuery.isError)
+    );
+  const choicesFailed =
+    gatewaysQuery.isError || (needsCapabilities && clustersQuery.isError);
   // A selected gateway that leaves the list before the step follows it (for
   // example, the reader deleted it in the hsctl terminal) gives way to a new
   // gateway. The select, the command, and Run then agree, and Run never
@@ -578,6 +586,18 @@ export function RunbookGatewayStep({
     setChoice(newGatewayChoice);
   }
   const choice = selectionGone ? newGatewayChoice : selectedChoice;
+  // While a choice read fails, the select keeps the cached choices and the
+  // selected gateway, so the select, the command, and Run still agree.
+  const cachedSelection =
+    choicesFailed &&
+    choice !== newGatewayChoice &&
+    !choiceGateways.some((item) => item.id === choice)
+      ? gatewaysQuery.data?.items.find((item) => item.id === choice)
+      : undefined;
+  const shownGateways =
+    cachedSelection === undefined
+      ? choiceGateways
+      : [...choiceGateways, cachedSelection];
 
   const getAvailability =
     operations.getGatewayPlacementAvailability?.bind(operations);
@@ -792,7 +812,7 @@ export function RunbookGatewayStep({
   const selectedExisting =
     choice === newGatewayChoice
       ? undefined
-      : choiceGateways.find((item) => item.id === choice);
+      : shownGateways.find((item) => item.id === choice);
   const command =
     choice === newGatewayChoice || selectedExisting === undefined
       ? candidate === undefined
@@ -933,14 +953,14 @@ export function RunbookGatewayStep({
   };
 
   const existingGatewaysState: RunbookGatewayStepViewProps["existingGateways"] =
-    gatewaysQuery.isError || (needsCapabilities && clustersQuery.isError)
-      ? { state: "error" }
+    choicesFailed
+      ? { gateways: shownGateways, state: "error" }
       : gatewaysQuery.isPending ||
           (needsCapabilities &&
             clusterIds.length > 0 &&
             clustersQuery.isPending)
         ? { state: "loading" }
-        : { gateways: choiceGateways, state: "ready" };
+        : { gateways: shownGateways, state: "ready" };
 
   return (
     <RunbookGatewayStepView

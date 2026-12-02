@@ -118,3 +118,21 @@ func TestResetFlagsReportsADefaultThatDoesNotParse(t *testing.T) {
 		t.Fatalf("ResetFlags error = %v, want one naming --label", err)
 	}
 }
+
+// Verifies: CLI-WASM-04
+func TestIsShellCompletionRequest(t *testing.T) {
+	for _, tc := range []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"__complete", "get", ""}, true},
+		{[]string{"__completeNoDesc", "get"}, true},
+		{[]string{"get", "gateways"}, false},
+		{[]string{"create", "gateway", "--name", "x", "--", "__complete"}, false},
+		{nil, false},
+	} {
+		if got := IsShellCompletionRequest(tc.argv); got != tc.want {
+			t.Errorf("IsShellCompletionRequest(%q) = %v, want %v", tc.argv, got, tc.want)
+		}
+	}
+}

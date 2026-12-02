@@ -381,6 +381,26 @@ func TestStateChangingRequestsAreNotRetried(t *testing.T) {
 }
 
 // Verifies: CLI-WASM-04.01, CLI-WASM-06
+// Verifies: CLI-WASM-04
+func TestShellCompletionRequestIsRefused(t *testing.T) {
+	rec := install(t)
+	for _, argv := range [][]string{
+		{"__complete", "get", ""},
+		{"__completeNoDesc", "get", ""},
+	} {
+		res := run(t, argv...)
+		if res.exitCode != 1 {
+			t.Errorf("%v: exit code = %d, want 1", argv, res.exitCode)
+		}
+		if !strings.Contains(res.stderr, "shell completion needs the installed hsctl") {
+			t.Errorf("%v: stderr = %q, want the installed-hsctl message", argv, res.stderr)
+		}
+	}
+	if sent := rec.sent(); len(sent) != 0 {
+		t.Errorf("sent %+v, want no request", sent)
+	}
+}
+
 func TestLoginExplainsTheBrowserSession(t *testing.T) {
 	rec := install(t)
 	res := run(t, "login")

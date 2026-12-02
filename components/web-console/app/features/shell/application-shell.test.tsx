@@ -15,13 +15,17 @@ const { getGatewayMock } = vi.hoisted(() => ({
 const { getSessionMock } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
 }));
-const { checkAccessMock, getPolicyMock } = vi.hoisted(() => ({
-  checkAccessMock: vi.fn(),
-  getPolicyMock: vi.fn(),
-}));
+const { checkAccessMock, getPolicyMock, inPageCheckAccessMock } = vi.hoisted(
+  () => ({
+    checkAccessMock: vi.fn(),
+    getPolicyMock: vi.fn(),
+    inPageCheckAccessMock: vi.fn(),
+  }),
+);
 const navigateToGatewayLabel = "Navigate to gateway";
 
 vi.mock("../../composition/platform-policy-composition", () => ({
+  inPagePlatformPolicyAccess: { checkAccess: inPageCheckAccessMock },
   platformPolicyOperations: {
     checkAccess: checkAccessMock,
     getPolicy: getPolicyMock,
@@ -106,6 +110,7 @@ describe("ApplicationShell", () => {
     vi.clearAllMocks();
     getSessionMock.mockResolvedValue({ authenticated: false, roles: [] });
     checkAccessMock.mockResolvedValue("denied");
+    inPageCheckAccessMock.mockResolvedValue("denied");
     getPolicyMock.mockResolvedValue({ id: "policy-1", name: "gpu-cap" });
     getGatewayMock.mockResolvedValue({
       id: "gateway-b",
@@ -146,6 +151,48 @@ describe("ApplicationShell", () => {
     expect(
       screen.queryByRole("link", { name: "Platform policies" }),
     ).toBeNull();
+  });
+
+  // Verifies: WEB-UDOC-03, WEB-UDOC-03.03
+  it("checks policy access on docs pages without navigating to sign-in", async () => {
+    getSessionMock
+      .mockResolvedValueOnce({
+        authEnabled: true,
+        authenticated: true,
+        roles: [],
+      })
+      .mockResolvedValue({
+        authEnabled: true,
+        authenticated: false,
+        roles: [],
+      });
+    renderShell("/docs/refusals/resource-limits");
+
+    // The docs page offers its own sign-in link, so the shell uses the check
+    // that answers denied for an expired session, and reads the session again.
+    await waitFor(() => {
+      expect(getSessionMock).toHaveBeenCalledTimes(2);
+    });
+    expect(inPageCheckAccessMock).toHaveBeenCalledOnce();
+    expect(checkAccessMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("link", { name: "Platform policies" }),
+    ).toBeNull();
+  });
+
+  it("keeps the sign-in redirect for the policy access check outside docs", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: [],
+    });
+    renderShell("/gateways");
+
+    await waitFor(() => {
+      expect(checkAccessMock).toHaveBeenCalledOnce();
+    });
+    expect(inPageCheckAccessMock).not.toHaveBeenCalled();
+    expect(getSessionMock).toHaveBeenCalledOnce();
   });
 
   // Verifies: WEB-PADM-01

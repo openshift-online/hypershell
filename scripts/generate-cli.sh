@@ -98,13 +98,18 @@ gofmt -w "$tmp"
 # The generator writes its registration into package main, which the browser
 # entry point cannot import, so move it into the shared package unchanged except
 # for the package clause.
+# A generator that stops writing this file would leave the shared registration
+# stale while --check reports no drift, so a missing file is an error.
 generated_registration="$tmp/cmd/hsctl/generated_commands.go"
-if [[ -f "$generated_registration" ]]; then
-  mkdir -p "$tmp/cmd/hsctl/commands"
-  sed 's/^package main$/package commands/' "$generated_registration" \
-    >"$tmp/cmd/hsctl/commands/generated_commands.go"
-  rm "$generated_registration"
+if [[ ! -f "$generated_registration" ]]; then
+  echo "error: the generator did not write cmd/hsctl/generated_commands.go;" \
+    "update the move into cmd/hsctl/commands in $0" >&2
+  exit 1
 fi
+mkdir -p "$tmp/cmd/hsctl/commands"
+sed 's/^package main$/package commands/' "$generated_registration" \
+  >"$tmp/cmd/hsctl/commands/generated_commands.go"
+rm "$generated_registration"
 
 drift=()
 while IFS= read -r file; do

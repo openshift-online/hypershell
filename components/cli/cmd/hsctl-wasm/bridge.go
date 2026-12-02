@@ -136,6 +136,12 @@ func (b *bridge) execute(argv []string) (res result) {
 		res.mutated = call.mutated.Load()
 	}()
 
+	if commands.IsShellCompletionRequest(argv) {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", commands.ErrShellCompletion)
+		res.exitCode = 1
+		return res
+	}
+
 	origin := pageOrigin()
 	config.SetStore(sessionStore{origin: origin})
 	connection.SetTokenProviderFactory(func(*config.Config) connection.TokenProvider { return noToken{} })
