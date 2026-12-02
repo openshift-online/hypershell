@@ -34,6 +34,7 @@ docs/GatewayAccessGrantResponse.md
 docs/GatewayAccessList.md
 docs/GatewayAccessListItem.md
 docs/GatewayAccessRole.md
+docs/GatewayAccessWorkspaceVisibility.md
 docs/GatewayAllOfProvisioningConditions.md
 docs/GatewayCreateRequest.md
 docs/GatewayDirectoryUser.md
@@ -71,6 +72,7 @@ docs/OpenShellGatewayServiceAccountListItem.md
 docs/OpenShellGatewayServiceAccountRole.md
 docs/OpenShellGatewayServiceAccountRoleUpdateRequest.md
 docs/OpenShellGatewayServiceAccountStatus.md
+docs/OpenShellGatewayServiceAccountWorkspaceVisibility.md
 docs/PlatformGatewayPolicy.md
 docs/PlatformGatewayPolicyEvaluation.md
 docs/PlatformGatewayPolicyEvaluationRequest.md
@@ -146,6 +148,7 @@ model_gateway_access_grant_response.go
 model_gateway_access_list.go
 model_gateway_access_list_item.go
 model_gateway_access_role.go
+model_gateway_access_workspace_visibility.go
 model_gateway_all_of_provisioning_conditions.go
 model_gateway_create_request.go
 model_gateway_directory_user.go
@@ -183,6 +186,7 @@ model_open_shell_gateway_service_account_list_item.go
 model_open_shell_gateway_service_account_role.go
 model_open_shell_gateway_service_account_role_update_request.go
 model_open_shell_gateway_service_account_status.go
+model_open_shell_gateway_service_account_workspace_visibility.go
 model_platform_gateway_policy.go
 model_platform_gateway_policy_evaluation.go
 model_platform_gateway_policy_evaluation_request.go

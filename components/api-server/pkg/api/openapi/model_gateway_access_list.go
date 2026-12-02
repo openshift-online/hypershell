@@ -24,10 +24,11 @@ type GatewayAccessList struct {
 	Page  int32 `json:"page"`
 	Size  int32 `json:"size"`
 	Total int32 `json:"total"`
-	// All workspace names on the gateway, sorted alphabetically
-	Workspaces   []string                  `json:"workspaces"`
-	Capabilities GatewayAccessCapabilities `json:"capabilities"`
-	Items        []GatewayAccessListItem   `json:"items"`
+	// All workspace names on the gateway, sorted alphabetically; empty when workspace_visibility is unavailable
+	Workspaces          []string                         `json:"workspaces"`
+	WorkspaceVisibility GatewayAccessWorkspaceVisibility `json:"workspace_visibility"`
+	Capabilities        GatewayAccessCapabilities        `json:"capabilities"`
+	Items               []GatewayAccessListItem          `json:"items"`
 }
 
 type _GatewayAccessList GatewayAccessList
@@ -36,12 +37,13 @@ type _GatewayAccessList GatewayAccessList
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewGatewayAccessList(page int32, size int32, total int32, workspaces []string, capabilities GatewayAccessCapabilities, items []GatewayAccessListItem) *GatewayAccessList {
+func NewGatewayAccessList(page int32, size int32, total int32, workspaces []string, workspaceVisibility GatewayAccessWorkspaceVisibility, capabilities GatewayAccessCapabilities, items []GatewayAccessListItem) *GatewayAccessList {
 	this := GatewayAccessList{}
 	this.Page = page
 	this.Size = size
 	this.Total = total
 	this.Workspaces = workspaces
+	this.WorkspaceVisibility = workspaceVisibility
 	this.Capabilities = capabilities
 	this.Items = items
 	return &this
@@ -151,6 +153,30 @@ func (o *GatewayAccessList) SetWorkspaces(v []string) {
 	o.Workspaces = v
 }
 
+// GetWorkspaceVisibility returns the WorkspaceVisibility field value
+func (o *GatewayAccessList) GetWorkspaceVisibility() GatewayAccessWorkspaceVisibility {
+	if o == nil {
+		var ret GatewayAccessWorkspaceVisibility
+		return ret
+	}
+
+	return o.WorkspaceVisibility
+}
+
+// GetWorkspaceVisibilityOk returns a tuple with the WorkspaceVisibility field value
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessList) GetWorkspaceVisibilityOk() (*GatewayAccessWorkspaceVisibility, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.WorkspaceVisibility, true
+}
+
+// SetWorkspaceVisibility sets field value
+func (o *GatewayAccessList) SetWorkspaceVisibility(v GatewayAccessWorkspaceVisibility) {
+	o.WorkspaceVisibility = v
+}
+
 // GetCapabilities returns the Capabilities field value
 func (o *GatewayAccessList) GetCapabilities() GatewayAccessCapabilities {
 	if o == nil {
@@ -213,6 +239,7 @@ func (o GatewayAccessList) ToMap() (map[string]interface{}, error) {
 	toSerialize["size"] = o.Size
 	toSerialize["total"] = o.Total
 	toSerialize["workspaces"] = o.Workspaces
+	toSerialize["workspace_visibility"] = o.WorkspaceVisibility
 	toSerialize["capabilities"] = o.Capabilities
 	toSerialize["items"] = o.Items
 	return toSerialize, nil
@@ -227,6 +254,7 @@ func (o *GatewayAccessList) UnmarshalJSON(data []byte) (err error) {
 		"size",
 		"total",
 		"workspaces",
+		"workspace_visibility",
 		"capabilities",
 		"items",
 	}

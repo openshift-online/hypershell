@@ -281,7 +281,7 @@ components:
           type: array
           items:
             type: string
-          description: Gateway-scoped workspace names for user rows; empty for admin rows
+          description: Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
     GatewayAccessGrantResponse:
       allOf:
         - $ref: '#/components/schemas/GatewayAccessListItem'
@@ -295,9 +295,27 @@ components:
           type: boolean
         can_manage_owners:
           type: boolean
+    GatewayAccessWorkspaceVisibility:
+      type: object
+      description: >-
+        Whether the per-item workspaces arrays are real data. When status is
+        unavailable, HyperShell could not read workspace memberships from
+        OpenShell; the arrays are empty placeholders and code and message
+        explain why. Retry the request later.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [available, unavailable]
+        code:
+          type: string
+          description: Stable machine-readable reason, present when status is unavailable
+        message:
+          type: string
+          description: Human-readable reason, present when status is unavailable
     GatewayAccessList:
       type: object
-      required: [page, size, total, workspaces, capabilities, items]
+      required: [page, size, total, workspaces, workspace_visibility, capabilities, items]
       properties:
         page:
           type: integer
@@ -309,7 +327,9 @@ components:
           type: array
           items:
             type: string
-          description: All workspace names on the gateway, sorted alphabetically
+          description: All workspace names on the gateway, sorted alphabetically; empty when workspace_visibility is unavailable
+        workspace_visibility:
+          $ref: '#/components/schemas/GatewayAccessWorkspaceVisibility'
         capabilities:
           $ref: '#/components/schemas/GatewayAccessCapabilities'
         items:

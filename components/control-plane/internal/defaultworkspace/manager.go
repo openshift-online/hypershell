@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -37,8 +39,17 @@ const (
 
 var (
 	errBootstrapAdminCredentialMissing = errors.New("gateway bootstrap admin exists but its Kubernetes credential is missing")
+	errGatewayTLS                      = errors.New("gateway client TLS configuration failed")
 	ErrInvalidRequest                  = errors.New("invalid default-workspace bootstrap request")
 )
+
+type BootstrapError struct {
+	Reason pb.BootstrapFailure
+	Cause  error
+}
+
+func (e *BootstrapError) Error() string { return e.Cause.Error() }
+func (e *BootstrapError) Unwrap() error { return e.Cause }
 
 type Provider interface {
 	Configured() bool
@@ -47,12 +58,13 @@ type Provider interface {
 	DeleteManagedServiceAccount(context.Context, string, string) error
 	ListManagedClients(context.Context, string) ([]serviceaccountkeycloak.ManagedClient, error)
 	GetManagedClient(context.Context, string, string, string) (*serviceaccountkeycloak.ManagedClient, error)
+	ClientSecret(ctx context.Context, clientUUID string) (string, error)
 }
 
 type OpenShellClient interface {
-	AddMember(ctx context.Context, endpoint, namespace, accessToken, subject, role string) error
-	HasWorkspaceMember(ctx context.Context, endpoint, namespace, accessToken, workspace, subject string) (bool, error)
-	ListWorkspaceVisibility(ctx context.Context, endpoint, namespace, accessToken string) (WorkspaceVisibility, error)
+	AddMember(ctx context.Context, target GatewayTarget, accessToken, subject, role string) error
+	HasWorkspaceMember(ctx context.Context, target GatewayTarget, accessToken, workspace, subject string) (bool, error)
+	ListWorkspaceVisibility(ctx context.Context, target GatewayTarget, accessToken string) (WorkspaceVisibility, error)
 }
 
 type WorkspaceMembership struct {
@@ -74,15 +86,23 @@ type AdminSpec struct {
 
 type MemberRequest struct {
 	AdminSpec
-	Endpoint    string
-	Subject     string
-	SubjectType string
-	Role        string
+	// Endpoint is the gateway's public route, used when the gateway runs on
+	// another managed cluster.
+	Endpoint string
+	// GatewayClusterID is the managed cluster that hosts the gateway.
+	GatewayClusterID string
+	Subject          string
+	SubjectType      string
+	Role             string
 }
 
 type VisibilityRequest struct {
 	AdminSpec
+	// Endpoint is the gateway's public route, used when the gateway runs on
+	// another managed cluster.
 	Endpoint string
+	// GatewayClusterID is the managed cluster that hosts the gateway.
+	GatewayClusterID string
 }
 
 type bootstrapAdmin struct {
@@ -99,6 +119,8 @@ type Manager struct {
 	httpClient *http.Client
 	locks      sync.Map
 	tokenCache sync.Map
+	// localClusterID is the cluster this control plane registered as.
+	localClusterID atomic.Value
 }
 
 func NewManager(provider Provider, kube kubernetes.Interface, openShell OpenShellClient) *Manager {
@@ -119,36 +141,45 @@ func (m *Manager) AddMember(ctx context.Context, request MemberRequest) error {
 	if err := validateMemberRequest(request); err != nil {
 		return err
 	}
-	admin, err := m.ensureAdmin(ctx, request.AdminSpec)
+	target, accessToken, err := m.gatewayAccess(ctx, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
 	if err != nil {
 		return err
 	}
-	accessToken, err := m.accessToken(ctx, m.provider.Issuer(), admin)
-	if err != nil {
-		return fmt.Errorf("authenticate gateway bootstrap admin: %w", err)
-	}
-	endpoint := clusterLocalGatewayEndpoint(request.GatewayNamespace)
-	if err := m.openShell.AddMember(
-		ctx, endpoint, request.GatewayNamespace,
-		accessToken, request.Subject, request.Role,
-	); err != nil {
+	if err := m.openShell.AddMember(ctx, target, accessToken, request.Subject, request.Role); err != nil {
 		if status.Code(err) == codes.AlreadyExists {
 			return nil
 		}
 		if status.Code(err) == codes.FailedPrecondition {
 			alreadyMember, checkErr := m.openShell.HasWorkspaceMember(
-				ctx, endpoint, request.GatewayNamespace, accessToken, "default", request.Subject,
+				ctx, target, accessToken, "default", request.Subject,
 			)
 			if checkErr != nil {
-				return fmt.Errorf("recheck default-workspace member: %w", checkErr)
+				return gatewayCallError(checkErr)
 			}
 			if alreadyMember {
 				return nil
 			}
 		}
-		return fmt.Errorf("add default-workspace member: %w", err)
+		return gatewayCallError(err)
 	}
 	return nil
+}
+
+// gatewayCallError classifies a failed OpenShell call into a stable reason.
+func gatewayCallError(err error) error {
+	reason := pb.BootstrapWorkspaceRejected
+	switch status.Code(err) {
+	case codes.Unavailable:
+		reason = pb.BootstrapGatewayConnection
+	case codes.Unimplemented:
+		reason = pb.BootstrapGatewayUnsupported
+	case codes.PermissionDenied, codes.Unauthenticated:
+		reason = pb.BootstrapGatewayDenied
+	}
+	if errors.Is(err, errGatewayTLS) {
+		reason = pb.BootstrapGatewayConnection
+	}
+	return &BootstrapError{Reason: reason, Cause: err}
 }
 
 func (m *Manager) ListWorkspaceMemberships(ctx context.Context, request VisibilityRequest) ([]WorkspaceMembership, error) {
@@ -166,19 +197,13 @@ func (m *Manager) ListWorkspaceVisibility(ctx context.Context, request Visibilit
 	if err := validateVisibilityRequest(request); err != nil {
 		return WorkspaceVisibility{}, err
 	}
-	admin, err := m.ensureAdmin(ctx, request.AdminSpec)
+	target, accessToken, err := m.gatewayAccess(ctx, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
 	if err != nil {
 		return WorkspaceVisibility{}, err
 	}
-	accessToken, err := m.accessToken(ctx, m.provider.Issuer(), admin)
+	visibility, err := m.openShell.ListWorkspaceVisibility(ctx, target, accessToken)
 	if err != nil {
-		return WorkspaceVisibility{}, fmt.Errorf("authenticate gateway bootstrap admin: %w", err)
-	}
-	visibility, err := m.openShell.ListWorkspaceVisibility(
-		ctx, clusterLocalGatewayEndpoint(request.GatewayNamespace), request.GatewayNamespace, accessToken,
-	)
-	if err != nil {
-		return WorkspaceVisibility{}, fmt.Errorf("list gateway workspace memberships: %w", err)
+		return WorkspaceVisibility{}, gatewayCallError(fmt.Errorf("list gateway workspace memberships: %w", err))
 	}
 	return visibility, nil
 }

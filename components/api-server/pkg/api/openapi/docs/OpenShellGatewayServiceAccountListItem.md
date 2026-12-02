@@ -14,7 +14,7 @@ Name | Type | Description | Notes
 **CreatedByUserId** | **string** |  |
 **ClientId** | **string** |  |
 **Subject** | **string** |  |
-**Workspaces** | **[]string** | Gateway-scoped workspace names for openshell-user rows; empty for openshell-admin rows |
+**Workspaces** | **[]string** | Gateway-scoped workspace names for openshell-user rows; empty for openshell-admin rows and when workspace_visibility is unavailable |
 **ExpiresAt** | **time.Time** |  |
 **RevokedAt** | Pointer to **NullableTime** |  | [optional]
 **LastError** | Pointer to **NullableString** |  | [optional]

@@ -119,6 +119,7 @@ func TestCreateBootstrapsDefaultWorkspaceForOpenShellUsersOnly(t *testing.T) {
 			if test.want {
 				if bootstrap.input.GatewayID != "gateway-id" || bootstrap.input.GatewayNamespace != testGateway().Namespace ||
 					bootstrap.input.GatewayEndpoint != "https://gateway.example:443" ||
+					bootstrap.input.GatewayClusterID != "aws-spoke" ||
 					bootstrap.input.Issuer != "https://issuer.example/realms/hypershell" ||
 					bootstrap.input.GatewayClientID != "gateway-client" || bootstrap.input.Subject != "subject-id" ||
 					bootstrap.input.SubjectType != defaultWorkspaceBootstrap.SubjectTypeServiceAccount ||
@@ -175,6 +176,57 @@ func TestCreateCanSkipDefaultWorkspaceBootstrap(t *testing.T) {
 	}
 }
 
+func TestCreateReportsIncompleteCleanupAfterBootstrapFailure(t *testing.T) {
+	dao := newMemoryDAO()
+	kc := &fakeKeycloak{configured: true, deleteErr: errors.New("private Keycloak error")}
+	bootstrap := &fakeDefaultWorkspaceBootstrap{problem: &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "Gateway rejected the membership.",
+	}}
+	svc := NewService(dao, fakeGateway{gateway: testGateway()}, testBindings("creator", "gateway:owner"), kc, bootstrap, db.NewNoOpLockFactory())
+	result, problem := svc.Create(t.Context(), "gateway-id", "creator", CreateInput{Name: "bot", Role: RoleUser})
+	if result != nil || problem == nil || problem.Status != http.StatusInternalServerError ||
+		problem.Code != "default_workspace_bootstrap_cleanup_failed" || strings.Contains(problem.Message, "private Keycloak error") {
+		t.Fatalf("Create() result = %#v, problem = %#v", result, problem)
+	}
+}
+
+func TestListShowsAccountsWhenWorkspaceLookupFails(t *testing.T) {
+	dao := newMemoryDAO()
+	now := time.Now().UTC()
+	dao.seed(&OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "bot", CreatedByUserID: "creator", Status: StatusReady, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-a", ExpiresAt: now.Add(time.Hour)})
+	bootstrap := &fakeDefaultWorkspaceBootstrap{listProblem: &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable",
+		Message: "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+	}}
+	svc := NewService(dao, fakeGateway{gateway: testGateway()}, testBindings("owner", "gateway:owner"), &fakeKeycloak{configured: true}, bootstrap, db.NewNoOpLockFactory())
+
+	items, total, _, visibility, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	if problem != nil {
+		t.Fatalf("List() problem = %#v, want accounts with unavailable workspace data", problem)
+	}
+	if total != 1 || len(items) != 1 || items[0].Workspaces == nil || len(items[0].Workspaces) != 0 {
+		t.Fatalf("total = %d, items = %#v, want one account with an empty placeholder", total, items)
+	}
+	if visibility.Status != defaultWorkspaceBootstrap.VisibilityUnavailable || visibility.Code != "workspace_visibility_unavailable" ||
+		visibility.Message != "HyperShell could not connect to the OpenShell gateway to read workspace memberships." {
+		t.Fatalf("visibility = %#v, want unavailable with the lookup reason", visibility)
+	}
+}
+
+func TestListStillFailsWhenWorkspaceLookupHasInternalError(t *testing.T) {
+	dao := newMemoryDAO()
+	now := time.Now().UTC()
+	dao.seed(&OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "bot", CreatedByUserID: "creator", Status: StatusReady, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-a", ExpiresAt: now.Add(time.Hour)})
+	bootstrap := &fakeDefaultWorkspaceBootstrap{listProblem: &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusBadRequest, Code: "default_workspace_bootstrap_invalid", Message: "invalid",
+	}}
+	svc := NewService(dao, fakeGateway{gateway: testGateway()}, testBindings("owner", "gateway:owner"), &fakeKeycloak{configured: true}, bootstrap, db.NewNoOpLockFactory())
+
+	if _, _, _, _, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"}); problem == nil {
+		t.Fatal("List() problem = nil, want the non-retryable lookup error")
+	}
+}
+
 func TestListEnrichesWorkspaceVisibilityForUserAccountsOnly(t *testing.T) {
 	dao := newMemoryDAO()
 	now := time.Now().UTC()
@@ -191,9 +243,15 @@ func TestListEnrichesWorkspaceVisibilityForUserAccountsOnly(t *testing.T) {
 	bindings := testBindings("owner", "gateway:owner")
 	svc := NewService(dao, fakeGateway{gateway: testGateway()}, bindings, &fakeKeycloak{configured: true}, bootstrap, db.NewNoOpLockFactory())
 
-	items, _, _, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	items, _, _, visibility, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil {
 		t.Fatalf("List() problem = %#v", problem)
+	}
+	if visibility.Status != defaultWorkspaceBootstrap.VisibilityAvailable {
+		t.Fatalf("visibility = %#v, want available", visibility)
+	}
+	if bootstrap.listInput.GatewayClusterID != "aws-spoke" || bootstrap.listInput.GatewayEndpoint != "https://gateway.example:443" {
+		t.Fatalf("workspace visibility input = %#v, want the gateway's cluster and public endpoint", bootstrap.listInput)
 	}
 	workspacesByName := make(map[string][]string, len(items))
 	for _, item := range items {
@@ -304,14 +362,14 @@ func TestViewerVisibilityIsCreatorOnlyWhileOwnerCanManageAll(t *testing.T) {
 	}}
 	service := newTestService(dao, &fakeKeycloak{configured: true}, bindings, now)
 
-	items, total, access, problem := service.List(t.Context(), "gateway-id", "viewer-a", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	items, total, access, _, problem := service.List(t.Context(), "gateway-id", "viewer-a", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil || len(items) != 1 || total != 1 || items[0].CreatedByUserID != "viewer-a" || access.CanManageAll {
 		t.Fatalf("viewer list = %#v total=%d access=%#v problem=%v", items, total, access, problem)
 	}
 	if _, _, problem := service.Get(t.Context(), "gateway-id", itemsIDByCreator(dao, "viewer-b"), "viewer-a"); problem == nil || problem.Status != 404 {
 		t.Fatalf("viewer cross-account Get() problem = %#v, want 404", problem)
 	}
-	ownerItems, ownerTotal, ownerAccess, problem := service.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
+	ownerItems, ownerTotal, ownerAccess, _, problem := service.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil || len(ownerItems) != 2 || ownerTotal != 2 || !ownerAccess.CanManageAll {
 		t.Fatalf("owner list = %#v total=%d access=%#v problem=%v", ownerItems, ownerTotal, ownerAccess, problem)
 	}
@@ -1363,6 +1421,7 @@ func testGateway() *gateways.Gateway {
 	conditions := `[{"type":"DefaultWorkspaceBootstrapReady","condition_status":"Complete"}]`
 	gateway := &gateways.Gateway{Name: "gateway", Phase: &phase, Status: &status, RouteAddress: &route, Oidc: stringPointer(string(oidc)), ProvisioningConditions: &conditions}
 	gateway.ID = "gateway-id"
+	gateway.ClusterId = "aws-spoke"
 	return gateway
 }
 

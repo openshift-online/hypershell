@@ -871,6 +871,9 @@ type BootstrapDefaultWorkspaceRequest struct {
 	Subject          string                 `protobuf:"bytes,6,opt,name=subject,proto3" json:"subject,omitempty"`
 	SubjectType      string                 `protobuf:"bytes,7,opt,name=subject_type,json=subjectType,proto3" json:"subject_type,omitempty"`
 	Role             string                 `protobuf:"bytes,8,opt,name=role,proto3" json:"role,omitempty"`
+	// Managed cluster that hosts the gateway. A control plane on another cluster
+	// reaches the gateway through gateway_endpoint instead of in-cluster DNS.
+	GatewayClusterId string `protobuf:"bytes,9,opt,name=gateway_cluster_id,json=gatewayClusterId,proto3" json:"gateway_cluster_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -961,6 +964,13 @@ func (x *BootstrapDefaultWorkspaceRequest) GetRole() string {
 	return ""
 }
 
+func (x *BootstrapDefaultWorkspaceRequest) GetGatewayClusterId() string {
+	if x != nil {
+		return x.GatewayClusterId
+	}
+	return ""
+}
+
 type BootstrapDefaultWorkspaceResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1004,6 +1014,9 @@ type ListWorkspaceMembershipsRequest struct {
 	GatewayEndpoint  string                 `protobuf:"bytes,3,opt,name=gateway_endpoint,json=gatewayEndpoint,proto3" json:"gateway_endpoint,omitempty"`
 	Issuer           string                 `protobuf:"bytes,4,opt,name=issuer,proto3" json:"issuer,omitempty"`
 	GatewayClientId  string                 `protobuf:"bytes,5,opt,name=gateway_client_id,json=gatewayClientId,proto3" json:"gateway_client_id,omitempty"`
+	// Managed cluster that hosts the gateway. A control plane on another cluster
+	// reaches the gateway through gateway_endpoint instead of in-cluster DNS.
+	GatewayClusterId string `protobuf:"bytes,6,opt,name=gateway_cluster_id,json=gatewayClusterId,proto3" json:"gateway_cluster_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1069,6 +1082,13 @@ func (x *ListWorkspaceMembershipsRequest) GetIssuer() string {
 func (x *ListWorkspaceMembershipsRequest) GetGatewayClientId() string {
 	if x != nil {
 		return x.GatewayClientId
+	}
+	return ""
+}
+
+func (x *ListWorkspaceMembershipsRequest) GetGatewayClusterId() string {
+	if x != nil {
+		return x.GatewayClusterId
 	}
 	return ""
 }
@@ -1589,7 +1609,7 @@ const file_hypershell_provisioner_v1_service_accounts_proto_rawDesc = "" +
 	"gateway_id\x18\x03 \x01(\tR\tgatewayId\x12,\n" +
 	"\x12service_account_id\x18\x04 \x01(\tR\x10serviceAccountId\"Y\n" +
 	"\x13ListManagedResponse\x12B\n" +
-	"\aclients\x18\x01 \x03(\v2(.hypershell.provisioner.v1.ManagedClientR\aclients\"\xae\x02\n" +
+	"\aclients\x18\x01 \x03(\v2(.hypershell.provisioner.v1.ManagedClientR\aclients\"\xdc\x02\n" +
 	" BootstrapDefaultWorkspaceRequest\x12\x1d\n" +
 	"\n" +
 	"gateway_id\x18\x01 \x01(\tR\tgatewayId\x12+\n" +
@@ -1599,15 +1619,17 @@ const file_hypershell_provisioner_v1_service_accounts_proto_rawDesc = "" +
 	"\x11gateway_client_id\x18\x05 \x01(\tR\x0fgatewayClientId\x12\x18\n" +
 	"\asubject\x18\x06 \x01(\tR\asubject\x12!\n" +
 	"\fsubject_type\x18\a \x01(\tR\vsubjectType\x12\x12\n" +
-	"\x04role\x18\b \x01(\tR\x04role\"#\n" +
-	"!BootstrapDefaultWorkspaceResponse\"\xdc\x01\n" +
+	"\x04role\x18\b \x01(\tR\x04role\x12,\n" +
+	"\x12gateway_cluster_id\x18\t \x01(\tR\x10gatewayClusterId\"#\n" +
+	"!BootstrapDefaultWorkspaceResponse\"\x8a\x02\n" +
 	"\x1fListWorkspaceMembershipsRequest\x12\x1d\n" +
 	"\n" +
 	"gateway_id\x18\x01 \x01(\tR\tgatewayId\x12+\n" +
 	"\x11gateway_namespace\x18\x02 \x01(\tR\x10gatewayNamespace\x12)\n" +
 	"\x10gateway_endpoint\x18\x03 \x01(\tR\x0fgatewayEndpoint\x12\x16\n" +
 	"\x06issuer\x18\x04 \x01(\tR\x06issuer\x12*\n" +
-	"\x11gateway_client_id\x18\x05 \x01(\tR\x0fgatewayClientId\"M\n" +
+	"\x11gateway_client_id\x18\x05 \x01(\tR\x0fgatewayClientId\x12,\n" +
+	"\x12gateway_cluster_id\x18\x06 \x01(\tR\x10gatewayClusterId\"M\n" +
 	"\x13WorkspaceMembership\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\"\x94\x01\n" +
