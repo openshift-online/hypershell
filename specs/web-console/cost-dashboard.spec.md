@@ -42,7 +42,7 @@ Prometheus and never receives the rate card.
 - Estimate cost from CPU and memory **requests** against node **allocatable**
   capacity, per cluster and per namespace.
 - Attribute namespace cost to gateways through the `openshell-<id>` namespace.
-- Render the widgets in the approved mockup:
+- Render these widgets:
   - cost summary (estimated monthly total)
   - idle capacity cost
   - cost per active user
@@ -492,13 +492,13 @@ be added and approved before implementation.
 
 ### Requirement: WEB-COST-08 -- Layout, localization, tests
 
-The page SHALL use the approved mockup
-(`specs/web-console/mockups/dashboards/cost-dashboard.tsx`), the shared widget
-framework, and the dashboard message catalog for all text and currency formatting.
+The page SHALL use the shared widget framework and the dashboard message catalog for all text and currency formatting.
 `DATA_SOURCES.md` SHALL document every cost metric with the same fields as
 WEB-USE-09 plus the rate card fields it uses. Tests SHALL cover admin-only access,
 rate card loading and resolution order, every calculation in this spec, unpriced
-clusters, missing versus zero, partial coverage, and mockup parity.
+clusters, missing versus zero, and partial coverage. The design reference is
+`specs/web-console/mockups/dashboards/cost-dashboard.tsx` (design intent, not a
+contract).
 
 ## Open questions
 

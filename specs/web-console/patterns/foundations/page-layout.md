@@ -60,7 +60,7 @@ removes expected navigation.
 - Use one visible page-level `h1`.
 - Keep page title, description, and primary action in the page header.
 - Preserve focus and breadcrumb navigation when content state changes.
-- Do not put global shell chrome inside a page-owned parity component.
+- Do not put global shell chrome inside a page-owned component.
 
 ## Responsive behavior
 

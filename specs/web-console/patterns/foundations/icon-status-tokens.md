@@ -103,7 +103,7 @@ mean `Save`, and `ExclamationTriangleIcon` does not mean `Cancel`.
 ## Known migration gaps
 
 - The shared mockup `HealthStatus` component supports only `good`, `warning`,
-  and `danger`. It remains valid for those three approved mockup appearances,
+  and `danger`. It remains valid for those three mockup appearances,
   but a mockup that needs pending, progress, inactive, or unknown status must
   extend the mockup component rather than composing a local icon mapping.
 - The web-console homepage currently has a local `StatusIcon` implementation and
@@ -122,7 +122,7 @@ mean `Save`, and `ExclamationTriangleIcon` does not mean `Cancel`.
 ## Do
 
 - Use `GatewayStatus` for production resource status.
-- Use the `HealthStatus` mockup component for approved mockups that only need
+- Use the `HealthStatus` mockup component in mockups that only need
   good, warning, or danger appearances.
 - Use PatternFly semantic status props and tokens.
 - Extend the bounded domain-to-appearance mapping when a real state is missing.
