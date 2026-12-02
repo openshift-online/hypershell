@@ -20,6 +20,9 @@ import type {
 } from "../../application/terminal/terminal-operations";
 import type { TerminalRuntimeFailureKind } from "../../application/terminal/terminal-probes";
 
+/** Lines kept for Up/Down recall; older lines drop off (the log is bounded too). */
+export const maxRecalledCommands = 500;
+
 /*
  * In-memory terminal state for one page session (WEB-TERM-07). The store is a
  * plain object read by React through `useSyncExternalStore`, so runbook entry
@@ -412,7 +415,7 @@ export function createTerminalStore({
       const commandHistory =
         snapshot.commandHistory.at(-1) === line
           ? snapshot.commandHistory
-          : [...snapshot.commandHistory, line];
+          : [...snapshot.commandHistory, line].slice(-maxRecalledCommands);
       if (analysis.kind === "clear") {
         update({
           commandHistory,

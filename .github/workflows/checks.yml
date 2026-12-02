@@ -241,6 +241,16 @@ jobs:
           install-mode: goinstall
           working-directory: components/cli
           args: --timeout=5m
+      # golangci-lint loads packages for the host platform, so it skips the
+      # js/wasm-only files of the browser module (cmd/hsctl-wasm and
+      # commands/native_js.go). Build the linter for the host, then lint those
+      # packages for js/wasm (CLI-WASM-05).
+      - name: Run golangci-lint for js/wasm
+        working-directory: components/cli
+        run: |
+          lint_dir="${RUNNER_TEMP}/golangci-lint-host"
+          GOBIN="${lint_dir}" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+          GOOS=js GOARCH=wasm "${lint_dir}/golangci-lint" run --timeout=5m ./cmd/hsctl-wasm/... ./cmd/hsctl/commands/...
 
   lint-control-plane:
     name: Go - control plane

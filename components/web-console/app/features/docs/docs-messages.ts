@@ -603,12 +603,39 @@ export const docsMessages = defineMessages({
     defaultMessage: "the HyperShell support channel",
     description: "Link text to the HyperShell support channel",
   },
-  refusalExceptionMessage: {
-    id: "app.docs.refusal.exceptionMessage",
+  // The exception request message has one message per line: message
+  // extraction collapses a line break inside a message into a space, and the
+  // reader fills in the lines of the copied template one by one.
+  refusalExceptionGreeting: {
+    id: "app.docs.refusal.exceptionGreeting",
     defaultMessage:
-      "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values.\nRule: {policy}\nGateway: {gateway}\nI need: [CPU and memory values]\nBecause: [why the defaults are not enough]",
+      "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values.",
     description:
-      "Prefilled exception request message; the square-bracket parts are placeholders the reader replaces",
+      "First line of the prefilled exception request message the reader copies",
+  },
+  refusalExceptionRule: {
+    id: "app.docs.refusal.exceptionRule",
+    defaultMessage: "Rule: {policy}",
+    description:
+      "Line of the prefilled exception request message that names the refusing rule",
+  },
+  refusalExceptionGateway: {
+    id: "app.docs.refusal.exceptionGateway",
+    defaultMessage: "Gateway: {gateway}",
+    description:
+      "Line of the prefilled exception request message that names the gateway",
+  },
+  refusalExceptionNeed: {
+    id: "app.docs.refusal.exceptionNeed",
+    defaultMessage: "I need: [CPU and memory values]",
+    description:
+      "Line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces",
+  },
+  refusalExceptionReason: {
+    id: "app.docs.refusal.exceptionReason",
+    defaultMessage: "Because: [why the defaults are not enough]",
+    description:
+      "Last line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces",
   },
   refusalExceptionCopy: {
     id: "app.docs.refusal.exceptionCopy",

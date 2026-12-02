@@ -45,8 +45,25 @@ describe("runbook commands", () => {
     expect(command).toContain('--driver-config-json "$DRIVER_CONFIG"');
     expect(command).toContain("--provider github");
     expect(command).toContain("--provider jira");
-    expect(command).toContain(
-      "openshell sandbox connect -g team-gw github-jira",
+    expect(command.split("\n").slice(-2)).toEqual([
+      "  --no-auto-providers \\",
+      "  && openshell sandbox connect -g team-gw github-jira",
+    ]);
+  });
+
+  // Verifies: WEB-UDOC-06
+  it("connects only when the sandbox create succeeds", () => {
+    const command = buildRunbookSandboxCommand("gitlab-jira", "vpn-gw");
+    // Every line but the last continues the create command, so the connect
+    // command is chained to it with && and runs only after a successful create.
+    const lines = command.split("\n");
+    const createStart = lines.indexOf("openshell sandbox create \\");
+    expect(createStart).toBeGreaterThan(0);
+    for (const line of lines.slice(createStart, -1)) {
+      expect(line.endsWith(" \\")).toBe(true);
+    }
+    expect(lines.at(-1)).toBe(
+      "  && openshell sandbox connect -g vpn-gw gitlab-jira",
     );
   });
 

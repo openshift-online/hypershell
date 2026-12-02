@@ -68,7 +68,8 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
 | WEB-UDOC-04..09 | Present | `features/docs/*` and `application/docs/*` (placement order, VPN availability, command builders, install command, refusal context); tests `runbook-page.test.tsx`, `docs-pages.test.tsx`, `application/docs/*.test.ts` (the install command is executed in `bash` against a stub release) |
 | WEB-UDOC-10..12 | Present | shared `CommandBlock` and builders exported from `packages/gateway-management-ui`, `shellArgument` everywhere, docs probes `application/docs/docs-probes.ts` + `adapters/observability/docs-observability.ts` |
 | WEB-UDOC-13 (stories, journeys) | Present | `features/docs/docs.stories.tsx`, `e2e/docs.spec.ts` (not run locally: no Playwright browser download in the sandbox) |
-| WEB-TERM-01..14 | Present | `features/terminal/*`, `application/terminal/*`, `adapters/terminal/*` (dedicated classic worker), `vite-plugins/hsctl-runtime.ts`, `vite-plugins/web-app-manifest.ts`, BFF worker CSP and `/manifest.webmanifest`; admission record `docs/decisions/UIS-PFLY-06-hsctl-terminal.md`; `e2e/hsctl-terminal.spec.ts` (not run locally) |
+| WEB-TERM-01..13 | Present | `features/terminal/*`, `application/terminal/*`, `adapters/terminal/*` (dedicated classic worker), `vite-plugins/hsctl-runtime.ts`, `vite-plugins/web-app-manifest.ts`, BFF worker CSP and `/manifest.webmanifest`; admission record `docs/decisions/UIS-PFLY-06-hsctl-terminal.md`; `e2e/hsctl-terminal.spec.ts` (not run locally) |
+| WEB-TERM-14 | Partial | Stories `features/terminal/terminal.stories.tsx`; Chromium dev-server journeys `e2e/hsctl-terminal.spec.ts` (toggle, resize, no runtime request before open; with `HSCTL_RUNTIME_DIR` the runtime must load, 14.02); BFF `inject` tests for the production command request and the CSP split (`bff/test/auth.test.ts`, 14.01, 10.01). Not met: the SHOULD for real-runtime journeys through the built BFF in Chromium, Firefox, and WebKit |
 | CLI-WASM-01..06 | Present | `components/cli/cmd/hsctl/commands` (shared registration, `tui` native-only), `components/cli/cmd/hsctl-wasm` (bridge, capture, session transport, js/wasm tests), drift test `cmd/hsctl/browser_tree_test.go`, `scripts/build-hsctl-wasm.sh`, `scripts/check-hsctl-wasm-size.sh` (gzip 5,762,175 bytes of 8 MiB), web console Dockerfile Go stage, Konflux gomod prefetch and `components/cli` triggers |
 | WEB-PADM-13 | Present | `features/platform-policies/platform-policy-form-model.ts` (`shouldSuggestResourceLimitHelp`, `resourceLimitHelpUrl`), editor suggestion; tests in the form model and page tests |
 | WEB-DPLY-02 (`hsctl_download_base_url`) | Present | `bff/src/config.ts` (`HSCTL_DOWNLOAD_BASE_URL`, startup failure when invalid), `composition/browser-runtime-config.ts` |
@@ -135,6 +136,30 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   `main`. WEB-TERM-09.01 and WEB-TERM-14 still run without a real runtime in
   CI (no `.hsctl-runtime/` in the quality-gates job); building it there is a
   follow-up.
+
+**Seventh pass (2026-12-02, code review of `26ecd658`):**
+
+- WEB-TERM-14: the spec now states the verification CI runs (Chromium
+  dev-server journeys, BFF `inject` tests for the command request and the CSP
+  split) and keeps real-runtime journeys in three browsers through the built
+  BFF as a SHOULD; the row above is Partial. With `HSCTL_RUNTIME_DIR` set, the
+  WEB-TERM-09.01 journey now requires runtime requests and an editable prompt
+  (14.02). The BFF command test sends a browser-supplied `Authorization`
+  header and checks that only the session token reaches the upstream.
+- WEB-UDOC-09: the exception request message has one FormatJS message per
+  line, joined with line breaks in code (extraction collapsed the old
+  embedded line breaks into spaces); the test checks the exact copied text.
+- WEB-UDOC-06: runbook Step 3 chains `openshell sandbox connect` to the
+  create with `&&`.
+- WEB-UDOC-08: `HSCTL_DOWNLOAD_BASE_URL` must be written as `https://host...`
+  with no backslash; the BFF and the browser reject `https:host`,
+  `https:/host`, three slashes, and backslash separators, which the URL parser
+  repairs.
+- CLI-WASM-03: the session client sets `js.fetch:redirect: error` and its Go
+  client refuses redirects, so a redirect never sends the session cookie to an
+  unchecked path.
+- CLI-WASM-05: `make lint-cli` and the CI Go CLI job lint the js/wasm-only
+  packages with golangci-lint for `GOOS=js GOARCH=wasm`.
 
 ### PlatformGatewayPolicy / Cedar (complete, e2e verified, branch spec/HYPERSHELL-1151-policy-mockups, PR #1159, issue #1151)
 

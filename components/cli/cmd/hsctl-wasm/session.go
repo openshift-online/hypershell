@@ -64,7 +64,15 @@ type sessionClient struct {
 }
 
 func newSessionClient(origin string, transport http.RoundTripper, call *callState) connection.HTTPClient {
-	return &sessionClient{origin: origin, client: &http.Client{Transport: transport}, call: call}
+	return &sessionClient{origin: origin, client: &http.Client{Transport: transport, CheckRedirect: refuseRedirect}, call: call}
+}
+
+// refuseRedirect stops the Go client from following a redirect. The fetch
+// transport is told to fail on one (js.fetch:redirect), and a transport that
+// still returns a 3xx response must not send a second request that Do has not
+// checked.
+func refuseRedirect(req *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("the browser terminal does not follow redirects: the API redirected to %s", req.URL.Redacted())
 }
 
 func (c *sessionClient) Do(req *http.Request) (*http.Response, error) {
@@ -75,10 +83,13 @@ func (c *sessionClient) Do(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Del("Authorization")
-	// Read by the Go js/wasm fetch transport: send the session cookie, and only
-	// to the page origin.
+	// Read by the Go js/wasm fetch transport: send the session cookie, only to
+	// the page origin, and fail on a redirect instead of following it. A
+	// followed redirect would send the session cookie to a path that
+	// checkAPIPath has not checked (CLI-WASM-03).
 	req.Header.Set("js.fetch:credentials", "same-origin")
 	req.Header.Set("js.fetch:mode", "same-origin")
+	req.Header.Set("js.fetch:redirect", "error")
 
 	switch req.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:

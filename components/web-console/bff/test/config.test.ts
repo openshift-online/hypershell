@@ -323,6 +323,11 @@ describe("HSCTL_DOWNLOAD_BASE_URL", () => {
     ["a control character", "https://example.com/rel\u0007ease/v1"],
     ["a bidirectional override", "https://example.com/rel\u202Eease/v1"],
     ["a zero-width space", "https://example.com/rel\u200Bease/v1"],
+    ["a missing authority slash pair", "https:example.com/rel/v1"],
+    ["a single authority slash", "https:/example.com/rel/v1"],
+    ["three authority slashes", "https:///example.com/rel/v1"],
+    ["backslash separators", "https:\\\\example.com\\rel\\v1"],
+    ["a backslash in the path", "https://example.com/rel\\v1"],
   ])("fails startup for %s", (_label, value) => {
     expect(() =>
       loadConfig({ HSCTL_DOWNLOAD_BASE_URL: value, STATIC_ROOT: "./public" }),

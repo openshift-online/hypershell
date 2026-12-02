@@ -56,7 +56,12 @@ function downloadBaseUrlOrUndefined(value: unknown): string | undefined {
   }
   try {
     const url = new URL(value);
+    // The URL parser repairs a missing or extra slash after the scheme and
+    // backslash separators; the raw value is what the page shows, so it must
+    // itself have the scheme, exactly two slashes, and a host, and no backslash.
     return url.protocol === "https:" &&
+      /^https:\/\/[^/\\]/u.test(value) &&
+      !value.includes("\\") &&
       !url.username &&
       !url.password &&
       !url.search &&

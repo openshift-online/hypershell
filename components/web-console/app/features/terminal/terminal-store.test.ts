@@ -4,7 +4,7 @@ import {
   createFakeTerminal,
   type FakeRuntimeScript,
 } from "../../application/terminal/testing/fake-terminal";
-import { createTerminalStore } from "./terminal-store";
+import { createTerminalStore, maxRecalledCommands } from "./terminal-store";
 
 function setup(script: FakeRuntimeScript = {}) {
   const terminal = createFakeTerminal(script);
@@ -24,6 +24,23 @@ async function settle() {
 }
 
 describe("terminal store", () => {
+  // Verifies: WEB-TERM-07
+  it("keeps only the most recent lines for recall", async () => {
+    const { store } = setup();
+    store.open();
+    await settle();
+
+    for (let index = 0; index <= maxRecalledCommands; index += 1) {
+      expect(store.submit(`get gateway g${String(index)}`)).toBe(true);
+      await settle();
+    }
+
+    const recall = store.getSnapshot().commandHistory;
+    expect(recall).toHaveLength(maxRecalledCommands);
+    expect(recall[0]).toBe("get gateway g1");
+    expect(recall.at(-1)).toBe(`get gateway g${String(maxRecalledCommands)}`);
+  });
+
   // Verifies: WEB-TERM-12
   it("clears the completion announcement when the next command starts", async () => {
     const { store } = setup();

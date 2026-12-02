@@ -165,7 +165,8 @@ The terminal log SHALL be one chronological history of typed commands and
 runbook cell runs (WEB-UDOC-05); a runbook entry SHALL be tagged `[runbook]`.
 **Open in terminal** on a runbook cell SHALL open the drawer and scroll to that
 entry. The log SHALL keep at most 5,000 lines; when it drops older lines, it SHALL
-say so at the top.
+say so at the top. The `ArrowUp`/`ArrowDown` recall list SHALL keep at most the
+500 most recent command lines.
 
 The history SHALL exist only in memory for the current page session. It SHALL
 NOT be written to `localStorage`, `sessionStorage`, IndexedDB, a cache, or a URL
@@ -319,17 +320,39 @@ output SHALL be shown as the runtime returns it.
 
 The terminal SHALL have Storybook stories for closed, signed out, loading,
 load failed, idle bottom dock, idle right dock, running command, failed command,
-and long output. Playwright journeys in Chromium, Firefox, and WebKit SHALL cover
-the keyboard toggle, keyboard resize, a command through the production BFF with a
-recording upstream (which SHALL show the session cookie and no browser-supplied
-`Authorization` header), the CSP split of WEB-TERM-10, and the absence of runtime
-requests before the drawer opens. When an approved mockup is added, the terminal
-SHALL pass the web-console completion gate, including the parity checks of
-UIS-VER-10.
+and long output.
 
-#### Scenario: WEB-TERM-14.01 -- Production-shaped command journey
+Playwright journeys against the development server with mocked session and API
+responses SHALL cover the keyboard toggle, keyboard resize, and the absence of
+runtime requests before the drawer opens. The required CI gate SHALL run them in
+Chromium; the Playwright configuration SHALL also define Firefox and WebKit
+projects. When a journey runs with a built runtime (`HSCTL_RUNTIME_DIR` set, see
+CLI-WASM-05), it SHALL require at least one runtime request after the drawer
+opens and an editable prompt, so a runtime that fails to load fails the journey.
 
-- GIVEN the built BFF with a recording upstream API and a signed-in session
-- WHEN the journey runs `hsctl list gateways` in the terminal
+BFF tests against the production BFF application with a recording upstream API
+SHALL cover a terminal command request (the session cookie authenticates it, the
+upstream receives the BFF-set bearer token, and a browser-supplied
+`Authorization` header never reaches the upstream) and the CSP split of
+WEB-TERM-10 (only the worker script response allows WebAssembly compilation).
+
+Journeys in Chromium, Firefox, and WebKit that run a command with a real runtime
+through the built BFF and check the CSP split in each browser SHOULD be added to
+CI. Until they exist, the worker behavior of each browser is not verified by CI.
+
+When an approved mockup is added, the terminal SHALL pass the web-console
+completion gate, including the parity checks of UIS-VER-10.
+
+#### Scenario: WEB-TERM-14.01 -- Production-shaped command request
+
+- GIVEN the production BFF application with a recording upstream API and a signed-in session
+- WHEN a same-origin terminal request for `hsctl list gateways` arrives with the session cookie and a browser-supplied `Authorization` header
 - THEN the upstream SHALL receive the request with the BFF-set bearer token
-- AND the browser request SHALL carry the session cookie and no `Authorization` header
+- AND the upstream SHALL NOT receive the browser-supplied token or the session cookie
+
+#### Scenario: WEB-TERM-14.02 -- A built runtime must load in the journey
+
+- GIVEN the development server serves a built runtime from `HSCTL_RUNTIME_DIR`
+- WHEN the journey opens the drawer
+- THEN the browser SHALL request the runtime assets
+- AND the prompt SHALL become editable; the load error SHALL fail the journey

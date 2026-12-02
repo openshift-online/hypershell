@@ -3,9 +3,16 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 /*
  * Browser journeys for the hsctl terminal drawer (WEB-TERM-14) against the
  * Vite dev server with mocked session and API responses. The production-BFF
- * command journey, the recording upstream, and the CSP split are covered by
- * the BFF tests.
+ * command request, the recording upstream, and the CSP split are covered by
+ * the BFF tests (bff/test/auth.test.ts). Journeys that run a real runtime
+ * through the built BFF in each browser are not in CI yet (WEB-TERM-14).
  */
+
+// Set HSCTL_RUNTIME_DIR to a built runtime (scripts/build-hsctl-wasm.sh) to
+// require it to load (WEB-TERM-14.02). Without it the dev server may serve no
+// runtime, and the journey accepts the load error. The directory must be one
+// the Vite dev server may read (inside the workspace, or in server.fs.allow).
+const builtRuntime = Boolean(process.env.HSCTL_RUNTIME_DIR?.trim());
 
 const gateway = {
   cluster_id: "cluster-east",
@@ -71,7 +78,7 @@ function recordRuntimeRequests(page: Page): Request[] {
   return requests;
 }
 
-// Verifies: WEB-TERM-09.01
+// Verifies: WEB-TERM-09.01, WEB-TERM-14.02
 test("requests no runtime asset before the drawer opens, then each at most once", async ({
   page,
 }) => {
@@ -92,13 +99,23 @@ test("requests no runtime asset before the drawer opens, then each at most once"
   // them, the input becomes editable once the runtime has started. Match only
   // these end states: the read-only input is visible while the runtime loads
   // and next to the load error.
-  await expect(
-    region
-      .getByText("hsctl could not be loaded")
-      .or(region.locator('input[aria-label="hsctl command"]:not([readonly])')),
-  ).toBeVisible();
+  const editablePrompt = region.locator(
+    'input[aria-label="hsctl command"]:not([readonly])',
+  );
+  if (builtRuntime) {
+    // WEB-TERM-14.02: with a built runtime the load must succeed, so a load
+    // error (or zero runtime requests) fails the journey.
+    await expect(editablePrompt).toBeVisible({ timeout: 60_000 });
+  } else {
+    await expect(
+      region.getByText("hsctl could not be loaded").or(editablePrompt),
+    ).toBeVisible();
+  }
   await page.waitForLoadState("networkidle");
   const urls = runtimeRequests.map((request) => request.url());
+  if (builtRuntime) {
+    expect(urls.length).toBeGreaterThan(0);
+  }
   expect(new Set(urls).size).toBe(urls.length);
 });
 

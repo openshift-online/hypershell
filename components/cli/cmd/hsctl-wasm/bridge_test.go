@@ -326,6 +326,9 @@ func TestRequestsUseTheConsoleSession(t *testing.T) {
 		if got := req.header.Get("js.fetch:mode"); got != "same-origin" {
 			t.Errorf("request %d js.fetch:mode = %q, want same-origin", i, got)
 		}
+		if got := req.header.Get("js.fetch:redirect"); got != "error" {
+			t.Errorf("request %d js.fetch:redirect = %q, want error", i, got)
+		}
 	}
 
 	data, err := os.ReadFile(saved)
@@ -636,5 +639,34 @@ func TestSessionClientRefusesPathsOutsideTheAPI(t *testing.T) {
 	}
 	if sent := rec.sent(); len(sent) != 3 {
 		t.Errorf("sent %d requests, want only the 3 API requests", len(sent))
+	}
+}
+
+// Verifies: CLI-WASM-03.02
+func TestSessionClientDoesNotFollowRedirects(t *testing.T) {
+	rec := &recorder{respond: func(req *http.Request) (*http.Response, error) {
+		resp := jsonResponse(req, http.StatusFound, `{}`)
+		resp.Header.Set("Location", testOrigin+"/auth/logout")
+		return resp, nil
+	}}
+	client := newSessionClient(testOrigin, rec, &callState{})
+	req, err := http.NewRequest(http.MethodGet, testOrigin+"/api/hypershell/v1/gateways", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("redirect followed, want an error")
+	}
+	if !strings.Contains(err.Error(), "does not follow redirects") {
+		t.Errorf("err = %v, want the redirect refusal", err)
+	}
+	sent := rec.sent()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d requests, want only the first API request", len(sent))
+	}
+	if got := sent[0].header.Get("js.fetch:redirect"); got != "error" {
+		t.Errorf("js.fetch:redirect = %q, want error", got)
 	}
 }

@@ -88,6 +88,8 @@ them through the Go `js/wasm` `fetch` transport with same-origin credentials, so
 the console session cookie authenticates them. It SHALL NOT set an
 `Authorization` header, read or write a configuration file, or hold a token. It
 SHALL NOT retry a request with a method other than `GET`, `HEAD`, or `OPTIONS`.
+It SHALL NOT follow a redirect: a redirect response SHALL fail the command, so
+the session cookie never goes to a path outside the API paths above.
 When the BFF answers that re-authentication is needed, the command SHALL fail
 with a non-zero exit code and a message that says the console session expired
 and the user must sign in to the console again.
@@ -98,6 +100,12 @@ and the user must sign in to the console again.
 - WHEN `hsctlRun(["list", "gateways"])` runs
 - THEN the module SHALL request `/api/hypershell/v1/gateways` on the page origin with same-origin credentials
 - AND the request SHALL carry no `Authorization` header
+
+#### Scenario: CLI-WASM-03.02 -- Redirects are not followed
+
+- GIVEN an API request that the server answers with a redirect to `/auth/logout`
+- WHEN the module receives the redirect
+- THEN the command SHALL fail without requesting `/auth/logout`
 
 ### Requirement: CLI-WASM-04 -- Local-Only Commands
 

@@ -64,9 +64,20 @@ function hasWhitespaceOrControl(value: string): boolean {
 }
 
 /**
+ * The WHATWG URL parser repairs forms such as `https:example.com/rel`,
+ * `https:/example.com/rel`, three slashes after the scheme, and backslash
+ * separators into `https://example.com/rel`, but the raw value is what the
+ * install page shows and `curl` reads. Require the value itself to start with
+ * `https://` and a host, with no backslash anywhere.
+ */
+function hasLiteralHttpsAuthority(value: string): boolean {
+  return /^https:\/\/[^/\\]/u.test(value) && !value.includes("\\");
+}
+
+/**
  * Optional `hsctl` release download location (WEB-UDOC-08): the absolute HTTPS
  * URL of one release's download directory, with no credentials, whitespace,
- * control or format characters, query, or fragment. A trailing slash is removed so the browser can append asset names.
+ * backslashes, control or format characters, query, or fragment. A trailing slash is removed so the browser can append asset names.
  * A blank value means the setting is omitted.
  */
 const hsctlDownloadBaseUrl = z
@@ -88,6 +99,7 @@ const hsctlDownloadBaseUrl = z
     }
     return (
       url.protocol === "https:" &&
+      hasLiteralHttpsAuthority(value) &&
       !url.username &&
       !url.password &&
       !url.search &&
@@ -96,7 +108,7 @@ const hsctlDownloadBaseUrl = z
       !value.includes("#") &&
       !hasWhitespaceOrControl(value)
     );
-  }, "must be an absolute HTTPS URL without credentials, whitespace, control or format characters, query, or fragment")
+  }, "must be an absolute HTTPS URL written as https://host/path, without credentials, backslashes, whitespace, control or format characters, query, or fragment")
   .transform((value) =>
     value === undefined ? undefined : value.replace(/\/+$/u, ""),
   );

@@ -232,7 +232,8 @@ describe("docs pages", () => {
   });
 
   // Verifies: WEB-UDOC-09, WEB-UDOC-09.01
-  it("shows valid refusal context as text and prefills the exception message", () => {
+  it("shows valid refusal context as text and prefills the exception message", async () => {
+    const user = userEvent.setup();
     renderAt(
       "/docs/refusals/resource-limits?policy=sandbox-cpu-limit&gateway=team-a",
       <ResourceLimitsPage />,
@@ -246,6 +247,24 @@ describe("docs pages", () => {
     });
     expect(message.value).toContain("Rule: sandbox-cpu-limit");
     expect(message.value).toContain("Gateway: team-a");
+    // The copied message keeps one line per field, so the reader can fill in
+    // the template (the single-line text input shows it without breaks).
+    const copyButton = screen
+      .getAllByRole("button", { name: "Copy exception request message" })
+      .find((button) => !button.hasAttribute("aria-expanded"));
+    if (copyButton === undefined) {
+      throw new Error("the exception message copy button is missing");
+    }
+    await user.click(copyButton);
+    expect(await navigator.clipboard.readText()).toBe(
+      [
+        "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values.",
+        "Rule: sandbox-cpu-limit",
+        "Gateway: team-a",
+        "I need: [CPU and memory values]",
+        "Because: [why the defaults are not enough]",
+      ].join("\n"),
+    );
     expect(
       screen
         .getByRole("link", { name: "the HyperShell support channel" })

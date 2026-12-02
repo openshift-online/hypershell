@@ -80,7 +80,8 @@ export function buildRunbookProviderCommands(
 
 /**
  * Creates the runbook sandbox with the console's standard resource requests
- * and limits (WEB-UIEX-05) and the runbook providers, then connects to it.
+ * and limits (WEB-UIEX-05) and the runbook providers, then connects to it
+ * only when the create succeeded.
  */
 export function buildRunbookSandboxCommand(
   runbook: RunbookId,
@@ -98,8 +99,11 @@ export function buildRunbookSandboxCommand(
     ...runbookProviders[runbook].map(
       (provider) => `  --provider ${provider.name} \\`,
     ),
-    "  --no-auto-providers",
-    `openshell sandbox connect -g ${gateway} ${sandbox}`,
+    "  --no-auto-providers \\",
+    // Connect only when the create succeeded: a refused create must not be
+    // followed by a second error, or by a connection to an older sandbox
+    // with the same name.
+    `  && openshell sandbox connect -g ${gateway} ${sandbox}`,
   ].join("\n");
 }
 

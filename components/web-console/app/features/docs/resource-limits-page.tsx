@@ -52,10 +52,13 @@ export function ResourceLimitsSurface({
   const gateway =
     context.gateway ??
     intl.formatMessage(docsMessages.refusalGatewayPlaceholder);
-  const exceptionMessage = intl.formatMessage(
-    docsMessages.refusalExceptionMessage,
-    { gateway, policy },
-  );
+  const exceptionMessage = [
+    intl.formatMessage(docsMessages.refusalExceptionGreeting),
+    intl.formatMessage(docsMessages.refusalExceptionRule, { policy }),
+    intl.formatMessage(docsMessages.refusalExceptionGateway, { gateway }),
+    intl.formatMessage(docsMessages.refusalExceptionNeed),
+    intl.formatMessage(docsMessages.refusalExceptionReason),
+  ].join("\n");
   const hasContext =
     context.policy !== undefined || context.gateway !== undefined;
 

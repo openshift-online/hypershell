@@ -1855,9 +1855,25 @@
     "defaultMessage": "Copy exception request message",
     "description": "Accessible name of the exception message copy action"
   },
-  "app.docs.refusal.exceptionMessage": {
-    "defaultMessage": "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values. Rule: {policy} Gateway: {gateway} I need: [CPU and memory values] Because: [why the defaults are not enough]",
-    "description": "Prefilled exception request message; the square-bracket parts are placeholders the reader replaces"
+  "app.docs.refusal.exceptionGateway": {
+    "defaultMessage": "Gateway: {gateway}",
+    "description": "Line of the prefilled exception request message that names the gateway"
+  },
+  "app.docs.refusal.exceptionGreeting": {
+    "defaultMessage": "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values.",
+    "description": "First line of the prefilled exception request message the reader copies"
+  },
+  "app.docs.refusal.exceptionNeed": {
+    "defaultMessage": "I need: [CPU and memory values]",
+    "description": "Line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces"
+  },
+  "app.docs.refusal.exceptionReason": {
+    "defaultMessage": "Because: [why the defaults are not enough]",
+    "description": "Last line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces"
+  },
+  "app.docs.refusal.exceptionRule": {
+    "defaultMessage": "Rule: {policy}",
+    "description": "Line of the prefilled exception request message that names the refusing rule"
   },
   "app.docs.refusal.exceptionTitle": {
     "defaultMessage": "Need more than the limit?",

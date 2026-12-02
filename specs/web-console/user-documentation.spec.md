@@ -259,8 +259,9 @@ load, on navigation, or when a prefilled value changes.
    OpenShell provider commands for GitHub and Jira that read their credentials
    from the reader's own environment, then an `openshell sandbox create` command
    that attaches those providers, sets the console's standard sandbox resource
-   requests and limits (WEB-UIEX-05), and connects to the sandbox. The page SHALL
-   NOT ask for, display, or store a GitHub or Jira credential.
+   requests and limits (WEB-UIEX-05), and connects to the sandbox only when the
+   create succeeds (the connect command is chained to it with `&&`). The page
+   SHALL NOT ask for, display, or store a GitHub or Jira credential.
 
 #### Scenario: WEB-UDOC-06.01 -- Public placement unavailable
 
@@ -347,8 +348,10 @@ The release location SHALL come from the optional BFF setting
 `HSCTL_DOWNLOAD_BASE_URL`: the absolute `https` URL of one release's download
 directory (for example
 `https://github.com/openshift-online/hypershell/releases/download/<release-bundle-tag>`),
-with no credentials, whitespace, control or format characters, query, or
-fragment. The BFF SHALL fail startup when the value is set and
+written literally as `https://` followed by the host (forms that a URL parser
+repairs, such as `https:host/...`, `https:/host/...`, or backslash separators,
+are invalid), with no credentials, backslashes, whitespace, control or format
+characters, query, or fragment. The BFF SHALL fail startup when the value is set and
 invalid, and SHALL expose a valid value to the browser through the runtime
 configuration allowlist as `hsctl_download_base_url` (WEB-DPLY-02). When the
 setting is omitted, the commands SHALL read the release tag from an `HSCTL_RELEASE`

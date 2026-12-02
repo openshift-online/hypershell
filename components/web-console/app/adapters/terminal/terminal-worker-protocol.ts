@@ -76,7 +76,11 @@ const responseTypes: ReadonlySet<string> = new Set([
   "run-failed",
 ]);
 
-/** Narrows an untrusted worker message to the protocol (shape checked). */
+/**
+ * Narrows an untrusted worker message to the protocol by its `type` only. The
+ * worker is a same-origin script the console built; callers read the other
+ * fields defensively.
+ */
 export function isHsctlWorkerResponse(
   value: unknown,
 ): value is HsctlWorkerResponse {

@@ -469,6 +469,12 @@ lint-cli:
 	cd components/cli && go vet ./...
 	cd components/cli && GOOS=js GOARCH=wasm go vet ./...
 	cd components/cli && go run $(GOLANGCI_LINT_PACKAGE) run --timeout=5m
+	@# The js/wasm-only files of the browser module (CLI-WASM-05). The linter is
+	@# built for the host, then loads the packages for js/wasm.
+	@lint_dir="$$(mktemp -d)"; \
+	GOBIN="$$lint_dir" go install $(GOLANGCI_LINT_PACKAGE) && \
+	(cd components/cli && GOOS=js GOARCH=wasm "$$lint_dir/golangci-lint" run --timeout=5m ./cmd/hsctl-wasm/... ./cmd/hsctl/commands/...); \
+	status=$$?; rm -rf "$$lint_dir"; exit $$status
 
 .PHONY: lint-control-plane
 lint-control-plane:

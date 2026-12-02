@@ -1103,6 +1103,9 @@ describe("web-console BFF with OIDC enabled", () => {
   it("authenticates a terminal API request with the session cookie, not a browser token", async () => {
     const response = await app.inject({
       headers: {
+        // A browser-supplied token must never reach the API (the worker sends
+        // none; the BFF replaces any it receives with the session token).
+        authorization: "Bearer browser-supplied-token",
         cookie: authenticateSession(),
         "sec-fetch-site": "same-origin",
         "user-agent": "hsctl/0.1.0",
