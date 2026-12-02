@@ -85,6 +85,25 @@ export const messages = defineMessages({
     defaultMessage: "Loading session",
     description: "Accessible label for the session loading spinner.",
   },
+  sessionUnavailableBody: {
+    id: "app.session.unavailable.body",
+    defaultMessage:
+      "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+    description:
+      "Recovery guidance shown when the BFF session store is temporarily unavailable.",
+  },
+  sessionUnavailableRetry: {
+    id: "app.session.unavailable.retry",
+    defaultMessage: "Retry",
+    description:
+      "Button that re-reads the browser session while the session store is unavailable.",
+  },
+  sessionUnavailableTitle: {
+    id: "app.session.unavailable.title",
+    defaultMessage: "Service temporarily unavailable",
+    description:
+      "Heading shown when the BFF session store is temporarily unavailable.",
+  },
   errorBody: {
     id: "app.error.body",
     defaultMessage: "Refresh the page to try again.",

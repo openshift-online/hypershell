@@ -88,4 +88,72 @@ describe("session adapter", () => {
       createSessionAdapter(fetchImplementation).getSession(),
     ).rejects.toThrow("The browser session could not be read.");
   });
+
+  // Verifies: SEC-OIDC-16
+  it("maps a session_store_unavailable 503 to an unavailable session", async () => {
+    const fetchImplementation = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: "session_store_unavailable" }), {
+          headers: {
+            "cache-control": "no-store",
+            "content-type": "application/json",
+            "retry-after": "7",
+          },
+          status: 503,
+        }),
+      );
+
+    const session =
+      await createSessionAdapter(fetchImplementation).getSession();
+
+    expect(session).toEqual({
+      authenticated: false,
+      authEnabled: true,
+      roles: [],
+      unavailable: { retryAfterSeconds: 7 },
+    });
+  });
+
+  // Verifies: SEC-OIDC-16
+  it("treats any 503 as unavailable and defaults an unusable Retry-After", async () => {
+    const fetchImplementation = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response("upstream down", { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          headers: { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" },
+          status: 503,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, { headers: { "retry-after": "3600" }, status: 503 }),
+      );
+    const adapter = createSessionAdapter(fetchImplementation);
+
+    expect((await adapter.getSession()).unavailable).toEqual({
+      retryAfterSeconds: 5,
+    });
+    expect((await adapter.getSession()).unavailable).toEqual({
+      retryAfterSeconds: 5,
+    });
+    expect((await adapter.getSession()).unavailable).toEqual({
+      retryAfterSeconds: 60,
+    });
+  });
+
+  it("treats other server errors as no session", async () => {
+    const fetchImplementation = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response("boom", { status: 500 }));
+
+    const session =
+      await createSessionAdapter(fetchImplementation).getSession();
+
+    expect(session).toEqual({
+      authenticated: false,
+      authEnabled: true,
+      roles: [],
+    });
+  });
 });

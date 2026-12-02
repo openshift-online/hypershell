@@ -50,6 +50,7 @@ import { usePlatformPolicy } from "../platform-policies/use-platform-policies";
 import { usePlatformPolicyAccess } from "../platform-policies/use-platform-policy-access";
 import { useColorScheme } from "./use-color-scheme";
 import { useRouteHeadingFocus } from "./route-focus";
+import { SessionUnavailable } from "./session-unavailable";
 import { useSession } from "./use-session";
 import { SignInAction } from "./sign-in-action";
 import { UserMenu } from "./user-menu";
@@ -62,7 +63,8 @@ import styles from "./application-shell.module.css";
 
 export function ApplicationShell() {
   const intl = useIntl();
-  const { data: session } = useSession();
+  const sessionQuery = useSession();
+  const session = sessionQuery.data;
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const gatewayNavigation = useMemo<GatewayUiNavigation>(
@@ -323,7 +325,21 @@ export function ApplicationShell() {
               sidebar={sidebar}
               skipToContent={skipToContent}
             >
-              <Outlet />
+              {session?.unavailable && !isDocsRoute ? (
+                // The session store is down (SEC-OIDC-16.03): the session is
+                // unknown, so show a retryable state instead of route content
+                // and never send the browser through the identity provider.
+                // Public docs pages still render: their prose needs no session
+                // (WEB-UDOC-03).
+                <SessionUnavailable
+                  isRetrying={sessionQuery.isFetching}
+                  onRetry={() => {
+                    void sessionQuery.refetch();
+                  }}
+                />
+              ) : (
+                <Outlet />
+              )}
             </Page>
           </TerminalDrawer>
         </GatewayUiProvider>

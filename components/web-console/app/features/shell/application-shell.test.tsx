@@ -382,4 +382,94 @@ describe("ApplicationShell", () => {
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     // Rendering the whole shell and the drawer is slow under parallel load.
   }, 30_000);
+
+  // Verifies: SEC-OIDC-16
+  it("shows a retryable unavailable state instead of route content when the session store is down", async () => {
+    const user = userEvent.setup();
+    getSessionMock
+      .mockResolvedValueOnce({
+        authEnabled: true,
+        authenticated: false,
+        roles: [],
+        unavailable: { retryAfterSeconds: 60 },
+      })
+      .mockResolvedValue({
+        authEnabled: true,
+        authenticated: true,
+        roles: [],
+      });
+    renderShell("/gateways");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Service temporarily unavailable",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "/gateways" })).toBeNull();
+    expect(checkAccessMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "/gateways" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Service temporarily unavailable",
+      }),
+    ).toBeNull();
+    expect(getSessionMock).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: SEC-OIDC-16
+  it("re-reads the session after Retry-After and recovers on its own", async () => {
+    getSessionMock
+      .mockResolvedValueOnce({
+        authEnabled: true,
+        authenticated: false,
+        roles: [],
+        unavailable: { retryAfterSeconds: 1 },
+      })
+      .mockResolvedValue({
+        authEnabled: true,
+        authenticated: true,
+        roles: [],
+      });
+    renderShell("/gateways");
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Service temporarily unavailable",
+      }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "/gateways" },
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy();
+    expect(getSessionMock).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: SEC-OIDC-16, WEB-UDOC-03
+  it("keeps rendering a public docs page when the session store is down", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: false,
+      roles: [],
+      unavailable: { retryAfterSeconds: 60 },
+    });
+    renderShell("/docs");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "/docs" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Service temporarily unavailable",
+      }),
+    ).toBeNull();
+  });
 });

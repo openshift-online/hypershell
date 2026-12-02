@@ -15,9 +15,9 @@ import Fastify, {
 
 import {
   AUTH_DENIED_PAGE_HTML,
-  clearSession,
-  persistTokenSet,
+  endSession,
   registerAuth,
+  respondSessionStoreUnavailable,
 } from "./auth.js";
 import { queryAuthorizedGatewayInventory } from "./authorized-gateway-metrics.js";
 import { createRateCardSource, type RateCardSource } from "./cost-rate-card.js";
@@ -54,6 +54,10 @@ import { queryPlatformInventory } from "./metrics-platform-inventory.js";
 import { queryRegisteredUsers } from "./metrics-registered-users.js";
 import { queryClusterPods } from "./metrics-cluster-pods.js";
 import { queryClusterNodes } from "./metrics-cluster-nodes.js";
+import {
+  type SessionRepository,
+  SessionStoreUnavailableError,
+} from "./session-store.js";
 import { tokenExpired } from "./tokens.js";
 import {
   disabledTracing,
@@ -135,6 +139,16 @@ const hsctlWorkerAssetPattern = /^\/assets\/hsctl-worker-[A-Za-z0-9_-]+\.js$/u;
  */
 export const hsctlWorkerContentSecurityPolicy =
   "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/**
+ * Login URL that returns the browser to `requestUrl` after sign-in. The root
+ * path needs no return_to; over-long paths are dropped by /auth/login.
+ */
+function loginUrlFor(requestUrl: string): string {
+  return requestUrl === "/"
+    ? "/auth/login"
+    : `/auth/login?return_to=${encodeURIComponent(requestUrl)}`;
+}
 
 const DASHBOARD_HOST_PREFIX = "dashboard.";
 
@@ -318,6 +332,7 @@ export async function buildApp(
   config: ServerConfig,
   tracing: BffTracing = disabledTracing,
   rateCards: RateCardSource = createRateCardSource(config.costRateCardFile),
+  sessionRepository?: SessionRepository,
 ): Promise<FastifyInstance> {
   const indexPath = path.join(config.staticRoot, "index.html");
 
@@ -461,7 +476,11 @@ export async function buildApp(
   });
 
   if (config.oidcIssuer) {
-    await registerAuth(app, config);
+    await registerAuth(
+      app,
+      config,
+      sessionRepository === undefined ? {} : { sessionRepository },
+    );
 
     // CSRF protection for mutating requests. The browser-set Fetch Metadata
     // header Sec-Fetch-Site is authoritative and cannot be forged by page
@@ -528,7 +547,7 @@ export async function buildApp(
       if (request.method === "GET" && isApplicationRoute(pathname)) {
         const accessToken = request.session.get("accessToken");
         if (!accessToken) {
-          reply.redirect("/auth/login");
+          reply.redirect(loginUrlFor(request.url));
           return;
         }
         if (
@@ -601,6 +620,12 @@ export async function buildApp(
     if (rateCards.current().status === "invalid") {
       reply.code(503);
       return { status: "not-ready", reason: "cost-rate-card-invalid" };
+    }
+    // The session store gates readiness while it is unreachable or its schema
+    // is not migrated (SEC-OIDC-16.04). /health/live never depends on it.
+    if (app.sessionStoreReady && !(await app.sessionStoreReady())) {
+      reply.code(503);
+      return { status: "not-ready", reason: "session-store-unavailable" };
     }
     return { status: "ready", tracing: tracing.deliveryHealth() };
   });
@@ -776,8 +801,13 @@ export async function buildApp(
     };
   };
 
+  // Returns a usable access token, refreshing it through the shared session
+  // store when it is within the skew window. Undefined means the session is
+  // gone and the caller signals re-authentication. A store failure throws
+  // SessionStoreUnavailableError; callers answer it with a 503.
   const freshAccessToken = async (
     request: FastifyRequest,
+    reply: FastifyReply,
   ): Promise<string | undefined> => {
     if (!config.oidcIssuer) {
       return undefined;
@@ -790,22 +820,24 @@ export async function buildApp(
     if (!tokenExpired(request.session.get("expiresAt"))) {
       return accessToken;
     }
-
-    const refreshToken = request.tokenSession.get("refreshToken");
-    if (refreshToken === undefined || app.refreshAccessToken === undefined) {
-      clearSession(request);
+    if (app.refreshSession === undefined) {
+      await endSession(app, request, reply);
       return undefined;
     }
-
-    try {
-      const tokens = await app.refreshAccessToken(refreshToken);
-      persistTokenSet(request, tokens);
-      return tokens.accessToken;
-    } catch {
-      clearSession(request);
+    const outcome = await app.refreshSession(request, accessToken, false);
+    if (outcome.kind === "reauth") {
+      await endSession(app, request, reply);
       return undefined;
     }
+    return outcome.accessToken;
   };
+
+  // Maps a session store failure inside a metrics route to the 503 response;
+  // returns undefined for every other error so the route keeps its own mapping.
+  const storeFailure = (error: unknown, reply: FastifyReply) =>
+    error instanceof SessionStoreUnavailableError
+      ? respondSessionStoreUnavailable(reply)
+      : undefined;
 
   registerCostRoutes(app, {
     config,
@@ -814,6 +846,7 @@ export async function buildApp(
     requireAdmin: requireDashboardMetricsAccess,
     requireSignedIn: requireOperationalMetricsAccess,
     respondReauth,
+    storeFailure,
   });
 
   app.get(
@@ -822,7 +855,7 @@ export async function buildApp(
     async (request, reply) => {
       try {
         const range = dashboardRange(request);
-        const accessToken = await freshAccessToken(request);
+        const accessToken = await freshAccessToken(request, reply);
         if (config.oidcIssuer && accessToken === undefined) {
           return respondReauth(reply);
         }
@@ -841,6 +874,10 @@ export async function buildApp(
           },
         );
       } catch (error) {
+        const storeUnavailable = storeFailure(error, reply);
+        if (storeUnavailable !== undefined) {
+          return storeUnavailable;
+        }
         request.log.warn({ err: error }, "usage gateway metrics query failed");
         reply.code(502);
         return { error: "Metrics unavailable", statusCode: 502 };
@@ -854,7 +891,7 @@ export async function buildApp(
     async (request, reply) => {
       try {
         const range = dashboardRange(request);
-        const accessToken = await freshAccessToken(request);
+        const accessToken = await freshAccessToken(request, reply);
         if (config.oidcIssuer && accessToken === undefined) {
           return respondReauth(reply);
         }
@@ -872,6 +909,10 @@ export async function buildApp(
           },
         );
       } catch (error) {
+        const storeUnavailable = storeFailure(error, reply);
+        if (storeUnavailable !== undefined) {
+          return storeUnavailable;
+        }
         request.log.warn({ err: error }, "usage sandbox metrics query failed");
         reply.code(502);
         return { error: "Metrics unavailable", statusCode: 502 };
@@ -885,7 +926,7 @@ export async function buildApp(
     async (request, reply) => {
       try {
         const range = dashboardRange(request);
-        const accessToken = await freshAccessToken(request);
+        const accessToken = await freshAccessToken(request, reply);
         if (config.oidcIssuer && accessToken === undefined) {
           return respondReauth(reply);
         }
@@ -907,6 +948,10 @@ export async function buildApp(
           range,
         );
       } catch (error) {
+        const storeUnavailable = storeFailure(error, reply);
+        if (storeUnavailable !== undefined) {
+          return storeUnavailable;
+        }
         request.log.warn(
           { err: error },
           "usage sandbox lifetime metrics query failed",
@@ -1281,32 +1326,46 @@ export async function buildApp(
         }
       }
 
-      const refreshToken = config.oidcIssuer
-        ? request.tokenSession.get("refreshToken")
-        : undefined;
       let refreshed = false;
+      let forwardedAccessToken: string | undefined;
 
       // Ensure a valid access token before forwarding (proactive refresh).
+      // Refresh goes through the shared session store so concurrent requests
+      // on every replica share one token exchange (SEC-OIDC-15).
       if (config.oidcIssuer) {
         let accessToken = request.session.get("accessToken");
         const expiresAt = request.session.get("expiresAt");
-        if (!accessToken || tokenExpired(expiresAt)) {
-          if (!refreshToken || !app.refreshAccessToken) {
-            clearSession(request);
-            recordOutcome(401);
-            return respondReauth(reply);
-          }
-          try {
-            const tokens = await app.refreshAccessToken(refreshToken);
-            persistTokenSet(request, tokens);
-            accessToken = tokens.accessToken;
-            refreshed = true;
-          } catch {
-            clearSession(request);
-            recordOutcome(401);
-            return respondReauth(reply);
-          }
+        if (!accessToken) {
+          await endSession(app, request, reply);
+          recordOutcome(401);
+          return respondReauth(reply);
         }
+        if (tokenExpired(expiresAt)) {
+          if (!app.refreshSession) {
+            await endSession(app, request, reply);
+            recordOutcome(401);
+            return respondReauth(reply);
+          }
+          let outcome: Awaited<ReturnType<typeof app.refreshSession>>;
+          try {
+            outcome = await app.refreshSession(request, accessToken, false);
+          } catch (error) {
+            if (error instanceof SessionStoreUnavailableError) {
+              request.log.warn("session store unavailable during refresh");
+              recordOutcome(503);
+              return respondSessionStoreUnavailable(reply);
+            }
+            throw error;
+          }
+          if (outcome.kind === "reauth") {
+            await endSession(app, request, reply);
+            recordOutcome(401);
+            return respondReauth(reply);
+          }
+          refreshed = outcome.accessToken !== accessToken;
+          accessToken = outcome.accessToken;
+        }
+        forwardedAccessToken = accessToken;
         headers.set("authorization", `Bearer ${accessToken}`);
       }
 
@@ -1347,26 +1406,39 @@ export async function buildApp(
         let upstream = await runUpstream();
 
         // Reactive refresh: a token we believed valid was rejected upstream
-        // (clock skew, revocation, or key rotation). Refresh once and retry.
+        // (clock skew, revocation, or key rotation). When another request or
+        // replica already refreshed the session, the stored token is used
+        // without an exchange; otherwise refresh once and retry.
         if (
           config.oidcIssuer &&
           upstream.status === 401 &&
           !refreshed &&
-          refreshToken &&
-          app.refreshAccessToken
+          forwardedAccessToken !== undefined &&
+          app.refreshSession
         ) {
+          let outcome: Awaited<ReturnType<typeof app.refreshSession>>;
           try {
-            const tokens = await app.refreshAccessToken(refreshToken);
-            persistTokenSet(request, tokens);
-            headers.set("authorization", `Bearer ${tokens.accessToken}`);
+            outcome = await app.refreshSession(
+              request,
+              forwardedAccessToken,
+              true,
+            );
+          } catch (error) {
+            if (error instanceof SessionStoreUnavailableError) {
+              request.log.warn("session store unavailable during refresh");
+              recordOutcome(503);
+              return respondSessionStoreUnavailable(reply);
+            }
+            throw error;
+          }
+          if (outcome.kind === "fresh") {
+            headers.set("authorization", `Bearer ${outcome.accessToken}`);
             upstream = await runUpstream();
-          } catch {
-            // Fall through to the re-authentication response below.
           }
         }
 
         if (config.oidcIssuer && upstream.status === 401) {
-          clearSession(request);
+          await endSession(app, request, reply);
           recordOutcome(401);
           return respondReauth(reply);
         }

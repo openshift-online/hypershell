@@ -107,7 +107,10 @@ run this step here" in place of its Run action. The link SHALL go to
 `/auth/login?return_to=<path and query of the current docs page>`, so the reader
 returns to the same page after sign-in. The application masthead on a docs page
 SHALL show a sign-in action in place of the user identity. When the session
-resource cannot be read, the page SHALL render as signed out.
+resource cannot be read, the page SHALL render as signed out. This includes a
+session store that is unavailable (SEC-OIDC-16): on docs routes the console SHALL
+render the docs page as signed out in place of the retryable unavailable state
+that other routes show.
 
 For a signed-in reader, executable cells (WEB-UDOC-05) and the `hsctl` terminal
 (WEB-TERM) SHALL run against the HyperShell API through the existing session

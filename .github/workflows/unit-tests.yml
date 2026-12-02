@@ -90,6 +90,42 @@ jobs:
       - name: Run frontend unit tests
         run: pnpm run test:web
 
+  test-web-console-session-store:
+    name: Web console session store (PostgreSQL)
+    if: inputs.web_console == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The BFF session repository's locking, rollback, and migration behavior
+    # (SEC-OIDC-15) is exercised against a real server, not an in-memory fake.
+    # Same image pin as POSTGRES_IMAGE in components/api-server/Makefile.
+    services:
+      postgres:
+        image: postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+      - name: Install pinned pnpm
+        run: bash scripts/bootstrap_pnpm.sh
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run session store integration tests
+        env:
+          SESSION_STORE_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
+        run: pnpm --filter @openshift-online/hypershell-web-console-bff test:integration
+
   test-api-server:
     name: Go - API server
     if: inputs.api_server == 'true'

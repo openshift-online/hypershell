@@ -14,6 +14,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../cluster/output.sh"
 REPO_ROOT="$(cd "${SCRIPT_DIR:-$(dirname "${BASH_SOURCE[0]:-$0}")}/../.." && pwd)"
 # shellcheck source=../cluster/reconcile-test-users.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../cluster/reconcile-test-users.sh"
+# shellcheck source=../cluster/console-session-db.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../cluster/console-session-db.sh"
 
 # Prefer locally-built binaries from make kind-prereqs
 if [[ -d "${REPO_ROOT}/bin" ]]; then
@@ -390,26 +392,27 @@ ${existing}"
   success "Cluster CoreDNS patched"
 }
 
-# Pin the gateway-database admin FQDN into the controller's /etc/hosts.
+# Pin the stand-in PostgreSQL FQDN into a Deployment's /etc/hosts.
 # Kind CoreDNS is a single busy replica and is restarted mid-kind-up to add
 # *.hypershell.localhost hosts. The Go resolver then times out on
 # postgres.external-cloud-db.svc.cluster.local (CI: "dial tcp: lookup ...:
 # i/o timeout") even with ndots:2, while the same name still matches the
 # verify-full certificate SAN. hostAliases keeps that SAN and skips kube-dns.
 # kubectl set image (CI swap) preserves hostAliases; a later kustomize apply
-# of the controller overlay would wipe them, so callers must run this after
-# the last apply of that Deployment.
-pin_controller_gateway_db_hosts() {
-  local ns="${1:-external-cloud-db}"
-  local host="${2:-postgres.external-cloud-db.svc.cluster.local}"
+# of the Deployment would wipe them, so callers must run this after the last
+# apply of that Deployment.
+pin_stand_in_postgres_hosts() {
+  local deployment="$1"
+  local ns="${2:-external-cloud-db}"
+  local host="${3:-postgres.external-cloud-db.svc.cluster.local}"
   local ip
   ip="$(kube get svc postgres -n "${ns}" -o jsonpath='{.spec.clusterIP}')"
   if [[ -z "${ip}" || "${ip}" == "None" ]]; then
     error "stand-in postgres Service in ${ns} has no ClusterIP"
     return 1
   fi
-  info "Pinning controller /etc/hosts ${host} -> ${ip} (bypass Kind CoreDNS)"
-  kube patch deployment hypershell-controller -n "${KIND_NAMESPACE}" --type merge \
+  info "Pinning ${deployment} /etc/hosts ${host} -> ${ip} (bypass Kind CoreDNS)"
+  kube patch deployment "${deployment}" -n "${KIND_NAMESPACE}" --type merge \
     --patch "$(cat <<EOF
 spec:
   template:
@@ -422,6 +425,21 @@ spec:
             - postgres
 EOF
 )"
+}
+
+# The controller reaches the stand-in server with the
+# hypershell-gateway-database-admin Secret.
+pin_controller_gateway_db_hosts() {
+  pin_stand_in_postgres_hosts hypershell-controller "$@"
+}
+
+# The web console BFF reaches the same server with the
+# hypershell-web-console-session-db Secret over verify-full against the same
+# SAN, so it gets the same hostAliases entry as the controller. Run it after
+# every apply of the web console Deployment, including the restores in
+# scripts/kind/swap-component.sh (hot-reload exit, swap up and swap down).
+pin_web_console_session_db_hosts() {
+  pin_stand_in_postgres_hosts hypershell-web-console "$@"
 }
 
 # --- cloud-provider-kind SHA tracking ---
