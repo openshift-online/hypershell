@@ -77,15 +77,18 @@ var ErrShellCompletion = fmt.Errorf("shell completion needs the installed hsctl:
 	"install hsctl from the console page %s to use it", InstallPage)
 
 // IsShellCompletionRequest reports whether argv names Cobra's hidden shell
-// completion command before any "--".
+// completion command. Cobra runs that command only when it is the first
+// argument that is not a flag (the root command has no flag that takes a
+// separate value), so `hsctl get gateway __complete` stays a normal lookup.
 func IsShellCompletionRequest(argv []string) bool {
 	for _, arg := range argv {
 		if arg == "--" {
 			return false
 		}
-		if arg == cobra.ShellCompRequestCmd || arg == cobra.ShellCompNoDescRequestCmd {
-			return true
+		if strings.HasPrefix(arg, "-") {
+			continue
 		}
+		return arg == cobra.ShellCompRequestCmd || arg == cobra.ShellCompNoDescRequestCmd
 	}
 	return false
 }

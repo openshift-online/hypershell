@@ -127,7 +127,9 @@ func TestIsShellCompletionRequest(t *testing.T) {
 	}{
 		{[]string{"__complete", "get", ""}, true},
 		{[]string{"__completeNoDesc", "get"}, true},
+		{[]string{"--help=false", "__complete", "get"}, true},
 		{[]string{"get", "gateways"}, false},
+		{[]string{"get", "gateway", "__complete"}, false},
 		{[]string{"create", "gateway", "--name", "x", "--", "__complete"}, false},
 		{nil, false},
 	} {

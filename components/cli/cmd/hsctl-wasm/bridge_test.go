@@ -380,13 +380,13 @@ func TestStateChangingRequestsAreNotRetried(t *testing.T) {
 	}
 }
 
-// Verifies: CLI-WASM-04.01, CLI-WASM-06
 // Verifies: CLI-WASM-04
 func TestShellCompletionRequestIsRefused(t *testing.T) {
 	rec := install(t)
 	for _, argv := range [][]string{
 		{"__complete", "get", ""},
 		{"__completeNoDesc", "get", ""},
+		{"--help=false", "__complete", "get", ""},
 	} {
 		res := run(t, argv...)
 		if res.exitCode != 1 {
@@ -401,6 +401,7 @@ func TestShellCompletionRequestIsRefused(t *testing.T) {
 	}
 }
 
+// Verifies: CLI-WASM-04.01, CLI-WASM-06
 func TestLoginExplainsTheBrowserSession(t *testing.T) {
 	rec := install(t)
 	res := run(t, "login")
