@@ -1099,6 +1099,36 @@ mandatory web-console completion gate.
 - WHEN the user switches "My operations / All operations" and the outcome filter
 - THEN the findings list SHALL update to match the selected scope and outcome
 
+---
+
+### Requirement: WEB-GLIS-27 -- Service Accounts Tab Without a Gateway Role
+
+The service-account API answers `404` both when the gateway does not exist and when the caller holds no gateway role on it. A `platform:admin` without a gateway-scoped binding is in the second case: it can open the gateway and its User access tab, but it cannot list service accounts (`platform/openshell-gateway-service-accounts.spec.md`, Authorization Model).
+
+When the service-account list returns `404`, the console SHALL check whether the signed-in user appears in the gateway's access list (`GET /gateways/{id}/access`, searched by the user's username). When the access list loads and does not include the user, the console SHALL show an inline info alert. The alert SHALL say that the user does not have access to the gateway's service accounts, name the gateway roles that grant it, note that platform administrators also need a gateway role, and point to the User access tab. It SHALL NOT show the generic load error.
+
+When the user appears in the access list, when the access check itself fails, or when the console has no signed-in username, the console SHALL keep the generic service-account load error with its retry action.
+
+#### Scenario: WEB-GLIS-27.01 -- Caller without a gateway role sees an access explanation
+
+- GIVEN a `platform:admin` with no binding on gw-1
+- WHEN they open the Service accounts tab and the list returns `404`
+- AND the access list for gw-1 does not include them
+- THEN the console SHALL show an info alert explaining that service accounts require a gateway role
+- AND it SHALL NOT show "Service accounts could not be loaded"
+
+#### Scenario: WEB-GLIS-27.02 -- Caller with a gateway role keeps the load error
+
+- GIVEN a user who holds a role on gw-1
+- WHEN the service-account list returns `404`
+- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
+
+#### Scenario: WEB-GLIS-27.03 -- Failed access check keeps the load error
+
+- GIVEN the service-account list returns `404`
+- WHEN the access-list check fails or no signed-in username is available
+- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
+
 ## Non-Goals
 
 - This specification does not add a Cluster type dropdown filter to the gateway list; that requires server-side filtering support.
