@@ -16,6 +16,9 @@ type Input struct {
 	GatewayID        string
 	GatewayNamespace string
 	GatewayEndpoint  string
+	// GatewayClusterID names the managed cluster that hosts the gateway. The
+	// control plane uses it to choose in-cluster or public-route access.
+	GatewayClusterID string
 	Issuer           string
 	GatewayClientID  string
 	Subject          string
@@ -102,6 +105,12 @@ func (s *service) Bootstrap(ctx context.Context, input Input) *APIError {
 		return &APIError{Status: http.StatusInternalServerError, Code: "default_workspace_bootstrap_audit_failed", Message: "Default-workspace bootstrap could not be recorded"}
 	}
 	if bootstrapErr != nil {
+		slog.WarnContext(ctx, "Default-workspace bootstrap failed",
+			"gateway_id", input.GatewayID,
+			"gateway_cluster_id", input.GatewayClusterID,
+			"subject_type", input.SubjectType,
+			"reason", pb.BootstrapFailureReason(bootstrapErr),
+		)
 		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: pb.BootstrapFailureMessage(bootstrapErr)}
 	}
 	return nil
@@ -124,7 +133,12 @@ func (s *service) ListWorkspaceVisibility(ctx context.Context, input Input) (Wor
 	}
 	visibility, err := s.provisioner.ListWorkspaceVisibility(ctx, input)
 	if err != nil {
-		return WorkspaceVisibility{}, &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: "OpenShell workspace memberships are unavailable"}
+		slog.WarnContext(ctx, "Workspace visibility lookup failed",
+			"gateway_id", input.GatewayID,
+			"gateway_cluster_id", input.GatewayClusterID,
+			"reason", pb.BootstrapFailureReason(err),
+		)
+		return WorkspaceVisibility{}, &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: pb.WorkspaceVisibilityFailureMessage(err)}
 	}
 	return visibility, nil
 }

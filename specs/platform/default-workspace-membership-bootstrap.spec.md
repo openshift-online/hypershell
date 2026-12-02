@@ -309,3 +309,42 @@ If OpenShell cannot return the gateway-scoped membership data, the affected list
 - WHEN an authorized caller requests that list
 - THEN the API SHALL return a retryable error
 - AND the response SHALL NOT present an empty `workspaces` array as successful data
+
+### Requirement: GTW-BOOT-09 -- Gateways on Other Managed Clusters
+
+The API server sends every `AddMember` and workspace-visibility call to the control plane on its own Cloud Hub cluster. A gateway can run on a different managed cluster (`global-architecture.spec.md`), where that control plane cannot resolve in-cluster DNS or read the gateway's Secrets. The API server SHALL send the gateway's `cluster_id` and public route address with each call.
+
+When the gateway's `cluster_id` matches the control plane's registered cluster ID, the control plane SHALL reach the gateway through in-cluster DNS with the gateway's client TLS Secret and SHALL manage the gateway bootstrap admin as GTW-BOOT-01 describes.
+
+When the gateway's `cluster_id` names a different managed cluster, the control plane SHALL:
+
+- reach the gateway through its public `https` route address, verifying the server certificate with the system trust store and presenting no client certificate (`openshell-gateway-tls.spec.md`, OSG-TLS-05)
+- read the gateway bootstrap admin's client and credential from Keycloak, only after confirming the client is the HyperShell-managed bootstrap admin for that gateway
+- NOT create, replace, delete, or store the gateway bootstrap admin or any Secret for that gateway; the control plane on the gateway's own cluster owns that lifecycle
+- hold the credential only in memory, and SHALL NOT log it (GTW-BOOT-02)
+
+When the request carries no `cluster_id`, the control plane SHALL use the in-cluster behavior, so an older API server keeps working during a rollout. When the request carries a `cluster_id` but the control plane has not yet registered its own, the call SHALL fail with a retryable unavailable error.
+
+Every failed call SHALL be logged on the control plane and the API server with the gateway ID, gateway `cluster_id`, and a stable failure reason, so a cross-cluster failure can be told apart from a gateway rejection.
+
+#### Scenario: GTW-BOOT-09.01 -- Gateway on another managed cluster uses its public route
+
+- GIVEN gw-1 runs on managed cluster `aws-spoke` and has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND the API server's control plane is registered as cluster `hub`
+- WHEN an authorized caller lists gw-1 service accounts
+- THEN the hub control plane SHALL call gw-1's public route with a token for gw-1's bootstrap admin
+- AND SHALL NOT read or write any Secret in its own cluster for gw-1
+
+#### Scenario: GTW-BOOT-09.02 -- Missing remote bootstrap admin is reported, not created
+
+- GIVEN gw-1 runs on managed cluster `aws-spoke`
+- AND Keycloak has no bootstrap admin client for gw-1
+- WHEN the hub control plane receives a workspace call for gw-1
+- THEN it SHALL fail with reason `ADMIN_UNAVAILABLE`
+- AND SHALL NOT provision a bootstrap admin for gw-1
+
+#### Scenario: GTW-BOOT-09.03 -- Local gateway keeps the in-cluster route
+
+- GIVEN gw-2 runs on the same managed cluster as the API server's control plane
+- WHEN an authorized caller grants a user the gateway `user` tier on gw-2
+- THEN the control plane SHALL call gw-2 through in-cluster DNS with gw-2's client TLS Secret

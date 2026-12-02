@@ -126,3 +126,23 @@ func (f *fakeProvisioner) ListWorkspaceMemberships(context.Context, Input) ([]Wo
 func (f *fakeProvisioner) ListWorkspaceVisibility(context.Context, Input) (WorkspaceVisibility, error) {
 	return WorkspaceVisibility{}, f.err
 }
+
+func TestWorkspaceVisibilityReportsRecognizedFailureDetails(t *testing.T) {
+	provisioner := &fakeProvisioner{err: pb.BootstrapFailureStatus(pb.BootstrapGatewayConnection)}
+	input := validInput()
+	input.Subject, input.SubjectType, input.Role = "", "", ""
+	_, problem := NewService(&fakeDao{}, provisioner).ListWorkspaceVisibility(t.Context(), input)
+	if problem == nil || problem.Code != "workspace_visibility_unavailable" ||
+		problem.Message != "HyperShell could not connect to the OpenShell gateway to read workspace memberships." {
+		t.Fatalf("ListWorkspaceVisibility() problem = %#v", problem)
+	}
+}
+
+func TestBootstrapFailureReasonIsSafeToLog(t *testing.T) {
+	if got := pb.BootstrapFailureReason(pb.BootstrapFailureStatus(pb.BootstrapAdminUnavailable)); got != "ADMIN_UNAVAILABLE" {
+		t.Fatalf("BootstrapFailureReason() = %q", got)
+	}
+	if got := pb.BootstrapFailureReason(errors.New("private detail")); got != "Unknown" {
+		t.Fatalf("BootstrapFailureReason() = %q, want status code name", got)
+	}
+}

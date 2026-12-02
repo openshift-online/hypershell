@@ -21,12 +21,11 @@ type cachedAccessToken struct {
 
 func (m *Manager) accessToken(ctx context.Context, issuer string, admin *bootstrapAdmin) (string, error) {
 	cacheKey := admin.ClientUUID
-	if cached, ok := m.tokenCache.Load(cacheKey); ok {
-		token := cached.(*cachedAccessToken)
-		if time.Now().Before(token.expiresAt) {
-			return token.token, nil
-		}
-		m.tokenCache.Delete(cacheKey)
+	if token, ok := m.cachedAccessToken(cacheKey); ok {
+		return token, nil
+	}
+	if admin.ClientSecret == "" {
+		return "", errors.New("gateway bootstrap-admin credential is unavailable")
 	}
 
 	form := url.Values{
@@ -68,4 +67,18 @@ func (m *Manager) accessToken(ctx context.Context, issuer string, admin *bootstr
 
 func errInvalidGatewayEndpoint() error {
 	return errors.New("gateway endpoint must be an absolute http or https URL")
+}
+
+// cachedAccessToken returns an unexpired cached token for the admin client.
+func (m *Manager) cachedAccessToken(clientUUID string) (string, bool) {
+	cached, ok := m.tokenCache.Load(clientUUID)
+	if !ok {
+		return "", false
+	}
+	token := cached.(*cachedAccessToken)
+	if time.Now().Before(token.expiresAt) {
+		return token.token, true
+	}
+	m.tokenCache.Delete(clientUUID)
+	return "", false
 }

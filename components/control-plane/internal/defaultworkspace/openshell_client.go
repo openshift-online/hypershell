@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -30,8 +31,8 @@ func NewGRPCOpenShellClient(kube kubernetes.Interface) *GRPCOpenShellClient {
 	return &GRPCOpenShellClient{kube: kube}
 }
 
-func (c *GRPCOpenShellClient) AddMember(ctx context.Context, endpoint, namespace, accessToken, subject, role string) error {
-	target, transportCredentials, err := c.grpcTarget(ctx, endpoint, namespace)
+func (c *GRPCOpenShellClient) AddMember(ctx context.Context, gateway GatewayTarget, accessToken, subject, role string) error {
+	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
 	if err != nil {
 		return err
 	}
@@ -49,7 +50,7 @@ func (c *GRPCOpenShellClient) AddMember(ctx context.Context, endpoint, namespace
 	_, err = openshellv1.NewOpenShellClient(connection).AddWorkspaceMember(callCtx, &openshellv1.AddWorkspaceMemberRequest{
 		WorkspaceScope:   &datamodelv1.WorkspaceSelector{Selection: &datamodelv1.WorkspaceSelector_Workspace{Workspace: "default"}},
 		PrincipalSubject: subject, Role: workspaceRole,
-		RequestId: bootstrapRequestID(namespace, subject, role),
+		RequestId: bootstrapRequestID(gateway.Namespace, subject, role),
 	})
 	if status.Code(err) == codes.AlreadyExists {
 		return nil
@@ -58,9 +59,9 @@ func (c *GRPCOpenShellClient) AddMember(ctx context.Context, endpoint, namespace
 }
 
 func (c *GRPCOpenShellClient) HasWorkspaceMember(
-	ctx context.Context, endpoint, namespace, accessToken, workspace, subject string,
+	ctx context.Context, gateway GatewayTarget, accessToken, workspace, subject string,
 ) (bool, error) {
-	target, transportCredentials, err := c.grpcTarget(ctx, endpoint, namespace)
+	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
 	if err != nil {
 		return false, err
 	}
@@ -94,8 +95,8 @@ func (c *GRPCOpenShellClient) HasWorkspaceMember(
 	}
 }
 
-func (c *GRPCOpenShellClient) ListWorkspaceVisibility(ctx context.Context, endpoint, namespace, accessToken string) (WorkspaceVisibility, error) {
-	target, transportCredentials, err := c.grpcTarget(ctx, endpoint, namespace)
+func (c *GRPCOpenShellClient) ListWorkspaceVisibility(ctx context.Context, gateway GatewayTarget, accessToken string) (WorkspaceVisibility, error) {
+	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
 	if err != nil {
 		return WorkspaceVisibility{}, err
 	}
@@ -161,14 +162,17 @@ func bootstrapRequestID(namespace, subject, role string) string {
 	)
 }
 
-func (c *GRPCOpenShellClient) grpcTarget(ctx context.Context, endpoint, namespace string) (string, credentials.TransportCredentials, error) {
-	parsed, err := url.Parse(strings.TrimSpace(endpoint))
+func (c *GRPCOpenShellClient) grpcTarget(ctx context.Context, gateway GatewayTarget) (string, credentials.TransportCredentials, error) {
+	parsed, err := url.Parse(strings.TrimSpace(gateway.Endpoint))
 	if err != nil || parsed.Host == "" {
 		return "", nil, errInvalidGatewayEndpoint()
 	}
+	if gateway.Public {
+		return publicGRPCTarget(parsed)
+	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "https":
-		clientCertificate, rootCAs, err := c.clientTLS(ctx, namespace)
+		clientCertificate, rootCAs, err := c.clientTLS(ctx, gateway.Namespace)
 		if err != nil {
 			return "", nil, fmt.Errorf("%w: %w", errGatewayTLS, err)
 		}
@@ -197,4 +201,19 @@ func (c *GRPCOpenShellClient) clientTLS(ctx context.Context, namespace string) (
 		return tls.Certificate{}, nil, fmt.Errorf("gateway client TLS secret %s/%s contains no valid CA certificates", namespace, clientTLSSecretName)
 	}
 	return clientCertificate, rootCAs, nil
+}
+
+// publicGRPCTarget dials a gateway's public route. The route serves a publicly
+// trusted certificate and does not ask for a client certificate (OSG-TLS-05),
+// so the system trust store verifies it and no gateway Secret is read.
+func publicGRPCTarget(endpoint *url.URL) (string, credentials.TransportCredentials, error) {
+	if !strings.EqualFold(endpoint.Scheme, "https") {
+		return "", nil, errPublicEndpointRequired
+	}
+	host := endpoint.Host
+	if endpoint.Port() == "" {
+		host = net.JoinHostPort(endpoint.Hostname(), "443")
+	}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: endpoint.Hostname()}
+	return "passthrough:///" + host, credentials.NewTLS(tlsConfig), nil
 }

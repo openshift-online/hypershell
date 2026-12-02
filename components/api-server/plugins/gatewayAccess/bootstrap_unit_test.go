@@ -252,8 +252,8 @@ func newBootstrapTestDeps() *bootstrapTestDeps {
 func expectedBootstrapInput(gatewayID string) defaultWorkspaceBootstrap.Input {
 	return defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: "gateway-namespace",
-		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
-		GatewayClientID: "gateway-client", Subject: "target-subject",
+		GatewayEndpoint: "https://gateway.example:443", GatewayClusterID: "aws-spoke",
+		Issuer: "https://issuer.example/realms/hypershell", GatewayClientID: "gateway-client", Subject: "target-subject",
 		SubjectType: defaultWorkspaceBootstrap.SubjectTypeUser, Role: "user",
 	}
 }
@@ -387,7 +387,7 @@ func (f fakeGatewayLookup) Get(context.Context, string) (*gateways.Gateway, *tre
 	route := "grpcs://gateway.example:443"
 	conditions := `[{"type":"DefaultWorkspaceBootstrapReady","condition_status":"Complete"}]`
 	return &gateways.Gateway{
-		Namespace: "gateway-namespace", Oidc: &oidc, RouteAddress: &route,
+		ClusterId: "aws-spoke", Namespace: "gateway-namespace", Oidc: &oidc, RouteAddress: &route,
 		ProvisioningConditions: &conditions,
 	}, nil
 }

@@ -467,7 +467,7 @@ func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subj
 	}
 	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
-		Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
 		SubjectType: defaultWorkspaceBootstrap.SubjectTypeUser, Role: "user",
 	})
 	return fromBootstrapProblem(problem)
@@ -526,7 +526,7 @@ func (s *service) enrichWorkspaceVisibility(ctx context.Context, gatewayID strin
 
 	visibility, problem := s.bootstrap.ListWorkspaceVisibility(ctx, defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
-		Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
 	})
 	if problem != nil {
 		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, fromBootstrapProblem(problem)

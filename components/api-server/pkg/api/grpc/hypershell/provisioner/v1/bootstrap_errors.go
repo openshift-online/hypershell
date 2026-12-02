@@ -29,14 +29,59 @@ func BootstrapFailureStatus(reason BootstrapFailure) error {
 	return withDetails.Err()
 }
 
-// BootstrapFailureMessage translates only recognized details into public messages.
-func BootstrapFailureMessage(err error) string {
+// BootstrapFailureReason returns the stable reason carried by err, or the gRPC
+// status code name when the error carries no recognized reason. The value is
+// safe to log: it never contains provider or credential detail.
+func BootstrapFailureReason(err error) string {
+	if reason, ok := bootstrapFailure(err); ok {
+		return string(reason)
+	}
+	return status.Code(err).String()
+}
+
+func bootstrapFailure(err error) (BootstrapFailure, bool) {
 	for _, detail := range status.Convert(err).Details() {
 		info, ok := detail.(*errdetails.ErrorInfo)
-		if !ok || info.GetDomain() != bootstrapErrorDomain {
-			continue
+		if ok && info.GetDomain() == bootstrapErrorDomain {
+			return BootstrapFailure(info.GetReason()), true
 		}
-		switch BootstrapFailure(info.GetReason()) {
+	}
+	return "", false
+}
+
+// WorkspaceVisibilityFailureMessage translates only recognized details into
+// public messages for a failed workspace-membership lookup.
+func WorkspaceVisibilityFailureMessage(err error) string {
+	if reason, ok := bootstrapFailure(err); ok {
+		switch reason {
+		case BootstrapAdminUnavailable:
+			return "HyperShell could not find the gateway's bootstrap admin credentials to read workspace memberships."
+		case BootstrapAdminAuthentication:
+			return "HyperShell could not sign in to Keycloak as the gateway's bootstrap admin to read workspace memberships."
+		case BootstrapGatewayConnection:
+			return "HyperShell could not connect to the OpenShell gateway to read workspace memberships."
+		case BootstrapGatewayUnsupported:
+			return "The OpenShell gateway does not support listing workspace memberships."
+		case BootstrapGatewayDenied:
+			return "The OpenShell gateway denied the bootstrap admin's request to read workspace memberships."
+		case BootstrapWorkspaceRejected:
+			return "The OpenShell gateway rejected the request to read workspace memberships."
+		}
+	}
+	switch status.Code(err) {
+	case codes.DeadlineExceeded:
+		return "The request to read workspace memberships timed out."
+	case codes.Unavailable:
+		return "HyperShell could not reach the service that reads workspace memberships."
+	default:
+		return "OpenShell workspace memberships are unavailable."
+	}
+}
+
+// BootstrapFailureMessage translates only recognized details into public messages.
+func BootstrapFailureMessage(err error) string {
+	if reason, ok := bootstrapFailure(err); ok {
+		switch reason {
 		case BootstrapAdminUnavailable:
 			return "HyperShell could not prepare the gateway's bootstrap admin credentials."
 		case BootstrapAdminAuthentication:

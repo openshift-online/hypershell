@@ -1211,7 +1211,7 @@ func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gateway *gatewa
 	}
 	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
 		GatewayID: gateway.ID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
-		Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
 		SubjectType: defaultWorkspaceBootstrap.SubjectTypeServiceAccount, Role: "user",
 	})
 	if problem == nil {
@@ -1238,7 +1238,7 @@ func (s *service) enrichWorkspaceVisibility(ctx context.Context, gateway *gatewa
 	}
 	memberships, problem := s.bootstrap.ListWorkspaceMemberships(ctx, defaultWorkspaceBootstrap.Input{
 		GatewayID: gateway.ID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
-		Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
 	})
 	if problem != nil {
 		return &APIError{Status: problem.Status, Code: problem.Code, Message: problem.Message}

@@ -3,6 +3,7 @@ package serviceaccountprovisioner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -41,6 +42,7 @@ func TestBootstrapDefaultWorkspaceForwardsRequestAndMapsErrorsSafely(t *testing.
 		GatewayId: "gateway-id", GatewayNamespace: "gateway-namespace",
 		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
 		GatewayClientId: "gateway-client", Subject: "subject-id", SubjectType: "user", Role: "user",
+		GatewayClusterId: "aws-spoke",
 	})
 	if status.Code(err) != codes.Internal {
 		t.Fatalf("BootstrapDefaultWorkspace() code = %s, want Internal", status.Code(err))
@@ -53,11 +55,35 @@ func TestBootstrapDefaultWorkspaceForwardsRequestAndMapsErrorsSafely(t *testing.
 			GatewayID: "gateway-id", GatewayNamespace: "gateway-namespace",
 			Issuer: "https://issuer.example/realms/hypershell", GatewayClientID: "gateway-client",
 		},
-		Endpoint: "https://gateway.example:443", Subject: "subject-id",
+		Endpoint: "https://gateway.example:443", GatewayClusterID: "aws-spoke", Subject: "subject-id",
 		SubjectType: "user", Role: "user",
 	}
 	if bootstrapper.request != want {
 		t.Fatalf("bootstrapper request = %#v, want %#v", bootstrapper.request, want)
+	}
+}
+
+func TestListWorkspaceMembershipsForwardsGatewayCluster(t *testing.T) {
+	bootstrapper := &fakeBootstrapper{}
+	server := NewServerWithDefaultWorkspace(&fakeProvider{configured: true}, bootstrapper)
+
+	if _, err := server.ListWorkspaceMemberships(t.Context(), &pb.ListWorkspaceMembershipsRequest{
+		GatewayId: "gateway-id", GatewayNamespace: "gateway-namespace",
+		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
+		GatewayClientId: "gateway-client", GatewayClusterId: "aws-spoke",
+	}); err != nil {
+		t.Fatalf("ListWorkspaceMemberships() error = %v", err)
+	}
+	if bootstrapper.visibilityRequest.GatewayClusterID != "aws-spoke" ||
+		bootstrapper.visibilityRequest.Endpoint != "https://gateway.example:443" {
+		t.Fatalf("visibility request = %#v", bootstrapper.visibilityRequest)
+	}
+}
+
+func TestUnregisteredControlPlaneIsRetryable(t *testing.T) {
+	err := defaultWorkspaceError(fmt.Errorf("route: %w", defaultworkspace.ErrControlPlaneNotRegistered))
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("defaultWorkspaceError() code = %s, want Unavailable", status.Code(err))
 	}
 }
 
@@ -149,8 +175,9 @@ type fakeProvider struct {
 }
 
 type fakeBootstrapper struct {
-	request defaultworkspace.MemberRequest
-	err     error
+	request           defaultworkspace.MemberRequest
+	visibilityRequest defaultworkspace.VisibilityRequest
+	err               error
 }
 
 func (f *fakeBootstrapper) Configured() bool { return true }
@@ -164,7 +191,8 @@ func (f *fakeBootstrapper) ListWorkspaceMemberships(context.Context, defaultwork
 	return nil, f.err
 }
 
-func (f *fakeBootstrapper) ListWorkspaceVisibility(context.Context, defaultworkspace.VisibilityRequest) (defaultworkspace.WorkspaceVisibility, error) {
+func (f *fakeBootstrapper) ListWorkspaceVisibility(_ context.Context, request defaultworkspace.VisibilityRequest) (defaultworkspace.WorkspaceVisibility, error) {
+	f.visibilityRequest = request
 	return defaultworkspace.WorkspaceVisibility{}, f.err
 }
 

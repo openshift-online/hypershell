@@ -119,6 +119,7 @@ func TestCreateBootstrapsDefaultWorkspaceForOpenShellUsersOnly(t *testing.T) {
 			if test.want {
 				if bootstrap.input.GatewayID != "gateway-id" || bootstrap.input.GatewayNamespace != testGateway().Namespace ||
 					bootstrap.input.GatewayEndpoint != "https://gateway.example:443" ||
+					bootstrap.input.GatewayClusterID != "aws-spoke" ||
 					bootstrap.input.Issuer != "https://issuer.example/realms/hypershell" ||
 					bootstrap.input.GatewayClientID != "gateway-client" || bootstrap.input.Subject != "subject-id" ||
 					bootstrap.input.SubjectType != defaultWorkspaceBootstrap.SubjectTypeServiceAccount ||
@@ -208,6 +209,9 @@ func TestListEnrichesWorkspaceVisibilityForUserAccountsOnly(t *testing.T) {
 	items, _, _, problem := svc.List(t.Context(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil {
 		t.Fatalf("List() problem = %#v", problem)
+	}
+	if bootstrap.listInput.GatewayClusterID != "aws-spoke" || bootstrap.listInput.GatewayEndpoint != "https://gateway.example:443" {
+		t.Fatalf("workspace visibility input = %#v, want the gateway's cluster and public endpoint", bootstrap.listInput)
 	}
 	workspacesByName := make(map[string][]string, len(items))
 	for _, item := range items {
@@ -1377,6 +1381,7 @@ func testGateway() *gateways.Gateway {
 	conditions := `[{"type":"DefaultWorkspaceBootstrapReady","condition_status":"Complete"}]`
 	gateway := &gateways.Gateway{Name: "gateway", Phase: &phase, Status: &status, RouteAddress: &route, Oidc: stringPointer(string(oidc)), ProvisioningConditions: &conditions}
 	gateway.ID = "gateway-id"
+	gateway.ClusterId = "aws-spoke"
 	return gateway
 }
 

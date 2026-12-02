@@ -101,3 +101,31 @@ func clientTLSSecret(t *testing.T) *corev1.Secret {
 		},
 	}
 }
+
+func TestPublicGatewayTargetUsesSystemTrustWithoutReadingSecrets(t *testing.T) {
+	client := NewGRPCOpenShellClient(fake.NewSimpleClientset())
+
+	target, credentials, err := client.grpcTarget(t.Context(), GatewayTarget{
+		Endpoint: "https://gw-1.apps.aws.example.com", Namespace: "gateway-namespace", Public: true,
+	})
+	if err != nil {
+		t.Fatalf("grpcTarget() error = %v", err)
+	}
+	if target != "passthrough:///gw-1.apps.aws.example.com:443" {
+		t.Fatalf("grpcTarget() target = %q", target)
+	}
+	if credentials.Info().SecurityProtocol != "tls" {
+		t.Fatalf("grpcTarget() security protocol = %q, want tls", credentials.Info().SecurityProtocol)
+	}
+}
+
+func TestPublicGatewayTargetRejectsPlaintext(t *testing.T) {
+	client := NewGRPCOpenShellClient(fake.NewSimpleClientset())
+
+	_, _, err := client.grpcTarget(t.Context(), GatewayTarget{
+		Endpoint: "http://gw-1.apps.aws.example.com:80", Namespace: "gateway-namespace", Public: true,
+	})
+	if err == nil {
+		t.Fatal("grpcTarget() error = nil, want plaintext public route rejected")
+	}
+}
