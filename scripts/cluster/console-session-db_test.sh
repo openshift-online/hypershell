@@ -123,6 +123,7 @@ printf -- '-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n' >
 FAKE_CALLS="${WORKDIR}/calls"
 FAKE_SQL="${WORKDIR}/sql"
 FAKE_CREATE="${WORKDIR}/create"
+FAKE_PASSWORD="${WORKDIR}/password"
 FAKE_EXISTING=""
 FAKE_GET_FAILS=""
 FAKE_EXEC_FAILS=""
@@ -141,6 +142,9 @@ fake_kube() {
     fi
   elif [[ "$1" == "create" ]]; then
     printf '%s\n' "$@" > "${FAKE_CREATE}"
+    if [[ " $* " == *" --from-file=password=/dev/stdin "* ]]; then
+      cat > "${FAKE_PASSWORD}"
+    fi
     printf 'kind: Secret\n'
   elif [[ "$1" == "apply" ]]; then
     cat > /dev/null
@@ -149,7 +153,7 @@ fake_kube() {
 
 reset_fake() {
   : > "${FAKE_CALLS}"
-  rm -f "${FAKE_SQL}" "${FAKE_CREATE}"
+  rm -f "${FAKE_SQL}" "${FAKE_CREATE}" "${FAKE_PASSWORD}"
 }
 
 run_ensure() {
@@ -174,7 +178,10 @@ assert_contains "${create_args}" "--from-literal=host=postgres.external-cloud-db
 assert_contains "${create_args}" "--from-literal=port=5432" "Secret port"
 assert_contains "${create_args}" "--from-literal=dbname=hypershell_console_sessions" "Secret dbname"
 assert_contains "${create_args}" "--from-literal=user=hypershell_console_sessions" "Secret user"
-assert_contains "${create_args}" "--from-literal=password=${existing_pw}" "Secret keeps the existing password"
+assert_eq "${existing_pw}" "$(cat "${FAKE_PASSWORD}")" "Secret keeps the existing password"
+assert_contains "${create_args}" "--from-file=password=/dev/stdin" "Secret password is read from stdin"
+assert_not_contains "$(cat "${FAKE_CALLS}")" "${existing_pw}" \
+  "password never appears on a kubectl command line"
 assert_contains "${create_args}" "--from-literal=sslmode=verify-full" "Secret pins verify-full"
 assert_contains "${create_args}" "--from-file=sslrootcert=${CA_FILE}" "Secret carries the CA as sslrootcert"
 assert_contains "${create_args}" "--dry-run=client" "Secret is applied, not created-or-skipped"
@@ -182,7 +189,7 @@ assert_contains "${create_args}" "--dry-run=client" "Secret is applied, not crea
 reset_fake
 FAKE_EXISTING=""
 assert_ok "first run generates a password" run_ensure
-generated="$(grep -o -- '--from-literal=password=[0-9a-f]*' "${FAKE_CREATE}" | cut -d= -f3)"
+generated="$(cat "${FAKE_PASSWORD}")"
 assert_ok "first-run password is a generated value" console_session_db_password_ok "${generated}"
 assert_contains "$(cat "${FAKE_SQL}")" "\\set password '${generated}'" "role gets the same password as the Secret"
 

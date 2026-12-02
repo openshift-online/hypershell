@@ -57,7 +57,7 @@ console_session_db_password() {
 # psql script that creates or updates the login role and database, revokes
 # PUBLIC access, and fails (ON_ERROR_STOP) if the role is over-privileged. Run it
 # as a superuser connected to the maintenance database. The password travels on
-# stdin, never on a command line.
+# stdin to psql and to kubectl, never on a command line.
 console_session_db_sql() {
   local dbname="$1" role="$2" password="$3" platform_db="$4"
   local name
@@ -158,13 +158,16 @@ ensure_console_session_database() {
   fi
 
   info "Creating Secret ${CONSOLE_SESSION_DB_SECRET} in ${ns}..."
-  if ! "${kube_fn}" create secret generic "${CONSOLE_SESSION_DB_SECRET}" \
+  # The password reaches kubectl on stdin: a --from-literal value would be
+  # visible in the process list, and a temporary file could outlive an
+  # interrupted run.
+  if ! printf '%s' "${password}" | "${kube_fn}" create secret generic "${CONSOLE_SESSION_DB_SECRET}" \
     -n "${ns}" \
     --from-literal=host="${host}" \
     --from-literal=port="5432" \
     --from-literal=dbname="${CONSOLE_SESSION_DB_NAME}" \
     --from-literal=user="${CONSOLE_SESSION_DB_ROLE}" \
-    --from-literal=password="${password}" \
+    --from-file=password=/dev/stdin \
     --from-literal=sslmode="verify-full" \
     --from-file=sslrootcert="${ca_file}" \
     --dry-run=client -o yaml | "${kube_fn}" apply -f - >/dev/null; then

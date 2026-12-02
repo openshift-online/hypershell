@@ -507,7 +507,14 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
     ping: () => withTimeout(() => repository.ping(), timeoutMs),
     refresh(sessionId, staleAccessToken, force) {
       // In-process single-flight keeps a burst on one replica off the lock.
-      const flightKey = `${force ? "1" : "0"}:${staleAccessToken}:${sessionId}`;
+      // A digest keeps the key small however large the access token is.
+      const flightKey = createHash("sha256")
+        .update(force ? "1" : "0")
+        .update("\0")
+        .update(sessionId)
+        .update("\0")
+        .update(staleAccessToken)
+        .digest("base64url");
       const existing = inFlight.get(flightKey);
       if (existing) {
         return existing;

@@ -14,6 +14,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings=0",
     "start": "node dist/bff/src/index.js",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:run": "vitest run",
     "typecheck": "tsc --project tsconfig.json --noEmit && tsc --project tsconfig.test.json --noEmit"
   },

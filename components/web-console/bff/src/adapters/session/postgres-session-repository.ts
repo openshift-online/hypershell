@@ -59,9 +59,61 @@ async function storeCall<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * pg reads a per-query `query_timeout` that overrides the pool default, but
+ * its type declarations do not include the field.
+ */
+interface TimedQueryConfig extends pg.QueryConfig {
+  query_timeout: number;
+}
+
+/** Default connections for lookups, writes, sweeps, and readiness. */
+export const DEFAULT_MAX_CONNECTIONS = 10;
+/**
+ * Default connections that refresh locks may hold. A refresh keeps its
+ * connection and transaction open across the IdP exchange, so it draws from a
+ * separate pool: a slow identity provider can exhaust only this pool, never
+ * the connections that session lookups and readiness use.
+ */
+export const DEFAULT_MAX_REFRESH_CONNECTIONS = 4;
+
+/**
+ * Runs `use` with a client checked out of `pool`. pg-pool removes its error
+ * listener while a client is checked out, so a connection the server ends
+ * between queries (idle transaction timeout, failover, termination) would
+ * raise an unhandled 'error' event and stop the process; this listener keeps
+ * it a store failure. A failed checkout destroys the connection instead of
+ * returning it to the pool, which also releases any row lock still held.
+ */
+async function withClient<T>(
+  pool: pg.Pool,
+  use: (client: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await storeCall(() => pool.connect());
+  let broken = false;
+  const onError = (): void => {
+    broken = true;
+  };
+  client.on("error", onError);
+  try {
+    return await use(client);
+  } catch (error) {
+    broken = true;
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.removeListener("error", onError);
+    client.release(broken);
+  }
+}
+
 export interface PostgresSessionRepositoryOptions {
-  /** Overrides pool construction, for tests. */
-  pool?: pg.Pool;
+  /** Replaces the connection settings built from the Secret, for tests. */
+  connection?: pg.PoolConfig;
+  /** Maximum connections for lookups, writes, sweeps, and readiness. */
+  maxConnections?: number;
+  /** Maximum connections held by refresh locks (SEC-OIDC-15). */
+  maxRefreshConnections?: number;
 }
 
 /**
@@ -72,31 +124,43 @@ export function createPostgresSessionRepository(
   database: SessionDatabaseConfig,
   options: PostgresSessionRepositoryOptions = {},
 ): SessionRepository {
-  const pool =
-    options.pool ??
-    new pg.Pool({
+  const connection: pg.PoolConfig = options.connection ?? {
+    database: database.database,
+    host: database.host,
+    password: database.password,
+    port: database.port,
+    ssl: {
+      ca: database.sslRootCert,
+      rejectUnauthorized: true,
+      servername: database.host,
+    },
+    user: database.user,
+  };
+  const newPool = (max: number): pg.Pool => {
+    const created = new pg.Pool({
       application_name: "hypershell-web-console",
+      ...connection,
+      // An exhausted pool is a store failure after the operation timeout, not
+      // an unbounded wait (SEC-OIDC-16).
       connectionTimeoutMillis: STORE_OPERATION_TIMEOUT_MS,
-      database: database.database,
-      host: database.host,
       idleTimeoutMillis: 30_000,
-      max: 10,
-      password: database.password,
-      port: database.port,
+      max,
       query_timeout: STORE_OPERATION_TIMEOUT_MS,
-      ssl: {
-        ca: database.sslRootCert,
-        rejectUnauthorized: true,
-        servername: database.host,
-      },
-      user: database.user,
     });
-  // An idle client error (server restart, network drop) must not crash the
-  // process; the next query reports the failure through the store.
-  pool.on("error", () => undefined);
+    // An idle client error (server restart, network drop) must not crash the
+    // process; the next query reports the failure through the store.
+    created.on("error", () => undefined);
+    return created;
+  };
+  const pool = newPool(options.maxConnections ?? DEFAULT_MAX_CONNECTIONS);
+  const refreshPool = newPool(
+    options.maxRefreshConnections ?? DEFAULT_MAX_REFRESH_CONNECTIONS,
+  );
 
   return {
-    close: () => pool.end(),
+    async close() {
+      await Promise.all([pool.end(), refreshPool.end()]);
+    },
     async delete(digest) {
       await storeCall(() =>
         pool.query("DELETE FROM console_sessions WHERE id_digest = $1", [
@@ -139,10 +203,8 @@ export function createPostgresSessionRepository(
       );
     },
     async migrate() {
-      const client = await storeCall(() => pool.connect());
-      let broken = false;
-      try {
-        await storeCall(async () => {
+      await withClient(pool, (client) =>
+        storeCall(async () => {
           await client.query("BEGIN");
           await client.query("SELECT pg_advisory_xact_lock($1)", [
             migrationLockKey,
@@ -168,14 +230,8 @@ export function createPostgresSessionRepository(
             );
           }
           await client.query("COMMIT");
-        });
-      } catch (error) {
-        broken = true;
-        await client.query("ROLLBACK").catch(() => undefined);
-        throw error;
-      } finally {
-        client.release(broken);
-      }
+        }),
+      );
     },
     async ping() {
       await storeCall(() => pool.query("SELECT 1"));
@@ -186,11 +242,7 @@ export function createPostgresSessionRepository(
       lockWaitMs: number,
       work: (locked: LockedSessionRow) => Promise<T>,
     ): Promise<T> {
-      const client = await storeCall(() => pool.connect());
-      // A failed transaction destroys the connection instead of returning it to
-      // the pool, which also releases a row lock the server may still hold.
-      let broken = false;
-      try {
+      return withClient(refreshPool, async (client) => {
         const row = await storeCall(async () => {
           await client.query("BEGIN");
           await client.query(
@@ -202,14 +254,16 @@ export function createPostgresSessionRepository(
           await client.query(
             `SET LOCAL idle_in_transaction_session_timeout = '${String(Math.floor(lockWaitMs) + 35_000)}ms'`,
           );
-          const result = await client.query<DbRow>({
+          // The lock wait may exceed the pool's default query timeout.
+          const lockQuery: TimedQueryConfig = {
             query_timeout: lockWaitMs + STORE_OPERATION_TIMEOUT_MS,
             text: `SELECT id_digest, data, created_at, expires_at
                      FROM console_sessions
                     WHERE id_digest = $1 AND expires_at > $2
                     FOR UPDATE`,
             values: [digest, new Date(nowMs)],
-          } as pg.QueryConfig);
+          };
+          const result = await client.query<DbRow>(lockQuery);
           return result.rows[0];
         });
         const value = await work({
@@ -235,13 +289,7 @@ export function createPostgresSessionRepository(
         });
         await storeCall(() => client.query("COMMIT"));
         return value;
-      } catch (error) {
-        broken = true;
-        await client.query("ROLLBACK").catch(() => undefined);
-        throw error;
-      } finally {
-        client.release(broken);
-      }
+      });
     },
   };
 }
