@@ -643,7 +643,10 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("ensure gateway bootstrap admin for %q: %w", gw.Name, err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
-		r.markBootstrapAdminReady(ctx, event.ResourceID)
+		// The lightweight path must add no update traffic for a converged
+		// gateway: an unconditional write emits a watch event that schedules
+		// this same reconcile again, forming a self-triggered loop.
+		r.markBootstrapAdminReady(ctx, event.ResourceID, gw)
 		if r.keycloakClient != nil && isGatewayKeycloakClientStatus(gw.GetStatus()) {
 			if err := r.updateGatewayStatus(ctx, event.ResourceID, ""); err != nil {
 				outcome = cpotel.OutcomeRetryable
@@ -869,7 +872,9 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		reconcileErr = fmt.Errorf("ensure gateway bootstrap admin for %q: %w", gw.Name, err)
 		return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 	}
-	r.markBootstrapAdminReady(ctx, event.ResourceID)
+	// Full provisioning reset every condition to Pending above (InitConditions),
+	// so the event snapshot is stale here: always write.
+	r.markBootstrapAdminReady(ctx, event.ResourceID, nil)
 
 	// Step 5: GatewayHealthy
 	gateway.SetCondition(conditions, gateway.ConditionGatewayHealthy, gateway.StatusInProgress, "")
@@ -1609,14 +1614,31 @@ func (r *GatewayReconciler) ensureBootstrapAdmin(ctx context.Context, gatewayID 
 	})
 }
 
-func (r *GatewayReconciler) markBootstrapAdminReady(ctx context.Context, gatewayID string) {
+// markBootstrapAdminReady records DefaultWorkspaceBootstrapReady as Complete.
+// When current is non-nil and already reports the condition Complete, it
+// skips the write. The API server merges conditions monotonically within a
+// generation, so a Complete value in a fresh snapshot cannot be stale for the
+// same generation. Pass nil when this pass itself reset the conditions.
+func (r *GatewayReconciler) markBootstrapAdminReady(ctx context.Context, gatewayID string, current *pb.Gateway) {
 	if r.bootstrapAdmin == nil || !r.bootstrapAdmin.Configured() {
+		return
+	}
+	if current != nil && bootstrapReadyComplete(current) {
 		return
 	}
 	r.updateProvisioningConditions(ctx, gatewayID, []gateway.ProvisioningCondition{{
 		Type:            gateway.ConditionDefaultWorkspaceBootstrapReady,
 		ConditionStatus: gateway.StatusComplete,
 	}})
+}
+
+func bootstrapReadyComplete(gw *pb.Gateway) bool {
+	for _, c := range gw.GetProvisioningConditions() {
+		if c.GetType() == gateway.ConditionDefaultWorkspaceBootstrapReady {
+			return c.GetConditionStatus() == pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE
+		}
+	}
+	return false
 }
 
 type StubGatewayReconciler struct{}

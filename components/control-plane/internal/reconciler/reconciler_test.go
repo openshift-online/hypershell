@@ -390,7 +390,7 @@ func TestMarkBootstrapAdminReadyPublishesCompatibilityCondition(t *testing.T) {
 	conn, server := newRecordingGatewayConn(t)
 	reconciler := &GatewayReconciler{grpcConn: conn, bootstrapAdmin: configuredBootstrapAdmin{}}
 
-	reconciler.markBootstrapAdminReady(t.Context(), "gateway-id")
+	reconciler.markBootstrapAdminReady(t.Context(), "gateway-id", nil)
 
 	updates := server.snapshot()
 	if len(updates) != 1 {
@@ -400,6 +400,47 @@ func TestMarkBootstrapAdminReadyPublishesCompatibilityCondition(t *testing.T) {
 	if len(conditions) != 1 || conditions[0].GetType() != gateway.ConditionDefaultWorkspaceBootstrapReady ||
 		conditions[0].GetConditionStatus() != pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE {
 		t.Fatalf("conditions = %#v, want completed default-workspace bootstrap condition", conditions)
+	}
+}
+
+func TestMarkBootstrapAdminReadySkipsWriteWhenAlreadyComplete(t *testing.T) {
+	conn, server := newRecordingGatewayConn(t)
+	reconciler := &GatewayReconciler{grpcConn: conn, bootstrapAdmin: configuredBootstrapAdmin{}}
+	gw := &pb.Gateway{ProvisioningConditions: []*pb.ProvisioningCondition{{
+		Type:            gateway.ConditionDefaultWorkspaceBootstrapReady,
+		ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE,
+	}}}
+
+	reconciler.markBootstrapAdminReady(t.Context(), "gateway-id", gw)
+
+	if updates := server.snapshot(); len(updates) != 0 {
+		t.Fatalf("updates = %d, want 0 for a converged gateway", len(updates))
+	}
+}
+
+func TestMarkBootstrapAdminReadyWritesWhenNotComplete(t *testing.T) {
+	cases := map[string]*pb.Gateway{
+		"missing": {ProvisioningConditions: []*pb.ProvisioningCondition{{
+			Type:            gateway.ConditionGatewayHealthy,
+			ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE,
+		}}},
+		"pending": {ProvisioningConditions: []*pb.ProvisioningCondition{{
+			Type:            gateway.ConditionDefaultWorkspaceBootstrapReady,
+			ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_PENDING,
+		}}},
+		"no conditions": {},
+	}
+	for name, gw := range cases {
+		t.Run(name, func(t *testing.T) {
+			conn, server := newRecordingGatewayConn(t)
+			reconciler := &GatewayReconciler{grpcConn: conn, bootstrapAdmin: configuredBootstrapAdmin{}}
+
+			reconciler.markBootstrapAdminReady(t.Context(), "gateway-id", gw)
+
+			if updates := server.snapshot(); len(updates) != 1 {
+				t.Fatalf("updates = %d, want 1", len(updates))
+			}
+		})
 	}
 }
 
