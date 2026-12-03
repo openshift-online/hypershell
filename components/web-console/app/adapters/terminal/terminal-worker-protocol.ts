@@ -39,34 +39,6 @@ export type HsctlWorkerResponse =
   /** The Go program exited; the worker can run no more commands. */
   | { readonly type: "exited" };
 
-/** Validates a bridge result before it crosses the worker boundary. */
-export function toBridgeResult(value: unknown): {
-  exitCode: number;
-  mutated: boolean;
-  stderr: string;
-  stdout: string;
-} | null {
-  if (typeof value !== "object" || value === null) {
-    return null;
-  }
-  const record = value as Record<string, unknown>;
-  if (
-    typeof record.stdout !== "string" ||
-    typeof record.stderr !== "string" ||
-    typeof record.exitCode !== "number" ||
-    !Number.isInteger(record.exitCode) ||
-    typeof record.mutated !== "boolean"
-  ) {
-    return null;
-  }
-  return {
-    exitCode: record.exitCode,
-    mutated: record.mutated,
-    stderr: record.stderr,
-    stdout: record.stdout,
-  };
-}
-
 const responseTypes: ReadonlySet<string> = new Set([
   "exited",
   "load-failed",

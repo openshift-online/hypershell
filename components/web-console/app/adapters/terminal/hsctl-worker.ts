@@ -12,12 +12,21 @@
  * whole worker, so no state survives into the next command.
  */
 
-import {
-  toBridgeResult,
-  type HsctlWorkerLoadStage,
-  type HsctlWorkerRequest,
-  type HsctlWorkerResponse,
-} from "./terminal-worker-protocol";
+// No import or export statement: the Vite dev server serves this file
+// unbundled as a classic worker script, where any `import` or `export`
+// statement (even the `export {}` left behind by an erased `import type`) is a
+// syntax error, so the runtime could never load. The protocol types are
+// referenced through `import()` types, which leave nothing behind (the
+// `moduleDetection: "force"` compiler option still type-checks the file as a
+// module). A test enforces this.
+/* eslint-disable @typescript-eslint/consistent-type-imports -- an `import type` statement would leave `export {}` in the classic worker script */
+type HsctlWorkerLoadStage =
+  import("./terminal-worker-protocol").HsctlWorkerLoadStage;
+type HsctlWorkerRequest =
+  import("./terminal-worker-protocol").HsctlWorkerRequest;
+type HsctlWorkerResponse =
+  import("./terminal-worker-protocol").HsctlWorkerResponse;
+/* eslint-enable @typescript-eslint/consistent-type-imports */
 
 interface GoProgram {
   readonly importObject: WebAssembly.Imports;
@@ -51,6 +60,34 @@ class LoadStageError extends Error {
 
 function post(message: HsctlWorkerResponse) {
   scope.postMessage(message);
+}
+
+/** Validates a bridge result before it crosses the worker boundary. */
+function toBridgeResult(value: unknown): {
+  exitCode: number;
+  mutated: boolean;
+  stderr: string;
+  stdout: string;
+} | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.stdout !== "string" ||
+    typeof record.stderr !== "string" ||
+    typeof record.exitCode !== "number" ||
+    !Number.isInteger(record.exitCode) ||
+    typeof record.mutated !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    exitCode: record.exitCode,
+    mutated: record.mutated,
+    stderr: record.stderr,
+    stdout: record.stdout,
+  };
 }
 
 // Wraps the download in a counting stream, so progress reports bytes that have

@@ -195,6 +195,9 @@ export function ResourceLimitsSurface({
         <ClipboardCopy
           clickTip={intl.formatMessage(docsMessages.copied)}
           hoverTip={intl.formatMessage(docsMessages.refusalExceptionCopy)}
+          // The expanded panel renders the message in a <pre>, so the reader
+          // sees one line per field, as copied.
+          isCode
           isExpanded
           isReadOnly
           textAriaLabel={intl.formatMessage(docsMessages.refusalExceptionCopy)}

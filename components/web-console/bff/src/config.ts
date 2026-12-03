@@ -134,10 +134,12 @@ function hasWhitespaceOrControl(value: string): boolean {
  * `https:/example.com/rel`, three slashes after the scheme, and backslash
  * separators into `https://example.com/rel`, but the raw value is what the
  * install page shows and `curl` reads. Require the value itself to start with
- * `https://` and a host, with no backslash anywhere.
+ * `https://` and a host with no userinfo, with no backslash anywhere.
  */
 function hasLiteralHttpsAuthority(value: string): boolean {
-  return /^https:\/\/[^/\\]/u.test(value) && !value.includes("\\");
+  // The authority (up to the first `/`) holds only the host and port: no `@`,
+  // so even empty userinfo (`https://@host`, `https://:@host`) is rejected.
+  return /^https:\/\/[^/\\@?#]+(?:\/|$)/u.test(value) && !value.includes("\\");
 }
 
 /**

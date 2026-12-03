@@ -324,11 +324,14 @@ and long output.
 
 Playwright journeys against the development server with mocked session and API
 responses SHALL cover the keyboard toggle, keyboard resize, and the absence of
-runtime requests before the drawer opens. The required CI gate SHALL run them in
-Chromium; the Playwright configuration SHALL also define Firefox and WebKit
-projects. When a journey runs with a built runtime (`HSCTL_RUNTIME_DIR` set, see
-CLI-WASM-05), it SHALL require at least one runtime request after the drawer
-opens and an editable prompt, so a runtime that fails to load fails the journey.
+runtime requests before the drawer opens. The required CI gate SHALL build the
+runtime (CLI-WASM-05) and run them in Chromium with it (`HSCTL_RUNTIME_DIR` set);
+the Playwright configuration SHALL also define Firefox and WebKit projects. When
+a journey runs with a built runtime, it SHALL require at least one runtime
+request after the drawer opens and an editable prompt, so a runtime that fails to
+load fails the journey. The development server serves the worker script
+unbundled as a classic script, so that script SHALL contain no `import` or
+`export` statement after transpilation.
 
 BFF tests against the production BFF application with a recording upstream API
 SHALL cover a terminal command request (the session cookie authenticates it, the
@@ -338,7 +341,8 @@ WEB-TERM-10 (only the worker script response allows WebAssembly compilation).
 
 Journeys in Chromium, Firefox, and WebKit that run a command with a real runtime
 through the built BFF and check the CSP split in each browser SHOULD be added to
-CI. Until they exist, the worker behavior of each browser is not verified by CI.
+CI. Until they exist, CI verifies the worker loading the runtime only in
+Chromium under the development server, which sets no CSP.
 
 When an approved mockup is added, the terminal SHALL pass the web-console
 completion gate, including the parity checks of UIS-VER-10.

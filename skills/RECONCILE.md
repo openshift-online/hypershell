@@ -69,7 +69,7 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
 | WEB-UDOC-10..12 | Present | shared `CommandBlock` and builders exported from `packages/gateway-management-ui`, `shellArgument` everywhere, docs probes `application/docs/docs-probes.ts` + `adapters/observability/docs-observability.ts` |
 | WEB-UDOC-13 (stories, journeys) | Present | `features/docs/docs.stories.tsx`, `e2e/docs.spec.ts` (not run locally: no Playwright browser download in the sandbox) |
 | WEB-TERM-01..13 | Present | `features/terminal/*`, `application/terminal/*`, `adapters/terminal/*` (dedicated classic worker), `vite-plugins/hsctl-runtime.ts`, `vite-plugins/web-app-manifest.ts`, BFF worker CSP and `/manifest.webmanifest`; admission record `docs/decisions/UIS-PFLY-06-hsctl-terminal.md`; `e2e/hsctl-terminal.spec.ts` (not run locally) |
-| WEB-TERM-14 | Partial | Stories `features/terminal/terminal.stories.tsx`; Chromium dev-server journeys `e2e/hsctl-terminal.spec.ts` (toggle, resize, no runtime request before open; with `HSCTL_RUNTIME_DIR` the runtime must load, 14.02); BFF `inject` tests for the production command request and the CSP split (`bff/test/auth.test.ts`, 14.01, 10.01). Not met: the SHOULD for real-runtime journeys through the built BFF in Chromium, Firefox, and WebKit |
+| WEB-TERM-14 | Partial | Stories `features/terminal/terminal.stories.tsx`; Chromium dev-server journeys `e2e/hsctl-terminal.spec.ts` (toggle, resize, no runtime request before open; the quality gates job builds the runtime and sets `HSCTL_RUNTIME_DIR`, and the journey then requires the runtime to load in the worker, 14.02; `adapters/terminal/hsctl-worker-script.test.ts` keeps the dev-served classic worker free of `import`/`export`); BFF `inject` tests for the production command request and the CSP split (`bff/test/auth.test.ts`, 14.01, 10.01). Not met (open follow-up): the SHOULD for real-runtime journeys through the built BFF, with its CSP, in Chromium, Firefox, and WebKit |
 | CLI-WASM-01..06 | Present | `components/cli/cmd/hsctl/commands` (shared registration, `tui` native-only), `components/cli/cmd/hsctl-wasm` (bridge, capture, session transport, js/wasm tests), drift test `cmd/hsctl/browser_tree_test.go`, `scripts/build-hsctl-wasm.sh`, `scripts/check-hsctl-wasm-size.sh` (gzip 5,762,175 bytes of 8 MiB), web console Dockerfile Go stage, Konflux gomod prefetch and `components/cli` triggers |
 | WEB-PADM-13 | Present | `features/platform-policies/platform-policy-form-model.ts` (`shouldSuggestResourceLimitHelp`, `resourceLimitHelpUrl`), editor suggestion; tests in the form model and page tests |
 | WEB-DPLY-02 (`hsctl_download_base_url`) | Present | `bff/src/config.ts` (`HSCTL_DOWNLOAD_BASE_URL`, startup failure when invalid), `composition/browser-runtime-config.ts` |
@@ -160,6 +160,32 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   unchecked path.
 - CLI-WASM-05: `make lint-cli` and the CI Go CLI job lint the js/wasm-only
   packages with golangci-lint for `GOOS=js GOARCH=wasm`.
+
+**Eighth pass (2026-12-03, branch merged with `main` at `ea399d34`):**
+
+- WEB-TERM-14.02: the Vite dev server serves `hsctl-worker.ts` unbundled as a
+  classic worker script, and its `import` (even an erased `import type`, which
+  leaves `export {}`) was a syntax error there, so a built runtime could never
+  load under the dev server. The worker now has no `import` or `export`
+  statement (protocol types through `import()` types; `moduleDetection:
+  "force"` keeps it a module for the type checker), and
+  `hsctl-worker-script.test.ts` checks Vite's own transform output.
+- The quality gates job builds the runtime after the production build gate
+  and runs the Chromium journeys with `HSCTL_RUNTIME_DIR`, so a runtime that
+  does not load in the worker fails the required check. The journey ignores
+  the dev server's `?url` location modules (a production build inlines
+  them) and allows 120 s when a built runtime is present.
+- Guard test: `hsctl-worker-script.test.ts` compiles Vite's Oxc output of the
+  worker as a classic script with `node:vm`, so `import`, `export`,
+  `import.meta`, and top-level `await` all fail it.
+- WEB-UDOC-09: the exception message's expanded panel uses `isCode`, so it
+  shows one line per field (the single-line input above it is PatternFly's
+  standard preview).
+- WEB-UDOC-08: the raw `HSCTL_DOWNLOAD_BASE_URL` authority may not contain
+  `@`, so `https://@host` and `https://:@host` are rejected in the BFF and the
+  browser.
+- Open follow-up (WEB-TERM-14 SHOULD): real-runtime journeys through the
+  built BFF and its worker CSP in Chromium, Firefox, and WebKit.
 
 ### PlatformGatewayPolicy / Cedar (complete, e2e verified, branch spec/HYPERSHELL-1151-policy-mockups, PR #1159, issue #1151)
 

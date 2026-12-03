@@ -353,8 +353,8 @@ directory (for example
 `https://github.com/openshift-online/hypershell/releases/download/<release-bundle-tag>`),
 written literally as `https://` followed by the host (forms that a URL parser
 repairs, such as `https:host/...`, `https:/host/...`, or backslash separators,
-are invalid), with no credentials, backslashes, whitespace, control or format
-characters, query, or fragment. The BFF SHALL fail startup when the value is set and
+are invalid), with no credentials or userinfo (not even an empty `@`),
+backslashes, whitespace, control or format characters, query, or fragment. The BFF SHALL fail startup when the value is set and
 invalid, and SHALL expose a valid value to the browser through the runtime
 configuration allowlist as `hsctl_download_base_url` (WEB-DPLY-02). When the
 setting is omitted, the commands SHALL read the release tag from an `HSCTL_RELEASE`

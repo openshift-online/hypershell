@@ -9,9 +9,10 @@ import { expect, test, type Page, type Request } from "@playwright/test";
  */
 
 // Set HSCTL_RUNTIME_DIR to a built runtime (scripts/build-hsctl-wasm.sh) to
-// require it to load (WEB-TERM-14.02). Without it the dev server may serve no
-// runtime, and the journey accepts the load error. The directory must be one
-// the Vite dev server may read (inside the workspace, or in server.fs.allow).
+// require it to load (WEB-TERM-14.02); the CI quality gates job does. Without
+// it the dev server may serve no runtime, and the journey accepts the load
+// error. The directory must be one the Vite dev server may read (inside the
+// workspace, or in server.fs.allow).
 const builtRuntime = Boolean(process.env.HSCTL_RUNTIME_DIR?.trim());
 
 const gateway = {
@@ -71,7 +72,15 @@ async function mockConsole(
 function recordRuntimeRequests(page: Page): Request[] {
   const requests: Request[] = [];
   page.context().on("request", (request) => {
-    if (runtimeAssetPattern.test(new URL(request.url()).pathname)) {
+    const url = new URL(request.url());
+    // With a built runtime, the dev server serves the `?url` imports of the
+    // runtime module as small JavaScript modules that only export the asset
+    // location, and the page loads them with the shell. They download no
+    // runtime; a production build inlines the locations instead.
+    if (url.searchParams.has("url")) {
+      return;
+    }
+    if (runtimeAssetPattern.test(url.pathname)) {
       requests.push(request);
     }
   });
@@ -82,6 +91,10 @@ function recordRuntimeRequests(page: Page): Request[] {
 test("requests no runtime asset before the drawer opens, then each at most once", async ({
   page,
 }) => {
+  // A built runtime is a 25 MB unbundled download through the dev server,
+  // then compiled and started in the worker; allow more than the default
+  // 30 s test timeout so the 60 s wait below can take effect.
+  test.setTimeout(builtRuntime ? 120_000 : 30_000);
   await mockConsole(page, "signed-in");
   const runtimeRequests = recordRuntimeRequests(page);
 

@@ -255,16 +255,20 @@ describe("docs pages", () => {
     if (copyButton === undefined) {
       throw new Error("the exception message copy button is missing");
     }
+    const expectedMessage = [
+      "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values.",
+      "Rule: sandbox-cpu-limit",
+      "Gateway: team-a",
+      "I need: [CPU and memory values]",
+      "Because: [why the defaults are not enough]",
+    ].join("\n");
     await user.click(copyButton);
-    expect(await navigator.clipboard.readText()).toBe(
-      [
-        "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values.",
-        "Rule: sandbox-cpu-limit",
-        "Gateway: team-a",
-        "I need: [CPU and memory values]",
-        "Because: [why the defaults are not enough]",
-      ].join("\n"),
-    );
+    expect(await navigator.clipboard.readText()).toBe(expectedMessage);
+    // The expanded panel shows the same lines in preformatted text.
+    expect(
+      document.querySelector(".pf-v6-c-clipboard-copy__expandable-content pre")
+        ?.textContent,
+    ).toBe(expectedMessage);
     expect(
       screen
         .getByRole("link", { name: "the HyperShell support channel" })

@@ -118,6 +118,8 @@ describe("readBrowserRuntimeConfig", () => {
     ["written with one authority slash", "https:/example.com/rel/v1"],
     ["written with three authority slashes", "https:///example.com/rel/v1"],
     ["written with backslash separators", "https:\\\\example.com\\rel\\v1"],
+    ["written with an empty userinfo", "https://@example.com/rel/v1"],
+    ["written with an empty user and password", "https://:@example.com/rel/v1"],
   ])("ignores a download location that is %s", (_label, value) => {
     const config = readBrowserRuntimeConfig(
       documentWithMeta(
