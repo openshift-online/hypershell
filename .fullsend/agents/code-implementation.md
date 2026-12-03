@@ -25,9 +25,9 @@ Write exactly one JSON object to `$FULLSEND_OUTPUT_DIR/agent-result.json`:
 
 Use `completed` when the code is pushed and the PR is ready for code review;
 `pr_number` and `head_sha` are then REQUIRED and MUST identify the PR and the
-commit you pushed. Use `blocked` when a hard prerequisite fails (for example no
-linked PR). On `completed` the post-script sets `agent/reviewable-code`; it never
-takes a label name from this result. Follow the workflow below.
+commit you pushed. Use `blocked` when a hard prerequisite fails or the rollout
+requires a human decision. On `completed` the post-script sets
+`agent/reviewable-code`. Follow the workflow below.
 
 ---
 
@@ -78,12 +78,27 @@ as new specifications.
 
 ### Step 4: Reconcile Specifications
 
-Execute the [reconcile skill](../../../skills/build/reconcile/SKILL.md) against the specification changes identified in Step 3.
+Execute the [reconcile skill](../../skills/build/reconcile/SKILL.md) against the specification changes identified in Step 3.
+
+Apply its [rollout compatibility check](../../skills/build/reconcile/SKILL.md#rollout-compatibility)
+early and again before marking the work ready for review. A coordinated rollout
+requires a human decision when the application would break an existing
+deployment or flow until an external prerequisite is in place.
+
+If the breaking rollout is necessary to fulfill the issue, return
+`outcome: "blocked"`. In write mode, move the PR to draft with
+`gh pr ready --undo` if it is currently ready for review. Include an issue
+comment headed **Human rollout review required** with the affected deployments,
+the failure users would see, the external prerequisite or linked work, and the
+order for deployment, verification, and rollback. If the draft change fails,
+include that fact in the comment and still return `blocked`. The post-script
+adds `agent/blocked` so Fullsend stops and a human can coordinate the rollout.
+Only return `completed` for a change that passes the compatibility check.
 
 
 ### Step 5: Review Changes
 
-Execute the [amber-review skill](../../../skills/review/amber-review/SKILL.md) against the implementation produced by Step 4.
+Execute the [amber-review skill](../../skills/review/amber-review/SKILL.md) against the implementation produced by Step 4.
 
 If the review produces findings:
 - Return to Step 4 and address the findings
