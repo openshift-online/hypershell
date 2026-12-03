@@ -8,8 +8,10 @@ spec decision, determine every applicable check, and validate to completion
 before reporting the UI work.
 
 Mockups are helpful, optional inputs and never required deliverables. Do not
-create a repository mockup unless the task explicitly asks for one; creating
-mockups is a separate developer workflow (`skills/web-console/mockup-builder/`).
+create a repository mockup unless the task explicitly asks for one. When asked to
+create or change a mockup, read and execute
+`skills/web-console/mockup-builder/SKILL.md` before writing mockup code; its
+pattern step is mandatory.
 A mockup is design intent, not a spec; production is never compared against it
 by screenshot.
 Human UI review, when triggered by the canonical flow, blocks automatic merge

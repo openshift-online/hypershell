@@ -9,6 +9,13 @@ For every new or changed HyperShell web-console UI, read and execute
 spec decision, determine every applicable check, and validate to completion
 before reporting the UI work.
 
+## Mandatory mockup flow
+
+When asked to create or change a web-console mockup, read and execute
+`skills/web-console/mockup-builder/SKILL.md` before writing any mockup code.
+The approved patterns in `specs/web-console/patterns/` are the source of truth
+for what a page includes; the skill's pattern step is mandatory.
+
 ## Before Developing
 
 Install the repository's pinned Git hooks from the repository root before making

@@ -24,6 +24,14 @@ refine it with them until they are happy.
 - Optional input to the Fullsend UI process. Fullsend reads it through a mockup
   reference; it never builds or compares it.
 
+## Patterns are the source of truth
+
+Approved patterns in `specs/web-console/patterns/` define what a page includes
+and how it behaves. They are requirements for the mockup, not suggestions. Do
+not write mockup code until the developer approves the plan in section 3.
+Depart from an approved pattern only when the developer explicitly decides to,
+and record each departure in the plan and in the final summary.
+
 ## 1. Understand the request
 
 Ask only for what you cannot find or infer. Usually:
@@ -31,33 +39,48 @@ Ask only for what you cannot find or infer. Usually:
 - the page, section, or flow, and where it lives in the app;
 - the user role and the main task;
 - the exact content: columns, fields, labels, actions, and their order;
-- which states matter (see section 4).
+- which states matter (see section 5).
 
 Search before asking. Read:
 
 - existing mockups in `specs/web-console/mockups/`. Extend the closest one
   instead of creating a competing variant;
-- `specs/web-console/patterns/index.yaml` and every pattern or foundation it
-  points to that fits the request;
 - `skills/web-console/ui-change-flow/references/ui-conventions.md`;
 - the owning spec, if one exists, and the production page with similar content
   (read only, for terminology and data shapes).
 
-## 2. Propose a plan
+## 2. Select the patterns (mandatory)
+
+1. Open `specs/web-console/patterns/index.yaml`. Match the request against
+   every entry's `id` and `tags` (a list of items matches `collection-table`
+   and `filter-toolbar`; a detail view matches `detail-page`; and so on).
+   Always include the foundations.
+2. Read every matched pattern and foundation in full. When an entry names a
+   `story`, open that mockup too; it is the canonical example to follow.
+3. For each matched pattern, turn its **HyperShell decision**, **Required
+   states**, **Do**, and **Don't** sections into a checklist. Every item is a
+   requirement for this mockup.
+4. Show the developer the matched patterns and their checklist items in the
+   plan (section 3). If a request conflicts with an item, say so, propose the
+   pattern-fitting option, and follow the developer's decision.
+
+If no pattern fits part of the request, say so; the mockup may propose a new
+pattern, and the UI process treats it as a candidate.
+
+## 3. Propose a plan
 
 Before writing code, give the developer a short outline and wait for a yes or
 corrections:
 
-- page regions from top to bottom;
+- page regions from top to bottom, each with the pattern that governs it;
 - for each visible element: the PatternFly component or HyperShell pattern;
-- the stories you will create, one per state;
+- the pattern checklist from section 2, and any departure the developer
+  approved;
+- the stories you will create, one per state, covering each pattern's
+  required states;
 - the mock data you will use.
 
-Point out where the request conflicts with a pattern or PatternFly guidance,
-and propose the pattern-fitting option. If no pattern fits, say so; the mockup
-may propose a new one, and the UI process will treat it as a candidate.
-
-## 3. Build
+## 4. Build
 
 Files, per mockup, in `specs/web-console/mockups/<area>/`:
 
@@ -80,7 +103,7 @@ Mock data:
 - include edge cases: long names, zero, missing or unknown values, many rows;
 - no lorem ipsum, no real people or real credentials.
 
-## 4. Design checks to apply
+## 5. Design checks to apply
 
 Apply these while building, from
 `skills/web-console/ui-change-flow/references/checks/`:
@@ -94,14 +117,16 @@ Apply these while building, from
   recovery from errors, consistent wording.
 - **Content and status:** terminology, status vocabulary, and icon and color
   mapping from `specs/web-console/patterns/foundations/`.
-- **Patterns:** reuse existing patterns first; name any new one you propose.
+- **Patterns:** every checklist item from section 2 is met, or is a recorded,
+  developer-approved departure. Name any new pattern you propose.
 
 Do not run an accessibility audit. Use PatternFly components as documented and
 do not remove their built-in labels or semantics.
 
-## 5. Verify, then show
+## 6. Verify, then show
 
-Run, and fix every failure:
+Before showing the developer, walk the section 2 checklist against the
+mockup item by item and fix every miss. Then run, and fix every failure:
 
 ```bash
 python3 skills/web-console/ui-change-flow/scripts/check_mockup_patternfly.py <changed mockup .tsx and .css files>
@@ -124,11 +149,27 @@ story links and a one-line summary per story.
 
 ### Taking screenshots
 
-Find story IDs in `http://localhost:6007/index.json` (`entries`, `type:
-"story"`). Render one story with its iframe URL:
-`http://localhost:6007/iframe.html?id=<story-id>&viewMode=story`.
+Screenshot a story in **isolation mode**: the mockup alone, without the
+Storybook sidebar, toolbar, or panels. Convert the normal story URL by taking
+the story ID after `/story/` and putting it in an `iframe.html` URL:
 
-Use headless Chrome when it is installed (macOS path shown; use
+```text
+Normal:    http://localhost:6007/?path=/story/<story-id>
+Isolation: http://localhost:6007/iframe.html?id=<story-id>&viewMode=story
+```
+
+For example, `?path=/story/mockups-administration-platform-policies--audit-only`
+becomes
+`iframe.html?id=mockups-administration-platform-policies--audit-only&viewMode=story`.
+Story IDs are listed in `http://localhost:6007/index.json` (`entries` with
+`type: "story"`). Give the developer normal URLs; use isolation URLs for
+screenshots.
+
+The easiest way is a browser: open the isolation URL at the target size
+(`1440x900`, or `390x844` for narrow), wait until the text and data have
+rendered, and capture the page. Use a browser tool if one is available.
+
+Without a browser tool, use headless Chrome (macOS path shown; use
 `google-chrome` or `chromium` on Linux):
 
 ```bash
@@ -137,8 +178,8 @@ Use headless Chrome when it is installed (macOS path shown; use
   --screenshot=<out>.png "http://localhost:6007/iframe.html?id=<story-id>&viewMode=story"
 ```
 
-Otherwise use Playwright (run `pnpm --dir components/web-console exec
-playwright install chromium` once if the browser is missing):
+or Playwright (run `pnpm --dir components/web-console exec playwright install
+chromium` once if the browser is missing):
 
 ```bash
 pnpm --dir components/web-console exec playwright screenshot --browser chromium \
@@ -148,16 +189,17 @@ pnpm --dir components/web-console exec playwright screenshot --browser chromium 
 
 Always wait before capturing: a screenshot taken before the web fonts load
 shows no text. Open every capture and recapture with a longer wait if text is
-missing.
+missing. If the page is blank or shows an error, check that the mockup
+Storybook is running (section 6) and that the story ID is correct.
 
-## 6. Iterate
+## 7. Iterate
 
-Apply each round of feedback, rerun section 5, and show the result again. Keep
+Apply each round of feedback, rerun section 6, and show the result again. Keep
 changes to what the developer asked for. When feedback conflicts with a
 pattern, say so once, offer the pattern-fitting option, and follow the
 developer's decision.
 
-## 7. Finish
+## 8. Finish
 
 When the developer is satisfied:
 
@@ -172,10 +214,10 @@ When the developer is satisfied:
    Omit `Mockup source` once the mockup is on the default branch.
 3. Offer to draft the GitHub issue text from the conversation: summary,
    requested change, states, and the mockup reference. If the developer
-   exported screenshots (section 8), remind them to attach the PNGs to the
+   exported screenshots (section 9), remind them to attach the PNGs to the
    issue; both the images and the mockup reference can go in one issue.
 
-## 8. Static screenshots (only when asked)
+## 9. Static screenshots (only when asked)
 
 Export screenshots only when the developer asks for a screenshot or static
 image of the mockup. Never export them automatically.
