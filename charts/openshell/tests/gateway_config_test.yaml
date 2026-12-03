@@ -1698,7 +1698,7 @@ tests:
       certManager.enabled: false
     asserts:
       - failedTemplate:
-          errorMessage: "certManager.serverIssuerRef.name is set but certManager.enabled is false \u2014 the external server certificate, its Secret mount, and the gateway TLS configuration all require cert-manager to be enabled. Set certManager.enabled=true or remove certManager.serverIssuerRef.name."
+          errorMessage: "certManager.serverIssuerRef.name is set but certManager.enabled is false - the external server certificate, its Secret mount, and the gateway TLS configuration all require cert-manager to be enabled. Set certManager.enabled=true or remove certManager.serverIssuerRef.name."
 
   - it: does not render the schema-v1 compute_drivers selector
     template: templates/gateway-config.yaml

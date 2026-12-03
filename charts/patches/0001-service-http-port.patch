@@ -35,6 +35,24 @@ index c0a9048..2185983 100644
      {{- if include "openshell.metricsEnabled" . }}
      - port: {{ .Values.service.metricsPort }}
        targetPort: metrics
+diff --git a/tests/metrics_test.yaml b/tests/metrics_test.yaml
+index 54f0c9f..7fccd7e 100644
+--- a/tests/metrics_test.yaml
++++ b/tests/metrics_test.yaml
+@@ -51,10 +51,12 @@ tests:
+         matchRegex:
+           path: data["gateway.toml"]
+           pattern: '(?m)^health_bind_address = "0\.0\.0\.0:8081"$'
++      # HyperShell-local: 0001-service-http-port.patch adds the http port, so
++      # the Service keeps grpc and http when metrics are off.
+       - template: templates/service.yaml
+         lengthEqual:
+           path: spec.ports
+-          count: 1
++          count: 2
+       - template: templates/statefulset.yaml
+         lengthEqual:
+           path: spec.template.spec.containers[0].ports
 diff --git a/tests/service_test.yaml b/tests/service_test.yaml
 new file mode 100644
 index 0000000..9321dd5
