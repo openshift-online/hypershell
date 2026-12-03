@@ -631,7 +631,7 @@ across polling, retries, and partial GitHub writes.
 - AND code implementation becomes eligible without a fresh review LLM
 - AND unchanged polling neither posts duplicate records nor consumes more retries
 
-### Requirement: SDLC-HOOK-15 -- Human UI Review Gate
+### Requirement: SDLC-HOOK-16 -- Human UI Review Gate
 
 A code-implementation result MAY request a human UI review with a boolean
 `human_review_required` field. When true, `human_review_reason` SHALL be
@@ -658,7 +658,7 @@ the human gate remains unresolved. Automatic merge eligibility SHALL remain
 withheld by the PR's `agent/human-review-required` label until a human removes
 it from both the execution record and PR.
 
-#### Scenario: SDLC-HOOK-15.01 -- Required human review runs automated review but holds merge
+#### Scenario: SDLC-HOOK-16.01 -- Required human review runs automated review but holds merge
 
 - GIVEN a completed code-implementation result with `human_review_required` true
 - WHEN the trusted transition completes
@@ -671,7 +671,7 @@ it from both the execution record and PR.
 - THEN the execution record has `agent/review-code-approved` and `agent/human-review-required`
 - AND the linked PR has `agent/review-code-approved` and `agent/human-review-required`
 
-#### Scenario: SDLC-HOOK-15.02 -- Human approval releases merge by manual label removal
+#### Scenario: SDLC-HOOK-16.02 -- Human approval releases merge by manual label removal
 
 - GIVEN an execution record with `agent/review-code-approved` and `agent/human-review-required`
 - AND its linked PR has `agent/review-code-approved` and `agent/human-review-required`
