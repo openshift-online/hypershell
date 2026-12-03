@@ -41,15 +41,15 @@ var signInCommands = map[string]bool{"login": true, "logout": true, "whoami": tr
 // empty or '-' --output-file writes to stdout, but an empty --cedar-file still
 // reads a file.
 var LocalOnlyFlags = map[string][]string{
-	"body":        nil,       // create and update: request body file
-	"cedar-file":  nil,       // platform gateway policies: Cedar file or '-' for stdin
-	"filename":    nil,       // apply -f
-	"kustomize":   nil,       // apply -k
-	"value-file":  nil,       // secret-source upload
-	"value-stdin": nil,       // secret-source upload
-	"token-file":  nil,       // login
-	"output-file": {"", "-"}, // create serviceAccount: a new file; '' and '-' are stdout
-	"additional-ca-bundle-file": nil, // create gateway: PEM bundle file (CLI-WASM-04)
+	"body":                      nil,       // create and update: request body file
+	"cedar-file":                nil,       // platform gateway policies: Cedar file or '-' for stdin
+	"filename":                  nil,       // apply -f
+	"kustomize":                 nil,       // apply -k
+	"value-file":                nil,       // secret-source upload
+	"value-stdin":               nil,       // secret-source upload
+	"token-file":                nil,       // login
+	"output-file":               {"", "-"}, // create serviceAccount: a new file; '' and '-' are stdout
+	"additional-ca-bundle-file": nil,       // create gateway: PEM bundle file (CLI-WASM-04)
 }
 
 // NewBrowserRoot builds the browser module's command tree: the shared commands,
