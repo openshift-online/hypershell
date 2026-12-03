@@ -17,9 +17,12 @@ mkdir -p "$outdir"
 outdir="$(cd "$outdir" && pwd)"
 
 cd "$root/components/cli"
-CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" \
+# Red Hat hi/go defaults to GOFIPS140=certified, whose startup check opens
+# /proc/sys/crypto/fips_enabled. Browser wasm_exec.js stubs fs.open with ENOSYS
+# ("not implemented on js"), causing the module to exit 1 before hsctlRun is
+# registered. Browser transport TLS is provided by the browser fetch() stack.
+CGO_ENABLED=0 GOOS=js GOARCH=wasm GOFIPS140=off go build -trimpath -ldflags="-s -w" \
   -o "$outdir/hsctl.wasm" ./cmd/hsctl-wasm
-
 # Run go env in the module, so a go.mod toolchain line selects the same
 # toolchain that compiled the module. Go 1.24 moved wasm_exec.js to lib/wasm.
 goroot="$(go env GOROOT)"
