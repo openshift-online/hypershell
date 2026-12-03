@@ -504,14 +504,14 @@ func (s *E2ESuite) p2_1SandboxLifecycle(t *testing.T) {
 	// exit status. Long mode starts both creates together to exercise the atomic
 	// concurrent-count path.
 	//
-	// The first sandbox requests 1100m CPU, just above the canary bound. Its name lacks the reserved
-	// e2epol- prefix, so the built-in e2e-enforcement-canary
-	// (which forbids more than 1 CPU only under that prefix) must not reject it
-	// (E2E-CORE-49.02, PLAT-PGP-20.01).
-	created := s.runSandboxCLIConcurrentlyWith(t, local, "create", names, map[string][]string{name: {"--cpu", collateralSandboxCPU}})
+	// These sandboxes use the fleet default resources. The canary's
+	// no-collateral check (a sandbox above 1 CPU without the reserved prefix)
+	// runs on its own sandbox in policyCanaryChecks and needs only admission,
+	// so this step never waits for a node with more than 1 CPU free.
+	created := s.runSandboxCLIConcurrently(t, local, "create", names)
 	s.Require().Falsef(isPolicyRejection(created[0].output),
-		"sandbox %s (no reserved prefix, --cpu %s) was rejected by a platform policy; the canary must only apply to e2epol-* names:\n%s",
-		name, collateralSandboxCPU, created[0].output)
+		"sandbox %s (no reserved prefix, default resources) was rejected by a platform policy:\n%s",
+		name, created[0].output)
 
 	// The pod-level readiness wait is a kube-level check; it runs only in long mode
 	// and is verified BEFORE the CLI exec (E2E-CORE-13.05). Short mode has no
@@ -560,7 +560,7 @@ func (s *E2ESuite) p2_1SandboxLifecycle(t *testing.T) {
 	// E2E-CORE-49: the built-in canary policy is applied and enforced on this
 	// gateway, its denial reaches the CLI, and default injection is observable.
 	// Runs as a named subtest so a disabled canary reports skipped, never passed.
-	s.policyCanaryChecks(t, running, local, name)
+	s.policyCanaryChecks(t, running, local)
 
 	// Long mode proves concurrent increments are not lost (0 -> 2) and concurrent
 	// decrements converge cleanly (2 -> 0). Short mode retains the single-sandbox
@@ -619,15 +619,9 @@ type sandboxCLIResult struct {
 	err    error
 }
 
+// runSandboxCLIConcurrently runs the CLI steps of action for each sandbox
+// concurrently. It returns each sandbox's result in names order.
 func (s *E2ESuite) runSandboxCLIConcurrently(t *testing.T, local, action string, names []string) []sandboxCLIResult {
-	t.Helper()
-	return s.runSandboxCLIConcurrentlyWith(t, local, action, names, nil)
-}
-
-// runSandboxCLIConcurrentlyWith is runSandboxCLIConcurrently with extra flags
-// appended to the final CLI step of the named sandboxes (for example a CPU
-// request on one create). It returns each sandbox's result in names order.
-func (s *E2ESuite) runSandboxCLIConcurrentlyWith(t *testing.T, local, action string, names []string, extra map[string][]string) []sandboxCLIResult {
 	t.Helper()
 	results := make([]sandboxCLIResult, len(names))
 	g, _ := errgroup.WithContext(t.Context())
@@ -636,10 +630,6 @@ func (s *E2ESuite) runSandboxCLIConcurrentlyWith(t *testing.T, local, action str
 		i, sandboxName := i, sandboxName
 		g.Go(func() error {
 			steps := sandboxCLISteps(action, sandboxName, s.sandboxImage)
-			if args := extra[sandboxName]; len(args) > 0 {
-				last := len(steps) - 1
-				steps[last] = append(append([]string(nil), steps[last]...), args...)
-			}
 			outputs := make([]string, 0, len(steps))
 			for j, args := range steps {
 				out, err := s.cli(t, local, args...)
