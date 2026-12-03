@@ -6,8 +6,6 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 )
 
-func strptr(s string) *string { return &s }
-
 // TestConvertGatewayCreateAllowlist locks the create mapping to exactly the
 // user-writable allowlist (PLAT-DATA-23): name, the create-only
 // dedicated_route request flag, and additional_ca_bundle (user-authored trust
