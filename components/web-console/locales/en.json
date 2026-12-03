@@ -3427,6 +3427,14 @@
     "defaultMessage": "A service account with this name already exists",
     "description": "Title when a service-account name is already in use."
   },
+  "app.gateway.serviceAccounts.noAccess.body": {
+    "defaultMessage": "Service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
+    "description": "Explains which gateway roles can view service accounts and how to get one."
+  },
+  "app.gateway.serviceAccounts.noAccess.title": {
+    "defaultMessage": "You do not have access to this gateway's service accounts",
+    "description": "Title shown when the caller has no role on the gateway, so the service-account list is not available to them."
+  },
   "app.gateway.serviceAccounts.noResults.body": {
     "defaultMessage": "Clear the search and status filter to see all accounts.",
     "description": "Recovery guidance for service-account filters with no matches."

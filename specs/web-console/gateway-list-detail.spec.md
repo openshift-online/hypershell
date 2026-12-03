@@ -683,6 +683,8 @@ The console SHALL rename **Service account subject** to **Principal subject** to
 
 The console SHALL add a **Workspaces** column after **OpenShell role**. For an `openshell-user` row, the column SHALL show every gateway-scoped workspace name returned by the service-account list API, regardless of the service account's OpenShell workspace-level role. For an `openshell-admin` row, the column SHALL show **All workspaces** and SHALL NOT list workspace memberships.
 
+When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
+
 The console SHALL add a **Setup** column between **Service account name** and **OpenShell role**. Each row SHALL use a code icon that opens that account's setup instructions. The icon SHALL have a tooltip and screen-reader label such as **Open setup instructions for ci-pipeline**.
 
 #### Scenario: WEB-GLIS-18.01 -- Table uses PatternFly expandable rows
@@ -710,6 +712,15 @@ The console SHALL add a **Setup** column between **Service account name** and **
 - WHEN the Service accounts table renders
 - THEN the **Workspaces** column SHALL show `default` and `billing`
 - AND an `openshell-admin` row SHALL show **All workspaces**
+
+#### Scenario: WEB-GLIS-18.07 -- Unavailable workspace data keeps the table usable
+
+- GIVEN the service-account list returns rows with `workspace_visibility.status` `unavailable` and a message
+- WHEN the Service accounts table renders
+- THEN every row SHALL be shown
+- AND `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column
+- AND an `openshell-admin` row SHALL still show **All workspaces**
+- AND a warning titled **Workspace memberships can't be shown right now** SHALL show the server's message and a **Retry** action
 
 #### Scenario: WEB-GLIS-18.04 -- Setup column opens setup instructions
 
@@ -741,6 +752,8 @@ The console SHALL use the same code icon and command-modal pattern as User acces
 For a successful `openshell-user` creation with automatic membership, the setup modal SHALL state **Service account created. It can now use the default workspace.** and include the shared-workspace note. For an opted-out creation, the setup modal SHALL state **Service account created without default-workspace access.** The setup modal SHALL keep the OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the service account to another workspace.
 
 A failed creation SHALL show the existing localized operation error and SHALL NOT present the service account as created or ready. The setup modal SHALL NOT add pending, ready, or failed membership status badges.
+
+When creation fails with `default_workspace_bootstrap_failed`, `default_workspace_bootstrap_unavailable`, or `default_workspace_bootstrap_cleanup_failed` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the create form SHALL instead show an alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`. The alert SHALL be a danger alert for `default_workspace_bootstrap_failed` and `default_workspace_bootstrap_unavailable`, which are definite failures. It SHALL be a warning alert for `default_workspace_bootstrap_cleanup_failed`, because the outcome is uncertain: the account may still exist. When the failed request had the checkbox checked and the role is `openshell-user`, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resubmit the form with `skip_default_workspace_bootstrap: true`. The console SHALL NOT offer that action for `default_workspace_bootstrap_cleanup_failed`, because the partly created account may still exist and the server message asks the user to check the list first.
 
 The console SHALL collapse **Request an access token** by default because it is an optional automation step. It SHALL explain that the JWT is a short-lived credential used by automation while the client secret remains protected in the caller's secret manager.
 
@@ -800,6 +813,21 @@ For an existing service account, the console SHALL show setup instructions witho
 - WHEN the user unchecks **Automatically add this service account to the default workspace**
 - THEN the create request SHALL include `skip_default_workspace_bootstrap: true`
 - AND a successful setup modal SHALL state **Service account created without default-workspace access.**
+
+#### Scenario: WEB-GLIS-19.09 -- Default-workspace failure explains the reason and offers a retry without it
+
+- GIVEN a user creates an `openshell-user` service account with **Automatically add this service account to the default workspace** checked
+- WHEN creation fails with `default_workspace_bootstrap_failed`
+- THEN the form SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
+- AND the alert SHALL offer **Retry without adding to the default workspace**
+- AND choosing it SHALL resubmit with `skip_default_workspace_bootstrap: true`
+
+#### Scenario: WEB-GLIS-19.10 -- Cleanup failure does not offer a retry
+
+- GIVEN a service-account creation failed with `default_workspace_bootstrap_cleanup_failed`
+- WHEN the create form shows the error
+- THEN it SHALL show a warning alert titled **Could not add to the default workspace** with the server's message as its body
+- AND it SHALL NOT offer **Retry without adding to the default workspace**
 
 ---
 
@@ -1098,6 +1126,36 @@ mandatory web-console completion gate.
 - GIVEN the Policies tab with audit findings for this gateway
 - WHEN the user switches "My operations / All operations" and the outcome filter
 - THEN the findings list SHALL update to match the selected scope and outcome
+
+---
+
+### Requirement: WEB-GLIS-27 -- Service Accounts Tab Without a Gateway Role
+
+The service-account API answers `404` both when the gateway does not exist and when the caller holds no gateway role on it. A `platform:admin` without a gateway-scoped binding is in the second case: it can open the gateway and its User access tab, but it cannot list service accounts (`platform/openshell-gateway-service-accounts.spec.md`, Authorization Model).
+
+When the service-account list returns `404`, the console SHALL check whether the signed-in user appears in the gateway's access list (`GET /gateways/{id}/access`, searched by the user's username). When the access list loads and does not include the user, the console SHALL show an inline info alert. The alert SHALL say that the user does not have access to the gateway's service accounts, name the gateway roles that grant it, note that platform administrators also need a gateway role, and point to the User access tab. It SHALL NOT show the generic load error.
+
+When the user appears in the access list, when the access check itself fails, or when the console has no signed-in username, the console SHALL keep the generic service-account load error with its retry action.
+
+#### Scenario: WEB-GLIS-27.01 -- Caller without a gateway role sees an access explanation
+
+- GIVEN a `platform:admin` with no binding on gw-1
+- WHEN they open the Service accounts tab and the list returns `404`
+- AND the access list for gw-1 does not include them
+- THEN the console SHALL show an info alert explaining that service accounts require a gateway role
+- AND it SHALL NOT show "Service accounts could not be loaded"
+
+#### Scenario: WEB-GLIS-27.02 -- Caller with a gateway role keeps the load error
+
+- GIVEN a user who holds a role on gw-1
+- WHEN the service-account list returns `404`
+- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
+
+#### Scenario: WEB-GLIS-27.03 -- Failed access check keeps the load error
+
+- GIVEN the service-account list returns `404`
+- WHEN the access-list check fails or no signed-in username is available
+- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
 
 ## Non-Goals
 

@@ -104,6 +104,8 @@ When the selected role is **User**, the modal SHALL show a checkbox labeled **Au
 
 After a successful **User** grant with the checkbox checked, the result SHALL state **Access granted. This user can now use the default workspace.** and include the shared-workspace note. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created.
 
+When the grant fails with `default_workspace_bootstrap_failed` or `default_workspace_bootstrap_unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the modal SHALL instead show a danger alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`, which explains the reason. When the failed request had the checkbox checked and the role is **User**, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resend the grant with `skip_default_workspace_bootstrap: true`. A failed bootstrap creates no binding, so the retry is safe.
+
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
 When the caller changes **their own** role (the row's user is the signed-in user), the console SHALL require a confirmation modal before applying the change, warning that it alters the caller's own access, because self-demotion is easy to do by accident. Changing another user's role SHALL NOT require this confirmation. Self-recognition is a client-side convenience (the host supplies the caller's identity); the server remains authoritative for the change itself.
@@ -122,6 +124,15 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 - GIVEN an owner selected `dana` from the directory picker
 - WHEN the role modal shows **User** and the owner unchecks **Automatically add this user to the default workspace**
 - THEN the grant request SHALL include `skip_default_workspace_bootstrap: true`
+- AND a successful result SHALL state **Access granted without default-workspace access.**
+
+#### Scenario: WEB-ACC-05.07 -- Default-workspace failure explains the reason and offers a retry without it
+
+- GIVEN an owner grants `dana` the **User** role with **Automatically add this user to the default workspace** checked
+- WHEN the grant fails with `default_workspace_bootstrap_failed`
+- THEN the modal SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
+- AND the alert SHALL offer **Retry without adding to the default workspace**
+- AND choosing it SHALL resend the grant with `skip_default_workspace_bootstrap: true`
 - AND a successful result SHALL state **Access granted without default-workspace access.**
 
 #### Scenario: WEB-ACC-05.02 -- Admin does not see the Owner option
