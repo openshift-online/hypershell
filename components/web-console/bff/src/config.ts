@@ -120,6 +120,68 @@ const httpOrigin = z
   .transform((value) => new URL(value).origin);
 
 /**
+ * True when a value has whitespace, a control character, or an invisible
+ * format character (such as a bidirectional override). The URL parser drops
+ * tab, CR, and LF, so a value that passes the parsed checks could still reach
+ * the browser with them and break or disguise the copyable install command.
+ */
+function hasWhitespaceOrControl(value: string): boolean {
+  return /[\s\p{Cc}\p{Cf}]/u.test(value);
+}
+
+/**
+ * The WHATWG URL parser repairs forms such as `https:example.com/rel`,
+ * `https:/example.com/rel`, three slashes after the scheme, and backslash
+ * separators into `https://example.com/rel`, but the raw value is what the
+ * install page shows and `curl` reads. Require the value itself to start with
+ * `https://` and a host with no userinfo, with no backslash anywhere.
+ */
+function hasLiteralHttpsAuthority(value: string): boolean {
+  // The authority (up to the first `/`) holds only the host and port: no `@`,
+  // so even empty userinfo (`https://@host`, `https://:@host`) is rejected.
+  return /^https:\/\/[^/\\@?#]+(?:\/|$)/u.test(value) && !value.includes("\\");
+}
+
+/**
+ * Optional `hsctl` release download location (WEB-UDOC-08): the absolute HTTPS
+ * URL of one release's download directory, with no credentials, whitespace,
+ * backslashes, control or format characters, query, or fragment. A trailing slash is removed so the browser can append asset names.
+ * A blank value means the setting is omitted.
+ */
+const hsctlDownloadBaseUrl = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) =>
+    value === undefined || value === "" ? undefined : value,
+  )
+  .refine((value) => {
+    if (value === undefined) {
+      return true;
+    }
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    return (
+      url.protocol === "https:" &&
+      hasLiteralHttpsAuthority(value) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      !value.includes("?") &&
+      !value.includes("#") &&
+      !hasWhitespaceOrControl(value)
+    );
+  }, "must be an absolute HTTPS URL written as https://host/path, without credentials, backslashes, whitespace, control or format characters, query, or fragment")
+  .transform((value) =>
+    value === undefined ? undefined : value.replace(/\/+$/u, ""),
+  );
+
+/**
  * Default cadence for the BFF's background API build-version refresh (5 min).
  * Shared between the config schema default and the app's fallback so there is a
  * single source of truth.
@@ -166,6 +228,7 @@ const configSchema = z.object({
       value === undefined || value === "" ? undefined : value,
     ),
   GITHUB_USERNAME_ALLOWLIST: z.string().optional(),
+  HSCTL_DOWNLOAD_BASE_URL: hsctlDownloadBaseUrl,
   OIDC_CLIENT_ID: z.string().trim().min(1).optional(),
   OIDC_ISSUER: httpUrl.optional(),
   OIDC_POST_LOGOUT_REDIRECT_URI: httpUrl.optional(),
@@ -275,6 +338,11 @@ export interface ServerConfig {
   githubOrgGate?: string;
   githubUsernameAllowlist?: string;
   host: string;
+  /**
+   * Optional `hsctl` release download directory (WEB-UDOC-08). Browser-visible
+   * through the runtime configuration allowlist.
+   */
+  hsctlDownloadBaseUrl?: string;
   logLevel: z.infer<typeof configSchema>["LOG_LEVEL"];
   nodeEnv: z.infer<typeof configSchema>["NODE_ENV"];
   oidcClientId?: string;
@@ -314,6 +382,12 @@ export interface ServerConfig {
 export interface BrowserRuntimeConfig {
   /** API server build version, relayed from its metadata endpoint. */
   apiVersion: string;
+  /**
+   * Optional `hsctl` release download directory for the Install `hsctl` docs
+   * page (WEB-UDOC-08, WEB-DPLY-02). The key name is the one the spec defines.
+   * Omitted when the BFF setting is not configured.
+   */
+  hsctl_download_base_url?: string;
   tracing: {
     /**
      * Fraction of browser-rooted traces to record, 0..1. It mirrors the BFF
@@ -336,6 +410,9 @@ export function browserRuntimeConfig(
 ): BrowserRuntimeConfig {
   return {
     apiVersion,
+    ...(config.hsctlDownloadBaseUrl === undefined
+      ? {}
+      : { hsctl_download_base_url: config.hsctlDownloadBaseUrl }),
     tracing: { sampleRatio: config.tracing?.sampleRatio ?? 0 },
     webVersion: config.webVersion,
     webBuildTime: config.webBuildTime,
@@ -429,6 +506,7 @@ export function loadConfig(
     githubOrgGate: result.data.GITHUB_ORG_GATE,
     githubUsernameAllowlist: result.data.GITHUB_USERNAME_ALLOWLIST,
     host: result.data.HOST,
+    hsctlDownloadBaseUrl: result.data.HSCTL_DOWNLOAD_BASE_URL,
     logLevel: result.data.LOG_LEVEL,
     nodeEnv: result.data.NODE_ENV,
     oidcClientId: result.data.OIDC_CLIENT_ID,

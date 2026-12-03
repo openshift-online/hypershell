@@ -3,12 +3,14 @@
  *
  * This exposes only display identity and re-authentication state; it never
  * carries access, refresh, or ID tokens, which remain server-side per
- * WEB-AUTH-01/03. In no-auth mode the endpoint is absent, so a non-OK response
- * is treated as an unauthenticated session rather than an error. The one
- * exception is HTTP 503 (`session_store_unavailable`, SEC-OIDC-16): the BFF
- * session store is down, so the session state is unknown rather than absent,
- * and the result carries `unavailable` so callers show a retryable state
- * instead of starting a new sign-in.
+ * WEB-AUTH-01/03. In no-auth mode the endpoint is absent and answers 404, which
+ * is the no-auth session. Another non-OK response is an unauthenticated
+ * session, with one exception: HTTP 503 (`session_store_unavailable`,
+ * SEC-OIDC-16) means the BFF session store is down, so the session state is
+ * unknown rather than absent, and the result carries `unavailable` so callers
+ * show a retryable state instead of starting a new sign-in. A request that
+ * fails before any response rejects, so the session query reports an error and
+ * callers render the reader as signed out.
  */
 export interface BrowserSessionUser {
   email?: string;
@@ -140,9 +142,13 @@ export function createSessionAdapter(
           headers: { accept: "application/json" },
           ...(signal ? { signal } : {}),
         });
-      } catch {
-        // Network failure or absent endpoint (no-auth mode): treat as no session.
-        return noAuthSession;
+      } catch (error) {
+        // A request that fails (network failure or abort) means the session
+        // cannot be read. It is not the no-auth mode, which answers 404, so
+        // callers render it as signed out (WEB-UDOC-03).
+        throw new Error("The browser session could not be read.", {
+          cause: error,
+        });
       }
       if (response.status === 503) {
         // The BFF session store is down (`session_store_unavailable`). Any 503

@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useGatewayUi } from "@openshift-online/hypershell-gateway-management-ui";
 import { IntlProvider } from "react-intl";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, vi } from "vitest";
 
 import { englishMessages } from "../../i18n/catalog";
+import { RequirePlatformPolicyAdmin } from "../platform-policies/require-platform-policy-admin";
 import { ApplicationShell } from "./application-shell";
 
 const { getGatewayMock } = vi.hoisted(() => ({
@@ -15,18 +16,33 @@ const { getGatewayMock } = vi.hoisted(() => ({
 const { getSessionMock } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
 }));
-const { checkAccessMock, getPolicyMock } = vi.hoisted(() => ({
-  checkAccessMock: vi.fn(),
-  getPolicyMock: vi.fn(),
-}));
+const { checkAccessMock, getPolicyMock, inPageCheckAccessMock } = vi.hoisted(
+  () => ({
+    checkAccessMock: vi.fn(),
+    getPolicyMock: vi.fn(),
+    inPageCheckAccessMock: vi.fn(),
+  }),
+);
 const navigateToGatewayLabel = "Navigate to gateway";
+const openPoliciesLabel = "Open policies";
+const policyListHeading = "Policy list";
 
 vi.mock("../../composition/platform-policy-composition", () => ({
+  inPagePlatformPolicyAccess: { checkAccess: inPageCheckAccessMock },
   platformPolicyOperations: {
     checkAccess: checkAccessMock,
     getPolicy: getPolicyMock,
   },
 }));
+
+// The terminal drawer uses a scripted runtime here; no worker is created.
+vi.mock("../../composition/terminal-composition", async () => {
+  const fake = await import("../../application/terminal/testing/fake-terminal");
+  return {
+    terminalOperations: fake.createFakeTerminal().operations,
+    terminalPreferences: fake.createMemoryTerminalPreferences(),
+  };
+});
 
 vi.mock("../../composition/gateway-composition", () => ({
   gatewayOperations: {
@@ -97,6 +113,7 @@ describe("ApplicationShell", () => {
     vi.clearAllMocks();
     getSessionMock.mockResolvedValue({ authenticated: false, roles: [] });
     checkAccessMock.mockResolvedValue("denied");
+    inPageCheckAccessMock.mockResolvedValue("denied");
     getPolicyMock.mockResolvedValue({ id: "policy-1", name: "gpu-cap" });
     getGatewayMock.mockResolvedValue({
       id: "gateway-b",
@@ -137,6 +154,106 @@ describe("ApplicationShell", () => {
     expect(
       screen.queryByRole("link", { name: "Platform policies" }),
     ).toBeNull();
+  });
+
+  // Verifies: WEB-UDOC-03, WEB-UDOC-03.03
+  it("checks policy access on docs pages without navigating to sign-in", async () => {
+    getSessionMock
+      .mockResolvedValueOnce({
+        authEnabled: true,
+        authenticated: true,
+        roles: [],
+      })
+      .mockResolvedValue({
+        authEnabled: true,
+        authenticated: false,
+        roles: [],
+      });
+    renderShell("/docs/refusals/resource-limits");
+
+    // The docs page offers its own sign-in link, so the shell uses the check
+    // that answers denied for an expired session, and reads the session again.
+    await waitFor(() => {
+      expect(getSessionMock).toHaveBeenCalledTimes(2);
+    });
+    expect(inPageCheckAccessMock).toHaveBeenCalledOnce();
+    expect(checkAccessMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("link", { name: "Platform policies" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-UDOC-03, WEB-PADM-01.01
+  it("does not reuse a docs-page denied access answer on the policy admin route", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: [],
+    });
+    // The docs-page check answers denied for a 401; the standard check, which
+    // would start sign-in on a 401, authorizes this policy administrator.
+    inPageCheckAccessMock.mockResolvedValue("denied");
+    checkAccessMock.mockResolvedValue("authorized");
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <IntlProvider locale="en" messages={englishMessages}>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/docs/refusals/resource-limits"]}>
+            <Routes>
+              <Route element={<ApplicationShell />}>
+                <Route
+                  path="/admin/platform-policies"
+                  element={
+                    <RequirePlatformPolicyAdmin>
+                      <h1>{policyListHeading}</h1>
+                    </RequirePlatformPolicyAdmin>
+                  }
+                />
+                <Route
+                  path="*"
+                  element={
+                    <Link to="/admin/platform-policies">
+                      {openPoliciesLabel}
+                    </Link>
+                  }
+                />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </IntlProvider>,
+    );
+
+    await waitFor(() => {
+      expect(inPageCheckAccessMock).toHaveBeenCalledOnce();
+    });
+    await user.click(screen.getByRole("link", { name: openPoliciesLabel }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: policyListHeading }),
+    ).toBeTruthy();
+    expect(checkAccessMock).toHaveBeenCalled();
+    expect(
+      screen.queryByText("You do not have access to platform policies"),
+    ).toBeNull();
+  });
+
+  it("keeps the sign-in redirect for the policy access check outside docs", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: [],
+    });
+    renderShell("/gateways");
+
+    await waitFor(() => {
+      expect(checkAccessMock).toHaveBeenCalledOnce();
+    });
+    expect(inPageCheckAccessMock).not.toHaveBeenCalled();
+    expect(getSessionMock).toHaveBeenCalledOnce();
   });
 
   // Verifies: WEB-PADM-01
@@ -231,6 +348,35 @@ describe("ApplicationShell", () => {
     expect(overviewLink.className).not.toContain("pf-m-current");
   });
 
+  // Verifies: WEB-UDOC-03
+  it("shows a sign-in action for a signed-out docs reader that returns to the page", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: false,
+      roles: [],
+    });
+    renderShell("/docs/refusals/resource-limits?policy=sandbox-cpu-limit");
+
+    const signIn = await screen.findByRole("link", { name: "Sign in" });
+    expect(signIn.getAttribute("href")).toBe(
+      "/auth/login?return_to=%2Fdocs%2Frefusals%2Fresource-limits%3Fpolicy%3Dsandbox-cpu-limit",
+    );
+    expect(checkAccessMock).not.toHaveBeenCalled();
+  });
+
+  it("hides the sign-in action in no-auth mode and links the docs from the sidebar", async () => {
+    const user = userEvent.setup();
+    renderShell("/docs");
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    const docsLink = within(
+      screen.getByRole("navigation", { name: "Primary navigation" }),
+    ).getByRole("link", { name: "Documentation" });
+    expect(docsLink.getAttribute("href")).toBe("/docs");
+    expect(docsLink.className).toContain("pf-m-current");
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+
   it("uses the gateway name for a gateway deep link", async () => {
     renderShell("/gateways/gateway-b");
 
@@ -280,6 +426,23 @@ describe("ApplicationShell", () => {
       screen.getByRole("heading", { level: 1, name: "/" }),
     );
   });
+  // Verifies: WEB-TERM-01
+  it("puts the hsctl terminal trigger in the masthead and opens the drawer around the page", async () => {
+    const user = userEvent.setup();
+    renderShell("/gateways");
+
+    const trigger = await screen.findByRole("button", {
+      name: "Open hsctl terminal",
+    });
+    expect(trigger.closest("header")).not.toBeNull();
+    expect(screen.queryByRole("region", { name: "hsctl terminal" })).toBeNull();
+
+    await user.click(trigger);
+
+    expect(screen.getByRole("region", { name: "hsctl terminal" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+    // Rendering the whole shell and the drawer is slow under parallel load.
+  }, 30_000);
 
   // Verifies: SEC-OIDC-16
   it("shows a retryable unavailable state instead of route content when the session store is down", async () => {
@@ -306,6 +469,8 @@ describe("ApplicationShell", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "/gateways" })).toBeNull();
     expect(checkAccessMock).not.toHaveBeenCalled();
+    // SEC-OIDC-16.02: no sign-in is offered while the session is unknown.
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -349,5 +514,27 @@ describe("ApplicationShell", () => {
       ),
     ).toBeTruthy();
     expect(getSessionMock).toHaveBeenCalledTimes(2);
+  });
+
+  // Verifies: SEC-OIDC-16, WEB-UDOC-03
+  it("keeps rendering a public docs page when the session store is down", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: false,
+      roles: [],
+      unavailable: { retryAfterSeconds: 60 },
+    });
+    renderShell("/docs");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "/docs" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Service temporarily unavailable",
+      }),
+    ).toBeNull();
+    // The docs page renders as signed out, so its masthead keeps the action.
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   });
 });

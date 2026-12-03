@@ -273,6 +273,10 @@ describe("server-side console sessions", () => {
       path.join(staticRoot, "index.html"),
       "<!doctype html><html><body><main>App</main></body></html>",
     );
+    await writeFile(
+      path.join(staticRoot, "manifest.webmanifest"),
+      '{"name":"HyperShell","display":"standalone"}',
+    );
 
     config = {
       apiOrigin: `http://127.0.0.1:${String(apiPort)}`,
@@ -641,6 +645,85 @@ describe("server-side console sessions", () => {
     expect(callback.headers.location).toBeUndefined();
     expect(callback.body).toContain('href="/auth/login"');
     expect(setCookieFor(callback, "hypershell_session")).toBeUndefined();
+  });
+
+  // Verifies: WEB-UDOC-03, SEC-OIDC-16.02
+  it("serves a docs document as signed out while the store is down", async () => {
+    const app = await replica();
+    const cookie = await signIn(sessions);
+    sessions.failing = true;
+
+    for (const url of [
+      "/docs",
+      "/docs/",
+      "/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
+    ]) {
+      const page = await app.inject({
+        headers: { accept: "text/html", cookie },
+        method: "GET",
+        url,
+      });
+      expect(page.statusCode, url).toBe(200);
+      expect(page.headers.location, url).toBeUndefined();
+      expect(page.body, url).toContain("<main>App</main>");
+      expect(setCookieFor(page, "hypershell_session"), url).toBeUndefined();
+    }
+
+    const get = await app.inject({
+      headers: { accept: "text/html", cookie },
+      method: "GET",
+      url: "/docs/refusals/resource-limits",
+    });
+    const head = await app.inject({
+      headers: { accept: "text/html", cookie },
+      method: "HEAD",
+      url: "/docs/refusals/resource-limits",
+    });
+    expect(head.statusCode).toBe(200);
+    expect(head.headers.location).toBeUndefined();
+    expect(head.headers["content-type"]).toBe(get.headers["content-type"]);
+    // The Node HTTP server drops a HEAD body; inject does not, so compare the
+    // headers a client sees.
+    expect(head.headers["content-length"]).toBe(get.headers["content-length"]);
+    expect(setCookieFor(head, "hypershell_session")).toBeUndefined();
+
+    const manifest = await app.inject({
+      headers: { cookie },
+      method: "GET",
+      url: "/manifest.webmanifest",
+    });
+    expect(manifest.statusCode).toBe(200);
+    expect(manifest.json()).toEqual({
+      display: "standalone",
+      name: "HyperShell",
+    });
+
+    // Every other route keeps the retryable unavailable answer.
+    const gateways = await app.inject({
+      headers: { accept: "text/html", cookie },
+      method: "GET",
+      url: "/gateways",
+    });
+    expect(gateways.statusCode).toBe(503);
+    expect(gateways.body).toContain("Service temporarily unavailable");
+    for (const url of ["/docsx", "/docs/../gateways", "/docs/unknown-page"]) {
+      const lookalike = await app.inject({
+        headers: { accept: "text/html", cookie },
+        method: "GET",
+        url,
+      });
+      expect(lookalike.statusCode, url).toBe(503);
+    }
+    const api = await app.inject({
+      headers: {
+        cookie,
+        referer: "http://127.0.0.1:8080/docs/runbooks/github-jira",
+      },
+      method: "GET",
+      url: "/api/hypershell/v1/gateways",
+    });
+    expect(api.statusCode).toBe(503);
+    expect(api.json()).toEqual({ error: "session_store_unavailable" });
   });
 
   // Verifies: SEC-OIDC-16.03

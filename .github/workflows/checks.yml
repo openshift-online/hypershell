@@ -225,6 +225,15 @@ jobs:
       - name: Run go vet
         working-directory: components/cli
         run: go vet ./...
+      # The browser module for the web console terminal
+      # (specs/platform/hsctl-browser-build.spec.md, CLI-WASM-05, CLI-WASM-06).
+      - name: Run go vet for js/wasm
+        working-directory: components/cli
+        run: GOOS=js GOARCH=wasm go vet ./...
+      - name: Build the hsctl browser module
+        run: sh scripts/build-hsctl-wasm.sh "${RUNNER_TEMP}/hsctl-runtime"
+      - name: Check the hsctl browser module size
+        run: sh scripts/check-hsctl-wasm-size.sh "${RUNNER_TEMP}/hsctl-runtime/hsctl.wasm"
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -232,6 +241,19 @@ jobs:
           install-mode: goinstall
           working-directory: components/cli
           args: --timeout=5m
+      # golangci-lint loads packages for the host platform, so it skips the
+      # js/wasm-only files of the browser module (cmd/hsctl-wasm and
+      # commands/native_js.go). Build the linter for the host, then lint those
+      # packages for js/wasm (CLI-WASM-05).
+      - name: Run golangci-lint for js/wasm
+        working-directory: components/cli
+        run: |
+          # The version comes from the Makefile, the one pin for local runs.
+          version="$(sed -n 's/^GOLANGCI_LINT_VERSION=//p' ../../Makefile)"
+          [[ -n "${version}" ]] || { echo "GOLANGCI_LINT_VERSION is not set in the Makefile" >&2; exit 1; }
+          lint_dir="${RUNNER_TEMP}/golangci-lint-host"
+          GOBIN="${lint_dir}" go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${version}"
+          GOOS=js GOARCH=wasm "${lint_dir}/golangci-lint" run --timeout=5m ./cmd/hsctl-wasm/... ./cmd/hsctl/commands/...
 
   lint-control-plane:
     name: Go - control plane
@@ -373,6 +395,16 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run static, Storybook, and production build gates
         run: pnpm check:web:lint
+      # Build the hsctl browser runtime after the production build gate, so the
+      # journeys below load a real hsctl.wasm in the terminal worker
+      # (WEB-TERM-14.02): a runtime that fails to load fails the journey.
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: components/cli/go.mod
+          cache-dependency-path: components/cli/go.sum
+      - name: Build hsctl browser runtime
+        run: sh scripts/build-hsctl-wasm.sh "${GITHUB_WORKSPACE}/components/web-console/.hsctl-runtime"
       - name: Get Playwright version
         id: playwright-version
         run: echo "version=$(pnpm --filter @openshift-online/hypershell-web-console exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
@@ -398,6 +430,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ steps.playwright-chromium-cache.outputs.cache-primary-key }}
       - name: Run critical Chromium journey
+        env:
+          HSCTL_RUNTIME_DIR: ${{ github.workspace }}/components/web-console/.hsctl-runtime
         run: pnpm test:e2e:chromium
 
   # Fleet-identity firewall (data-architecture.spec §3.5). The fleet-dashboard
