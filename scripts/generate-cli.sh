@@ -59,11 +59,13 @@ HAND_MAINTAINED_COMMANDS=(
   cmd/hsctl/get/repository/cmd.go
   cmd/hsctl/list/repositories/cmd.go
   # PlatformGatewayPolicy has every verb including update, plus reads of the
-  # platform policy toggle and a gateway's effective policies and a toggle
-  # change (CLI-EXT-06 in hsctl-extension-commands.spec.md).
+  # platform policy toggle, a gateway's effective policies, and a policy's
+  # paginated gateways sub-collection, and a toggle change (CLI-EXT-06 in
+  # hsctl-extension-commands.spec.md).
   cmd/hsctl/create/platformGatewayPolicy/cmd.go
   cmd/hsctl/get/platformGatewayPolicy/cmd.go
   cmd/hsctl/list/platformGatewayPolicies/cmd.go
+  cmd/hsctl/list/platformGatewayPolicyGateways/cmd.go
   cmd/hsctl/update/platformGatewayPolicy/cmd.go
   cmd/hsctl/delete/platformGatewayPolicy/cmd.go
   cmd/hsctl/get/platformPolicySettings/cmd.go
