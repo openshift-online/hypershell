@@ -327,8 +327,9 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	// Kubernetes unless the value is set, so set it on every gateway.
 	setNestedValue(values, true, "gatewayConfig", "openshell.gateway", "enable_gateway_service_routing")
 
-	// Fleet-wide durable mutation admission cap (OSG-CORE-20); unset keeps
-	// OpenShell's default.
+	// Fleet-wide durable mutation admission cap (OSG-CORE-20). The controller
+	// always supplies one (default 50000); zero only reaches here from direct
+	// builder callers and leaves OpenShell's default.
 	if b.MutationAdmissionLimitPerCaller > 0 {
 		setNestedValue(values, b.MutationAdmissionLimitPerCaller, "gatewayConfig", "openshell.gateway", "mutation_admission_limit_per_caller")
 	}

@@ -10,7 +10,7 @@ import (
 )
 
 // TestParseMutationAdmissionLimitPerCaller checks the bounds OpenShell accepts
-// (1 through 1000000) and that empty means "leave OpenShell's default".
+// (1 through 1000000) and that empty means HyperShell's default of 50000.
 // Verifies: OSG-CORE-20.02, OSG-CORE-20.03
 func TestParseMutationAdmissionLimitPerCaller(t *testing.T) {
 	for _, tc := range []struct {
@@ -18,8 +18,8 @@ func TestParseMutationAdmissionLimitPerCaller(t *testing.T) {
 		want    uint32
 		wantErr bool
 	}{
-		{raw: "", want: 0},
-		{raw: "  ", want: 0},
+		{raw: "", want: 50000},
+		{raw: "  ", want: 50000},
 		{raw: "1", want: 1},
 		{raw: " 10000 ", want: 10000},
 		{raw: "1000000", want: 1000000},
@@ -55,7 +55,7 @@ func gatewayTOMLSection(t *testing.T, values map[string]interface{}) map[string]
 
 // TestBuild_MutationAdmissionLimit checks that a configured limit is set next
 // to the other [openshell.gateway] keys, and that zero leaves it out.
-// Verifies: OSG-CORE-20.01, OSG-CORE-20.02
+// Verifies: OSG-CORE-20.01
 func TestBuild_MutationAdmissionLimit(t *testing.T) {
 	t.Run("set", func(t *testing.T) {
 		b := ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}, Namespace: "openshell-deadbeefdeadbeef", MutationAdmissionLimitPerCaller: 10000}
@@ -71,7 +71,7 @@ func TestBuild_MutationAdmissionLimit(t *testing.T) {
 			t.Errorf("enable_gateway_service_routing lost: %v", section)
 		}
 	})
-	t.Run("unset", func(t *testing.T) {
+	t.Run("zero", func(t *testing.T) {
 		b := ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}, Namespace: "openshell-deadbeefdeadbeef"}
 		values, err := b.Build()
 		if err != nil {

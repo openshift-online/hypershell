@@ -11,17 +11,22 @@ import (
 const (
 	MinMutationAdmissionLimitPerCaller = 1
 	MaxMutationAdmissionLimitPerCaller = 1_000_000
+	// DefaultMutationAdmissionLimitPerCaller is HyperShell's fleet default when
+	// GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER is unset. It replaces
+	// OpenShell's 1000, which one busy automation caller can exhaust in a few
+	// hours (OSG-CORE-20).
+	DefaultMutationAdmissionLimitPerCaller = 50_000
 )
 
 // ParseMutationAdmissionLimitPerCaller parses the
 // GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER value (OSG-CORE-20). Empty returns
-// zero, which leaves the key out of the chart values. A value OpenShell would
+// DefaultMutationAdmissionLimitPerCaller. A value OpenShell would
 // reject is an error, so the controller fails at startup instead of rendering a
 // gateway.toml the gateway refuses to load.
 func ParseMutationAdmissionLimitPerCaller(raw string) (uint32, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return 0, nil
+		return DefaultMutationAdmissionLimitPerCaller, nil
 	}
 	n, err := strconv.ParseUint(raw, 10, 32)
 	if err != nil {

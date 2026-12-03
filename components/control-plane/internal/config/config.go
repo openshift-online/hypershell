@@ -263,8 +263,8 @@ type Config struct {
 
 	// MutationAdmissionLimitPerCaller is the durable mutation admission cap
 	// rendered into every gateway's [openshell.gateway] config. Sourced from
-	// GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER; zero (unset) keeps
-	// OpenShell's default (OSG-CORE-20).
+	// GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER; unset uses
+	// helm.DefaultMutationAdmissionLimitPerCaller (50000, OSG-CORE-20).
 	MutationAdmissionLimitPerCaller uint32
 
 	// CITrustEnabled toggles the CI trust reconciler that realizes CIProvider

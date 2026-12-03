@@ -252,7 +252,7 @@ func TestLoadGatewayResources(t *testing.T) {
 }
 
 // TestLoadMutationAdmissionLimit checks GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER:
-// unset keeps OpenShell's default (zero), a valid value is parsed, and an
+// unset gives HyperShell's default of 50000, a valid value is parsed, and an
 // invalid one fails startup instead of being dropped.
 // Verifies: OSG-CORE-20.02, OSG-CORE-20.03
 func TestLoadMutationAdmissionLimit(t *testing.T) {
@@ -262,8 +262,8 @@ func TestLoadMutationAdmissionLimit(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Load() error: %v", err)
 		}
-		if cfg.MutationAdmissionLimitPerCaller != 0 {
-			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 0", cfg.MutationAdmissionLimitPerCaller)
+		if cfg.MutationAdmissionLimitPerCaller != 50000 {
+			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 50000", cfg.MutationAdmissionLimitPerCaller)
 		}
 	})
 

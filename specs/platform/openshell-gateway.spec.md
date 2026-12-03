@@ -957,10 +957,17 @@ caller can make per window. A caller over the cap gets `RESOURCE_EXHAUSTED`.
 
 The control plane SHALL read an optional positive integer from the
 `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` environment variable on the
-control-plane deployment. When set, it SHALL pass the value to the chart as
+control-plane deployment. When unset or empty, the value SHALL be 50000, because
+OpenShell's 1000 is small enough for one automation caller to exhaust in a few
+hours. The control plane SHALL pass the value to the chart as
 `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` for every
-gateway on the cluster. When unset or empty, it SHALL omit the key, so OpenShell's
-default applies.
+gateway on the cluster. To restore OpenShell's own default, set the variable to
+`1000`.
+
+Gateway images older than OpenShell v0.1.9 do not know this key and refuse to
+start with it. This matches the other keys the control plane renders for the
+current pin: an unpinned gateway receives the current image in the same Helm
+upgrade, and a gateway pinned to an older image is not supported.
 
 The setting is cluster-wide. There is no per-gateway field, and no caller can set
 it through the API. The value reaches a gateway at its next Helm install or
@@ -974,11 +981,11 @@ upgrade: a new gateway, or an existing one redeployed through its target bundle
 - THEN `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` SHALL be `10000`
 - AND the other `gatewayConfig."openshell.gateway"` keys SHALL be kept
 
-#### Scenario: OSG-CORE-20.02 -- An unset limit keeps the OpenShell default
+#### Scenario: OSG-CORE-20.02 -- An unset limit uses the HyperShell default
 
 - GIVEN `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` is unset or empty
-- WHEN the control plane builds a gateway's Helm values
-- THEN the values SHALL NOT contain `mutation_admission_limit_per_caller`
+- WHEN the controller loads its configuration and builds a gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` SHALL be `50000`
 
 #### Scenario: OSG-CORE-20.03 -- An invalid limit fails controller startup
 
@@ -1026,7 +1033,7 @@ upgrade: a new gateway, or an existing one redeployed through its target bundle
 | `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.10-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
 | `GATEWAY_RESOURCES` | *(unset - requests `cpu: 100m`, `memory: 512Mi`; limits `cpu: 500m`, `memory: 1Gi`)* | Gateway container requests and limits as a JSON Kubernetes `ResourceRequirements` object, e.g. `{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"1Gi"}}`. Replaces the defaults entirely (not merged). MUST set `limits.memory`; no request may exceed its limit; `claims` is not supported. An invalid value fails controller startup. Applied to every gateway on the cluster on its next reconcile (Helm upgrade, which restarts the gateway pod). The Kind overlay (`deploy/kind`) sets lower requests (`cpu: 50m`, `memory: 128Mi`) with the default limits, so more gateways fit on the single Kind node. |
-| `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` | *(unset - OpenShell default, 1000)* | Durable mutation admission records one caller can hold on each gateway, 1 through 1000000. Passed to the chart as `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller`; omitted when unset. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade (OSG-CORE-20). |
+| `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` | `50000` | Durable mutation admission records one caller can hold on each gateway, 1 through 1000000. Passed to the chart as `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` on every gateway; `1000` restores OpenShell's default. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade (OSG-CORE-20). |
 | `GATEWAY_ADDITIONAL_CA_CONFIGMAP_NAME` | *(unset)* | Operator-owned public destination CA ConfigMap in the controller namespace, with `ca.crt` or `ca-bundle.crt`. Passed to sandbox supervisor trust independently of gateway mTLS, OIDC, and Vault (OSG-TLS-07). |
 | `GATEWAY_ADDITIONAL_CA_REQUIRED_CAPABILITY` | *(unset)* | Optional exact capability required in `HYPERSHELL_MANAGED_CLUSTER_CAPABILITIES` before applying the destination CA bundle. Corporate VPN trust uses `network/vpn`; a mismatch disables propagation. |
 | `GATEWAY_API_GATEWAY_NAME` | *(required)* | Name of the pre-existing Gateway resource that tenant GRPCRoutes attach to |
@@ -1121,7 +1128,7 @@ Each row names a chart value and the HyperShell input that sets it:
 |---|---|---|
 | `sandbox.image.{repository,tag,digest}` | Vendored chart default for `[openshell.drivers.kubernetes].default_image`; e2e and Kind preload track it through `OPENSHELL_SANDBOX_IMAGE` | `charts/openshell/values.yaml`, `scripts/sync_openshell_version.py` |
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS` env var; omitted from values when unset. The chart conditionally renders this into `gateway.toml` `default_runtime_class_name` and sets `runtimeClassName` on sandbox pods | `internal/helm/values.go` |
-| `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` env var; omitted from values when unset (OSG-CORE-20) | `internal/config/config.go`, `internal/helm/values.go` |
+| `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` env var, default `50000` (OSG-CORE-20) | `internal/config/config.go`, `internal/helm/values.go` |
 | `podLabels["hypershell.redhat.io/openshell-dev-build"]` | `Gateway.dev_build`; set only when true | `internal/helm/values.go` |
 | `podAnnotations["hypershell.redhat.io/openshell-dev-build-*"]` | `Gateway.dev_build_metadata.{ref,sha,repo}` | `internal/helm/values.go` |
 | `pkiInitJob.serverDnsNames={...}` | `serverDnsNames` field on the Gateway API resource. When cert-manager is present, the same names also go to `certManager.serverDnsNames`, because the chart then ignores `pkiInitJob.serverDnsNames` | `internal/helm/values.go` |
