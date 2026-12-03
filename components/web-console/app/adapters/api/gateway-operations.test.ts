@@ -69,6 +69,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     created_by: "",
     credential_driver: "",
     dedicated_route: false,
+    deployed_bundle: "",
     external_dns: "gateway.example.com",
     gateway_version: "",
     generation: 1,
@@ -89,6 +90,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     service_type: "",
     status: "Ready",
     supervisor_image: "",
+    target_bundle: "",
     tls_mode: "",
     updated_at: null,
     workspace_mode: "managed",
@@ -117,6 +119,10 @@ function managedCluster(
     api_server_url: "https://api.east.example.com",
     capabilities: [],
     created_at: null,
+    health: {
+      overall: "healthy",
+      conditions: [],
+    },
     href: "/api/hypershell/v1/managed_clusters/cluster-east",
     id: "cluster-east",
     kind: "ManagedCluster",
@@ -162,6 +168,7 @@ function serviceAccount(
     status: "ready",
     subject: "service-subject",
     updated_at: "2026-08-21T12:00:00Z",
+    workspaces: ["default"],
     ...overrides,
   };
 }
@@ -184,6 +191,7 @@ function serviceAccountList(
     page: 1,
     size: 20,
     total: items.length,
+    workspace_visibility: { status: "available" },
   };
 }
 
@@ -371,6 +379,27 @@ describe("gateway API operations adapter", () => {
     });
   });
 
+  // Verifies: WEB-UDOC-07
+  it("carries the cluster capability labels so runbooks can find VPN gateways", async () => {
+    managedClusterApi.list.mockResolvedValue(
+      managedClusterList([
+        managedCluster({
+          capabilities: ["network/vpn", "provider/aws"],
+          id: "cluster-east",
+        }),
+      ]),
+    );
+
+    await expect(
+      controlPlane.getGatewayPlacements(["cluster-east"], context),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        capabilities: ["network/vpn", "provider/aws"],
+        id: "cluster-east",
+      }),
+    ]);
+  });
+
   it("resolves a cold page of distinct cluster identifiers in one batch", async () => {
     const clusterIds = Array.from(
       { length: 20 },
@@ -537,6 +566,41 @@ describe("gateway API operations adapter", () => {
 
     expect(gatewayApi.list).toHaveBeenCalledWith(
       expect.objectContaining({ orderBy: "route_address asc" }),
+      { signal: undefined },
+    );
+  });
+
+  it("includes creator usernames in gateway search only when requested", async () => {
+    gatewayApi.list.mockResolvedValue(gatewayList([], 0, 1));
+
+    await controlPlane.listGateways(
+      { ...listRequest, page: 1, search: "kim-developer" },
+      context,
+    );
+    await controlPlane.listGateways(
+      {
+        ...listRequest,
+        page: 1,
+        search: "kim-developer",
+        searchCreatedBy: true,
+      },
+      context,
+    );
+
+    expect(gatewayApi.list).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        search:
+          "name ilike '%kim-developer%' or cluster_id ilike '%kim-developer%' or status ilike '%kim-developer%' or route_address ilike '%kim-developer%' or external_dns ilike '%kim-developer%'",
+      }),
+      { signal: undefined },
+    );
+    expect(gatewayApi.list).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        search:
+          "name ilike '%kim-developer%' or cluster_id ilike '%kim-developer%' or status ilike '%kim-developer%' or route_address ilike '%kim-developer%' or external_dns ilike '%kim-developer%' or gateway_creators.username ilike '%kim-developer%'",
+      }),
       { signal: undefined },
     );
   });
@@ -869,10 +933,43 @@ describe("gateway API operations adapter", () => {
     expect(failure).toBeInstanceOf(GatewayOperationError);
     expect(failure).toMatchObject({
       code: undefined,
+      detail: undefined,
       kind: "conflict",
       operationId: "operation-2",
     });
     expect((failure as Error).message).not.toContain("raw provider detail");
+  });
+
+  it("preserves the user-facing workspace bootstrap failure detail", async () => {
+    const detail =
+      "HyperShell could not connect to the OpenShell gateway to add a default workspace member.";
+    serviceAccountApi.create.mockRejectedValue(
+      new SDKAPIError({
+        code: "default_workspace_bootstrap_failed",
+        href: "",
+        id: "",
+        kind: "Error",
+        operation_id: "operation-1",
+        reason: detail,
+        status_code: 503,
+      }),
+    );
+
+    await expect(
+      controlPlane.createOpenShellGatewayServiceAccount(
+        "gateway-1",
+        {
+          expiresAt: "2026-11-19T12:00:00Z",
+          name: "deploy-bot",
+          role: "openshell-user",
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "default-workspace-bootstrap-failed",
+      detail,
+      kind: "unavailable",
+    });
   });
 
   it("maps the gateway access list to a domain page with joined fields", async () => {
@@ -891,22 +988,38 @@ describe("gateway API operations adapter", () => {
           role_binding_id: "rb-1",
           user_id: "u-1",
           username: "ann",
+          workspaces: [],
         },
       ],
       page: 1,
       size: 20,
       total: 1,
+      workspace_visibility: { status: "available" },
+      workspaces: ["billing", "default"],
     });
 
     const page = await controlPlane.listGatewayAccess(
       "gateway-1",
-      { order: "desc", page: 1, search: "", size: 20, sort: "granted_at" },
+      {
+        order: "desc",
+        page: 1,
+        search: "",
+        size: 20,
+        sort: "granted_at",
+        workspace: "default",
+      },
       context,
     );
 
     expect(gatewayAccessApi.list).toHaveBeenCalledWith(
       "gateway-1",
-      { order: "desc", page: 1, size: 20, sort: "granted_at" },
+      {
+        order: "desc",
+        page: 1,
+        size: 20,
+        sort: "granted_at",
+        workspace: "default",
+      },
       { signal: undefined },
     );
     expect(page.capabilities).toEqual({
@@ -920,8 +1033,61 @@ describe("gateway API operations adapter", () => {
       roleBindingId: "rb-1",
       userId: "u-1",
       username: "ann",
+      workspaces: [],
     });
     expect(page.items[0]).not.toHaveProperty("email");
+    expect(page.workspaces).toEqual(["billing", "default"]);
+    expect(page.workspaceVisibility).toEqual({ status: "available" });
+  });
+
+  // Verifies: GTW-BOOT-08.03
+  it("maps unavailable workspace visibility with the server reason", async () => {
+    gatewayAccessApi.list.mockResolvedValue({
+      capabilities: { can_manage_access: true, can_manage_owners: true },
+      items: [],
+      page: 1,
+      size: 20,
+      total: 0,
+      workspace_visibility: {
+        code: "workspace_visibility_unavailable",
+        message:
+          "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+        status: "unavailable",
+      },
+      workspaces: [],
+    });
+    serviceAccountApi.list.mockResolvedValue({
+      ...serviceAccountList([]),
+      workspace_visibility: { status: "unavailable" },
+    });
+    const request = {
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "created_at",
+    } as const;
+
+    const accessPage = await controlPlane.listGatewayAccess(
+      "gateway-1",
+      { ...request, sort: "granted_at" },
+      context,
+    );
+    const serviceAccountPage =
+      await controlPlane.listOpenShellGatewayServiceAccounts(
+        "gateway-1",
+        request,
+        context,
+      );
+
+    expect(accessPage.workspaceVisibility).toEqual({
+      detail:
+        "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+      status: "unavailable",
+    });
+    expect(serviceAccountPage.workspaceVisibility).toEqual({
+      status: "unavailable",
+    });
   });
 
   it("grants access and maps the resulting record", async () => {
@@ -933,23 +1099,33 @@ describe("gateway API operations adapter", () => {
       role_binding_id: "rb-2",
       user_id: "u-2",
       username: "dana",
+      workspaces: ["default"],
     });
 
     const record = await controlPlane.grantGatewayAccess(
       "gateway-1",
-      { role: "user", username: "dana" },
+      {
+        role: "user",
+        skipDefaultWorkspaceBootstrap: true,
+        username: "dana",
+      },
       context,
     );
 
     expect(gatewayAccessApi.create).toHaveBeenCalledWith(
       "gateway-1",
-      { role: "user", username: "dana" },
+      {
+        role: "user",
+        skip_default_workspace_bootstrap: true,
+        username: "dana",
+      },
       { signal: undefined },
     );
     expect(record).toMatchObject({
       email: "dana@example.com",
       role: "user",
       userId: "u-2",
+      workspaces: ["default"],
     });
   });
 
@@ -1016,5 +1192,72 @@ describe("gateway API operations adapter", () => {
     expect(candidates).toEqual([
       { name: "Dana", subject: "sub-1", username: "dana" },
     ]);
+  });
+});
+
+describe("gateway effective policies adapter", () => {
+  // Verifies: WEB-GLIS-26
+  it("reads a gateway's effective policies through the policy transport", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve({
+        defaults: { cpu_limit: "2", cpu_request: "500m" },
+        gateway_id: "gateway/1",
+        global_mode: "enforce",
+        policies: [
+          {
+            effective_mode: "enforce",
+            effective_mode_reason: "platform_enforced",
+            name: "cap",
+            target: { exclude: ["other-gateway"] },
+          },
+        ],
+      }),
+    );
+    const policyFactory = vi.fn(() => ({ request }));
+    const adapter = createGatewayControlPlaneAdapter(
+      gatewayApiFactory,
+      policyFactory,
+    );
+
+    const result = await adapter.getGatewayEffectivePolicies?.(
+      "gateway/1",
+      context,
+    );
+
+    expect(policyFactory).toHaveBeenCalledWith(context.correlationId);
+    expect(request).toHaveBeenCalledWith(
+      "GET",
+      "/api/hypershell/v1/gateways/gateway%2F1/effective_policies",
+      { signal: undefined },
+    );
+    expect(result?.globalMode).toBe("enforce");
+    expect(result?.defaults).toEqual({ cpuLimit: "2", cpuRequest: "500m" });
+    expect(result?.policies[0]?.effectiveModeReason).toBe("platform-enforced");
+    expect(JSON.stringify(result)).not.toContain("other-gateway");
+  });
+
+  it("maps a denied effective policies read to a typed error", async () => {
+    const adapter = createGatewayControlPlaneAdapter(gatewayApiFactory, () => ({
+      request: () =>
+        Promise.reject(
+          new SDKAPIError({
+            code: "forbidden",
+            href: "",
+            id: "",
+            kind: "Error",
+            operation_id: "op-1",
+            reason: "denied",
+            status_code: 403,
+          }),
+        ),
+    }));
+
+    await expect(
+      adapter.getGatewayEffectivePolicies?.("gateway-1", context),
+    ).rejects.toMatchObject({ kind: "denied", operationId: "op-1" });
+  });
+
+  it("omits effective policies without a policy transport", () => {
+    expect("getGatewayEffectivePolicies" in controlPlane).toBe(false);
   });
 });

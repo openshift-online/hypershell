@@ -2,8 +2,12 @@ import {
   Alert,
   AlertActionLink,
   Button,
+  Checkbox,
   Form,
   FormGroup,
+  FormHelperText,
+  HelperText,
+  HelperTextItem,
   MenuToggle,
   Modal,
   ModalBody,
@@ -26,10 +30,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useIntl } from "react-intl";
 
-import type {
-  GatewayAccessCapabilities,
-  GatewayAccessRole,
-  GatewayDirectoryUser,
+import {
+  GatewayOperationError,
+  type GatewayAccessCapabilities,
+  type GatewayAccessRole,
+  type GatewayDirectoryUser,
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
@@ -229,31 +234,35 @@ export function AddUsersDialog({
   const roles = assignableRoles(capabilities);
   const [selected, setSelected] = useState<GatewayDirectoryUser | null>(null);
   const [role, setRole] = useState<GatewayAccessRole>(roles[0] ?? "user");
+  const [addToDefaultWorkspace, setAddToDefaultWorkspace] = useState(true);
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (addToDefault: boolean) => {
       if (!selected) {
         return;
       }
       await gateways.grantGatewayAccess(gatewayId, {
+        skipDefaultWorkspaceBootstrap: !addToDefault,
         role,
         ...(selected.subject ? { subject: selected.subject } : {}),
         username: selected.username,
       });
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
         queryKey: accessListQueryRoot(gatewayId),
       });
-      // A user granted the "user" role still needs to be added to a workspace
-      // before they can use the gateway, so keep the dialog open to show the
-      // admin command. Other roles are management-plane only, so close as usual.
       if (role !== "user") {
         onClose();
       }
     },
     retry: false,
   });
+  const workspaceFailure =
+    mutation.error instanceof GatewayOperationError &&
+    mutation.error.code === "default-workspace-bootstrap-failed"
+      ? mutation.error
+      : undefined;
 
   // After a successful "user" grant, swap the form for the workspace-access
   // command (the directory selection still holds the resolved subject).
@@ -275,13 +284,16 @@ export function AddUsersDialog({
         labelId={titleId}
         title={intl.formatMessage(
           showWorkspaceStep
-            ? messages.grantWorkspaceAccess
+            ? messages.accessGrantSuccessTitle
             : messages.accessAddUsers,
         )}
       />
       <ModalBody>
         {showWorkspaceStep ? (
-          <WorkspaceAccessCommand subject={selected?.subject} />
+          <WorkspaceAccessCommand
+            isDefaultWorkspaceMembershipSkipped={!mutation.variables}
+            subject={selected?.subject}
+          />
         ) : (
           <Form>
             <FormGroup
@@ -320,12 +332,59 @@ export function AddUsersDialog({
                 </Stack>
               </FormGroup>
             ) : null}
+            {role === "user" ? (
+              <StackItem>
+                <Checkbox
+                  id="gateway-access-default-workspace"
+                  isChecked={addToDefaultWorkspace}
+                  label={intl.formatMessage(
+                    messages.accessDefaultWorkspaceLabel,
+                  )}
+                  onChange={(_event, checked) => {
+                    setAddToDefaultWorkspace(checked);
+                  }}
+                />
+                <FormHelperText>
+                  <HelperText>
+                    <HelperTextItem>
+                      {intl.formatMessage(messages.defaultWorkspaceHelp)}
+                    </HelperTextItem>
+                  </HelperText>
+                </FormHelperText>
+              </StackItem>
+            ) : null}
             {mutation.isError ? (
               <Alert
+                actionLinks={
+                  workspaceFailure &&
+                  mutation.variables &&
+                  selected &&
+                  role === "user" ? (
+                    <AlertActionLink
+                      onClick={() => {
+                        setAddToDefaultWorkspace(false);
+                        mutation.mutate(false);
+                      }}
+                      type="button"
+                    >
+                      {intl.formatMessage(
+                        messages.retryWithoutDefaultWorkspace,
+                      )}
+                    </AlertActionLink>
+                  ) : undefined
+                }
                 isInline
-                title={actionErrorMessage(intl.formatMessage, mutation.error)}
+                title={
+                  workspaceFailure
+                    ? intl.formatMessage(
+                        messages.defaultWorkspaceBootstrapError,
+                      )
+                    : actionErrorMessage(intl.formatMessage, mutation.error)
+                }
                 variant="danger"
-              />
+              >
+                {workspaceFailure?.detail}
+              </Alert>
             ) : null}
           </Form>
         )}
@@ -341,7 +400,7 @@ export function AddUsersDialog({
               isDisabled={!selected || mutation.isPending}
               isLoading={mutation.isPending}
               onClick={() => {
-                mutation.mutate();
+                mutation.mutate(addToDefaultWorkspace);
               }}
               spinnerAriaValueText={intl.formatMessage(messages.accessGranting)}
               variant="primary"

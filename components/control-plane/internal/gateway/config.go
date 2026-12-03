@@ -287,6 +287,16 @@ type ReconcileOpts struct {
 	databaseReconciler    DatabaseReconciler
 	ControlPlaneNamespace string
 	Images                ImageDefaults
+	// PolicyInterceptor, when set, renders the policy interceptor native sidecar
+	// and its gateway.toml registration (OSG-CORE-19). The reconciler validates
+	// the registration before any Helm write (GTW-CFG-05).
+	PolicyInterceptor *helm.PolicyInterceptorConfig
+	// EnsurePolicyBundle, set with PolicyInterceptor, writes the gateway's
+	// current policy bundle ConfigMap into its namespace. It runs after the
+	// namespace exists and before any Helm write, so a new or rolled sidecar
+	// loads its bundle before the gateway starts (PLAT-PGP-12.03). An error
+	// fails the reconcile so it retries.
+	EnsurePolicyBundle func(ctx context.Context, namespace string) error
 	// GatewayID is the API-server resource ID for the gateway being reconciled.
 	// Used when updating fields (e.g. routeAddress) back to the API server.
 	GatewayID string
@@ -337,6 +347,11 @@ type ReconcileOpts struct {
 	// Empty string uses the cluster default (runc). Set to "kata" or "kata-remote"
 	// to run sandboxes inside lightweight VMs for hardware-enforced isolation.
 	SandboxRuntimeClass string
+	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
+	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It applies to every workspace mode.
+	// Empty allows none, the OpenShell driver default.
+	AllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY used to
 	// scope an operator-mode gateway to its own tenant namespaces, via the selector
 	// <key>=<gateway-namespace> (GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY, OSG-OPWS-02).
@@ -348,6 +363,10 @@ type ReconcileOpts struct {
 	// OSG-OPWS-03). Empty fails an operator gateway closed at reconcile, and a named
 	// class absent on the cluster also fails closed (OSG-OPWS-04).
 	OperatorSandboxRuntimeClass string
+	// MutationAdmissionLimitPerCaller is the fleet-wide durable mutation
+	// admission cap (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20).
+	// Zero leaves OpenShell's default.
+	MutationAdmissionLimitPerCaller uint32
 }
 
 // OrphanRecorder records a durable, operator-visible signal that a gateway-owned

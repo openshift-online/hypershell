@@ -17,9 +17,12 @@ import {
   clusterMemoryAvailablePromql,
   clusterMemoryCapacityPromql,
 } from "../src/metrics-cluster-memory.js";
-
-const testSessionSecret =
-  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+import {
+  createMemorySessionRepository,
+  type MemorySessionRepository,
+  signIn,
+  testSessionSecret,
+} from "./session-fixture.js";
 
 function prometheusSample(value: string) {
   return JSON.stringify({
@@ -101,8 +104,10 @@ describe("GET /api/metrics/cluster-memory", () => {
   let oidcServer: { close: () => void; issuer: string } | undefined;
   let staticRoot: string;
   let apiOrigin = "";
+  let repository: MemorySessionRepository;
 
   beforeEach(async () => {
+    repository = createMemorySessionRepository();
     apiServer = createServer((_request, response) => {
       response.setHeader("content-type", "application/json");
       response.end('{"kind":"GatewayList","items":[]}');
@@ -169,7 +174,7 @@ describe("GET /api/metrics/cluster-memory", () => {
       webBuildTime: "unknown",
       ...overrides,
     };
-    return buildApp(config);
+    return buildApp(config, undefined, undefined, repository);
   }
 
   async function startPrometheusStub(
@@ -341,7 +346,7 @@ describe("GET /api/metrics/cluster-memory", () => {
       sessionSecret: Buffer.from(testSessionSecret, "hex"),
     });
 
-    const session = app.createSecureSession({
+    const cookie = await signIn(repository, {
       accessToken: "test-access-token",
       email: "test@example.com",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
@@ -353,7 +358,7 @@ describe("GET /api/metrics/cluster-memory", () => {
 
     const response = await app.inject({
       headers: {
-        cookie: `session=${encodeURIComponent(app.encodeSecureSession(session))}`,
+        cookie,
       },
       method: "GET",
       url: "/api/metrics/cluster-memory",
@@ -377,7 +382,7 @@ describe("GET /api/metrics/cluster-memory", () => {
       sessionSecret: Buffer.from(testSessionSecret, "hex"),
     });
 
-    const session = app.createSecureSession({
+    const cookie = await signIn(repository, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
@@ -386,7 +391,7 @@ describe("GET /api/metrics/cluster-memory", () => {
 
     const response = await app.inject({
       headers: {
-        cookie: `session=${encodeURIComponent(app.encodeSecureSession(session))}`,
+        cookie,
       },
       method: "GET",
       url: "/api/metrics/cluster-memory",
