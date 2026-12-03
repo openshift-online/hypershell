@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,20 +69,14 @@ type E2ESuite struct {
 	clusterID    string
 	sandboxImage string
 
-	// matrixCapability, when set (by the matrix runner), makes every positive
-	// workflow and provisioning create place by that one capability selector
-	// (placement.selector=[matrixCapability]) and assert the gateway lands on some
-	// eligible cluster that advertises it (E2E-CORE-30). matrixEligibleClusters is
-	// the set of cluster ids advertising the capability, used for that assertion;
-	// landed records the clusters positive creates resolved to so the matrix can
-	// report the observational landed-cluster union. A plain single-cluster or
-	// performance run leaves matrixCapability empty and keeps the driver's
+	// matrixTarget, when set (by the matrix runner), pins every positive
+	// workflow and provisioning create to one cluster: it places by the
+	// target's selector (managed-cluster/<name>) and asserts the gateway lands on that cluster (E2E-CORE-30). A plain
+	// single-cluster or performance run leaves it nil and keeps the driver's
 	// requirement selector. nameSuffix is appended to the run id so each
-	// per-capability suite's gateway names are unique.
-	matrixCapability       string
-	matrixEligibleClusters map[string]bool
-	landed                 *landedTracker
-	nameSuffix             string
+	// per-cluster suite's gateway names are unique.
+	matrixTarget *matrixTarget
+	nameSuffix   string
 
 	// primary is the P1 gateway the read-only steps reuse.
 	primary driver.GatewayRef
@@ -182,40 +175,6 @@ func (r *failureRecorder) get() (recordedFailure, bool) {
 		return recordedFailure{}, false
 	}
 	return *r.first, true
-}
-
-// landedTracker records the distinct clusters a matrix suite's positive creates
-// resolved to, shared across step clones by pointer so the matrix can report the
-// observational landed-cluster union (E2E-CORE-30.02).
-type landedTracker struct {
-	mu  sync.Mutex
-	ids map[string]bool
-}
-
-func (l *landedTracker) record(id string) {
-	if l == nil || id == "" {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.ids == nil {
-		l.ids = map[string]bool{}
-	}
-	l.ids[id] = true
-}
-
-func (l *landedTracker) list() []string {
-	if l == nil {
-		return nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	out := make([]string, 0, len(l.ids))
-	for id := range l.ids {
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
 }
 
 type cliCache struct {
@@ -521,11 +480,13 @@ func (s *E2ESuite) TestPhases() {
 		})
 	})
 
-	// Phase P4 -- fail-closed (serial). P2.7 makes the per-cluster Vault unreachable
-	// cluster-wide (Vault is a black box with no per-gateway overrides, so reachability
-	// cannot be broken for a single gateway), which would disrupt any concurrent
-	// provisioning. It therefore runs serially as the final behavior check, after the
-	// parallel P2 wave and read-only P3, and restores Vault reachability before returning.
+	// Phase P4 -- fail-closed (serial). P2.7 corrupts this environment's own copy of the
+	// Vault serving CA (never the shared openshell-vault Secret), so the break cannot leak
+	// to other environments on a shared cluster. Within this run it still makes Vault
+	// unreachable for every gateway this control plane provisions (Vault is a black box
+	// with no per-gateway overrides), which would disrupt concurrent provisioning. It
+	// therefore runs serially as the final behavior check, after the parallel P2 wave and
+	// read-only P3, and restores the CA copy before returning.
 	s.Require().NoError(s.refreshAdminToken(), "refresh admin token before P2.7")
 	s.step("P2.7", "vault-fail-closed", tagLong, s.p2_7VaultFailClosed)
 }
@@ -540,12 +501,15 @@ func (s *E2ESuite) p2ParallelSteps() []parallelSubtest {
 		s.parallelStep("P2.4", "managedcluster-lifecycle", tagLong, (*E2ESuite).p2_4ManagedClusterLifecycle),
 		s.parallelStep("P2.5", "gateway-access-management", tagLong, (*E2ESuite).p2_5GatewayAccessManagement),
 		s.parallelStep("P2.6", "gateway-service-accounts", tagLong, (*E2ESuite).p2_6GatewayServiceAccounts),
-		// P2.7 (vault-fail-closed) is NOT here: it makes the cluster Vault unreachable
-		// cluster-wide, so it runs serially as the final step (see TestPhases, Phase-P4).
+		// P2.7 (vault-fail-closed) is NOT here: it makes Vault unreachable for every gateway
+		// of this environment, so it runs serially as the final step (see TestPhases, Phase-P4).
 		s.parallelStep("P2.8", "gateway-sharing-rolebindings", tagLong, (*E2ESuite).p2_8GatewaySharingRoleBindings),
 		s.parallelStep("P2.9", "kata-runtime", tagLong, (*E2ESuite).p2_9KataRuntime),
 		s.parallelStep("P2.10", "alerting-signal", tagLong, (*E2ESuite).p2_10AlertingSignal),
 		s.parallelStep("P2.11", "cli-ui-parity", tagLong, (*E2ESuite).p2_11CLIUIParity),
+		// P2.12 acts as a platform-policy:admin and a gateway user and mutates
+		// enforcement state, so it is long-only (E2E-CORE-50).
+		s.parallelStep("P2.12", "platform-gateway-policies", tagLong, (*E2ESuite).p2_12PlatformGatewayPolicies),
 	}
 }
 
@@ -657,6 +621,7 @@ func plannedReportSteps() []harness.PlannedStep {
 		{StepID: "P2.9", Name: "kata-runtime"},
 		{StepID: "P2.10", Name: "alerting-signal"},
 		{StepID: "P2.11", Name: "cli-ui-parity"},
+		{StepID: "P2.12", Name: "platform-gateway-policies"},
 		{StepID: "P3.1", Name: "admin-inventory-validation"},
 		// P2.7 runs serially last (it makes the cluster Vault unreachable); see TestPhases.
 		{StepID: "P2.7", Name: "vault-fail-closed"},
@@ -699,9 +664,7 @@ func (s *E2ESuite) cloneForStep(t *testing.T, stepID string) *E2ESuite {
 		admin:                    api,
 		clusterID:                s.clusterID,
 		sandboxImage:             s.sandboxImage,
-		matrixCapability:         s.matrixCapability,
-		matrixEligibleClusters:   s.matrixEligibleClusters,
-		landed:                   s.landed,
+		matrixTarget:             s.matrixTarget,
 		nameSuffix:               s.nameSuffix,
 		primary:                  s.primary,
 		primaryRouteAddress:      s.primaryRouteAddress,
@@ -942,4 +905,13 @@ func conciseFailure(message string) string {
 		summary = string(runes[:maxFailureSummaryRunes]) + " ...[truncated]"
 	}
 	return summary
+}
+
+// matrixTarget is one cluster the matrix covers and the selector its suite
+// places by.
+type matrixTarget struct {
+	ID   string
+	Name string
+	// Selector is [managed-cluster/<name>], which targets the cluster directly.
+	Selector []string
 }

@@ -143,6 +143,11 @@ spec:
             # audiences, which needs both features.
             - name: KC_FEATURES
               value: "token-exchange,admin-fine-grained-authz:v1"
+            # Keycloak 26 refuses client attribute search (admin "q" parameter)
+            # unless the attribute is allow-listed. The control plane finds a
+            # gateway's service-account clients by these two attributes.
+            - name: KC_SPI_CLIENT__JPA__SEARCHABLE_ATTRIBUTES
+              value: "hypershell.service-account,hypershell.gateway-id"
           ports:
             - containerPort: 8080
               name: http
@@ -227,7 +232,8 @@ spec:
 # leftover in an already-imported realm is still skipped by
 # EnsureE2ETokenExchange (enabled==true, not mere presence). PR environments
 # set e2e-client-enabled=true and a random secret via Secret hypershell-e2e-client.
-# The service account holds platform:admin + gateway:creator so
+# The service account holds platform:admin + gateway:creator (plus an explicit
+# gateway:cluster-targeting, which platform:admin already includes) so
 # E2E_OIDC_GRANT=client_credentials can obtain admin tokens without a GitHub
 # login. preferred_username MUST stay the service-account username
 # (profile scope); a hardcoded admin claim makes the API record the
@@ -757,6 +763,7 @@ data:
           { "name": "hypershell-users", "description": "HyperShell users" },
           { "name": "gateway:creator", "description": "HyperShell platform gateway creators (gateway:creator RBAC role)" },
           { "name": "platform:admin", "description": "HyperShell platform administrators with global view and delete access (platform:admin RBAC role)" },
+          { "name": "gateway:cluster-targeting", "description": "HyperShell gateway creators who may choose a gateway's cluster: cluster_id, managed-cluster/<name>, purpose/ labels (gateway:cluster-targeting RBAC role)" },
           { "name": "managed-cluster-registrar", "description": "Allows a control-plane service account to self-register its managed cluster (POST /managed_clusters/registration)" },
           { "name": "github-identity", "description": "Marks a session as GitHub-brokered; not an RBAC permission. Read by the web-console BFF to decide whether the GitHub org gate applies, without depending on the broker read-token permission check" }
         ]
@@ -781,7 +788,7 @@ data:
           "username": "service-account-hypershell-e2e",
           "enabled": false,
           "serviceAccountClientId": "hypershell-e2e",
-          "realmRoles": ["platform:admin", "gateway:creator"],
+          "realmRoles": ["platform:admin", "gateway:creator", "gateway:cluster-targeting"],
           "clientRoles": {
             "realm-management": ["impersonation"]
           }

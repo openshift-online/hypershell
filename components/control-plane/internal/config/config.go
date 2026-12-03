@@ -51,6 +51,11 @@ const (
 	CITokenExchangeModeV2Attribute = "v2-attribute"
 )
 
+// DefaultSelfCheckInterval is the documented fallback cadence of the on-cluster
+// managed-cluster self-healthcheck loop when HYPERSHELL_SELF_CHECK_INTERVAL is
+// unset, zero, or invalid (PLAT-HLTH-04).
+const DefaultSelfCheckInterval = 2 * time.Minute
+
 type Config struct {
 	GRPCServerAddr string
 	APIServerURL   string
@@ -76,6 +81,14 @@ type Config struct {
 	// (CTRL-CORE-18, CTRL-CORE-19). An unset or invalid value fails startup.
 	// See specs/platform/control-plane.spec.md (CTRL-CORE-16).
 	ClusterPlatform string
+
+	// SelfCheckInterval is the cadence of the on-cluster managed-cluster
+	// self-healthcheck loop (specs/platform/managed-cluster-self-healthcheck.spec.md,
+	// PLAT-HLTH-04). It is deployment configuration, not a hard-coded constant:
+	// changing the cadence is a configuration change, not a code change. Sourced
+	// from HYPERSHELL_SELF_CHECK_INTERVAL; a zero, unset, or invalid value falls
+	// back to DefaultSelfCheckInterval.
+	SelfCheckInterval time.Duration
 
 	// OIDC client credentials used both for registration and as per-RPC bearer
 	// credentials on every gRPC call (including the watch streams). All three
@@ -177,6 +190,39 @@ type Config struct {
 	// specs/platform/control-plane.spec.md ("CI Provider Resync", CTRL-CORE-21).
 	CIProviderResyncInterval time.Duration
 
+	// Platform gateway policy (PLAT-PGP-08, PLAT-PGP-20, CTRL-CORE-22).
+	//
+	// The fleet-wide sandbox resource defaults are not controller
+	// configuration: the api-server owns them and distributes them through
+	// PlatformPolicySettings (PLAT-PGP-08).
+	//
+	// PolicyEnabled turns the policy interceptor sidecar and bundle reconcile on
+	// (HYPERSHELL_POLICY_ENABLED, default true).
+	PolicyEnabled bool
+	// PolicyCanaryEnabled publishes the built-in e2e-enforcement-canary policy
+	// (HYPERSHELL_POLICY_CANARY_ENABLED, default true). When false the short-mode
+	// e2e policy check reports skipped (PLAT-PGP-20.02).
+	PolicyCanaryEnabled bool
+	// PolicyResyncInterval is the periodic full policy bundle reconcile
+	// (HYPERSHELL_POLICY_RESYNC_INTERVAL, default 30s).
+	PolicyResyncInterval time.Duration
+	// PolicyEventsBindAddress is where the in-cluster ReportPolicyEvents gRPC
+	// endpoint listens (HYPERSHELL_POLICY_EVENTS_BIND_ADDRESS, default 0.0.0.0:9444).
+	PolicyEventsBindAddress string
+	// PolicyEventsAddress is the address sidecars dial
+	// (HYPERSHELL_POLICY_EVENTS_ADDRESS, default
+	// hypershell-controller.<namespace>.svc.cluster.local:9444).
+	PolicyEventsAddress string
+	// PolicyConsoleURL is the web console base URL used to build the gateway
+	// Policies tab link in denial text (HYPERSHELL_POLICY_CONSOLE_URL, optional).
+	PolicyConsoleURL string
+
+	// ReleaseBundle is the release bundle identity this controller build belongs
+	// to (HYPERSHELL_BUNDLE, optional). It is written to each gateway's
+	// deployed_bundle after a successful provisioning pass; when empty the
+	// controller's own image reference is written instead (PLAT-DATA-34).
+	ReleaseBundle string
+
 	// Helm chart configuration
 	HelmChartPath string
 
@@ -197,7 +243,14 @@ type Config struct {
 	// GATEWAY_SANDBOX_RUNTIME_CLASS; empty string uses the cluster default (runc).
 	// Set to "kata" or "kata-remote" for hardware-enforced VM isolation.
 	SandboxRuntimeClass string
-	OperatorWorkspace   *helm.OperatorWorkspaceConfig
+	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods.
+	// Sourced from GATEWAY_ALLOWED_POD_LABELS; empty allows none, which is the
+	// OpenShell driver default. It applies to every workspace mode, so an
+	// integration that labels its own sandbox Pods works on a `managed` gateway
+	// too (OSG-CORE-21). An invalid pattern fails controller startup.
+	AllowedPodLabels  []string
+	OperatorWorkspace *helm.OperatorWorkspaceConfig
 
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY the
 	// external operator sets on an operator-mode gateway's tenant namespaces. The
@@ -214,6 +267,12 @@ type Config struct {
 	// GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS; empty disables operator provisioning
 	// (an operator gateway then fails closed, OSG-OPWS-04).
 	OperatorSandboxRuntimeClass string
+
+	// MutationAdmissionLimitPerCaller is the durable mutation admission cap
+	// rendered into every gateway's [openshell.gateway] config. Sourced from
+	// GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER; unset uses
+	// helm.DefaultMutationAdmissionLimitPerCaller (50000, OSG-CORE-20).
+	MutationAdmissionLimitPerCaller uint32
 
 	// CITrustEnabled toggles the CI trust reconciler that realizes CIProvider
 	// and CITrust resources as Keycloak IdPs, claim mappers, and token-exchange
@@ -282,6 +341,7 @@ func Load() (*Config, error) {
 		ManagedClusterName:               getEnv("HYPERSHELL_MANAGED_CLUSTER_NAME", ""),
 		ManagedClusterCapabilities:       parseCapabilities(getEnv("HYPERSHELL_MANAGED_CLUSTER_CAPABILITIES", "")),
 		ClusterPlatform:                  strings.ToLower(strings.TrimSpace(getEnv("HYPERSHELL_CLUSTER_PLATFORM", ""))),
+		SelfCheckInterval:                getEnvDuration("HYPERSHELL_SELF_CHECK_INTERVAL", DefaultSelfCheckInterval),
 		OIDCIssuer:                       getEnv("OIDC_ISSUER", ""),
 		OIDCClientID:                     getEnv("OIDC_CLIENT_ID", ""),
 		OIDCClientSecret:                 getEnv("OIDC_CLIENT_SECRET", ""),
@@ -306,6 +366,14 @@ func Load() (*Config, error) {
 
 		HelmChartPath: getEnv("HELM_CHART_PATH", "/charts/openshell.tgz"),
 
+		PolicyEnabled:           getEnvBool("HYPERSHELL_POLICY_ENABLED", true),
+		PolicyCanaryEnabled:     getEnvBool("HYPERSHELL_POLICY_CANARY_ENABLED", true),
+		PolicyResyncInterval:    getEnvDuration("HYPERSHELL_POLICY_RESYNC_INTERVAL", 30*time.Second),
+		PolicyEventsBindAddress: getEnv("HYPERSHELL_POLICY_EVENTS_BIND_ADDRESS", "0.0.0.0:9444"),
+		PolicyEventsAddress:     getEnv("HYPERSHELL_POLICY_EVENTS_ADDRESS", ""),
+		PolicyConsoleURL:        strings.TrimRight(getEnv("HYPERSHELL_POLICY_CONSOLE_URL", ""), "/"),
+		ReleaseBundle:           strings.TrimSpace(getEnv("HYPERSHELL_BUNDLE", "")),
+
 		GatewayDatabaseAdminDir: getEnv("GATEWAY_DATABASE_ADMIN_DIR", DefaultGatewayDatabaseAdminDir),
 		SandboxRuntimeClass:     getEnv("GATEWAY_SANDBOX_RUNTIME_CLASS", ""),
 
@@ -326,6 +394,10 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("HYPERSHELL_GRPC_SERVER_ADDR is required")
 	}
 
+	if cfg.PolicyEventsAddress == "" {
+		cfg.PolicyEventsAddress = fmt.Sprintf("hypershell-controller.%s.svc.cluster.local:9444", cfg.Namespace)
+	}
+
 	// Every control plane is a registered spoke: without a cluster name and OIDC
 	// client credentials it cannot register, so it cannot scope its watches, and
 	// it must not start at all. Check in a fixed order so the error always names
@@ -342,6 +414,13 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("%s is required: every control plane registers with the hub as a managed cluster (specs/platform/control-plane.spec.md, Mandatory Cluster Identity)", r.name)
 		}
 	}
+	// A zero or negative self-check cadence falls back to the documented default
+	// (PLAT-HLTH-04). getEnvDuration already handles unset and unparseable values;
+	// this additionally rejects an explicit non-positive duration.
+	if cfg.SelfCheckInterval <= 0 {
+		cfg.SelfCheckInterval = DefaultSelfCheckInterval
+	}
+
 	// An invalid GATEWAY_RESOURCES fails startup rather than falling back to the
 	// defaults like the other tunables: silently ignoring an operator's sizing
 	// could leave gateways under-provisioned and OOMKilled with no signal.
@@ -352,6 +431,27 @@ func Load() (*Config, error) {
 		}
 		cfg.GatewayResources = &rr
 	}
+
+	// An invalid GATEWAY_ALLOWED_POD_LABELS fails startup rather than silently
+	// dropping a label an integration depends on: an unrendered label surfaces
+	// later as SANDBOX_POD_LABELS_NOT_PERMITTED on every sandbox create. Unset (or
+	// blank) allows no client-settable Pod labels, the driver default.
+	if v := os.Getenv("GATEWAY_ALLOWED_POD_LABELS"); v != "" {
+		allowedPodLabels, err := helm.ParseAllowedPodLabels(v)
+		if err != nil {
+			return nil, fmt.Errorf("invalid GATEWAY_ALLOWED_POD_LABELS: %w", err)
+		}
+		cfg.AllowedPodLabels = allowedPodLabels
+	}
+
+	// An invalid admission limit fails startup like GATEWAY_RESOURCES: a value
+	// the gateway rejects, or one silently dropped, leaves callers blocked with
+	// RESOURCE_EXHAUSTED and no signal (OSG-CORE-20.03).
+	limit, err := helm.ParseMutationAdmissionLimitPerCaller(os.Getenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER: %w", err)
+	}
+	cfg.MutationAdmissionLimitPerCaller = limit
 
 	if v := os.Getenv("GATEWAY_OPERATOR_WORKSPACE"); v != "" {
 		workspace, err := helm.ParseOperatorWorkspace(v)

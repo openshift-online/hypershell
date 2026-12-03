@@ -375,8 +375,33 @@ framework-free domain, not in a component or adapter.
 ### Requirement: E2E-LOG-12 -- E2E Run View
 
 The dashboard SHALL present an e2e-run view reachable from the promotion gate /
-environment. It SHALL list the most recent runs newest-first, each showing revision,
-attempt, start/end/duration, overall verdict, and the live/disconnected/
+environment. It SHALL group recent runs by resolved release bundle across target
+environments and deployed revisions. Every bundle, including a bundle with a
+single run, SHALL have one collapsible summary row displaying each observed
+environment's latest status, an overall status, the latest start time, and the
+total run count. Each summary SHALL leave Revision empty and show the sum of
+available durations for all its runs, including superseded attempts and repeated
+targets. The summary SHALL identify the value as a total, and as a partial total
+when some durations are unavailable. If no run has a computable duration, the
+summary Duration SHALL be empty.
+Sorting by Duration SHALL use that same total and place empty durations last in
+either direction. Sorting by Revision SHALL order bundles by their latest run.
+While a history search is active, matching runs SHALL be listed individually,
+each showing its own bundle identity. Grouping SHALL return when the search is
+cleared. Environment statuses SHALL
+use icons with localized accessible names and tooltips available on hover and
+keyboard focus, alongside the environment names. The summary Verdict column SHALL
+retain its visible status text. Expanded run rows SHALL retain their visible
+status text and leave the Bundle cell empty to align their targets beneath the
+summary's Target column. Run numbers SHALL be displayed in compact pills under
+the Attempts column. Expanding the bundle SHALL
+reveal all its runs newest-first, each selectable for details. Overall status SHALL
+be failed if any environment's latest run failed, unknown while any latest result
+is incomplete, and passed only when all observed environments' latest runs passed.
+A superseded run SHALL remain in history without affecting the summary. Missing
+environments SHALL NOT be inferred as passed. Groups SHALL be ordered by their
+newest run by default. Each attempt SHALL retain its own target environment, deployed revision,
+attempt id, start/end/duration, overall verdict, and the live/disconnected/
 history-truncated state. Selecting a run SHALL show its ordered steps with
 passed/failed/skipped/not-run/running state, per-step durations, and a selectable
 inline log pane. The ordered steps and verdict SHALL render as soon as the small
@@ -454,6 +479,33 @@ overlap, and surface truncated history or dropped events.
 - GIVEN several runs in the history window
 - WHEN the view opens
 - THEN it SHALL list them newest-first with revision, attempt, start/end/duration, and verdict
+
+#### Scenario: E2E-LOG-12.08 -- Bundle history across environments and revisions
+
+- GIVEN runs sharing a resolved release bundle digest across multiple target environments and deployed revisions
+- WHEN the E2E Runs table renders
+- THEN they SHALL form one expandable bundle summary with each observed environment's latest status and all runs newest-first beneath it
+- AND the summary SHALL show the sum of available run durations and an empty Revision cell
+- AND each attempt SHALL display its own target environment, deployed revision, and duration
+- AND different bundle digests SHALL remain separate even when their version labels match
+- AND unresolved bundles SHALL NOT be combined across target environments or deployed revisions
+- AND this display grouping SHALL NOT change exact-revision promotion-gate evidence correlation (E2E-LOG-09)
+
+#### Scenario: E2E-LOG-12.09 -- Single-run bundle summary
+
+- GIVEN a resolved release bundle with exactly one run
+- WHEN the history table renders
+- THEN the bundle SHALL show a collapsed summary row with its target, start time, duration, a run count of one, overall status, and an empty Revision cell
+- AND an unresolved or ambiguous target instance SHALL show cluster and namespace in the summary
+- AND expanding the summary SHALL reveal the run as a selectable row labeled "Run 1" with its revision and duration
+
+#### Scenario: E2E-LOG-12.10 -- Search lists matching runs individually
+
+- GIVEN a bundle with several runs, some matching the history search
+- WHEN the operator enters the search
+- THEN each matching run SHALL be listed as its own selectable row showing its bundle identity, without bundle summary rows
+- AND non-matching runs of that bundle SHALL NOT be listed
+- AND clearing the search SHALL restore the grouped bundle summaries
 
 #### Scenario: E2E-LOG-12.02 -- Ordered steps with state and logs
 

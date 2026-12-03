@@ -7,8 +7,10 @@ package serviceaccountprovisioner
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -16,7 +18,15 @@ import (
 
 type Server struct {
 	pb.UnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer
-	provider Provider
+	provider     Provider
+	bootstrapper DefaultWorkspaceBootstrapper
+}
+
+type DefaultWorkspaceBootstrapper interface {
+	Configured() bool
+	AddMember(context.Context, defaultworkspace.MemberRequest) error
+	ListWorkspaceMemberships(context.Context, defaultworkspace.VisibilityRequest) ([]defaultworkspace.WorkspaceMembership, error)
+	ListWorkspaceVisibility(context.Context, defaultworkspace.VisibilityRequest) (defaultworkspace.WorkspaceVisibility, error)
 }
 
 type Provider interface {
@@ -32,6 +42,10 @@ type Provider interface {
 
 func NewServer(provider Provider) *Server {
 	return &Server{provider: provider}
+}
+
+func NewServerWithDefaultWorkspace(provider Provider, bootstrapper DefaultWorkspaceBootstrapper) *Server {
+	return &Server{provider: provider, bootstrapper: bootstrapper}
 }
 
 func (s *Server) Provision(ctx context.Context, request *pb.ProvisionRequest) (*pb.ProvisionResponse, error) {
@@ -140,6 +154,53 @@ func (s *Server) ListManaged(ctx context.Context, request *pb.ListManagedRequest
 	return response, nil
 }
 
+func (s *Server) BootstrapDefaultWorkspace(ctx context.Context, request *pb.BootstrapDefaultWorkspaceRequest) (*pb.BootstrapDefaultWorkspaceResponse, error) {
+	if s == nil || s.bootstrapper == nil || !s.bootstrapper.Configured() {
+		return nil, status.Error(codes.Unavailable, "default-workspace bootstrap is unavailable")
+	}
+	member := defaultworkspace.MemberRequest{
+		AdminSpec: defaultworkspace.AdminSpec{
+			GatewayID: request.GetGatewayId(), GatewayNamespace: request.GetGatewayNamespace(),
+			Issuer: request.GetIssuer(), GatewayClientID: request.GetGatewayClientId(),
+		},
+		Endpoint: request.GetGatewayEndpoint(), GatewayClusterID: request.GetGatewayClusterId(),
+		Subject: request.GetSubject(), SubjectType: request.GetSubjectType(), Role: request.GetRole(),
+	}
+	if err := s.bootstrapper.AddMember(ctx, member); err != nil {
+		logDefaultWorkspaceFailure(ctx, "add default workspace member", request.GetGatewayId(), request.GetGatewayClusterId(), err)
+		return nil, defaultWorkspaceError(err)
+	}
+	return &pb.BootstrapDefaultWorkspaceResponse{}, nil
+}
+
+func (s *Server) ListWorkspaceMemberships(ctx context.Context, request *pb.ListWorkspaceMembershipsRequest) (*pb.ListWorkspaceMembershipsResponse, error) {
+	if s == nil || s.bootstrapper == nil || !s.bootstrapper.Configured() {
+		return nil, status.Error(codes.Unavailable, "workspace visibility is unavailable")
+	}
+	visibility := defaultworkspace.VisibilityRequest{
+		AdminSpec: defaultworkspace.AdminSpec{
+			GatewayID: request.GetGatewayId(), GatewayNamespace: request.GetGatewayNamespace(),
+			Issuer: request.GetIssuer(), GatewayClientID: request.GetGatewayClientId(),
+		},
+		Endpoint: request.GetGatewayEndpoint(), GatewayClusterID: request.GetGatewayClusterId(),
+	}
+	workspaceVisibility, err := s.bootstrapper.ListWorkspaceVisibility(ctx, visibility)
+	if err != nil {
+		logDefaultWorkspaceFailure(ctx, "list workspace memberships", request.GetGatewayId(), request.GetGatewayClusterId(), err)
+		return nil, defaultWorkspaceError(err)
+	}
+	response := &pb.ListWorkspaceMembershipsResponse{
+		Memberships: make([]*pb.WorkspaceMembership, 0, len(workspaceVisibility.Memberships)),
+		Workspaces:  append([]string(nil), workspaceVisibility.Workspaces...),
+	}
+	for _, membership := range workspaceVisibility.Memberships {
+		response.Memberships = append(response.Memberships, &pb.WorkspaceMembership{
+			Workspace: membership.Workspace, Subject: membership.Subject,
+		})
+	}
+	return response, nil
+}
+
 func (s *Server) available() error {
 	if s == nil || s.provider == nil || !s.provider.Configured() {
 		return status.Error(codes.Unavailable, "Keycloak service-account provisioning is unavailable")
@@ -172,4 +233,39 @@ func providerError(err error) error {
 		// Keep the public status useful but deliberately generic.
 		return status.Error(codes.Internal, "Keycloak service-account operation failed")
 	}
+}
+
+func defaultWorkspaceError(err error) error {
+	var bootstrapErr *defaultworkspace.BootstrapError
+	switch {
+	case errors.Is(err, defaultworkspace.ErrInvalidRequest):
+		return status.Error(codes.InvalidArgument, "default-workspace bootstrap request is invalid")
+	case errors.Is(err, defaultworkspace.ErrControlPlaneNotRegistered):
+		return status.Error(codes.Unavailable, "control plane is still registering its managed cluster")
+	case errors.Is(err, context.Canceled), status.Code(err) == codes.Canceled:
+		return status.Error(codes.Canceled, "default-workspace bootstrap canceled")
+	case errors.Is(err, context.DeadlineExceeded), status.Code(err) == codes.DeadlineExceeded:
+		return status.Error(codes.DeadlineExceeded, "default-workspace bootstrap timed out")
+	case errors.As(err, &bootstrapErr):
+		return pb.BootstrapFailureStatus(bootstrapErr.Reason)
+	default:
+		return status.Error(codes.Internal, "default-workspace bootstrap failed")
+	}
+}
+
+// logDefaultWorkspaceFailure records the cause the gRPC status deliberately
+// hides. Causes carry status codes and step names, never credentials or tokens.
+func logDefaultWorkspaceFailure(ctx context.Context, operation, gatewayID, gatewayClusterID string, err error) {
+	reason := "UNCLASSIFIED"
+	var bootstrapErr *defaultworkspace.BootstrapError
+	if errors.As(err, &bootstrapErr) {
+		reason = string(bootstrapErr.Reason)
+	}
+	slog.WarnContext(ctx, "Default-workspace operation failed",
+		"operation", operation,
+		"gateway_id", gatewayID,
+		"gateway_cluster_id", gatewayClusterID,
+		"reason", reason,
+		"error", err,
+	)
 }

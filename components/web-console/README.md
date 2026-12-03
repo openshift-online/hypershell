@@ -67,6 +67,14 @@ pnpm test:e2e:chromium
 
 The complete browser matrix is available through `pnpm test:e2e` after installing Chromium, Firefox, and WebKit.
 
+The BFF session store's PostgreSQL adapter (row locks, rollback, migrations, and connection pools) has integration tests that need a real PostgreSQL server. Point `SESSION_STORE_TEST_DATABASE_URL` at a role that can create databases; each test creates and drops its own database:
+
+```sh
+podman run -d --rm --name console-session-it -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5432:5432 postgres:18
+SESSION_STORE_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres \
+  pnpm --filter @openshift-online/hypershell-web-console-bff test:integration
+```
+
 The deployed-cluster user journey runs with `make e2e-console`. Its shell
 launcher only discovers the Kind or OpenShift console route; all browser
 interactions and assertions are TypeScript Playwright tests using accessible
@@ -135,10 +143,12 @@ Query failures return HTTP 502. Provision duration has no data until a gateway
 provision operation supplies observations.
 
 The metric families have different namespace labels. API scrape metrics use
-`hypershell_gateways_total{namespace="<instance>"}`. The controller sends provision
-duration and sandbox attention gauges through OTLP, so
-`gateway_provision_duration_seconds_*` and `gateway_sandbox_*` use
-`k8s_namespace_name="<instance>"`. Its scrape `namespace` label identifies the
+`hypershell_gateways_total{namespace="<instance>"}`. The API server also emits the
+provision series `gateway_provision_duration_seconds_*` durably per OBS-SLI-04;
+these are fleet-level with no `k8s_namespace_name` (or any other gateway or
+namespace identifier) label, so their queries are never namespace scoped. The
+controller still sends sandbox attention gauges through OTLP, so `gateway_sandbox_*`
+use `k8s_namespace_name="<instance>"`. Its scrape `namespace` label identifies the
 collector's namespace, not the instance. Do not use that scrape label for OTLP
 queries. Attention fleet totals also use
 `sum(max by (hypershell_cluster_id) (...))` so control-plane replicas for the

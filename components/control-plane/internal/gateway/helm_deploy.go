@@ -56,9 +56,13 @@ func deployGatewayViaHelm(
 		HasVaultCA:                  hasVaultCA,
 		Resources:                   opts.GatewayResources,
 		SandboxRuntimeClass:         opts.SandboxRuntimeClass,
+		AllowedPodLabels:            opts.AllowedPodLabels,
 		OperatorWorkspace:           opts.OperatorWorkspace,
 		OperatorNamespaceLabelKey:   opts.OperatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: opts.OperatorSandboxRuntimeClass,
+		PolicyInterceptor:           opts.PolicyInterceptor,
+
+		MutationAdmissionLimitPerCaller: opts.MutationAdmissionLimitPerCaller,
 	}
 
 	values, err := valuesBuilder.Build()

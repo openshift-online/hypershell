@@ -1,6 +1,10 @@
 package gatewayAccess
 
-import "time"
+import (
+	"time"
+
+	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
+)
 
 type grantItemResponse struct {
 	RoleBindingID string    `json:"role_binding_id"`
@@ -10,6 +14,7 @@ type grantItemResponse struct {
 	Email         *string   `json:"email,omitempty"`
 	Role          string    `json:"role"`
 	GrantedAt     time.Time `json:"granted_at"`
+	Workspaces    []string  `json:"workspaces"`
 }
 
 type capabilitiesResponse struct {
@@ -19,11 +24,23 @@ type capabilitiesResponse struct {
 }
 
 type listResponse struct {
-	Page         int                  `json:"page"`
-	Size         int                  `json:"size"`
-	Total        int64                `json:"total"`
-	Capabilities capabilitiesResponse `json:"capabilities"`
-	Items        []grantItemResponse  `json:"items"`
+	Page                int                         `json:"page"`
+	Size                int                         `json:"size"`
+	Total               int64                       `json:"total"`
+	Workspaces          []string                    `json:"workspaces"`
+	WorkspaceVisibility workspaceVisibilityResponse `json:"workspace_visibility"`
+	Capabilities        capabilitiesResponse        `json:"capabilities"`
+	Items               []grantItemResponse         `json:"items"`
+}
+
+type workspaceVisibilityResponse struct {
+	Status  string `json:"status"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+func presentWorkspaceVisibility(visibility defaultWorkspaceBootstrap.VisibilityStatus) workspaceVisibilityResponse {
+	return workspaceVisibilityResponse{Status: visibility.Status, Code: visibility.Code, Message: visibility.Message}
 }
 
 type directoryCandidateResponse struct {

@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -251,6 +252,45 @@ func TestLoadGatewayResources(t *testing.T) {
 	})
 }
 
+// TestLoadMutationAdmissionLimit checks GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER:
+// unset gives HyperShell's default of 50000, a valid value is parsed, and an
+// invalid one fails startup instead of being dropped.
+// Verifies: OSG-CORE-21.02, OSG-CORE-21.03
+func TestLoadMutationAdmissionLimit(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		setRequiredEnv(t)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.MutationAdmissionLimitPerCaller != 50000 {
+			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 50000", cfg.MutationAdmissionLimitPerCaller)
+		}
+	})
+
+	t.Run("valid", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER", "10000")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.MutationAdmissionLimitPerCaller != 10000 {
+			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 10000", cfg.MutationAdmissionLimitPerCaller)
+		}
+	})
+
+	for _, raw := range []string{"0", "2000000", "lots"} {
+		t.Run("invalid "+raw, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER", raw)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER") {
+				t.Fatalf("Load() error = %v, want GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER error", err)
+			}
+		})
+	}
+}
+
 // TestLoadOperatorWorkspaceSettings covers the administrator-owned operator
 // settings (OSG-OPWS-02/03): both default to empty and are read from their env
 // vars. They are control-plane configuration, never caller input.
@@ -324,6 +364,42 @@ func TestLoadCITokenExchangeMode(t *testing.T) {
 	})
 }
 
+// Verifies: OSG-CORE-21.01, OSG-CORE-21.03
+func TestLoadAllowedPodLabels(t *testing.T) {
+	t.Run("unset allows nothing", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if len(cfg.AllowedPodLabels) != 0 {
+			t.Fatalf("AllowedPodLabels = %v, want none", cfg.AllowedPodLabels)
+		}
+	})
+
+	t.Run("parses a comma-separated list", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "openclaw.dev/*, app.kubernetes.io/name,app.kubernetes.io/name")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		want := []string{"openclaw.dev/*", "app.kubernetes.io/name"}
+		if !slices.Equal(cfg.AllowedPodLabels, want) {
+			t.Fatalf("AllowedPodLabels = %v, want %v", cfg.AllowedPodLabels, want)
+		}
+	})
+
+	t.Run("an invalid pattern fails startup", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "openclaw.dev/*,*")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GATEWAY_ALLOWED_POD_LABELS") {
+			t.Fatalf("Load() error = %v, want GATEWAY_ALLOWED_POD_LABELS error", err)
+		}
+	})
+}
+
 // Verifies: OSG-OPWS-08.02, OSG-OPWS-08.04
 func TestLoadOperatorWorkspaceTrust(t *testing.T) {
 	for _, tc := range []struct {
@@ -358,6 +434,40 @@ func TestLoadOperatorWorkspaceTrust(t *testing.T) {
 			}
 			if cfg.OperatorWorkspace == nil || cfg.OperatorNamespaceLabelKey != cfg.OperatorWorkspace.NamespaceLabelKey {
 				t.Fatal("namespace discovery and deletion must use the validated workspace label")
+			}
+		})
+	}
+}
+
+// TestLoadSelfCheckInterval covers PLAT-HLTH-04: the self-check cadence is
+// deployment configuration with a documented default, and a zero, unset, or
+// invalid value falls back to that default.
+func TestLoadSelfCheckInterval(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		set   bool
+		want  string
+	}{
+		{name: "unset falls back to default", set: false, want: DefaultSelfCheckInterval.String()},
+		{name: "explicit value is adopted", set: true, value: "30s", want: "30s"},
+		{name: "zero falls back to default", set: true, value: "0s", want: DefaultSelfCheckInterval.String()},
+		{name: "invalid falls back to default", set: true, value: "nonsense", want: DefaultSelfCheckInterval.String()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			if tc.set {
+				t.Setenv("HYPERSHELL_SELF_CHECK_INTERVAL", tc.value)
+			} else {
+				_ = os.Unsetenv("HYPERSHELL_SELF_CHECK_INTERVAL")
+			}
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() error: %v", err)
+			}
+			if cfg.SelfCheckInterval.String() != tc.want {
+				t.Fatalf("SelfCheckInterval = %s, want %s", cfg.SelfCheckInterval, tc.want)
 			}
 		})
 	}

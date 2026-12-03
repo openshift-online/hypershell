@@ -18,6 +18,7 @@ import { createMemoryHistory } from "../routing/history-port";
 import { RouterProvider } from "../routing/router";
 import { FleetApiProvider } from "../query/api-context";
 import { App } from "./app";
+import { EMPTY_NOW } from "../../domain/delivery";
 
 const emptyE2eRuns: E2eRunsData = {
   enabled: true,
@@ -68,7 +69,9 @@ const e2eApi = {
         enabled: false,
         stages: [],
         changes: [],
-        typicalSeconds: {},
+        train: [],
+        now: EMPTY_NOW,
+        releaseDiagnostics: null,
         omitted: 0,
         sources: {},
       }),
@@ -236,6 +239,27 @@ describe("App", () => {
         "Escalation lane clear - nothing blocked or stalled.",
       ),
     ).toBeDefined();
+  });
+
+  // Verifies: SDLC-VIS-07.03
+  it("hides the freight bar until the masthead toggle opens it", async () => {
+    const history = renderApp(baseApi(), {
+      path: "/",
+      search: "?bundle=sha256:a",
+    });
+    const toggle = await screen.findByRole("button", {
+      name: "Release bundles",
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("glass-freight-bar")).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById("glass-freight-bar")).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("glass-freight-bar")).toBeNull();
+    // Hiding the bar keeps the selected bundle.
+    expect(history.read().search).toContain("bundle=");
   });
 
   it("offers an E2E Runs tab that renders the e2e view", async () => {
