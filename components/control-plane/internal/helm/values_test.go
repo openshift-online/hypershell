@@ -847,7 +847,7 @@ func TestBuild_OperatorWorkspaceMode(t *testing.T) {
 }
 
 // TestBuild_AllowedPodLabels locks in that the allowed sandbox Pod label set is
-// deployment-wide and mode-independent (OSG-CORE-20): a `managed` gateway -
+// deployment-wide and mode-independent (OSG-CORE-21): a `managed` gateway -
 // the default, and the mode OCE runs on - renders GATEWAY_ALLOWED_POD_LABELS just
 // as an operator gateway does, an operator gateway also keeps its
 // GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels (OSG-OPWS-08), and unset everywhere
