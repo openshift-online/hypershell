@@ -63,7 +63,7 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
 | ID | Status | Evidence |
 |----|--------|----------|
 | WEB-UDOC-01 | Present | `shared/routes.ts` (`docsRouteNames`), `route-contract.json`, lazy route modules `app/routes/docs*.tsx`; isolation test `app/routes/docs-route-isolation.test.ts` (01.02) |
-| WEB-UDOC-02, WEB-UDOC-13 (smoke) | Present | `bff/src/app.ts` `isPublicDocsRoute` on the normalized path; `bff/test/auth.test.ts` (02.01-02.03, 13.01: docs public, `/gateways` and `/api/*` protected, look-alike paths) |
+| WEB-UDOC-02, WEB-UDOC-13 (smoke) | Present | `bff/src/public-docs-routes.ts` `isPublicDocsRoute` on the normalized path; `bff/test/auth.test.ts` (02.01-02.03, 13.01: docs public, `/gateways` and `/api/*` protected, look-alike paths) |
 | WEB-UDOC-03 | Present | `features/docs/use-docs-session.ts`, cell sign-in link (`lib/sign-in.ts`), masthead `features/shell/sign-in-action.tsx`, docs gateway operations without the full-page re-auth redirect (`composition/docs-composition.ts`) |
 | WEB-UDOC-04..09 | Present | `features/docs/*` and `application/docs/*` (placement order, VPN availability, command builders, install command, refusal context); tests `runbook-page.test.tsx`, `docs-pages.test.tsx`, `application/docs/*.test.ts` (the install command is executed in `bash` against a stub release) |
 | WEB-UDOC-10..12 | Present | shared `CommandBlock` and builders exported from `packages/gateway-management-ui`, `shellArgument` everywhere, docs probes `application/docs/docs-probes.ts` + `adapters/observability/docs-observability.ts` |
@@ -209,6 +209,32 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   js/wasm golangci-lint step reads its version from the Makefile.
 - Not changed: a panic in a worker goroutine other than the command
   goroutine still ends the module. No command starts such a goroutine today.
+
+**Tenth pass (2026-12-03, code review of `c24bb221`):**
+
+- The docs-page policy access check uses its own query key,
+  `platformPolicyQueryKeys.accessInPage()`, so an in-page `denied` is never
+  read by `RequirePlatformPolicyAdmin`.
+
+**Eleventh pass (2026-12-03, code review of `b22c8417`):**
+
+- WEB-UDOC-03, SEC-OIDC-16: during a session store outage the BFF session
+  lookup serves a `GET` or `HEAD` of a declared docs route, and the web app
+  manifest, as signed out instead of the 503 page; every other route keeps the
+  503. SEC-OIDC-16 states this exception. The public path helpers moved to
+  `bff/src/public-docs-routes.ts` (`session-store.test.ts`).
+- WEB-TERM-05: a line edit that leaves the line unchanged (Ctrl+W on an empty
+  line, Ctrl+K at the end) sets the cursor at once, so no stale cursor moves
+  the next keystroke (`terminal-prompt.test.tsx`).
+- WEB-TERM-04.03 (new scenario): a paste with line breaks becomes one line; a
+  backslash before a line break continues the line and other line breaks
+  become spaces, so a copied runbook `hsctl create gateway` command runs as
+  written (`line-editing.test.ts`, `terminal-prompt.test.tsx`,
+  `runbook-page.test.tsx`).
+- WEB-TERM-08: scroll events of the log's own smooth scroll no longer stop it
+  from following output; the reader's wheel, touch, pointer, or key input,
+  reaching the bottom, or `scrollend` ends that scroll
+  (`terminal-drawer.test.tsx`).
 
 ### PlatformGatewayPolicy / Cedar (complete, e2e verified, branch spec/HYPERSHELL-1151-policy-mockups, PR #1159, issue #1151)
 

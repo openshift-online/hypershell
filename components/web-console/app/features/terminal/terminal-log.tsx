@@ -31,6 +31,10 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function distanceFromBottom(element: HTMLElement): number {
+  return element.scrollHeight - element.scrollTop - element.clientHeight;
+}
+
 function scrollLogTo(element: HTMLElement, top: number) {
   if (typeof element.scrollTo === "function") {
     element.scrollTo({
@@ -169,6 +173,11 @@ export const TerminalLog = memo(function TerminalLog({
   const intl = useIntl();
   const logRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
+  // True while a scroll that the log started to reach the bottom runs. Its
+  // scroll events pass positions above the bottom, so they must not stop the
+  // log from following new output (WEB-TERM-08). Only the reader's own
+  // scrolling (wheel, touch, pointer, or keys) or reaching the bottom ends it.
+  const followScrollRef = useRef(false);
   // Lines present when the log mounts (for example on reopening the drawer)
   // must not animate again.
   const [firstAnimatedSequence] = useState(() => history.nextSequence);
@@ -177,9 +186,41 @@ export const TerminalLog = memo(function TerminalLog({
   useLayoutEffect(() => {
     const log = logRef.current;
     if (log !== null && atBottomRef.current) {
+      followScrollRef.current = distanceFromBottom(log) > bottomTolerancePixels;
       scrollLogTo(log, log.scrollHeight);
     }
   }, [lastLineId]);
+
+  useEffect(() => {
+    const log = logRef.current;
+    if (log === null) {
+      return;
+    }
+    // Where the browser reports the end of a scroll, a scroll the log started
+    // is over: the position again decides whether the log follows output.
+    const onScrollEnd = () => {
+      if (followScrollRef.current) {
+        followScrollRef.current = false;
+        atBottomRef.current = distanceFromBottom(log) <= bottomTolerancePixels;
+      }
+    };
+    // The reader's own scrolling ends a scroll the log started, so scrolling
+    // up during it stops the log from following output.
+    const onReaderScroll = () => {
+      followScrollRef.current = false;
+    };
+    const readerEvents = ["keydown", "pointerdown", "touchstart", "wheel"];
+    log.addEventListener("scrollend", onScrollEnd);
+    for (const name of readerEvents) {
+      log.addEventListener(name, onReaderScroll, { passive: true });
+    }
+    return () => {
+      log.removeEventListener("scrollend", onScrollEnd);
+      for (const name of readerEvents) {
+        log.removeEventListener(name, onReaderScroll);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const log = logRef.current;
@@ -191,6 +232,7 @@ export const TerminalLog = memo(function TerminalLog({
     ).find((element) => element.dataset.entryId === scrollRequest.entryId);
     if (target !== undefined) {
       atBottomRef.current = false;
+      followScrollRef.current = false;
       scrollLogTo(log, target.offsetTop - log.offsetTop);
     }
   }, [scrollRequest]);
@@ -201,10 +243,14 @@ export const TerminalLog = memo(function TerminalLog({
       aria-live="off"
       className={styles.log}
       onScroll={(event) => {
-        const log = event.currentTarget;
-        atBottomRef.current =
-          log.scrollHeight - log.scrollTop - log.clientHeight <=
-          bottomTolerancePixels;
+        const atBottom =
+          distanceFromBottom(event.currentTarget) <= bottomTolerancePixels;
+        if (atBottom) {
+          followScrollRef.current = false;
+          atBottomRef.current = true;
+        } else if (!followScrollRef.current) {
+          atBottomRef.current = false;
+        }
       }}
       ref={logRef}
       role="log"

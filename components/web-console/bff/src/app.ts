@@ -64,7 +64,8 @@ import {
   type BffTracing,
   type ProxyOutcome,
 } from "./tracing.js";
-import { docsRouteNames, routePaths, routes } from "../../shared/routes.js";
+import { routePaths, routes } from "../../shared/routes.js";
+import { isPublicDocsRoute, webAppManifestPath } from "./public-docs-routes.js";
 
 const correlationHeader = "x-hypershell-correlation-id";
 const validCorrelationId =
@@ -110,22 +111,6 @@ function isApplicationRoute(pathname: string): boolean {
     applicationRoutePatterns.some((pattern) => pattern.test(pathname))
   );
 }
-
-// The public docs routes (WEB-UDOC-01/02), matched on the normalized request
-// path: the WHATWG URL parser resolves "." and ".." segments, including their
-// percent-encoded forms, before this check, so "/docs/../gateways" and
-// "/docs/%2e%2e/gateways" are checked as the gateway list route. A trailing slash is
-// accepted as for every application route, so "/docs/" is the docs home.
-const publicDocsPaths = new Set(
-  docsRouteNames.flatMap((name) => [routePaths[name], `${routePaths[name]}/`]),
-);
-
-export function isPublicDocsRoute(pathname: string): boolean {
-  return publicDocsPaths.has(pathname);
-}
-
-/** Public web app manifest path (WEB-TERM-11). */
-export const webAppManifestPath = "/manifest.webmanifest";
 
 // The hsctl terminal worker script (WEB-TERM-10). Vite emits the dedicated
 // worker as a self-contained, content-hashed asset with this name.

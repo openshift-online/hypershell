@@ -84,3 +84,62 @@ export function recallCommand(
   const index = state.index + 1;
   return { state: { draft: state.draft, index }, value: commands[index] ?? "" };
 }
+
+/**
+ * Paste into the single-line prompt: turns pasted multi-line text into one
+ * line that `splitCommandLine` splits into the same words. A backslash before
+ * a line break continues the line, as in a shell, so both are removed
+ * (outside single quotes, where a backslash is literal). Any other line break
+ * becomes a space, because the input holds one line; trailing line breaks are
+ * dropped. A copied runbook command such as `hsctl create gateway \` followed
+ * by `  --name n` thus runs as written (WEB-TERM-04).
+ */
+export function pastedTextAsOneLine(text: string): string {
+  const characters = Array.from(text.replace(/\r\n?/gu, "\n"));
+  let line = "";
+  let quote: "double" | "none" | "single" = "none";
+  for (let index = 0; index < characters.length; index += 1) {
+    const character = characters[index] ?? "";
+    const next = characters[index + 1];
+    if (character === "\n") {
+      line += "\n";
+    } else if (quote === "single") {
+      if (character === "'") {
+        quote = "none";
+      }
+      line += character;
+    } else if (character === "\\" && next === "\n") {
+      index += 1;
+    } else if (character === "\\" && next !== undefined) {
+      // An escaped character is copied with its backslash and never opens
+      // or closes a quote.
+      line += character + next;
+      index += 1;
+    } else {
+      if (character === "'" && quote === "none") {
+        quote = "single";
+      } else if (character === '"') {
+        quote = quote === "double" ? "none" : "double";
+      }
+      line += character;
+    }
+  }
+  // Line breaks are dropped at the end only after continuations are joined,
+  // so a paste that ends in a continuation leaves no trailing backslash.
+  return line.replace(/\n+$/u, "").replace(/\n/gu, " ");
+}
+
+/** Inserts `text` over the selection and puts the cursor after it. */
+export function insertAtSelection(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  text: string,
+): LineEditState {
+  const start = clampCursor(value, Math.min(selectionStart, selectionEnd));
+  const end = clampCursor(value, Math.max(selectionStart, selectionEnd));
+  return {
+    cursor: start + text.length,
+    value: value.slice(0, start) + text + value.slice(end),
+  };
+}

@@ -21,6 +21,9 @@ import {
   type MockInstance,
 } from "vitest";
 
+import { runbookPlacementCandidates } from "../../application/docs/runbook-placement";
+import { analyzeCommandLine } from "../../application/terminal/hsctl-command-line";
+import { pastedTextAsOneLine } from "../../application/terminal/line-editing";
 import { englishMessages } from "../../i18n/catalog";
 
 const terminal = vi.hoisted(() => {
@@ -85,7 +88,8 @@ function codeContaining(text: string): HTMLElement[] {
       element?.tagName === "CODE" && element.textContent.includes(text),
   );
 }
-const { RunbookGatewayStep } = await import("./runbook-gateway-step");
+const runbookGatewayStep = await import("./runbook-gateway-step");
+const { RunbookGatewayStep } = runbookGatewayStep;
 
 const runningGateway: GatewayRecord = {
   clusterId: "cluster-1",
@@ -1246,5 +1250,35 @@ describe("runbook pages", () => {
         .getByRole("button", { name: "Run" })
         .getAttribute("aria-disabled") === "true",
     ).toBe(true);
+  });
+});
+
+describe("runbook hsctl commands", () => {
+  // Verifies: WEB-TERM-04.03
+  it("pastes each copied create command into the terminal as written", () => {
+    for (const candidate of Object.values(runbookPlacementCandidates).flat()) {
+      const copied = runbookGatewayStep.buildCreateGatewayHsctlCommand(
+        "docs-gw",
+        candidate,
+      );
+      expect(copied).toContain("\\\n");
+      expect(analyzeCommandLine(pastedTextAsOneLine(`${copied}\n`))).toEqual({
+        argv: [
+          "create",
+          "gateway",
+          "--name",
+          "docs-gw",
+          ...candidate.placement.selector.flatMap((label) => [
+            "--placement-selector",
+            label,
+          ]),
+          ...(candidate.placement.excludedSelector ?? []).flatMap((label) => [
+            "--placement-exclude-selector",
+            label,
+          ]),
+        ],
+        kind: "run",
+      });
+    }
   });
 });

@@ -95,6 +95,9 @@ commands and output. `Enter` SHALL run the input line. The line SHALL be split
 into words with single quotes, double quotes, and backslash escapes, as a POSIX
 shell splits words. A leading `hsctl` word SHALL be optional. The terminal SHALL
 run the remaining words through the browser runtime bridge (CLI-WASM-02).
+Pasted text with line breaks SHALL become one line: a backslash before a line
+break SHALL continue the line, as in a POSIX shell, and any other line break
+SHALL become a space. A paste SHALL NOT run the line.
 
 The terminal SHALL NOT run a shell. When the line contains an unquoted pipe,
 redirection, `;`, `&`, `$(`, or backtick, the terminal SHALL say that shell
@@ -121,6 +124,14 @@ non-zero exit code SHALL be shown after the output.
 - WHEN the user enters `hsctl list gateways | grep prod`
 - THEN the terminal SHALL say that shell operators are not supported
 - AND the bridge SHALL NOT be called
+
+#### Scenario: WEB-TERM-04.03 -- A copied multi-line command pastes as one line
+
+- GIVEN a signed-in user with the runtime loaded
+- WHEN the user pastes a runbook `hsctl create gateway` command whose lines end
+  with a backslash
+- THEN the input SHALL hold one line that splits into the same words
+- AND the command SHALL NOT run until the user presses `Enter`
 
 ### Requirement: WEB-TERM-05 -- Line Editing Keys
 

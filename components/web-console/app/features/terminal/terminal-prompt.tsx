@@ -9,6 +9,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ClipboardEvent,
   type KeyboardEvent,
   type RefObject,
 } from "react";
@@ -19,6 +20,8 @@ import {
   deleteToLineStart,
   deleteWordBefore,
   initialCommandRecall,
+  insertAtSelection,
+  pastedTextAsOneLine,
   recallCommand,
   type LineEditState,
 } from "../../application/terminal/line-editing";
@@ -96,10 +99,23 @@ export function TerminalPrompt({
     }
   }, [inputRef, value]);
 
-  const edit = (state: LineEditState) => {
-    pendingCursorRef.current = state.cursor;
+  // Moves the cursor after a line change. The layout effect applies the
+  // cursor only when the value changes, so an edit that leaves the value as
+  // it is (Ctrl+W on an empty line, Ctrl+K at the end) sets the cursor now
+  // and leaves no stale cursor for the next keystroke (WEB-TERM-05).
+  const setLine = (input: HTMLInputElement, next: LineEditState) => {
+    if (next.value === value) {
+      pendingCursorRef.current = null;
+      input.setSelectionRange(next.cursor, next.cursor);
+      return;
+    }
+    pendingCursorRef.current = next.cursor;
+    onChange(next.value);
+  };
+
+  const edit = (input: HTMLInputElement, state: LineEditState) => {
     setRecall(initialCommandRecall);
-    onChange(state.value);
+    setLine(input, state);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -147,11 +163,11 @@ export function TerminalPrompt({
           return;
         case "u":
           event.preventDefault();
-          edit(deleteToLineStart(state));
+          edit(input, deleteToLineStart(state));
           return;
         case "k":
           event.preventDefault();
-          edit(deleteToLineEnd(state));
+          edit(input, deleteToLineEnd(state));
           return;
         case "a":
           event.preventDefault();
@@ -174,7 +190,7 @@ export function TerminalPrompt({
         case "w":
         case "Backspace":
           event.preventDefault();
-          edit(deleteWordBefore(state));
+          edit(input, deleteWordBefore(state));
           return;
         default:
           return;
@@ -187,7 +203,7 @@ export function TerminalPrompt({
       event.key === "Backspace"
     ) {
       event.preventDefault();
-      edit(deleteWordBefore(state));
+      edit(input, deleteWordBefore(state));
       return;
     }
     if (
@@ -203,10 +219,33 @@ export function TerminalPrompt({
       if (recalled !== null) {
         event.preventDefault();
         setRecall(recalled.state);
-        pendingCursorRef.current = recalled.value.length;
-        onChange(recalled.value);
+        setLine(input, {
+          cursor: recalled.value.length,
+          value: recalled.value,
+        });
       }
     }
+  };
+
+  // The input holds one line, and the browser drops or replaces the line
+  // breaks of a pasted multi-line command. A copied command with backslash
+  // continuations is joined as a shell would join it, so it runs as written.
+  const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const text = event.clipboardData.getData("text/plain");
+    if (!acceptsCommands || !/[\r\n]/u.test(text)) {
+      return;
+    }
+    event.preventDefault();
+    const input = event.currentTarget;
+    edit(
+      input,
+      insertAtSelection(
+        value,
+        input.selectionStart ?? value.length,
+        input.selectionEnd ?? value.length,
+        pastedTextAsOneLine(text),
+      ),
+    );
   };
 
   return (
@@ -233,6 +272,7 @@ export function TerminalPrompt({
               onFocusChange(true);
             }}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
             readOnly={!acceptsCommands}
             ref={inputRef}
             spellCheck={false}

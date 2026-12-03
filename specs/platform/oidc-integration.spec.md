@@ -772,6 +772,8 @@ Concurrent requests for one session SHALL perform at most one refresh-token exch
 
 A session store failure SHALL produce a retryable 503 response, keep the session, and never send the browser to the identity provider. Readiness SHALL report the failure.
 
+Exception: a `GET` or `HEAD` of a public docs route or of the web app manifest is served as signed out during the failure, with no 503 and with the session cookie kept, because these documents are the same for every reader (WEB-UDOC-02, WEB-UDOC-03).
+
 #### Scenario: SEC-OIDC-16.01 -- API Request During Store Outage
 - GIVEN a signed-in browser
 - AND the session store is unreachable

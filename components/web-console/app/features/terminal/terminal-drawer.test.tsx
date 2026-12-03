@@ -1052,6 +1052,131 @@ describe("terminal drawer", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
+  // Verifies: WEB-TERM-08
+  it("keeps following new output while its own smooth scroll runs", async () => {
+    const user = userEvent.setup();
+    renderTerminal();
+    await user.click(screen.getByRole("button", { name: "Run step" }));
+    await openTerminal(user);
+
+    const element = log();
+    let height = 1000;
+    let top = 900;
+    Object.defineProperty(element, "scrollHeight", {
+      configurable: true,
+      get: () => height,
+    });
+    Object.defineProperty(element, "clientHeight", {
+      configurable: true,
+      value: 100,
+    });
+    Object.defineProperty(element, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
+    fireEvent.scroll(element);
+
+    // New output starts a smooth scroll to the bottom.
+    height = 1200;
+    scrollTo.mockClear();
+    act(() => {
+      runbook?.appendOutput(["first"]);
+    });
+    expect(scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "smooth", top: 1200 }),
+    );
+
+    // A scroll event of that animation passes a position above the bottom,
+    // and more output arrives before the animation ends.
+    top = 1000;
+    fireEvent.scroll(element);
+    height = 1400;
+    scrollTo.mockClear();
+    act(() => {
+      runbook?.appendOutput(["second"]);
+    });
+    expect(scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 1400 }),
+    );
+
+    // The reader's own scrolling still stops the log from following.
+    fireEvent.wheel(element);
+    top = 0;
+    fireEvent.scroll(element);
+    scrollTo.mockClear();
+    act(() => {
+      runbook?.appendOutput(["third"]);
+    });
+    expect(within(log()).getByText("third")).toBeTruthy();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-TERM-08
+  it("ends its own scroll on scrollend or on the reader's pointer or keys", async () => {
+    const user = userEvent.setup();
+    renderTerminal();
+    await user.click(screen.getByRole("button", { name: "Run step" }));
+    await openTerminal(user);
+
+    const element = log();
+    let height = 1000;
+    let top = 900;
+    Object.defineProperty(element, "scrollHeight", {
+      configurable: true,
+      get: () => height,
+    });
+    Object.defineProperty(element, "clientHeight", {
+      configurable: true,
+      value: 100,
+    });
+    Object.defineProperty(element, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = value;
+      },
+    });
+    let lineNumber = 0;
+    const startFollowScroll = () => {
+      top = height - 100;
+      fireEvent.scroll(element);
+      height += 200;
+      lineNumber += 1;
+      act(() => {
+        runbook?.appendOutput([`line ${String(lineNumber)}`]);
+      });
+    };
+    const appendAndCountScrolls = () => {
+      scrollTo.mockClear();
+      lineNumber += 1;
+      act(() => {
+        runbook?.appendOutput([`line ${String(lineNumber)}`]);
+      });
+      return scrollTo.mock.calls.length;
+    };
+
+    // The scroll ends above the bottom: the position decides again.
+    startFollowScroll();
+    top = 0;
+    fireEvent(element, new Event("scrollend"));
+    expect(appendAndCountScrolls()).toBe(0);
+
+    for (const readerInput of [
+      () => fireEvent.pointerDown(element),
+      () => fireEvent.keyDown(element, { key: "PageUp" }),
+      () => fireEvent.touchStart(element),
+    ]) {
+      startFollowScroll();
+      readerInput();
+      top = 0;
+      fireEvent.scroll(element);
+      expect(appendAndCountScrolls()).toBe(0);
+    }
+  });
+
   // Verifies: WEB-TERM-07
   it("says at the top when older lines were dropped", async () => {
     const user = userEvent.setup();
