@@ -440,11 +440,15 @@ patch is present, not that it renders correctly; run
    make vendor-openshell-chart
    ```
 
-   This clones the upstream tag declared in `OPENSHELL_VERSION`, replaces
-   `charts/openshell/` wholesale, and rewrites em-dashes (U+2014) to `-`
-   because the pre-commit hook rejects them. It rewrites both the raw
-   character and the `\u2014` escape, so `helm unittest` messages still match
-   the rendered `fail` messages. The resulting diff will be ~48 files and thousands
+   This clones the upstream tag declared in `OPENSHELL_VERSION`, and replaces
+   `charts/openshell/` wholesale with upstream's files, byte for byte. Upstream
+   uses em dashes (U+2014). The repository forbids them, but
+   `scripts/check_forbidden_terms.py` exempts `charts/openshell/` from the
+   em-dash rule only (`EM_DASH_EXEMPT_PREFIXES`); every other forbidden term
+   still applies there. Do not rewrite them: the chart's `helm unittest`
+   messages must match the rendered `fail` messages exactly. The patch files
+   in `charts/patches/` are not exempt, so keep em dashes out of their headers
+   and added lines. The resulting diff will be ~48 files and thousands
    of lines - that is expected. Every bump will look like this.
 
    It then applies the HyperShell-local chart patches from `charts/patches/`.

@@ -319,10 +319,6 @@ sync-inlined-skill:
 check-inlined-skill:
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/sync_inlined_skill.py
 
-# The repo forbids em dashes (U+2014), so the vendor step rewrites them to "-":
-# both the raw character and the \u2014 escape that YAML and Go template
-# strings use. Rewriting only one form leaves helm unittest messages that no
-# longer match the rendered fail messages.
 .PHONY: vendor-openshell-chart
 vendor-openshell-chart:
 	@. ./OPENSHELL_VERSION && \
@@ -331,7 +327,6 @@ vendor-openshell-chart:
 	  rm -rf charts/openshell && \
 	  cp -r /tmp/openshell-chart-vendor/deploy/helm/openshell charts/openshell && \
 	  rm -rf /tmp/openshell-chart-vendor && \
-	  find charts/openshell -type f -exec perl -pi -e 's/\xe2\x80\x94/-/g; s/\\u2014/-/g' {} + && \
 	  echo "Vendored charts/openshell/ at $$OPENSHELL_TAG"
 	$(MAKE) apply-openshell-chart-patches
 	$(MAKE) sync-openshell-version

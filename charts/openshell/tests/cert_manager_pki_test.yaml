@@ -140,7 +140,7 @@ tests:
       # serverDnsNames is left at the default which contains "openshell.openshell.svc", "localhost", etc.
     asserts:
       - failedTemplate:
-          errorMessage: "certManager.serverIssuerRef.name is set (external issuer) but certManager.serverDnsNames contains \"openshell.openshell.svc\" - external CAs (e.g. ACME / Let's Encrypt) reject internal-only names per CA/Browser Forum baseline requirements. Override certManager.serverDnsNames with your externally-resolvable hostname(s)."
+          errorMessage: "certManager.serverIssuerRef.name is set (external issuer) but certManager.serverDnsNames contains \"openshell.openshell.svc\" \u2014 external CAs (e.g. ACME / Let's Encrypt) reject internal-only names per CA/Browser Forum baseline requirements. Override certManager.serverDnsNames with your externally-resolvable hostname(s)."
 
   - it: fails when clientCaFromServerTlsSecret is false but clientCaSecretName is the default
     template: templates/cert-manager-pki.yaml
