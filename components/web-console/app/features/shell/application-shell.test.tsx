@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useGatewayUi } from "@openshift-online/hypershell-gateway-management-ui";
 import { IntlProvider } from "react-intl";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, vi } from "vitest";
 
 import { englishMessages } from "../../i18n/catalog";
+import { RequirePlatformPolicyAdmin } from "../platform-policies/require-platform-policy-admin";
 import { ApplicationShell } from "./application-shell";
 
 const { getGatewayMock } = vi.hoisted(() => ({
@@ -23,6 +24,8 @@ const { checkAccessMock, getPolicyMock, inPageCheckAccessMock } = vi.hoisted(
   }),
 );
 const navigateToGatewayLabel = "Navigate to gateway";
+const openPoliciesLabel = "Open policies";
+const policyListHeading = "Policy list";
 
 vi.mock("../../composition/platform-policy-composition", () => ({
   inPagePlatformPolicyAccess: { checkAccess: inPageCheckAccessMock },
@@ -177,6 +180,64 @@ describe("ApplicationShell", () => {
     expect(checkAccessMock).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("link", { name: "Platform policies" }),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-UDOC-03, WEB-PADM-01.01
+  it("does not reuse a docs-page denied access answer on the policy admin route", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: [],
+    });
+    // The docs-page check answers denied for a 401; the standard check, which
+    // would start sign-in on a 401, authorizes this policy administrator.
+    inPageCheckAccessMock.mockResolvedValue("denied");
+    checkAccessMock.mockResolvedValue("authorized");
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <IntlProvider locale="en" messages={englishMessages}>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/docs/refusals/resource-limits"]}>
+            <Routes>
+              <Route element={<ApplicationShell />}>
+                <Route
+                  path="/admin/platform-policies"
+                  element={
+                    <RequirePlatformPolicyAdmin>
+                      <h1>{policyListHeading}</h1>
+                    </RequirePlatformPolicyAdmin>
+                  }
+                />
+                <Route
+                  path="*"
+                  element={
+                    <Link to="/admin/platform-policies">
+                      {openPoliciesLabel}
+                    </Link>
+                  }
+                />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </IntlProvider>,
+    );
+
+    await waitFor(() => {
+      expect(inPageCheckAccessMock).toHaveBeenCalledOnce();
+    });
+    await user.click(screen.getByRole("link", { name: openPoliciesLabel }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: policyListHeading }),
+    ).toBeTruthy();
+    expect(checkAccessMock).toHaveBeenCalled();
+    expect(
+      screen.queryByText("You do not have access to platform policies"),
     ).toBeNull();
   });
 

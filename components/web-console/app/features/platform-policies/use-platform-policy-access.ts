@@ -44,7 +44,13 @@ export function usePlatformPolicyAccess({
         ? inPagePlatformPolicyAccess
         : platformPolicyOperations
       ).checkAccess(signal),
-    queryKey: platformPolicyQueryKeys.access(),
+    // The two checks treat a `401` differently, so each has its own cache entry.
+    // Otherwise a docs-page `denied` from an expired session would show a policy
+    // administrator "Not authorized" on a later client-side navigation instead
+    // of starting sign-in, and the reverse.
+    queryKey: signInInPage
+      ? platformPolicyQueryKeys.accessInPage()
+      : platformPolicyQueryKeys.access(),
     retry: false,
     staleTime: 300_000,
   });
