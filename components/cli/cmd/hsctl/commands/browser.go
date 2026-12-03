@@ -49,6 +49,7 @@ var LocalOnlyFlags = map[string][]string{
 	"value-stdin": nil,       // secret-source upload
 	"token-file":  nil,       // login
 	"output-file": {"", "-"}, // create serviceAccount: a new file; '' and '-' are stdout
+	"additional-ca-bundle-file": nil, // create gateway: PEM bundle file (CLI-WASM-04)
 }
 
 // NewBrowserRoot builds the browser module's command tree: the shared commands,
