@@ -86,8 +86,13 @@ export function useConsoleTerminalSession(): TerminalSessionState {
   if (!session.authEnabled) {
     return { identity: "no-auth", status: "signed-in" };
   }
-  return session.authenticated
-    ? { identity: session.user?.sub ?? "", status: "signed-in" }
+  if (session.authenticated) {
+    return { identity: session.user?.sub ?? "", status: "signed-in" };
+  }
+  // A session store outage is not a sign-out (SEC-OIDC-16.03): keep the
+  // history and the running command, and offer no sign-in (WEB-TERM-07).
+  return session.unavailable
+    ? { status: "unavailable" }
     : { status: "signed-out" };
 }
 

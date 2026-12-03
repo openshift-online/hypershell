@@ -101,6 +101,8 @@ export function ApplicationShell() {
   const { scheme, toggle: toggleColorScheme } = useColorScheme();
   useRouteHeadingFocus(pathname);
   const segments = pathname.split("/").filter(Boolean);
+  const isDocsRoute =
+    pathname === routePaths.docs || pathname.startsWith(`${routePaths.docs}/`);
   const gatewaySegment = segments[0] === "gateways" ? segments[1] : undefined;
   const isNewGateway = gatewaySegment === "new";
   const gatewayId = isNewGateway ? undefined : gatewaySegment;
@@ -179,7 +181,7 @@ export function ApplicationShell() {
             </ToolbarItem>
             <ToolbarItem>
               <UserMenu />
-              <SignInAction />
+              <SignInAction isDocsRoute={isDocsRoute} />
             </ToolbarItem>
           </ToolbarContent>
         </Toolbar>
@@ -248,8 +250,6 @@ export function ApplicationShell() {
     pathname === routePaths.gatewayList;
   const isDashboardRoute = pathname.startsWith(routePaths.dashboard);
   const isOverviewRoute = pathname === routePaths.home;
-  const isDocsRoute =
-    pathname === routePaths.docs || pathname.startsWith(`${routePaths.docs}/`);
 
   const sidebar = (
     <PageSidebar>

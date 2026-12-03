@@ -39,7 +39,16 @@ export type TerminalRuntimeStatus =
   | { readonly kind: "loading"; readonly progress: HsctlLoadProgress | null }
   | { readonly kind: "ready" };
 
-export type TerminalSessionStatus = "signed-in" | "signed-out" | "unknown";
+/**
+ * `unavailable` means the BFF session store is down (SEC-OIDC-16): the session
+ * is unknown rather than signed out, so it keeps the history and any running
+ * command, and offers no sign-in (WEB-TERM-07).
+ */
+export type TerminalSessionStatus =
+  | "signed-in"
+  | "signed-out"
+  | "unavailable"
+  | "unknown";
 
 export interface TerminalSessionState {
   /** Stable identity (for example the OIDC subject) while signed in. */
@@ -114,7 +123,8 @@ const refusalNotices: Partial<
  * unknown. History and the unsent line are cleared when it changes.
  */
 export function identityKey(session: TerminalSessionState): string | null {
-  if (session.status === "unknown") {
+  // Neither state proves a sign-out or a new identity, so neither clears.
+  if (session.status === "unknown" || session.status === "unavailable") {
     return null;
   }
   return session.status === "signed-in"

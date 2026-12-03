@@ -34,7 +34,10 @@ element that had it before the drawer opened, or to the trigger.
 While closed, the drawer SHALL render nothing except the trigger. When the reader
 is signed out, the open drawer SHALL show only a "Sign in to use the hsctl
 terminal" link to `/auth/login?return_to=<current path and query>` and SHALL NOT
-load the runtime.
+load the runtime. While the session store is unavailable (SEC-OIDC-16), the open
+drawer SHALL show a status that says the session cannot be checked and that the
+console retries automatically. It SHALL NOT show the sign-in link, on any route,
+because the session is unknown and not signed out.
 
 #### Scenario: WEB-TERM-01.01 -- Keyboard toggle and focus return
 
@@ -172,7 +175,9 @@ The history SHALL exist only in memory for the current page session. It SHALL
 NOT be written to `localStorage`, `sessionStorage`, IndexedDB, a cache, or a URL
 (WEB-DATA-02), because command output can contain one-time credentials. The
 console SHALL clear the history on sign-out and when the session identity
-changes.
+changes. A session store outage (SEC-OIDC-16) is neither: during the outage the
+console SHALL keep the history, the recall list, and a running command, and the
+history SHALL show again when the session returns.
 
 When a terminal command that sent at least one state-changing request finishes
 (CLI-WASM-02), the console SHALL invalidate its cached gateway queries, so open
@@ -197,6 +202,14 @@ pages and runbook cells show the change.
 - WHEN the user deletes that gateway in the terminal
 - THEN the gateway SHALL leave the Step 1 choice
 - AND Step 1 SHALL show the new gateway choice, its create command, and a Run action that creates a gateway
+
+#### Scenario: WEB-TERM-07.04 -- Session store outage keeps the history
+
+- GIVEN a signed-in user with terminal history and a running command
+- WHEN the session resource reports the session store unavailable, and then reports the same user signed in
+- THEN the terminal SHALL NOT clear the history or cancel the running command
+- AND the drawer SHALL NOT offer sign-in during the outage
+- AND the history SHALL show again after the session returns
 
 ### Requirement: WEB-TERM-08 -- Motion and Scrolling
 
@@ -245,7 +258,10 @@ paths, with the session cookie and without an `Authorization` header
 (CLI-WASM-03). These requests SHALL pass the existing BFF CSRF check because the
 browser marks them same-origin. When a request needs re-authentication, the
 terminal SHALL print a localized message with a sign-in link that uses the
-current path and query as `return_to`, and SHALL NOT navigate by itself.
+current path and query as `return_to`, and SHALL NOT navigate by itself. A
+request that fails while the session store is unavailable (SEC-OIDC-16) is not an
+expired session: the terminal SHALL NOT print the expired-session message or the
+sign-in link for it.
 
 #### Scenario: WEB-TERM-10.01 -- Only the worker may compile WebAssembly
 
@@ -260,6 +276,13 @@ current path and query as `return_to`, and SHALL NOT navigate by itself.
 - WHEN the user runs `hsctl list gateways`
 - THEN the terminal SHALL print that the session expired with a sign-in link
 - AND the page SHALL stay where it is
+
+#### Scenario: WEB-TERM-10.03 -- Session store outage in the terminal
+
+- GIVEN a signed-in user and a session store that is unavailable
+- WHEN the user runs `hsctl list gateways` and it fails
+- THEN the terminal SHALL NOT print that the session expired
+- AND it SHALL NOT print a sign-in link
 
 ### Requirement: WEB-TERM-11 -- Installable App Window
 
@@ -318,7 +341,8 @@ output SHALL be shown as the runtime returns it.
 
 ### Requirement: WEB-TERM-14 -- Verification
 
-The terminal SHALL have Storybook stories for closed, signed out, loading,
+The terminal SHALL have Storybook stories for closed, signed out, session store
+unavailable, loading,
 load failed, idle bottom dock, idle right dock, running command, failed command,
 and long output.
 

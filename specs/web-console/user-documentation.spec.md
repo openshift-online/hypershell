@@ -64,7 +64,9 @@ declared route SHALL receive the same response as any other undeclared path.
 
 When OIDC authentication is configured, the BFF SHALL return the SPA document
 for a `GET` navigation to a declared docs route (WEB-UDOC-01) without a session
-and without a redirect to `/auth/login`. The public set SHALL be exactly the
+and without a redirect to `/auth/login`. A `HEAD` request to a declared docs
+route SHALL get the same status and headers without a body, so link checkers see
+the page as present. The public set SHALL be exactly the
 declared docs routes, matched on the normalized request path, plus the public
 web app manifest (WEB-TERM-11). Every other application route SHALL keep its
 current sign-in redirect and role checks.
@@ -73,7 +75,10 @@ This exception covers only the SPA document. The `/api/*` proxy SHALL keep
 requiring a session, CSRF protection (WEB-AUTH-02), and server-side
 authorization for every request, whether or not the request comes from a docs
 page. The SPA document SHALL stay identical for signed-in and signed-out
-requests, so a public docs navigation discloses no protected data.
+requests, so a public docs navigation discloses no protected data. The runtime
+configuration in the document (the API version, the web console version, and the
+build time) is build information and not protected data, so a signed-out reader
+MAY see it.
 
 #### Scenario: WEB-UDOC-02.01 -- Signed-out reader opens a refusal link
 
@@ -110,7 +115,11 @@ SHALL show a sign-in action in place of the user identity. When the session
 resource cannot be read, the page SHALL render as signed out. This includes a
 session store that is unavailable (SEC-OIDC-16): on docs routes the console SHALL
 render the docs page as signed out in place of the retryable unavailable state
-that other routes show.
+that other routes show. The docs page, including its masthead sign-in action and
+the cell sign-in links, SHALL then follow the signed-out rules above, because the
+reader chooses to follow them and nothing navigates by itself. On other routes,
+the masthead SHALL NOT show the sign-in action during the outage (SEC-OIDC-16.02).
+The `hsctl` terminal SHALL follow WEB-TERM-01 during the outage on every route.
 
 For a signed-in reader, executable cells (WEB-UDOC-05) and the `hsctl` terminal
 (WEB-TERM) SHALL run against the HyperShell API through the existing session

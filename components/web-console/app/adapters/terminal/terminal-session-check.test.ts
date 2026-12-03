@@ -20,4 +20,19 @@ describe("terminal session check", () => {
       check({ authEnabled: false, authenticated: false }),
     ).resolves.toBe(false);
   });
+
+  // Verifies: WEB-TERM-10.03
+  it("does not report an expired session while the session store is unavailable", async () => {
+    const check = createTerminalSessionCheck({
+      getSession: () =>
+        Promise.resolve({
+          authEnabled: true,
+          authenticated: false,
+          roles: [],
+          unavailable: { retryAfterSeconds: 5 },
+        }),
+    });
+
+    await expect(check.isSessionExpired()).resolves.toBe(false);
+  });
 });

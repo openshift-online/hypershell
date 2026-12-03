@@ -11,8 +11,14 @@ import { useSession } from "./use-session";
  * configured and the reader has no session, as on a public docs page
  * (WEB-UDOC-03). It is a real navigation to the BFF and returns the reader to
  * the current path and query after sign-in.
+ *
+ * While the session store is unavailable (SEC-OIDC-16.02), other routes show a
+ * retryable state and never offer sign-in. Docs routes render as signed out
+ * during the outage, so they keep the action (WEB-UDOC-03).
  */
-export function SignInAction() {
+export function SignInAction({
+  isDocsRoute,
+}: Readonly<{ isDocsRoute: boolean }>) {
   const location = useLocation();
   const { data: session, isError } = useSession();
   // An unreadable session renders as signed out (WEB-UDOC-03); a cached
@@ -20,7 +26,9 @@ export function SignInAction() {
   const signedOut =
     session === undefined
       ? isError
-      : session.authEnabled && !session.authenticated;
+      : session.authEnabled &&
+        !session.authenticated &&
+        (isDocsRoute || session.unavailable === undefined);
   if (!signedOut) {
     return null;
   }

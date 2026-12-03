@@ -408,6 +408,8 @@ describe("ApplicationShell", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "/gateways" })).toBeNull();
     expect(checkAccessMock).not.toHaveBeenCalled();
+    // SEC-OIDC-16.02: no sign-in is offered while the session is unknown.
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
@@ -471,5 +473,7 @@ describe("ApplicationShell", () => {
         name: "Service temporarily unavailable",
       }),
     ).toBeNull();
+    // The docs page renders as signed out, so its masthead keeps the action.
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   });
 });

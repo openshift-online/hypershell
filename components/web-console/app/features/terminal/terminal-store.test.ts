@@ -172,4 +172,33 @@ describe("terminal store", () => {
     });
     expect(onGatewayStateMayHaveChanged).toHaveBeenCalledTimes(1);
   });
+  // Verifies: WEB-TERM-07.04
+  it("keeps the history and the running command through a session store outage", async () => {
+    const { store, terminal } = setup({
+      respond: (argv) =>
+        argv[0] === "list"
+          ? "forever"
+          : { exitCode: 0, mutated: false, stderr: "", stdout: "" },
+    });
+    store.open();
+    await settle();
+    store.submit("version");
+    await settle();
+    store.submit("list gateways");
+    await settle();
+    const before = store.getSnapshot();
+    expect(before.running).not.toBeNull();
+
+    store.setSession({ status: "unavailable" });
+    await settle();
+    expect(store.getSnapshot().session.status).toBe("unavailable");
+    store.setSession({ identity: "ada", status: "signed-in" });
+    await settle();
+
+    const after = store.getSnapshot();
+    expect(terminal.runtime.cancelCount).toBe(0);
+    expect(after.running).not.toBeNull();
+    expect(after.history).toBe(before.history);
+    expect(after.commandHistory).toEqual(["version", "list gateways"]);
+  });
 });

@@ -306,6 +306,53 @@ describe("terminal drawer", () => {
     expect(terminal.runtime.loadCount).toBe(0);
   });
 
+  // Verifies: WEB-TERM-01, WEB-TERM-07.04
+  it("shows a retrying state without sign-in while the session store is unavailable", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: false,
+      roles: [],
+      unavailable: { retryAfterSeconds: 5 },
+    });
+    const user = userEvent.setup();
+    const terminal = createFakeTerminal();
+    render(
+      <IntlProvider locale="en" messages={englishMessages}>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <MemoryRouter initialEntries={[location]}>
+            <TerminalProvider
+              operations={terminal.operations}
+              preferences={createMemoryTerminalPreferences()}
+            >
+              <TerminalTrigger />
+              <TerminalDrawer>
+                <RunbookCell />
+              </TerminalDrawer>
+            </TerminalProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </IntlProvider>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Open hsctl terminal" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Your console session cannot be checked right now",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Sign in to use the hsctl terminal" }),
+    ).toBeNull();
+    expect(terminal.runtime.loadCount).toBe(0);
+  });
+
   // Verifies: WEB-TERM-01
   it("waits for the session before loading the runtime", async () => {
     const user = userEvent.setup();
@@ -795,6 +842,43 @@ describe("terminal drawer", () => {
     expect(
       screen.getByRole("link", { name: "Sign in to use the hsctl terminal" }),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-TERM-07.04
+  it("keeps the history and a running command through a session store outage", async () => {
+    const user = userEvent.setup();
+    const view = renderTerminal({
+      script: {
+        respond: (argv) =>
+          argv[0] === "list"
+            ? "forever"
+            : { exitCode: 0, mutated: false, stderr: "", stdout: "v1.2.3\n" },
+      },
+    });
+    const input = await openTerminal(user);
+    await user.type(input, "version{Enter}");
+    await within(log()).findByText("v1.2.3");
+    await user.type(input, "list gateways{Enter}");
+    await within(log()).findByText("list gateways");
+
+    view.rerenderSession({ status: "unavailable" });
+
+    expect(
+      await screen.findByText(
+        "Your console session cannot be checked right now",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Sign in to use the hsctl terminal" }),
+    ).toBeNull();
+    expect(view.terminal.runtime.cancelCount).toBe(0);
+
+    view.rerenderSession(signedIn);
+
+    expect(await within(log()).findByText("v1.2.3")).toBeTruthy();
+    expect(within(log()).getByText("list gateways")).toBeTruthy();
+    expect(view.terminal.runtime.cancelCount).toBe(0);
+    expect(view.terminal.runtime.loadCount).toBe(1);
   });
 
   // Verifies: WEB-TERM-07

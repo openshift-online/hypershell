@@ -541,7 +541,10 @@ export async function buildApp(
       ) {
         return;
       }
-      if (request.method === "GET" && isPublicDocsRoute(pathname)) {
+      if (
+        (request.method === "GET" || request.method === "HEAD") &&
+        isPublicDocsRoute(pathname)
+      ) {
         return;
       }
       if (request.method === "GET" && isApplicationRoute(pathname)) {
@@ -654,7 +657,10 @@ export async function buildApp(
     }
 
     reply.header("Cache-Control", "no-store");
-    return reply.type("text/html; charset=utf-8").send(indexDocument);
+    // A HEAD request (public docs routes only) gets the headers, no body.
+    return reply
+      .type("text/html; charset=utf-8")
+      .send(request.method === "HEAD" ? "" : indexDocument);
   };
 
   // Signals the browser to re-authenticate at the IdP. The SPA's API transport
@@ -1473,9 +1479,12 @@ export async function buildApp(
   });
 
   app.setNotFoundHandler(async (request, reply) => {
+    const pathname = new URL(request.url, "http://localhost").pathname;
+    // HEAD is answered like GET only for the public docs routes, so link
+    // checkers that send HEAD see a refusal link as present (WEB-UDOC-02).
     if (
-      request.method === "GET" &&
-      isApplicationRoute(new URL(request.url, "http://localhost").pathname)
+      (request.method === "GET" && isApplicationRoute(pathname)) ||
+      (request.method === "HEAD" && isPublicDocsRoute(pathname))
     ) {
       return sendApplication(request, reply);
     }

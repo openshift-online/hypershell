@@ -70,7 +70,7 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
 | WEB-UDOC-13 (stories, journeys) | Present | `features/docs/docs.stories.tsx`, `e2e/docs.spec.ts` (not run locally: no Playwright browser download in the sandbox) |
 | WEB-TERM-01..13 | Present | `features/terminal/*`, `application/terminal/*`, `adapters/terminal/*` (dedicated classic worker), `vite-plugins/hsctl-runtime.ts`, `vite-plugins/web-app-manifest.ts`, BFF worker CSP and `/manifest.webmanifest`; admission record `docs/decisions/UIS-PFLY-06-hsctl-terminal.md`; `e2e/hsctl-terminal.spec.ts` (not run locally) |
 | WEB-TERM-14 | Partial | Stories `features/terminal/terminal.stories.tsx`; Chromium dev-server journeys `e2e/hsctl-terminal.spec.ts` (toggle, resize, no runtime request before open; the quality gates job builds the runtime and sets `HSCTL_RUNTIME_DIR`, and the journey then requires the runtime to load in the worker, 14.02; `adapters/terminal/hsctl-worker-script.test.ts` keeps the dev-served classic worker free of `import`/`export`); BFF `inject` tests for the production command request and the CSP split (`bff/test/auth.test.ts`, 14.01, 10.01). Not met (open follow-up): the SHOULD for real-runtime journeys through the built BFF, with its CSP, in Chromium, Firefox, and WebKit |
-| CLI-WASM-01..06 | Present | `components/cli/cmd/hsctl/commands` (shared registration, `tui` native-only), `components/cli/cmd/hsctl-wasm` (bridge, capture, session transport, js/wasm tests), drift test `cmd/hsctl/browser_tree_test.go`, `scripts/build-hsctl-wasm.sh`, `scripts/check-hsctl-wasm-size.sh` (gzip 5,762,175 bytes of 8 MiB), web console Dockerfile Go stage, Konflux gomod prefetch and `components/cli` triggers |
+| CLI-WASM-01..06 | Present | `components/cli/cmd/hsctl/commands` (shared registration, `tui` native-only), `components/cli/cmd/hsctl-wasm` (bridge, capture, session transport, js/wasm tests), drift test `cmd/hsctl/browser_tree_test.go`, `scripts/build-hsctl-wasm.sh`, `scripts/check-hsctl-wasm-size.sh` (gzip 5,768,165 bytes of 8 MiB), web console Dockerfile Go stage, Konflux gomod prefetch and `components/cli` triggers |
 | WEB-PADM-13 | Present | `features/platform-policies/platform-policy-form-model.ts` (`shouldSuggestResourceLimitHelp`, `resourceLimitHelpUrl`), editor suggestion; tests in the form model and page tests |
 | WEB-DPLY-02 (`hsctl_download_base_url`) | Present | `bff/src/config.ts` (`HSCTL_DOWNLOAD_BASE_URL`, startup failure when invalid), `composition/browser-runtime-config.ts` |
 
@@ -133,9 +133,8 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   (the API still returned 200 for 60 s after a successful UI delete) and the
   Konflux fullsend-sandbox pipeline failed; this PR touches neither the
   API server, the control plane, nor the sandbox image, and both also fail on
-  `main`. WEB-TERM-09.01 and WEB-TERM-14 still run without a real runtime in
-  CI (no `.hsctl-runtime/` in the quality-gates job); building it there is a
-  follow-up.
+  `main`. WEB-TERM-09.01 and WEB-TERM-14 then ran without a real runtime in
+  CI; the eighth pass builds `.hsctl-runtime/` in the quality-gates job.
 
 **Seventh pass (2026-12-02, code review of `26ecd658`):**
 
@@ -186,6 +185,27 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   browser.
 - Open follow-up (WEB-TERM-14 SHOULD): real-runtime journeys through the
   built BFF and its worker CSP in Chromium, Firefox, and WebKit.
+
+**Ninth pass (2026-12-03, code review of `7825238e`):**
+
+- WEB-TERM-01/07, SEC-OIDC-16: a session store outage (`session.unavailable`)
+  maps to a new terminal session status, `unavailable`. It is not an identity
+  change, so it keeps the history, the recall list, the unsent line, and a
+  running command. The drawer shows a retrying status with no sign-in link.
+  Spec scenario WEB-TERM-07.04; tests in `terminal-store.test.ts` and
+  `terminal-drawer.test.tsx`; story `SessionUnavailable`.
+- WEB-TERM-10.03: the terminal session check does not report an expired
+  session during a store outage.
+- SEC-OIDC-16.02, WEB-UDOC-03: the masthead sign-in action is hidden during an
+  outage on non-docs routes. Docs routes render as signed out during the
+  outage and keep the action and the cell sign-in links. The spec records this
+  decision.
+- WEB-UDOC-02: `HEAD` on a declared docs route answers like `GET` with no body
+  (link checkers). The spec accepts the build facts in the public document.
+- CI: the `js/wasm` test step also runs `./cmd/hsctl/commands/...`; the
+  js/wasm golangci-lint step reads its version from the Makefile.
+- Not changed: a panic in a worker goroutine other than the command
+  goroutine still ends the module. No command starts such a goroutine today.
 
 ### PlatformGatewayPolicy / Cedar (complete, e2e verified, branch spec/HYPERSHELL-1151-policy-mockups, PR #1159, issue #1151)
 

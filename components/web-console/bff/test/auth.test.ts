@@ -1052,6 +1052,32 @@ describe("web-console BFF with OIDC enabled", () => {
     expect(response.headers["content-type"]).toContain("text/html");
   });
 
+  // Verifies: WEB-UDOC-02
+  it("answers HEAD on a docs route like GET without a body, and only there", async () => {
+    const get = await app.inject({
+      method: "GET",
+      url: "/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
+    });
+    const head = await app.inject({
+      method: "HEAD",
+      url: "/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
+    });
+
+    expect(head.statusCode).toBe(200);
+    expect(head.headers.location).toBeUndefined();
+    expect(head.headers["content-type"]).toBe(get.headers["content-type"]);
+    expect(head.headers["cache-control"]).toBe("no-store");
+    expect(head.body).toBe("");
+
+    for (const route of ["/gateways", "/docsx", "/docs/../gateways"]) {
+      const response = await app.inject({ method: "HEAD", url: route });
+      expect(response.statusCode, route).not.toBe(200);
+      expect(response.headers["content-type"], route).not.toContain(
+        "text/html",
+      );
+    }
+  });
+
   // Verifies: WEB-UDOC-02.02
   it("keeps sign-in, CSRF, and session checks on the API from a docs page", async () => {
     const write = await app.inject({

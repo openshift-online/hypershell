@@ -208,7 +208,7 @@ jobs:
           goroot="$(go env GOROOT)"
           exec_wrapper="${goroot}/lib/wasm/go_js_wasm_exec"
           [[ -x "${exec_wrapper}" ]] || exec_wrapper="${goroot}/misc/wasm/go_js_wasm_exec"
-          GOOS=js GOARCH=wasm go test -count=1 -exec="${exec_wrapper}" ./cmd/hsctl-wasm/...
+          GOOS=js GOARCH=wasm go test -count=1 -exec="${exec_wrapper}" ./cmd/hsctl-wasm/... ./cmd/hsctl/commands/...
       - name: Upload cli coverage
         if: (github.event_name == 'pull_request' || github.event_name == 'push') && (inputs.cli == 'true')
         # Coverage reporting must never block a merge on a Codecov outage.

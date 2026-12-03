@@ -5715,6 +5715,14 @@
     "defaultMessage": "Checking your console session",
     "description": "Status shown in the terminal drawer while the console session is read."
   },
+  "app.terminal.session.unavailable.body": {
+    "defaultMessage": "The terminal keeps your history and any running command, and retries automatically.",
+    "description": "Body shown in the terminal drawer while the console session store is temporarily unavailable."
+  },
+  "app.terminal.session.unavailable.title": {
+    "defaultMessage": "Your console session cannot be checked right now",
+    "description": "Title shown in the terminal drawer while the console session store is temporarily unavailable."
+  },
   "app.terminal.signIn": {
     "defaultMessage": "Sign in to use the hsctl terminal",
     "description": "Link shown in the terminal drawer to a signed-out reader. It opens the console sign-in page and returns here."

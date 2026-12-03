@@ -163,7 +163,8 @@ function announcementText(
 /**
  * Presentational content of the open terminal drawer (WEB-TERM-01..12):
  * header with dock and close controls, resize handle, log, and prompt, or
- * only a sign-in link for a signed-out reader. Stories render it with props.
+ * only a sign-in link for a signed-out reader, or a retrying status while
+ * the session store is unavailable. Stories render it with props.
  */
 export function TerminalPanel(props: TerminalPanelProps) {
   const intl = useIntl();
@@ -234,6 +235,22 @@ export function TerminalPanel(props: TerminalPanelProps) {
         >
           <FormattedMessage {...terminalMessages.signIn} />
         </Button>
+      </div>
+    );
+  } else if (sessionStatus === "unavailable") {
+    // The session store is down (SEC-OIDC-16): the session is unknown, not
+    // signed out, so offer no sign-in. The session query retries on its own,
+    // and the history returns with the session (WEB-TERM-07).
+    body = (
+      <div className={styles.status} role="status">
+        <Alert
+          isInline
+          isPlain
+          title={intl.formatMessage(terminalMessages.sessionUnavailableTitle)}
+          variant="warning"
+        >
+          {intl.formatMessage(terminalMessages.sessionUnavailableBody)}
+        </Alert>
       </div>
     );
   } else if (sessionStatus === "unknown") {

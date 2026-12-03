@@ -229,6 +229,11 @@ export const SignedOut: Story = {
   args: { sessionStatus: "signed-out" },
 };
 
+/** The session store is down: no sign-in, and the history is kept. */
+export const SessionUnavailable: Story = {
+  args: { sessionStatus: "unavailable" },
+};
+
 export const Loading: Story = {
   args: {
     runtime: {
