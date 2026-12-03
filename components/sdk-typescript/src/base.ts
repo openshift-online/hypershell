@@ -51,9 +51,6 @@ export type ListOptions = {
   fields?: string;
   costCenter?: string;
   mine?: boolean;
-  order?: "asc" | "desc";
-  sort?: "name" | "status" | "created_at";
-  status?: "provisioning" | "ready" | "degraded" | "disabled" | "deleting" | "error";
 };
 
 export function buildQueryString(opts?: ListOptions): string {
@@ -66,9 +63,6 @@ export function buildQueryString(opts?: ListOptions): string {
   if (opts.fields) params.set('fields', opts.fields);
   if (opts.costCenter) params.set('cost_center', opts.costCenter);
   if (opts.mine) params.set('mine', 'true');
-  if (opts.order) params.set('order', opts.order);
-  if (opts.sort) params.set('sort', opts.sort);
-  if (opts.status) params.set('status', opts.status);
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }
