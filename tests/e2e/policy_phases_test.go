@@ -113,6 +113,19 @@ func TestCanarySandboxNamesKeepReservedPrefix(t *testing.T) {
 	}
 }
 
+// Verifies: E2E-CORE-49.02, PLAT-PGP-20.01
+func TestCollateralSandboxNameAvoidsReservedPrefix(t *testing.T) {
+	name := collateralSandboxName(sandboxToken())
+	// The collateral sandbox proves the canary leaves other names alone, so it
+	// must not carry the reserved prefix the canary matches.
+	if strings.HasPrefix(name, canarySandboxPrefix) {
+		t.Fatalf("collateral sandbox name %q uses the reserved prefix %q", name, canarySandboxPrefix)
+	}
+	if !fitsGatewaySandboxName(name) {
+		t.Fatalf("%q exceeds the %d-character gateway limit", name, gatewaySandboxNameMax)
+	}
+}
+
 // Verifies: E2E-CORE-49.01, E2E-CORE-49.03
 func TestClassifyCanary(t *testing.T) {
 	canary := effectivePolicy{Name: canaryPolicyName, EffectiveMode: policyModeEnforce, Condition: policyConditionApplied}
