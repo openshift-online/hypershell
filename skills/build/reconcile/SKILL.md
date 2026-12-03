@@ -89,6 +89,30 @@ For each spec in topological order, check every requirement at field level:
 
 Check three directions: Spec→Code, Code→Spec, OpenAPI→Spec.
 
+#### Rollout compatibility
+
+Check whether the application can deploy by itself into each existing rollout
+target. Check startup, readiness, and the affected existing user flows with the
+configuration and resources that are already deployed. Include changes to
+deployment manifests, required Secrets, databases, migrations, and external
+services. Confirm the prerequisite is active in each rollout target even when
+the GitOps PR has merged or the test environment already has it.
+
+If the feature needs an external prerequisite, keep the default deployment
+compatible with the current environment. For example, use a default-off
+feature flag or retain the existing behavior until the dependency is available.
+Make this safe in both the application and its deployment manifests. A required
+volume for a missing Secret prevents startup even when the feature is off.
+Verify the default with the prerequisite absent and verify the new behavior
+with it present.
+
+If the approved spec requires a breaking rollout and no compatible default
+can satisfy it, stop and request a human rollout decision. Explain which
+deployments or existing flows would break, what must change outside
+HyperShell, the order of operations, and how to verify and roll back. Preserve
+the approved behavior and ask a human to resolve any uncertainty about rollout
+compatibility before handing off the change.
+
 ### Phase 4: Update RECONCILE.md
 
 Merge gap tables. Update coverage summary. Write to `skills/RECONCILE.md`.
