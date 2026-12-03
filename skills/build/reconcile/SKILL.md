@@ -91,6 +91,9 @@ Check three directions: Spec→Code, Code→Spec, OpenAPI→Spec.
 
 #### Rollout compatibility
 
+Follow [SDLC-HOOK-15](../../../specs/standards/sdlc/fullsend-lifecycle-label-hooks.spec.md#requirement-sdlc-hook-15----rollout-compatibility-with-external-prerequisites)
+for Fullsend implementations.
+
 Check whether the application can deploy by itself into each existing rollout
 target. Check startup, readiness, and the affected existing user flows with the
 configuration and resources that are already deployed. Include changes to
