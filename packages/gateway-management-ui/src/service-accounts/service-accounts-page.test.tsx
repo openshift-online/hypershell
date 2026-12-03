@@ -6,10 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   GatewayOperationError,
+  type GatewayAccessGrantRecord,
   type GatewayOperations,
   type OpenShellGatewayServiceAccountRecord,
 } from "../application/gateway-types";
-import { GatewayUiProvider } from "../gateway-ui-provider";
+import {
+  GatewayUiProvider,
+  type GatewayUiCurrentUser,
+} from "../gateway-ui-provider";
 import { ServiceAccountsPage } from "./service-accounts-page";
 
 const account: OpenShellGatewayServiceAccountRecord = {
@@ -53,6 +57,7 @@ const mocks = vi.hoisted(() => ({
   delete: vi.fn(),
   get: vi.fn(),
   list: vi.fn(),
+  listAccess: vi.fn(),
   revoke: vi.fn(),
   updateRole: vi.fn(),
 }));
@@ -61,7 +66,7 @@ const operations: GatewayOperations = {
   changeGatewayAccessRole: vi.fn(),
   createOpenShellGatewayServiceAccount: mocks.create,
   grantGatewayAccess: vi.fn(),
-  listGatewayAccess: vi.fn(),
+  listGatewayAccess: mocks.listAccess,
   revokeGatewayAccess: vi.fn(),
   searchGatewayDirectory: vi.fn(),
   deleteOpenShellGatewayServiceAccount: mocks.delete,
@@ -92,7 +97,7 @@ function page(
   };
 }
 
-function renderPage() {
+function renderPage(currentUser?: GatewayUiCurrentUser) {
   const queryClient = new QueryClient({
     defaultOptions: {
       mutations: { retry: false },
@@ -104,6 +109,7 @@ function renderPage() {
       <IntlProvider locale="en">
         <QueryClientProvider client={queryClient}>
           <GatewayUiProvider
+            currentUser={currentUser}
             gateways={operations}
             navigation={{
               collectionHref: "/",
@@ -867,5 +873,97 @@ describe("ServiceAccountsPage", () => {
       serviceAccount: account,
     });
     addSpy.mockRestore();
+  });
+
+  describe("when the service-account list returns not found", () => {
+    const ownerGrant: GatewayAccessGrantRecord = {
+      grantedAt: "2026-08-21T12:00:00Z",
+      role: "owner",
+      roleBindingId: "binding-1",
+      userId: "user-2",
+      username: "gateway-owner",
+      workspaces: [],
+    };
+    function accessPage(items: readonly GatewayAccessGrantRecord[]) {
+      return {
+        capabilities: {
+          callerRole: "owner" as const,
+          canManageAccess: true,
+          canManageOwners: true,
+        },
+        items,
+        page: 1,
+        size: 100,
+        total: items.length,
+        workspaceVisibility: { status: "available" } as const,
+        workspaces: [],
+      };
+    }
+
+    beforeEach(() => {
+      mocks.list.mockRejectedValue(new GatewayOperationError("not-found"));
+    });
+
+    // Verifies: WEB-GLIS-27.01
+    it("explains that the caller needs a gateway role when they hold none", async () => {
+      mocks.listAccess.mockResolvedValue(accessPage([ownerGrant]));
+
+      renderPage({ isPlatformAdmin: true, username: "Platform-Admin" });
+
+      expect(
+        await screen.findByText(
+          "You do not have access to this gateway's service accounts",
+        ),
+      ).toBeTruthy();
+      expect(mocks.listAccess).toHaveBeenCalledWith(
+        "gateway-1",
+        expect.objectContaining({ page: 1, search: "platform-admin" }),
+        expect.anything(),
+      );
+      expect(
+        screen.queryByText("Service accounts could not be loaded"),
+      ).toBeNull();
+    });
+
+    // Verifies: WEB-GLIS-27.02
+    it("keeps the load error when the caller holds a gateway role", async () => {
+      mocks.listAccess.mockResolvedValue(
+        accessPage([{ ...ownerGrant, username: "platform-admin" }]),
+      );
+
+      renderPage({ isPlatformAdmin: true, username: "platform-admin" });
+
+      expect(
+        await screen.findByText("Service accounts could not be loaded"),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText(
+          "You do not have access to this gateway's service accounts",
+        ),
+      ).toBeNull();
+    });
+
+    // Verifies: WEB-GLIS-27.03
+    it("keeps the load error when the access check fails", async () => {
+      mocks.listAccess.mockRejectedValue(
+        new GatewayOperationError("not-found"),
+      );
+
+      renderPage({ username: "someone" });
+
+      expect(
+        await screen.findByText("Service accounts could not be loaded"),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-GLIS-27.03
+    it("keeps the load error without a signed-in username", async () => {
+      renderPage();
+
+      expect(
+        await screen.findByText("Service accounts could not be loaded"),
+      ).toBeTruthy();
+      expect(mocks.listAccess).not.toHaveBeenCalled();
+    });
   });
 });
