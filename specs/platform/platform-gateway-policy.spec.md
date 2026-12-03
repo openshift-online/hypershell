@@ -671,13 +671,13 @@ Kubernetes adapter (reading `spec.template.resources.{requests,limits}`, the
 effective request when only a limit is set, and `driver_config` resources). The
 control plane SHALL read driver capabilities from `GetGatewayInfo`; a gateway whose
 driver has no adapter or cannot honor resource values (for example the VM driver)
-SHALL show `Unsupported` in policy status and SHALL never enforce a resource policy.
+SHALL show `Unsupported` in that gateway's rollout entry (PLAT-PGP-22) and SHALL never enforce a resource policy.
 
 #### Scenario: PLAT-PGP-18.01 -- Unsupported Driver Never Enforces
 
 - GIVEN a gateway whose driver cannot honor sandbox resource values
 - WHEN a resource policy targets that gateway
-- THEN policy status for that gateway SHALL be `Unsupported`
+- THEN that gateway's rollout entry (PLAT-PGP-22) SHALL be `Unsupported`
 - AND the interceptor SHALL not reject a request on that gateway for a resource rule
 
 ---
