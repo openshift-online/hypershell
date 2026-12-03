@@ -17,6 +17,7 @@ import type {
   OpenShellGatewayServiceAccountRecord,
   ProvisioningCondition,
   ProvisioningConditionStatus,
+  WorkspaceVisibility,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   defaultGatewayListRequest,
@@ -233,6 +234,26 @@ function workspaceNames(value: unknown): string[] {
     : [];
 }
 
+function toWorkspaceVisibility(value: unknown): WorkspaceVisibility {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "status" in value &&
+    value.status === "unavailable"
+  ) {
+    const detail =
+      "message" in value && typeof value.message === "string" && value.message
+        ? value.message
+        : undefined;
+    return detail === undefined
+      ? { status: "unavailable" }
+      : { detail, status: "unavailable" };
+  }
+  // An API server that predates workspace_visibility fails the whole list
+  // when memberships are unavailable, so a missing value means available.
+  return { status: "available" };
+}
+
 type ApiServiceAccountRecord =
   | OpenShellGatewayServiceAccountCreateResponse
   | OpenShellGatewayServiceAccountGetResponse
@@ -382,6 +403,15 @@ function gatewayFailureKind(statusCode: number): GatewayFailureKind {
 }
 
 function gatewayFailureCode(code: string): GatewayFailureCode | undefined {
+  if (
+    code === "default_workspace_bootstrap_failed" ||
+    code === "default_workspace_bootstrap_unavailable"
+  ) {
+    return "default-workspace-bootstrap-failed";
+  }
+  if (code === "default_workspace_bootstrap_cleanup_failed") {
+    return "default-workspace-bootstrap-cleanup-failed";
+  }
   if (code === "service_account_name_exists") {
     return "service-account-name-exists";
   }
@@ -396,9 +426,15 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
     return await task();
   } catch (error) {
     if (error instanceof SDKAPIError) {
+      const code = gatewayFailureCode(error.code);
       throw new GatewayOperationError(gatewayFailureKind(error.statusCode), {
         cause: error,
-        code: gatewayFailureCode(error.code),
+        code,
+        detail:
+          code === "default-workspace-bootstrap-failed" ||
+          code === "default-workspace-bootstrap-cleanup-failed"
+            ? error.reason
+            : undefined,
         operationId: error.operationId || undefined,
       });
     }
@@ -490,6 +526,9 @@ export function createGatewayControlPlaneAdapter(
           page: response.page,
           size: response.size,
           total: response.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            response.workspace_visibility,
+          ),
           workspaces: workspaceNames(response.workspaces),
         };
       });
@@ -765,6 +804,9 @@ export function createGatewayControlPlaneAdapter(
           page: result.page,
           size: result.size,
           total: result.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            result.workspace_visibility,
+          ),
         };
       });
     },

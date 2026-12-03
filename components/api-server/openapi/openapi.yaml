@@ -212,6 +212,8 @@ components:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountCapabilities'
     OpenShellGatewayServiceAccountList:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountList'
+    OpenShellGatewayServiceAccountWorkspaceVisibility:
+      $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountWorkspaceVisibility'
     Role:
       $ref: 'openapi.roles.yaml#/components/schemas/Role'
     RoleList:
@@ -238,6 +240,8 @@ components:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessCapabilities'
     GatewayAccessList:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessList'
+    GatewayAccessWorkspaceVisibility:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessWorkspaceVisibility'
     GatewaySandboxEvent:
       $ref: 'openapi.sandboxEvents.yaml#/components/schemas/GatewaySandboxEvent'
     GatewaySandboxEventGroup:

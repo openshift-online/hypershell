@@ -5,6 +5,7 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  GatewayOperationError,
   type GatewayAccessCapabilities,
   type GatewayAccessGrantRecord,
   type GatewayAccessPage,
@@ -77,6 +78,7 @@ function accessPage(
     page: 1,
     size: 20,
     total: items.length,
+    workspaceVisibility: { status: "available" },
     workspaces,
   };
 }
@@ -189,6 +191,44 @@ describe("AccessPage", () => {
         expect.objectContaining({ page: 1, workspace: "research" }),
         expect.any(AbortSignal),
       );
+    });
+  });
+
+  // Verifies: GTW-BOOT-08.03
+  it("shows access rows with a warning when workspace memberships are unavailable", async () => {
+    mocks.list.mockResolvedValue({
+      ...accessPage([creator, user], ownerCapabilities, []),
+      items: [creator, { ...user, workspaces: [] }],
+      workspaceVisibility: {
+        detail:
+          "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+        status: "unavailable",
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText("Uma User")).toBeTruthy();
+    expect(screen.getByText("Olivia Owner")).toBeTruthy();
+    expect(
+      screen.getByText("Workspace memberships can't be shown right now"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(screen.queryByText("Access could not be loaded")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Filter by workspace" }),
+    ).toBeNull();
+
+    mocks.list.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenCalled();
     });
   });
 
@@ -473,44 +513,74 @@ describe("AccessPage", () => {
     ).toBeTruthy();
   });
 
-  it("allows a user grant to opt out of default-workspace membership", async () => {
-    const user1 = userEvent.setup();
-    mocks.search.mockResolvedValue([
-      { name: "Dana Scully", subject: "sub-dana", username: "dana" },
-    ]);
-    renderPage();
-    await screen.findByText("Olivia Owner");
+  it.each(["before submission", "after a bootstrap failure"])(
+    "allows a user grant to opt out of default-workspace membership %s",
+    async (when) => {
+      const user1 = userEvent.setup();
+      mocks.search.mockResolvedValue([
+        { name: "Dana Scully", subject: "sub-dana", username: "dana" },
+      ]);
+      renderPage();
+      await screen.findByText("Olivia Owner");
 
-    await user1.click(screen.getByRole("button", { name: "Add users" }));
-    const dialog = screen.getByRole("dialog", { name: "Add users" });
-    await user1.click(
-      within(dialog).getByRole("combobox", {
-        name: "Search the identity directory",
-      }),
-    );
-    await user1.click(await screen.findByText(/Dana Scully/u));
-    await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
-    const defaultWorkspace = within(dialog).getByRole("checkbox", {
-      name: "Automatically add this user to the default workspace",
-    });
-    expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
-    await user1.click(defaultWorkspace);
-    await user1.click(
-      within(dialog).getByRole("button", { name: "Grant access" }),
-    );
-
-    await waitFor(() => {
-      expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
-        role: "user",
-        skipDefaultWorkspaceBootstrap: true,
-        subject: "sub-dana",
-        username: "dana",
+      await user1.click(screen.getByRole("button", { name: "Add users" }));
+      const dialog = screen.getByRole("dialog", { name: "Add users" });
+      await user1.click(
+        within(dialog).getByRole("combobox", {
+          name: "Search the identity directory",
+        }),
+      );
+      await user1.click(await screen.findByText(/Dana Scully/u));
+      await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
+      const defaultWorkspace = within(dialog).getByRole("checkbox", {
+        name: "Automatically add this user to the default workspace",
       });
-    });
-    expect(
-      screen.getByText("Access granted without default-workspace access."),
-    ).toBeTruthy();
-  });
+      expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
+      const grantButton = within(dialog).getByRole("button", {
+        name: "Grant access",
+      });
+      if (when === "after a bootstrap failure") {
+        const detail =
+          "The OpenShell gateway rejected the request to add this identity to the default workspace.";
+        mocks.grant.mockRejectedValueOnce(
+          new GatewayOperationError("unavailable", {
+            code: "default-workspace-bootstrap-failed",
+            detail,
+          }),
+        );
+        await user1.click(grantButton);
+        expect(await within(dialog).findByText(detail)).toBeTruthy();
+        expect(mocks.grant).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({
+            username: "dana",
+            skipDefaultWorkspaceBootstrap: false,
+          }),
+        );
+        await user1.click(
+          within(dialog).getByRole("button", {
+            name: "Retry without adding to the default workspace",
+          }),
+        );
+        expect(mocks.grant).toHaveBeenCalledTimes(2);
+      } else {
+        await user1.click(defaultWorkspace);
+        await user1.click(grantButton);
+      }
+
+      await waitFor(() => {
+        expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
+          role: "user",
+          skipDefaultWorkspaceBootstrap: true,
+          subject: "sub-dana",
+          username: "dana",
+        });
+      });
+      expect(
+        screen.getByText("Access granted without default-workspace access."),
+      ).toBeTruthy();
+    },
+  );
 
   it("re-opens the workspace-access command from a row icon", async () => {
     const user1 = userEvent.setup();

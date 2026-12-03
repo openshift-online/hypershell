@@ -88,6 +88,7 @@ function page(
     page: 1,
     size: 20,
     total: items.length,
+    workspaceVisibility: { status: "available" } as const,
   };
 }
 
@@ -173,6 +174,41 @@ describe("ServiceAccountsPage", () => {
     );
   });
 
+  // Verifies: GTW-BOOT-08.03
+  it("shows service accounts with a warning when workspace memberships are unavailable", async () => {
+    mocks.list.mockResolvedValue({
+      ...page([
+        { ...account, name: "admin-bot" },
+        {
+          ...account,
+          id: "account-2",
+          name: "user-bot",
+          role: "openshell-user",
+          workspaces: [],
+        },
+      ]),
+      workspaceVisibility: { status: "unavailable" },
+    });
+    renderPage();
+
+    expect(await screen.findByText("user-bot")).toBeTruthy();
+    expect(screen.getByText("admin-bot")).toBeTruthy();
+    expect(
+      screen.getByText("Workspace memberships can't be shown right now"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(
+      screen.queryByText("Service accounts could not be loaded"),
+    ).toBeNull();
+  });
+
   it("renders workspace memberships for user service accounts only", async () => {
     mocks.list.mockResolvedValue(
       page([
@@ -217,63 +253,91 @@ describe("ServiceAccountsPage", () => {
     });
   });
 
-  it("allows a user service account to opt out of default-workspace membership", async () => {
-    const userAccount = { ...account, role: "openshell-user" as const };
-    mocks.create.mockResolvedValue({
-      credential: { ...connection, clientSecret: "literal-client-secret" },
-      serviceAccount: userAccount,
-    });
-    const user = userEvent.setup();
-    renderPage();
-    await screen.findByText("deploy-bot");
+  it.each(["before submission", "after a bootstrap failure"])(
+    "allows a user service account to opt out of default-workspace membership %s",
+    async (when) => {
+      const userAccount = { ...account, role: "openshell-user" as const };
+      mocks.create.mockResolvedValue({
+        credential: { ...connection, clientSecret: "literal-client-secret" },
+        serviceAccount: userAccount,
+      });
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText("deploy-bot");
 
-    await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
-    );
-    const createDialog = screen.getByRole("dialog", {
-      name: "Create service account",
-    });
-    await user.type(
-      within(createDialog).getByRole("textbox", {
-        name: "Service account name",
-      }),
-      "release-bot",
-    );
-    const defaultWorkspace = within(createDialog).getByRole("checkbox", {
-      name: "Automatically add this service account to the default workspace",
-    });
-    const roleButton = within(createDialog).getByRole("button", {
-      name: "OpenShell role",
-    });
-    expect(
-      roleButton.compareDocumentPosition(defaultWorkspace) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
-    await user.click(defaultWorkspace);
-    await user.click(
-      within(createDialog).getByRole("button", {
-        name: "Create service account",
-      }),
-    );
-
-    await waitFor(() => {
-      expect(mocks.create).toHaveBeenCalledWith(
-        "gateway-1",
-        expect.objectContaining({
-          name: "release-bot",
-          role: "openshell-user",
-          skipDefaultWorkspaceBootstrap: true,
-        }),
+      await user.click(
+        screen.getByRole("button", { name: "Create service account" }),
       );
-    });
-    const setupDialog = await screen.findByRole("dialog", {
-      name: "Set up deploy-bot",
-    });
-    expect(setupDialog.textContent).toContain(
-      "Service account created without default-workspace access.",
-    );
-  });
+      const createDialog = screen.getByRole("dialog", {
+        name: "Create service account",
+      });
+      await user.type(
+        within(createDialog).getByRole("textbox", {
+          name: "Service account name",
+        }),
+        "release-bot",
+      );
+      const defaultWorkspace = within(createDialog).getByRole("checkbox", {
+        name: "Automatically add this service account to the default workspace",
+      });
+      const roleButton = within(createDialog).getByRole("button", {
+        name: "OpenShell role",
+      });
+      expect(
+        roleButton.compareDocumentPosition(defaultWorkspace) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
+      const createButton = within(createDialog).getByRole("button", {
+        name: "Create service account",
+      });
+      if (when === "after a bootstrap failure") {
+        const detail =
+          "HyperShell could not sign in to Keycloak as the gateway's bootstrap admin.";
+        mocks.create.mockRejectedValueOnce(
+          new GatewayOperationError("unavailable", {
+            code: "default-workspace-bootstrap-failed",
+            detail,
+          }),
+        );
+        await user.click(createButton);
+        expect(await within(createDialog).findByText(detail)).toBeTruthy();
+        expect(mocks.create).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({
+            name: "release-bot",
+            skipDefaultWorkspaceBootstrap: false,
+          }),
+        );
+        await user.click(
+          within(createDialog).getByRole("button", {
+            name: "Retry without adding to the default workspace",
+          }),
+        );
+        expect(mocks.create).toHaveBeenCalledTimes(2);
+      } else {
+        await user.click(defaultWorkspace);
+        await user.click(createButton);
+      }
+
+      await waitFor(() => {
+        expect(mocks.create).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({
+            name: "release-bot",
+            role: "openshell-user",
+            skipDefaultWorkspaceBootstrap: true,
+          }),
+        );
+      });
+      const setupDialog = await screen.findByRole("dialog", {
+        name: "Set up deploy-bot",
+      });
+      expect(setupDialog.textContent).toContain(
+        "Service account created without default-workspace access.",
+      );
+    },
+  );
 
   // Verifies: OSG-SACC-11.03
   it("keeps the one-time secret local while completing setup", async () => {

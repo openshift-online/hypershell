@@ -336,7 +336,6 @@ vendor-openshell-chart:
 	  rm -rf charts/openshell && \
 	  cp -r /tmp/openshell-chart-vendor/deploy/helm/openshell charts/openshell && \
 	  rm -rf /tmp/openshell-chart-vendor && \
-	  grep -rl $$'\xe2\x80\x94' charts/openshell/ | xargs -r perl -pi -e 's/\xe2\x80\x94/-/g' && \
 	  echo "Vendored charts/openshell/ at $$OPENSHELL_TAG"
 	$(MAKE) apply-openshell-chart-patches
 	$(MAKE) sync-openshell-version

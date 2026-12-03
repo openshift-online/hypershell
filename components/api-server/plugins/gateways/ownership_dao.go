@@ -93,6 +93,10 @@ type GatewayBillingOwner struct {
 	GatewayID string `gorm:"column:gateway_id"`
 	Namespace string `gorm:"column:namespace"`
 	OwnerID   string `gorm:"column:owner_id"`
+	// OwnerDisplayName and OwnerUsername feed the owner's name in
+	// hypershell_billing_owner_info (API-OBS-13). The owner's email is not read.
+	OwnerDisplayName *string `gorm:"column:owner_display_name"`
+	OwnerUsername    string  `gorm:"column:owner_username"`
 }
 
 // BillingOwners returns the billing owner of every non-deleted gateway: the
@@ -106,7 +110,8 @@ func (d *gatewayOwnershipDao) BillingOwners(ctx context.Context) ([]GatewayBilli
 	g2 := (*d.sessionFactory).New(ctx)
 	var owners []GatewayBillingOwner
 	const query = `
-		SELECT DISTINCT ON (g.id) g.id AS gateway_id, g.namespace AS namespace, rb.user_id AS owner_id
+		SELECT DISTINCT ON (g.id) g.id AS gateway_id, g.namespace AS namespace, rb.user_id AS owner_id,
+			u.name AS owner_display_name, u.username AS owner_username
 		FROM gateways g
 		JOIN role_bindings rb ON rb.gateway_id = g.id AND rb.scope = ? AND rb.deleted_at IS NULL
 		JOIN roles r ON r.id = rb.role_id AND r.deleted_at IS NULL AND r.name = ?

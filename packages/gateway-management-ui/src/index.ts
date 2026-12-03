@@ -46,6 +46,7 @@ export type {
   OpenShellGatewayServiceAccountRole,
   OpenShellGatewayServiceAccountSortField,
   OpenShellGatewayServiceAccountStatus,
+  WorkspaceVisibility,
 } from "./application/gateway-types";
 export { externalLinkUrls } from "./application/external-links";
 export {

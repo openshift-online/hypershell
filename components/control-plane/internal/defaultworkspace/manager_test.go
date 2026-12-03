@@ -237,8 +237,19 @@ func adminSecret(clientID, clientUUID, clientSecret, subject string) *corev1.Sec
 
 type fakeProvider struct {
 	provisionCalls int
+	secretReads    int
 	clients        []serviceaccountkeycloak.ManagedClient
+	secrets        map[string]string
 	issuer         string
+}
+
+func (f *fakeProvider) ClientSecret(_ context.Context, clientUUID string) (string, error) {
+	f.secretReads++
+	secret, ok := f.secrets[clientUUID]
+	if !ok {
+		return "", errors.New("client secret not found")
+	}
+	return secret, nil
 }
 
 func (f *fakeProvider) Configured() bool { return true }
@@ -281,28 +292,30 @@ type fakeOpenShellClient struct {
 	existingMember              bool
 	membershipAppearsAfterCheck bool
 	endpoint                    string
+	public                      bool
 	accessToken                 string
 	subject                     string
 	err                         error
 }
 
-func (f *fakeOpenShellClient) AddMember(_ context.Context, endpoint, _, accessToken, subject, _ string) error {
+func (f *fakeOpenShellClient) AddMember(_ context.Context, target GatewayTarget, accessToken, subject, _ string) error {
 	f.addCalls++
-	f.endpoint, f.accessToken, f.subject = endpoint, accessToken, subject
+	f.endpoint, f.public, f.accessToken, f.subject = target.Endpoint, target.Public, accessToken, subject
 	return f.err
 }
 
 func (f *fakeOpenShellClient) HasWorkspaceMember(
-	_ context.Context, endpoint, _, accessToken, _, subject string,
+	_ context.Context, target GatewayTarget, accessToken, _, subject string,
 ) (bool, error) {
 	f.hasCalls++
-	f.endpoint, f.accessToken, f.subject = endpoint, accessToken, subject
+	f.endpoint, f.public, f.accessToken, f.subject = target.Endpoint, target.Public, accessToken, subject
 	if f.membershipAppearsAfterCheck {
 		return f.hasCalls > 1, nil
 	}
 	return f.existingMember, nil
 }
 
-func (f *fakeOpenShellClient) ListWorkspaceVisibility(_ context.Context, _, _, _ string) (WorkspaceVisibility, error) {
+func (f *fakeOpenShellClient) ListWorkspaceVisibility(_ context.Context, target GatewayTarget, accessToken string) (WorkspaceVisibility, error) {
+	f.endpoint, f.public, f.accessToken = target.Endpoint, target.Public, accessToken
 	return WorkspaceVisibility{}, f.err
 }

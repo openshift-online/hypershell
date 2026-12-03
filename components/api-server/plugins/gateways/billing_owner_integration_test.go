@@ -20,7 +20,7 @@ import (
 // or demoted owner hands over to the next-oldest, and deleted gateways are
 // left out.
 //
-// Verifies: API-OBS-12.02, API-OBS-12.03
+// Verifies: API-OBS-12.02, API-OBS-12.03, API-OBS-13.02
 func TestBillingOwnersFollowOldestCurrentOwner(t *testing.T) {
 	test.RegisterIntegration(t)
 
@@ -76,10 +76,16 @@ func TestBillingOwnersFollowOldestCurrentOwner(t *testing.T) {
 	grant(creator, gw.ID, roles.RoleGatewayOwner, "2026-02-01T00:00:00Z")
 	grant(second, gw.ID, roles.RoleGatewayOwner, "2026-03-01T00:00:00Z")
 
-	// The oldest owner pays; an older viewer does not count.
+	// The oldest owner pays; an older viewer does not count. The owner's
+	// display name and username come along for the name metric (API-OBS-13).
 	owner, ok := ownerOf(gw.ID)
 	Expect(ok).To(BeTrue())
-	Expect(owner).To(Equal(GatewayBillingOwner{GatewayID: gw.ID, Namespace: gw.Namespace, OwnerID: creator}))
+	Expect(owner.GatewayID).To(Equal(gw.ID))
+	Expect(owner.Namespace).To(Equal(gw.Namespace))
+	Expect(owner.OwnerID).To(Equal(creator))
+	Expect(owner.OwnerUsername).To(Equal("billing-owner-creator"))
+	Expect(owner.OwnerDisplayName).To(BeNil())
+	Expect(billingOwnerName(owner.OwnerDisplayName, owner.OwnerUsername)).To(Equal("billing-owner-creator"))
 
 	// Demoting the billing owner hands the gateway to the next-oldest owner.
 	_, serr := bindingService.SetGatewayRole(ctx, creator, gw.ID, roles.RoleGatewayViewer)
@@ -113,6 +119,12 @@ func TestBillingOwnersFollowOldestCurrentOwner(t *testing.T) {
 	).Scan(&lowest).Error).To(Succeed())
 	owner, _ = ownerOf(tie.ID)
 	Expect(owner.OwnerID).To(Equal(lowest))
+
+	// The display name is read when the user has one.
+	Expect((*sessionFactory).New(ctx).Exec(`UPDATE users SET name = ? WHERE id = ?`, "Second Owner", second).Error).To(Succeed())
+	owner, _ = ownerOf(gw.ID)
+	Expect(owner.OwnerID).To(Equal(second))
+	Expect(billingOwnerName(owner.OwnerDisplayName, owner.OwnerUsername)).To(Equal("Second Owner"))
 
 	// A deleted gateway reports no owner, even with a live binding.
 	Expect((*sessionFactory).New(ctx).Exec(`UPDATE gateways SET deleted_at = now() WHERE id = ?`, tie.ID).Error).To(Succeed())

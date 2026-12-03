@@ -148,6 +148,7 @@ function mockServiceAccountCollection() {
     page: 1,
     size: 20,
     total: 0,
+    workspaceVisibility: { status: "available" },
   });
 }
 
@@ -622,6 +623,7 @@ describe("gateway shell pages", () => {
       page: 1,
       size: 20,
       total: 1,
+      workspaceVisibility: { status: "available" },
     });
     renderPage(() => (
       <GatewayPage

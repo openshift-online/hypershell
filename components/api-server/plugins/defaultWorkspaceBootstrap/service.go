@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/logger"
 )
 
@@ -15,6 +16,9 @@ type Input struct {
 	GatewayID        string
 	GatewayNamespace string
 	GatewayEndpoint  string
+	// GatewayClusterID names the managed cluster that hosts the gateway. The
+	// control plane uses it to choose in-cluster or public-route access.
+	GatewayClusterID string
 	Issuer           string
 	GatewayClientID  string
 	Subject          string
@@ -101,7 +105,13 @@ func (s *service) Bootstrap(ctx context.Context, input Input) *APIError {
 		return &APIError{Status: http.StatusInternalServerError, Code: "default_workspace_bootstrap_audit_failed", Message: "Default-workspace bootstrap could not be recorded"}
 	}
 	if bootstrapErr != nil {
-		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "OpenShell could not add the identity to the default workspace"}
+		slog.WarnContext(ctx, "Default-workspace bootstrap failed",
+			"gateway_id", input.GatewayID,
+			"gateway_cluster_id", input.GatewayClusterID,
+			"subject_type", input.SubjectType,
+			"reason", pb.BootstrapFailureReason(bootstrapErr),
+		)
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: pb.BootstrapFailureMessage(bootstrapErr)}
 	}
 	return nil
 }
@@ -123,7 +133,12 @@ func (s *service) ListWorkspaceVisibility(ctx context.Context, input Input) (Wor
 	}
 	visibility, err := s.provisioner.ListWorkspaceVisibility(ctx, input)
 	if err != nil {
-		return WorkspaceVisibility{}, &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: "OpenShell workspace memberships are unavailable"}
+		slog.WarnContext(ctx, "Workspace visibility lookup failed",
+			"gateway_id", input.GatewayID,
+			"gateway_cluster_id", input.GatewayClusterID,
+			"reason", pb.BootstrapFailureReason(err),
+		)
+		return WorkspaceVisibility{}, &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: pb.WorkspaceVisibilityFailureMessage(err)}
 	}
 	return visibility, nil
 }
@@ -150,4 +165,35 @@ func validateWorkspaceVisibilityInput(input Input) error {
 		return errInvalidInput()
 	}
 	return nil
+}
+
+// Workspace visibility states reported on list responses (GTW-BOOT-08).
+const (
+	VisibilityAvailable   = "available"
+	VisibilityUnavailable = "unavailable"
+)
+
+// VisibilityStatus tells a list caller whether the per-item workspaces arrays
+// are real data. When Status is VisibilityUnavailable the arrays are empty
+// placeholders and Code/Message explain why.
+type VisibilityStatus struct {
+	Status  string
+	Code    string
+	Message string
+}
+
+// AvailableVisibility reports that workspace memberships were read.
+func AvailableVisibility() VisibilityStatus {
+	return VisibilityStatus{Status: VisibilityAvailable}
+}
+
+// DegradedVisibility converts a workspace lookup problem into an unavailable
+// status when the list can still be shown without workspace data. It returns
+// false for problems that must fail the whole request, such as a missing
+// gateway or an internal error.
+func DegradedVisibility(status int, code, message string) (VisibilityStatus, bool) {
+	if status != http.StatusServiceUnavailable && status != http.StatusConflict {
+		return VisibilityStatus{}, false
+	}
+	return VisibilityStatus{Status: VisibilityUnavailable, Code: code, Message: message}, true
 }

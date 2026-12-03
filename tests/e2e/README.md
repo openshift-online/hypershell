@@ -120,8 +120,10 @@ P2.1 gateway, as the run's own identity, through the API and the CLI only:
    `hypershell.redhat.io/policy-defaults-applied` annotation with
    `sandbox get <name> -o json` and expects the fleet default requests and
    limits. Long mode also checks the pod spec.
-4. The P2.1 sandbox has no reserved prefix and uses `--cpu 1100m`. The canary must
-   not reject it.
+4. `sandbox create e2ecol-<token> --cpu 1100m` (no reserved prefix) must be
+   admitted: not rejected by the canary, and listed. It is deleted as soon as it is
+   listed, without waiting for Ready, so the check needs no node with more than 1 CPU
+   free. The P2.1 lifecycle sandbox uses the fleet default resources.
 
 If the canary never becomes `Applied`, the subtest is skipped, never passed,
 when either of these is true: the canary's per-gateway status says

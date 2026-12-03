@@ -191,6 +191,7 @@ function serviceAccountList(
     page: 1,
     size: 20,
     total: items.length,
+    workspace_visibility: { status: "available" },
   };
 }
 
@@ -932,10 +933,43 @@ describe("gateway API operations adapter", () => {
     expect(failure).toBeInstanceOf(GatewayOperationError);
     expect(failure).toMatchObject({
       code: undefined,
+      detail: undefined,
       kind: "conflict",
       operationId: "operation-2",
     });
     expect((failure as Error).message).not.toContain("raw provider detail");
+  });
+
+  it("preserves the user-facing workspace bootstrap failure detail", async () => {
+    const detail =
+      "HyperShell could not connect to the OpenShell gateway to add a default workspace member.";
+    serviceAccountApi.create.mockRejectedValue(
+      new SDKAPIError({
+        code: "default_workspace_bootstrap_failed",
+        href: "",
+        id: "",
+        kind: "Error",
+        operation_id: "operation-1",
+        reason: detail,
+        status_code: 503,
+      }),
+    );
+
+    await expect(
+      controlPlane.createOpenShellGatewayServiceAccount(
+        "gateway-1",
+        {
+          expiresAt: "2026-11-19T12:00:00Z",
+          name: "deploy-bot",
+          role: "openshell-user",
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "default-workspace-bootstrap-failed",
+      detail,
+      kind: "unavailable",
+    });
   });
 
   it("maps the gateway access list to a domain page with joined fields", async () => {
@@ -960,6 +994,7 @@ describe("gateway API operations adapter", () => {
       page: 1,
       size: 20,
       total: 1,
+      workspace_visibility: { status: "available" },
       workspaces: ["billing", "default"],
     });
 
@@ -1002,6 +1037,57 @@ describe("gateway API operations adapter", () => {
     });
     expect(page.items[0]).not.toHaveProperty("email");
     expect(page.workspaces).toEqual(["billing", "default"]);
+    expect(page.workspaceVisibility).toEqual({ status: "available" });
+  });
+
+  // Verifies: GTW-BOOT-08.03
+  it("maps unavailable workspace visibility with the server reason", async () => {
+    gatewayAccessApi.list.mockResolvedValue({
+      capabilities: { can_manage_access: true, can_manage_owners: true },
+      items: [],
+      page: 1,
+      size: 20,
+      total: 0,
+      workspace_visibility: {
+        code: "workspace_visibility_unavailable",
+        message:
+          "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+        status: "unavailable",
+      },
+      workspaces: [],
+    });
+    serviceAccountApi.list.mockResolvedValue({
+      ...serviceAccountList([]),
+      workspace_visibility: { status: "unavailable" },
+    });
+    const request = {
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "created_at",
+    } as const;
+
+    const accessPage = await controlPlane.listGatewayAccess(
+      "gateway-1",
+      { ...request, sort: "granted_at" },
+      context,
+    );
+    const serviceAccountPage =
+      await controlPlane.listOpenShellGatewayServiceAccounts(
+        "gateway-1",
+        request,
+        context,
+      );
+
+    expect(accessPage.workspaceVisibility).toEqual({
+      detail:
+        "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+      status: "unavailable",
+    });
+    expect(serviceAccountPage.workspaceVisibility).toEqual({
+      status: "unavailable",
+    });
   });
 
   it("grants access and maps the resulting record", async () => {

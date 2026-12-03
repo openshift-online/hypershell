@@ -139,8 +139,71 @@ func TestListEnrichesWorkspaceVisibilityForUserTiersOnly(t *testing.T) {
 	if got := workspacesByUsername["admin"]; len(got) != 0 {
 		t.Fatalf("admin workspaces = %#v, want none", got)
 	}
-	if !slices.Equal(workspaces, []string{"billing", "default", "research"}) {
-		t.Fatalf("workspaces = %#v, want billing, default, and research", workspaces)
+	if !slices.Equal(workspaces.Names, []string{"billing", "default", "research"}) {
+		t.Fatalf("workspaces = %#v, want billing, default, and research", workspaces.Names)
+	}
+	if workspaces.Visibility.Status != defaultWorkspaceBootstrap.VisibilityAvailable {
+		t.Fatalf("visibility = %#v, want available", workspaces.Visibility)
+	}
+}
+
+func TestListShowsAccessRowsWhenWorkspaceLookupFails(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.dao.rows = []accessRow{
+		{UserID: "owner", Username: "owner", RoleName: roles.RoleGatewayOwner},
+		{UserID: "target", Username: "target", RoleName: roles.RoleGatewayViewer},
+	}
+	deps.directory.users = []DirectoryUser{{Username: "target", Subject: "target-subject"}}
+	deps.bootstrap.listProblem = &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable",
+		Message: "HyperShell could not connect to the OpenShell gateway to read workspace memberships.",
+	}
+
+	items, workspaces, total, _, problem := deps.service.List(context.Background(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20})
+	if problem != nil {
+		t.Fatalf("List() problem = %#v, want rows with unavailable workspace data", problem)
+	}
+	if total != 2 || len(items) != 2 {
+		t.Fatalf("total = %d, items = %d, want 2 and 2", total, len(items))
+	}
+	for _, item := range items {
+		if item.Workspaces == nil || len(item.Workspaces) != 0 {
+			t.Fatalf("%s workspaces = %#v, want an empty placeholder", item.Username, item.Workspaces)
+		}
+	}
+	if workspaces.Visibility.Status != defaultWorkspaceBootstrap.VisibilityUnavailable ||
+		workspaces.Visibility.Code != "workspace_visibility_unavailable" ||
+		workspaces.Visibility.Message != "HyperShell could not connect to the OpenShell gateway to read workspace memberships." ||
+		len(workspaces.Names) != 0 {
+		t.Fatalf("workspaces = %#v, want unavailable with the lookup reason", workspaces)
+	}
+}
+
+func TestListWithWorkspaceFilterFailsWhenWorkspaceLookupFails(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.dao.rows = []accessRow{{UserID: "target", Username: "target", RoleName: roles.RoleGatewayViewer}}
+	deps.directory.users = []DirectoryUser{{Username: "target", Subject: "target-subject"}}
+	deps.bootstrap.listProblem = &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: "unavailable",
+	}
+
+	_, _, _, _, problem := deps.service.List(context.Background(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20, Workspace: "billing"})
+	if problem == nil || problem.Status != http.StatusServiceUnavailable {
+		t.Fatalf("List() problem = %#v, want a retryable error for a filtered request", problem)
+	}
+}
+
+func TestListStillFailsWhenWorkspaceLookupHasInternalError(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.dao.rows = []accessRow{{UserID: "target", Username: "target", RoleName: roles.RoleGatewayViewer}}
+	deps.directory.users = []DirectoryUser{{Username: "target", Subject: "target-subject"}}
+	deps.bootstrap.listProblem = &defaultWorkspaceBootstrap.APIError{
+		Status: http.StatusBadRequest, Code: "default_workspace_bootstrap_invalid", Message: "invalid",
+	}
+
+	_, _, _, _, problem := deps.service.List(context.Background(), "gateway-id", "owner", ListOptions{Page: 1, Size: 20})
+	if problem == nil {
+		t.Fatal("List() problem = nil, want the non-retryable lookup error")
 	}
 }
 
@@ -252,8 +315,8 @@ func newBootstrapTestDeps() *bootstrapTestDeps {
 func expectedBootstrapInput(gatewayID string) defaultWorkspaceBootstrap.Input {
 	return defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: "gateway-namespace",
-		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
-		GatewayClientID: "gateway-client", Subject: "target-subject",
+		GatewayEndpoint: "https://gateway.example:443", GatewayClusterID: "aws-spoke",
+		Issuer: "https://issuer.example/realms/hypershell", GatewayClientID: "gateway-client", Subject: "target-subject",
 		SubjectType: defaultWorkspaceBootstrap.SubjectTypeUser, Role: "user",
 	}
 }
@@ -387,7 +450,7 @@ func (f fakeGatewayLookup) Get(context.Context, string) (*gateways.Gateway, *tre
 	route := "grpcs://gateway.example:443"
 	conditions := `[{"type":"DefaultWorkspaceBootstrapReady","condition_status":"Complete"}]`
 	return &gateways.Gateway{
-		Namespace: "gateway-namespace", Oidc: &oidc, RouteAddress: &route,
+		ClusterId: "aws-spoke", Namespace: "gateway-namespace", Oidc: &oidc, RouteAddress: &route,
 		ProvisioningConditions: &conditions,
 	}, nil
 }

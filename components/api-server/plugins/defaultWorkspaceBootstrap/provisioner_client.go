@@ -46,6 +46,7 @@ func (p *controlPlaneProvisioner) BootstrapDefaultWorkspace(ctx context.Context,
 		GatewayEndpoint: input.GatewayEndpoint, Issuer: input.Issuer,
 		GatewayClientId: input.GatewayClientID, Subject: input.Subject,
 		SubjectType: input.SubjectType, Role: input.Role,
+		GatewayClusterId: input.GatewayClusterID,
 	})
 	if status.Code(err) == codes.Unimplemented {
 		return errUnsupportedControlPlane
@@ -67,7 +68,7 @@ func (p *controlPlaneProvisioner) ListWorkspaceVisibility(ctx context.Context, i
 	response, err := p.client.ListWorkspaceMemberships(callCtx, &pb.ListWorkspaceMembershipsRequest{
 		GatewayId: input.GatewayID, GatewayNamespace: input.GatewayNamespace,
 		GatewayEndpoint: input.GatewayEndpoint, Issuer: input.Issuer,
-		GatewayClientId: input.GatewayClientID,
+		GatewayClientId: input.GatewayClientID, GatewayClusterId: input.GatewayClusterID,
 	})
 	if status.Code(err) == codes.Unimplemented {
 		return WorkspaceVisibility{}, errUnsupportedControlPlane

@@ -202,7 +202,7 @@ Credential replacement uses four operations: create a new OpenShellGatewayServic
 
 The list operation SHALL accept `page` and `size` query parameters. The default page size SHALL be 20. The maximum page size SHALL be 100. The response SHALL include the total number of visible items.
 
-Each list item SHALL include a gateway-scoped `workspaces` array. For an `openshell-user` item, the array SHALL contain every workspace in the shown gateway to which the service-account subject is attached, regardless of the subject's OpenShell workspace-level role. For an `openshell-admin` item, the array SHALL be empty and the console SHALL display **All workspaces**. The API SHALL assemble this field server-side through the gateway bootstrap admin (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08).
+Each list item SHALL include a gateway-scoped `workspaces` array. For an `openshell-user` item, the array SHALL contain every workspace in the shown gateway to which the service-account subject is attached, regardless of the subject's OpenShell workspace-level role. For an `openshell-admin` item, the array SHALL be empty and the console SHALL display **All workspaces**. The API SHALL assemble this field server-side through the gateway bootstrap admin (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08). The list response SHALL include `workspace_visibility`; when memberships cannot be read, the list SHALL still return its items with empty `workspaces` placeholders and `workspace_visibility.status` `unavailable` (GTW-BOOT-08.03).
 
 The operation SHALL support `status` and `search` filters. Search SHALL match name, client ID, and subject without regard to letter case. It SHALL treat SQL wildcard and escape characters as literal text.
 
