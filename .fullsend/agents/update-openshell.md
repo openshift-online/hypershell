@@ -335,7 +335,8 @@ the ambiguity in the [Learnings log](#learnings-log).
 
 **Beware the forbidden-terms whitelist.** `make check` runs
 `scripts/check_forbidden_terms.py`, which forbids em dashes (U+2014) and a few
-terms, with exceptions listed **by line number** in
+terms (the vendored `charts/openshell/` is exempt from the em-dash rule only),
+with exceptions listed **by line number** in
 `.forbidden-terms-whitelist.json`. If a spec edit *inserts or removes lines* in a
 file that has whitelist entries (e.g. `global-architecture.spec.md`, whose Mermaid
 control-plane node ids and an example GitOps path are whitelisted), those line
@@ -1274,7 +1275,8 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
      every recipe, even `echo`). Do not depend on any `make` target in this
      runtime. Instead run the underlying commands directly: `git clone --depth 1
      --branch <tag> <chart repo>` + `cp -r .../deploy/helm/openshell charts/openshell`
-     + the em-dash `perl -pi` strip for chart vendoring, `python3
+     + `git apply --directory=charts/openshell` of each `charts/patches/*.patch`
+     in name order for chart vendoring (no em-dash rewrite), `python3
      scripts/sync_openshell_version.py --stamp` for the pin sync, and each
      `make check` sub-check's underlying `python3 scripts/check_*.py` /
      `python3 -m unittest scripts/test_*.py` command individually.
