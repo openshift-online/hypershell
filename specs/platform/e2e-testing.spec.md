@@ -628,7 +628,7 @@ The functional suite SHALL exploit the following parallelization levers, all bou
 
 6. **Background orphan reaper.** In long mode, the periodic-reaper wait for P2.3 SHALL proceed in a background goroutine seeded during `SetupSuite` (bound to the suite context) while P1 and P2 run, so the suite never blocks on the sweep interval; P2.3 SHALL join that goroutine to assert the reap, and SHALL seed the reaper itself if it was not started during setup, so an isolated `P2.3` run still works. The retirement of the primary gateway's service account SHALL NOT run inside P2.3; it SHALL run in `TearDownSuite` (before the created gateways are deleted) so it never races with the P2 steps -- notably P2.5 -- that use the primary gateway.
 
-The performance harness and the matrix runner are the two widest fan-outs (see [Gateway Fleet Scale-Up](#requirement-gateway-fleet-scale-up) and [Managed-Cluster Matrix Runner](#requirement-managed-cluster-matrix-runner)): the harness creates, waits for, and tears down gateways concurrently within each batch, and the matrix runs one `E2ESuite` per distinct fleet capability concurrently -- both bounded by `E2E_CONCURRENCY`, replacing the Bash suites' process-global counters and per-cluster child processes.
+The performance harness and the matrix runner are the two widest fan-outs (see [Gateway Fleet Scale-Up](#requirement-gateway-fleet-scale-up) and [Managed-Cluster Matrix Runner](#requirement-managed-cluster-matrix-runner)): the harness creates, waits for, and tears down gateways concurrently within each batch, and the matrix runs one `E2ESuite` per covered cluster concurrently -- both bounded by `E2E_CONCURRENCY`, replacing the Bash suites' process-global counters and per-cluster child processes.
 
 7. **Collision-free naming, capacity, and determinism.** Every concurrently-created gateway SHALL have a unique name (`<step-id>-<runid>`), so parallel units never collide and cleanup is a prefix match. Because parallel own-gateway steps multiply the peak gateway count, the suite SHALL document that a small Kind cluster may need a lower `E2E_CONCURRENCY`; the default of `4` SHALL be safe on a typical Kind cluster, and larger clusters MAY raise it. Reporting SHALL remain deterministic despite parallel subtests: the final summary SHALL list steps in canonical phase order (P0.1, P0.2, P1.1, ...) regardless of completion order.
 
@@ -742,7 +742,7 @@ The ordering principle is: cheap preconditions that gate everything run first an
 - **P2.4 ManagedCluster + control-plane lifecycle** -- the co-located control plane registered itself (`ManagedCluster` with non-empty `oidc_subject`, fresh `last_seen_at`), `/registration` idempotency, registrar-role and name-collision rules, gateway create rejecting an unregistered `cluster_id` and an empty `cluster_id` with no placement selector while accepting a late-bound create (placement selector, no `cluster_id`); under `E2E_MULTICLUSTER=1` a second registered cluster is independently targetable; plus rejection of unauthorized/revoked gRPC identities (HYPERSHELL-241). Uses the control-plane `managed-cluster-registrar` client-credentials identity (see ManagedCluster Registration Coverage, Multi-Cluster Fleet Coverage, and Control-Plane gRPC Identity Rejection Coverage).
 - **P2.5 Gateway access management** -- on the primary gateway, the owner lists access and searches the gateway user directory (including a user created during the run), grants the developer and a runtime user the `user` role, and checks each role's capabilities: a gateway `user` cannot grant access, a gateway `admin` can manage access but cannot grant `owner`, and the owner can grant and remove another owner. The developer creates and deletes a sandbox as a workspace user. A `platform:admin` grants and revokes access on a gateway it does not own. The owner finally revokes the developer. Runs only on Kind with the password grant, because it signs in as several secondary users; elsewhere it skips.
 - **P2.6 Gateway service accounts** -- on the primary gateway, create an `openshell-admin` service account with a `client_secret` credential, check the returned credential (grant type, audience, issuer, token endpoint), mint client-credentials tokens and validate their claims, revoke the account and confirm new tokens are refused, then delete it and confirm `GET` returns `404`.
-- **P2.7 Vault fail-closed** -- runs serially after the P2 wave and P3, because it makes the per-cluster Vault unreachable to the control plane. A Vault-backed gateway SHALL report the Vault reachability failure on `EnvironmentReady` and SHALL NOT reach `Running`. The step then restores Vault reachability. It skips when the suite has no per-cluster kube context (see `openshell-gateway-credentials.spec.md`).
+- **P2.7 Vault fail-closed** -- runs serially after the P2 wave and P3, because it makes Vault unreachable to the environment's control plane. It corrupts only the environment's own serving-CA copy (named by the control plane's `GATEWAY_VAULT_CA_SECRET`), never the shared `openshell-vault` Secret. A Vault-backed gateway SHALL report the Vault reachability failure on `EnvironmentReady` and SHALL NOT reach `Running`. The step then restores Vault reachability. It skips when the suite has no per-cluster kube context (see `openshell-gateway-credentials.spec.md`).
 - **P2.8 Gateway sharing via `role_bindings`** -- an owner grants and revokes `gateway:viewer` access to a second user on a dedicated gateway through the `role_bindings` API, and non-owner and Keycloak-only-role requests are refused (see `e2e-feature-coverage.spec.md` E2E-COV-02).
 - **P2.9 Kata runtime sandboxes** -- a sandbox honors a configured Kata RuntimeClass, gated on `E2E_QUALIFY_KATA=1` (see `e2e-feature-coverage.spec.md` E2E-COV-03).
 - **P2.10 Alerting and incident signal** -- a reconcile fault increments the corresponding Prometheus metric unconditionally, and alert-firing is asserted only under the deferred `E2E_QUALIFY_ALERTING=1` opt-in (see `e2e-feature-coverage.spec.md` E2E-COV-04).
@@ -1317,6 +1317,14 @@ On `pull_request` and push to `main` (not on `merge_group` or Mergify queue PRs,
 - WHEN the `e2e` stage runs
 - THEN it SHALL: check out the repository, use the changed-component flags passed in as inputs, create a Kind cluster via `make kind-up` with baseline images (overlapping cluster creation with the Konflux builds in progress), wait for each changed component's Konflux on-pull-request build to conclude, swap in the Konflux-built image digests via `scripts/kind/set-component-images.sh`, run `go -C tests/e2e test . -run TestE2E` with `E2E_INFRA_DRIVER=kind` concurrently with `tests/e2e/e2e-console.sh` through `tests/e2e/run-parallel.sh`, and report the CI status
 
+#### Scenario: E2E-CORE-25.19 -- Konflux Image Status Is Reported Without Delaying E2E
+
+- GIVEN an e2e-relevant event triggers a Konflux build for a component
+- WHEN the `e2e` stage runs
+- THEN the `Wait for Konflux images` job (check: Tests / E2E / Wait for Konflux images) SHALL wait for that build and confirm its image is published
+- AND the job SHALL fail and name the affected component or image when the build fails or the image is missing
+- AND Kind and `Deploy OpenShift Environment` SHALL NOT `needs:` that job, so their setup still overlaps the Konflux builds
+
 #### Scenario: E2E-CORE-25.02 -- Go And Console Suites Run Concurrently On Kind
 
 - GIVEN a pull request or push to `main` (not `merge_group`) whose Kind job reaches the e2e suites
@@ -1556,106 +1564,125 @@ The `deploy/` directory SHALL use a kustomize base/overlay structure to support 
 
 ### Requirement: E2E-CORE-30 -- Managed-Cluster Matrix Runner
 
-`TestMatrix` SHALL validate placement **per distinct capability** advertised
-across the fleet, not per cluster, so its cost scales with the bounded capability
-set rather than with the cluster count. "Can a user deploy here" is a per-cluster
-property, but "does placement by this capability work" is a property of the
-software and the fleet's capability set; running the full suite once per cluster
-is therefore redundant at fleet scale and does not scale to 100+ clusters.
+**Purpose.** The single-cluster release gate tests a new release on one
+cluster: the spoke on the hub's own cluster that advertises
+`purpose/release-check`. `TestMatrix` tests the same release on each cluster an
+operator chose to represent the fleet's other configurations, for example a
+spoke on another cluster, a spoke with a different runtime, or a spoke on a
+different network. Operators choose these clusters with the
+`purpose/release-matrix` label (PLAT-CLUS-06). Each chosen cluster runs the
+release exactly once, so the matrix cost is the number of chosen clusters, and
+adding a configuration to the gate means labelling one more cluster.
 
-`TestMatrix` SHALL run the existing `E2ESuite` **in short mode** (the user-facing,
-kube-free depth; see [E2E Short and Long Modes](#requirement-e2e-short-and-long-modes)).
-Because short mode never relies on a Kubernetes context, the matrix needs no kube
-access and runs uniformly whether a suite's gateway lands on the hub or a spoke;
-the matrix itself is a user-facing "does placement by this capability work" check,
-not an internal-posture or operational-health check.
+**One suite per covered cluster.** `TestMatrix` SHALL read
+`GET /managed_clusters`, keep the registered clusters (non-empty
+`oidc_subject`), and run the existing `E2ESuite` **in short mode** (the
+user-facing, kube-free depth; see
+[E2E Short and Long Modes](#requirement-e2e-short-and-long-modes)) exactly ONCE
+for each covered cluster. It SHALL NOT run a suite per capability label, and it
+SHALL NOT run a cluster twice in one run.
 
-`TestMatrix` SHALL read `GET /managed_clusters` and enumerate the **union of
-distinct capability labels** the registered clusters advertise across the
-self-declared namespaces (`provider/*`, `network/*`, `region/*`, `runtime/*`,
-`environment/*`; see
-[`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md),
-"Requirement: Self-Declared Capability Labels"). It SHALL run the `E2ESuite`
-exactly ONCE PER DISTINCT CAPABILITY. Each suite SHALL place its positive workflow
-and provisioning gateways by that one capability selector
-(`placement.selector = [<capability>]`) and SHALL assert the gateway deploys to
-SOME eligible cluster -- any cluster that advertises the capability -- rather than
-to a predetermined cluster. E2E-CORE-30 refers only to capability selectors.
+**Direct targeting.** Each suite SHALL place its positive-workflow and
+provisioning gateways by the identity token alone (PLAT-DATA-31):
+`placement.selector = [managed-cluster/<name>]`. The token is not a label any
+cluster advertises: the API resolves it by name to exactly one registered
+cluster, or rejects the create with 400. The selector SHALL NOT carry capability
+labels. The opt-in label only chooses which clusters run, and the cluster's own
+labels play no part in where its suite's gateways go. Each such gateway SHALL be
+asserted to land on exactly that cluster. The matrix runner's identity SHALL hold
+`gateway:cluster-targeting` or `platform:admin`, which the identity token
+requires (SEC-RBAC-33).
+
+Short mode never relies on a Kubernetes context, so the matrix needs no kube
+access and runs uniformly whether a cluster is the hub's own cluster or another
+one. The matrix checks that the release works for a user on each covered
+cluster. It is not an internal-posture or operational-health check.
 
 **No health gating; registered clusters only.** The matrix SHALL NOT judge whether
 a cluster is live: it applies no `last_seen_at` health gate and does not treat a
 placement that lands on a cluster which then fails as a matrix error -- a failure
-after placement is a valid platform-path signal. It SHALL, however, enumerate
-capabilities only from REGISTERED clusters (non-empty `oidc_subject`): an
-unregistered cluster has no control plane to reconcile a gateway and is never a
-placement target, so enumerating its capabilities would manufacture
-guaranteed-unplaceable capabilities rather than exercise a real placement. This is a
+after placement is a valid platform-path signal. It SHALL, however, cover only
+REGISTERED clusters (non-empty `oidc_subject`): an unregistered cluster has no
+control plane to reconcile a gateway, and the identity token rejects it. This is a
 structural placement-eligibility precondition, not a health judgment. Continuous
 per-cluster operational health, and the in-cluster kube-level validation the
 short-mode matrix defers, are a separate platform concern tracked in #858, not the
 matrix's role.
 
-Across the run `TestMatrix` SHALL assert **full capability coverage**: every
-distinct capability present across the registered clusters is exercised by exactly
-one suite. It SHALL also report the **union of clusters actually landed on** across
-all suites (the landed-cluster union) as observational output, not as a coverage
-assertion: a single cluster MAY satisfy several capabilities and some clusters MAY
-never be landed on, which is expected and SHALL NOT fail the run. The matrix cost
-(the number of `E2ESuite` runs) SHALL equal the distinct-capability count and
-SHALL be independent of the cluster count.
+**Full cluster coverage.** Across the run `TestMatrix` SHALL assert that every
+covered cluster ran exactly one suite, and SHALL report each cluster's selector
+and result. The number of `E2ESuite` runs SHALL equal the covered cluster count.
 
-**Determinism and concurrency.** The per-capability suites SHALL run concurrently
+**Opt-in fleet.** When `E2E_MATRIX_REQUIRED_CAPABILITY` names a capability label
+(for example `purpose/release-matrix`), the matrix SHALL cover only the registered
+clusters that advertise that label (the opted-in fleet). Every opted-in cluster
+carries the label; the label is not part of any suite's selector. If no registered
+cluster opts in, the matrix SHALL fail rather than pass with zero suites. When the
+variable is unset, the matrix SHALL cover every registered cluster. This lets a
+fleet keep a cluster that is not release quality (for example an experimental
+spoke) registered and placeable by users without making it fail the release gate.
+The opt-in label SHALL be distinct from `purpose/release-check`, the label the
+single-cluster gate places its gateways by. A cluster MAY carry both: the spoke on
+the hub's own cluster then runs in both the single-cluster gate and the matrix.
+
+**Determinism and concurrency.** The per-cluster suites SHALL run concurrently
 by **default**, bounded by `E2E_CONCURRENCY` (default greater than 1; the suite
-sets it to `4`). At `E2E_CONCURRENCY=1` they SHALL run sequentially in a
-deterministic capability order; higher values fan them out within that bound.
-
-**Targeting a specific cluster.** Narrowing a test to named clusters is out of
-scope here: the runner has no env-var allowlist, and placement does not
-support selecting a cluster by name.
+sets it to `4`). At `E2E_CONCURRENCY=1` they SHALL run sequentially in cluster
+name order; higher values fan them out within that bound.
 
 ```text
 clusters = GET /managed_clusters                         # authenticated, short mode (no kube context)
-registered = [mc for mc in clusters if mc.oidc_subject != ""]  # placement-eligible, NOT a health gate
-capabilities = distinct(union of mc.capabilities for mc in registered)
-for cap in capabilities:                                 # cost = len(capabilities), not len(clusters)
-    suite = E2ESuite { mode: short, placement: [cap] }   # user-facing, kube-free
-    run suite                                            # positive creates place via [cap]
-    assert gateway landed on some cluster advertising cap
-    record landed_cluster(cap)
-assert exercised == capabilities                         # full capability coverage
-report landed-cluster union                              # observational, never a failure
+covered = [mc for mc in clusters if mc.oidc_subject != ""]  # placement-eligible, NOT a health gate
+required = env E2E_MATRIX_REQUIRED_CAPABILITY            # optional opt-in label
+if required: covered = [mc for mc in covered if required in mc.capabilities]
+if not covered: fail
+for mc in sorted(covered, by=name):                      # cost = len(covered)
+    suite = E2ESuite { mode: short, placement: ["managed-cluster/" + mc.name] }  # targets mc directly
+    run suite                                            # positive creates place via that selector
+    assert gateway landed on mc
+assert every covered cluster ran once                    # full cluster coverage
 ```
 
-#### Scenario: E2E-CORE-30.01 -- Suite runs once per distinct fleet capability
+#### Scenario: E2E-CORE-30.01 -- Each suite targets its cluster by name
 
-- GIVEN `GET /managed_clusters` returns registered clusters advertising the distinct capabilities `provider/aws`, `provider/ibm`, and `network/public`
+- GIVEN registered cluster `spoke2` advertises `provider/ibm`, `network/public`, `runtime/kata`, and `purpose/release-matrix`
+- WHEN `TestMatrix` runs a suite for `spoke2`
+- THEN the suite SHALL place its positive-workflow and provisioning gateways by `placement.selector = [managed-cluster/spoke2]`, with no capability label
+- AND each such gateway SHALL be asserted to land on `spoke2`
+- AND the request SHALL NOT carry `cluster_id`
+
+#### Scenario: E2E-CORE-30.02 -- Full cluster coverage asserted
+
+- GIVEN two covered clusters `spoke1` and `spoke2`
 - WHEN `TestMatrix` runs
-- THEN it SHALL run exactly one `E2ESuite` per distinct capability (three suites)
-- AND each suite SHALL place its positive-workflow and provisioning gateways by `placement.selector = [<capability>]`
-- AND each such gateway SHALL be asserted to deploy to some cluster that advertises that capability
+- THEN it SHALL run exactly one suite for each of them
+- AND it SHALL report each cluster's selector and result
+- AND it SHALL fail if a covered cluster ran no suite
 
-#### Scenario: E2E-CORE-30.02 -- Full capability coverage asserted and landed-cluster union reported
+#### Scenario: E2E-CORE-30.03 -- Matrix cost is the covered cluster count
 
-- GIVEN registered clusters where `A` advertises `provider/aws` and `network/public`, and `B` advertises `provider/aws` and `region/us-east-1`
+- GIVEN covered clusters `spoke1` with `provider/ibm` and `network/public`, and `spoke2` with `provider/ibm`, `network/public`, and `runtime/kata`
 - WHEN `TestMatrix` runs
-- THEN it SHALL exercise every distinct capability `{provider/aws, network/public, region/us-east-1}` exactly once
-- AND it SHALL report the union of clusters actually landed on across the suites
-- AND a cluster that is never landed on (because another cluster satisfied its capabilities) SHALL NOT fail the run
-
-#### Scenario: E2E-CORE-30.03 -- Matrix cost is independent of cluster count
-
-- GIVEN two fleets that advertise the same distinct capability set, one with 2 clusters and one with 100
-- WHEN `TestMatrix` runs against each
-- THEN the number of `E2ESuite` runs SHALL equal the distinct-capability count in both cases
-- AND the suite count SHALL NOT grow with the cluster count
+- THEN it SHALL run two suites, one per cluster
+- AND it SHALL NOT run a suite per label (`provider/ibm`, `network/public`, `runtime/kata`)
 
 #### Scenario: E2E-CORE-30.04 -- Matrix runs short mode with no Kubernetes context
 
 - GIVEN a matrix run against the fleet
-- WHEN each per-capability `E2ESuite` executes
-- THEN it SHALL run in short mode, exercising only the user-facing API and CLI checks (authenticate, create by capability, `Running` plus `route_address` via the API, connect over the route, and a sandbox via the CLI)
+- WHEN each per-cluster `E2ESuite` executes
+- THEN it SHALL run in short mode, exercising only the user-facing API and CLI checks (authenticate, create on the targeted cluster, `Running` plus `route_address` via the API, connect over the route, and a sandbox via the CLI)
 - AND it SHALL NOT require, open, or depend on a Kubernetes context for any cluster
-- AND it SHALL apply no `last_seen_at` health gate (while still enumerating only registered clusters) and SHALL NOT reference `cluster_id`
+- AND it SHALL apply no `last_seen_at` health gate (while still covering only registered clusters) and SHALL NOT send `cluster_id`
+
+#### Scenario: E2E-CORE-30.05 -- Matrix limited to the opted-in fleet
+
+- GIVEN `E2E_MATRIX_REQUIRED_CAPABILITY=purpose/release-matrix`
+- AND registered clusters `spoke1` and `spoke2` advertise `purpose/release-matrix`
+- AND registered cluster `hub` advertises only `purpose/hub`, and registered cluster `spoke3` advertises `provider/ibm` and `environment/experimental` but not `purpose/release-matrix`
+- WHEN `TestMatrix` runs
+- THEN it SHALL run one suite for `spoke1` and one for `spoke2`, and none for `hub` or `spoke3`
+- AND each suite SHALL target its cluster by `managed-cluster/<name>` alone
+- AND if no registered cluster advertises `purpose/release-matrix`, `TestMatrix` SHALL fail
 
 ### Requirement: E2E-CORE-31 -- Single Functional E2E Implementation
 
@@ -1717,6 +1744,98 @@ CI MAY run the smoke script non-blocking or on demand; a smoke failure SHALL NOT
 - WHEN CI runs
 - THEN the Go suite SHALL be the blocking e2e gate
 - AND a smoke-script failure SHALL NOT by itself fail that gate
+
+---
+
+### Requirement: E2E-CORE-49 -- Short-Mode Policy Enforcement Canary
+
+The `short`-tagged sandbox step (P2.1), on the gateway the run creates, SHALL prove
+that a platform policy is enforced on a real sandbox using the built-in
+`e2e-enforcement-canary` policy (PLAT-PGP-20). It SHALL add these steps, all within
+the short-mode constraints of E2E-CORE-39 (a single identity holding only
+`gateway:creator` and `hypershell-users`, no `platform:admin`, no Kubernetes context,
+and no mutation of shared enforcement settings), so the step is safe in a live
+promotion environment and runs on each cluster the matrix covers
+(E2E-CORE-30):
+
+1. **Bundle applied.** `GET /gateways/{id}/effective_policies` SHALL list
+   `e2e-enforcement-canary` with effective mode Enforced and status `Applied` within
+   the existing readiness timeout, proving the control-plane bundle path and the
+   sidecar acknowledgement.
+2. **Rejection.** `openshell sandbox create e2epol-<run>-deny` with a
+   CPU request of `1100m` SHALL fail with `PERMISSION_DENIED`, and the message SHALL
+   contain `e2e-enforcement-canary`, its `userMessage`, and the CPU bound, proving the
+   interceptor is registered, Cedar evaluation works, and the denial text reaches the
+   CLI.
+3. **Allowed with defaults.** `openshell sandbox create e2epol-<run>-allow`
+   with no resources SHALL succeed, and `openshell sandbox get <name> -o json` SHALL
+   show the `hypershell.redhat.io/policy-defaults-applied` annotation with the fleet
+   default requests and limits (PLAT-PGP-08.06), proving default injection (the pinned
+   CLI does not print sandbox resources). The sandbox SHALL be deleted in cleanup.
+4. **No impact on other sandboxes.** A separate sandbox without the reserved prefix
+   with a CPU request of `1100m` SHALL be admitted: the create SHALL NOT be rejected
+   by the canary and the sandbox SHALL be listed. The check SHALL end at admission and
+   delete the sandbox without waiting for it to become Ready, so it does not need a
+   node with more than 1 CPU free. The P2.1 lifecycle sandbox SHALL use the fleet
+   default resources.
+
+When the canary is disabled per environment (PLAT-PGP-20), the short-mode policy check
+SHALL report as skipped, never as passed.
+
+#### Scenario: E2E-CORE-49.01 -- Canary Enforced and Denial Reaches the CLI
+
+- GIVEN a run that created its own gateway and sees `e2e-enforcement-canary` Applied and Enforced via `effective_policies`
+- WHEN it creates `e2epol-<run>-deny` with a CPU request of `1100m`
+- THEN the create SHALL fail with `PERMISSION_DENIED` whose message contains the policy name, its `userMessage`, and the CPU bound
+
+#### Scenario: E2E-CORE-49.02 -- Default Injection and No Collateral Rejection
+
+- GIVEN the same run
+- WHEN it creates `e2epol-<run>-allow` with no resources
+- THEN the create SHALL succeed and the sandbox's `hypershell.redhat.io/policy-defaults-applied` annotation, read through `openshell sandbox get -o json`, SHALL list the fleet default requests and limits
+- AND a sandbox without the reserved prefix with a CPU request of `1100m` SHALL be admitted and listed, and SHALL be deleted without waiting for it to become Ready
+
+#### Scenario: E2E-CORE-49.03 -- Disabled Canary Reports Skipped
+
+- GIVEN the canary is disabled by the controller setting in this environment
+- WHEN the short-mode policy check runs
+- THEN it SHALL report skipped, never passed
+
+---
+
+### Requirement: E2E-CORE-50 -- Long-Mode Policy Coverage
+
+Long mode (ephemeral environments and Kind only, never a shared environment), using a
+`platform-policy:admin` identity, SHALL cover the policy behavior the single-identity
+short mode cannot (E2E-CORE-39, E2E-CORE-15). It SHALL:
+
+- create a policy in `audit`, run a violating operation, and confirm it is allowed and
+  recorded in `policy_audit_findings` (PLAT-PGP-07, PLAT-DATA-30);
+- switch that policy to `enforce` and confirm the rejection without a gateway restart,
+  within the propagation SLO (PLAT-PGP-06, PLAT-PGP-12);
+- confirm a denial lists every matching policy (PLAT-PGP-14);
+- confirm write-time validation rejects a `permit`, an unknown attribute, and a policy
+  that forbids the fleet defaults (PLAT-PGP-04);
+- confirm a gateway user reads policies and findings and gets `403` on policy writes
+  (SEC-RBAC-30, SEC-RBAC-31);
+- confirm the interceptor sidecar fails closed on create and fails open on delete when
+  it is stopped (PLAT-PGP-11).
+
+These checks SHALL be long-only (they act as a second principal and mutate enforcement
+state), and SHALL `t.Skip` in short and perf mode, never silently pass.
+
+#### Scenario: E2E-CORE-50.01 -- Audit-to-Enforce Without Restart
+
+- GIVEN a long-mode run with a `platform-policy:admin` identity
+- WHEN it creates a policy in `audit`, runs a violating operation, then switches the policy to `enforce`
+- THEN the audit run SHALL be allowed and recorded in `policy_audit_findings`
+- AND the enforced run SHALL be rejected without a gateway restart, within the propagation SLO
+
+#### Scenario: E2E-CORE-50.02 -- Validation, Masking, and Failure-Mode Coverage
+
+- GIVEN the same long-mode run
+- WHEN it submits a `permit`, an unknown attribute, and a defaults-forbidding policy, reads as a gateway user, and stops the sidecar
+- THEN write-time validation SHALL reject each invalid policy, the gateway user SHALL read policies and findings but get `403` on writes, and the stopped sidecar SHALL fail create closed and delete open
 
 ## File Layout
 
@@ -1862,8 +1981,9 @@ suite reuses the full single-cluster variable set above.
 The matrix enumerates every registered cluster's capabilities with no allowlist,
 no health window, and no per-cluster kube context, so it adds no `E2E_MANAGED_CLUSTERS`,
 `E2E_MANAGED_SKIP_UNHEALTHY`, `E2E_MANAGED_HEALTHY_WINDOW`, or `E2E_MANAGED_KUBECONTEXT_<name>`
-variable. Placement does not support targeting a cluster by name, and the matrix adds no
-env-var allowlist for it; continuous per-cluster
+variable. The matrix uses only capability-selector placement and adds no env-var allowlist
+for cluster-by-name targeting; the platform-admin `managed-cluster/<name>` identity
+selector (PLAT-DATA-31) is not used by the matrix. Continuous per-cluster
 operational health and in-cluster kube validation are #858.
 
 The console browser suite (`tests/e2e/e2e-console.sh`) adds the following; see

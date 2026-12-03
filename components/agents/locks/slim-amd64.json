@@ -8,16 +8,16 @@
     "sha256": "b99b13666c2bc1b6fc112e701ba38563babbc49e627756c81b50dabb532fc4c2"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/b/bash-5.3.20-1.hum1.x86_64.rpm",
-    "sha256": "8bb8f23dac2dd793b1cddb8e7d5a68a53013a36a4aff3d923372dd2c390ee259"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/b/bash-5.3.20-2.hum1.x86_64.rpm",
+    "sha256": "a643c515f0a8a31c0b03924b3fad469eb3435b124b15fe791957fee8a27532e2"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/b/bzip2-libs-1.0.8-24.1.hum1.x86_64.rpm",
-    "sha256": "503025c41f3104a07056c86fe6c46789d387dfa1da27c38dfac453627f16d910"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/b/bzip2-libs-1.0.8-25.hum1.x86_64.rpm",
+    "sha256": "f0c22a8e2eaa3798393d6b064e6daa86541e5505b02d4982c91e42e12e2568c9"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/c/ca-certificates-2026.2.90_v9.0.317-1.1.hum1.noarch.rpm",
-    "sha256": "dff3a5a565e46d01be5067cb5b2a965531191c021719fb82eac194e42cebe72d"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/c/ca-certificates-2026.2.92_v9.0.319-2.hum1.noarch.rpm",
+    "sha256": "ffab6a36dc08ddbe56bd4b67ed41233d09c43097261792d6aac9511b750e6cdc"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/c/coreutils-9.12-1.1.hum1.x86_64.rpm",
@@ -36,8 +36,8 @@
     "sha256": "575e21dc62656378a7cd430be4177fd63dddee894c4c0d1e947e8695da9fd03a"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/c/curl-8.23.0-0.1.hum1.x86_64.rpm",
-    "sha256": "05ce4acbf0a69efcdabbef0ede8ee2cf443fd1680b3ffb526dba27bc2561ec20"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/c/curl-8.23.0-3.hum1.x86_64.rpm",
+    "sha256": "eb71543f20681e4dcce344b3e22eb77876c12404b2b9412fc582a8e6cafd8929"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/c/cyrus-sasl-lib-2.1.28-37.2.hum1.x86_64.rpm",
@@ -52,8 +52,8 @@
     "sha256": "7d23ec3c9ec6a5726ebdd7be4c5248928f110f8e39ee378451ded2367dfcad9f"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/e/expat-2.9.0-1.hum1.x86_64.rpm",
-    "sha256": "f5c308e55e2bf6f822d12213cdd5cd728a70dc4675cdeaa130cb15e203ef3b27"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/e/expat-2.11.0-0.3.hum1.x86_64.rpm",
+    "sha256": "7d00c49cd66de1ce53927c95c8d9246951aba34ac6e62ee09ea101d065023187"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/f/filesystem-3.18-59.1.hum1.x86_64.rpm",
@@ -68,48 +68,36 @@
     "sha256": "fc0e47f64d058a890ba666f5769a19466143e0b47daaabd7347daeed0fc7e1a1"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/git-core-2.56.0-1.hum1.x86_64.rpm",
-    "sha256": "94947858432d5cf0c896a372dbc0020f2867fc4c7f620fcfda6972163bca602d"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/git-core-2.56.1-1.1.hum1.x86_64.rpm",
+    "sha256": "b3b12a42d4e004cfd043a52fa6fd627a57f500cfb961f0d2ce2dbfdd656a4b1c"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/glibc-2.43-9.2.hum1.x86_64.rpm",
-    "sha256": "b3a98ee4ffefb120143a6b20dedfde9e4672a73d18c3576158fc9c2f183564f3"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/glibc-2.43-9.5.hum1.x86_64.rpm",
+    "sha256": "8f145ca1a49cd24f36fe2dd7f0146ce6f70803a1ea68d99d4f806027e55a0188"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/glibc-common-2.43-9.2.hum1.x86_64.rpm",
-    "sha256": "786cf75d10e631f2a78724d18257402999b45aae3a0cb3f791c9142d169d220b"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/glibc-common-2.43-9.5.hum1.x86_64.rpm",
+    "sha256": "f19d2b52dba7531bab296047b1fc9cdaa64b95bda14bd8c130d3ad9e7b21b170"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/glibc-minimal-langpack-2.43-9.2.hum1.x86_64.rpm",
-    "sha256": "79b661954d86ef79e917d9380aab8ff55c7715de61a8e8e176fab4ad84a8da23"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/glibc-minimal-langpack-2.43-9.5.hum1.x86_64.rpm",
+    "sha256": "f60c73ce2fa9c71f33fd290a60034b65c5600f695c3ee05bed7398d4d915103c"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/gmp-6.3.0-6.1.hum1.x86_64.rpm",
     "sha256": "f99e0ed90a30d404e1329d1c6501f935bd1ff9f64567a227bb9fe196faec6f8e"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/gnulib-l10n-20241231-4.1.hum1.noarch.rpm",
-    "sha256": "d6672d472bf8d9eb52f077f07a8930883e8be75b5c1195ef5212da8c9adf4607"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/gnulib-l10n-20241231-5.hum1.noarch.rpm",
+    "sha256": "1e951c045d955e320c57bad0851a28d6125e58814ce3fed987276655b7938dd2"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/grep-3.12-4.1.hum1.x86_64.rpm",
-    "sha256": "604c2612d840df1e309363ca3a98ccbd1f7e5ae4a48159726e22cfb3ab995b9e"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/grep-3.12-5.hum1.x86_64.rpm",
+    "sha256": "bf71682b182351f8931137dec0868a30afbd51b0f7116320385b79cd79707d8c"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/g/gzip-1.15-1.1.hum1.x86_64.rpm",
     "sha256": "b439551d7579943651a3ac9f8ad9e0066ef656a0c57eacbd2fab58f246f72e33"
-  },
-  {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/h/hummingbird-gpg-keys-20251124-1.17.hum1.noarch.rpm",
-    "sha256": "2f46084a76b6c6db78e302e0ca11662b8703a1e39314beeea31fa99f45e7561c"
-  },
-  {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/h/hummingbird-release-20251124-1.17.hum1.noarch.rpm",
-    "sha256": "471de1a5502bd6a6da13edd32c5062c19d52c5ee934c8727693f7a1814c8c751"
-  },
-  {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/h/hummingbird-repos-20251124-1.17.hum1.noarch.rpm",
-    "sha256": "5aada4252590224e575e97e3c99f4b2b00b3f9f974296a133f8dfdcf3a928f5b"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/j/jq-1.8.2-5.1.hum1.x86_64.rpm",
@@ -120,48 +108,48 @@
     "sha256": "f83188d4ad6a31aaa7209de6941aa28be53eb47a3a5e10c5e1182baef973e720"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/k/krb5-libs-1.22.2-10.3.hum1.x86_64.rpm",
-    "sha256": "5e448bf90055e5be74a2f35c92f97b97f99d0344797fd313142683e846a2a15e"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/k/krb5-libs-1.22.3-1.1.hum1.x86_64.rpm",
+    "sha256": "947f698ad92af473bc5789bc98b8229f59f1fcad263664c2feb90b9c38370754"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/less-710-1.1.hum1.x86_64.rpm",
-    "sha256": "2d413968786c2cbebd19b384bc35088cd534ed138baee18b5cd0ed90b942388b"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/less-710-2.hum1.x86_64.rpm",
+    "sha256": "40f626bfa7469758c850878df4585f0041c323ab94bda3544930a377a7a75143"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libacl-2.4.0-2.1.hum1.x86_64.rpm",
-    "sha256": "373b9ac145b5f68515b404cc5ea76bf3943a8838c85d735b27703c06b765e054"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libacl-2.4.0-3.hum1.x86_64.rpm",
+    "sha256": "b39b996a76291cc211b711fbcc54bfbb8dc0efe10b3c926259fec02645c968be"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libattr-2.6.0-9.1.hum1.x86_64.rpm",
     "sha256": "6e3c2be2eaca96854af4c96ea846d0af9bd7e45fc0d736ddfa79943783d22238"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libbrotli-1.2.0-6.1.hum1.x86_64.rpm",
-    "sha256": "2b7cc780aa6a14fd557cc02055034001db468db26543150eec5a9b100e3f4342"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libbrotli-1.2.1-1.hum1.x86_64.rpm",
+    "sha256": "09ad6914bbd3cbde328be8a6681953133415b75987df8c48c332b346f9a7131e"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcap-2.78-2.1.hum1.x86_64.rpm",
     "sha256": "8d68539dda75f2d4b5f1617d2b9bf88bffec3f2c29a82aed9dc2585399a807b2"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcap-ng-0.9.6-1.1.hum1.x86_64.rpm",
-    "sha256": "3098c3479753f24c2fbdd4634735890b95d66a00df16257d5a09b7feb16fa985"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcap-ng-1.0-1.hum1.x86_64.rpm",
+    "sha256": "b1e0dba21669a46eddb6c3c3048113655e3893315501c55ff67db3bf913ab357"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcbor-0.14.0-3.1.hum1.x86_64.rpm",
-    "sha256": "a6ac6665fe3eebdb20e6556290f8828b0c13acd0ebcba8a3e49eec6c1bdc2866"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcbor-0.15.0-1.hum1.x86_64.rpm",
+    "sha256": "f01250f65761a8c24ce3e9a473309f05001c8249b2890114f8caa38e180ebeca"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcom_err-1.47.4-2.1.hum1.x86_64.rpm",
     "sha256": "d73ba996869555cf9b30efeac5def28c325cdca7b6019ccd2d6f91060a8ecb2b"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcurl-8.23.0-0.1.hum1.x86_64.rpm",
-    "sha256": "eb30a1403bb6f470064748d048293526f0dc458f472aa66b8fe94ac6cb99ee20"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libcurl-8.23.0-3.hum1.x86_64.rpm",
+    "sha256": "2bd4b741baee90e34f78565e31da70b256833d0c8b5964062f0b60fe5d4ca8b3"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libeconf-0.7.9-4.2.hum1.x86_64.rpm",
-    "sha256": "635c737dfff6a21821ce86bf399280f3975dc4b6d202f0c122d92dfa21d2af74"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libeconf-0.8.6-1.hum1.x86_64.rpm",
+    "sha256": "ce214ebc397ad3be44cdd5fd22d741f2fd51c907184f68c9f094a8060d771886"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libedit-3.1-60.20260512cvs.1.hum1.x86_64.rpm",
@@ -176,24 +164,24 @@
     "sha256": "21e339f15e22bbe07982b86ab534fe70aef3524d2c3069b3e4a58bca27dacf14"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libfido2-1.17.0-6.2.hum1.x86_64.rpm",
-    "sha256": "a54e0f5ed8453b2c4dd768fcce91efbdc5312c83bdc9de777bea01ef418cabd0"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libfido2-1.17.0-8.1.hum1.x86_64.rpm",
+    "sha256": "abaa142085ecbbf0f45d0dd239fcf57ada9df23e3abb3b4297b2419c0d2fa370"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libgcc-16.2.1-3.1.hum1.x86_64.rpm",
-    "sha256": "4bf8e865965d2c8451a0925f29ad1dee062c4c174ee6a8220f5f8a9ad23d8e23"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libgcc-16.2.1-3.3.hum1.x86_64.rpm",
+    "sha256": "75bc5f2e2847de0778518535eada08c4fe47544a518e6c64338870e4978aa5cb"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libidn2-2.3.8-4.1.hum1.x86_64.rpm",
     "sha256": "731ba995cc5b6c037b70c4f03f79a92b5312553a2c48ea1e45194950f0e102b4"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libnghttp2-1.69.0-6.1.hum1.x86_64.rpm",
-    "sha256": "132be5529dfac16e939e5c919ab0aa2592fd60b0a90b4fbe9859789683d0eb9a"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libnghttp2-1.71.0-0.1.hum1.x86_64.rpm",
+    "sha256": "43568ef151fbde94d87dcc20f2bdd1db4471bc741b9e2b0fcff76a288368150e"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libnghttp3-1.18.0-1.1.hum1.x86_64.rpm",
-    "sha256": "f94e76ab42888bbfc4c96d1ababfe3a2ec9e44496c78b7033c1f1b037517bca6"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libnghttp3-1.19.0-1.hum1.x86_64.rpm",
+    "sha256": "852ec6c57638b224be675d7bfe59dd776af549188267adb1a5b9edefeb5e6202"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libpsl-0.23.3-1.1.hum1.x86_64.rpm",
@@ -216,20 +204,20 @@
     "sha256": "849a36b8408181a4404944de0c3e5ed63335267489c66a0c8dde4b82f7d16c72"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libstdc++-16.2.1-3.1.hum1.x86_64.rpm",
-    "sha256": "c78098a5ff411ee128229dbf1929fa9e1cb5d1c1c6be23e919afa26b36109fd0"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libstdc++-16.2.1-3.3.hum1.x86_64.rpm",
+    "sha256": "0df8413268fa86540a291d3c1c74c5eb9bd4088156b2102725d1bfb9afa71fe9"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libtasn1-4.21.0-2.1.hum1.x86_64.rpm",
-    "sha256": "a735f059055d00e53d11ca8d72dcf51b7d07da6d088056f0f68100c70583a2ae"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libtasn1-4.21.0-4.hum1.x86_64.rpm",
+    "sha256": "efa7183b31455a5c206115f442a241f7d04968d42f1fa8e5ec46388c6da822b4"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libtool-ltdl-2.6.2-1.1.hum1.x86_64.rpm",
-    "sha256": "b4dbb1eb1bfecbf2e8626b4dc5f8ba531969cd53ff888c59b85f7743fff0890d"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libtool-ltdl-2.6.2-2.hum1.x86_64.rpm",
+    "sha256": "813dc9e811a4ceb70104472fea3083210b2a88995c52dea5f66903faad6392ea"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libunistring-1.1-12.1.hum1.x86_64.rpm",
-    "sha256": "2d1ab09d380603be85d7c1a77e2815110c09288c105723c6c21bb2cec4de49bb"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libunistring-1.5-0.1.hum1.x86_64.rpm",
+    "sha256": "4f6a258d0693c40d1187b8c233595fe0d6911006fd40325342f9d6516bd2d9bc"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libuuid-2.42.4-2.1.hum1.x86_64.rpm",
@@ -240,8 +228,8 @@
     "sha256": "d936cd46313cd8c8dec691f111087937991f60be542a29057d3800acb02d0d7e"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libzstd-1.5.7-6.2.hum1.x86_64.rpm",
-    "sha256": "9970b59c38a1a4ad70c07c6f4a33fa5ad5e6e28b35f6477fc95e4c303c3e1ed6"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/l/libzstd-1.6.0-1.hum1.x86_64.rpm",
+    "sha256": "63cebf0ab914d765481f9b24d4995c15eddafc021ee1c85a95e388a0698a7087"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/m/mpdecimal-4.0.1-4.1.hum1.x86_64.rpm",
@@ -256,80 +244,80 @@
     "sha256": "cc130d2bd6092e830db663935fd796cc5791fcf9c146a7b844d73fd0edc0fddf"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/n/ngtcp2-1.25.0-0.1.hum1.x86_64.rpm",
-    "sha256": "629f189fe449ea75ef5ce44ed5142fbfe42e0fb20769970cf28862b337a3df32"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/n/ngtcp2-1.26.0-0.1.hum1.x86_64.rpm",
+    "sha256": "2ff14612f3148fe6dd09f2464adf907f8aa75fcc643f841131293f5573454d3e"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/n/ngtcp2-crypto-ossl-1.25.0-0.1.hum1.x86_64.rpm",
-    "sha256": "493cc37a861545f251939216c9d4227fa4fea9f9d06905ea3bd80bdbdd9fac16"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/n/ngtcp2-crypto-ossl-1.26.0-0.1.hum1.x86_64.rpm",
+    "sha256": "3541a0d665c8962aa2b66ecd81f82d1802b92ca77d09be39e68ee4e0eacd3870"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/oniguruma-6.9.10-5.1.hum1.x86_64.rpm",
     "sha256": "0ddd2d4b4118ef55d6d693a175d803524190bf7b573591fe01a1657ceab8a65c"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openldap-2.6.15-1.1.hum1.x86_64.rpm",
-    "sha256": "20a16c2a5bf6cbe5a31e1b687aa1dddab64d02f0e39e799f152e5a007552d1fc"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openldap-2.6.16-1.1.hum1.x86_64.rpm",
+    "sha256": "e8af549fdf1dc386ce5578d9078d1b15109302a06bc119b65f8775dfbcc7711e"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssh-10.5p1-1.3.hum1.x86_64.rpm",
-    "sha256": "d8e6055817de726829e3ebfa6a020c686d0dc8157cc093e6058425beff3057d5"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssh-10.6p1-2.hum1.x86_64.rpm",
+    "sha256": "238ff8429a6f3722e58ec5a2f15599c628fbbb0e4f355f9485c89a2e345003ff"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssh-clients-10.5p1-1.3.hum1.x86_64.rpm",
-    "sha256": "adb7c0d1f3e9e3b889bbf27119c244a918220e9bd4b90fe3d4aca65b39a71ead"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssh-clients-10.6p1-2.hum1.x86_64.rpm",
+    "sha256": "d3feb5aa5fb26d951eea80bacd8d3e7479e14b037532a326511cf82086a0cc66"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssl-3.5.9-0.3.hum1.x86_64.rpm",
-    "sha256": "c34541a1bcb15948f9d433f77b5019b78a2147227f37a7693d101df128af1b77"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssl-3.5.10-0.1.hum1.x86_64.rpm",
+    "sha256": "754761a20a80ce21121e5558a19758025e5057c75527794d80bf35f95cb95b6e"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssl-fips-provider-upstream-3.5.9-0.3.hum1.x86_64.rpm",
-    "sha256": "b41b09455eaa280b287d18d5566adeaef10ebd5d285830308eef8da6458bd70a"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssl-fips-provider-upstream-3.5.10-0.1.hum1.x86_64.rpm",
+    "sha256": "d70bb2ddc08747eb173891fb9f32a6a0e7bcd890082b71d8c4f2bb2a2788b89e"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssl-libs-3.5.9-0.3.hum1.x86_64.rpm",
-    "sha256": "006c37621aae45449ae7e2f1ecfa26067d091dde5f3c3870ddaf336c83f10e7a"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/o/openssl-libs-3.5.10-0.1.hum1.x86_64.rpm",
+    "sha256": "3b86a9a8f37f7d6fa5a2db1ba42e60ae701e5c07b0fe1c817651883564b75f60"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/p11-kit-0.26.5-1.1.hum1.x86_64.rpm",
-    "sha256": "dbb1814cad8cffdf9b501923b7d6b004aa7d92eee9b06749dd7e60e01363966d"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/p11-kit-0.26.6-1.hum1.x86_64.rpm",
+    "sha256": "7871c30321568a5e3c8a09dc4733c528f85a2c34fab40fae3418ccc55696c4ab"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/p11-kit-trust-0.26.5-1.1.hum1.x86_64.rpm",
-    "sha256": "b191ad0efc06aa8757d6a70e56b6647289222f704d4b3d3e1b32c2f88aad0a44"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/p11-kit-trust-0.26.6-1.hum1.x86_64.rpm",
+    "sha256": "52634f08fadba47c7d0dc4dcbba70bc50fc4b59824e726f8b7f0c5d95f7e0647"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/pam-libs-1.7.2-4.1.hum1.x86_64.rpm",
-    "sha256": "cc8568d9942ba862c98b01d095036f4f690673064642a5966599a827ffaadaff"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/pam-libs-1.7.2-4.2.hum1.x86_64.rpm",
+    "sha256": "710dbd83e02192524cc490b3c392c3a6af4da8b00ea99fc7b3a246897e0be49f"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/patch-2.8-6.2.hum1.x86_64.rpm",
     "sha256": "ce505f8d462c3a208deb8ddefe9fbb2a59d401a1dab4d1f7c0bc9b6aa52cd863"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/pcre2-10.49-0.2.hum1.x86_64.rpm",
-    "sha256": "9d1b261c6262f6a896e66e37014fcdbf76c7db4ced3eab23245a9d0bf1bbd43a"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/pcre2-10.49-1.hum1.x86_64.rpm",
+    "sha256": "a1525ed78f910cb31999e569e0251b03895d06a9b39208fee339b5a6a422c6f7"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/pcre2-syntax-10.49-0.2.hum1.noarch.rpm",
-    "sha256": "871036c4853a498bd3d37083e1d5cda45a40ca370f18735512409223e1d941e9"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/pcre2-syntax-10.49-1.hum1.noarch.rpm",
+    "sha256": "85986f0689fdae9e7e3a60903a2df92e2f617cb9899665ffd7eb888a0efd1295"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/publicsuffix-list-dafsa-20260624-2.1.hum1.noarch.rpm",
     "sha256": "2e118c20f143a368d7a2368e0f6d56000223f2bccffa1eca31aed565e87bc3ea"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/python-pip-wheel-26.2-0.2.hum1.noarch.rpm",
-    "sha256": "f0eb720a09e169bb490afe42f2e7965e71056927a0cfd997febfbf7eb208a964"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/python-pip-wheel-26.3-1.hum1.noarch.rpm",
+    "sha256": "1abea128dd56b6b4dd5be1c258c8d800d3fb47d57644e943b48d397edbe892b4"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/python3-3.14.8-1.1.hum1.x86_64.rpm",
-    "sha256": "0115a7b477d790493ff396c9e9ca73433554930339ca31456425fdf52b5b5394"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/python3-3.14.10-2.1.hum1.x86_64.rpm",
+    "sha256": "c92874925069e580f43c90bc8dcfb92b82947b3b7b6869436a6aea7a2a596186"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/python3-libs-3.14.8-1.1.hum1.x86_64.rpm",
-    "sha256": "d260712ef9bd7093999588178e824bccdbfb88071ee7f43f6e569e101cdf04c2"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/p/python3-libs-3.14.10-2.1.hum1.x86_64.rpm",
+    "sha256": "e5a81fbd3c462b66dda1c880d92c2d9babde15692242b8d2b4f830ba4cade005"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/r/readline-8.3-7.1.hum1.x86_64.rpm",
@@ -340,12 +328,12 @@
     "sha256": "445e14b56d64c7dfc132d3a70c7cabe7c5d0ec7019adf71b1d8e8344fa61e347"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/s/setup-2.15.1-2.1.hum1.noarch.rpm",
-    "sha256": "c522b073bcca7ca587570c8b843a0aea3623290bb6fbbfbac87c3c35ae35739a"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/s/setup-2.15.1-5.hum1.noarch.rpm",
+    "sha256": "a3a2f9c7790421529659310ca48d4c5b2db6205ac66c93a22c974898765026a1"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/s/sqlite-libs-3.54.1-1.hum1.x86_64.rpm",
-    "sha256": "d746023d97d0be78360f54ef3737c4e7b62a65a7811ecb523ee9494f00783980"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/s/sqlite-libs-3.54.1-2.hum1.x86_64.rpm",
+    "sha256": "5b66654df483982986e99bba626704af9f58f182ab25b5ccd232af7a53d1a7eb"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/s/systemd-libs-261.2-1.1.hum1.x86_64.rpm",
@@ -356,8 +344,8 @@
     "sha256": "cb56d2b067cf928482411d34d47d2b90afa0bd064b6e9b0e9e4e81c3aa54be86"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/t/tzdata-2026e-1.hum1.noarch.rpm",
-    "sha256": "cc263241b7e21d598c99b98c2ee42e95912cddc2689108e9033eb4d177ded87d"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/t/tzdata-2026f-1.hum1.noarch.rpm",
+    "sha256": "72f44b029dc09ace625f6b51f4596105448786119bbf9af632275b893050d22b"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/u/unzip-6.0-71.1.hum1.x86_64.rpm",
@@ -368,8 +356,8 @@
     "sha256": "347c1fc9da5d88fb6320fd11336d5bf7f619ec31179669c20484dfba6e16272c"
   },
   {
-    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/x/xz-libs-5.8.4-1.1.hum1.x86_64.rpm",
-    "sha256": "d0417fe9cba60a9720ae27f7da3bdd38e5e621e5ebf71727d7556bf6cb4a7ed3"
+    "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/x/xz-libs-5.8.4-3.hum1.x86_64.rpm",
+    "sha256": "2e94a48724f8569e186691cc5d36078f36ab94c33a48aeee985d2980dc7a1cf0"
   },
   {
     "url": "https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/Packages/z/zlib-ng-compat-2.3.3-6.1.hum1.x86_64.rpm",

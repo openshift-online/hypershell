@@ -20,10 +20,33 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/util/retry"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 )
+
+// ensurePolicyPrerequisites grants the sidecar read access to its bundle and
+// writes the gateway's current bundle, in that order, before any Helm write
+// (PLAT-PGP-12.03, CTRL-CORE-22.06): a new or rolled sidecar then loads the
+// bundle before it reports ready, so the gateway never serves a fail_closed RPC
+// without it. Without a bundle writer, or when the bundle cannot be built yet,
+// it returns an error with the condition message so the reconcile retries.
+func ensurePolicyPrerequisites(ctx context.Context, client kubernetes.Interface, namespace string, opts ReconcileOpts) (string, error) {
+	if err := EnsurePolicyBundleReader(ctx, client, namespace); err != nil {
+		return "Environment preparation failed - unable to grant the policy interceptor read access to its bundle",
+			fmt.Errorf("ensure policy bundle reader in %s: %w", namespace, err)
+	}
+	if opts.EnsurePolicyBundle == nil {
+		return "Environment preparation failed - the policy bundle cannot be written",
+			fmt.Errorf("policy interceptor for %s has no bundle writer", namespace)
+	}
+	if err := opts.EnsurePolicyBundle(ctx, namespace); err != nil {
+		return "Environment preparation failed - the platform policy bundle is not available yet",
+			fmt.Errorf("ensure policy bundle in %s: %w", namespace, err)
+	}
+	return "", nil
+}
 
 func ReconcileGateway(
 	ctx context.Context,
@@ -88,6 +111,19 @@ func ReconcileGateway(
 	if err := ValidateGatewayAuth(nsConfig.Gateway); err != nil {
 		report(ConditionEnvironmentReady, StatusFailed, "Environment preparation failed - the gateway has no authentication configuration")
 		return fmt.Errorf("invalid gateway configuration: %w", err)
+	}
+	// The interceptor registration is a control-plane-managed gateway.toml
+	// section: validate it before any Helm write so an invalid registration
+	// blocks rollout without disrupting a running gateway (GTW-CFG-05.01).
+	if err := helm.ValidateInterceptorRegistration(opts.PolicyInterceptor); err != nil {
+		report(ConditionEnvironmentReady, StatusFailed, "Environment preparation failed - the policy interceptor registration is invalid")
+		return &ConfigValidationError{Err: fmt.Errorf("invalid policy interceptor registration: %w", err)}
+	}
+	if opts.PolicyInterceptor != nil {
+		if msg, err := ensurePolicyPrerequisites(ctx, clientset, nsConfig.Name, opts); err != nil {
+			report(ConditionEnvironmentReady, StatusFailed, msg)
+			return err
+		}
 	}
 
 	// Every gateway is reachable at an external
@@ -896,41 +932,46 @@ func reconcileResource(ctx context.Context, dynamicClient dynamic.Interface, obj
 		resourceClient = dynamicClient.Resource(gvr)
 	}
 
-	existing, err := resourceClient.Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			_, err = resourceClient.Create(ctx, obj, metav1.CreateOptions{})
-			if err != nil {
-				return fmt.Errorf("create %s %s: %w", gvk.Kind, name, err)
+	// Another writer (Helm, a webhook, another controller) may change the
+	// object between the read and the update. Re-read and re-apply on a
+	// resourceVersion conflict instead of failing the pass (STD-RCON-02.03).
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		existing, err := resourceClient.Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			if k8serrors.IsNotFound(err) {
+				_, err = resourceClient.Create(ctx, obj, metav1.CreateOptions{})
+				if err != nil {
+					return fmt.Errorf("create %s %s: %w", gvk.Kind, name, err)
+				}
+				slog.InfoContext(ctx, "Created resource", "kind", gvk.Kind, "name", name, "namespace", namespace)
+				return nil
 			}
-			slog.InfoContext(ctx, "Created resource", "kind", gvk.Kind, "name", name, "namespace", namespace)
+			return fmt.Errorf("get %s %s: %w", gvk.Kind, name, err)
+		}
+
+		if gvk.Kind == "Job" {
+			slog.DebugContext(ctx, "Job already exists, skipping update", "name", name)
 			return nil
 		}
-		return fmt.Errorf("get %s %s: %w", gvk.Kind, name, err)
-	}
 
-	if gvk.Kind == "Job" {
-		slog.DebugContext(ctx, "Job already exists, skipping update", "name", name)
+		if gvk.Kind == "PersistentVolumeClaim" {
+			slog.DebugContext(ctx, "PVC already exists, skipping update", "name", name)
+			return nil
+		}
+
+		desired := obj.DeepCopy()
+		if gvk.Kind == "ClusterRoleBinding" {
+			mergeClusterRoleBindingSubjects(existing, desired)
+		}
+
+		desired.SetResourceVersion(existing.GetResourceVersion())
+
+		if _, err := resourceClient.Update(ctx, desired, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("update %s %s: %w", gvk.Kind, name, err)
+		}
 		return nil
-	}
-
-	if gvk.Kind == "PersistentVolumeClaim" {
-		slog.DebugContext(ctx, "PVC already exists, skipping update", "name", name)
-		return nil
-	}
-
-	if gvk.Kind == "ClusterRoleBinding" {
-		mergeClusterRoleBindingSubjects(existing, obj)
-	}
-
-	obj.SetResourceVersion(existing.GetResourceVersion())
-
-	_, err = resourceClient.Update(ctx, obj, metav1.UpdateOptions{})
-	if err != nil {
-		return fmt.Errorf("update %s %s: %w", gvk.Kind, name, err)
-	}
-
-	return nil
+	})
+	return err
 }
 
 func kindToResource(kind string) string {

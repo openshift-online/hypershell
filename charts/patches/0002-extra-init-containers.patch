@@ -1,0 +1,112 @@
+HyperShell-local patch to the vendored OpenShell chart: server.extraInitContainers.
+
+Renders server.extraInitContainers as the gateway pod's initContainers. The
+control plane puts the policy interceptor there as a native sidecar
+(OSG-HELM-06, specs/platform/openshell-gateway-helm-adoption.spec.md;
+components/control-plane/internal/helm/policy_interceptor.go). Without it the
+sidecar is not rendered and the gateway refuses to start.
+
+Tracks upstream chart sidecar support (upstream #5566). Drop this patch when
+upstream ships an equivalent value, after switching the control plane to it.
+
+Applied by `make vendor-openshell-chart` with paths relative to
+charts/openshell/.
+
+diff --git a/templates/_gateway-workload.tpl b/templates/_gateway-workload.tpl
+index 1fb9f79..e61f132 100644
+--- a/templates/_gateway-workload.tpl
++++ b/templates/_gateway-workload.tpl
+@@ -52,6 +52,17 @@ spec:
+   securityContext:
+     {{- toYaml . | nindent 4 }}
+   {{- end }}
++  {{- /*
++  HyperShell-local patch (OSG-HELM-06, not upstream yet; tracks upstream
++  #5566): native sidecars for the gateway pod. Each entry is a full container
++  spec rendered as an init container; set restartPolicy: Always on an entry to
++  make it a native sidecar that starts, and passes its startupProbe, before the
++  gateway container. HyperShell renders the policy interceptor here.
++  */}}
++  {{- with .Values.server.extraInitContainers }}
++  initContainers:
++    {{- toYaml . | nindent 4 }}
++  {{- end }}
+   containers:
+     - name: openshell-gateway
+       securityContext:
+diff --git a/tests/gateway_extra_init_containers_test.yaml b/tests/gateway_extra_init_containers_test.yaml
+new file mode 100644
+index 0000000..1003e57
+--- /dev/null
++++ b/tests/gateway_extra_init_containers_test.yaml
+@@ -0,0 +1,54 @@
++# HyperShell-local addition (not upstream), added by
++# charts/patches/0002-extra-init-containers.patch. See
++# specs/platform/openshell-gateway-helm-adoption.spec.md OSG-HELM-06.
++
++suite: gateway extra init containers
++templates:
++  - templates/gateway-config.yaml
++  - templates/statefulset.yaml
++  - templates/deployment.yaml
++release:
++  name: openshell
++  namespace: my-namespace
++
++tests:
++  - it: renders no initContainers by default on the StatefulSet
++    template: templates/statefulset.yaml
++    asserts:
++      - notExists:
++          path: spec.template.spec.initContainers
++
++  - it: renders server.extraInitContainers as native sidecars on the StatefulSet
++    template: templates/statefulset.yaml
++    set:
++      server.extraInitContainers:
++        - name: policy-interceptor
++          image: example.com/interceptor:test
++          restartPolicy: Always
++    asserts:
++      - equal:
++          path: spec.template.spec.initContainers[0].name
++          value: policy-interceptor
++      - equal:
++          path: spec.template.spec.initContainers[0].image
++          value: example.com/interceptor:test
++      - equal:
++          path: spec.template.spec.initContainers[0].restartPolicy
++          value: Always
++      - equal:
++          path: spec.template.spec.containers[0].name
++          value: openshell-gateway
++
++  - it: renders server.extraInitContainers on the Deployment
++    template: templates/deployment.yaml
++    set:
++      workload.kind: deployment
++      server.externalDbSecret: openshell-db
++      server.extraInitContainers:
++        - name: policy-interceptor
++          image: example.com/interceptor:test
++          restartPolicy: Always
++    asserts:
++      - equal:
++          path: spec.template.spec.initContainers[0].name
++          value: policy-interceptor
+diff --git a/values.yaml b/values.yaml
+index f6b1814..b7d1ee3 100644
+--- a/values.yaml
++++ b/values.yaml
+@@ -410,6 +410,11 @@ gatewayConfig:
+ 
+ # Server configuration
+ server:
++  # -- Extra init containers for the gateway pod. Each entry is a full
++  #    container spec; set restartPolicy: Always on an entry to make it a
++  #    native sidecar. HyperShell-local patch (OSG-HELM-06): the control plane
++  #    renders the policy interceptor here.
++  extraInitContainers: []
+   # -- Operator-facing gateway name. Defaults to the chart fullname so all
+   # replicas in one installation share an identity. Set explicitly when one
+   # telemetry collector receives spans from multiple namespaces or clusters.

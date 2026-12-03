@@ -514,6 +514,11 @@ func TestCapabilitiesFromAnnotation(t *testing.T) {
 			want: []string{"provider/aws", "runtime/kata"},
 		},
 		{
+			name: "purpose namespace accepted",
+			ann:  map[string]string{capabilitiesAnnotation: "purpose/release-check,provider/aws"},
+			want: []string{"provider/aws", "purpose/release-check"},
+		},
+		{
 			name: "whitespace trimmed, empties skipped, duplicates collapsed",
 			ann:  map[string]string{capabilitiesAnnotation: " provider/aws , ,runtime/kata, runtime/kata "},
 			want: []string{"provider/aws", "runtime/kata"},
@@ -657,4 +662,28 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestApplyDependsOn(t *testing.T) {
+	// Verifies: FLT-DLV-08.04
+	obj := map[string]any{"spec": map[string]any{"environments": []any{
+		map[string]any{"branch": "env/a"},
+		map[string]any{"branch": "env/b"},
+		map[string]any{"branch": "env/c", "dependsOn": []any{"env/a"}},
+	}}}
+	p := PromotionPayload{Order: []string{"a", "b", "c"}, Environments: map[string]Environment{"a": {}, "b": {}, "c": {}}}
+	applyDependsOn(obj, &p)
+	if d := p.Environments["c"].DependsOn; len(d) != 1 || d[0] != "a" {
+		t.Errorf("c depends on %v, want a", d)
+	}
+	if d := p.Environments["b"].DependsOn; len(d) != 0 {
+		t.Errorf("b depends on %v, want a root", d)
+	}
+	// Without any declared edge the promoter chains the environments in order.
+	obj = map[string]any{"spec": map[string]any{"environments": []any{map[string]any{"branch": "env/a"}, map[string]any{"branch": "env/b"}}}}
+	p = PromotionPayload{Order: []string{"a", "b"}, Environments: map[string]Environment{"a": {}, "b": {}}}
+	applyDependsOn(obj, &p)
+	if d := p.Environments["b"].DependsOn; len(d) != 1 || d[0] != "a" {
+		t.Errorf("chained b depends on %v, want a", d)
+	}
 }

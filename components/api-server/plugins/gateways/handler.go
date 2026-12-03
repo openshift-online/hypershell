@@ -46,6 +46,7 @@ type gatewayHandler struct {
 	enforceRBAC       bool
 	dedicatedRoute    dedicatedRouteAuthorizer
 	operatorWorkspace operatorWorkspaceAuthorizer
+	clusterTargeting  clusterTargetingAuthorizer
 	placement         PlacementResolver
 	availability      PlacementAvailabilityResolver
 }
@@ -69,6 +70,17 @@ func (h gatewayHandler) callerBindings(ctx context.Context) []rbac.BindingSummar
 	return bindings
 }
 
+func (h gatewayHandler) creatorUsername(ctx context.Context, gatewayID string) string {
+	if h.ownerLookup == nil {
+		return ""
+	}
+	owners, err := h.ownerLookup.FindOwnerUsernamesByGatewayIDs(ctx, []string{gatewayID})
+	if err != nil {
+		return ""
+	}
+	return owners[gatewayID]
+}
+
 // callerCanDelete reports whether the caller holding bindings may DELETE the
 // gateway, mirroring the RBAC middleware's enforced check exactly
 // (rbac.CanDeleteGateway). Advertised as Gateway.can_delete so a client can
@@ -86,6 +98,15 @@ func (h gatewayHandler) callerCanDelete(bindings []rbac.BindingSummary, gatewayI
 // Advertised as Gateway.can_edit so a client can disable an edit affordance the
 // server would reject. When RBAC is not enforced every edit is permitted, so it
 // reports true.
+// callerIsPlatformAdmin reports whether the caller may change target_bundle
+// (SEC-RBAC-36). With RBAC enforcement disabled (dev mode) every caller may.
+func (h gatewayHandler) callerIsPlatformAdmin(ctx context.Context) bool {
+	if !h.enforceRBAC {
+		return true
+	}
+	return rbac.HasPlatformAdminRole(ctx, rbac.GetUserIDFromContext(ctx))
+}
+
 func (h gatewayHandler) callerCanEdit(bindings []rbac.BindingSummary, gatewayID string) bool {
 	if !h.enforceRBAC {
 		return true
@@ -104,6 +125,12 @@ func (h gatewayHandler) GetPlacementAvailability(w http.ResponseWriter, r *http.
 	handlers.Handle(w, r, &handlers.HandlerConfig{Body: &request, Action: func() (interface{}, *errors.ServiceError) {
 		if len(request.Selectors) == 0 || len(request.Selectors) > 32 {
 			return nil, errors.Validation("selectors must contain between 1 and 32 selectors")
+		}
+		// A probed managed-cluster/<name> selector or purpose/ label is gated to
+		// gateway:cluster-targeting like the create boundaries, before any name is
+		// resolved (SEC-RBAC-33.03, SEC-RBAC-35).
+		if svcErr := h.clusterTargeting.authorizeAvailability(r.Context(), request.Selectors); svcErr != nil {
+			return nil, svcErr
 		}
 		availability, svcErr := h.availability(r.Context(), request.Selectors)
 		if svcErr != nil {
@@ -190,6 +217,7 @@ func NewGatewayHandler(gateway GatewayService, generic services.GenericService, 
 		enforceRBAC:       enforceRBAC,
 		dedicatedRoute:    newDedicatedRouteAuthorizer(bindingLookup, enforceRBAC),
 		operatorWorkspace: newOperatorWorkspaceAuthorizer(bindingLookup, enforceRBAC),
+		clusterTargeting:  newClusterTargetingAuthorizer(bindingLookup, enforceRBAC),
 		placement:         placement,
 		availability:      availability,
 	}
@@ -231,12 +259,26 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 				return nil, errors.Validation("a gateway must be created with either a cluster_id (pinned) or a placement selector (late-bound)")
 			}
 			if hasCluster {
+				// Pinning by cluster_id skips the capability checks a selector applies,
+				// so it needs gateway:cluster-targeting (platform:admin includes it).
+				// The gate runs before the cluster is resolved (SEC-RBAC-34).
+				if svcErr := h.clusterTargeting.authorizePin(ctx, true); svcErr != nil {
+					return nil, svcErr
+				}
 				if clusterErr := validateClusterReference(ctx, h.clusters, pinnedCluster); clusterErr != nil {
 					return nil, clusterErr
 				}
 				gatewayModel.ClusterId = pinnedCluster
 			} else {
-				if clusterErr := h.resolveGatewayPlacement(ctx, gateway.GetPlacement(), gatewayModel); clusterErr != nil {
+				placementIntent := gateway.GetPlacement()
+				// A managed-cluster/<name> token or a required purpose/ label chooses
+				// the cluster, so it needs gateway:cluster-targeting. The gate is
+				// body-dependent, so it runs here, before the selector is validated or
+				// resolved, and rejects other callers with 403 (SEC-RBAC-33, SEC-RBAC-35).
+				if svcErr := h.clusterTargeting.authorizePlacement(ctx, placementIntent); svcErr != nil {
+					return nil, svcErr
+				}
+				if clusterErr := h.resolveGatewayPlacement(ctx, placementIntent, gatewayModel); clusterErr != nil {
 					return nil, clusterErr
 				}
 			}
@@ -254,7 +296,7 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 			// The creator just received a gateway:owner binding (or RBAC is off), so
 			// they can always delete and edit what they just created.
-			return PresentGateway(gatewayModel, "", true, true), nil
+			return PresentGateway(gatewayModel, h.creatorUsername(ctx, gatewayModel.ID), true, true), nil
 		},
 		ErrorHandler: handlers.HandleError,
 	}
@@ -274,6 +316,9 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 // gRPC and import paths.
 type gatewayPatchRequest struct {
 	Name *string `json:"name,omitempty"`
+	// TargetBundle is writable by platform:admin only (PLAT-DATA-33,
+	// SEC-RBAC-36).
+	TargetBundle *string `json:"target_bundle,omitempty"`
 }
 
 // UnmarshalJSON decodes the PATCH body and rejects any field outside the update
@@ -310,16 +355,33 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			// the REST PATCH contract (GatewayPatchRequest exposes only name); the service
 			// write funnel enforces the default-deny field policy as the authoritative
 			// backstop (SEC-RBAC-18).
+			bindings := h.callerBindings(ctx)
+			// The middleware lets platform:admin PATCH any gateway so it can set
+			// target_bundle (SEC-RBAC-36); every other change still needs a
+			// gateway:owner or gateway:admin binding (SEC-RBAC-07.05).
+			if patch.Name != nil && *patch.Name != found.Name && !h.callerCanEdit(bindings, found.ID) {
+				return nil, errors.Forbidden("renaming gateway %s requires gateway:owner or gateway:admin", found.ID)
+			}
 			if patch.Name != nil {
 				found.Name = *patch.Name
+			}
+			if patch.TargetBundle != nil {
+				if h.callerIsPlatformAdmin(ctx) {
+					ctx = withTargetBundleWriter(ctx)
+				}
+				if *patch.TargetBundle == "" {
+					found.TargetBundle = nil
+				} else {
+					target := strings.TrimSpace(*patch.TargetBundle)
+					found.TargetBundle = &target
+				}
 			}
 
 			gatewayModel, err := h.gateway.Replace(ctx, found)
 			if err != nil {
 				return nil, err
 			}
-			bindings := h.callerBindings(ctx)
-			return PresentGateway(gatewayModel, "", h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID)), nil
+			return PresentGateway(gatewayModel, h.creatorUsername(ctx, gatewayModel.ID), h.callerCanDelete(bindings, gatewayModel.ID), h.callerCanEdit(bindings, gatewayModel.ID)), nil
 		},
 		ErrorHandler: handlers.HandleError,
 	}
@@ -550,7 +612,7 @@ func (h gatewayHandler) Get(w http.ResponseWriter, r *http.Request) {
 			// Platform-admin view is captured by the framework audit trail on
 			// both REST and gRPC (SEC-AUD-01); no hand-written log line here.
 			bindings := h.callerBindings(ctx)
-			return PresentGateway(gateway, "", h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID)), nil
+			return PresentGateway(gateway, h.creatorUsername(ctx, gateway.ID), h.callerCanDelete(bindings, gateway.ID), h.callerCanEdit(bindings, gateway.ID)), nil
 		},
 	}
 

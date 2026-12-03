@@ -49,6 +49,27 @@ describe("mapPromotion", () => {
     frontier: { version: "abc1234" },
   };
 
+  // Verifies: FLT-MAP-09.04
+  it("maps unpromoted instances and defaults to none", () => {
+    expect(mapPromotion(wire).unpromoted).toEqual({});
+    const data = mapPromotion({
+      ...wire,
+      unpromoted: { gamma: { cluster: "phys-c", argoHealth: "Healthy" } },
+    });
+    expect(data.unpromoted?.gamma).toEqual({
+      cluster: "phys-c",
+      role: null,
+      provider: null,
+      envLabel: null,
+      capabilities: [],
+      argoHealth: "Healthy",
+      argoSync: null,
+      argoUrl: null,
+      consoleUrl: null,
+      grafanaUrl: null,
+    });
+  });
+
   it("projects the wire shape into the domain model", () => {
     const data = mapPromotion(wire);
     expect(data.order).toEqual(["alpha", "beta"]);
@@ -526,6 +547,21 @@ describe("mapSdlc", () => {
     expect(data.matrix.rows[1]?.otherPRs[0]?.number).toBe(540);
     expect(data.matrix.rows[1]?.otherPRs[0]?.author).toBe("dependabot");
     expect(data.matrix.rows[1]?.otherPRs[0]?.mergedAt).toBeNull();
+  });
+
+  // Verifies: SDLC-VIS-11.07
+  it("decodes a re-cut row's twin, and null when absent", () => {
+    const data = mapSdlc({
+      matrix: {
+        hubClusters: [],
+        rows: [
+          { version: "v2", digest: "d2", sameAs: "d1" },
+          { version: "v1", digest: "d1" },
+        ],
+      },
+    });
+    expect(data.matrix.rows[0]?.sameAs).toBe("d1");
+    expect(data.matrix.rows[1]?.sameAs).toBeNull();
   });
 
   // Verifies: SDLC-VIS-25.01, SDLC-VIS-25.03, SDLC-VIS-25.05

@@ -23,6 +23,12 @@ WHITELIST_GUIDANCE = "scripts/README.md#whitelist-guidance"
 # so excluding it loses no meaningful terminology coverage.
 EXCLUDED_PATHS = frozenset({"pnpm-lock.yaml"})
 
+# The vendored OpenShell chart is copied byte-for-byte from upstream by
+# `make vendor-openshell-chart`, and upstream uses em dashes. Files under these
+# prefixes skip only the em-dash pattern; every other forbidden term still
+# applies to them.
+EM_DASH_EXEMPT_PREFIXES = ("charts/openshell/",)
+
 _TERM_PARTS = (
     ("a", "cp"),
     ("agent", "-control", "-plane"),
@@ -98,7 +104,10 @@ def _read_text(relative_path: str) -> str | None:
 
 def _find_matches(relative_path: str, content: str) -> dict[tuple[str, int], set[str]]:
     matches: dict[tuple[str, int], set[str]] = {}
+    em_dash_exempt = relative_path.startswith(EM_DASH_EXEMPT_PREFIXES)
     for display_term, pattern in _PATTERNS:
+        if em_dash_exempt and display_term == _EM_DASH_LABEL:
+            continue
         for match in pattern.finditer(content):
             line = content.count("\n", 0, match.start()) + 1
             matches.setdefault((relative_path, line), set()).add(display_term)

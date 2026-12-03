@@ -41,15 +41,15 @@ ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -mod=mod -buildvcs=false -ldflags="-s -w" -o /gh github.com/cli/cli/v2/cmd/gh
 
-FROM registry.access.redhat.com/hi/python:3.14.8@sha256:eb10043d7f438dbd747881af197fd3c01f12531f187284b8e2f50fc2427488d2 AS runtime-base
-FROM registry.access.redhat.com/hi/python:3.14.8-builder@sha256:0da78c701c368decae8777dee35387d07456c639278a4ea9f9dbfa56dc675ee7 AS tools
+FROM registry.access.redhat.com/hi/python:3.15.2@sha256:aa39244ba3d818c35f744af0608a300032e3eb24c45d234a935141e66ae4043b AS runtime-base
+FROM registry.access.redhat.com/hi/python:3.15.2-builder@sha256:10ed0d7bbc96458cd2112e8b4b5ec77bc364a35e7aba4241b38fc75ba7ba4e73 AS tools
 USER 0
 COPY components/agents/install-tools.py /inputs/install-tools.py
 COPY components/agents/locks/tools-*.json /inputs/locks/
 ARG TARGETARCH
 RUN python3 /inputs/install-tools.py tools /inputs/locks/tools-${TARGETARCH}.json /tools
 
-FROM registry.access.redhat.com/hi/python:3.14.8-builder@sha256:0da78c701c368decae8777dee35387d07456c639278a4ea9f9dbfa56dc675ee7 AS assembler
+FROM registry.access.redhat.com/hi/python:3.15.2-builder@sha256:10ed0d7bbc96458cd2112e8b4b5ec77bc364a35e7aba4241b38fc75ba7ba4e73 AS assembler
 USER 0
 COPY --from=runtime-base / /rootfs/
 COPY components/agents/install-tools.py components/agents/assemble-rootfs.sh /inputs/
@@ -92,8 +92,8 @@ LABEL org.opencontainers.image.title="HyperShell agent-runtime-slim" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.revision="${GIT_REVISION}" \
       org.opencontainers.image.version="${GIT_VERSION}" \
-      org.opencontainers.image.base.name="registry.access.redhat.com/hi/python:3.14.8" \
-      org.opencontainers.image.base.digest="sha256:eb10043d7f438dbd747881af197fd3c01f12531f187284b8e2f50fc2427488d2" \
+      org.opencontainers.image.base.name="registry.access.redhat.com/hi/python:3.15.2" \
+      org.opencontainers.image.base.digest="sha256:aa39244ba3d818c35f744af0608a300032e3eb24c45d234a935141e66ae4043b" \
       vcs-type="git" \
       vcs-ref="${GIT_REVISION}" \
       maintainer="HyperShell contributors" \
