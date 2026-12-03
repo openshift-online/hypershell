@@ -77,6 +77,7 @@ Review must be rejected for any of the following reasons:
 - Merge conflicts
 - Needs rebase
 - A breaking rollout that requires human coordination
+- A change to web-console adapters, features, or API presenters that fails the [Data Fetching Rules](../../skills/review/review-guidance/SKILL.md#data-fetching-rules) checklist (UIS-PERF-02 rules 1-5, STD-API-01/02/03)
 
 Independently apply the [rollout compatibility check](../../skills/build/reconcile/SKILL.md#rollout-compatibility)
 to the exact PR head. If an existing deployment would break until an external
