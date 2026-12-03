@@ -138,6 +138,12 @@ Screenshot comparison is not part of this process. When the spec or issue has a 
 `skills/web-console/ui-change-flow/references/visual-input.md`) and implement
 to the spec. Never copy mockup files into the pull request.
 
+Build only what the issue and spec ask to change. When a mockup shows a whole
+page, leave regions it does not change as production has them (see "Whole-page mockups: scope to the change" in
+`skills/web-console/ui-change-flow/references/visual-input.md`).
+List other mockup differences from production in your result `comment` under
+**Out-of-scope differences noticed**; do not implement them.
+
 
 ### Step 5: Review Changes
 

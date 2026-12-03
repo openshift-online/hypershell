@@ -213,7 +213,11 @@ When the developer is satisfied:
 
    Omit `Mockup source` once the mockup is on the default branch.
 3. Offer to draft the GitHub issue text from the conversation: summary,
-   requested change, states, and the mockup reference. If the developer
+   requested change, states, the mockup reference, and a **What changed** list.
+   The list names each region of the page that changes and what changes in it
+   (for example, "new Connections card in the right column, below Placement").
+   Developers often mock up the whole page; this list tells the Fullsend agents
+   which parts to build and which are context. If the developer
    exported screenshots (section 9), remind them to attach the PNGs to the
    issue; both the images and the mockup reference can go in one issue.
 

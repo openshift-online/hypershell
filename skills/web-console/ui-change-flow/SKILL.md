@@ -44,6 +44,10 @@ or PatternFly workflow.
    For an interactive (TSX) mockup, find it from the mockup reference in the
    work item or spec and read it as described in `references/visual-input.md`
    (Interactive mockups), including when it is on another branch or fork.
+   When a mockup shows a whole page, the work item text defines what changes:
+   find the changed regions and treat the rest as context, as described in
+   `references/visual-input.md` (Whole-page mockups: scope to the change).
+   Report other differences; do not implement them.
 2. Inspect the affected production component, owning spec, positive pattern
    library, and relevant shared UI package before choosing a tier.
 3. Establish the specification baseline:
@@ -126,8 +130,9 @@ whether each input is text, static, interactive, or an existing UI.
 3. Make the spec self-contained: required behavior, structure, states,
    terminology, constraints, and observable outcomes. Do not make the spec depend
    on reading a linked issue or attachment.
-4. Treat an attached mockup or screenshot as intent: capture what it shows in
-   the spec and reference its source. For an interactive mockup, copy its
+4. Treat an attached mockup or screenshot as intent: capture what its changed
+   regions show in the spec and reference its source. Do not restate unchanged
+   parts of a whole-page mockup. For an interactive mockup, copy its
    mockup reference into the spec. Do not create a repository mockup. When
    the work item has no mockup, write the spec from the issue text; ask for
    clarification only when the text leaves a required behavior or layout
@@ -310,7 +315,9 @@ rerun result, and any documented blocker.
 
 Set `human_review_required: true` when any trigger applies:
 
-- The final built item differs from the target spec, work item, or visual input.
+- The final built item differs from the target spec, the work item, or the
+  changed regions of the visual input. Differences outside the changed regions
+  are reported, not reviewed.
 - The change introduces structural or pattern risk, including Tier 2 work.
 - No visual input was provided and the agent had to make a visual or interaction
   design decision that the target spec does not fully prescribe. Behavior

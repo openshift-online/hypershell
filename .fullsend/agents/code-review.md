@@ -97,6 +97,11 @@ When the spec has a mockup reference, read the mockup as intent (see
 the implementation follows the spec it informed. Reject a PR that commits files
 copied from a mockup branch.
 
+A whole-page mockup is context outside the regions the issue changes. Do not
+reject a PR because unchanged regions differ from the mockup. Do reject a PR
+that changes regions the issue does not ask to change (see "Whole-page mockups: scope to the change" in
+`skills/web-console/ui-change-flow/references/visual-input.md`).
+
 Screenshot comparison is not part of this process. Do not reject a PR for
 missing screenshot evidence.
 

@@ -59,6 +59,12 @@ before drafting the spec. Record the UI input inventory, tier, tier rationale,
 and spec decision in the spec PR body so the later code-implementation agent can
 continue the same flow.
 
+When a mockup shows a whole page, the issue text defines what changes. Spec only
+the changed regions and treat the rest as context (see "Whole-page mockups: scope to the change" in
+`skills/web-console/ui-change-flow/references/visual-input.md`). List any other
+mockup differences from production in your result `comment` under
+**Out-of-scope differences noticed**; do not spec them.
+
 #### Issue images (mockups and screenshots)
 
 The pre-script stages images attached to the issue (body and comments) before

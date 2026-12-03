@@ -59,12 +59,17 @@ When signals conflict, choose the higher tier and explain why.
 
 ### VI-003 - Visible-element inventory
 
-- **Applies to:** a page, section, table, card, detail view, navigation area, or
-  materially changed composition.
-- **Check:** inventory visible elements grouped by page region and hierarchy.
-- **Evidence:** region hierarchy and element inventory.
+- **Applies to:** the changed regions of a page, section, table, card, detail
+  view, navigation area, or materially changed composition. For a whole-page
+  mockup, find the changed regions first (see "Whole-page mockups: scope to the
+  change" in `references/visual-input.md`).
+- **Check:** inventory visible elements in the changed regions, grouped by page
+  region and hierarchy.
+- **Evidence:** the changed regions, how they were found, and their element
+  inventory.
 - **Fail when:** the implementation adds, removes, merges, or reorders visible
-  content without a spec or recorded intentional-deviation reason.
+  content in a changed region without a spec or recorded intentional-deviation
+  reason, or changes a region the work item does not ask to change.
 
 ### VI-004 - Component reuse map
 
@@ -174,6 +179,16 @@ Do not infer unseen behavior from pixels.
 - **Evidence:** selected mockup and any extension decision.
 - **Fail when:** a new competing mockup is created without a documented reason or
   a mockup depends on production code or live services.
+
+### VI-014 - Out-of-scope differences
+
+- **Applies to:** a mockup that differs from production outside the changed
+  regions.
+- **Check:** leave those regions as production has them and list each
+  difference in the result comment under **Out-of-scope differences noticed**.
+- **Evidence:** the out-of-scope list, or a statement that there were none.
+- **Fail when:** an out-of-scope difference is implemented, or silently
+  dropped from the report.
 
 ## Source migration
 

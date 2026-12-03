@@ -35,8 +35,9 @@ When signals conflict, choose the higher tier and explain why.
 Before writing implementation code, produce a concise implementation record:
 
 - classification and rationale;
-- visible-element inventory grouped by page region and hierarchy;
-- component reuse map for every visible element;
+- the changed regions (see "Whole-page mockups: scope to the change") and
+  their visible-element inventory, grouped by page region and hierarchy;
+- component reuse map for every visible element in the changed regions;
 - data contract for every visible value, including type, source, empty value,
   and whether the image uses representative sample data;
 - state contract: loading, empty, success, validation, error, partial failure,
@@ -62,6 +63,47 @@ Prefer an existing HyperShell component, then a PatternFly 6 component or
 documented pattern, then a composition of PatternFly primitives. Create a new
 shared component only after repository and PatternFly searches prove the gap.
 Do not copy screenshot spacing, colors, typography, or icons into production.
+
+## Whole-page mockups: scope to the change
+
+Developers often mock up the whole page even when only part of it changes. The
+work item text defines what changes; the rest of the mockup is context: where
+the change sits, its neighbors, and spacing. The mockup folder can be out of
+date or show future work, so a difference elsewhere is not a request.
+
+Find the changed regions, using the first source that applies:
+
+1. **A "What changed" list** in the work item (mockup-builder writes one) or
+   highlights drawn on a static image.
+2. **The mockup branch diff.** For a mockup on another branch, compare that
+   branch with this repository's default branch; changed stories and markup are
+   the change. Compare against this repository, not the fork's own default
+   branch, which can be stale (`<fork-owner>:<branch>` works for a fork):
+
+   ```bash
+   gh api "repos/<this-owner>/<repo>/compare/<default-branch>...<fork-owner>:<branch>" \
+     --jq '.files[] | select(.filename | startswith("specs/web-console/mockups/")) | .filename'
+   ```
+
+   Then read the changed files' patches (`.files[].patch`) to see exactly what
+   moved.
+3. **A comparison with production.** For a new mockup file or a static image,
+   compare it with the current production page (its production Storybook
+   stories or source). The differences that the work item text describes are
+   the change.
+
+Then:
+
+- Normalize only the changed regions in full (inventory, component map, data,
+  states, interactions, layout, wording). Note the surrounding regions only as
+  context.
+- Implement only what the work item text asks for. When the text and the
+  mockup disagree about a changed region, follow the text and say so in the
+  result.
+- Do not implement other differences between the mockup and production. List
+  them in the result `comment` as **Out-of-scope differences noticed**, one line
+  each with the region and what differs, so a person can decide. They do not
+  block the work, are not deviations, and do not trigger human review.
 
 ## Interactive mockups
 
