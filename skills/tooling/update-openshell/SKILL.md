@@ -441,8 +441,10 @@ patch is present, not that it renders correctly; run
    ```
 
    This clones the upstream tag declared in `OPENSHELL_VERSION`, replaces
-   `charts/openshell/` wholesale, and strips em-dashes (U+2014) which the
-   pre-commit hook rejects. The resulting diff will be ~48 files and thousands
+   `charts/openshell/` wholesale, and rewrites em-dashes (U+2014) to `-`
+   because the pre-commit hook rejects them. It rewrites both the raw
+   character and the `\u2014` escape, so `helm unittest` messages still match
+   the rendered `fail` messages. The resulting diff will be ~48 files and thousands
    of lines - that is expected. Every bump will look like this.
 
    It then applies the HyperShell-local chart patches from `charts/patches/`.
