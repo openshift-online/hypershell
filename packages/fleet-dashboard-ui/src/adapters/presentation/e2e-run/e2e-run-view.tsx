@@ -4,8 +4,9 @@
 // stream; the framework-free domain (../../../domain/e2e-run) does all event
 // reduction (ordering, dedup, step-state derivation), so this component only renders.
 //
-// Every status signal pairs an icon + text with any colour so colour is never the
-// sole channel (E2E-LOG-14). The four degraded states are kept distinct (E2E-LOG-10):
+// Every status signal has an icon and localized text, visible or accessible via
+// a tooltip, so colour is never the sole channel (E2E-LOG-14).
+// The four degraded states are kept distinct (E2E-LOG-10):
 // test-failed, reporting-incomplete, backend-unavailable, and live-disconnected. Log
 // content is rendered as text (React escapes it) so a record cannot inject markup.
 //
@@ -44,6 +45,7 @@ import {
   ModalHeader,
   ModalVariant,
   Spinner,
+  Tooltip,
 } from "@patternfly/react-core";
 import {
   type ThProps,
@@ -104,7 +106,7 @@ import {
   MAX_LOG_BUFFER,
   type E2eLogLine,
   type E2eDiagnosticSeverity,
-  type E2eRunAttemptItem,
+  type E2eRunAttemptGroup,
   type E2eRunDetail,
   type E2eRunEvent,
   type E2eRunsData,
@@ -298,9 +300,33 @@ function diagnosticVisual(severity: E2eDiagnosticSeverity): Visual {
   }
 }
 
-/** A status chip: icon + localized text, with colour as accent only (E2E-LOG-14). */
-function StatusChip({ visual }: { visual: Visual }): React.ReactElement {
+/** Summary icons expose their localized status on hover, focus, and to AT. */
+function StatusChip({
+  visual,
+  iconOnly = false,
+}: {
+  visual: Visual;
+  iconOnly?: boolean;
+}): React.ReactElement {
+  const intl = useIntl();
   const Icon = visual.icon;
+  if (iconOnly) {
+    const label = intl.formatMessage(visual.message);
+    return (
+      <Tooltip content={label}>
+        {/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- Keyboard focus reveals the status tooltip without presenting an inoperative button. */}
+        <span
+          className={styles.statusIcon}
+          role="img"
+          tabIndex={0}
+          aria-label={label}
+        >
+          <Icon style={{ color: visual.tone }} aria-hidden />
+        </span>
+        {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
+      </Tooltip>
+    );
+  }
   return (
     <span className={styles.inline}>
       <Icon style={{ color: visual.tone }} aria-hidden />
@@ -746,8 +772,23 @@ function RunBundleIdentity({
   );
 }
 
+function bundleRunDuration(group: E2eRunAttemptGroup, nowMs: number) {
+  let durationMs: number | null = null;
+  let hasUnavailableDuration = false;
+  for (const { run } of group.attempts) {
+    const runMs = runDurationMs(run, nowMs);
+    if (runMs === null) {
+      hasUnavailableDuration = true;
+    } else {
+      durationMs = (durationMs ?? 0) + runMs;
+    }
+  }
+  return { durationMs, hasUnavailableDuration };
+}
+
 function RunsTable({
   runs,
+  showIndividualRuns,
   promotion,
   selectedId,
   onActivate,
@@ -757,6 +798,7 @@ function RunsTable({
 }: {
   promotion?: PromotionData;
   runs: readonly E2eRunSummary[];
+  showIndividualRuns: boolean;
   selectedId: string | null;
   /** Records the trigger element for focus restoration; navigation is the link's. */
   onActivate: (event: React.MouseEvent) => void;
@@ -766,8 +808,8 @@ function RunsTable({
 }): React.ReactElement {
   const intl = useIntl();
   // Per-group explicit expand/collapse overrides. A group with no override
-  // follows the auto-open default (open while it owns the selected older
-  // attempt); once the user toggles a group their choice wins, so a group opened
+  // follows the auto-open default (open while it owns the selected run).
+  // Once the user toggles a group their choice wins, so a group opened
   // by selecting a nested attempt can still be collapsed even while its drawer is
   // open and the selection persists (FLT-NAV-12).
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -776,18 +818,39 @@ function RunsTable({
   const setGroupExpanded = useCallback((groupKey: string, value: boolean) => {
     setOverrides((prev) => new Map(prev).set(groupKey, value));
   }, []);
-  const attemptGroups = useMemo(
-    () => groupRunAttempts(runs, promotion),
-    [runs, promotion],
+  const rows = useMemo<
+    {
+      run: E2eRunSummary;
+      verdict: E2eVerdict;
+      group: E2eRunAttemptGroup | null;
+    }[]
+  >(
+    () =>
+      showIndividualRuns
+        ? runs.map((run) => ({ run, verdict: run.verdict, group: null }))
+        : groupRunAttempts(runs, promotion).map((group) => ({
+            run: group.latest.run,
+            verdict: group.verdict,
+            group,
+          })),
+    [runs, promotion, showIndividualRuns],
   );
-  const { sorted: groups, column } = useTableSort(
-    attemptGroups,
-    ({ latest: { run } }) => [
+  const { sorted, column } = useTableSort(
+    rows.map((row) => ({
+      ...row,
+      ...(row.group
+        ? bundleRunDuration(row.group, nowMs)
+        : {
+            durationMs: runDurationMs(row.run, nowMs),
+            hasUnavailableDuration: false,
+          }),
+    })),
+    ({ run, verdict, durationMs }) => [
       run.revision,
       run.runId,
       Date.parse(run.startedAt),
-      runDurationMs(run, nowMs),
-      run.verdict,
+      durationMs,
+      verdict,
       runBundle(run, promotion)?.version ?? null,
       runTargetInstance(run, promotion) ?? run.cluster,
     ],
@@ -796,36 +859,26 @@ function RunsTable({
     2,
   );
 
-  const renderAttemptRow = (
-    item: E2eRunAttemptItem,
-    opts: {
-      readonly groupKey: string;
-      readonly totalAttempts: number;
-      readonly isParent: boolean;
-      readonly isExpanded: boolean;
-    },
+  const renderRunRow = (
+    run: E2eRunSummary,
+    attempt?: { number: number; isExpanded: boolean },
   ): React.ReactElement => {
-    const { run, attemptNumber } = item;
     const selected = run.id === selectedId;
-    const hasOlder = opts.totalAttempts > 1;
-    const olderCount = opts.totalAttempts - 1;
-    const collapsed = !opts.isParent && !opts.isExpanded;
+    const collapsed = attempt?.isExpanded === false;
     const rowClasses = [
+      attempt ? styles.nestedAttemptRow : "",
       selected ? styles.selectedRow : "",
-      !opts.isParent ? styles.nestedAttemptRow : "",
       collapsed ? styles.collapsedAttemptRow : "",
     ]
-      .filter((c) => c !== "")
+      .filter(Boolean)
       .join(" ");
-    // Nested cells reveal with motion (height + padding animate between the
-    // collapsed and open states); the parent row renders its content directly.
     const reveal = (node: React.ReactNode): React.ReactNode =>
-      opts.isParent ? (
-        node
-      ) : (
+      attempt ? (
         <div className={styles.attemptReveal}>
           <div className={styles.attemptRevealInner}>{node}</div>
         </div>
+      ) : (
+        node
       );
     return (
       <Tr
@@ -833,10 +886,12 @@ function RunsTable({
         isRowSelected={selected}
         inert={collapsed}
         aria-hidden={collapsed || undefined}
-        className={rowClasses !== "" ? rowClasses : undefined}
+        className={rowClasses}
       >
         <Td dataLabel={intl.formatMessage(messages.e2eColumnBundle)}>
-          {reveal(<RunBundleIdentity bundle={runBundle(run, promotion)} />)}
+          {attempt ? null : (
+            <RunBundleIdentity bundle={runBundle(run, promotion)} />
+          )}
         </Td>
         <Td dataLabel={intl.formatMessage(messages.e2eColumnTarget)}>
           {reveal(
@@ -872,51 +927,17 @@ function RunsTable({
         <Td dataLabel={intl.formatMessage(messages.e2eColumnAttempt)}>
           {reveal(
             <span className={styles.attemptCell}>
-              {opts.isParent && hasOlder ? (
-                <Button
-                  variant="plain"
-                  size="sm"
-                  isInline
-                  aria-expanded={opts.isExpanded}
-                  aria-label={intl.formatMessage(messages.e2eAttemptsToggle, {
-                    expanded: String(opts.isExpanded),
-                    count: olderCount,
-                  })}
-                  onClick={() => {
-                    setGroupExpanded(opts.groupKey, !opts.isExpanded);
-                  }}
-                  icon={
-                    <AngleRightIcon
-                      className={[
-                        styles.chevron,
-                        opts.isExpanded ? styles.chevronOpen : "",
-                      ]
-                        .filter((c) => c !== "")
-                        .join(" ")}
-                    />
-                  }
-                />
-              ) : null}
-              <span title={run.runId}>
-                {opts.isParent ? (
-                  <FormattedMessage {...messages.e2eAttemptMostRecent} />
-                ) : (
-                  intl.formatMessage(messages.e2eAttemptNumber, {
-                    number: attemptNumber,
-                  })
-                )}
-              </span>
-              <code className={styles.attemptId} title={run.runId}>
-                {run.runId.slice(0, 8)}
-              </code>
-              {opts.isParent && hasOlder ? (
+              {attempt ? (
                 <Label isCompact>
                   <FormattedMessage
-                    {...messages.e2eAttemptCount}
-                    values={{ count: opts.totalAttempts }}
+                    {...messages.e2eAttemptNumber}
+                    values={{ number: attempt.number }}
                   />
                 </Label>
               ) : null}
+              <code className={styles.attemptId} title={run.runId}>
+                {run.runId.slice(0, 8)}
+              </code>
             </span>,
           )}
         </Td>
@@ -974,33 +995,120 @@ function RunsTable({
           </Th>
         </Tr>
       </Thead>
-      {groups.map((group) => {
-        const hasOlder = group.attempts.length > 1;
-        const olderSelected = group.attempts
-          .slice(1)
-          .some((item) => item.run.id === selectedId);
-        const isExpanded = overrides.get(group.key) ?? olderSelected;
-        return (
-          <Tbody key={group.key}>
-            {renderAttemptRow(group.latest, {
-              groupKey: group.key,
-              totalAttempts: group.attempts.length,
-              isParent: true,
-              isExpanded,
-            })}
-            {hasOlder
-              ? group.attempts.slice(1).map((item) =>
-                  renderAttemptRow(item, {
-                    groupKey: group.key,
-                    totalAttempts: group.attempts.length,
-                    isParent: false,
-                    isExpanded,
-                  }),
-                )
-              : null}
-          </Tbody>
-        );
-      })}
+      {showIndividualRuns ? (
+        <Tbody>{sorted.map(({ run }) => renderRunRow(run))}</Tbody>
+      ) : (
+        sorted.map(({ group, durationMs, hasUnavailableDuration }) => {
+          if (!group) return null;
+          const selected = group.attempts.some(
+            (item) => item.run.id === selectedId,
+          );
+          const isExpanded = overrides.get(group.key) ?? selected;
+          const toggleLabel = intl.formatMessage(messages.e2eAttemptsToggle, {
+            expanded: String(isExpanded),
+            count: group.attempts.length,
+          });
+          return (
+            <Tbody key={group.key}>
+              <Tr>
+                <Td dataLabel={intl.formatMessage(messages.e2eColumnBundle)}>
+                  <span className={styles.bundleSummary}>
+                    <Button
+                      variant="plain"
+                      size="sm"
+                      isInline
+                      aria-expanded={isExpanded}
+                      aria-label={toggleLabel}
+                      onClick={() => {
+                        setGroupExpanded(group.key, !isExpanded);
+                      }}
+                      icon={
+                        <AngleRightIcon
+                          className={[
+                            styles.chevron,
+                            isExpanded ? styles.chevronOpen : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                        />
+                      }
+                    />
+                    <RunBundleIdentity
+                      bundle={runBundle(group.latest.run, promotion)}
+                    />
+                  </span>
+                </Td>
+                <Td dataLabel={intl.formatMessage(messages.e2eColumnTarget)}>
+                  <div className={styles.environmentSummaries}>
+                    {group.targets.map((run) => {
+                      const instance = runTargetInstance(run, promotion);
+                      return (
+                        <div key={run.id} className={styles.environmentSummary}>
+                          <span>
+                            {instance ?? run.cluster}
+                            {instance ? null : (
+                              <small className={styles.instance}>
+                                {run.namespace}
+                              </small>
+                            )}
+                          </span>
+                          <StatusChip
+                            iconOnly
+                            visual={
+                              isRunning(run)
+                                ? stepStateVisual("running")
+                                : verdictVisual(run.verdict)
+                            }
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </Td>
+                <Td dataLabel={intl.formatMessage(messages.e2eColumnRevision)}>
+                  <FormattedMessage {...messages.valueNone} />
+                </Td>
+                <Td dataLabel={intl.formatMessage(messages.e2eColumnAttempt)}>
+                  <Label isCompact>
+                    <FormattedMessage
+                      {...messages.e2eAttemptCount}
+                      values={{ count: group.attempts.length }}
+                    />
+                  </Label>
+                </Td>
+                <Td dataLabel={intl.formatMessage(messages.e2eColumnStarted)}>
+                  {formatAgo(intl, group.latest.run.startedAt, nowMs)}
+                </Td>
+                <Td dataLabel={intl.formatMessage(messages.e2eColumnDuration)}>
+                  {durationMs === null ? (
+                    <FormattedMessage {...messages.valueNone} />
+                  ) : (
+                    <FormattedMessage
+                      {...(hasUnavailableDuration
+                        ? messages.e2ePartialBundleDuration
+                        : messages.e2eBundleDuration)}
+                      values={{ duration: formatDuration(intl, durationMs) }}
+                    />
+                  )}
+                </Td>
+                <Td dataLabel={intl.formatMessage(messages.e2eColumnVerdict)}>
+                  <StatusChip
+                    visual={
+                      group.verdict === "unknown" &&
+                      group.targets.some(isRunning)
+                        ? stepStateVisual("running")
+                        : verdictVisual(group.verdict)
+                    }
+                  />
+                </Td>
+              </Tr>
+              {group.attempts.map(({ run, attemptNumber }) =>
+                renderRunRow(run, { number: attemptNumber, isExpanded }),
+              )}
+            </Tbody>
+          );
+        })
+      )}
     </Table>
   );
 }
@@ -2244,6 +2352,7 @@ export function E2eRunView(props: E2eRunViewProps): React.ReactElement {
                 <RunsTable
                   promotion={props.promotion}
                   runs={runs}
+                  showIndividualRuns={search !== ""}
                   selectedId={selectedId}
                   onActivate={(event) => {
                     // Record the trigger for focus restoration on close; the link

@@ -3,10 +3,12 @@ package serviceaccountprovisioner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -30,6 +32,83 @@ func TestProvisionReturnsOneTimeCredentialAndMapsDesiredState(t *testing.T) {
 	if provider.lastSpec.ClientID != "client-id" || provider.lastSpec.GatewayID != "gateway-id" ||
 		provider.lastSpec.Role != "openshell-user" || provider.lastSpec.AccessTokenLifetimeSeconds != 300 {
 		t.Fatalf("provider spec = %#v", provider.lastSpec)
+	}
+}
+
+func TestBootstrapDefaultWorkspaceForwardsRequestAndMapsErrorsSafely(t *testing.T) {
+	bootstrapper := &fakeBootstrapper{err: errors.New("token response contained super-secret")}
+	server := NewServerWithDefaultWorkspace(&fakeProvider{configured: true}, bootstrapper)
+	_, err := server.BootstrapDefaultWorkspace(t.Context(), &pb.BootstrapDefaultWorkspaceRequest{
+		GatewayId: "gateway-id", GatewayNamespace: "gateway-namespace",
+		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
+		GatewayClientId: "gateway-client", Subject: "subject-id", SubjectType: "user", Role: "user",
+		GatewayClusterId: "aws-spoke",
+	})
+	if status.Code(err) != codes.Internal {
+		t.Fatalf("BootstrapDefaultWorkspace() code = %s, want Internal", status.Code(err))
+	}
+	if strings.Contains(err.Error(), "super-secret") {
+		t.Fatalf("BootstrapDefaultWorkspace() exposed details: %v", err)
+	}
+	want := defaultworkspace.MemberRequest{
+		AdminSpec: defaultworkspace.AdminSpec{
+			GatewayID: "gateway-id", GatewayNamespace: "gateway-namespace",
+			Issuer: "https://issuer.example/realms/hypershell", GatewayClientID: "gateway-client",
+		},
+		Endpoint: "https://gateway.example:443", GatewayClusterID: "aws-spoke", Subject: "subject-id",
+		SubjectType: "user", Role: "user",
+	}
+	if bootstrapper.request != want {
+		t.Fatalf("bootstrapper request = %#v, want %#v", bootstrapper.request, want)
+	}
+}
+
+func TestListWorkspaceMembershipsForwardsGatewayCluster(t *testing.T) {
+	bootstrapper := &fakeBootstrapper{}
+	server := NewServerWithDefaultWorkspace(&fakeProvider{configured: true}, bootstrapper)
+
+	if _, err := server.ListWorkspaceMemberships(t.Context(), &pb.ListWorkspaceMembershipsRequest{
+		GatewayId: "gateway-id", GatewayNamespace: "gateway-namespace",
+		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
+		GatewayClientId: "gateway-client", GatewayClusterId: "aws-spoke",
+	}); err != nil {
+		t.Fatalf("ListWorkspaceMemberships() error = %v", err)
+	}
+	if bootstrapper.visibilityRequest.GatewayClusterID != "aws-spoke" ||
+		bootstrapper.visibilityRequest.Endpoint != "https://gateway.example:443" {
+		t.Fatalf("visibility request = %#v", bootstrapper.visibilityRequest)
+	}
+}
+
+func TestUnregisteredControlPlaneIsRetryable(t *testing.T) {
+	err := defaultWorkspaceError(fmt.Errorf("route: %w", defaultworkspace.ErrControlPlaneNotRegistered))
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("defaultWorkspaceError() code = %s, want Unavailable", status.Code(err))
+	}
+}
+
+func TestBootstrapDefaultWorkspaceMapsInvalidRequestsToInvalidArgument(t *testing.T) {
+	bootstrapper := &fakeBootstrapper{err: defaultworkspace.ErrInvalidRequest}
+	server := NewServerWithDefaultWorkspace(&fakeProvider{configured: true}, bootstrapper)
+
+	_, err := server.BootstrapDefaultWorkspace(t.Context(), &pb.BootstrapDefaultWorkspaceRequest{
+		GatewayId: "gateway-id", GatewayNamespace: "gateway-namespace",
+		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
+		GatewayClientId: "gateway-client", Subject: "subject-id", SubjectType: "robot", Role: "user",
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("BootstrapDefaultWorkspace() code = %s, want InvalidArgument", status.Code(err))
+	}
+}
+
+func TestDefaultWorkspaceErrorReturnsOnlyRecognizedFailureStage(t *testing.T) {
+	err := defaultWorkspaceError(&defaultworkspace.BootstrapError{
+		Reason: pb.BootstrapGatewayDenied,
+		Cause:  status.Error(codes.PermissionDenied, "upstream returned super-secret"),
+	})
+	if status.Code(err) != codes.Internal || strings.Contains(err.Error(), "super-secret") ||
+		pb.BootstrapFailureMessage(err) != "The OpenShell gateway denied the bootstrap admin's request to add a default workspace member." {
+		t.Fatalf("defaultWorkspaceError() = %v", err)
 	}
 }
 
@@ -93,6 +172,28 @@ type fakeProvider struct {
 	lastUUID             string
 	lastGatewayID        string
 	lastServiceAccountID string
+}
+
+type fakeBootstrapper struct {
+	request           defaultworkspace.MemberRequest
+	visibilityRequest defaultworkspace.VisibilityRequest
+	err               error
+}
+
+func (f *fakeBootstrapper) Configured() bool { return true }
+
+func (f *fakeBootstrapper) AddMember(_ context.Context, request defaultworkspace.MemberRequest) error {
+	f.request = request
+	return f.err
+}
+
+func (f *fakeBootstrapper) ListWorkspaceMemberships(context.Context, defaultworkspace.VisibilityRequest) ([]defaultworkspace.WorkspaceMembership, error) {
+	return nil, f.err
+}
+
+func (f *fakeBootstrapper) ListWorkspaceVisibility(_ context.Context, request defaultworkspace.VisibilityRequest) (defaultworkspace.WorkspaceVisibility, error) {
+	f.visibilityRequest = request
+	return defaultworkspace.WorkspaceVisibility{}, f.err
 }
 
 func (f *fakeProvider) Configured() bool { return f.configured }

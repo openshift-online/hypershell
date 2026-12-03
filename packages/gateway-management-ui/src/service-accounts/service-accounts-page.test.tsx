@@ -6,10 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   GatewayOperationError,
+  type GatewayAccessGrantRecord,
   type GatewayOperations,
   type OpenShellGatewayServiceAccountRecord,
 } from "../application/gateway-types";
-import { GatewayUiProvider } from "../gateway-ui-provider";
+import {
+  GatewayUiProvider,
+  type GatewayUiCurrentUser,
+} from "../gateway-ui-provider";
 import { ServiceAccountsPage } from "./service-accounts-page";
 
 const account: OpenShellGatewayServiceAccountRecord = {
@@ -25,6 +29,7 @@ const account: OpenShellGatewayServiceAccountRecord = {
   status: "ready",
   subject: "service-account-subject",
   updatedAt: "2026-08-21T12:00:00Z",
+  workspaces: [],
 };
 const connection = {
   accessTokenLifetimeSeconds: 300,
@@ -52,6 +57,7 @@ const mocks = vi.hoisted(() => ({
   delete: vi.fn(),
   get: vi.fn(),
   list: vi.fn(),
+  listAccess: vi.fn(),
   revoke: vi.fn(),
   updateRole: vi.fn(),
 }));
@@ -60,7 +66,7 @@ const operations: GatewayOperations = {
   changeGatewayAccessRole: vi.fn(),
   createOpenShellGatewayServiceAccount: mocks.create,
   grantGatewayAccess: vi.fn(),
-  listGatewayAccess: vi.fn(),
+  listGatewayAccess: mocks.listAccess,
   revokeGatewayAccess: vi.fn(),
   searchGatewayDirectory: vi.fn(),
   deleteOpenShellGatewayServiceAccount: mocks.delete,
@@ -87,10 +93,11 @@ function page(
     page: 1,
     size: 20,
     total: items.length,
+    workspaceVisibility: { status: "available" } as const,
   };
 }
 
-function renderPage() {
+function renderPage(currentUser?: GatewayUiCurrentUser) {
   const queryClient = new QueryClient({
     defaultOptions: {
       mutations: { retry: false },
@@ -102,6 +109,7 @@ function renderPage() {
       <IntlProvider locale="en">
         <QueryClientProvider client={queryClient}>
           <GatewayUiProvider
+            currentUser={currentUser}
             gateways={operations}
             navigation={{
               collectionHref: "/",
@@ -141,6 +149,7 @@ describe("ServiceAccountsPage", () => {
     renderPage();
 
     expect(await screen.findByText("deploy-bot")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
     await user.click(
       screen.getByRole("button", { name: "View account details" }),
     );
@@ -171,6 +180,171 @@ describe("ServiceAccountsPage", () => {
     );
   });
 
+  // Verifies: GTW-BOOT-08.03
+  it("shows service accounts with a warning when workspace memberships are unavailable", async () => {
+    mocks.list.mockResolvedValue({
+      ...page([
+        { ...account, name: "admin-bot" },
+        {
+          ...account,
+          id: "account-2",
+          name: "user-bot",
+          role: "openshell-user",
+          workspaces: [],
+        },
+      ]),
+      workspaceVisibility: { status: "unavailable" },
+    });
+    renderPage();
+
+    expect(await screen.findByText("user-bot")).toBeTruthy();
+    expect(screen.getByText("admin-bot")).toBeTruthy();
+    expect(
+      screen.getByText("Workspace memberships can't be shown right now"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(
+      screen.queryByText("Service accounts could not be loaded"),
+    ).toBeNull();
+  });
+
+  it("renders workspace memberships for user service accounts only", async () => {
+    mocks.list.mockResolvedValue(
+      page([
+        { ...account, name: "admin-bot" },
+        {
+          ...account,
+          id: "account-2",
+          name: "user-bot",
+          role: "openshell-user",
+          workspaces: ["billing", "default"],
+        },
+      ]),
+    );
+    renderPage();
+
+    expect(await screen.findByText("admin-bot")).toBeTruthy();
+    expect(screen.getByText("user-bot")).toBeTruthy();
+    expect(screen.getByText("All workspaces")).toBeTruthy();
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual(["billing", "default"]);
+    expect(screen.queryByText("None")).toBeNull();
+    expect(
+      screen.getAllByRole("columnheader").map((header) => header.textContent),
+    ).toEqual([
+      "Service account name",
+      "OpenShell role",
+      "Status",
+      "Expiration",
+      "Workspaces",
+      "Actions",
+    ]);
+    const expectedWidths: Record<string, string> = {
+      "Service account name": "25",
+      Status: "15",
+      Workspaces: "50",
+    };
+    Object.entries(expectedWidths).forEach(([name, width]) => {
+      expect(screen.getByRole("columnheader", { name }).className).toContain(
+        `pf-m-width-${width}`,
+      );
+    });
+  });
+
+  it.each(["before submission", "after a bootstrap failure"])(
+    "allows a user service account to opt out of default-workspace membership %s",
+    async (when) => {
+      const userAccount = { ...account, role: "openshell-user" as const };
+      mocks.create.mockResolvedValue({
+        credential: { ...connection, clientSecret: "literal-client-secret" },
+        serviceAccount: userAccount,
+      });
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText("deploy-bot");
+
+      await user.click(
+        screen.getByRole("button", { name: "Create service account" }),
+      );
+      const createDialog = screen.getByRole("dialog", {
+        name: "Create service account",
+      });
+      await user.type(
+        within(createDialog).getByRole("textbox", {
+          name: "Service account name",
+        }),
+        "release-bot",
+      );
+      const defaultWorkspace = within(createDialog).getByRole("checkbox", {
+        name: "Automatically add this service account to the default workspace",
+      });
+      const roleButton = within(createDialog).getByRole("button", {
+        name: "OpenShell role",
+      });
+      expect(
+        roleButton.compareDocumentPosition(defaultWorkspace) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
+      const createButton = within(createDialog).getByRole("button", {
+        name: "Create service account",
+      });
+      if (when === "after a bootstrap failure") {
+        const detail =
+          "HyperShell could not sign in to Keycloak as the gateway's bootstrap admin.";
+        mocks.create.mockRejectedValueOnce(
+          new GatewayOperationError("unavailable", {
+            code: "default-workspace-bootstrap-failed",
+            detail,
+          }),
+        );
+        await user.click(createButton);
+        expect(await within(createDialog).findByText(detail)).toBeTruthy();
+        expect(mocks.create).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({
+            name: "release-bot",
+            skipDefaultWorkspaceBootstrap: false,
+          }),
+        );
+        await user.click(
+          within(createDialog).getByRole("button", {
+            name: "Retry without adding to the default workspace",
+          }),
+        );
+        expect(mocks.create).toHaveBeenCalledTimes(2);
+      } else {
+        await user.click(defaultWorkspace);
+        await user.click(createButton);
+      }
+
+      await waitFor(() => {
+        expect(mocks.create).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({
+            name: "release-bot",
+            role: "openshell-user",
+            skipDefaultWorkspaceBootstrap: true,
+          }),
+        );
+      });
+      const setupDialog = await screen.findByRole("dialog", {
+        name: "Set up deploy-bot",
+      });
+      expect(setupDialog.textContent).toContain(
+        "Service account created without default-workspace access.",
+      );
+    },
+  );
+
   // Verifies: OSG-SACC-11.03
   it("keeps the one-time secret local while completing setup", async () => {
     const user = userEvent.setup();
@@ -200,7 +374,7 @@ describe("ServiceAccountsPage", () => {
     );
     expect(
       screen.getByText(
-        "Can authenticate as openshell-user. A gateway administrator must separately add its subject to each workspace it needs.",
+        "Can authenticate as openshell-user. Choose whether to add it to the default workspace.",
       ),
     ).toBeTruthy();
     const adminDescription = screen.getByText(
@@ -235,6 +409,7 @@ describe("ServiceAccountsPage", () => {
           description: "Publishes releases",
           name: "release-bot",
           role: "openshell-admin",
+          skipDefaultWorkspaceBootstrap: false,
         }),
       );
     });
@@ -527,9 +702,16 @@ describe("ServiceAccountsPage", () => {
     expect(setupDialog.textContent).toContain(
       "This stable ID is the JWT subject (sub).",
     );
+    expect(setupDialog.textContent).toContain(
+      "Service account created. It can now use the default workspace.",
+    );
+    const collapsedCommand = setupDialog.querySelector("[hidden]");
+    expect(collapsedCommand?.textContent).toContain(
+      "openshell workspace member add",
+    );
     await user.click(
       within(setupDialog).getByRole("button", {
-        name: "Grant workspace access",
+        name: "Advanced: add to another workspace",
       }),
     );
     expect(setupDialog.textContent).toContain("openshell workspace member add");
@@ -691,5 +873,97 @@ describe("ServiceAccountsPage", () => {
       serviceAccount: account,
     });
     addSpy.mockRestore();
+  });
+
+  describe("when the service-account list returns not found", () => {
+    const ownerGrant: GatewayAccessGrantRecord = {
+      grantedAt: "2026-08-21T12:00:00Z",
+      role: "owner",
+      roleBindingId: "binding-1",
+      userId: "user-2",
+      username: "gateway-owner",
+      workspaces: [],
+    };
+    function accessPage(items: readonly GatewayAccessGrantRecord[]) {
+      return {
+        capabilities: {
+          callerRole: "owner" as const,
+          canManageAccess: true,
+          canManageOwners: true,
+        },
+        items,
+        page: 1,
+        size: 100,
+        total: items.length,
+        workspaceVisibility: { status: "available" } as const,
+        workspaces: [],
+      };
+    }
+
+    beforeEach(() => {
+      mocks.list.mockRejectedValue(new GatewayOperationError("not-found"));
+    });
+
+    // Verifies: WEB-GLIS-27.01
+    it("explains that the caller needs a gateway role when they hold none", async () => {
+      mocks.listAccess.mockResolvedValue(accessPage([ownerGrant]));
+
+      renderPage({ isPlatformAdmin: true, username: "Platform-Admin" });
+
+      expect(
+        await screen.findByText(
+          "You do not have access to this gateway's service accounts",
+        ),
+      ).toBeTruthy();
+      expect(mocks.listAccess).toHaveBeenCalledWith(
+        "gateway-1",
+        expect.objectContaining({ page: 1, search: "platform-admin" }),
+        expect.anything(),
+      );
+      expect(
+        screen.queryByText("Service accounts could not be loaded"),
+      ).toBeNull();
+    });
+
+    // Verifies: WEB-GLIS-27.02
+    it("keeps the load error when the caller holds a gateway role", async () => {
+      mocks.listAccess.mockResolvedValue(
+        accessPage([{ ...ownerGrant, username: "platform-admin" }]),
+      );
+
+      renderPage({ isPlatformAdmin: true, username: "platform-admin" });
+
+      expect(
+        await screen.findByText("Service accounts could not be loaded"),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText(
+          "You do not have access to this gateway's service accounts",
+        ),
+      ).toBeNull();
+    });
+
+    // Verifies: WEB-GLIS-27.03
+    it("keeps the load error when the access check fails", async () => {
+      mocks.listAccess.mockRejectedValue(
+        new GatewayOperationError("not-found"),
+      );
+
+      renderPage({ username: "someone" });
+
+      expect(
+        await screen.findByText("Service accounts could not be loaded"),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-GLIS-27.03
+    it("keeps the load error without a signed-in username", async () => {
+      renderPage();
+
+      expect(
+        await screen.findByText("Service accounts could not be loaded"),
+      ).toBeTruthy();
+      expect(mocks.listAccess).not.toHaveBeenCalled();
+    });
   });
 });

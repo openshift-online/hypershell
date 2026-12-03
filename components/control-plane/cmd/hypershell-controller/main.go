@@ -26,6 +26,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/secretstore"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/auth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/directory"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/exposure"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
@@ -34,8 +35,11 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/logging"
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/policyevents"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/prober"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/reconciler"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/registration"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/selfcheck"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountprovisioner"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/supervisor"
@@ -144,8 +148,36 @@ func fatal(msg string, args ...any) {
 	os.Exit(1)
 }
 
+// runProbe runs the control-plane image in its probe mode (OBS-PRB-10): it starts
+// only the outside prober (OBS-PRB-03 to OBS-PRB-05) and its metrics endpoint
+// (OBS-PRB-07). It authenticates with the keyless prober identity (OBS-PRB-06)
+// and never starts the reconciler, the gRPC watch streams, gateway database
+// provisioning, or Helm-based gateway management.
+func runProbe() {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	slog.InfoContext(ctx, "hypershell-controller starting in probe mode", buildInfo()...)
+	if err := prober.Run(ctx); err != nil {
+		fatal("Prober failed", "error", err)
+	}
+	slog.InfoContext(ctx, "hypershell-controller probe mode stopped")
+}
+
 func main() {
 	installLogging()
+
+	// Subcommand dispatch (OBS-PRB-10): `hypershell-controller probe` runs ONLY
+	// the outside prober - the probe loops and the metrics endpoint - and returns
+	// without loading or validating any reconciler-only configuration. A
+	// misconfiguration of the reconciler's preconditions (for example the gateway
+	// database admin credentials) therefore cannot block the probe mode from
+	// starting (OBS-PRB-10.02). With no subcommand the process runs the controller
+	// (the reconciler) exactly as before.
+	if len(os.Args) > 1 && os.Args[1] == "probe" {
+		runProbe()
+		return
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -352,8 +384,14 @@ func main() {
 		})
 	}
 
+	var defaultWorkspaceBootstrapper *defaultworkspace.Manager
 	if cfg.ServiceAccountProvisionerAddress != "" {
-		provisionerServer := serviceaccountprovisioner.NewServer(serviceAccountProvider)
+		if serviceAccountProvider != nil && clientset != nil {
+			defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
+				serviceAccountProvider, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
+			)
+		}
+		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
 		transportConfig := serviceaccountprovisioner.TransportConfig{
 			Address: cfg.ServiceAccountProvisionerAddress,
 		}
@@ -391,10 +429,30 @@ func main() {
 		}
 		fatal("Managed-cluster registration failed", "error", regErr)
 	}
+	if defaultWorkspaceBootstrapper != nil {
+		// Workspace calls for gateways on other clusters go through their public
+		// route; this tells the bootstrapper which gateways are local.
+		defaultWorkspaceBootstrapper.SetLocalClusterID(clusterID)
+	}
 	slog.InfoContext(ctx, "Registered managed cluster, scoping gateway watch, seed, health, sandbox counts, and namespace GC to it",
 		"cluster_id", clusterID,
 		"managed_cluster", cfg.ManagedClusterName,
 	)
+
+	// Fleet defaults (PLAT-PGP-08) are configured once, on the api-server, and
+	// arrive through PlatformPolicySettings; the bundle reconciler and the
+	// sidecar provider share the last received value.
+	policyDefaults := reconciler.NewFleetDefaultsSource(conn)
+	// The bundle reconciler is built up front so the gateway reconciler can
+	// write a gateway's bundle before its Helm apply (PLAT-PGP-12.03); it is
+	// started below with the policy event endpoint.
+	var appliedRevisions *reconciler.AppliedRevisions
+	var policyReconciler *reconciler.PolicyBundleReconciler
+	if cfg.PolicyEnabled && clientset != nil {
+		appliedRevisions = reconciler.NewAppliedRevisions()
+		policyReconciler = reconciler.NewPolicyBundleReconciler(clientset, conn, clusterID, policyDefaults,
+			cfg.PolicyCanaryEnabled, cfg.PolicyResyncInterval, appliedRevisions)
+	}
 
 	if clientset != nil && dynamicClient != nil {
 		gr, grErr := reconciler.NewGatewayReconciler(
@@ -409,15 +467,40 @@ func main() {
 			clusterID,
 			cfg.GatewayResources,
 			cfg.SandboxRuntimeClass,
+			cfg.AllowedPodLabels,
 			cfg.ClusterPlatform,
 			cfg.OperatorWorkspace,
 			cfg.OperatorNamespaceLabelKey,
 			cfg.OperatorSandboxRuntimeClass,
+			defaultWorkspaceBootstrapper,
 		)
 		if grErr != nil {
 			slog.WarnContext(ctx, "Gateway reconciler disabled", "error", grErr)
 			gatewayReconciler = reconciler.NewStubGatewayReconciler()
 		} else {
+			// The controller's own image: the policy interceptor sidecar runs it
+			// (PLAT-PGP-09), and it is the deployed_bundle fallback (PLAT-DATA-34).
+			podName := os.Getenv("HYPERSHELL_POD_NAME")
+			if podName == "" {
+				// A pod's hostname is its name unless the spec overrides it.
+				podName, _ = os.Hostname()
+			}
+			ownImage, imgErr := reconciler.OwnImage(ctx, clientset, cfg.Namespace, podName, "controller")
+			if imgErr != nil && cfg.ReleaseBundle == "" && !cfg.PolicyEnabled {
+				slog.WarnContext(ctx, "Cannot read the controller's own image; deployed_bundle is not recorded", "error", imgErr)
+			}
+			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
+			gr.SetDeployedBundle(deployedBundle)
+			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
+			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
+			if cfg.PolicyEnabled {
+				if imgErr != nil {
+					fatal("Platform gateway policy is enabled but the controller cannot read its own image", "error", imgErr)
+				}
+				gr.SetPolicyInterceptor(reconciler.NewPolicyInterceptorProvider(ownImage, cfg.PolicyEventsAddress, cfg.PolicyConsoleURL, policyDefaults), policyDefaults)
+				gr.SetPolicyBundleWriter(policyReconciler.EnsureGatewayBundle)
+				slog.InfoContext(ctx, "Policy interceptor sidecar enabled", "image", ownImage)
+			}
 			gatewayReconciler = gr
 		}
 	} else {
@@ -430,11 +513,52 @@ func main() {
 	// registered cluster identity.
 	gatewayQueue := watcher.NewGatewayReconcileQueue(ctx, gatewayReconciler, cfg.GatewayReconcileWorkers)
 	defer gatewayQueue.Stop()
+	// A fleet-defaults change rolls gateway pods (PLAT-PGP-08.04): re-drive
+	// every known gateway through the queue; the reconciler's defaults-hash
+	// drift check re-renders the converged ones, bounded by the worker count.
+	policyDefaults.OnChange(func(previousHash, newHash string) {
+		n := gatewayQueue.RequeueAll()
+		slog.InfoContext(ctx, "Fleet policy defaults changed; re-enqueued gateways for re-render",
+			"previous_hash", previousHash, "hash", newHash, "gateways", n)
+	})
 
 	watchCount := 3 // managed clusters, gateways, agent runtimes
 	if kcClient != nil {
 		watchCount++ // role bindings
 	}
+
+	// On-cluster self-healthcheck: a continuous reconciler runs the bounded check
+	// catalog with the control plane's in-cluster credentials, computes a rich
+	// per-check verdict, publishes it for the heartbeat to carry to the hub
+	// (PLAT-HLTH-05), and exports the low-cardinality health gauges (OBS-CPL-12).
+	// It runs independently of the primary reconcilers and never aborts the run on
+	// a single failing check (PLAT-HLTH-01). The holder is wired as the
+	// registration client's health provider before the heartbeat loop starts, so
+	// every heartbeat carries the latest verdict; a health-less heartbeat (before
+	// the first verdict) preserves the stored verdict on the hub (PLAT-CLUS-16.02).
+	var selfCheckKube kubernetes.Interface
+	if clientset != nil {
+		selfCheckKube = clientset
+	}
+	selfCheckHolder := selfcheck.NewHolder()
+	selfCheckImages := gateway.StaticImageDefaults{}
+	selfCheckReconciler := selfcheck.NewReconciler(
+		selfcheck.BuildCatalog(selfcheck.Deps{
+			Clientset:        selfCheckKube,
+			Namespace:        cfg.Namespace,
+			OIDCIssuer:       cfg.OIDCIssuer,
+			DatabaseAdminDir: cfg.GatewayDatabaseAdminDir,
+			GatewayImage:     selfCheckImages.DefaultGatewayImage(),
+			SupervisorImage:  selfCheckImages.DefaultSupervisorImage(),
+			SandboxImage:     selfCheckImages.DefaultSandboxRuntimeImage(),
+		}),
+		cfg.SelfCheckInterval,
+		cfg.ManagedClusterName,
+		selfCheckHolder,
+	)
+	regClient.WithHealthProvider(selfCheckHolder)
+	supervise("managed-cluster self-check reconciler", selfCheckReconciler.Run)
+	slog.InfoContext(ctx, "Managed-cluster self-check reconciler launched", "interval", cfg.SelfCheckInterval.String())
 
 	// Heartbeat: re-register every 60s to update last_seen_at on the hub.
 	go func() {
@@ -554,6 +678,29 @@ func main() {
 		slog.InfoContext(ctx, "CI trust reconciler launched (CIProvider + CITrust watches)", "token_exchange_mode", cfg.CITokenExchangeMode, "workspace_provisioning", cfg.CIWorkspaceProvisioningEnabled)
 	} else {
 		slog.InfoContext(ctx, "CI trust reconciler disabled", "setting", "HYPERSHELL_CI_TRUST_ENABLED=false")
+	}
+
+	// Platform gateway policy distribution and event ingest (CTRL-CORE-22): the
+	// per-gateway bundle reconcile and the in-cluster ReportPolicyEvents
+	// endpoint the interceptor sidecars report to.
+	if policyReconciler != nil {
+		supervise("policy bundle reconciler", policyReconciler.Run)
+		eventsServer := policyevents.NewServer(
+			policyevents.KubeTokenReviewer{Kube: clientset},
+			policyevents.GRPCGatewayResolver(pb.NewGatewayServiceClient(conn), clusterID),
+			pb.NewPolicyAuditFindingServiceClient(conn),
+			func(gatewayID, revision string) {
+				if appliedRevisions.Set(gatewayID, revision) {
+					policyReconciler.Nudge()
+				}
+			},
+		)
+		supervise("policy events endpoint", func(ctx context.Context) error {
+			return policyevents.ListenAndServe(ctx, cfg.PolicyEventsBindAddress, eventsServer)
+		})
+		slog.InfoContext(ctx, "Platform gateway policy reconciler launched", "events_bind_address", cfg.PolicyEventsBindAddress, "canary_enabled", cfg.PolicyCanaryEnabled)
+	} else {
+		slog.InfoContext(ctx, "Platform gateway policy reconciler disabled", "enabled_setting", cfg.PolicyEnabled, "in_cluster", clientset != nil)
 	}
 
 	slog.InfoContext(ctx, "All watch streams launched", "count", watchCount)

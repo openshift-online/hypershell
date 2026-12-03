@@ -91,6 +91,54 @@ class GitOpsManifestTests(unittest.TestCase):
                 self.assertEqual(spec["replicas"], 1)
                 self.assertEqual(spec.get("strategy"), {"type": "Recreate"})
 
+    def test_only_web_console_mounts_session_database_secret(self):
+        # SEC-OIDC-14.03 (oidc-integration.spec.md) and naming-multitenancy.spec.md:
+        # only the web console Deployment mounts hypershell-web-console-session-db,
+        # read-only at /etc/hypershell/session-database, and the volume is not
+        # optional because every consumer runs the BFF with OIDC.
+        # Verifies: SEC-OIDC-14.03
+        secret = "hypershell-web-console-session-db"
+        renders = {
+            "hub": self.hub,
+            "kind": render("kind", legacy=True),
+            "openshift": render("openshift", legacy=True),
+        }
+        for entry_point, resources in renders.items():
+            mounting = set()
+            for key, resource in resources.items():
+                if resource["kind"] != "Deployment":
+                    continue
+                pod = resource["spec"]["template"]["spec"]
+                volumes = [
+                    volume
+                    for volume in pod.get("volumes", [])
+                    if volume.get("secret", {}).get("secretName") == secret
+                ]
+                if not volumes:
+                    continue
+                mounting.add(key[3])
+                with self.subTest(entry_point=entry_point, deployment=key[3]):
+                    self.assertEqual(len(volumes), 1)
+                    self.assertNotIn("optional", volumes[0]["secret"])
+                    mounts = [
+                        mount
+                        for container in pod["containers"]
+                        for mount in container.get("volumeMounts", [])
+                        if mount["name"] == volumes[0]["name"]
+                    ]
+                    self.assertEqual(
+                        mounts,
+                        [
+                            {
+                                "name": volumes[0]["name"],
+                                "mountPath": "/etc/hypershell/session-database",
+                                "readOnly": True,
+                            }
+                        ],
+                    )
+            with self.subTest(entry_point=entry_point):
+                self.assertEqual(mounting, {"hypershell-web-console"})
+
     def test_openshift_keycloak_guard_is_restricted_and_uses_jwks_url(self):
         resources = render("openshift", legacy=True)
         for deployment_name in ("hypershell-api-server", "hypershell-web-console"):
@@ -124,6 +172,68 @@ class GitOpsManifestTests(unittest.TestCase):
                         "seccompProfile": {"type": "RuntimeDefault"},
                     },
                 )
+
+
+class ProberBaseTests(unittest.TestCase):
+    """Outside prober Kustomize base (OBS-PRB-11)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.prober = render("prober")
+
+    def test_base_renders_the_prober_resources(self):
+        # OBS-PRB-11.01: the base renders a Deployment, ServiceAccount, ConfigMap,
+        # and Service for the prober. OBS-PRB-11.03: the base sets no namespace, so
+        # each instance hub's overlay places the prober in its instance namespace;
+        # the rendered base therefore has an empty metadata.namespace.
+        for key in (
+            ("apps", "Deployment", "", "hypershell-prober"),
+            ("", "ServiceAccount", "", "hypershell-prober"),
+            ("", "ConfigMap", "", "hypershell-prober-config"),
+            ("", "Service", "", "hypershell-prober"),
+        ):
+            with self.subTest(resource=key):
+                self.assertIn(key, self.prober)
+
+    def test_deployment_runs_the_control_plane_image_in_probe_mode(self):
+        # OBS-PRB-10: the Deployment runs the control-plane image with the probe
+        # subcommand.
+        deployment = self.prober[("apps", "Deployment", "", "hypershell-prober")]
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container.get("args"), ["probe"])
+        self.assertIn("hypershell-control-plane", container["image"])
+
+    def test_deployment_uses_restricted_security_context(self):
+        # OBS-PRB-11.02: runAsNonRoot and drop ALL capabilities.
+        deployment = self.prober[("apps", "Deployment", "", "hypershell-prober")]
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertTrue(pod["securityContext"]["runAsNonRoot"])
+        container = pod["containers"][0]
+        self.assertEqual(container["securityContext"]["capabilities"]["drop"], ["ALL"])
+        self.assertFalse(container["securityContext"]["allowPrivilegeEscalation"])
+
+    def test_deployment_mounts_projected_token_with_configurable_audience(self):
+        # OBS-PRB-11.02: a projected service-account token volume with a
+        # configurable audience for the Keycloak token exchange (OBS-PRB-06).
+        deployment = self.prober[("apps", "Deployment", "", "hypershell-prober")]
+        pod = deployment["spec"]["template"]["spec"]
+        volume = next(v for v in pod["volumes"] if v["name"] == "prober-token")
+        source = volume["projected"]["sources"][0]["serviceAccountToken"]
+        self.assertIn("audience", source)
+        self.assertTrue(source["audience"])
+
+    def test_service_exposes_the_metrics_port(self):
+        # OBS-PRB-07: a Service exposes the metrics port the hub Prometheus scrapes.
+        service = self.prober[("", "Service", "", "hypershell-prober")]
+        ports = service["spec"]["ports"]
+        self.assertTrue(any(p["name"] == "metrics" for p in ports))
+
+    def test_deployment_declares_readiness_and_liveness_probes(self):
+        # OBS-PRB-11: readiness and liveness probes for the prober container.
+        deployment = self.prober[("apps", "Deployment", "", "hypershell-prober")]
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertIn("readinessProbe", container)
+        self.assertIn("livenessProbe", container)
 
 
 if __name__ == "__main__":

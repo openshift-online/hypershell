@@ -318,6 +318,38 @@ ensure_gateway_database_admin_secret() {
   success "Admin Secret hypershell-gateway-database-admin staged (sslmode=verify-full)"
 }
 
+# ensure_web_console_session_db_secret provisions the web console's session
+# database on the bundled PostgreSQL server and stages its Secret,
+# hypershell-web-console-session-db, in the platform project
+# (oidc-integration.spec.md "Session Store", SEC-OIDC-13/14). The web console
+# Deployment (deploy/base/applications/web-console.yaml) mounts it at
+# /etc/hypershell/session-database, and the BFF refuses to start with OIDC
+# without it, so it runs after the server is ready and before the overlay that
+# deploys the web console. It connects over the pod's local socket as the
+# server's superuser (hypershell-db-app user), creates a login role that owns
+# only the hypershell_console_sessions database and has no privileges on the
+# platform or gateway databases, and reuses the password already in the Secret
+# (scripts/cluster/console-session-db.sh). The Secret carries the same host and
+# CA as hypershell-gateway-database-admin, with sslmode=verify-full. The bundled
+# server keeps its data in an emptyDir, so this runs on every openshift-up.
+ensure_web_console_session_db_secret() {
+  local ns="${OPENSHIFT_NAMESPACE}"
+  local host="hypershell-postgres.${ns}.svc.cluster.local"
+  local ca_file rc=0
+  ca_file="$(mktemp)"
+  oc_cli get secret hypershell-postgres-tls -n "${ns}" \
+    -o go-template='{{index .data "ca.crt" | base64decode}}' > "${ca_file}" 2>/dev/null || true
+  if [[ ! -s "${ca_file}" ]]; then
+    rm -f "${ca_file}"
+    error "Secret hypershell-postgres-tls in ${ns} has no ca.crt; delete it and re-run openshift-up"
+    return 1
+  fi
+  ensure_console_session_database oc_cli "${ns}" "${ns}" hypershell-postgres hypershell hypershell \
+    "${host}" "${ca_file}" || rc=$?
+  rm -f "${ca_file}"
+  return "${rc}"
+}
+
 discover_gateway_base_domain() {
   local gw_name="$1"
   local gw_ns="$2"
@@ -747,6 +779,13 @@ apply_overlay() {
   info "Applying HyperShell in project ${OPENSHIFT_NAMESPACE}..."
   use_project "${OPENSHIFT_NAMESPACE}"
   apply_postgres_fallback
+  # The web console mounts hypershell-web-console-session-db, which points at a
+  # database on this server, so the server must be up and the database, role,
+  # and Secret in place before the overlay below deploys the web console.
+  wait_for_named_rollout hypershell-postgres "${OPENSHIFT_NAMESPACE}" 300s
+  if ! ensure_web_console_session_db_secret; then
+    exit 1
+  fi
   # hypershell-postgres (Deployment + Service) is omitted here because
   # apply_postgres_fallback already applied it with the pinned uid/fsGroup
   # stripped; re-applying the unstripped base manifest would roll the
@@ -894,6 +933,15 @@ configure_oidc_from_routes() {
     "JWT_ISSUER=${OPENSHIFT_OIDC_ISSUER}" >/dev/null
 
   success "Routes: api=${api_host} console=${console_host} keycloak=${kc_host}"
+}
+
+# configure_vault_ca_source points this environment's controller at its own copy of the
+# Vault serving CA (made by vault.sh), instead of the shared openshell-vault Secret.
+# VaultCASource() in the control plane reads GATEWAY_VAULT_CA_SECRET as "namespace/name".
+configure_vault_ca_source() {
+  info "Configuring control plane Vault CA source ${OPENSHIFT_NAMESPACE}/hypershell-vault-ca"
+  oc_cli set env deployment/hypershell-controller -n "${OPENSHIFT_NAMESPACE}" -c controller \
+    "GATEWAY_VAULT_CA_SECRET=${OPENSHIFT_NAMESPACE}/hypershell-vault-ca" >/dev/null
 }
 
 wait_for_deployments() {
@@ -1275,10 +1323,17 @@ cluster_up() {
   # the environment come up. The gateway default is vault, and credential_driver is now
   # platform-managed (PLAT-DATA-23), so the control plane must be configured for kek-db
   # here (there is no reachable Vault to fall back to); a user cannot set it per gateway.
-  local vault_log
+  #
+  # vault.sh also copies the serving CA into this environment's namespace
+  # (VAULT_CA_COPY_NAMESPACE), and the controller reads that copy
+  # (GATEWAY_VAULT_CA_SECRET, set by configure_vault_ca_source). The e2e fail-closed step
+  # P2.7 corrupts the CA it reads, so the break stays inside this environment and can never
+  # leave the shared openshell-vault Secret broken for other PR environments.
+  local vault_log vault_ok=""
   vault_log="$(mktemp)"
-  if CLUSTER_DRIVER=openshift VAULT_KUBECTL="oc" bash "${CLUSTER_SCRIPT_DIR}/vault.sh" 2>&1 | tee "${vault_log}"; then
-    :
+  if CLUSTER_DRIVER=openshift VAULT_KUBECTL="oc" VAULT_CA_COPY_NAMESPACE="${OPENSHIFT_NAMESPACE}" \
+      bash "${CLUSTER_SCRIPT_DIR}/vault.sh" 2>&1 | tee "${vault_log}"; then
+    vault_ok=1
   elif grep -qi 'forbidden' "${vault_log}"; then
     warn "Vault setup is forbidden on this cluster (not cluster-admin); skipping the stand-in Vault."
     warn "The control plane here must be configured for 'credential_driver: kek-db' (the default is vault and would fail closed without a reachable Vault; credential_driver is platform-managed and cannot be set per gateway by a user)."
@@ -1289,6 +1344,9 @@ cluster_up() {
   fi
   rm -f "${vault_log}"
   apply_overlay
+  if [[ -n "${vault_ok}" ]]; then
+    configure_vault_ca_source
+  fi
   restore_swaps_after_reconcile
   configure_oidc_from_routes
   wait_for_deployments
@@ -1368,6 +1426,7 @@ delete_hypershell_resources() {
   oc_cli delete deploy,svc,secret \
     -n "${ns}" \
     hypershell-postgres hypershell-db-app hypershell-postgres-tls hypershell-gateway-database-admin \
+    hypershell-web-console-session-db \
     --ignore-not-found --wait=true --timeout=180s >/dev/null 2>&1 || true
   oc_cli delete secret \
     -n "${ns}" \

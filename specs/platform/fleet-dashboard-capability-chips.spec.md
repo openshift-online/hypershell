@@ -87,9 +87,16 @@ The fleet-dashboard BFF SHALL source the set in this order:
 A Prometheus failure SHALL NOT fail the promotion payload; it SHALL be logged
 and every environment SHALL use the annotation. The BFF SHALL NOT authenticate
 to the api-server and SHALL NOT introduce any new Kubernetes query, list,
-watch, or cluster credential to obtain capabilities. Entries from either source SHALL be validated against the recognized capability
-namespaces (`PLAT-CLUS-06`) and emitted in a stable order; unknown or malformed entries
-SHALL be dropped rather than rendered. The field SHALL be optional at every hop:
+watch, or cluster credential to obtain capabilities. Entries from either source
+SHALL be trimmed, de-duplicated, and checked for the `namespace/value` shape;
+malformed entries SHALL be dropped. Entries from the control-plane metric SHALL
+NOT be filtered by namespace, because the api-server already validates
+namespaces at registration (`PLAT-CLUS-06`). Entries from the hand-written
+annotation SHALL be checked against the recognized namespaces (`provider`,
+`runtime`, `network`, `region`, `environment`, `purpose`); entries with any other
+namespace SHALL be dropped. The output order SHALL be stable: the recognized
+namespaces first, in the order listed, then every other namespace
+alphabetically. The field SHALL be optional at every hop:
 a node with no capability annotation SHALL carry an empty set, not an error, so
 existing test factories and payloads that omit it stay valid.
 
@@ -312,3 +319,21 @@ be a localized message.
 - GIVEN a selected node whose control plane reports no `hypershell_control_plane_info` series
 - WHEN the drawer's Details tab is shown
 - THEN the "Default gateway" row SHALL NOT be rendered
+
+### Requirement: FLT-CAP-08 -- Trend graphs sit right of the identity column
+
+The map card SHALL be laid out in two columns. The left column SHALL hold the
+identity block (identicon, name, alias, caption) and the chip rows. The right
+column SHALL hold the two trend graphs stacked one above the other: the gateway
+history graph on top and the sandbox history graph below, each with its live
+total at its right end. Each graph SHALL span the full width of the right
+column and about half of the card height, so the graphs grow sideways instead
+of taking thin strips at the bottom of the card. Both graphs SHALL share one
+x-axis start and width so their time points line up.
+
+#### Scenario: FLT-CAP-08.01 -- Graphs render beside the identity column
+
+- GIVEN a map card with gateway and sandbox history
+- WHEN the card is rendered
+- THEN both graphs SHALL start to the right of the identity column
+- AND the sandbox graph SHALL sit below the gateway graph with the same x and width

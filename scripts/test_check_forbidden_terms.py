@@ -28,6 +28,34 @@ class ForbiddenTermsTest(unittest.TestCase):
             ),
         )
 
+    def test_allows_em_dash_in_vendored_chart(self):
+        em_dash = chr(0x2014)
+
+        self.assertEqual(
+            {},
+            CHECKER._find_matches(
+                "charts/openshell/templates/route.yaml", f"upstream {em_dash} text"
+            ),
+        )
+
+    def test_rejects_em_dash_outside_vendored_chart(self):
+        em_dash = chr(0x2014)
+
+        for path in ("charts/patches/0001-x.patch", "charts/openshell-extra/a.yaml"):
+            with self.subTest(path=path):
+                self.assertEqual(
+                    {(path, 1): {"em dash (U+2014)"}},
+                    CHECKER._find_matches(path, f"local {em_dash} text"),
+                )
+
+    def test_rejects_other_terms_in_vendored_chart(self):
+        term = CHECKER._DISPLAY_TERMS[0]
+
+        self.assertEqual(
+            {("charts/openshell/values.yaml", 1): {term}},
+            CHECKER._find_matches("charts/openshell/values.yaml", f"uses {term} here"),
+        )
+
     def test_excludes_generated_lockfile(self):
         self.assertFalse(CHECKER._scannable("pnpm-lock.yaml"))
         self.assertTrue(CHECKER._scannable("components/api-server/main.go"))
