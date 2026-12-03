@@ -669,13 +669,23 @@ describe("server-side console sessions", () => {
       expect(setCookieFor(page, "hypershell_session"), url).toBeUndefined();
     }
 
+    const get = await app.inject({
+      headers: { accept: "text/html", cookie },
+      method: "GET",
+      url: "/docs/refusals/resource-limits",
+    });
     const head = await app.inject({
       headers: { accept: "text/html", cookie },
       method: "HEAD",
       url: "/docs/refusals/resource-limits",
     });
     expect(head.statusCode).toBe(200);
-    expect(head.body).toBe("");
+    expect(head.headers.location).toBeUndefined();
+    expect(head.headers["content-type"]).toBe(get.headers["content-type"]);
+    // The Node HTTP server drops a HEAD body; inject does not, so compare the
+    // headers a client sees.
+    expect(head.headers["content-length"]).toBe(get.headers["content-length"]);
+    expect(setCookieFor(head, "hypershell_session")).toBeUndefined();
 
     const manifest = await app.inject({
       headers: { cookie },
