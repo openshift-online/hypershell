@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Alert,
+  AlertActionLink,
   Button,
   Checkbox,
   Content,
@@ -164,7 +165,7 @@ export function ServiceAccountCreateDialog({
       }),
     [capabilities, options, required],
   );
-  const { control, handleSubmit } = useForm<
+  const { control, handleSubmit, setValue } = useForm<
     ServiceAccountFormValues,
     undefined,
     ServiceAccountFormOutput
@@ -304,13 +305,24 @@ export function ServiceAccountCreateDialog({
   const submit = handleSubmit((values) => {
     creation.mutate(values);
   });
+  const retryWithoutDefaultWorkspace = handleSubmit((values) => {
+    setValue("addToDefaultWorkspace", false);
+    creation.mutate({ ...values, addToDefaultWorkspace: false });
+  });
+  const creationError =
+    creation.error instanceof GatewayOperationError
+      ? creation.error
+      : undefined;
+  const workspaceFailure =
+    creationError?.code === "default-workspace-bootstrap-failed";
+  const workspaceCleanupFailure =
+    creationError?.code === "default-workspace-bootstrap-cleanup-failed";
   const uncertainFailure =
     creation.isError &&
-    (!(creation.error instanceof GatewayOperationError) ||
-      ["unavailable", "unknown"].includes(creation.error.kind));
+    !workspaceFailure &&
+    (!creationError || ["unavailable", "unknown"].includes(creationError.kind));
   const nameExistsFailure =
-    creation.error instanceof GatewayOperationError &&
-    creation.error.code === "service-account-name-exists";
+    creationError?.code === "service-account-name-exists";
 
   return (
     <Modal
@@ -355,23 +367,41 @@ export function ServiceAccountCreateDialog({
               {creation.isError ? (
                 <StackItem>
                   <Alert
+                    actionLinks={
+                      workspaceFailure &&
+                      creation.variables.addToDefaultWorkspace &&
+                      selectedRole === "openshell-user" ? (
+                        <AlertActionLink
+                          onClick={() => void retryWithoutDefaultWorkspace()}
+                          type="button"
+                        >
+                          {intl.formatMessage(
+                            messages.retryWithoutDefaultWorkspace,
+                          )}
+                        </AlertActionLink>
+                      ) : undefined
+                    }
                     isInline
                     title={intl.formatMessage(
-                      uncertainFailure
-                        ? messages.serviceAccountCreateUncertain
-                        : nameExistsFailure
-                          ? messages.serviceAccountNameExists
-                          : messages.serviceAccountCreateError,
+                      workspaceFailure || workspaceCleanupFailure
+                        ? messages.defaultWorkspaceBootstrapError
+                        : uncertainFailure
+                          ? messages.serviceAccountCreateUncertain
+                          : nameExistsFailure
+                            ? messages.serviceAccountNameExists
+                            : messages.serviceAccountCreateError,
                     )}
                     variant={uncertainFailure ? "warning" : "danger"}
                   >
-                    {intl.formatMessage(
-                      uncertainFailure
-                        ? messages.serviceAccountCreateUncertainBody
-                        : nameExistsFailure
-                          ? messages.serviceAccountNameExistsBody
-                          : messages.serviceAccountCreateErrorBody,
-                    )}
+                    {workspaceFailure || workspaceCleanupFailure
+                      ? creationError.detail
+                      : intl.formatMessage(
+                          uncertainFailure
+                            ? messages.serviceAccountCreateUncertainBody
+                            : nameExistsFailure
+                              ? messages.serviceAccountNameExistsBody
+                              : messages.serviceAccountCreateErrorBody,
+                        )}
                   </Alert>
                 </StackItem>
               ) : null}

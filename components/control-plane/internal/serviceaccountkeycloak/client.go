@@ -1097,6 +1097,12 @@ func (c *Client) replaceProtocolMappers(ctx context.Context, clientUUID, gateway
 	return nil
 }
 
+// ClientSecret reads the current credential of a confidential client. Callers
+// must first confirm the client is HyperShell-managed (GetManagedClient).
+func (c *Client) ClientSecret(ctx context.Context, clientUUID string) (string, error) {
+	return c.getClientSecret(ctx, clientUUID)
+}
+
 func (c *Client) getClientSecret(ctx context.Context, clientUUID string) (string, error) {
 	body, status, err := c.admin(ctx, http.MethodGet, fmt.Sprintf("/admin/realms/%s/clients/%s/client-secret", c.realm, url.PathEscape(clientUUID)), nil)
 	if err != nil {

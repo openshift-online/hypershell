@@ -6256,7 +6256,7 @@ components:
           type: string
         workspaces:
           description: Gateway-scoped workspace names for openshell-user rows; empty
-            for openshell-admin rows
+            for openshell-admin rows and when workspace_visibility is unavailable
           items:
             type: string
           type: array
@@ -6522,6 +6522,10 @@ components:
             default_seconds: 3600
             maximum_seconds: 7262786
         size: 6
+        workspace_visibility:
+          code: code
+          message: message
+          status: available
         page: 0
         items:
         - role: null
@@ -6567,6 +6571,8 @@ components:
           type: integer
         total:
           type: integer
+        workspace_visibility:
+          $ref: "#/components/schemas/OpenShellGatewayServiceAccountWorkspaceVisibility"
         capabilities:
           $ref: "#/components/schemas/OpenShellGatewayServiceAccountCapabilities"
         items:
@@ -6579,6 +6585,31 @@ components:
       - page
       - size
       - total
+      - workspace_visibility
+      type: object
+    OpenShellGatewayServiceAccountWorkspaceVisibility:
+      description: "Whether the per-item workspaces arrays are real data. When status\
+        \ is unavailable, HyperShell could not read workspace memberships from OpenShell;\
+        \ the arrays are empty placeholders and code and message explain why. Retry\
+        \ the request later."
+      example:
+        code: code
+        message: message
+        status: available
+      properties:
+        status:
+          enum:
+          - available
+          - unavailable
+          type: string
+        code:
+          description: "Stable machine-readable reason, present when status is unavailable"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is unavailable"
+          type: string
+      required:
+      - status
       type: object
     PlatformServiceAccountCreateRequest:
       additionalProperties: false
@@ -7196,7 +7227,7 @@ components:
           type: string
         workspaces:
           description: Gateway-scoped workspace names for user rows; empty for admin
-            rows
+            rows and when workspace_visibility is unavailable
           items:
             type: string
           type: array
@@ -7247,6 +7278,10 @@ components:
           can_manage_access: true
           can_manage_owners: true
         size: 6
+        workspace_visibility:
+          code: code
+          message: message
+          status: available
         page: 0
         workspaces:
         - workspaces
@@ -7282,10 +7317,13 @@ components:
         total:
           type: integer
         workspaces:
-          description: "All workspace names on the gateway, sorted alphabetically"
+          description: "All workspace names on the gateway, sorted alphabetically;\
+            \ empty when workspace_visibility is unavailable"
           items:
             type: string
           type: array
+        workspace_visibility:
+          $ref: "#/components/schemas/GatewayAccessWorkspaceVisibility"
         capabilities:
           $ref: "#/components/schemas/GatewayAccessCapabilities"
         items:
@@ -7298,7 +7336,32 @@ components:
       - page
       - size
       - total
+      - workspace_visibility
       - workspaces
+      type: object
+    GatewayAccessWorkspaceVisibility:
+      description: "Whether the per-item workspaces arrays are real data. When status\
+        \ is unavailable, HyperShell could not read workspace memberships from OpenShell;\
+        \ the arrays are empty placeholders and code and message explain why. Retry\
+        \ the request later."
+      example:
+        code: code
+        message: message
+        status: available
+      properties:
+        status:
+          enum:
+          - available
+          - unavailable
+          type: string
+        code:
+          description: "Stable machine-readable reason, present when status is unavailable"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is unavailable"
+          type: string
+      required:
+      - status
       type: object
     GatewaySandboxEvent:
       example:

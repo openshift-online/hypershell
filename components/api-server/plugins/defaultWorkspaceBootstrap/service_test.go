@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 )
 
 func TestBootstrapRecordsASafeSuccessAttempt(t *testing.T) {
@@ -36,9 +38,21 @@ func TestBootstrapRecordsASafeFailureAttempt(t *testing.T) {
 	if problem == nil || problem.Status != 503 || problem.Code != "default_workspace_bootstrap_failed" {
 		t.Fatalf("Bootstrap() problem = %#v", problem)
 	}
+	if problem.Message != "HyperShell could not add this identity to the default workspace." {
+		t.Fatalf("Bootstrap() message = %q", problem.Message)
+	}
 	if len(dao.attempts) != 1 || dao.attempts[0].Outcome != OutcomeFailed ||
 		dao.attempts[0].LastError == nil || *dao.attempts[0].LastError != "default_workspace_bootstrap_failed" {
 		t.Fatalf("attempts = %#v", dao.attempts)
+	}
+}
+
+func TestBootstrapReportsRecognizedFailureDetails(t *testing.T) {
+	provisioner := &fakeProvisioner{err: pb.BootstrapFailureStatus(pb.BootstrapAdminAuthentication)}
+	problem := NewService(&fakeDao{}, provisioner).Bootstrap(t.Context(), validInput())
+	if problem == nil || problem.Code != "default_workspace_bootstrap_failed" ||
+		problem.Message != "HyperShell could not sign in to Keycloak as the gateway's bootstrap admin." {
+		t.Fatalf("Bootstrap() problem = %#v", problem)
 	}
 }
 
@@ -111,4 +125,24 @@ func (f *fakeProvisioner) ListWorkspaceMemberships(context.Context, Input) ([]Wo
 
 func (f *fakeProvisioner) ListWorkspaceVisibility(context.Context, Input) (WorkspaceVisibility, error) {
 	return WorkspaceVisibility{}, f.err
+}
+
+func TestWorkspaceVisibilityReportsRecognizedFailureDetails(t *testing.T) {
+	provisioner := &fakeProvisioner{err: pb.BootstrapFailureStatus(pb.BootstrapGatewayConnection)}
+	input := validInput()
+	input.Subject, input.SubjectType, input.Role = "", "", ""
+	_, problem := NewService(&fakeDao{}, provisioner).ListWorkspaceVisibility(t.Context(), input)
+	if problem == nil || problem.Code != "workspace_visibility_unavailable" ||
+		problem.Message != "HyperShell could not connect to the OpenShell gateway to read workspace memberships." {
+		t.Fatalf("ListWorkspaceVisibility() problem = %#v", problem)
+	}
+}
+
+func TestBootstrapFailureReasonIsSafeToLog(t *testing.T) {
+	if got := pb.BootstrapFailureReason(pb.BootstrapFailureStatus(pb.BootstrapAdminUnavailable)); got != "ADMIN_UNAVAILABLE" {
+		t.Fatalf("BootstrapFailureReason() = %q", got)
+	}
+	if got := pb.BootstrapFailureReason(errors.New("private detail")); got != "Unknown" {
+		t.Fatalf("BootstrapFailureReason() = %q, want status code name", got)
+	}
 }

@@ -12,7 +12,7 @@ Name | Type | Description | Notes
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
 **ServiceAccountId** | Pointer to **string** | Set when the grant belongs to a PlatformServiceAccount | [optional]
 **GrantedAt** | **time.Time** |  |
-**Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows |
+**Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
 
 ## Methods
 

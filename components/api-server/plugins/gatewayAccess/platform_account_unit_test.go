@@ -130,15 +130,30 @@ func TestListResolvesWorkspacesOfServiceAccountGrant(t *testing.T) {
 	t.Fatal("the service account grant is missing from the list")
 }
 
-func TestListFailsWhenServiceAccountSubjectIsUnknown(t *testing.T) {
+// An account row whose subject cannot be resolved must not take down the
+// whole list: the rows are still correct, so the list is returned with the
+// workspace data marked unavailable (GTW-BOOT-08.03).
+func TestListMarksWorkspacesUnavailableWhenServiceAccountSubjectIsUnknown(t *testing.T) {
 	registerAccounts(t, fakeAccountDirectory{})
 	deps := newBootstrapTestDeps()
 	accountID := "gone"
 	deps.dao.rows = []accessRow{
 		{UserID: "account-user", Username: "service-account-hs-psa-1", RoleName: roles.RoleGatewayViewer, ServiceAccountID: &accountID},
 	}
-	_, _, _, _, problem := deps.service.List(context.Background(), "gateway-id", "owner", ListOptions{})
+	items, workspaces, _, _, problem := deps.service.List(context.Background(), "gateway-id", "owner", ListOptions{})
+	if problem != nil {
+		t.Fatalf("List() problem = %#v, want the rows with workspaces unavailable", problem)
+	}
+	if len(items) != 1 || len(items[0].Workspaces) != 0 {
+		t.Fatalf("List() items = %#v, want one row with no workspaces", items)
+	}
+	if workspaces.Visibility.Status != defaultWorkspaceBootstrap.VisibilityUnavailable {
+		t.Fatalf("List() visibility = %#v, want unavailable", workspaces.Visibility)
+	}
+
+	// A workspace filter cannot be answered without workspace data.
+	_, _, _, _, problem = deps.service.List(context.Background(), "gateway-id", "owner", ListOptions{Workspace: "default"})
 	if problem == nil || problem.Status != http.StatusServiceUnavailable {
-		t.Fatalf("List() problem = %#v, want 503", problem)
+		t.Fatalf("filtered List() problem = %#v, want 503", problem)
 	}
 }

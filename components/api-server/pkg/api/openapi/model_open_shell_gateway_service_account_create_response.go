@@ -32,7 +32,7 @@ type OpenShellGatewayServiceAccountCreateResponse struct {
 	CreatedByUserId string                               `json:"created_by_user_id"`
 	ClientId        string                               `json:"client_id"`
 	Subject         string                               `json:"subject"`
-	// Gateway-scoped workspace names for openshell-user rows; empty for openshell-admin rows
+	// Gateway-scoped workspace names for openshell-user rows; empty for openshell-admin rows and when workspace_visibility is unavailable
 	Workspaces []string                                 `json:"workspaces"`
 	ExpiresAt  time.Time                                `json:"expires_at"`
 	RevokedAt  NullableTime                             `json:"revoked_at,omitempty"`

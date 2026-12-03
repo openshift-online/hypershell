@@ -39,6 +39,7 @@ import {
 } from "../shared/resource-table";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { WorkspaceList } from "../shared/workspace-list";
+import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
   ServiceAccountCreateDialog,
@@ -292,6 +293,8 @@ export function ServiceAccountsPage({
         render: ({ role, workspaces }) =>
           role === "openshell-admin" ? (
             intl.formatMessage(messages.adminWorkspaceAccess)
+          ) : page?.workspaceVisibility.status === "unavailable" ? (
+            intl.formatMessage(messages.workspacesUnavailable)
           ) : (
             <WorkspaceList
               emptyLabel={intl.formatMessage(messages.noWorkspaces)}
@@ -376,6 +379,14 @@ export function ServiceAccountsPage({
           >
             {intl.formatMessage(messages.serviceAccountsLoadErrorBody)}
           </Alert>
+        </StackItem>
+      ) : null}
+      {page && page.workspaceVisibility.status === "unavailable" ? (
+        <StackItem>
+          <WorkspaceVisibilityAlert
+            onRetry={() => void accounts.refetch()}
+            visibility={page.workspaceVisibility}
+          />
         </StackItem>
       ) : null}
       {!page && accounts.isPending ? (

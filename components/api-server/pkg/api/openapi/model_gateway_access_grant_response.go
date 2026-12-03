@@ -31,7 +31,7 @@ type GatewayAccessGrantResponse struct {
 	// Set when the grant belongs to a PlatformServiceAccount
 	ServiceAccountId *string   `json:"service_account_id,omitempty"`
 	GrantedAt        time.Time `json:"granted_at"`
-	// Gateway-scoped workspace names for user rows; empty for admin rows
+	// Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
 	Workspaces []string `json:"workspaces"`
 }
 

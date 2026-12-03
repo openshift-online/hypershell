@@ -1,9 +1,9 @@
 # Cost Dashboard
 
 **Status:** Draft
-**Version:** 0.5.0
+**Version:** 0.6.0
 **Created:** 2026-11-26
-**Changed:** 0.2.0 adds the per-user "My cost" view and namespace-based workspace attribution. 0.3.0 charges every gateway to a single **billing owner**, the oldest current owner (decided 2026-11-27). 0.4.0 records implementation choices: JSON rate card file, `COST_PROMETHEUS_*` and `COST_CLUSTERS` settings, the four hub recording rules, and the extended mockups. 0.4.1 ships the default rate card as an optional Kustomize component that sites add in their overlay. 0.5.0 exports each gateway's billing owner as the API metric `hypershell_gateway_billing_owner_info` (API-OBS-12), which the Grafana fleet cost dashboard uses for cost by billing owner; its labels carry IDs only
+**Changed:** 0.2.0 adds the per-user "My cost" view and namespace-based workspace attribution. 0.3.0 charges every gateway to a single **billing owner**, the oldest current owner (decided 2026-11-27). 0.4.0 records implementation choices: JSON rate card file, `COST_PROMETHEUS_*` and `COST_CLUSTERS` settings, the four hub recording rules, and the extended mockups. 0.4.1 ships the default rate card as an optional Kustomize component that sites add in their overlay. 0.5.0 exports each gateway's billing owner as the API metric `hypershell_gateway_billing_owner_info` (API-OBS-12), which the Grafana fleet cost dashboard uses for cost by billing owner; its labels carry IDs only. 0.6.0 adds the owner name metric `hypershell_billing_owner_info{owner_id, owner_name}` (API-OBS-13) so Grafana shows a name next to each owner ID; names are only a current-state info metric, never in archived cost rollups
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF, hub Prometheus recording rules (gitops `bases/observability`, `clusters/hypc-ibm-infra/.../metrics-hub`)
 **Tracks:** _TBD_
 
@@ -252,9 +252,15 @@ show **cost by billing owner**:
 - The join is on the HyperShell instance and the namespace, never on the
   cluster: the API runs on the hub cluster, while a gateway's namespaces may be
   on a spoke cluster.
-- Metric labels carry **IDs only**: `owner_id` is the opaque HyperShell user ID.
-  Usernames, display names and emails stay out of Prometheus; the console shows
-  the username.
+- Cost metrics and rollups carry **IDs only**: `owner_id` is the opaque
+  HyperShell user ID.
+- **Owner names (0.6.0).** The API also exports
+  `hypershell_billing_owner_info{owner_id, owner_name}` (API-OBS-13): one series
+  per current billing owner, with the display name, else the username cut at
+  `@`; never the email. Names exist only as this current-state info metric on
+  the metrics hub (its normal retention). They are never copied into the cost
+  archive or any rollup: Grafana joins the name to the owner ID at query time,
+  shows "name (ID)", and falls back to the ID when no name is known.
 - The hub keeps an hourly copy of the owner in its cost archive, so Grafana
   charges each past hour to the owner of that hour. This differs from the
   console, which charges the whole range to the current owner (open question
