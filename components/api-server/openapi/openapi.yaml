@@ -46,6 +46,20 @@ paths:
     $ref: 'openapi.serviceAccounts.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1service_accounts~1{service_account_id}~1revoke'
   /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/role:
     $ref: 'openapi.serviceAccounts.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1service_accounts~1{service_account_id}~1role'
+  /api/hypershell/v1/platform_service_accounts:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts'
+  /api/hypershell/v1/platform_service_accounts/{id}:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}'
+  /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1regenerate_secret'
+  /api/hypershell/v1/platform_service_accounts/{id}/disable:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1disable'
+  /api/hypershell/v1/platform_service_accounts/{id}/enable:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1enable'
+  /api/hypershell/v1/platform_service_accounts/{id}/owners:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners'
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners~1{user_id}'
   /api/hypershell/v1/roles:
     $ref: 'openapi.roles.yaml#/paths/~1api~1hypershell~1v1~1roles'
   /api/hypershell/v1/roles/{id}:
@@ -212,6 +226,26 @@ components:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountCapabilities'
     OpenShellGatewayServiceAccountList:
       $ref: 'openapi.serviceAccounts.yaml#/components/schemas/OpenShellGatewayServiceAccountList'
+    PlatformServiceAccountCreateRequest:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountCreateRequest'
+    PlatformServiceAccountPatchRequest:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountPatchRequest'
+    PlatformServiceAccount:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccount'
+    PlatformServiceAccountConnection:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountConnection'
+    PlatformServiceAccountCredential:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountCredential'
+    PlatformServiceAccountGetResponse:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountGetResponse'
+    PlatformServiceAccountSecretResponse:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountSecretResponse'
+    PlatformServiceAccountList:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountList'
+    PlatformServiceAccountOwner:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwner'
+    PlatformServiceAccountOwnerList:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwnerList'
     Role:
       $ref: 'openapi.roles.yaml#/components/schemas/Role'
     RoleList:

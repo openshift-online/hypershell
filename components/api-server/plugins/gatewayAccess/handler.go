@@ -20,6 +20,7 @@ func NewHandler(service Service) *handler { return &handler{service: service} }
 type grantRequest struct {
 	Username                      string `json:"username"`
 	Subject                       string `json:"subject"`
+	ServiceAccountID              string `json:"service_account_id"`
 	Role                          string `json:"role"`
 	SkipDefaultWorkspaceBootstrap bool   `json:"skip_default_workspace_bootstrap"`
 }

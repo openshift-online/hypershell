@@ -7,23 +7,32 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/apply"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/connect"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/create"
 	creategatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/create/gatewayAccess"
+	creategatewaytoken "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/create/gatewayToken"
+	createplatformserviceaccountowner "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/create/platformServiceAccountOwner"
 	createserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/create/serviceAccount"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/delete"
 	deletegatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/delete/gatewayAccess"
+	deleteplatformserviceaccountowner "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/delete/platformServiceAccountOwner"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/disable"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/enable"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/extgroup"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/get"
 	getserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/get/serviceAccount"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list"
 	listgatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gatewayAccess"
+	listplatformserviceaccountowners "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccountOwners"
 	listserviceaccounts "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/serviceAccounts"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/regenerate"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/revoke"
 	secretsource "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/secretSource"
 	tuicmd "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/tui"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update"
 	updategatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gatewayAccess"
 	updateserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/serviceAccount"
+	"github.com/openshift-online/hypershell/components/cli/pkg/saauth"
 )
 
 var root = &cobra.Command{
@@ -48,6 +57,25 @@ func init() {
 	update.Cmd.AddCommand(updategatewayaccess.Cmd)
 	delete.Cmd.AddCommand(deletegatewayaccess.Cmd)
 
+	// Platform service account owners are a scoped sub-collection, so their
+	// commands are hand-maintained. The account commands themselves are
+	// registered by the generated parents.
+	list.Cmd.AddCommand(listplatformserviceaccountowners.Cmd)
+	create.Cmd.AddCommand(createplatformserviceaccountowner.Cmd)
+	delete.Cmd.AddCommand(deleteplatformserviceaccountowner.Cmd)
+	// The generated get, update and delete commands lack the dashed alias the
+	// hand-written ones have (PLAT-PSA-15).
+	for _, parent := range []*cobra.Command{get.Cmd, update.Cmd, delete.Cmd} {
+		for _, c := range parent.Commands() {
+			if c.Name() == "platformServiceAccount" {
+				c.Aliases = append(c.Aliases, "platform-service-account")
+			}
+		}
+	}
+
+	// A gateway token for a platform service account (PLAT-PSA-17).
+	create.Cmd.AddCommand(creategatewaytoken.Cmd)
+
 	// Split the help of each parent into core and extension sections. Every command,
 	// generated or hand-written, must be registered before this.
 	extgroup.Apply(create.Cmd, delete.Cmd, get.Cmd, list.Cmd, update.Cmd)
@@ -59,8 +87,24 @@ func init() {
 	// Hand-written commands.
 	root.AddCommand(apply.Cmd)
 	root.AddCommand(revoke.Cmd)
+	root.AddCommand(regenerate.Cmd)
+	root.AddCommand(connect.Cmd)
+	root.AddCommand(disable.Cmd)
+	root.AddCommand(enable.Cmd)
 	root.AddCommand(secretsource.Cmd)
 	root.AddCommand(tuicmd.Cmd)
+
+	// Log in as a platform service account with a client ID and secret, from a
+	// saved login or from HSCTL_CLIENT_ID and HSCTL_CLIENT_SECRET (PLAT-PSA-16).
+	saauth.Install()
+	for _, c := range root.Commands() {
+		switch c.Name() {
+		case "login":
+			saauth.WireLogin(c)
+		case "whoami":
+			saauth.WireWhoami(c)
+		}
+	}
 
 	// Resource-dispatcher commands (get, list, create, delete, update) have no
 	// Run of their own, so a mistyped resource name (e.g. "get gatway ID") is

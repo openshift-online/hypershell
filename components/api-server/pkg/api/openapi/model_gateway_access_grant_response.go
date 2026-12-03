@@ -28,7 +28,9 @@ type GatewayAccessGrantResponse struct {
 	Name          NullableString    `json:"name,omitempty"`
 	Email         NullableString    `json:"email,omitempty"`
 	Role          GatewayAccessRole `json:"role"`
-	GrantedAt     time.Time         `json:"granted_at"`
+	// Set when the grant belongs to a PlatformServiceAccount
+	ServiceAccountId *string   `json:"service_account_id,omitempty"`
+	GrantedAt        time.Time `json:"granted_at"`
 	// Gateway-scoped workspace names for user rows; empty for admin rows
 	Workspaces []string `json:"workspaces"`
 }
@@ -240,6 +242,38 @@ func (o *GatewayAccessGrantResponse) SetRole(v GatewayAccessRole) {
 	o.Role = v
 }
 
+// GetServiceAccountId returns the ServiceAccountId field value if set, zero value otherwise.
+func (o *GatewayAccessGrantResponse) GetServiceAccountId() string {
+	if o == nil || IsNil(o.ServiceAccountId) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceAccountId
+}
+
+// GetServiceAccountIdOk returns a tuple with the ServiceAccountId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessGrantResponse) GetServiceAccountIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceAccountId) {
+		return nil, false
+	}
+	return o.ServiceAccountId, true
+}
+
+// HasServiceAccountId returns a boolean if a field has been set.
+func (o *GatewayAccessGrantResponse) HasServiceAccountId() bool {
+	if o != nil && !IsNil(o.ServiceAccountId) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceAccountId gets a reference to the given string and assigns it to the ServiceAccountId field.
+func (o *GatewayAccessGrantResponse) SetServiceAccountId(v string) {
+	o.ServiceAccountId = &v
+}
+
 // GetGrantedAt returns the GrantedAt field value
 func (o *GatewayAccessGrantResponse) GetGrantedAt() time.Time {
 	if o == nil {
@@ -308,6 +342,9 @@ func (o GatewayAccessGrantResponse) ToMap() (map[string]interface{}, error) {
 		toSerialize["email"] = o.Email.Get()
 	}
 	toSerialize["role"] = o.Role
+	if !IsNil(o.ServiceAccountId) {
+		toSerialize["service_account_id"] = o.ServiceAccountId
+	}
 	toSerialize["granted_at"] = o.GrantedAt
 	toSerialize["workspaces"] = o.Workspaces
 	return toSerialize, nil

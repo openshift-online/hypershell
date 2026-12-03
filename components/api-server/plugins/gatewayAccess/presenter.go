@@ -11,6 +11,8 @@ type grantItemResponse struct {
 	Role          string    `json:"role"`
 	GrantedAt     time.Time `json:"granted_at"`
 	Workspaces    []string  `json:"workspaces"`
+	// ServiceAccountID marks a grant of a PlatformServiceAccount (PLAT-PSA-09).
+	ServiceAccountID *string `json:"service_account_id,omitempty"`
 }
 
 type capabilitiesResponse struct {
