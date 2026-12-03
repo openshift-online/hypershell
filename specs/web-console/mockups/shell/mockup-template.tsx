@@ -37,7 +37,11 @@ import logo from "../../../../images/brand/logo.png";
 import styles from "./mockup-template.module.css";
 
 export type MockupNavigationSection =
-  "overview" | "gateways" | "dashboard" | "platform-policies";
+  | "overview"
+  | "gateways"
+  | "gateway-compare"
+  | "dashboard"
+  | "platform-policies";
 
 const primaryNavigation = [
   { href: "/", label: "Overview", section: "overview" },
