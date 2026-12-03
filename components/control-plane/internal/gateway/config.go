@@ -358,6 +358,10 @@ type ReconcileOpts struct {
 	// OSG-OPWS-03). Empty fails an operator gateway closed at reconcile, and a named
 	// class absent on the cluster also fails closed (OSG-OPWS-04).
 	OperatorSandboxRuntimeClass string
+	// MutationAdmissionLimitPerCaller is the fleet-wide durable mutation
+	// admission cap (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20).
+	// Zero leaves OpenShell's default.
+	MutationAdmissionLimitPerCaller uint32
 }
 
 // OrphanRecorder records a durable, operator-visible signal that a gateway-owned
