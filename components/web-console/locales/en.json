@@ -1899,18 +1899,6 @@
     "defaultMessage": "[rule name from the refusal message]",
     "description": "Placeholder for a missing rule name in the exception message"
   },
-  "app.docs.refusal.standardFixBody": {
-    "defaultMessage": "Need specific values? Start from the standard values below and change them so they stay within the limit in the refusal message.",
-    "description": "Explains the standard values command"
-  },
-  "app.docs.refusal.standardFixLabel": {
-    "defaultMessage": "Create a sandbox with values to change",
-    "description": "Label of the standard values command block"
-  },
-  "app.docs.refusal.standardValues": {
-    "defaultMessage": "Values to change: CPU request {cpuRequest}, CPU limit {cpuLimit}, memory request {memoryRequest}, memory limit {memoryLimit}.",
-    "description": "Lists the standard resource values marked as values to change"
-  },
   "app.docs.refusal.statement": {
     "defaultMessage": "A platform rule refused your sandbox because of its CPU or memory values. The refusal message can name each value and its limit.",
     "description": "Opening statement of the refusal page"

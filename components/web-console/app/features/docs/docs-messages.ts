@@ -544,24 +544,6 @@ export const docsMessages = defineMessages({
     defaultMessage: "Create a sandbox with default resources",
     description: "Label of the default resources command block",
   },
-  refusalStandardFixBody: {
-    id: "app.docs.refusal.standardFixBody",
-    defaultMessage:
-      "Need specific values? Start from the standard values below and change them so they stay within the limit in the refusal message.",
-    description: "Explains the standard values command",
-  },
-  refusalStandardFixLabel: {
-    id: "app.docs.refusal.standardFixLabel",
-    defaultMessage: "Create a sandbox with values to change",
-    description: "Label of the standard values command block",
-  },
-  refusalStandardValues: {
-    id: "app.docs.refusal.standardValues",
-    defaultMessage:
-      "Values to change: CPU request {cpuRequest}, CPU limit {cpuLimit}, memory request {memoryRequest}, memory limit {memoryLimit}.",
-    description:
-      "Lists the standard resource values marked as values to change",
-  },
   refusalCompareTitle: {
     id: "app.docs.refusal.compareTitle",
     defaultMessage: "Blocked and allowed",

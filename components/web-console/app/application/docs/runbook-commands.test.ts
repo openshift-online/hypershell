@@ -5,7 +5,6 @@ import {
   buildDefaultResourcesSandboxCommand,
   buildRunbookProviderCommands,
   buildRunbookSandboxCommand,
-  buildStandardResourcesSandboxCommand,
   buildVpnCheckCommand,
   gatewayNamePlaceholder,
   runbookCredentialVariables,
@@ -37,12 +36,10 @@ describe("runbook commands", () => {
   });
 
   // Verifies: WEB-UDOC-06
-  it("creates the sandbox with the standard resources and connects to it", () => {
+  it("creates the sandbox with default resources and connects to it", () => {
     const command = buildRunbookSandboxCommand("github-jira", "team-gw");
-    expect(command).toContain(
-      `DRIVER_CONFIG='{"kubernetes":{"containers":{"agent":{"resources":{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"512Mi"}}}}}}'`,
-    );
-    expect(command).toContain('--driver-config-json "$DRIVER_CONFIG"');
+    expect(command).not.toContain("--driver-config-json");
+    expect(command).not.toContain("DRIVER_CONFIG");
     expect(command).toContain("--provider github");
     expect(command).toContain("--provider jira");
     expect(command.split("\n").slice(-2)).toEqual([
@@ -58,7 +55,7 @@ describe("runbook commands", () => {
     // command is chained to it with && and runs only after a successful create.
     const lines = command.split("\n");
     const createStart = lines.indexOf("openshell sandbox create \\");
-    expect(createStart).toBeGreaterThan(0);
+    expect(createStart).toBe(0);
     for (const line of lines.slice(createStart, -1)) {
       expect(line.endsWith(" \\")).toBe(true);
     }
@@ -101,12 +98,9 @@ describe("runbook commands", () => {
   });
 
   // Verifies: WEB-UDOC-09
-  it("offers default and standard resource sandbox commands", () => {
+  it("offers a default resource sandbox command without --driver-config-json", () => {
     expect(buildDefaultResourcesSandboxCommand()).toBe(
       "openshell sandbox create --name my-sandbox",
-    );
-    expect(buildStandardResourcesSandboxCommand()).toContain(
-      '"limits":{"cpu":"500m","memory":"512Mi"}',
     );
   });
 });

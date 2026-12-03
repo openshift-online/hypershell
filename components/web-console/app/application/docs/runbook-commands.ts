@@ -1,7 +1,5 @@
 import {
-  buildSandboxDriverConfigJson,
   externalLinkUrls,
-  sandboxResourceDefaults,
   shellArgument,
 } from "@openshift-online/hypershell-gateway-management-ui";
 
@@ -79,9 +77,9 @@ export function buildRunbookProviderCommands(
 }
 
 /**
- * Creates the runbook sandbox with the console's standard resource requests
- * and limits (WEB-UIEX-05) and the runbook providers, then connects to it
- * only when the create succeeded.
+ * Creates the runbook sandbox with the runbook providers and connects to it
+ * only when the create succeeded. Resource settings are omitted so the gateway
+ * applies the platform defaults.
  */
 export function buildRunbookSandboxCommand(
   runbook: RunbookId,
@@ -90,12 +88,9 @@ export function buildRunbookSandboxCommand(
   const gateway = gatewayArgument(gatewayName);
   const sandbox = runbookSandboxNames[runbook];
   return [
-    `DRIVER_CONFIG='${buildSandboxDriverConfigJson()}'`,
-    "",
     "openshell sandbox create \\",
     `  -g ${gateway} \\`,
     `  --name ${sandbox} \\`,
-    '  --driver-config-json "$DRIVER_CONFIG" \\',
     ...runbookProviders[runbook].map(
       (provider) => `  --provider ${provider.name} \\`,
     ),
@@ -124,24 +119,7 @@ export function buildVpnCheckCommand(): string {
   return `curl -sS -o /dev/null -w '%{http_code}\\n' ${externalLinkUrls.redHatInternalGitLab}`;
 }
 
-/** Standard resource values shown on the refusal page (WEB-UDOC-09). */
-export const standardSandboxResources = sandboxResourceDefaults;
-
 /** Sandbox create with no resource settings: the gateway applies defaults. */
 export function buildDefaultResourcesSandboxCommand(): string {
   return "openshell sandbox create --name my-sandbox";
-}
-
-/**
- * Sandbox create with the console's standard values, for the reader to change
- * so they stay within the limit in the refusal message.
- */
-export function buildStandardResourcesSandboxCommand(): string {
-  return [
-    `DRIVER_CONFIG='${buildSandboxDriverConfigJson()}'`,
-    "",
-    "openshell sandbox create \\",
-    "  --name my-sandbox \\",
-    '  --driver-config-json "$DRIVER_CONFIG"',
-  ].join("\n");
 }
