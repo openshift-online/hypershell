@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildBoundedResourcesSandboxCommand,
   buildConnectPlaceholder,
   buildDefaultResourcesSandboxCommand,
   buildRunbookProviderCommands,
@@ -98,9 +99,12 @@ describe("runbook commands", () => {
   });
 
   // Verifies: WEB-UDOC-09
-  it("offers a default resource sandbox command without --driver-config-json", () => {
+  it("offers default and --cpu/--memory resource sandbox commands without --driver-config-json", () => {
     expect(buildDefaultResourcesSandboxCommand()).toBe(
       "openshell sandbox create --name my-sandbox",
+    );
+    expect(buildBoundedResourcesSandboxCommand()).toBe(
+      "openshell sandbox create --name my-sandbox --cpu 500m --memory 512Mi",
     );
   });
 });

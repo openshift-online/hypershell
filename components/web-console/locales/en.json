@@ -1807,6 +1807,14 @@
     "defaultMessage": "Asks for 8 CPUs and 32 GiB of memory, above the limit.",
     "description": "Describes the refused request example"
   },
+  "app.docs.refusal.boundedFixBody": {
+    "defaultMessage": "Need specific limits? Pass --cpu and --memory values within the limit in the refusal message.",
+    "description": "Explains setting explicit --cpu and --memory flags"
+  },
+  "app.docs.refusal.boundedFixLabel": {
+    "defaultMessage": "Create a sandbox with CPU and memory limits",
+    "description": "Label of the bounded --cpu and --memory command block"
+  },
   "app.docs.refusal.compareTitle": {
     "defaultMessage": "Blocked and allowed",
     "description": "Heading of the blocked and allowed comparison"

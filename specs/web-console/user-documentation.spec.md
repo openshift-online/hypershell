@@ -416,7 +416,9 @@ In order, the page SHALL show:
 2. Above the fold, a copyable `openshell sandbox create` command with no resource
    settings (and no `--driver-config-json`), with the explanation that the
    gateway then applies the platform default resources, which every policy allows
-   (PLAT-PGP-04, PLAT-PGP-08).
+   (PLAT-PGP-04, PLAT-PGP-08). It SHALL also show a second command using the
+   `--cpu` and `--memory` flags (for example `--cpu 500m --memory 512Mi`) for
+   readers who need explicit limits within the policy bound.
 3. A Blocked and Allowed comparison of one refused and one allowed request.
 4. A copyable exception request message for the platform team, prefilled with the
    shown `policy` and `gateway` values or clearly marked placeholders, and a link

@@ -544,6 +544,17 @@ export const docsMessages = defineMessages({
     defaultMessage: "Create a sandbox with default resources",
     description: "Label of the default resources command block",
   },
+  refusalBoundedFixBody: {
+    id: "app.docs.refusal.boundedFixBody",
+    defaultMessage:
+      "Need specific limits? Pass --cpu and --memory values within the limit in the refusal message.",
+    description: "Explains setting explicit --cpu and --memory flags",
+  },
+  refusalBoundedFixLabel: {
+    id: "app.docs.refusal.boundedFixLabel",
+    defaultMessage: "Create a sandbox with CPU and memory limits",
+    description: "Label of the bounded --cpu and --memory command block",
+  },
   refusalCompareTitle: {
     id: "app.docs.refusal.compareTitle",
     defaultMessage: "Blocked and allowed",

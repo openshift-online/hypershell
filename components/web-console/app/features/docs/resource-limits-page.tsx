@@ -17,7 +17,10 @@ import {
   readRefusalContext,
   type RefusalContext,
 } from "../../application/docs/refusal-context";
-import { buildDefaultResourcesSandboxCommand } from "../../application/docs/runbook-commands";
+import {
+  buildBoundedResourcesSandboxCommand,
+  buildDefaultResourcesSandboxCommand,
+} from "../../application/docs/runbook-commands";
 import { DocsArticle } from "./docs-article";
 import { DocsCommand } from "./docs-command";
 import { useDocsPageViewed } from "./docs-facts";
@@ -25,6 +28,8 @@ import { docsMessages } from "./docs-messages";
 import styles from "./docs-page.module.css";
 import { RefusalDiagram } from "./refusal-diagram";
 import { useDocsSession } from "./use-docs-session";
+const blockedExample =
+  "openshell sandbox create --name my-sandbox --cpu 8 --memory 32Gi";
 
 /**
  * Direct-link help page for a sandbox request refused because of its CPU or
@@ -94,6 +99,13 @@ export function ResourceLimitsSurface({
           command={buildDefaultResourcesSandboxCommand()}
           label={intl.formatMessage(docsMessages.refusalDefaultFixLabel)}
         />
+        <Content component="p">
+          <FormattedMessage {...docsMessages.refusalBoundedFixBody} />
+        </Content>
+        <DocsCommand
+          command={buildBoundedResourcesSandboxCommand()}
+          label={intl.formatMessage(docsMessages.refusalBoundedFixLabel)}
+        />
       </Stack>
       <Stack className={styles.section} hasGutter>
         <Title headingLevel="h2" size="xl">
@@ -108,9 +120,15 @@ export function ResourceLimitsSurface({
               </span>
             </CardTitle>
             <CardBody>
-              <Content component="p">
-                <FormattedMessage {...docsMessages.refusalBlockedBody} />
-              </Content>
+              <Stack hasGutter>
+                <Content component="p">
+                  <FormattedMessage {...docsMessages.refusalBlockedBody} />
+                </Content>
+                <DocsCommand
+                  command={blockedExample}
+                  label={intl.formatMessage(docsMessages.refusalBlocked)}
+                />
+              </Stack>
             </CardBody>
           </Card>
           <Card component="div">

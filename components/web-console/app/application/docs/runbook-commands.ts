@@ -123,3 +123,11 @@ export function buildVpnCheckCommand(): string {
 export function buildDefaultResourcesSandboxCommand(): string {
   return "openshell sandbox create --name my-sandbox";
 }
+
+/**
+ * Sandbox create with explicit --cpu and --memory limits for the reader to
+ * adjust so they stay within the limit in the refusal message (WEB-UDOC-09).
+ */
+export function buildBoundedResourcesSandboxCommand(): string {
+  return "openshell sandbox create --name my-sandbox --cpu 500m --memory 512Mi";
+}
