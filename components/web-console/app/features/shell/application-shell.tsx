@@ -9,6 +9,7 @@ import {
   MastheadMain,
   MastheadToggle,
   Nav,
+  NavGroup,
   NavItem,
   NavList,
   Page,
@@ -41,16 +42,29 @@ import { gatewayOperations } from "../../composition/gateway-composition";
 import { hasDashboardAdminRole } from "../../lib/session-roles";
 import { messages } from "../../i18n/messages";
 import productLogo from "../../../../../images/brand/logo.png";
+import { platformPoliciesMessages } from "../platform-policies/platform-policies-messages";
+import { TerminalProvider } from "../terminal/terminal-context";
+import { TerminalDrawer } from "../terminal/terminal-drawer";
+import { TerminalTrigger } from "../terminal/terminal-trigger";
+import { usePlatformPolicy } from "../platform-policies/use-platform-policies";
+import { usePlatformPolicyAccess } from "../platform-policies/use-platform-policy-access";
 import { useColorScheme } from "./use-color-scheme";
 import { useRouteHeadingFocus } from "./route-focus";
+import { SessionUnavailable } from "./session-unavailable";
 import { useSession } from "./use-session";
+import { SignInAction } from "./sign-in-action";
 import { UserMenu } from "./user-menu";
-import { gatewayDetailPath, routePaths } from "../../../shared/routes";
+import {
+  gatewayDetailPath,
+  platformPolicyDetailPath,
+  routePaths,
+} from "../../../shared/routes";
 import styles from "./application-shell.module.css";
 
 export function ApplicationShell() {
   const intl = useIntl();
-  const { data: session } = useSession();
+  const sessionQuery = useSession();
+  const session = sessionQuery.data;
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const gatewayNavigation = useMemo<GatewayUiNavigation>(
@@ -66,6 +80,7 @@ export function ApplicationShell() {
     () => ({
       adoptionHref: routePaths.dashboardAdoption,
       collectionHref: routePaths.gatewayList,
+      costHref: routePaths.dashboardCost,
       dashboardHref: routePaths.dashboard,
       inventoryHref: routePaths.dashboardInventory,
       provisioningHref: routePaths.dashboardProvisioning,
@@ -76,12 +91,18 @@ export function ApplicationShell() {
     [navigate],
   );
   const gatewayCurrentUser = useMemo(
-    () => ({ username: session?.user?.preferredUsername }),
-    [session?.user?.preferredUsername],
+    () => ({
+      isPlatformAdmin: hasDashboardAdminRole(session?.roles ?? []),
+      subject: session?.user?.sub,
+      username: session?.user?.preferredUsername,
+    }),
+    [session?.roles, session?.user?.preferredUsername, session?.user?.sub],
   );
   const { scheme, toggle: toggleColorScheme } = useColorScheme();
   useRouteHeadingFocus(pathname);
   const segments = pathname.split("/").filter(Boolean);
+  const isDocsRoute =
+    pathname === routePaths.docs || pathname.startsWith(`${routePaths.docs}/`);
   const gatewaySegment = segments[0] === "gateways" ? segments[1] : undefined;
   const isNewGateway = gatewaySegment === "new";
   const gatewayId = isNewGateway ? undefined : gatewaySegment;
@@ -91,6 +112,23 @@ export function ApplicationShell() {
       gatewayOperations.getGateway(gatewayId ?? "", signal),
     queryKey: gatewayQueryKey(gatewayId ?? ""),
   });
+  // Policy administration is visible only to platform-policy:admin or
+  // platform:admin holders (WEB-PADM-01). The API remains the enforcement point.
+  // Public docs pages offer their own sign-in link, so on them an expired
+  // session hides the item instead of navigating to sign-in (WEB-UDOC-03).
+  const platformPolicyAccess = usePlatformPolicyAccess({
+    signInInPage: segments[0] === "docs",
+  });
+  const isPolicyAdminRoute =
+    segments[0] === "admin" && segments[1] === "platform-policies";
+  const policySegment = isPolicyAdminRoute ? segments[2] : undefined;
+  const isNewPolicy = policySegment === "new";
+  const isEditPolicy = isPolicyAdminRoute && segments[3] === "edit";
+  const policyId =
+    policySegment && !isNewPolicy && platformPolicyAccess.isAuthorized
+      ? policySegment
+      : "";
+  const policyQuery = usePlatformPolicy(policyId);
 
   const skipToContent = (
     <SkipToContent href="#main-content">
@@ -139,7 +177,11 @@ export function ApplicationShell() {
               />
             </ToolbarItem>
             <ToolbarItem>
+              <TerminalTrigger />
+            </ToolbarItem>
+            <ToolbarItem>
               <UserMenu />
+              <SignInAction isDocsRoute={isDocsRoute} />
             </ToolbarItem>
           </ToolbarContent>
         </Toolbar>
@@ -163,6 +205,39 @@ export function ApplicationShell() {
         {isNewGateway ? (
           <BreadcrumbItem isActive>
             <FormattedMessage {...gatewayMessages.provisionGateway} />
+          </BreadcrumbItem>
+        ) : null}
+      </Breadcrumb>
+    );
+  }
+
+  if (
+    isPolicyAdminRoute &&
+    policySegment &&
+    platformPolicyAccess.isAuthorized
+  ) {
+    breadcrumb = (
+      <Breadcrumb aria-label={intl.formatMessage(messages.breadcrumbLabel)}>
+        <BreadcrumbItem to={routePaths.adminPlatformPolicies}>
+          {intl.formatMessage(platformPoliciesMessages.navPlatformPolicies)}
+        </BreadcrumbItem>
+        {isNewPolicy ? (
+          <BreadcrumbItem isActive>
+            {intl.formatMessage(platformPoliciesMessages.breadcrumbCreate)}
+          </BreadcrumbItem>
+        ) : null}
+        {!isNewPolicy && isEditPolicy ? (
+          <BreadcrumbItem to={platformPolicyDetailPath(policySegment)}>
+            {policyQuery.data?.name ??
+              intl.formatMessage(platformPoliciesMessages.breadcrumbPolicy)}
+          </BreadcrumbItem>
+        ) : null}
+        {!isNewPolicy ? (
+          <BreadcrumbItem isActive>
+            {isEditPolicy
+              ? intl.formatMessage(platformPoliciesMessages.breadcrumbEdit)
+              : (policyQuery.data?.name ??
+                intl.formatMessage(platformPoliciesMessages.breadcrumbPolicy))}
           </BreadcrumbItem>
         ) : null}
       </Breadcrumb>
@@ -196,35 +271,79 @@ export function ApplicationShell() {
                 {intl.formatMessage(messages.dashboard)}
               </Link>
             </NavItem>
+            <NavItem isActive={isDocsRoute} key={routePaths.docs}>
+              <Link className={styles.navLink} to={routePaths.docs}>
+                {intl.formatMessage(messages.documentation)}
+              </Link>
+            </NavItem>
           </NavList>
+          {platformPolicyAccess.isAuthorized ? (
+            <NavGroup
+              title={intl.formatMessage(
+                platformPoliciesMessages.navAdministration,
+              )}
+            >
+              <NavItem
+                isActive={isPolicyAdminRoute}
+                key={routePaths.adminPlatformPolicies}
+              >
+                <Link
+                  className={styles.navLink}
+                  to={routePaths.adminPlatformPolicies}
+                >
+                  {intl.formatMessage(
+                    platformPoliciesMessages.navPlatformPolicies,
+                  )}
+                </Link>
+              </NavItem>
+            </NavGroup>
+          ) : null}
         </Nav>
       </PageSidebarBody>
     </PageSidebar>
   );
 
   return (
-    <DashboardUiProvider
-      dashboard={dashboardOperations}
-      isAdmin={hasDashboardAdminRole(session?.roles ?? [])}
-      navigation={dashboardNavigation}
-    >
-      <GatewayUiProvider
-        currentUser={gatewayCurrentUser}
-        gateways={gatewayOperations}
-        navigation={gatewayNavigation}
+    <TerminalProvider>
+      <DashboardUiProvider
+        dashboard={dashboardOperations}
+        isAdmin={hasDashboardAdminRole(session?.roles ?? [])}
+        navigation={dashboardNavigation}
       >
-        <Page
-          breadcrumb={breadcrumb}
-          isContentFilled
-          isManagedSidebar
-          mainContainerId="main-content"
-          masthead={masthead}
-          sidebar={sidebar}
-          skipToContent={skipToContent}
+        <GatewayUiProvider
+          currentUser={gatewayCurrentUser}
+          gateways={gatewayOperations}
+          navigation={gatewayNavigation}
         >
-          <Outlet />
-        </Page>
-      </GatewayUiProvider>
-    </DashboardUiProvider>
+          <TerminalDrawer>
+            <Page
+              breadcrumb={breadcrumb}
+              isContentFilled
+              isManagedSidebar
+              mainContainerId="main-content"
+              masthead={masthead}
+              sidebar={sidebar}
+              skipToContent={skipToContent}
+            >
+              {session?.unavailable && !isDocsRoute ? (
+                // The session store is down (SEC-OIDC-16.03): the session is
+                // unknown, so show a retryable state instead of route content
+                // and never send the browser through the identity provider.
+                // Public docs pages still render: their prose needs no session
+                // (WEB-UDOC-03).
+                <SessionUnavailable
+                  isRetrying={sessionQuery.isFetching}
+                  onRetry={() => {
+                    void sessionQuery.refetch();
+                  }}
+                />
+              ) : (
+                <Outlet />
+              )}
+            </Page>
+          </TerminalDrawer>
+        </GatewayUiProvider>
+      </DashboardUiProvider>
+    </TerminalProvider>
   );
 }

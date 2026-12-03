@@ -1,7 +1,13 @@
 import { createGatewayOperations } from "@openshift-online/hypershell-gateway-management-ui";
 import type { ProbeDeliveryFailure } from "@openshift-online/hypershell-domain-probes/fan-out";
 
-import { createApiClient } from "../adapters/api/api.client";
+import {
+  createApiClient,
+  createCorrelatedFetch,
+  redirectToLogin,
+  type ReauthHandler,
+} from "../adapters/api/api.client";
+import { createPolicyTransport } from "../adapters/api/policy-transport";
 import { createGatewayControlPlaneAdapter } from "../adapters/api/gateway-operations";
 import { createGatewayObservability } from "../adapters/observability/gateway-observability";
 import { createGatewayTracing } from "../adapters/observability/gateway-trace-sink";
@@ -48,11 +54,39 @@ reportDeliveryFailure = (failure) => {
   gatewayObservability.reportDeliveryFailure(failure);
 };
 
-const gatewayControlPlane = createGatewayControlPlaneAdapter((correlationId) =>
-  createApiClient(correlationId, undefined, () =>
-    tracing.traceParentFor(correlationId),
-  ),
+/** Policy endpoints the generated SDK does not model share the same transport
+ * behavior: correlation header, trace propagation, and re-authentication. By
+ * default an expired session navigates to sign-in; pass `null` when the page
+ * offers its own sign-in link instead. */
+export const createPolicyTransportFor = (
+  correlationId: string,
+  onReauthRequired: ReauthHandler | null = redirectToLogin,
+) =>
+  createPolicyTransport(
+    createCorrelatedFetch(
+      correlationId,
+      globalThis.fetch,
+      onReauthRequired ?? undefined,
+      () => tracing.traceParentFor(correlationId),
+    ),
+  );
+
+/**
+ * The policy transport for public docs pages (WEB-UDOC-03). An expired session
+ * surfaces as a denied request, and the page does not navigate to sign-in.
+ */
+export const createInPagePolicyTransportFor = (correlationId: string) =>
+  createPolicyTransportFor(correlationId, null);
+
+const gatewayControlPlane = createGatewayControlPlaneAdapter(
+  (correlationId) =>
+    createApiClient(correlationId, undefined, () =>
+      tracing.traceParentFor(correlationId),
+    ),
+  createPolicyTransportFor,
 );
+
+export { gatewayObservability, tracing as gatewayTracing };
 
 export const gatewayOperations = createGatewayOperations({
   controlPlane: gatewayControlPlane,

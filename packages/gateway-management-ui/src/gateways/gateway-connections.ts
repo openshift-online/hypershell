@@ -49,6 +49,14 @@ export function shellArgument(value: string) {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
+/**
+ * Wraps a value in double quotes, escaping the characters that remain
+ * special inside them (`\`, `"`, `$`, and backtick).
+ */
+export function doubleQuotedShellArgument(value: string) {
+  return `"${value.replace(/[\\"$`]/g, "\\$&")}"`;
+}
+
 export function buildGatewayAddCommand(
   gateway: GatewayConnection,
 ): string | undefined {
@@ -72,6 +80,29 @@ export function buildGatewayAddCommand(
   parts.push(shellArgument(gateway.endpoint));
 
   return parts.join(" \\\n  ");
+}
+
+/**
+ * Registers the gateway with the OpenShell CLI when it is not registered yet,
+ * then selects it. The Connection tab and the docs runbooks share this
+ * construction (WEB-UIEX-05, WEB-UDOC-06). Returns `undefined` until the
+ * gateway is ready to connect.
+ */
+export function buildGatewaySelectCommand(
+  gateway: GatewayConnection,
+): string | undefined {
+  const gatewayAdd = buildGatewayAddCommand(gateway);
+  if (!gatewayAdd) {
+    return undefined;
+  }
+  const gatewayMatch = `"name": "${gateway.name}"`;
+
+  return [
+    `if ! openshell gateway list -o json | grep -qF -- ${shellArgument(gatewayMatch)}; then`,
+    `  ${gatewayAdd.replaceAll("\n", "\n  ")}`,
+    "fi",
+    `openshell gateway select ${shellArgument(gateway.name)}`,
+  ].join("\n");
 }
 
 /**
@@ -228,6 +259,23 @@ export function buildInferenceSetCommand(
 }
 
 /**
+ * The `--driver-config-json` value that sets the console's standard sandbox
+ * resource requests and limits (WEB-UIEX-05). The docs runbooks reuse it so
+ * every console surface proposes the same sandbox resources.
+ */
+export function buildSandboxDriverConfigJson(): string {
+  return JSON.stringify({
+    kubernetes: {
+      containers: {
+        agent: {
+          resources: sandboxResourceDefaults,
+        },
+      },
+    },
+  });
+}
+
+/**
  * Builds a complete shell script for creating an OpenShell sandbox with resource limits.
  * Returns a multi-line string containing:
  * 1. DRIVER_CONFIG variable assignment with JSON resource specification
@@ -240,17 +288,7 @@ export function buildSandboxCreateCommand(
   name: string = sandboxName,
   model: string = claudeModel,
 ): string {
-  const driverConfig = JSON.stringify({
-    kubernetes: {
-      containers: {
-        agent: {
-          resources: sandboxResourceDefaults,
-        },
-      },
-    },
-  });
-
-  const variable = `DRIVER_CONFIG='${driverConfig}'`;
+  const variable = `DRIVER_CONFIG='${buildSandboxDriverConfigJson()}'`;
 
   const command = [
     "openshell sandbox create",

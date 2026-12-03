@@ -1,0 +1,54 @@
+# HyperShell-local addition (not upstream), added by
+# charts/patches/0002-extra-init-containers.patch. See
+# specs/platform/openshell-gateway-helm-adoption.spec.md OSG-HELM-06.
+
+suite: gateway extra init containers
+templates:
+  - templates/gateway-config.yaml
+  - templates/statefulset.yaml
+  - templates/deployment.yaml
+release:
+  name: openshell
+  namespace: my-namespace
+
+tests:
+  - it: renders no initContainers by default on the StatefulSet
+    template: templates/statefulset.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: renders server.extraInitContainers as native sidecars on the StatefulSet
+    template: templates/statefulset.yaml
+    set:
+      server.extraInitContainers:
+        - name: policy-interceptor
+          image: example.com/interceptor:test
+          restartPolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: policy-interceptor
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: example.com/interceptor:test
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: openshell-gateway
+
+  - it: renders server.extraInitContainers on the Deployment
+    template: templates/deployment.yaml
+    set:
+      workload.kind: deployment
+      server.externalDbSecret: openshell-db
+      server.extraInitContainers:
+        - name: policy-interceptor
+          image: example.com/interceptor:test
+          restartPolicy: Always
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: policy-interceptor

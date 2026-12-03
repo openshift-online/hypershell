@@ -365,7 +365,7 @@ The GatewayReconciler SHALL validate Gateway resource fields before applying K8s
 - THEN validation SHALL fail with a descriptive error
 - AND the Gateway SHALL not be reconciled until the configuration is corrected
 
-> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.8-rhaiv.0`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
+> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.10-rhaiv.0`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
 
 #### Scenario: OSG-CORE-07.03 -- Invalid DNS name
 
@@ -609,6 +609,7 @@ rendered ConfigMap.
 | `sandboxRuntime.image.{registry,repository,tag,digest}` | `GATEWAY_SANDBOX_RUNTIME_IMAGE` | Trusted sandbox runtime image; a configured digest is preserved (see OSG-HELM-05) |
 | `certManager.serverDnsNames`, `pkiInitJob.serverDnsNames` | Gateway `serverDnsNames` | `[openshell.gateway].server_sans` and the server certificate SANs |
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS`; omitted when unset | `[openshell.gateway].default_runtime_class_name` |
+| `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted when neither supplies a pattern (OSG-CORE-21) | Kubernetes driver `allowed_pod_labels` |
 | `server.drivers.kubernetes.workspaceMode` | Gateway `workspace_mode` (see OSG-CORE-18) | Kubernetes driver `workspace_mode` |
 | `server.sandboxJwt.gatewayId` | Derived from the namespace, `managed` mode only (see OSG-CORE-18) | Gateway JWT `gateway_id` |
 | `server.oidc.*` | Gateway `oidc` fields (see [`openshell-gateway-oidc.spec.md`](./openshell-gateway-oidc.spec.md)) | `[openshell.gateway.oidc]` section |
@@ -683,7 +684,8 @@ create-time exception. The API server SHALL default `workspace_mode` to
 so every creator class that supplies no value (REST, gRPC, `hsctl apply`,
 `.hypershell` import, control plane) receives the default. The sole
 caller-settable value at create is `operator`, and only for a caller holding
-the `gateway:operator-workspace-creator` entitlement: the per-gateway
+the `gateway:operator-workspace-creator` entitlement on an API server with the
+`HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` feature flag enabled (local OCE kind only): the per-gateway
 operator-managed workspace opt-in, defined in
 [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md)
 (OSG-OPWS-01) and gated by
@@ -892,6 +894,168 @@ Gateway provisioning SHALL be independent of agent definitions. Agent-specific c
 
 ---
 
+### Requirement: OSG-CORE-19 -- Policy Interceptor Sidecar
+
+The gateway pod SHALL include a HyperShell policy interceptor sidecar that enforces
+platform gateway policies through the OpenShell gateway interceptor contract, per
+[`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md) (PLAT-PGP-09,
+PLAT-PGP-10, PLAT-PGP-12). The sidecar SHALL run as a native sidecar (an init
+container with `restartPolicy: Always`) from the control-plane image at the
+controller's own digest, so it is ready before the gateway calls `Describe`. The
+gateway SHALL reach the sidecar over a `unix://` socket on a pod-local `emptyDir`.
+The gateway configuration SHALL register the interceptor (GTW-CFG-05); the sidecar
+SHALL obtain the current policies from the bundle ConfigMap it watches through the
+Kubernetes API (CTRL-CORE-22), not from the gateway configuration. The sidecar SHALL
+verify the gateway JWT against the local gateway JWKS and SHALL hold no HyperShell
+platform credential for request evaluation. The chart support that renders the
+sidecar and its registration is specified in
+[`openshell-gateway-helm-adoption.spec.md`](./openshell-gateway-helm-adoption.spec.md)
+(OSG-HELM-06). The gateway pod template SHALL carry the annotation
+`hypershell.redhat.io/policy-defaults-hash` with the hash of the fleet defaults in
+the sidecar environment (PLAT-PGP-08), so a defaults change changes the pod template
+and rolls the pods. At startup the sidecar SHALL read its bundle ConfigMap once,
+bounded by a short timeout, and apply it before its readiness turns true; because
+the native sidecar's startup probe gates the gateway container, the gateway then
+starts with the bundle loaded (PLAT-PGP-12.03). An absent or unreadable ConfigMap
+SHALL NOT keep the sidecar unready.
+
+#### Scenario: OSG-CORE-19.01 -- Native Sidecar Ready Before Describe
+
+- GIVEN a gateway pod with the policy interceptor configured
+- WHEN the pod starts
+- THEN the interceptor SHALL run as a native sidecar from the controller's image digest and be ready before the gateway calls `Describe`
+- AND the gateway SHALL reach it over the pod-local unix socket
+
+#### Scenario: OSG-CORE-19.02 -- Policy Changes Arrive Through the Bundle, Not the Pod Spec
+
+- GIVEN a running gateway pod with the interceptor sidecar
+- WHEN a platform policy changes
+- THEN the sidecar SHALL load the new bundle revision from the watched ConfigMap without a pod restart
+- AND the gateway pod spec and `gateway.toml` SHALL be unchanged
+
+#### Scenario: OSG-CORE-19.03 -- The Pod Template Records the Defaults Hash
+
+- GIVEN a gateway rendered with the policy interceptor and fleet defaults
+- WHEN its Helm values are built
+- THEN the pod template annotations SHALL include `hypershell.redhat.io/policy-defaults-hash` with the defaults hash, keeping other pod annotations
+- AND different defaults SHALL produce a different annotation value
+
+#### Scenario: OSG-CORE-19.04 -- The Sidecar Loads an Existing Bundle Before It Is Ready
+
+- GIVEN a gateway namespace that already holds the gateway's bundle ConfigMap
+- WHEN the sidecar starts
+- THEN it SHALL have applied that bundle revision when its readiness turns true
+- AND without the ConfigMap it SHALL still turn ready, with no bundle loaded
+
+### Requirement: OSG-CORE-21 -- Allowed Sandbox Pod Labels
+
+Which Pod labels a gateway client may set on its own sandbox Pods is a
+deployment-owned trust decision in every workspace mode: it is never caller
+input, and it is not gated on `workspace_mode`. The control plane SHALL read the
+administrator-owned `GATEWAY_ALLOWED_POD_LABELS` setting - a comma-separated
+list of Kubernetes label keys or `<prefix>/*` patterns - and pass it to the
+chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels`,
+which the chart renders as `allowed_pod_labels` under
+`[openshell.drivers.kubernetes]` in `gateway.toml`. A `managed` gateway, the API
+default and the mode an integration such as OpenClaw Enterprise (OCE) runs on,
+SHALL render the setting exactly as an `operator` gateway does, so an
+integration that labels its own sandbox Pods needs neither operator workspace
+mode nor a hand patch of the gateway configuration.
+
+The setting uses the same pattern vocabulary as the operator trust configuration
+(OSG-OPWS-08), and an invalid entry SHALL fail controller startup naming the
+setting rather than silently dropping a label. An operator-mode gateway's
+`GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels` SHALL also be rendered, so the
+effective value is the union of the two administrator settings and existing
+operator configuration keeps working unchanged.
+
+When neither setting supplies a pattern, the control plane SHALL omit the chart
+value entirely, leaving the OpenShell driver default: no client-settable sandbox
+Pod labels. The setting SHALL NOT grant any other driver permission, and it
+does not change which Pods the gateway discovers or where it places them.
+
+The value is resolved from control-plane configuration on every provisioning
+pass and is not persisted per gateway; this requirement adds no rollout trigger
+of its own, so applying a change to a Gateway that has already converged needs
+that Gateway to be re-rendered by another change.
+
+#### Scenario: OSG-CORE-21.01 -- A managed gateway renders the administrator's allowed Pod labels
+
+- GIVEN a control plane configured with `GATEWAY_ALLOWED_POD_LABELS=openclaw.dev/*`
+- WHEN it provisions a Gateway whose `workspace_mode` is `managed`
+- THEN the rendered `gateway.toml` SHALL set `allowed_pod_labels = ["openclaw.dev/*"]` under `[openshell.drivers.kubernetes]`
+- AND no API, gRPC, CLI, or `.hypershell` field SHALL let a caller set or widen that list
+
+#### Scenario: OSG-CORE-21.02 -- Unset allows nothing
+
+- GIVEN a control plane that sets no `GATEWAY_ALLOWED_POD_LABELS`
+- WHEN it provisions a `managed` gateway
+- THEN the rendered `gateway.toml` SHALL omit `allowed_pod_labels`
+- AND the OpenShell driver default SHALL apply (no client-settable sandbox Pod labels)
+
+#### Scenario: OSG-CORE-21.03 -- An invalid pattern fails startup
+
+- GIVEN `GATEWAY_ALLOWED_POD_LABELS` with an entry that is neither a Kubernetes label key nor a `<prefix>/*` pattern
+- WHEN the controller starts
+- THEN startup SHALL fail with an error naming `GATEWAY_ALLOWED_POD_LABELS`
+
+#### Scenario: OSG-CORE-21.04 -- An operator gateway keeps its operator labels
+
+- GIVEN an operator gateway whose `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels` is `openclaw.dev/*`
+- AND `GATEWAY_ALLOWED_POD_LABELS=app.kubernetes.io/name`
+- WHEN the control plane provisions that gateway
+- THEN the rendered `allowed_pod_labels` SHALL contain both patterns
+- AND neither setting SHALL narrow the other
+
+
+### Requirement: OSG-CORE-20 -- Fleet-Wide Mutation Admission Limit
+
+OpenShell keeps one durable admission record for each write call that carries a
+`request_id`, so a retry with the same ID returns the first result. It caps the
+records one caller can hold with `[openshell.gateway].mutation_admission_limit_per_caller`
+(default 1000, OpenShell v0.1.9 and later). A successful record holds its slot for
+the replay window (24 hours by default), so the cap limits how many such writes one
+caller can make per window. A caller over the cap gets `RESOURCE_EXHAUSTED`.
+
+The control plane SHALL read an optional positive integer from the
+`GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` environment variable on the
+control-plane deployment. When unset or empty, the value SHALL be 50000, because
+OpenShell's 1000 is small enough for one automation caller to exhaust in a few
+hours. The control plane SHALL pass the value to the chart as
+`gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` for every
+gateway on the cluster. To restore OpenShell's own default, set the variable to
+`1000`.
+
+Gateway images older than OpenShell v0.1.9 do not know this key and refuse to
+start with it. This matches the other keys the control plane renders for the
+current pin: an unpinned gateway receives the current image in the same Helm
+upgrade, and a gateway pinned to an older image is not supported.
+
+The setting is cluster-wide. There is no per-gateway field, and no caller can set
+it through the API. The value reaches a gateway at its next Helm install or
+upgrade: a new gateway, or an existing one redeployed through its target bundle
+(PLAT-DATA-33). Changing the variable alone does not redeploy existing gateways.
+
+#### Scenario: OSG-CORE-20.01 -- A configured limit is rendered for every gateway
+
+- GIVEN `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER=10000`
+- WHEN the control plane builds a gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` SHALL be `10000`
+- AND the other `gatewayConfig."openshell.gateway"` keys SHALL be kept
+
+#### Scenario: OSG-CORE-20.02 -- An unset limit uses the HyperShell default
+
+- GIVEN `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` is unset or empty
+- WHEN the controller loads its configuration and builds a gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` SHALL be `50000`
+
+#### Scenario: OSG-CORE-20.03 -- An invalid limit fails controller startup
+
+- GIVEN `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` is not an integer, or is outside 1 through 1000000
+- WHEN the controller loads its configuration
+- THEN it SHALL fail to start with an error naming the variable
+- AND it SHALL NOT fall back to the default, because a silently ignored limit would leave callers blocked with no signal
+
 ## Configuration
 
 ### Gateway Resource Schema (Consolidated)
@@ -915,7 +1079,7 @@ Gateway provisioning SHALL be independent of agent definitions. Agent-specific c
 | `route.host` | No | auto-derived | Hostname for the GRPCRoute |
 | `route.certificate` | No | - | Opt-in to a dedicated per-gateway route and external certificate (`route: { certificate: {} }`): a per-tenant Gateway, a per-gateway wildcard Certificate, and a sandbox HTTPRoute. Provision-time only - the API rejects changes to this key after creation (changing certificate mode requires delete and re-provision). Not combinable with `route.host`. See [`openshell-gateway-routing.spec.md`](./openshell-gateway-routing.spec.md) |
 | `dedicated_route` | No | `false` | Create-only user request for the dedicated per-gateway route and wildcard certificate: the API server translates it into the `route.certificate` opt-in at create ([`data-model.spec.md`](./data-model.spec.md), "Requirement: Gateway Dedicated Route Request Field", PLAT-DATA-26). Requires the `gateway:dedicated-route-creator` role (or `platform:admin`); readOnly after creation |
-| `workspace_mode` | No | `managed` | OpenShell Kubernetes-driver workspace mapping (`shared`, `managed`, `operator`). Platform-managed with one create-time exception: the only caller-settable value is `operator`, requiring the `gateway:operator-workspace-creator` role (or `platform:admin`), per the per-gateway operator-managed workspace opt-in ([`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), OSG-OPWS-01). Immutable after creation (OSG-CORE-18) |
+| `workspace_mode` | No | `managed` | OpenShell Kubernetes-driver workspace mapping (`shared`, `managed`, `operator`). Platform-managed with one create-time exception: the only caller-settable value is `operator`, requiring the `gateway:operator-workspace-creator` role (or `platform:admin`) and the `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` API server feature flag, per the per-gateway operator-managed workspace opt-in ([`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), OSG-OPWS-01). Immutable after creation (OSG-CORE-18) |
 | `routeAddress` | - | - | Read-only. External address populated by the control plane |
 | `dev_build` | No | `false` | Marks this as a dev/branch build. Control plane passes `hypershell.redhat.io/openshell-dev-build` via Helm `podLabels` onto the gateway workload |
 | `dev_build_metadata` | No | - | Dev build provenance (JSONB): `{ref, sha, repo}`. Control plane passes the SHA/ref/repo via Helm `podAnnotations` |
@@ -927,10 +1091,12 @@ Gateway provisioning SHALL be independent of agent definitions. Agent-specific c
 | Variable | Default | Description |
 |---|---|---|
 | `HYPERSHELL_CLUSTER_PLATFORM` | *(required; no default)* | Host platform: `openshift` or `kubernetes`. Selects platform-specific pod security and SCC integration (OSG-CORE-14). Validated at startup (CTRL-CORE-16). |
-| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.8-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
-| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.8-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
+| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.10-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
+| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.10-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
+| `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, the union of the two apply. Omitted from chart values when unset, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |
 | `GATEWAY_RESOURCES` | *(unset - requests `cpu: 100m`, `memory: 512Mi`; limits `cpu: 500m`, `memory: 1Gi`)* | Gateway container requests and limits as a JSON Kubernetes `ResourceRequirements` object, e.g. `{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"1Gi"}}`. Replaces the defaults entirely (not merged). MUST set `limits.memory`; no request may exceed its limit; `claims` is not supported. An invalid value fails controller startup. Applied to every gateway on the cluster on its next reconcile (Helm upgrade, which restarts the gateway pod). The Kind overlay (`deploy/kind`) sets lower requests (`cpu: 50m`, `memory: 128Mi`) with the default limits, so more gateways fit on the single Kind node. |
+| `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` | `50000` | Durable mutation admission records one caller can hold on each gateway, 1 through 1000000. Passed to the chart as `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` on every gateway; `1000` restores OpenShell's default. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade (OSG-CORE-20). |
 | `GATEWAY_ADDITIONAL_CA_CONFIGMAP_NAME` | *(unset)* | Operator-owned public destination CA ConfigMap in the controller namespace, with `ca.crt` or `ca-bundle.crt`. Passed to sandbox supervisor trust independently of gateway mTLS, OIDC, and Vault (OSG-TLS-07). |
 | `GATEWAY_ADDITIONAL_CA_REQUIRED_CAPABILITY` | *(unset)* | Optional exact capability required in `HYPERSHELL_MANAGED_CLUSTER_CAPABILITIES` before applying the destination CA bundle. Corporate VPN trust uses `network/vpn`; a mismatch disables propagation. |
 | `GATEWAY_API_GATEWAY_NAME` | *(required)* | Name of the pre-existing Gateway resource that tenant GRPCRoutes attach to |
@@ -1025,6 +1191,8 @@ Each row names a chart value and the HyperShell input that sets it:
 |---|---|---|
 | `sandbox.image.{repository,tag,digest}` | Vendored chart default for `[openshell.drivers.kubernetes].default_image`; e2e and Kind preload track it through `OPENSHELL_SANDBOX_IMAGE` | `charts/openshell/values.yaml`, `scripts/sync_openshell_version.py` |
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS` env var; omitted from values when unset. The chart conditionally renders this into `gateway.toml` `default_runtime_class_name` and sets `runtimeClassName` on sandbox pods | `internal/helm/values.go` |
+| `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` env var in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted from values when neither is set, so the driver allows no client-settable Pod labels (OSG-CORE-21) | `internal/helm/values.go` |
+| `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` env var, default `50000` (OSG-CORE-20) | `internal/config/config.go`, `internal/helm/values.go` |
 | `podLabels["hypershell.redhat.io/openshell-dev-build"]` | `Gateway.dev_build`; set only when true | `internal/helm/values.go` |
 | `podAnnotations["hypershell.redhat.io/openshell-dev-build-*"]` | `Gateway.dev_build_metadata.{ref,sha,repo}` | `internal/helm/values.go` |
 | `pkiInitJob.serverDnsNames={...}` | `serverDnsNames` field on the Gateway API resource. When cert-manager is present, the same names also go to `certManager.serverDnsNames`, because the chart then ignores `pkiInitJob.serverDnsNames` | `internal/helm/values.go` |

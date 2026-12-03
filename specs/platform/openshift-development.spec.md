@@ -231,7 +231,14 @@ gateway database server: the bundled PostgreSQL SHALL serve TLS with a self-sign
 CA the scripts generate, and `make openshift-up` SHALL create the
 `hypershell-gateway-database-admin` Secret in the platform project with the server's
 admin connection, `sslmode: verify-full` and that CA as `sslrootcert`, before the
-controller starts.
+controller starts. On the same server, `make openshift-up` SHALL create a database
+and login role dedicated to web console sessions (the role owns only that
+database), and SHALL create the `hypershell-web-console-session-db` Secret in the
+platform project (`host`, `port`, `dbname`, `user`, `password`,
+`sslmode: verify-full`, and the same CA as `sslrootcert`) before the web console
+starts. Only the web console Deployment mounts it, at
+`/etc/hypershell/session-database` (`oidc-integration.spec.md`, SEC-OIDC-13). Both
+steps SHALL be idempotent and SHALL reuse the existing password on a re-run.
 
 The OpenShift overlay SHALL derive `GATEWAY_API_HTTP_LISTENER_NAME` from the
 shared Gateway's actual listener (preferring one literally named `grpc` for

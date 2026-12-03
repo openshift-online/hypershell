@@ -114,7 +114,9 @@ The control plane SHALL use the Helm CLI to manage gateway Helm releases program
 - AND if the status starts with `pending-` (an install, upgrade or rollback that was interrupted, for example by a controller restart), it SHALL handle the release per OSG-HELM-06, never by an unconditional `helm uninstall`, because Helm rejects every new operation on a pending release
 - AND for any other status, it SHALL run `helm upgrade --reset-values`
 
-The reconciler provisions a gateway only while its desired spec is not converged (`observed_generation` is behind `generation`; see `control-plane.spec.md`, CTRL-CORE-13). A converged gateway is not upgraded again. A new chart or image default in the control plane therefore reaches an existing gateway only with its next spec change.
+The reconciler provisions a gateway only while its desired spec is not converged (`observed_generation` is behind `generation`; see `control-plane.spec.md`, CTRL-CORE-13). A converged gateway is not upgraded again.
+
+A new chart or image default reaches an existing gateway only through a desired-state change. A platform administrator requests one by setting the gateway's `target_bundle` (`data-model.spec.md`, PLAT-DATA-33). The reconciler applies a target only when it names the reconciler's own bundle; otherwise the target stays pending and is applied, unattended, once a controller running that bundle reconciles the gateway.
 
 Every `helm install` and `helm upgrade` reruns the chart's hooks (for example the pre-install and pre-upgrade certgen Job), and hook time counts against the Helm operation timeout. A hook failure leaves the release `failed`, which the next reconcile retries with `helm upgrade --reset-values` (OSG-HELM-01.06).
 
@@ -123,6 +125,27 @@ Every `helm install` and `helm upgrade` reruns the chart's hooks (for example th
 - GIVEN a gateway whose release status is `deployed`
 - WHEN its desired spec changes (for example a new `image`)
 - THEN the GatewayReconciler SHALL run `helm upgrade --reset-values` with values computed from the new spec
+
+#### Scenario: OSG-HELM-01.07 -- A matching target bundle upgrades the release
+
+- GIVEN a converged gateway deployed by an older control-plane build
+- WHEN a platform administrator sets its `target_bundle` to the bundle the current control plane runs (PLAT-DATA-33)
+- THEN the GatewayReconciler SHALL run `helm upgrade --reset-values` with the current embedded chart and current default images
+- AND on success it SHALL record the new `observed_generation` and `deployed_bundle` (PLAT-DATA-34)
+
+#### Scenario: OSG-HELM-01.08 -- A control-plane rollout alone does not upgrade a converged gateway
+
+- GIVEN a converged gateway with no pending target
+- WHEN a control-plane build with a new chart or new default images starts
+- THEN the GatewayReconciler SHALL NOT upgrade the gateway's release
+- AND the gateway's `deployed_bundle` SHALL keep naming the build that last applied it
+
+#### Scenario: OSG-HELM-01.09 -- A target for another bundle is not applied
+
+- GIVEN a gateway whose `target_bundle` names a bundle other than the reconciler's own
+- WHEN the GatewayReconciler processes it
+- THEN it SHALL NOT run any Helm operation
+- AND it SHALL leave the gateway unconverged with a `Pending` `GatewayDeployed` condition naming both bundles
 
 #### Scenario: OSG-HELM-01.06 -- Failed Helm operation is retried
 
@@ -155,9 +178,32 @@ The control plane SHALL load the upstream OpenShell Helm chart from a `.tgz` arc
 - WHEN the reconciler starts up
 - THEN it SHALL verify the chart exists at the embedded path and pass it to the Helm CLI for install operations
 - AND the chart source repository and tag SHALL be declared in the top-level `OPENSHELL_VERSION` file (`OPENSHELL_CHART_REPO` and `OPENSHELL_TAG`) as provenance and re-vendor coordinates, not as build-time inputs
-- AND the chart source SHALL be committed to the repository under `charts/openshell/` and vendored via `make vendor-openshell-chart` (which clones the upstream tag, replaces the directory, and strips forbidden characters); the Dockerfile COPYs this committed tree and runs `helm package` with no network access, satisfying Konflux hermetic build requirements
+- AND the chart source SHALL be committed to the repository under `charts/openshell/` and vendored via `make vendor-openshell-chart` (which clones the upstream tag, replaces the directory, strips forbidden characters, and applies the HyperShell-local chart patches in `charts/patches/`, failing when a patch does not apply); the Dockerfile COPYs this committed tree and runs `helm package` with no network access, satisfying Konflux hermetic build requirements
 - AND upgrading the chart version SHALL require updating `OPENSHELL_VERSION`, running `make vendor-openshell-chart` to re-vendor the chart source, and rebuilding the control plane image
 - AND this ensures the chart version is always coupled to the control plane release -- a given control plane image always deploys the same chart version
+
+---
+
+### Requirement: OSG-HELM-07 -- Packaged Chart Version
+
+The control-plane image build SHALL package the vendored chart with a real version, so `helm list` and `helm history` show which OpenShell chart a gateway release runs. The committed `charts/openshell/Chart.yaml` keeps its upstream placeholder values; the build sets the version (CICD-IMG-07).
+
+- The chart `version` SHALL be `OPENSHELL_TAG` without its leading `v`, plus the SemVer build metadata `+hs`. The `+hs` marks that the chart carries HyperShell-local patches. Example: `v0.1.10-rhaiv.0` packages as `0.1.10-rhaiv.0+hs`.
+- The chart `appVersion` SHALL be `OPENSHELL_TAG` unchanged.
+
+The upstream chart uses `appVersion` as the fallback image tag when an image tag is not set. The control plane SHALL set every image the chart renders explicitly (OSG-HELM-03), so the stamped `appVersion` never changes a rendered image reference.
+
+#### Scenario: OSG-HELM-07.01 -- Release history shows the OpenShell chart version
+
+- GIVEN a control-plane image built with `OPENSHELL_TAG=v0.1.10-rhaiv.0`
+- WHEN it installs or upgrades a gateway release
+- THEN `helm list` SHALL report chart `openshell-0.1.10-rhaiv.0+hs` and app version `v0.1.10-rhaiv.0`
+
+#### Scenario: OSG-HELM-07.02 -- The stamp does not change rendered images
+
+- GIVEN the values the control plane builds for a gateway
+- WHEN the chart is rendered once with the placeholder version and once with the stamped version
+- THEN every rendered image reference SHALL be identical in both renders
 
 ---
 
@@ -369,6 +415,29 @@ A Helm operation the controller has started SHALL NOT be terminated by the contr
 - THEN the upgrade SHALL finish and the release SHALL end `deployed` or `failed`, not `pending-upgrade`
 
 ---
+
+### Requirement: OSG-HELM-06 -- Vendored Chart Policy Interceptor Sidecar Support
+
+The vendored `charts/openshell` chart SHALL render the HyperShell policy interceptor
+as a native sidecar in the gateway pod and SHALL render the interceptor registration
+into `gateway.toml`, from values the control plane sets (OSG-CORE-19, GTW-CFG-05). The
+control plane SHALL map, through `OSG-HELM-03` values mapping: the sidecar image
+reference (the controller's own digest, preserved per OSG-HELM-05), the pod-local
+`emptyDir` and `unix://` socket path the gateway and sidecar share, and the mount or
+projection of the `hypershell-policy-bundle` ConfigMap the sidecar watches. Because
+the interceptor registration is a chart-rendered part of `gateway.toml`, it changes
+only on an OpenShell version bump or a control-plane release, never on a policy
+change. HyperShell SHALL track upstream chart sidecar support (upstream `#5566`) and
+offer the change upstream; until adopted, the vendored chart carries the sidecar
+values.
+
+#### Scenario: OSG-HELM-06.01 -- Chart Renders the Sidecar and Registration From Values
+
+- GIVEN a gateway whose control plane sets the interceptor sidecar values
+- WHEN the chart renders the gateway release
+- THEN the gateway pod SHALL carry the interceptor native sidecar at the controller's image digest
+- AND `gateway.toml` SHALL carry the interceptor registration
+- AND the shared unix socket `emptyDir` and the bundle ConfigMap SHALL be present in the rendered pod
 
 ## Chart Coverage
 

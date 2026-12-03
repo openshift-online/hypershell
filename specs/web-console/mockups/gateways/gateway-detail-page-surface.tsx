@@ -11,9 +11,18 @@ export function GatewayDetailPageSurface({
   attention,
   isProvisioning,
   modal,
+  policyDrawer,
+  policyMode,
+  workspaceFilter,
 }: Pick<
   GatewayDetailContentProps,
-  "activeTab" | "attention" | "isProvisioning" | "modal"
+  | "activeTab"
+  | "attention"
+  | "isProvisioning"
+  | "modal"
+  | "policyDrawer"
+  | "policyMode"
+  | "workspaceFilter"
 >) {
   return (
     <IntlProvider locale="en">
@@ -22,6 +31,9 @@ export function GatewayDetailPageSurface({
         attention={attention}
         isProvisioning={isProvisioning}
         modal={modal}
+        policyDrawer={policyDrawer}
+        policyMode={policyMode}
+        workspaceFilter={workspaceFilter}
       />
     </IntlProvider>
   );

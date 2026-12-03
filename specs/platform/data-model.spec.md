@@ -11,7 +11,7 @@ Gateways and clusters are **top-level resources**. Tenancy is enforced by RBAC (
 
 Current model:
 
-- **ManagedCluster** - a Kubernetes cluster whose control plane has registered into the platform (`oidc_subject`, `last_seen_at`; see [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)). Its self-declared, namespaced `capabilities` set is the source of truth for placement. It also tracks API server URL and a kubeconfig secret reference, which are informational: no component consumes `kubeconfig_secret`, because each control plane reconciles its own cluster with in-cluster credentials.
+- **ManagedCluster** - a Kubernetes cluster whose control plane has registered into the platform (`oidc_subject`, `last_seen_at`; see [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)). Its self-declared, namespaced `capabilities` set is the source of truth for placement. It also carries a spoke-reported `health` verdict from the cluster's on-cluster self-check (see [`managed-cluster-self-healthcheck.spec.md`](./managed-cluster-self-healthcheck.spec.md), and PLAT-DATA-32 below), distinct from `last_seen_at` liveness and from the reconciler-owned `status`. It also tracks API server URL and a kubeconfig secret reference, which are informational: no component consumes `kubeconfig_secret`, because each control plane reconciles its own cluster with in-cluster credentials.
 - **Gateway** - an API gateway instance deployed onto a cluster within an API-assigned namespace. Its target cluster MAY be pinned explicitly through `cluster_id`, or left absent and late-bound to a matching `ManagedCluster` through a capability-label `placement` selector (see "Gateway Placement and Late Binding" below). Its PostgreSQL database is not modelled in the API: the control plane provisions one database and login role per gateway on the platform's gateway database server (see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md)). Its only user-writable fields are `name` (create and update), placement (create only), and the create-only `dedicated_route` request flag (see "Requirement: Gateway Dedicated Route Request Field", PLAT-DATA-26); TLS mode, service type, external DNS, image, OIDC, routing, and lifecycle phase are all control-plane-managed and read-only to users and to the GitOps import (see "Requirement: Gateway Field Ownership and Write Policy", PLAT-DATA-23).
 - **OpenShellGatewayServiceAccount** - a creator-bound automation identity for one Gateway. It stores an OpenShell role and non-secret Keycloak lifecycle metadata.
 - **AgentRuntime** - a scheduled autonomous AI agent, referencing a ManagedCluster, Gateway, and SandboxTemplate, and optionally a Repository. Owns exactly one AgentWorkspace and one or more SecretSources. An optional `selector` (a list of labels) turns the runtime into a repository scanner: it queries the referenced Repository for items carrying any selected label and fans out one sandbox per match.
@@ -23,6 +23,9 @@ Current model:
 - **SecretSource** - abstract reference to durable credential material (GitHub App PEM, service-account key, gateway identity) in an external backend (Vault, AWS Secrets Manager, Kubernetes). Owned by AgentRuntime; purpose enum drives how the material is consumed (coordinator env for gateway-identity, OpenShell provider configuration for provider material).
 - **CIProvider** - a registered CI OIDC issuer (GitHub Actions, GitLab CI/CD, Forgejo) whose workload tokens may be federated into gateway access. Platform-wide; authorized by the narrow `ci-federation:admin` role (SEC-RBAC-21), not `platform:admin`; referenced by many CITrusts; holds no secret.
 - **CITrust** - a gateway owner or admin's declaration that CI runs matching a subject claim predicate may exchange their OIDC token for a workspace-scoped OpenShell token on a Gateway they manage (`gateway:owner` or `gateway:admin`, or `platform:admin`). The self-service, secret-less way to enable CI on a gateway.
+- **PlatformGatewayPolicy** - a platform-scoped admission rule, written as forbid-only [Cedar](https://www.cedarpolicy.com/) plus user-facing metadata (message, documentation link, target gateways, enforcement mode), that a gateway interceptor sidecar enforces on sandbox write operations. Platform-wide; authored only by the `platform-policy:admin` role (SEC-RBAC-30), read-only to gateway users. Behavior and enforcement are specified in [`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md).
+- **PlatformPolicySettings** - a platform-wide singleton holding the global enforcement toggle (`mode` of `audit` or `enforce`, default `audit`) that sets the minimum enforcement mode for every PlatformGatewayPolicy (PLAT-PGP-06).
+- **PolicyAuditFinding** - a recorded event for an operation that an audit-only policy would reject, or that would receive fleet defaults while no policy is enforced. Written by the interceptor sidecar through the control plane; stores normalized resource values only and no denial text (PLAT-PGP-15).
 
 ## Entity Relationship Diagram
 
@@ -36,6 +39,7 @@ erDiagram
         string[] capabilities
         string kubeconfig_secret
         string status
+        jsonb health "nullable; spoke-reported self-check readiness verdict (PLAT-DATA-32)"
         string api_server_url
         time last_seen_at
         time created_at
@@ -230,6 +234,41 @@ erDiagram
         time deleted_at
     }
 
+    PlatformGatewayPolicy {
+        string ID PK
+        string name
+        string description
+        jsonb target
+        string enforcement_mode
+        string user_message
+        string documentation_url
+        text cedar
+        bool built_in
+        jsonb status
+        time created_at
+        time updated_at
+        time deleted_at
+    }
+
+    PlatformPolicySettings {
+        string ID PK
+        string mode
+        time created_at
+        time updated_at
+    }
+
+    PolicyAuditFinding {
+        string ID PK
+        time occurred_at
+        string gateway_id FK
+        array policy_names
+        string bundle_revision
+        string principal_subject
+        string operation
+        string outcome
+        jsonb request_summary
+    }
+
     ManagedCluster ||--o{ Gateway : "hosts"
     Gateway ||--o{ OpenShellGatewayServiceAccount : "authorizes"
     ManagedCluster ||--o{ AgentRuntime : "runs"
@@ -248,6 +287,8 @@ erDiagram
     ProviderBinding ||--o| InferenceRoute : "routed_by"
     CIProvider ||--o{ CITrust : "federated_by"
     Gateway ||--o{ CITrust : "trusts_ci"
+    Gateway ||--o{ PolicyAuditFinding : "records"
+    PlatformGatewayPolicy ||--o{ PolicyAuditFinding : "attributed_to"
 ```
 
 ## Requirements
@@ -273,7 +314,11 @@ A Gateway's target cluster SHALL be expressed in one of two ways, and `cluster_i
 SHALL be OPTIONAL on create:
 
 - **Pinned.** When `cluster_id` is set, the Gateway is pinned to that cluster.
-  This is the existing contract and is UNCHANGED: a set `cluster_id` (on create or
+  Pinning SHALL require `gateway:cluster-targeting` for a user caller
+  (`platform:admin` includes it; SEC-RBAC-34 in
+  [`rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)); any other
+  user places by `placement` selector only. A control-plane write is exempt; a
+  declarative-import write SHALL NOT pin. Otherwise the contract is unchanged: a set `cluster_id` (on create or
   on a `PATCH` that sets it) SHALL reference a registered `ManagedCluster` with a
   non-empty `oidc_subject`, and an empty-string `cluster_id` SHALL still be
   rejected (see [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md),
@@ -305,8 +350,14 @@ namespaces, see [`managed-cluster-registration.spec.md`](./managed-cluster-regis
 "Requirement: Self-Declared Capability Labels") and SHALL resolve by random
 selection among the eligible clusters that match it, so a caller expresses the
 TYPE of placement it wants and SHALL NOT choose a specific cluster through this
-contract. Deterministic single-cluster targeting is out of scope here: it is a
-separate `cluster_name` placement selector tracked in its own issue (#857).
+requirement-capability contract. Deterministic single-cluster targeting is NOT
+part of this contract: it is the separate `managed-cluster/<name>` identity
+selector of "Requirement: Admin ManagedCluster Identity Selector"
+(PLAT-DATA-31), a selector-layer targeting token resolved by cluster name and
+gated to `gateway:cluster-targeting`, never a requirement capability. Requiring a
+`purpose/` capability label is likewise gated to `gateway:cluster-targeting`
+(SEC-RBAC-35): it resolves like any capability, but says what a cluster is set
+aside for.
 
 **Late binding (no eligible cluster yet).** When a late-bound Gateway's selector
 matches NO eligible `ManagedCluster`, the create SHALL still succeed: the Gateway
@@ -324,7 +375,7 @@ responsible for it until it is placed.
 
 #### Scenario: PLAT-DATA-02.01 -- Create a Gateway pinned to a cluster
 
-- GIVEN a create request with a `cluster_id` that references a registered cluster
+- GIVEN a create request from a caller holding `gateway:cluster-targeting` (or `platform:admin`) with a `cluster_id` that references a registered cluster
 - WHEN the API server validates the request
 - THEN it SHALL accept the request and persist the Gateway on that cluster
 - AND the behavior SHALL be unchanged from the pre-existing pinned contract
@@ -366,6 +417,84 @@ responsible for it until it is placed.
 - THEN the import writer SHALL send a create that carries the `placement` selector and no `cluster_id`
 - AND the API server SHALL accept it under the exactly-one-of contract and late-bind it
 
+### Requirement: PLAT-DATA-31 -- Admin ManagedCluster Identity Selector
+
+A `placement` selector MAY carry a `managed-cluster/<name>` identity token that
+targets ONE specific `ManagedCluster` by its unique name (PLAT-CLUS-06,
+PLAT-CLUS-02), so a holder of `gateway:cluster-targeting` (a platform
+administrator, for example) can place a Gateway deterministically
+on a single cluster for operations, debugging, or targeted validation. The token
+rides the existing `placement` selector surface (PLAT-DATA-02); it SHALL NOT
+introduce a new create field. It supersedes the server-assigned
+`managed-cluster/<name>` identity capability that was removed from the
+ManagedCluster registration contract (see
+[`id-rename-map.md`](../id-rename-map.md)): the behavior is now a selector-layer
+token resolved by name, NOT a capability.
+
+**A selector-layer token, never a capability.** `managed-cluster/` SHALL be a
+distinct selector namespace, separate from the self-declared capability
+namespaces `provider`, `network`, `region`, `runtime`, `environment`, and
+`purpose` (PLAT-CLUS-06). Because the namespaces are disjoint, a label in the
+`managed-cluster/` namespace is unambiguously the identity-targeting token. The
+token SHALL be resolver-level only: it SHALL NOT be stored on a `ManagedCluster`,
+SHALL NOT be advertised in any capability list on `GET /managed_clusters`, and
+SHALL NOT be synthesized onto placement candidates. No read-filtering of the
+ManagedCluster capability surface is required, because the token is never a
+capability.
+
+**Cluster-targeting gate on USE.** A create request (REST or gRPC) whose `placement`
+required or excluded selector references a `managed-cluster/<name>` token, and a
+placement-availability probe that references one, SHALL require
+`gateway:cluster-targeting` (`platform:admin` includes it). Any other caller,
+and any import, SHALL be rejected with 403 (`PermissionDenied`
+over gRPC) BEFORE name resolution, so the gate confines the USE of the token and
+does not merely hide a value. The authorization-layer enforcement is defined in
+[`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md),
+"Requirement: ManagedCluster Selector Gate" (SEC-RBAC-33).
+
+**Deterministic resolution.** After the gate passes, the API server SHALL resolve
+a `managed-cluster/<name>` token to the `ManagedCluster` whose unique `name`
+equals `<name>` and SHALL assign its id as the Gateway's `cluster_id`. Unlike a
+requirement-capability selector (which late-binds when no eligible cluster
+matches, PLAT-DATA-02), the identity selector SHALL fail fast, mirroring the
+pinned `cluster_id` rules (PLAT-CLUS-09): a name that matches no
+`ManagedCluster` SHALL be rejected with 400, and a name that matches a record
+with an empty `oidc_subject` (an unregistered placeholder) SHALL be rejected with
+400 stating the cluster has no registered control plane. A selector that combines
+the identity token with capability labels SHALL additionally require the named
+cluster to satisfy those labels (literal match-all, WEB-PLC-07); a named cluster
+that does not SHALL be rejected with 400.
+
+#### Scenario: PLAT-DATA-31.01 -- Platform admin targets a cluster by name
+
+- GIVEN a caller holding `platform:admin`
+- AND a registered `ManagedCluster` named `hyp0-mc1` with a non-empty `oidc_subject`
+- WHEN the caller creates a Gateway with `placement.selector = ["managed-cluster/hyp0-mc1"]` and no `cluster_id`
+- THEN the API server SHALL resolve the token to that cluster and assign its id as `cluster_id`
+- AND the Gateway SHALL proceed through its normal provisioning lifecycle
+
+#### Scenario: PLAT-DATA-31.02 -- Non-admin use of the token is rejected before resolution
+
+- GIVEN a caller holding only `gateway:creator`
+- WHEN the caller creates a Gateway whose `placement` required or excluded selector references `managed-cluster/<name>` (REST or gRPC)
+- THEN the API server SHALL reject the create with 403 (`PermissionDenied` over gRPC) before resolving the name
+- AND no Gateway SHALL be created
+
+#### Scenario: PLAT-DATA-31.03 -- Unknown or unregistered name is rejected
+
+- GIVEN a caller holding `platform:admin`
+- WHEN the caller creates a Gateway with `placement.selector = ["managed-cluster/absent"]` naming no `ManagedCluster`
+- THEN the API server SHALL reject the create with 400
+- AND a name that matches a record with an empty `oidc_subject` SHALL likewise be rejected with 400 stating the cluster has no registered control plane
+- AND no Gateway SHALL be created
+
+#### Scenario: PLAT-DATA-31.04 -- The token is never a stored capability
+
+- GIVEN a registered `ManagedCluster` targeted by `managed-cluster/<name>`
+- WHEN `GET /managed_clusters` returns that cluster
+- THEN its advertised `capabilities` SHALL NOT contain any `managed-cluster/` label
+- AND the resolver SHALL NOT compare the token against any stored capability nor synthesize it onto a placement candidate
+
 ### Requirement: PLAT-DATA-03 -- Gateway Namespace Ownership
 
 The API server SHALL assign each Gateway an immutable Kubernetes namespace before persistence and before publishing its creation event. The namespace SHALL be `openshell-<id-hex-8>`, where `id-hex-8` is the lowercase hexadecimal encoding of 8 bytes from the Gateway KSUID's random payload, producing a 26-character namespace (e.g., `openshell-a1b2c3d4e5f67890`). This is stable, collision-safe for realistic gateway counts (~1 in 10^9 at 1M gateways), and a valid Kubernetes DNS label. Namespace SHALL be read-only in the REST contract and SHALL be absent from REST and gRPC create and update inputs.
@@ -402,7 +531,7 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 
 | Field | Type | Description |
 |---|---|---|
-| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.8-rhaiv.0@sha256:...`) |
+| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.10-rhaiv.0@sha256:...`) |
 | `supervisor_image` | string | Supervisor sidecar container image (default supplied by `GATEWAY_SUPERVISOR_IMAGE` env var on the control-plane deployment; see `deploy/base/platform-resources/controller.yaml`) |
 | `server_dns_names` | string[] | DNS names for TLS certificate SANs |
 | `oidc` | JSONB | OIDC authentication config: `{issuer, audience, jwks_ttl, roles_claim, admin_role, user_role, scopes_claim}` |
@@ -410,8 +539,10 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 | `dedicated_route` | boolean | Create-only user request for the per-gateway dedicated route and wildcard certificate, translated by the API server into the `route` opt-in at create; readOnly afterwards. Nullable: NULL means not requested (same as false). See "Requirement: Gateway Dedicated Route Request Field" (PLAT-DATA-26) |
 | `route_address` | text | Read-only external address populated by the control plane (e.g., `grpcs://hostname:443`) |
 | `gateway_version` | string | Read-only runtime version from the last successful gateway health response |
+| `deployed_bundle` | string | Read-only identity of the control-plane build that ran the last successful provisioning pass. See PLAT-DATA-34 |
+| `target_bundle` | string | Release bundle a platform administrator wants this Gateway to run, optionally with a `#token` that forces a reapply; `current` means the controller's own bundle. Writable by `platform:admin` only. See PLAT-DATA-33 |
 | `credential_driver` | JSONB | Credential storage driver config: `{type, kubernetes_secrets, vault}`. `type` is one of `vault`, `kubernetes-secrets`, `kek-db`. When omitted/null it resolves to `vault` (the default; convention-addressed per-cluster Vault, no sub-fields required). See [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md) |
-| `workspace_mode` | text | How the OpenShell Kubernetes driver maps workspaces to namespaces: `shared`, `managed`, or `operator`. Platform-managed with a create-only exception: the API server defaults it to `managed` at create, and the only caller-settable value is `operator`, accepted only from a `gateway:operator-workspace-creator` caller (the per-gateway operator-managed workspace opt-in). Immutable after create; the service funnel enforces the vocabulary and immutability for every writer class. Required: every stored Gateway carries a value. See [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), "OSG-CORE-18 -- Gateway Workspace Mode", and [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), "OSG-OPWS-01" |
+| `workspace_mode` | text | How the OpenShell Kubernetes driver maps workspaces to namespaces: `shared`, `managed`, or `operator`. Platform-managed with a create-only exception: the API server defaults it to `managed` at create, and the only caller-settable value is `operator`, accepted only from a `gateway:operator-workspace-creator` caller while the `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` API server feature flag is enabled (the per-gateway operator-managed workspace opt-in). Immutable after create; the service funnel enforces the vocabulary and immutability for every writer class. Required: every stored Gateway carries a value. See [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), "OSG-CORE-18 -- Gateway Workspace Mode", and [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), "OSG-OPWS-01" |
 | `dev_build` | boolean | Marks this Gateway as a dev/branch build (default: false). Control plane passes `hypershell.redhat.io/openshell-dev-build` via Helm `podLabels`. See [`openshell-branch-build.spec.md`](./openshell-branch-build.spec.md) |
 | `dev_build_metadata` | JSONB | Dev build provenance: `{ref, sha, repo}`. Control plane passes these via Helm `podAnnotations`. See [`openshell-branch-build.spec.md`](./openshell-branch-build.spec.md) |
 
@@ -445,10 +576,12 @@ desired spec changes: the platform-managed workload fields `image`,
 `cluster_id` (including the first time the API server assigns a `cluster_id` to a
 late-bound Gateway). Only the control plane may write the platform-managed fields
 (PLAT-DATA-23), so after creation only a control-plane write advances
-`generation`. It SHALL NOT increment `generation` for changes to the identity
+`generation`. `target_bundle` (PLAT-DATA-33) is also desired state: a
+`platform:admin` change of it advances `generation`. It SHALL NOT increment `generation` for changes to the identity
 fields `name` and `namespace`, which do not alter the deployed workload, or to
 control-plane-owned observed fields (`status`, `phase`, `route_address`,
-`observed_generation`). A user rename therefore does not trigger a reconcile.
+`observed_generation`). The same holds for `deployed_bundle` (PLAT-DATA-34):
+writing it never advances `generation`. A user rename therefore does not trigger a reconcile.
 
 On creation, a Gateway SHALL initialize with `generation = 1` and
 `observed_generation = 0`, so that a newly created Gateway is never spuriously
@@ -618,12 +751,14 @@ control-plane gRPC write WITHOUT import metadata) retains full write access.
 
 **Allowlist (the ONLY non-privileged-writable fields).**
 
-- UPDATE (REST `PATCH`, gRPC `UpdateGateway`): `name`.
+- UPDATE (REST `PATCH`, gRPC `UpdateGateway`): `name`. A `platform:admin`
+  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33).
 - CREATE (REST create, gRPC `CreateGateway`): `name`, exactly one of `placement`
   or `cluster_id` (per "Requirement: Gateway Placement and Late Binding"), the
   create-only `dedicated_route` request flag (PLAT-DATA-26), and the create-only
   `workspace_mode` operator opt-in (the only caller-settable value is `operator`,
-  and only for a caller holding `gateway:operator-workspace-creator`; see
+  and only for a caller holding `gateway:operator-workspace-creator` while the
+  `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` feature flag is enabled; see
   [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), OSG-CORE-18, and
   [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md),
   OSG-OPWS-01). An Import caller SHALL NOT set `dedicated_route` or `workspace_mode`:
@@ -650,6 +785,9 @@ pattern.
   see PLAT-DATA-26); `workspace_mode` (create only, and only the `operator` value,
   only for a `gateway:operator-workspace-creator` caller; otherwise server-defaulted
   to `managed` and immutable after create - see OSG-CORE-18 and OSG-OPWS-01).
+- **Platform-admin desired field:** `target_bundle` (update only, and only for a
+  `platform:admin` caller; rejected for every other writer class, the control
+  plane included - see PLAT-DATA-33 and SEC-RBAC-36).
 - **Platform-managed (control-plane-only desired workload spec):** `image`,
   `supervisor_image`, `server_dns_names`, `oidc`, `route`, `tls_mode`,
   `service_type`, `external_dns`, `credential_driver`, `dev_build`,
@@ -668,6 +806,7 @@ pattern.
 - **Control-plane-observed (control-plane-only):** `status`, `phase`, `route_address`,
   `console_address`, `provisioning_conditions`, `gateway_version`,
   `observed_generation`, `active_sandbox_count`.
+  `deployed_bundle` (PLAT-DATA-34) is also in this class.
 - **Server-owned (no caller writes):** `namespace`, `generation`, `repository_id`,
   and the timestamps.
 
@@ -740,6 +879,142 @@ ownership to the remaining workload fields.
 - WHEN the field-census test runs
 - THEN it SHALL fail until the field's ownership is explicitly declared
 - AND until then a user or import write of the field SHALL be rejected
+
+### Requirement: PLAT-DATA-33 -- Gateway Target Bundle
+
+A Gateway SHALL carry an optional `target_bundle` string. It names the release
+bundle a platform administrator wants the Gateway to run. It is how a new
+OpenShell release reaches an existing Gateway.
+
+**Format.** `target_bundle` is `<bundle>` or `<bundle>#<token>`.
+
+- `<bundle>` is a release bundle name, a controller image reference (the
+  value `deployed_bundle` shows when no bundle name is configured,
+  PLAT-DATA-34), or the reserved value `current`.
+- `current` means "the bundle this Gateway's controller runs". Clusters without
+  a bundle name, such as Kind and ephemeral PR environments, use it.
+- Everything from the first `#` on is a reapply token. It is ignored when the
+  target is compared with a bundle. Changing only the token still changes the
+  field, so it applies the same bundle again (for example `b2#1` to `b2#2`).
+
+**Writing.** Only a `platform:admin` caller may set or change `target_bundle`,
+through REST `PATCH` (SEC-RBAC-36). Clearing it (an empty string) is also a
+change. Every other caller, the declarative import, and the control plane
+SHALL NOT change it; a change from any of them is rejected naming the field.
+The API server SHALL NOT check whether the bundle exists or runs anywhere.
+
+**Generation.** `target_bundle` is desired state. A change of it SHALL advance
+`generation` (PLAT-DATA-06) and restart the provisioning conditions
+(PLAT-DATA-07).
+
+**Applying.** The control plane is the only judge of whether it can apply a
+target. On a pass for an unconverged Gateway it SHALL compare the target,
+without its token, with its own bundle identity (PLAT-DATA-34):
+
+1. No target, `current`, or a match: it applies the Gateway as usual and
+   records `observed_generation` and `deployed_bundle`.
+2. No match: it SHALL change nothing on the cluster. It SHALL NOT advance
+   `observed_generation`, so the target stays pending. It SHALL set the
+   `GatewayDeployed` provisioning condition to `Pending` with a message naming
+   both bundles, for example "target bundle B2 is not available on this
+   cluster; its controller runs B1".
+
+**Unattended upgrade.** A pending target is applied without further action as
+soon as the Gateway's controller runs that bundle: the restarted controller
+re-reads every Gateway, finds this one unconverged, and applies it. An
+administrator who sets a target ahead of a rollout therefore schedules an
+unattended upgrade. A Gateway without a target never changes bundle because of
+a controller rollout alone.
+
+#### Scenario: PLAT-DATA-33.01 -- Administrator sets a target bundle
+- GIVEN a converged Gateway with `generation` N
+- WHEN a `platform:admin` caller PATCHes `target_bundle` to B2
+- THEN the API server SHALL store B2 and advance `generation` to N+1
+- AND `observed_generation` SHALL remain N
+
+#### Scenario: PLAT-DATA-33.02 -- Matching controller applies the target
+- GIVEN a Gateway with `target_bundle` B2 that is not converged
+- WHEN its controller runs bundle B2
+- THEN the control plane SHALL apply the Gateway
+- AND it SHALL record the new `observed_generation` and `deployed_bundle` B2
+
+#### Scenario: PLAT-DATA-33.03 -- Unavailable target stays pending
+- GIVEN a Gateway with `target_bundle` B2 that is not converged
+- WHEN its controller runs bundle B1
+- THEN the control plane SHALL change nothing on the cluster
+- AND `observed_generation` SHALL remain unchanged
+- AND the `GatewayDeployed` condition SHALL be `Pending` with a message naming B2 and B1
+- AND the health reconciler SHALL NOT mark that condition `Complete` while the Gateway's generation is not applied
+
+#### Scenario: PLAT-DATA-33.04 -- Pending target applies after a rollout
+- GIVEN a Gateway whose `target_bundle` B2 is pending under a B1 controller
+- WHEN a B2 controller starts on its cluster
+- THEN the control plane SHALL apply the Gateway without further action
+
+#### Scenario: PLAT-DATA-33.05 -- A new token reapplies the same bundle
+- GIVEN a converged Gateway with `target_bundle` `B1#1` and `deployed_bundle` B1
+- WHEN a `platform:admin` caller PATCHes `target_bundle` to `B1#2`
+- THEN `generation` SHALL advance
+- AND the B1 controller SHALL apply the Gateway again
+
+#### Scenario: PLAT-DATA-33.06 -- current targets the controller's own bundle
+- GIVEN a Gateway on a Kind cluster whose controller has no bundle name
+- WHEN a `platform:admin` caller sets `target_bundle` to `current` or `current#<token>`
+- THEN the controller SHALL apply the Gateway with its own build
+
+#### Scenario: PLAT-DATA-33.07 -- Only platform:admin may change the target
+- GIVEN an existing Gateway
+- WHEN a `gateway:owner` PATCHes `target_bundle`
+- THEN the API server SHALL reject it with `403 Forbidden` naming the field
+- AND a control-plane or import `UpdateGateway` SHALL NOT change the stored value
+
+### Requirement: PLAT-DATA-34 -- Deployed Bundle Field
+
+A Gateway SHALL carry a read-only `deployed_bundle` string. It names the
+control-plane build that ran the Gateway's last successful provisioning pass.
+Readers use it to tell which release a Gateway is running.
+
+The control plane SHALL write `deployed_bundle` through the same
+`UpdateGateway` back-channel and in the same write that records
+`observed_generation` after a successful pass (PLAT-DATA-06.03). It SHALL write
+it after every successful pass, whatever triggered the pass: a spec change, a
+target bundle change, a fleet policy-defaults change, or a retry.
+
+The value SHALL be:
+
+1. The value of the controller setting `HYPERSHELL_BUNDLE`, when that setting is
+   set and not empty. A release deployment sets it to the release bundle name.
+2. Otherwise, the controller's own image reference as read from its Pod status,
+   pinned by digest when one is reported (the same value the policy interceptor
+   sidecar uses, PLAT-PGP-09).
+
+When neither is known, the control plane SHALL leave `deployed_bundle`
+unchanged.
+
+A failed pass SHALL NOT change `deployed_bundle`. Writing `deployed_bundle`
+SHALL NOT advance `generation`. It is a control-plane-observed field
+(PLAT-DATA-23): a user or import write that changes it is rejected.
+
+| Setting | Required | Default | Meaning |
+|---|---|---|---|
+| `HYPERSHELL_BUNDLE` | No | Unset: use the controller image reference | Release bundle identity written to `deployed_bundle` |
+
+#### Scenario: PLAT-DATA-34.01 -- Successful pass records the configured bundle
+- GIVEN a controller with `HYPERSHELL_BUNDLE` set to B
+- WHEN it successfully applies a Gateway
+- THEN the Gateway's `deployed_bundle` SHALL be B
+- AND `generation` SHALL NOT advance because of that write
+
+#### Scenario: PLAT-DATA-34.02 -- Without a bundle the controller image is recorded
+- GIVEN a controller with no `HYPERSHELL_BUNDLE`
+- WHEN it successfully applies a Gateway
+- THEN the Gateway's `deployed_bundle` SHALL be the controller's own image
+  reference, pinned by digest when the Pod status reports one
+
+#### Scenario: PLAT-DATA-34.03 -- A failed pass keeps the previous value
+- GIVEN a Gateway whose `deployed_bundle` is B1
+- WHEN a provisioning pass by a controller with bundle B2 fails
+- THEN `deployed_bundle` SHALL remain B1
 
 ### Requirement: PLAT-DATA-26 -- Gateway Dedicated Route Request Field
 
@@ -862,6 +1137,39 @@ the field at the boundary naming it.
 - AND a lookup failure SHALL surface as a server error rather than an authorization
   denial, so a transient database problem does not tell the caller to request a role
   it may already hold
+
+### Requirement: PLAT-DATA-32 -- ManagedCluster Health Verdict Field
+
+`ManagedCluster` SHALL carry a nullable `health` field holding the spoke-reported
+on-cluster self-check verdict (`managed-cluster-self-healthcheck.spec.md`,
+PLAT-HLTH-03). The field SHALL be written only by the registering control plane,
+through the registration/heartbeat path (`managed-cluster-registration.spec.md`,
+PLAT-CLUS-16); it SHALL be read-only to generic `POST /managed_clusters` and
+`PATCH /managed_clusters/{id}` requests, which SHALL NOT assign or modify it. The
+API server SHALL surface it on `GET /managed_clusters` and
+`GET /managed_clusters/{id}` over REST and gRPC.
+
+`health` is distinct from the other two cluster signals and SHALL NOT be conflated
+with them: `last_seen_at` is passive liveness (PLAT-CLUS-05) and remains the
+liveness floor, the control-plane-reconciler-owned `status` is the hub's view of
+cluster state, and `health` is the spoke's own operational-readiness verdict. The
+stored verdict SHALL follow the shape in PLAT-HLTH-03 (an `overall` rollup, an
+`observed_at`, a `duration_ms`, and a `conditions` list). It SHALL be null until
+the first verdict is reported.
+
+#### Scenario: PLAT-DATA-32.01 -- Health is control-plane-reported and read-only elsewhere
+
+- GIVEN a registered `ManagedCluster`
+- WHEN a `PATCH /managed_clusters/{id}` request attempts to set `health`
+- THEN the API server SHALL NOT modify the stored verdict
+- AND a heartbeat from the registering control plane SHALL be able to update it
+
+#### Scenario: PLAT-DATA-32.02 -- Health surfaced on reads
+
+- GIVEN a `ManagedCluster` whose control plane has reported a verdict
+- WHEN a client reads `GET /managed_clusters/{id}`
+- THEN the response SHALL include the stored `health` verdict
+- AND a cluster that has never reported one SHALL read back `health` as null
 
 ### Requirement: PLAT-DATA-08 -- AgentRuntime as a Top-Level Resource
 
@@ -1800,6 +2108,119 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 
 ---
 
+### Requirement: PLAT-DATA-28 -- PlatformGatewayPolicy
+
+`PlatformGatewayPolicy` SHALL be a standalone, top-level, platform-scoped extension
+resource holding one admission rule set expressed as forbid-only Cedar plus
+user-facing metadata. It carries no tenant secret. It is authored only by the
+`platform-policy:admin` role (or `platform:admin`), not by `gateway:creator` or any
+gateway role; see [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
+(SEC-RBAC-30). Its behavior, validation, enforcement mode, defaults, denial text,
+and the display renderer are specified in
+[`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md) (PLAT-PGP-01..21).
+
+`PlatformGatewayPolicy` fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | string | Stable identifier shown to users and used as the Cedar `@id` attribution (PLAT-PGP-14) |
+| `description` | string | Administrator-facing description |
+| `target` | object | `all` gateways, or a selector over gateway ids, with an explicit `exclude` list (PLAT-PGP-01). Visible only to `platform-policy:admin` and `fleet:reader` (SEC-RBAC-31) |
+| `enforcement_mode` | string | `audit` or `enforce`. A new policy is stored as `audit` regardless of the request (PLAT-PGP-01); the effective mode is the stricter of this and the global toggle (PLAT-PGP-06) |
+| `user_message` | string | Text shown in the denial reason and the UI. Must not contain secrets (PLAT-PGP-14). Externalized for localization in the console |
+| `documentation_url` | string | Link to more information shown with the rule |
+| `cedar` | text | One or more Cedar `forbid` statements, validated at write time (PLAT-PGP-04) |
+| `built_in` | bool | `true` for a seeded built-in policy (for example the e2e enforcement canary, PLAT-PGP-20). A built-in policy SHALL NOT be deletable over the API |
+| `status` | jsonb | Validation result; per-gateway applied bundle revision and condition (`Applied`, `Pending`, `Unsupported`); and 24-hour audit-finding counts |
+
+The `cedar` text SHALL contain only `forbid` statements and SHALL validate against
+the HyperShell Cedar schema; the API server SHALL reject a write that fails
+write-time validation (PLAT-PGP-04).
+
+#### Scenario: PLAT-DATA-28.01 -- Policy Stored With Forbid-Only Cedar and Metadata
+
+- GIVEN a `platform-policy:admin` creates a policy with valid forbid-only Cedar, a target, a `user_message`, and a `documentation_url`
+- WHEN the API server stores it
+- THEN the record SHALL persist the Cedar text and the metadata
+- AND `enforcement_mode` SHALL be `audit` regardless of the create request value
+
+#### Scenario: PLAT-DATA-28.02 -- Built-In Policy Not Deletable
+
+- GIVEN a seeded policy with `built_in` true
+- WHEN any caller requests its deletion
+- THEN the API server SHALL refuse the delete
+
+---
+
+### Requirement: PLAT-DATA-29 -- PlatformPolicySettings Singleton
+
+`PlatformPolicySettings` SHALL be a platform-wide singleton holding the global
+enforcement toggle `mode`, with value `audit` or `enforce` and default `audit`. It
+sets the minimum enforcement mode for every `PlatformGatewayPolicy` (PLAT-PGP-06).
+Only `platform-policy:admin` (or `platform:admin`) SHALL read-write the toggle; every
+change SHALL be audit-logged (SEC-RBAC-30, SEC-RBAC-12). The default `audit` SHALL be
+the value when no setting row has been written.
+
+The singleton SHALL also hold the fleet defaults the api-server accepted
+(PLAT-PGP-08) as read-only, server-populated fields: `defaults` (`cpu_request`,
+`cpu_limit`, `memory_request`, `memory_limit` as written, and the normalized
+`cpu_request_millis`, `cpu_limit_millis`, `memory_request_bytes`,
+`memory_limit_bytes`), `defaults_accepted_at`, and `defaults_refusal` (empty unless a
+configured change is refused). They SHALL be stored in the `platform_policy_settings`
+row, SHALL be carried by the REST resource and by the gRPC
+`PlatformPolicySettings` message the control plane watches, and SHALL NOT be
+changeable through `PATCH`, whose body accepts only `mode`; a body carrying other
+fields SHALL be rejected.
+
+#### Scenario: PLAT-DATA-29.01 -- Default Is Audit
+
+- GIVEN no administrator has changed the toggle
+- WHEN the toggle is read
+- THEN its `mode` SHALL be `audit`
+
+#### Scenario: PLAT-DATA-29.02 -- Only the Policy Admin Changes the Toggle
+
+- GIVEN a caller without `platform-policy:admin` or `platform:admin`
+- WHEN the caller changes the toggle
+- THEN the API server SHALL reject it with 403
+
+#### Scenario: PLAT-DATA-29.03 -- Fleet Defaults Are Read-Only Server Fields
+
+- GIVEN the api-server accepted fleet defaults from its configuration
+- WHEN the settings are read over REST or gRPC
+- THEN they SHALL carry the accepted defaults with their normalized values and the refusal reason
+- AND a `PATCH` that also sends `defaults` SHALL be rejected with 400 and SHALL leave the accepted defaults unchanged
+
+---
+
+### Requirement: PLAT-DATA-30 -- PolicyAuditFinding Storage
+
+`PolicyAuditFinding` SHALL be stored in a `policy_audit_findings` table recording, per
+event: `id` (the sidecar-generated idempotency key), `occurred_at`, `gateway_id`
+(indexed with `occurred_at`), `policy_names` (a text array with a GIN index for
+per-policy queries), `bundle_revision`, `principal_subject`, `operation` (for example
+`CreateSandbox` or `ResumeSandbox`), `outcome` (`would_reject` or
+`would_add_defaults`), and `request_summary` (jsonb of normalized values only). A row
+SHALL store no denial text. Rows SHALL be pruned after a configurable retention (30
+days by default). Access SHALL follow SEC-RBAC-31: `platform-policy:admin` and
+`fleet:reader` read all findings; a gateway user reads the findings of their own
+gateway only.
+
+#### Scenario: PLAT-DATA-30.01 -- Findings Are Idempotent on the Sidecar Event Id
+
+- GIVEN the same finding event id is written twice
+- WHEN both are stored
+- THEN the table SHALL hold one row for that id
+
+#### Scenario: PLAT-DATA-30.02 -- Findings Are Pruned After Retention
+
+- GIVEN a finding older than the configured retention
+- WHEN the pruning job runs
+- THEN the row SHALL be deleted
+- AND the last-24-hours counts shown in policy status SHALL be computed from the remaining rows
+
+---
+
 ## API Reference
 
 ### Standard kinds - `/api/hypershell/v1/`
@@ -1815,6 +2236,7 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 | GET/POST | `/managed_clusters` | List/Create |
 | GET/PATCH/DELETE | `/managed_clusters/{id}` | Get/Update/Delete |
 | POST | `/managed_clusters/registration` | Self-register spoke; idempotent on (oidc_subject, name); updates last_seen_at on every call |
+| GET | `/gateways/{gateway_id}/effective_policies` | Read the policies, fleet defaults, global mode, and audit findings that apply to one gateway (PLAT-PGP-19). Targets and exclusions are masked from gateway users (SEC-RBAC-31) |
 
 ### ADLC extension kinds - `/api/hypershell/ext/`
 
@@ -1838,6 +2260,9 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 | GET/PATCH/DELETE | `/ci_providers/{id}` | Get/Update/Delete |
 | GET/POST | `/ci_trusts` | List/Create |
 | GET/PATCH/DELETE | `/ci_trusts/{id}` | Get/Update/Delete |
+| GET/POST | `/platform_gateway_policies` | List/Create (authored by `platform-policy:admin`, SEC-RBAC-30) |
+| GET/PATCH/DELETE | `/platform_gateway_policies/{id}` | Get/Update/Delete (a `built_in` policy cannot be deleted, PLAT-DATA-28) |
+| GET/PATCH | `/platform_policy_settings` | Read the singleton (toggle and read-only accepted fleet defaults); update the global enforcement toggle (PLAT-DATA-29) |
 
 ## CLI Reference (`hsctl`)
 
@@ -1851,9 +2276,10 @@ The `hsctl` CLI mirrors the REST API 1-for-1 except where a feature explicitly d
 |---|---|---|
 | `GET /api/hypershell/v1/gateways` | `hsctl list gateways` | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{id}` | `hsctl get gateway <id>` | ✅ implemented |
-| `POST /api/hypershell/v1/gateways` | `hsctl create gateway --name <n> (--cluster-id <c> \| [--placement-selector <label>]... [--placement-exclude-selector <label>]...) [--dedicated-route] [--dry-run]` (name + placement + the create-only `dedicated_route` request, per PLAT-DATA-23 / PLAT-DATA-26; `--dedicated-route` requires the `gateway:dedicated-route-creator` role; the placement flags submit the late-bound shape, see [`hsctl-placement.spec.md`](hsctl-placement.spec.md)) | ✅ implemented |
+| `POST /api/hypershell/v1/gateways` | `hsctl create gateway --name <n> (--cluster-id <c> \| [--placement-selector <label>]... [--placement-exclude-selector <label>]...) [--dedicated-route] [--dry-run]` (name + placement + the create-only `dedicated_route` request, per PLAT-DATA-23 / PLAT-DATA-26; `--dedicated-route` requires the `gateway:dedicated-route-creator` role; the placement flags submit the late-bound shape, and `--cluster-id` submits the pinned shape but is accepted-yet-hidden from `--help` as a nudge toward the placement surface, see [`hsctl-placement.spec.md`](hsctl-placement.spec.md) CLI-PLC-05) | ✅ implemented |
 | `PATCH /api/hypershell/v1/gateways/{id}` | `hsctl update gateway <id> --name <n>` (rename only, per PLAT-DATA-23) | 🔲 planned |
 | `DELETE /api/hypershell/v1/gateways/{id}` | `hsctl delete gateway <id>` | ✅ implemented |
+| `PATCH /api/hypershell/v1/gateways/{id}` with `target_bundle` | `hsctl update gateway <id> --target-bundle <bundle>[#<token>]` (`platform:admin` only; `current` on clusters without a bundle name; PLAT-DATA-33) | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` | -- | planned (REST only; see [`gateway-sandbox-events.spec.md`](gateway-sandbox-events.spec.md)) |
 
 #### OpenShellGatewayServiceAccounts
@@ -2114,7 +2540,7 @@ hsctl login --url https://api.example.com --issuer-url https://keycloak.example.
 hsctl login --no-browser --url https://api.example.com --issuer-url https://keycloak.example.com/realms/hypershell
 
 hsctl list gateways
-hsctl create gateway --name api-gateway --cluster-id eks-1
+hsctl create gateway --name api-gateway --placement-selector provider/aws
 ```
 
 
