@@ -40,6 +40,7 @@ Review is rejected for any of the following reasons:
 - Failing required CI
 - Merge conflicts
 - Needs rebase
+- A breaking rollout that requires human coordination
 
 ## Input
 
@@ -67,7 +68,7 @@ Output: (`$LINKED_PR`, `$ISSUE_CONTENTS`)
 
 ### Step 2: Review the Implementation
 
-Execute [amber-review](../../../skills/review/amber-review/SKILL.md) against `$LINKED_PR`. Review in the
+Execute [amber-review](../../skills/review/amber-review/SKILL.md) against `$LINKED_PR`. Review in the
 context of `$ISSUE_CONTENTS`.
 
 Review must be rejected for any of the following reasons:
@@ -75,6 +76,16 @@ Review must be rejected for any of the following reasons:
 - Failing required CI
 - Merge conflicts
 - Needs rebase
+- A breaking rollout that requires human coordination
+
+Independently apply the [rollout compatibility check](../../skills/build/reconcile/SKILL.md#rollout-compatibility)
+to the exact PR head. If an existing deployment would break until an external
+prerequisite is in place, return `rejected` even with green CI. In the required
+review comment, flag **Human rollout review required** and explain the impact,
+the prerequisite, and the safe order of operations. The rejection removes
+the PR's automatic merge approval and returns the issue to implementation.
+Implementation can add a compatible default or block the issue for a human
+rollout decision.
 
 Pending or unreported CI is not a failed check. A completed failed required
 check requires `rejected`, even when the code itself looks correct. Include the
@@ -105,5 +116,6 @@ stale if the PR head changed since the review started, applies the verdict
 transition (`agent/review-code-approved` only when the required checks are green,
 or `agent/review-code-rejected`, each removing the competing code-phase labels),
 adds `agent/blocked` when the timeline shows this is the tenth or later rejection
-since the last unblock, posts your `comment`, and verifies the final state. An
-approved PR is ready to merge; a human must perform the merge.
+since the last unblock, posts your `comment`, and verifies the final state.
+When automatic merge approval is enabled, the post-script also adds the merge
+queue label to an eligible approved PR.

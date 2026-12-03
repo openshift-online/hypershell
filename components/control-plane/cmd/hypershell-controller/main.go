@@ -493,6 +493,7 @@ func main() {
 			}
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
 			gr.SetDeployedBundle(deployedBundle)
+			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
 				if imgErr != nil {
