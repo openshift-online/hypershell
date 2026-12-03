@@ -270,10 +270,10 @@ load, on navigation, or when a prefilled value changes.
 3. **Create the sandbox (run in your local terminal).** The cell SHALL show
    OpenShell provider commands for GitHub and Jira that read their credentials
    from the reader's own environment, then an `openshell sandbox create` command
-   that attaches those providers, sets the console's standard sandbox resource
-   requests and limits (WEB-UIEX-05), and connects to the sandbox only when the
-   create succeeds (the connect command is chained to it with `&&`). The page
-   SHALL NOT ask for, display, or store a GitHub or Jira credential.
+   that attaches those providers (without `--driver-config-json`, so the gateway
+   applies the platform default resources), and connects to the sandbox only
+   when the create succeeds (the connect command is chained to it with `&&`).
+   The page SHALL NOT ask for, display, or store a GitHub or Jira credential.
 
 #### Scenario: WEB-UDOC-06.01 -- Public placement unavailable
 
@@ -414,11 +414,11 @@ In order, the page SHALL show:
 1. A short statement that a platform rule refused the sandbox because of its CPU
    or memory values, and that the refusal message names each value and its limit.
 2. Above the fold, a copyable `openshell sandbox create` command with no resource
-   settings, with the explanation that the gateway then applies the platform
-   default resources, which every policy allows (PLAT-PGP-04, PLAT-PGP-08). It
-   SHALL also show a second command with the console's standard resource values
-   (WEB-UIEX-05) marked as values to change so they stay within the limit in the
-   refusal message.
+   settings (and no `--driver-config-json`), with the explanation that the
+   gateway then applies the platform default resources, which every policy allows
+   (PLAT-PGP-04, PLAT-PGP-08). It SHALL also show a second command using the
+   `--cpu` and `--memory` flags (for example `--cpu 500m --memory 512Mi`) for
+   readers who need explicit limits within the policy bound.
 3. A Blocked and Allowed comparison of one refused and one allowed request.
 4. A copyable exception request message for the platform team, prefilled with the
    shown `policy` and `gateway` values or clearly marked placeholders, and a link

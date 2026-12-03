@@ -1807,6 +1807,14 @@
     "defaultMessage": "Asks for 8 CPUs and 32 GiB of memory, above the limit.",
     "description": "Describes the refused request example"
   },
+  "app.docs.refusal.boundedFixBody": {
+    "defaultMessage": "Need specific limits? Pass --cpu and --memory values within the limit in the refusal message.",
+    "description": "Explains setting explicit --cpu and --memory flags"
+  },
+  "app.docs.refusal.boundedFixLabel": {
+    "defaultMessage": "Create a sandbox with CPU and memory limits",
+    "description": "Label of the bounded --cpu and --memory command block"
+  },
   "app.docs.refusal.compareTitle": {
     "defaultMessage": "Blocked and allowed",
     "description": "Heading of the blocked and allowed comparison"
@@ -1898,18 +1906,6 @@
   "app.docs.refusal.policyPlaceholder": {
     "defaultMessage": "[rule name from the refusal message]",
     "description": "Placeholder for a missing rule name in the exception message"
-  },
-  "app.docs.refusal.standardFixBody": {
-    "defaultMessage": "Need specific values? Start from the standard values below and change them so they stay within the limit in the refusal message.",
-    "description": "Explains the standard values command"
-  },
-  "app.docs.refusal.standardFixLabel": {
-    "defaultMessage": "Create a sandbox with values to change",
-    "description": "Label of the standard values command block"
-  },
-  "app.docs.refusal.standardValues": {
-    "defaultMessage": "Values to change: CPU request {cpuRequest}, CPU limit {cpuLimit}, memory request {memoryRequest}, memory limit {memoryLimit}.",
-    "description": "Lists the standard resource values marked as values to change"
   },
   "app.docs.refusal.statement": {
     "defaultMessage": "A platform rule refused your sandbox because of its CPU or memory values. The refusal message can name each value and its limit.",
