@@ -25,7 +25,14 @@ RAW_COMPONENT_TAGS = (
     "textarea",
     "ul",
 )
-RAW_TAG = re.compile(r"<\s*(" + "|".join(RAW_COMPONENT_TAGS) + r")(?:\s|>)")
+RAW_TAG = re.compile(r"<\s*(" + "|".join(RAW_COMPONENT_TAGS) + r")(?:\s|>|$)")
+# A raw tag is allowed when it, or the line before it, carries a spec-backed
+# gap comment: {/* patternfly-gap: specs/<path>.md - <reason> */}
+TSX_GAP = re.compile(r"patternfly-gap:\s*specs/\S+\.md\s+-\s+\S")
+# PatternFly Content renders text lists; its items are native <li> elements.
+CONTENT_LIST_OPEN = re.compile(r"<Content\b[^>]*\bcomponent=[\"'{]*(?:ol|ul)\b")
+CONTENT_OPEN = re.compile(r"<Content\b(?![^>]*/>)")
+CONTENT_CLOSE = re.compile(r"</Content>")
 LITERAL_COLOR = re.compile(
     r"(?:#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla)\s*\()"
 )
@@ -50,9 +57,23 @@ PRODUCTION_IMPORT = re.compile(
 
 def check_tsx(path: Path, text: str) -> list[str]:
     findings: list[str] = []
-    for line_number, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    content_list_depth = 0
+    for line_number, line in enumerate(lines, 1):
+        if content_list_depth:
+            content_list_depth += len(CONTENT_OPEN.findall(line))
+            content_list_depth -= len(CONTENT_CLOSE.findall(line))
+            content_list_depth = max(content_list_depth, 0)
+        elif CONTENT_LIST_OPEN.search(line):
+            content_list_depth = 1 - len(CONTENT_CLOSE.findall(line))
         match = RAW_TAG.search(line)
-        if match:
+        previous = lines[line_number - 2] if line_number > 1 else ""
+        allowed = (
+            TSX_GAP.search(line)
+            or TSX_GAP.search(previous)
+            or (match and match.group(1) == "li" and content_list_depth > 0)
+        )
+        if match and not allowed:
             findings.append(
                 f"{path}:{line_number}: raw <{match.group(1)}> recreates a "
                 "PatternFly component or pattern"
