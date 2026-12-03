@@ -19,8 +19,11 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
+import { accessListQueryKey } from "../access/access-data";
 import {
+  defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
+  gatewayAccessPageSizes,
   GatewayOperationError,
   openShellGatewayServiceAccountPageSizes,
   type OpenShellGatewayServiceAccountListRequest,
@@ -182,7 +185,7 @@ export function ServiceAccountsPage({
   registerLeaveGuard,
 }: ServiceAccountsPageProps) {
   const intl = useIntl();
-  const { gateways } = useGatewayUi();
+  const { currentUser, gateways } = useGatewayUi();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [localState, setLocalState] =
     useState<OpenShellGatewayServiceAccountListRequest>({
@@ -214,6 +217,40 @@ export function ServiceAccountsPage({
         error.kind === "unavailable"),
     staleTime: 5_000,
   });
+  // The service-account API answers 404 both when the gateway is gone and when
+  // the caller has no role on it (existence is hidden; platform:admin alone is
+  // not enough). The access list tells the two apart: it is readable by a
+  // platform administrator without a gateway role, and lists the caller only
+  // when they hold one.
+  const callerUsername = currentUser?.username?.trim().toLowerCase() ?? "";
+  const accountsNotFound =
+    accounts.isError &&
+    accounts.error instanceof GatewayOperationError &&
+    accounts.error.kind === "not-found";
+  const membershipRequest = useMemo(
+    () => ({
+      ...defaultGatewayAccessListRequest,
+      search: callerUsername,
+      size: Math.max(...gatewayAccessPageSizes),
+    }),
+    [callerUsername],
+  );
+  const membership = useQuery({
+    enabled: isActive && accountsNotFound && callerUsername.length > 0,
+    queryFn: ({ signal }) =>
+      gateways.listGatewayAccess(gatewayId, membershipRequest, signal),
+    queryKey: accessListQueryKey(gatewayId, membershipRequest),
+    retry: false,
+    staleTime: 5_000,
+  });
+  const membershipChecking =
+    accountsNotFound && callerUsername.length > 0 && membership.isPending;
+  const hasNoGatewayRole =
+    accountsNotFound &&
+    membership.isSuccess &&
+    !membership.data.items.some(
+      (grant) => grant.username.toLowerCase() === callerUsername,
+    );
   const page = accounts.data;
   const capabilities = page?.capabilities;
   const tableState: ResourceTableState = {
@@ -361,7 +398,18 @@ export function ServiceAccountsPage({
           />
         </StackItem>
       ) : null}
-      {accounts.isError ? (
+      {hasNoGatewayRole ? (
+        <StackItem>
+          <Alert
+            isInline
+            title={intl.formatMessage(messages.serviceAccountsNoAccess)}
+            variant="info"
+          >
+            {intl.formatMessage(messages.serviceAccountsNoAccessBody)}
+          </Alert>
+        </StackItem>
+      ) : null}
+      {accounts.isError && !hasNoGatewayRole && !membershipChecking ? (
         <StackItem>
           <Alert
             actionLinks={
@@ -389,7 +437,7 @@ export function ServiceAccountsPage({
           />
         </StackItem>
       ) : null}
-      {!page && accounts.isPending ? (
+      {!page && (accounts.isPending || membershipChecking) ? (
         <StackItem>
           <Spinner
             aria-label={intl.formatMessage(messages.loadingServiceAccount)}
