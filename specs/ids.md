@@ -27,7 +27,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `API-OBS` | `platform/api-server-observability.spec.md` | 12 |
+| `API-OBS` | `platform/api-server-observability.spec.md` | 13 |
 
 ### CICD
 
@@ -169,7 +169,7 @@ listed in `specs/id-rename-map.md`, not here.
 |--------|------|--------------|
 | `SDLC-AGT` | `platform/sdlc-agent-runtime-telemetry.spec.md` | 17 |
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
-| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 14 |
+| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 15 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
@@ -179,7 +179,8 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
-| `SEC-OIDC` | `platform/oidc-integration.spec.md` | 11 |
+| `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
+| `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
 | `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 33 |
 | `SEC-STD` | `standards/security/security.spec.md` | 4 |
 

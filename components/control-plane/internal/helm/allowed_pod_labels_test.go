@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Verifies: OSG-CORE-20.03
+// Verifies: OSG-CORE-21.03
 func TestParseAllowedPodLabels(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

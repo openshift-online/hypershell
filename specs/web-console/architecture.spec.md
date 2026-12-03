@@ -258,7 +258,7 @@ The concrete identity provider, issuer, client registration, scopes, claims mapp
 
 ### Requirement: WEB-AUTH-02 -- Session and CSRF Protection
 
-The browser session SHALL use an opaque, rotating identifier in a `Secure`, `HttpOnly`, host-only, `SameSite` cookie with the narrowest practical path and lifetime. A `__Host-` cookie name SHOULD be used where deployment constraints allow it. Session contents and OAuth tokens SHALL be stored server-side in a production-capable shared store when more than one BFF replica may serve traffic.
+The browser session SHALL use an opaque, rotating identifier in a `Secure`, `HttpOnly`, host-only, `SameSite` cookie with the narrowest practical path and lifetime. A `__Host-` cookie name SHOULD be used where deployment constraints allow it. Session contents and OAuth tokens SHALL be stored server-side in a production-capable store that every BFF replica of the instance shares, so the cookie size does not depend on token size (`platform/oidc-integration.spec.md`, SEC-OIDC-09 and SEC-OIDC-13).
 
 Every state-changing request SHALL require CSRF protection appropriate to the deployment, including origin validation and a server-validated token or equivalent robust mechanism. CORS SHALL default to same-origin only. Login SHALL rotate the session identifier; logout and terminal authentication failure SHALL revoke server-side session state and clear the cookie.
 

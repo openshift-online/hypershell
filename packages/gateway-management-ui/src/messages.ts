@@ -1167,6 +1167,19 @@ export const messages = defineMessages({
     defaultMessage: "Your filters are unchanged. Try loading this page again.",
     description: "Recovery guidance for a service-account collection error.",
   },
+  serviceAccountsNoAccess: {
+    id: "app.gateway.serviceAccounts.noAccess.title",
+    defaultMessage: "You do not have access to this gateway's service accounts",
+    description:
+      "Title shown when the caller has no role on the gateway, so the service-account list is not available to them.",
+  },
+  serviceAccountsNoAccessBody: {
+    id: "app.gateway.serviceAccounts.noAccess.body",
+    defaultMessage:
+      "Service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
+    description:
+      "Explains which gateway roles can view service accounts and how to get one.",
+  },
   serviceAccountOwnScope: {
     id: "app.gateway.serviceAccounts.ownScope",
     defaultMessage:
@@ -1725,6 +1738,25 @@ export const messages = defineMessages({
     defaultMessage: "None",
     description: "Placeholder when a user-scope identity has no workspaces.",
   },
+  workspacesUnavailable: {
+    id: "app.gateway.workspace.unavailable",
+    defaultMessage: "Unavailable",
+    description:
+      "Workspaces cell text when workspace memberships could not be read from the gateway.",
+  },
+  workspaceVisibilityUnavailableTitle: {
+    id: "app.gateway.workspace.visibilityUnavailable",
+    defaultMessage: "Workspace memberships can't be shown right now",
+    description:
+      "Warning title above a user or service-account list when the list loaded but workspace memberships could not be read.",
+  },
+  workspaceVisibilityUnavailableBody: {
+    id: "app.gateway.workspace.visibilityUnavailableBody",
+    defaultMessage:
+      "The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.",
+    description:
+      "Fallback warning body when workspace memberships are unavailable and the server gave no reason.",
+  },
   accessRoleOwner: {
     id: "app.gateway.access.role.owner",
     defaultMessage: "Owner",
@@ -1760,6 +1792,18 @@ export const messages = defineMessages({
     id: "app.gateway.access.defaultWorkspace.label",
     defaultMessage: "Automatically add this user to the default workspace",
     description: "Checkbox that controls default-workspace membership.",
+  },
+  defaultWorkspaceBootstrapError: {
+    id: "app.gateway.defaultWorkspace.bootstrapError",
+    defaultMessage: "Could not add to the default workspace",
+    description:
+      "Error title when a user or service account cannot be added to the default workspace.",
+  },
+  retryWithoutDefaultWorkspace: {
+    id: "app.gateway.defaultWorkspace.retryWithout",
+    defaultMessage: "Retry without adding to the default workspace",
+    description:
+      "Action to retry a failed user grant or service-account creation and skip the default workspace membership step.",
   },
   defaultWorkspaceHelp: {
     id: "app.gateway.access.defaultWorkspace.help",

@@ -135,7 +135,7 @@ type ValuesBuilder struct {
 	// integration that labels its own sandbox Pods (for example OCE's Harness
 	// labels) works on a `managed` gateway, not only on an operator gateway. Empty
 	// omits the value entirely, leaving the OpenShell driver default: no
-	// client-settable Pod labels (OSG-CORE-20).
+	// client-settable Pod labels (OSG-CORE-21).
 	AllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY the external
 	// operator stamps on an operator-mode gateway's tenant namespaces. The driver's
@@ -152,6 +152,12 @@ type ValuesBuilder struct {
 	// interceptor native sidecar and its gateway.toml registration
 	// (OSG-CORE-19, OSG-HELM-06).
 	PolicyInterceptor *PolicyInterceptorConfig
+
+	// MutationAdmissionLimitPerCaller sets
+	// [openshell.gateway].mutation_admission_limit_per_caller
+	// (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20). Zero omits
+	// the key, so OpenShell's own default applies.
+	MutationAdmissionLimitPerCaller uint32
 }
 
 // Build computes Helm chart values from the Gateway configuration.
@@ -189,9 +195,9 @@ func (b *ValuesBuilder) Build() (map[string]interface{}, error) {
 
 // buildCoreValues builds the core Helm chart values.
 func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
-	// The upstream chart name is "helm-chart", not "openshell", so the default
-	// fullname (release-name + chart-name) would produce "openshell-gateway-helm-chart".
-	// Pin fullnameOverride so every chart resource uses the expected name.
+	// The default fullname combines the release name and the chart name, and
+	// the upstream chart name has changed before ("helm-chart" until v0.1.10).
+	// Pin fullnameOverride so every chart resource keeps the expected name.
 	setNestedValue(values, ReleaseName, "fullnameOverride")
 
 	if b.AdditionalCAConfigMapName != "" {
@@ -331,6 +337,19 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	// always provide the key even when grpcRoute itself is disabled.
 	setNestedValue(values, false, "grpcRoute", "enabled")
 	setNestedValue(values, false, "grpcRoute", "backendTLSPolicy", "enabled")
+
+	// Gateway service routing: the sandbox HTTPRoute sends sandbox-service and
+	// WebSocket traffic to the gateway, which virtual-hosts it by Host header
+	// (OSG-ROUT-13). Since upstream #5672 (v0.1.10) the chart turns this off for
+	// Kubernetes unless the value is set, so set it on every gateway.
+	setNestedValue(values, true, "gatewayConfig", "openshell.gateway", "enable_gateway_service_routing")
+
+	// Fleet-wide durable mutation admission cap (OSG-CORE-20). The controller
+	// always supplies one (default 50000); zero only reaches here from direct
+	// builder callers and leaves OpenShell's default.
+	if b.MutationAdmissionLimitPerCaller > 0 {
+		setNestedValue(values, b.MutationAdmissionLimitPerCaller, "gatewayConfig", "openshell.gateway", "mutation_admission_limit_per_caller")
+	}
 
 	// cert-manager configuration
 	setNestedValue(values, b.HasCertManager, "certManager", "enabled")

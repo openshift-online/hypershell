@@ -429,6 +429,11 @@ func main() {
 		}
 		fatal("Managed-cluster registration failed", "error", regErr)
 	}
+	if defaultWorkspaceBootstrapper != nil {
+		// Workspace calls for gateways on other clusters go through their public
+		// route; this tells the bootstrapper which gateways are local.
+		defaultWorkspaceBootstrapper.SetLocalClusterID(clusterID)
+	}
 	slog.InfoContext(ctx, "Registered managed cluster, scoping gateway watch, seed, health, sandbox counts, and namespace GC to it",
 		"cluster_id", clusterID,
 		"managed_cluster", cfg.ManagedClusterName,
@@ -486,6 +491,7 @@ func main() {
 			}
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
 			gr.SetDeployedBundle(deployedBundle)
+			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
 				if imgErr != nil {

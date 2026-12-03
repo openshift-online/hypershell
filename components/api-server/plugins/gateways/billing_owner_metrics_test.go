@@ -61,3 +61,54 @@ func TestGatewayBillingOwnerCollector_QueryErrorIsReported(t *testing.T) {
 		t.Fatalf("gather error = %v, want the query error", err)
 	}
 }
+
+// Verifies: API-OBS-13.01
+func TestGatewayBillingOwnerCollector_OneNamePerOwner(t *testing.T) {
+	jane := "Jane Doe"
+	blank := "   "
+	collector := newGatewayBillingOwnerCollector(fakeBillingOwnerSource{owners: []GatewayBillingOwner{
+		{GatewayID: "gw-a", Namespace: "openshell-aaaaaaaaaaaaaaaa", OwnerID: "user-1", OwnerDisplayName: &jane, OwnerUsername: "jdoe"},
+		{GatewayID: "gw-b", Namespace: "openshell-bbbbbbbbbbbbbbbb", OwnerID: "user-1", OwnerDisplayName: &jane, OwnerUsername: "jdoe"},
+		{GatewayID: "gw-c", Namespace: "openshell-cccccccccccccccc", OwnerID: "user-2", OwnerDisplayName: &blank, OwnerUsername: "rsmith"},
+		{GatewayID: "gw-d", Namespace: "openshell-dddddddddddddddd", OwnerID: "user-3", OwnerUsername: "alex@example.com"},
+	}})
+
+	want := `
+# HELP hypershell_billing_owner_info ` + ownerNameHelp + `
+# TYPE hypershell_billing_owner_info gauge
+hypershell_billing_owner_info{owner_id="user-1",owner_name="Jane Doe"} 1
+hypershell_billing_owner_info{owner_id="user-2",owner_name="rsmith"} 1
+hypershell_billing_owner_info{owner_id="user-3",owner_name="alex"} 1
+`
+	if err := testutil.CollectAndCompare(collector, strings.NewReader(want), "hypershell_billing_owner_info"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Verifies: API-OBS-13.02
+func TestBillingOwnerName(t *testing.T) {
+	long := strings.Repeat("é", 70)
+	bad := "Ann\xffe"
+	cases := []struct {
+		name     string
+		display  *string
+		username string
+		want     string
+	}{
+		{"display name wins", ptr("  Jane Doe "), "jdoe", "Jane Doe"},
+		{"no display name", nil, "jdoe", "jdoe"},
+		{"empty display name", ptr(""), "jdoe", "jdoe"},
+		{"email-like username is cut at @", nil, "jane.doe@example.com", "jane.doe"},
+		{"display name keeps its @", ptr("Team @ HQ"), "x", "Team @ HQ"},
+		{"truncated to 64 runes", &long, "x", strings.Repeat("é", ownerNameMaxRunes)},
+		{"invalid UTF-8 dropped", &bad, "x", "Anne"},
+		{"nothing known", nil, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := billingOwnerName(tc.display, tc.username); got != tc.want {
+				t.Fatalf("billingOwnerName = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

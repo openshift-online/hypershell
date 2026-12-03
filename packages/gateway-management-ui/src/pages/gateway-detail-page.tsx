@@ -43,7 +43,10 @@ import {
   GatewayDetailHeader,
   GatewayEndpointCopy,
 } from "../gateways/gateway-detail-header";
-import { GatewayProvisioningStepper } from "../gateways/gateway-provisioning-stepper";
+import {
+  GatewayProvisioningStepper,
+  userFacingProvisioningConditions,
+} from "../gateways/gateway-provisioning-stepper";
 import {
   deletedGatewayNavigation,
   gatewayNeedsStatusPolling,
@@ -291,7 +294,9 @@ export function GatewayPage({
     visibleGateway.id,
     visibleGateway,
   );
-  const conditions = visibleGateway.provisioningConditions ?? [];
+  const conditions = userFacingProvisioningConditions(
+    visibleGateway.provisioningConditions ?? [],
+  );
   const successfullyProvisioned =
     connection.phase?.toLocaleLowerCase() === "running" &&
     gatewayStatusAppearance(connection.status) === "success" &&

@@ -248,7 +248,7 @@ type Config struct {
 	// Sourced from GATEWAY_ALLOWED_POD_LABELS; empty allows none, which is the
 	// OpenShell driver default. It applies to every workspace mode, so an
 	// integration that labels its own sandbox Pods works on a `managed` gateway
-	// too (OSG-CORE-20). An invalid pattern fails controller startup.
+	// too (OSG-CORE-21). An invalid pattern fails controller startup.
 	AllowedPodLabels  []string
 	OperatorWorkspace *helm.OperatorWorkspaceConfig
 
@@ -267,6 +267,12 @@ type Config struct {
 	// GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS; empty disables operator provisioning
 	// (an operator gateway then fails closed, OSG-OPWS-04).
 	OperatorSandboxRuntimeClass string
+
+	// MutationAdmissionLimitPerCaller is the durable mutation admission cap
+	// rendered into every gateway's [openshell.gateway] config. Sourced from
+	// GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER; unset uses
+	// helm.DefaultMutationAdmissionLimitPerCaller (50000, OSG-CORE-20).
+	MutationAdmissionLimitPerCaller uint32
 
 	// CITrustEnabled toggles the CI trust reconciler that realizes CIProvider
 	// and CITrust resources as Keycloak IdPs, claim mappers, and token-exchange
@@ -437,6 +443,15 @@ func Load() (*Config, error) {
 		}
 		cfg.AllowedPodLabels = allowedPodLabels
 	}
+
+	// An invalid admission limit fails startup like GATEWAY_RESOURCES: a value
+	// the gateway rejects, or one silently dropped, leaves callers blocked with
+	// RESOURCE_EXHAUSTED and no signal (OSG-CORE-20.03).
+	limit, err := helm.ParseMutationAdmissionLimitPerCaller(os.Getenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER: %w", err)
+	}
+	cfg.MutationAdmissionLimitPerCaller = limit
 
 	if v := os.Getenv("GATEWAY_OPERATOR_WORKSPACE"); v != "" {
 		workspace, err := helm.ParseOperatorWorkspace(v)

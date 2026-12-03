@@ -47,7 +47,7 @@ This specification supersedes the desired-state and control-plane reconciliation
 
 HyperShell SHALL provision one persistent gateway bootstrap admin for each gateway. The gateway bootstrap admin SHALL be scoped to exactly one gateway and SHALL NOT be usable as a human login.
 
-Gateway creation SHALL provision the gateway bootstrap admin and mark the gateway's `DefaultWorkspaceBootstrapReady` provisioning condition complete. If an existing gateway has no gateway bootstrap admin, the control plane MAY provision the missing identity and publish the same condition.
+Gateway creation SHALL provision the gateway bootstrap admin and mark the gateway's `DefaultWorkspaceBootstrapReady` provisioning condition complete. If an existing gateway has no gateway bootstrap admin, the control plane MAY provision the missing identity and publish the same condition. A reconcile of a converged gateway whose condition is already complete SHALL NOT write the condition again, so the write cannot trigger another reconcile.
 
 The API server SHALL NOT call OpenShell `AddMember` unless the gateway's `DefaultWorkspaceBootstrapReady` condition is complete. A gateway without that completed condition SHALL skip default-workspace bootstrap while still allowing eligible gateway-access grants and OpenShellGatewayServiceAccount creation to succeed. This compatibility rule prevents an API server rollout from failing requests for gateways that have not yet been marked ready by a control plane that supports the bootstrap contract.
 
@@ -287,7 +287,9 @@ The gateway access list response SHALL also return a gateway-level `workspaces` 
 
 The API server SHALL use the gateway bootstrap admin to retrieve workspace memberships from OpenShell. The API server SHALL assemble the list response server-side and SHALL NOT require the web console to call OpenShell directly or issue one lookup per row. The bootstrap-admin credential SHALL NOT appear in a list response, event, log, or error.
 
-If OpenShell cannot return the gateway-scoped membership data, the affected list request SHALL return a retryable error rather than an empty or incomplete `workspaces` array.
+Both list responses SHALL include a `workspace_visibility` object with `status` `available` or `unavailable`. When workspace memberships cannot be read because the lookup is unavailable or the gateway is not ready for it (a retryable or not-ready condition), the list request SHALL still succeed with its rows: every per-item `workspaces` array and the gateway-level `workspaces` array SHALL be empty placeholders, and `workspace_visibility` SHALL have `status` `unavailable` with a stable `code` and a human-readable `message` that does not contain the bootstrap-admin credential (GTW-BOOT-10 lists the codes). The console SHALL show **Unavailable** in the **Workspaces** cell of user-scope rows and a retryable warning above the list, and SHALL NOT present the placeholders as memberships.
+
+An access-list request with a `workspace` filter cannot be answered without membership data and SHALL return a retryable error when memberships are unavailable. A missing gateway or an internal failure SHALL still fail the request.
 
 #### Scenario: GTW-BOOT-08.01 -- User-scope item lists all attached workspaces
 
@@ -303,9 +305,139 @@ If OpenShell cannot return the gateway-scoped membership data, the affected list
 - THEN user C's item SHALL contain an empty `workspaces` array
 - AND the console SHALL display **All workspaces**
 
-#### Scenario: GTW-BOOT-08.03 -- Workspace visibility failure is explicit
+#### Scenario: GTW-BOOT-08.03 -- Workspace visibility failure keeps the list usable
+
+- GIVEN OpenShell is unavailable while the API server assembles the gw-1 access or service-account list
+- WHEN an authorized caller requests that list without a `workspace` filter
+- THEN the API SHALL return the list rows with `workspace_visibility.status` `unavailable` and a reason
+- AND the console SHALL show **Unavailable** in the **Workspaces** column for user-scope rows and a retryable warning
+- AND the console SHALL NOT present the empty `workspaces` placeholders as memberships
+
+#### Scenario: GTW-BOOT-08.04 -- Workspace filter requires membership data
 
 - GIVEN OpenShell is unavailable while the API server assembles the gw-1 access list
-- WHEN an authorized caller requests that list
+- WHEN an authorized caller requests that list with a `workspace` filter
 - THEN the API SHALL return a retryable error
-- AND the response SHALL NOT present an empty `workspaces` array as successful data
+
+### Requirement: GTW-BOOT-09 -- Gateways on Other Managed Clusters
+
+The API server sends every `AddMember` and workspace-visibility call to the control plane on its own Cloud Hub cluster. A gateway can run on a different managed cluster (`global-architecture.spec.md`), where that control plane cannot resolve in-cluster DNS or read the gateway's Secrets. The API server SHALL send the gateway's `cluster_id` and public route address with each call.
+
+When the gateway's `cluster_id` matches the control plane's registered cluster ID, the control plane SHALL reach the gateway through in-cluster DNS with the gateway's client TLS Secret and SHALL manage the gateway bootstrap admin as GTW-BOOT-01 describes.
+
+When the gateway's `cluster_id` names a different managed cluster, the control plane SHALL:
+
+- reach the gateway through its public `https` route address, verifying the server certificate with the system trust store and presenting no client certificate (`openshell-gateway-tls.spec.md`, OSG-TLS-05)
+- read the gateway bootstrap admin's client and credential from Keycloak, only after confirming the client is the HyperShell-managed bootstrap admin for that gateway
+- NOT create, replace, delete, or store the gateway bootstrap admin or any Secret for that gateway; the control plane on the gateway's own cluster owns that lifecycle
+- hold the credential only in memory, and SHALL NOT log it (GTW-BOOT-02)
+
+When the request carries no `cluster_id`, the control plane SHALL use the in-cluster behavior, so an older API server keeps working during a rollout. When the request carries a `cluster_id` but the control plane has not yet registered its own, the call SHALL fail with a retryable unavailable error.
+
+Every failed call SHALL be logged on the control plane and the API server with the gateway ID, gateway `cluster_id`, and a stable failure reason (GTW-BOOT-10), so a cross-cluster failure can be told apart from a gateway rejection.
+
+#### Scenario: GTW-BOOT-09.01 -- Gateway on another managed cluster uses its public route
+
+- GIVEN gw-1 runs on managed cluster `aws-spoke` and has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND the API server's control plane is registered as cluster `hub`
+- WHEN an authorized caller lists gw-1 service accounts
+- THEN the hub control plane SHALL call gw-1's public route with a token for gw-1's bootstrap admin
+- AND SHALL NOT read or write any Secret in its own cluster for gw-1
+
+#### Scenario: GTW-BOOT-09.02 -- Missing remote bootstrap admin is reported, not created
+
+- GIVEN gw-1 runs on managed cluster `aws-spoke`
+- AND Keycloak has no bootstrap admin client for gw-1
+- WHEN the hub control plane receives a workspace call for gw-1
+- THEN it SHALL fail with reason `ADMIN_UNAVAILABLE`
+- AND SHALL NOT provision a bootstrap admin for gw-1
+
+#### Scenario: GTW-BOOT-09.03 -- Local gateway keeps the in-cluster route
+
+- GIVEN gw-2 runs on the same managed cluster as the API server's control plane
+- WHEN an authorized caller grants a user the gateway `user` tier on gw-2
+- THEN the control plane SHALL call gw-2 through in-cluster DNS with gw-2's client TLS Secret
+
+### Requirement: GTW-BOOT-10 -- Failure Responses and Reason Codes
+
+Clients branch on the error `code` of a failed bootstrap and on the `workspace_visibility.code` of a degraded list, so these values are part of the public contract.
+
+#### Control-plane failure reasons
+
+When an `AddMember` or workspace-visibility call fails, the control plane SHALL return a gRPC status whose `ErrorInfo` detail (domain `hypershell.default-workspace-bootstrap`) carries one of these stable reasons. The reason SHALL NOT contain provider detail or the bootstrap-admin credential (GTW-BOOT-02).
+
+| Reason                        | Meaning                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_UNAVAILABLE`           | The gateway bootstrap admin could not be prepared (local gateway) or found in Keycloak (gateway on another cluster, GTW-BOOT-09.02) |
+| `ADMIN_AUTHENTICATION_FAILED` | The bootstrap admin could not get a token from Keycloak                                                                             |
+| `GATEWAY_CONNECTION_FAILED`   | The control plane could not connect to the gateway, including a gateway on another cluster with no `https` route address            |
+| `GATEWAY_UNSUPPORTED`         | The gateway does not implement the membership call                                                                                  |
+| `GATEWAY_DENIED`              | The gateway denied the bootstrap admin's request                                                                                    |
+| `WORKSPACE_REJECTED`          | The gateway rejected the membership request itself                                                                                  |
+
+A control plane that has not yet registered its own cluster ID SHALL return gRPC `Unavailable` without a reason (GTW-BOOT-09).
+
+The API server SHALL log the reason (GTW-BOOT-09) and SHALL translate it into a fixed, human-readable `message` for the API response. It SHALL NOT forward the gRPC error text. A failure that carries no recognized reason SHALL get a message based on the gRPC status: a timeout message for `DeadlineExceeded`, a "could not reach the service" message for `Unavailable`, and a generic message otherwise. Bootstrap messages describe adding a member; visibility messages describe reading workspace memberships.
+
+#### Bootstrap failure on grant and service-account creation
+
+A failed default-workspace bootstrap during a gateway-access grant (GTW-BOOT-03) or OpenShellGatewayServiceAccount creation (GTW-BOOT-04) SHALL return one of these errors:
+
+| HTTP status | `code`                                       | When                                                                                                                     |
+| ----------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `503`       | `default_workspace_bootstrap_failed`         | The control plane call failed; `message` is the translated reason                                                        |
+| `503`       | `default_workspace_bootstrap_unavailable`    | The API server has no default-workspace provisioner configured, or the control plane does not support the bootstrap call |
+| `500`       | `default_workspace_bootstrap_cleanup_failed` | Service-account creation only: the bootstrap failed and HyperShell could not finish deleting the partly created account  |
+| `500`       | `default_workspace_bootstrap_audit_failed`   | The bootstrap failed and its failure audit record (GTW-BOOT-07.02) could not be saved                                    |
+| `400`       | `default_workspace_bootstrap_invalid`        | The API server built an incomplete bootstrap request (for example, a missing gateway namespace or subject)               |
+
+A failed bootstrap SHALL leave nothing to clean up, so the caller can safely retry, including with `skip_default_workspace_bootstrap` set to `true`:
+
+- For a grant, HyperShell SHALL run the bootstrap before writing the role binding, so a failed grant creates no binding.
+- For service-account creation, HyperShell SHALL delete the newly provisioned account before returning the error. When that cleanup fails, the response SHALL be `default_workspace_bootstrap_cleanup_failed`, and its `message` SHALL repeat the bootstrap failure and tell the caller to check the Service Accounts list before trying again.
+
+The access facade returns its generic `service-unavailable` code, not a `default_workspace_*` code, when the API server has no bootstrap service at all.
+
+#### Degraded workspace visibility codes
+
+A list that degrades under GTW-BOOT-08.03 SHALL report the cause in `workspace_visibility.code` and `workspace_visibility.message`. Only `503` and `409` lookup failures degrade a list. Any other failure, such as a missing gateway or an internal error, SHALL fail the request.
+
+| List                     | `workspace_visibility.code`               | Cause                                                                                                                                                                                                                                     |
+| ------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access, service accounts | `workspace_visibility_unavailable`        | The control plane lookup failed; `message` is the translated reason. The service-account list also uses this code when the gateway has no completed `DefaultWorkspaceBootstrapReady` condition or the API server has no bootstrap service |
+| Access, service accounts | `default_workspace_bootstrap_unavailable` | The API server has no default-workspace provisioner configured                                                                                                                                                                            |
+| Service accounts         | `gateway_not_ready`                       | The gateway OIDC client is not ready                                                                                                                                                                                                      |
+| Access                   | `service-unavailable`                     | The gateway has no completed `DefaultWorkspaceBootstrapReady` condition, the API server has no bootstrap service, or a `user` row's directory subject could not be resolved                                                               |
+| Access                   | `conflict`                                | The gateway OIDC client is not ready                                                                                                                                                                                                      |
+
+#### Scenario: GTW-BOOT-10.01 -- Bootstrap failure returns a translated reason
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND the control plane cannot sign in to Keycloak as gw-1's bootstrap admin
+- WHEN an authorized caller grants user B the gateway `user` tier
+- THEN the API SHALL return `503` with `code` `default_workspace_bootstrap_failed`
+- AND the `message` SHALL say that HyperShell could not sign in to Keycloak as the gateway's bootstrap admin
+- AND no role binding SHALL be created for user B
+
+#### Scenario: GTW-BOOT-10.02 -- Failed service-account bootstrap removes the account
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND OpenShell rejects the `AddMember` call
+- WHEN a caller creates an `openshell-user` OpenShellGatewayServiceAccount without opting out
+- THEN HyperShell SHALL delete the newly provisioned account
+- AND the API SHALL return `503` with `code` `default_workspace_bootstrap_failed`
+
+#### Scenario: GTW-BOOT-10.03 -- Cleanup failure is reported separately
+
+- GIVEN a service-account bootstrap failed
+- AND HyperShell cannot finish deleting the partly created account
+- WHEN the creation request returns
+- THEN the API SHALL return `500` with `code` `default_workspace_bootstrap_cleanup_failed`
+- AND the `message` SHALL tell the caller to check the Service Accounts list before trying again
+
+#### Scenario: GTW-BOOT-10.04 -- Degraded list reports a stable code
+
+- GIVEN the control plane cannot connect to gw-1
+- WHEN an authorized caller lists gw-1 service accounts and at least one account exists
+- THEN the list SHALL return its rows
+- AND `workspace_visibility` SHALL have `status` `unavailable`, `code` `workspace_visibility_unavailable`, and a `message` saying HyperShell could not connect to the OpenShell gateway to read workspace memberships

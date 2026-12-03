@@ -7,7 +7,8 @@ Name | Type | Description | Notes
 **Page** | **int32** |  |
 **Size** | **int32** |  |
 **Total** | **int32** |  |
-**Workspaces** | **[]string** | All workspace names on the gateway, sorted alphabetically |
+**Workspaces** | **[]string** | All workspace names on the gateway, sorted alphabetically; empty when workspace_visibility is unavailable |
+**WorkspaceVisibility** | [**GatewayAccessWorkspaceVisibility**](GatewayAccessWorkspaceVisibility.md) |  |
 **Capabilities** | [**GatewayAccessCapabilities**](GatewayAccessCapabilities.md) |  |
 **Items** | [**[]GatewayAccessListItem**](GatewayAccessListItem.md) |  |
 
@@ -15,7 +16,7 @@ Name | Type | Description | Notes
 
 ### NewGatewayAccessList
 
-`func NewGatewayAccessList(page int32, size int32, total int32, workspaces []string, capabilities GatewayAccessCapabilities, items []GatewayAccessListItem, ) *GatewayAccessList`
+`func NewGatewayAccessList(page int32, size int32, total int32, workspaces []string, workspaceVisibility GatewayAccessWorkspaceVisibility, capabilities GatewayAccessCapabilities, items []GatewayAccessListItem, ) *GatewayAccessList`
 
 NewGatewayAccessList instantiates a new GatewayAccessList object
 This constructor will assign default values to properties that have it defined,
@@ -108,6 +109,26 @@ and a boolean to check if the value has been set.
 `func (o *GatewayAccessList) SetWorkspaces(v []string)`
 
 SetWorkspaces sets Workspaces field to given value.
+
+
+### GetWorkspaceVisibility
+
+`func (o *GatewayAccessList) GetWorkspaceVisibility() GatewayAccessWorkspaceVisibility`
+
+GetWorkspaceVisibility returns the WorkspaceVisibility field if non-nil, zero value otherwise.
+
+### GetWorkspaceVisibilityOk
+
+`func (o *GatewayAccessList) GetWorkspaceVisibilityOk() (*GatewayAccessWorkspaceVisibility, bool)`
+
+GetWorkspaceVisibilityOk returns a tuple with the WorkspaceVisibility field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkspaceVisibility
+
+`func (o *GatewayAccessList) SetWorkspaceVisibility(v GatewayAccessWorkspaceVisibility)`
+
+SetWorkspaceVisibility sets WorkspaceVisibility field to given value.
 
 
 ### GetCapabilities

@@ -1,6 +1,10 @@
 package serviceAccounts
 
-import "time"
+import (
+	"time"
+
+	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
+)
 
 type listItemResponse struct {
 	ID              string     `json:"id"`
@@ -45,11 +49,22 @@ type capabilitiesResponse struct {
 }
 
 type listResponse struct {
-	Page         int                  `json:"page"`
-	Size         int                  `json:"size"`
-	Total        int64                `json:"total"`
-	Capabilities capabilitiesResponse `json:"capabilities"`
-	Items        []listItemResponse   `json:"items"`
+	Page                int                         `json:"page"`
+	Size                int                         `json:"size"`
+	Total               int64                       `json:"total"`
+	WorkspaceVisibility workspaceVisibilityResponse `json:"workspace_visibility"`
+	Capabilities        capabilitiesResponse        `json:"capabilities"`
+	Items               []listItemResponse          `json:"items"`
+}
+
+type workspaceVisibilityResponse struct {
+	Status  string `json:"status"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+func presentWorkspaceVisibility(visibility defaultWorkspaceBootstrap.VisibilityStatus) workspaceVisibilityResponse {
+	return workspaceVisibilityResponse{Status: visibility.Status, Code: visibility.Code, Message: visibility.Message}
 }
 
 func presentItem(account *OpenShellGatewayServiceAccount) listItemResponse {

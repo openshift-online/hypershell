@@ -349,7 +349,7 @@ type ReconcileOpts struct {
 	SandboxRuntimeClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
-	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-20). It applies to every workspace mode.
+	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It applies to every workspace mode.
 	// Empty allows none, the OpenShell driver default.
 	AllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY used to
@@ -363,6 +363,10 @@ type ReconcileOpts struct {
 	// OSG-OPWS-03). Empty fails an operator gateway closed at reconcile, and a named
 	// class absent on the cluster also fails closed (OSG-OPWS-04).
 	OperatorSandboxRuntimeClass string
+	// MutationAdmissionLimitPerCaller is the fleet-wide durable mutation
+	// admission cap (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20).
+	// Zero leaves OpenShell's default.
+	MutationAdmissionLimitPerCaller uint32
 }
 
 // OrphanRecorder records a durable, operator-visible signal that a gateway-owned

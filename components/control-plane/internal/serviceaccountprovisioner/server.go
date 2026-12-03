@@ -7,6 +7,7 @@ package serviceaccountprovisioner
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
@@ -162,10 +163,11 @@ func (s *Server) BootstrapDefaultWorkspace(ctx context.Context, request *pb.Boot
 			GatewayID: request.GetGatewayId(), GatewayNamespace: request.GetGatewayNamespace(),
 			Issuer: request.GetIssuer(), GatewayClientID: request.GetGatewayClientId(),
 		},
-		Endpoint: request.GetGatewayEndpoint(), Subject: request.GetSubject(),
-		SubjectType: request.GetSubjectType(), Role: request.GetRole(),
+		Endpoint: request.GetGatewayEndpoint(), GatewayClusterID: request.GetGatewayClusterId(),
+		Subject: request.GetSubject(), SubjectType: request.GetSubjectType(), Role: request.GetRole(),
 	}
 	if err := s.bootstrapper.AddMember(ctx, member); err != nil {
+		logDefaultWorkspaceFailure(ctx, "add default workspace member", request.GetGatewayId(), request.GetGatewayClusterId(), err)
 		return nil, defaultWorkspaceError(err)
 	}
 	return &pb.BootstrapDefaultWorkspaceResponse{}, nil
@@ -180,10 +182,11 @@ func (s *Server) ListWorkspaceMemberships(ctx context.Context, request *pb.ListW
 			GatewayID: request.GetGatewayId(), GatewayNamespace: request.GetGatewayNamespace(),
 			Issuer: request.GetIssuer(), GatewayClientID: request.GetGatewayClientId(),
 		},
-		Endpoint: request.GetGatewayEndpoint(),
+		Endpoint: request.GetGatewayEndpoint(), GatewayClusterID: request.GetGatewayClusterId(),
 	}
 	workspaceVisibility, err := s.bootstrapper.ListWorkspaceVisibility(ctx, visibility)
 	if err != nil {
+		logDefaultWorkspaceFailure(ctx, "list workspace memberships", request.GetGatewayId(), request.GetGatewayClusterId(), err)
 		return nil, defaultWorkspaceError(err)
 	}
 	response := &pb.ListWorkspaceMembershipsResponse{
@@ -233,14 +236,36 @@ func providerError(err error) error {
 }
 
 func defaultWorkspaceError(err error) error {
+	var bootstrapErr *defaultworkspace.BootstrapError
 	switch {
 	case errors.Is(err, defaultworkspace.ErrInvalidRequest):
 		return status.Error(codes.InvalidArgument, "default-workspace bootstrap request is invalid")
-	case errors.Is(err, context.Canceled):
+	case errors.Is(err, defaultworkspace.ErrControlPlaneNotRegistered):
+		return status.Error(codes.Unavailable, "control plane is still registering its managed cluster")
+	case errors.Is(err, context.Canceled), status.Code(err) == codes.Canceled:
 		return status.Error(codes.Canceled, "default-workspace bootstrap canceled")
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), status.Code(err) == codes.DeadlineExceeded:
 		return status.Error(codes.DeadlineExceeded, "default-workspace bootstrap timed out")
+	case errors.As(err, &bootstrapErr):
+		return pb.BootstrapFailureStatus(bootstrapErr.Reason)
 	default:
 		return status.Error(codes.Internal, "default-workspace bootstrap failed")
 	}
+}
+
+// logDefaultWorkspaceFailure records the cause the gRPC status deliberately
+// hides. Causes carry status codes and step names, never credentials or tokens.
+func logDefaultWorkspaceFailure(ctx context.Context, operation, gatewayID, gatewayClusterID string, err error) {
+	reason := "UNCLASSIFIED"
+	var bootstrapErr *defaultworkspace.BootstrapError
+	if errors.As(err, &bootstrapErr) {
+		reason = string(bootstrapErr.Reason)
+	}
+	slog.WarnContext(ctx, "Default-workspace operation failed",
+		"operation", operation,
+		"gateway_id", gatewayID,
+		"gateway_cluster_id", gatewayClusterID,
+		"reason", reason,
+		"error", err,
+	)
 }

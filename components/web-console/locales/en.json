@@ -2279,6 +2279,14 @@
     "defaultMessage": "Copy gateway endpoint for {gatewayName}",
     "description": "Accessible label for copying a specific gateway's network endpoint."
   },
+  "app.gateway.defaultWorkspace.bootstrapError": {
+    "defaultMessage": "Could not add to the default workspace",
+    "description": "Error title when a user or service account cannot be added to the default workspace."
+  },
+  "app.gateway.defaultWorkspace.retryWithout": {
+    "defaultMessage": "Retry without adding to the default workspace",
+    "description": "Action to retry a failed user grant or service-account creation and skip the default workspace membership step."
+  },
   "app.gateway.delete": {
     "defaultMessage": "Delete gateway",
     "description": "Action that permanently deletes a gateway."
@@ -2911,6 +2919,14 @@
     "defaultMessage": "A service account with this name already exists",
     "description": "Title when a service-account name is already in use."
   },
+  "app.gateway.serviceAccounts.noAccess.body": {
+    "defaultMessage": "Service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
+    "description": "Explains which gateway roles can view service accounts and how to get one."
+  },
+  "app.gateway.serviceAccounts.noAccess.title": {
+    "defaultMessage": "You do not have access to this gateway's service accounts",
+    "description": "Title shown when the caller has no role on the gateway, so the service-account list is not available to them."
+  },
   "app.gateway.serviceAccounts.noResults.body": {
     "defaultMessage": "Clear the search and status filter to see all accounts.",
     "description": "Recovery guidance for service-account filters with no matches."
@@ -3134,6 +3150,18 @@
   "app.gateway.workspace.none": {
     "defaultMessage": "None",
     "description": "Placeholder when a user-scope identity has no workspaces."
+  },
+  "app.gateway.workspace.unavailable": {
+    "defaultMessage": "Unavailable",
+    "description": "Workspaces cell text when workspace memberships could not be read from the gateway."
+  },
+  "app.gateway.workspace.visibilityUnavailable": {
+    "defaultMessage": "Workspace memberships can't be shown right now",
+    "description": "Warning title above a user or service-account list when the list loaded but workspace memberships could not be read."
+  },
+  "app.gateway.workspace.visibilityUnavailableBody": {
+    "defaultMessage": "The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.",
+    "description": "Fallback warning body when workspace memberships are unavailable and the server gave no reason."
   },
   "app.gateways.refresh": {
     "defaultMessage": "Refresh gateways",
@@ -5014,6 +5042,18 @@
   "app.session.loading.ariaLabel": {
     "defaultMessage": "Loading session",
     "description": "Accessible label for the session loading spinner."
+  },
+  "app.session.unavailable.body": {
+    "defaultMessage": "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+    "description": "Recovery guidance shown when the BFF session store is temporarily unavailable."
+  },
+  "app.session.unavailable.retry": {
+    "defaultMessage": "Retry",
+    "description": "Button that re-reads the browser session while the session store is unavailable."
+  },
+  "app.session.unavailable.title": {
+    "defaultMessage": "Service temporarily unavailable",
+    "description": "Heading shown when the BFF session store is temporarily unavailable."
   },
   "app.skipToContent": {
     "defaultMessage": "Skip to content",
