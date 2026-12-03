@@ -657,10 +657,9 @@ export async function buildApp(
     }
 
     reply.header("Cache-Control", "no-store");
-    // A HEAD request (public docs routes only) gets the headers, no body.
-    return reply
-      .type("text/html; charset=utf-8")
-      .send(request.method === "HEAD" ? "" : indexDocument);
+    // For a HEAD request (public docs routes only), Node drops the body and
+    // keeps the GET Content-Length.
+    return reply.type("text/html; charset=utf-8").send(indexDocument);
   };
 
   // Signals the browser to re-authenticate at the IdP. The SPA's API transport

@@ -1053,7 +1053,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   // Verifies: WEB-UDOC-02
-  it("answers HEAD on a docs route like GET without a body, and only there", async () => {
+  it("answers HEAD on a docs route like GET, and only there", async () => {
     const get = await app.inject({
       method: "GET",
       url: "/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
@@ -1067,7 +1067,9 @@ describe("web-console BFF with OIDC enabled", () => {
     expect(head.headers.location).toBeUndefined();
     expect(head.headers["content-type"]).toBe(get.headers["content-type"]);
     expect(head.headers["cache-control"]).toBe("no-store");
-    expect(head.body).toBe("");
+    // The Node HTTP server drops a HEAD body; inject does not, so compare the
+    // headers a client sees.
+    expect(head.headers["content-length"]).toBe(get.headers["content-length"]);
 
     for (const route of ["/gateways", "/docsx", "/docs/../gateways"]) {
       const response = await app.inject({ method: "HEAD", url: route });

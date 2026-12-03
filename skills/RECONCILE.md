@@ -191,7 +191,10 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
 - WEB-TERM-01/07, SEC-OIDC-16: a session store outage (`session.unavailable`)
   maps to a new terminal session status, `unavailable`. It is not an identity
   change, so it keeps the history, the recall list, the unsent line, and a
-  running command. The drawer shows a retrying status with no sign-in link.
+  running command. The drawer shows a retrying status with no sign-in link;
+  the status takes focus when the prompt unmounts (Escape still closes the
+  drawer), offers Cancel for a running command, and recovery moves focus only
+  when it is in the panel or on the body.
   Spec scenario WEB-TERM-07.04; tests in `terminal-store.test.ts` and
   `terminal-drawer.test.tsx`; story `SessionUnavailable`.
 - WEB-TERM-10.03: the terminal session check does not report an expired
@@ -200,8 +203,8 @@ and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
   outage on non-docs routes. Docs routes render as signed out during the
   outage and keep the action and the cell sign-in links. The spec records this
   decision.
-- WEB-UDOC-02: `HEAD` on a declared docs route answers like `GET` with no body
-  (link checkers). The spec accepts the build facts in the public document.
+- WEB-UDOC-02: `HEAD` on a declared docs route answers like `GET`, with the
+  same `Content-Length` and no body (link checkers). The spec accepts the build facts in the public document.
 - CI: the `js/wasm` test step also runs `./cmd/hsctl/commands/...`; the
   js/wasm golangci-lint step reads its version from the Makefile.
 - Not changed: a panic in a worker goroutine other than the command

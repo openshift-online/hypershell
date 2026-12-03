@@ -11,7 +11,7 @@ import {
   Title,
 } from "@patternfly/react-core";
 import { ArrowsAltHIcon, ArrowsAltVIcon } from "@patternfly/react-icons";
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import type { TerminalHistory } from "../../application/terminal/terminal-history";
@@ -185,9 +185,24 @@ export function TerminalPanel(props: TerminalPanelProps) {
   } = props;
 
   // Opening moves focus to the terminal input, or to the sign-in link
-  // (WEB-TERM-01).
+  // (WEB-TERM-01). A later session change (for example the end of a session
+  // store outage, found by a background poll) moves focus only when it is
+  // already in the panel or was dropped to the body, so it never takes focus
+  // from the page.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const focusedOnceRef = useRef(false);
   useEffect(() => {
-    if (focusOnMount) {
+    if (!focusOnMount) {
+      return;
+    }
+    const active = document.activeElement;
+    const focusIsFree =
+      !focusedOnceRef.current ||
+      active === null ||
+      active === document.body ||
+      (panelRef.current?.contains(active) ?? false);
+    focusedOnceRef.current = true;
+    if (focusIsFree) {
       initialFocusRef.current?.focus({ preventScroll: true });
     }
   }, [focusOnMount, initialFocusRef, sessionStatus]);
@@ -241,9 +256,24 @@ export function TerminalPanel(props: TerminalPanelProps) {
     // The session store is down (SEC-OIDC-16): the session is unknown, not
     // signed out, so offer no sign-in. The session query retries on its own,
     // and the history returns with the session (WEB-TERM-07).
+    // The status takes focus so the panel keeps it (and Escape still closes
+    // the drawer) when the prompt unmounts. Ctrl+C needs the prompt, so a
+    // running command gets a Cancel action here.
     body = (
-      <div className={styles.status} role="status">
+      <div
+        className={styles.status}
+        ref={initialFocusRef as RefObject<HTMLDivElement | null>}
+        role="status"
+        tabIndex={-1}
+      >
         <Alert
+          actionLinks={
+            props.isRunning ? (
+              <AlertActionLink onClick={props.onCancel}>
+                {intl.formatMessage(terminalMessages.cancelCommand)}
+              </AlertActionLink>
+            ) : undefined
+          }
           isInline
           isPlain
           title={intl.formatMessage(terminalMessages.sessionUnavailableTitle)}
@@ -299,6 +329,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
       className={[styles.panel, dock === "right" ? styles.panelRight : ""].join(
         " ",
       )}
+      ref={panelRef}
     >
       {sessionStatus === "signed-in" ? (
         <TerminalResizeHandle

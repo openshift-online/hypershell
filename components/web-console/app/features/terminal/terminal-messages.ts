@@ -71,6 +71,12 @@ export const terminalMessages = defineMessages({
     description:
       "Body shown in the terminal drawer while the console session store is temporarily unavailable.",
   },
+  cancelCommand: {
+    id: "app.terminal.session.unavailable.cancel",
+    defaultMessage: "Cancel command",
+    description:
+      "Action in the terminal drawer that cancels the running command while the console session cannot be checked.",
+  },
   checkingSession: {
     id: "app.terminal.session.checking",
     defaultMessage: "Checking your console session",

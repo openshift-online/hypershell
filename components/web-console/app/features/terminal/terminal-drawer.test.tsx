@@ -881,6 +881,43 @@ describe("terminal drawer", () => {
     expect(view.terminal.runtime.loadCount).toBe(1);
   });
 
+  // Verifies: WEB-TERM-01, WEB-TERM-07.04
+  it("keeps focus in the panel during an outage, offers Cancel, and does not take focus back", async () => {
+    const user = userEvent.setup();
+    const view = renderTerminal({ script: { respond: () => "forever" } });
+    const input = await openTerminal(user);
+    await user.type(input, "list gateways{Enter}");
+    await within(log()).findByText("list gateways");
+    expect(document.activeElement).toBe(input);
+
+    view.rerenderSession({ status: "unavailable" });
+
+    const status = await screen.findByText(
+      "Your console session cannot be checked right now",
+    );
+    const region = screen.getByRole("region", { name: "hsctl terminal" });
+    await waitFor(() => {
+      expect(region.contains(document.activeElement)).toBe(true);
+    });
+    expect(status).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("terminal-open").textContent).toBe("false");
+
+    await user.click(
+      screen.getByRole("button", { name: "Open hsctl terminal" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel command" }));
+    expect(view.terminal.runtime.cancelCount).toBe(1);
+
+    screen.getByRole("link", { name: gatewayListLabel }).focus();
+    view.rerenderSession(signedIn);
+
+    await screen.findByRole("textbox", { name: "hsctl command" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("link", { name: gatewayListLabel }),
+    );
+  });
+
   // Verifies: WEB-TERM-07
   it("clears the unsent line when the session identity changes", async () => {
     const user = userEvent.setup();

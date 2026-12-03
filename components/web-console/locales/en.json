@@ -5727,6 +5727,10 @@
     "defaultMessage": "The terminal keeps your history and any running command, and retries automatically.",
     "description": "Body shown in the terminal drawer while the console session store is temporarily unavailable."
   },
+  "app.terminal.session.unavailable.cancel": {
+    "defaultMessage": "Cancel command",
+    "description": "Action in the terminal drawer that cancels the running command while the console session cannot be checked."
+  },
   "app.terminal.session.unavailable.title": {
     "defaultMessage": "Your console session cannot be checked right now",
     "description": "Title shown in the terminal drawer while the console session store is temporarily unavailable."

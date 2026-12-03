@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { HsctlRunResult } from "../../application/terminal/terminal-operations";
 import {
   createFakeTerminal,
   type FakeRuntimeScript,
@@ -200,5 +201,42 @@ describe("terminal store", () => {
     expect(after.running).not.toBeNull();
     expect(after.history).toBe(before.history);
     expect(after.commandHistory).toEqual(["version", "list gateways"]);
+  });
+  // Verifies: WEB-TERM-07.04, WEB-TERM-10.03
+  it("records a command that finishes during a session store outage", async () => {
+    let finish: (result: HsctlRunResult) => void = () => undefined;
+    const { store, terminal } = setup({
+      respond: () =>
+        new Promise<HsctlRunResult>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    store.open();
+    await settle();
+    store.submit("list gateways");
+    await settle();
+
+    store.setSession({ status: "unavailable" });
+    finish({
+      exitCode: 1,
+      mutated: false,
+      stderr: "Error: service unavailable\n",
+      stdout: "",
+    });
+    await settle();
+
+    const during = store.getSnapshot();
+    expect(during.running).toBeNull();
+    const texts = during.history.lines.map((line) =>
+      line.kind === "notice" ? line.notice.kind : line.text,
+    );
+    expect(texts).toContain("Error: service unavailable");
+    expect(texts).not.toContain("session-expired");
+    expect(terminal.runtime.loadCount).toBe(1);
+
+    store.setSession({ identity: "ada", status: "signed-in" });
+    await settle();
+    expect(store.getSnapshot().history).toBe(during.history);
+    expect(terminal.runtime.loadCount).toBe(1);
   });
 });

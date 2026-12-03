@@ -28,8 +28,13 @@ export interface FakeRuntimeScript {
   progress?: HsctlLoadProgress;
   /** Never settle the session check after a failing command. */
   sessionCheckForever?: boolean;
-  /** Result for each argv; defaults to empty success. */
-  respond?: (argv: readonly string[]) => HsctlRunResult | "forever";
+  /**
+   * Result for each argv; defaults to empty success. A promise settles the
+   * run when the test resolves it.
+   */
+  respond?: (
+    argv: readonly string[],
+  ) => HsctlRunResult | Promise<HsctlRunResult> | "forever";
 }
 
 export interface FakeHsctlRuntime extends HsctlRuntime {
@@ -74,6 +79,12 @@ export function createFakeHsctlRuntime(
       if (response === "forever") {
         return new Promise<HsctlRunResult>((_resolve, reject) => {
           rejectRun = reject;
+        });
+      }
+      if (response instanceof Promise) {
+        return new Promise<HsctlRunResult>((resolve, reject) => {
+          rejectRun = reject;
+          response.then(resolve, reject);
         });
       }
       return Promise.resolve(response);

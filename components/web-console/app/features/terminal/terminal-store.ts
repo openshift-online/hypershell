@@ -45,10 +45,7 @@ export type TerminalRuntimeStatus =
  * command, and offers no sign-in (WEB-TERM-07).
  */
 export type TerminalSessionStatus =
-  | "signed-in"
-  | "signed-out"
-  | "unavailable"
-  | "unknown";
+  "signed-in" | "signed-out" | "unavailable" | "unknown";
 
 export interface TerminalSessionState {
   /** Stable identity (for example the OIDC subject) while signed in. */
