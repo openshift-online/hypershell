@@ -79,6 +79,7 @@ Machine-readable index for autonomous reconciliation (`/reconcile` skill).
 | `platform/cluster-nodes.spec.md` | platform | Hub cluster node inventory for operational dashboard | WEB, deploy | web-console/operational-dashboard, cluster-pods, gateway-metrics-dashboard, local-development |
 | `platform/gateway-provision-time.spec.md` | platform | Gateway provision duration (mean, P50, and P95 in the operational summary; 7-day P99, 5-minute target, warning state, and daily P99 trend on the Provisioning dashboard) from the control-plane histogram | WEB, deploy, CP | web-console/operational-dashboard, web-console/provisioning-dashboard, control-plane-observability, cluster-memory |
 | `standards/platform/spec-identifiers.spec.md` | standards | Requirement/scenario ID syntax, `ids.md` registry, stability rules, verification method | ALL | - |
+| `standards/platform/api-conventions.spec.md` | standards | API representations: fleet-growing relationships as paginated sub-collections, sub-collection pagination contract, server-computed summaries over live records | API, WEB | trust-performance, rbac-enforcement, data-model |
 | `standards/platform/cross-cutting.spec.md` | standards | - | ALL | - |
 | `standards/platform/naming-multitenancy.spec.md` | standards | - | ALL | cross-cutting, global-architecture |
 | `standards/control-plane/conventions.spec.md` | standards | - | CP | - |

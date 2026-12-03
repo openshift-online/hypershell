@@ -2080,6 +2080,15 @@ creation, no per-gateway access, no OpenShell mapping, no ManagedCluster authori
 no gateway login, and no other ext-kind authority. `platform:admin` remains
 owner-equivalent and also qualifies.
 
+**Gateway names in policy reads.** A policy read that shows per-gateway data - the
+policy gateways sub-collection (PLAT-PGP-23), the per-policy findings (PLAT-PGP-21),
+and the enforcement impact summary (PLAT-PGP-24) - SHALL include a gateway's id for
+every row, and SHALL include the gateway's name only when the caller may read that
+gateway under the gateway read rules (`platform:admin`, `fleet:reader`, or a
+binding on that gateway). For any other gateway the server SHALL omit the name,
+SHALL still return the row, and SHALL NOT let a search or a sort on the name reveal
+it (STD-API-02). These reads SHALL NOT widen gateway read authority.
+
 #### Scenario: SEC-RBAC-30.01 -- Policy Admin Manages Policies and the Toggle
 
 - GIVEN a caller holding only `platform-policy:admin`
@@ -2107,6 +2116,13 @@ owner-equivalent and also qualifies.
 - GIVEN a caller holding only `platform-policy:admin`
 - WHEN the caller attempts to create a `Gateway`, read another gateway's records, or write any other ext kind
 - THEN every such request SHALL be denied (the role authorizes only policies and the toggle)
+
+#### Scenario: SEC-RBAC-30.05 -- Policy Reads Name Only Readable Gateways
+
+- GIVEN a caller holding `platform-policy:admin` and a `gateway:viewer` binding on gateway G, and no binding on gateway H
+- WHEN the caller lists the gateways sub-collection of a policy that targets G and H
+- THEN G's row SHALL carry G's name, and H's row SHALL carry H's id without a name
+- AND the request SHALL succeed, and a search for H's name SHALL return no row
 
 ---
 

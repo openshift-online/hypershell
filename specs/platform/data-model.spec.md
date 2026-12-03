@@ -2117,7 +2117,7 @@ user-facing metadata. It carries no tenant secret. It is authored only by the
 gateway role; see [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 (SEC-RBAC-30). Its behavior, validation, enforcement mode, defaults, denial text,
 and the display renderer are specified in
-[`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md) (PLAT-PGP-01..21).
+[`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md) (PLAT-PGP-01..24).
 
 `PlatformGatewayPolicy` fields:
 
@@ -2131,7 +2131,7 @@ and the display renderer are specified in
 | `documentation_url` | string | Link to more information shown with the rule |
 | `cedar` | text | One or more Cedar `forbid` statements, validated at write time (PLAT-PGP-04) |
 | `built_in` | bool | `true` for a seeded built-in policy (for example the e2e enforcement canary, PLAT-PGP-20). A built-in policy SHALL NOT be deletable over the API |
-| `status` | jsonb | Validation result; per-gateway applied bundle revision and condition (`Applied`, `Pending`, `Unsupported`); and 24-hour audit-finding counts |
+| `status` | jsonb | Server-owned status. Holds no per-gateway entries: per-gateway rollout entries live in `platform_gateway_policy_gateway_status` (PLAT-DATA-35). The API representation adds the validation result, the rollout counts computed from that table (`status.rollout`, PLAT-PGP-22), and the 24-hour audit-finding counts |
 
 The `cedar` text SHALL contain only `forbid` statements and SHALL validate against
 the HyperShell Cedar schema; the API server SHALL reject a write that fails
@@ -2221,6 +2221,62 @@ gateway only.
 
 ---
 
+### Requirement: PLAT-DATA-35 -- PolicyGatewayStatus Storage
+
+Per-gateway policy rollout entries (PLAT-PGP-22) SHALL be stored in a
+`platform_gateway_policy_gateway_status` table with one row per policy and gateway:
+
+| Column | Type | Description |
+|---|---|---|
+| `policy_id` | text | The policy. Part of the primary key. Foreign key to the policies table with `ON DELETE CASCADE` |
+| `gateway_id` | text | The gateway. Part of the primary key and indexed on its own. Foreign key to the gateways table with `ON DELETE CASCADE` |
+| `condition` | text | `Applied`, `Pending`, or `Unsupported` |
+| `revision` | text | The bundle revision the control plane built for the gateway |
+| `applied_revision` | text | The bundle revision the gateway's sidecar reported as applied |
+| `effective_mode` | text | `audit` or `enforce` on that gateway (PLAT-PGP-06) |
+| `message` | text | Control-plane message, for example the reason a gateway is `Unsupported` |
+| `non_compliant_sandbox_count` | integer | Running sandboxes on the gateway that do not comply with an enforced policy (PLAT-PGP-16) |
+| `non_compliant_sandboxes` | text array | At most 20 of those sandbox names |
+| `observed_at` | timestamptz | When the control plane observed the entry |
+| `updated_at` | timestamptz | When the api-server last changed the row |
+
+Gateways and policies are soft-deleted, so the foreign keys act only on a hard
+delete. The api-server SHALL therefore also delete a gateway's rows in the same
+transaction that soft-deletes the gateway row (GTW-DEL-11), and a policy's rows in
+the same transaction that deletes the policy. Rollout counts (`status.rollout`,
+PLAT-PGP-22) SHALL be computed from this table with a count grouped by `condition`,
+joined to live gateways only.
+
+The policy `status` column (PLAT-DATA-28) SHALL NOT hold per-gateway entries. A
+migration SHALL move each existing entry from the `status` column into the table
+when both its policy and its gateway are live, SHALL drop every entry whose
+gateway or policy is not live, and SHALL remove the per-gateway map from the
+`status` column. The migration SHALL be idempotent, follow the raw-SQL migration
+rule (SDLC-CONF-02), and ship under a new migration id.
+
+#### Scenario: PLAT-DATA-35.01 -- Gateway Delete Removes Its Rows From Every Policy
+
+- GIVEN gateway G has rows for policies P1 and P2, and gateway H has a row for P1
+- WHEN G is deleted
+- THEN the rows for (P1, G) and (P2, G) SHALL be gone in the same transaction as G's soft delete
+- AND the row for (P1, H) SHALL remain
+
+#### Scenario: PLAT-DATA-35.02 -- The Migration Drops Entries of Deleted Gateways
+
+- GIVEN a policy whose `status` column holds 487 per-gateway entries, of which 16 name live gateways
+- WHEN the migration runs
+- THEN the table SHALL hold exactly 16 rows for that policy, one for each live gateway
+- AND the policy's `status` column SHALL no longer hold per-gateway entries
+- AND running the migration again SHALL change nothing
+
+#### Scenario: PLAT-DATA-35.03 -- Counts Include Only Live Gateways
+
+- GIVEN a policy with 4 `Applied` rows and 1 `Pending` row, where the `Pending` row's gateway was soft-deleted without its row being removed
+- WHEN the policy is read
+- THEN `status.rollout` SHALL report `applied` 4, `pending` 0, and `total` 4
+
+---
+
 ## API Reference
 
 ### Standard kinds - `/api/hypershell/v1/`
@@ -2262,6 +2318,11 @@ gateway only.
 | GET/PATCH/DELETE | `/ci_trusts/{id}` | Get/Update/Delete |
 | GET/POST | `/platform_gateway_policies` | List/Create (authored by `platform-policy:admin`, SEC-RBAC-30) |
 | GET/PATCH/DELETE | `/platform_gateway_policies/{id}` | Get/Update/Delete (a `built_in` policy cannot be deleted, PLAT-DATA-28) |
+| POST | `/platform_gateway_policies/evaluate` | Validate and evaluate a draft policy without saving it (PLAT-PGP-21) |
+| GET | `/platform_gateway_policies/{id}/gateways` | List the policy's per-gateway rollout entries, paginated, with server-joined gateway names (PLAT-PGP-23) |
+| GET | `/platform_gateway_policies/{id}/findings` | List the policy's audit findings, paginated (PLAT-PGP-21) |
+| GET | `/platform_gateway_policies/enforcement_impact` | Read the impact summary of the global enforcement toggle (PLAT-PGP-24) |
+| GET | `/platform_gateway_policies/{id}/enforcement_impact` | Read the impact summary of one policy's mode change (PLAT-PGP-24) |
 | GET/PATCH | `/platform_policy_settings` | Read the singleton (toggle and read-only accepted fleet defaults); update the global enforcement toggle (PLAT-DATA-29) |
 
 ## CLI Reference (`hsctl`)

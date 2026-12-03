@@ -4,7 +4,7 @@
 
 **Date:** 2026-11-20
 **Status:** Draft
-**Related:** [`data-model.spec.md`](./data-model.spec.md) (PlatformGatewayPolicy / PlatformPolicySettings / policy audit findings data model, PLAT-DATA-28/29/30), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` role SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31, sidecar event authorization SEC-RBAC-32), [`control-plane.spec.md`](./control-plane.spec.md) (policy bundle reconcile and `ReportPolicyEvents` endpoint CTRL-CORE-22), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (interceptor sidecar in the gateway pod OSG-CORE-19), [`openshell-gateway-helm-adoption.spec.md`](./openshell-gateway-helm-adoption.spec.md) (vendored-chart sidecar support OSG-HELM-06), [`generated-gateway-config-validation.spec.md`](./generated-gateway-config-validation.spec.md) (interceptor registration GTW-CFG-05), [`extension-api-openshell-api-mapping.spec.md`](./extension-api-openshell-api-mapping.spec.md) (AGT-EXT-06), [`hsctl-extension-commands.spec.md`](./hsctl-extension-commands.spec.md) (CLI-EXT-06), [`e2e-testing.spec.md`](./e2e-testing.spec.md) (enforcement canary short-mode and long-mode coverage E2E-CORE-49/50), [`../web-console/platform-policy-admin.spec.md`](../web-console/platform-policy-admin.spec.md) (admin control panel and Cedar editor WEB-PADM), [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/control-plane/reconciliation-contract.spec.md`](../standards/control-plane/reconciliation-contract.spec.md) (STD-RCON idempotent reconcile)
+**Related:** [`data-model.spec.md`](./data-model.spec.md) (PlatformGatewayPolicy / PlatformPolicySettings / policy audit findings and per-gateway rollout data model, PLAT-DATA-28/29/30/35), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` role SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31, sidecar event authorization SEC-RBAC-32), [`control-plane.spec.md`](./control-plane.spec.md) (policy bundle reconcile and `ReportPolicyEvents` endpoint CTRL-CORE-22), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (interceptor sidecar in the gateway pod OSG-CORE-19), [`openshell-gateway-helm-adoption.spec.md`](./openshell-gateway-helm-adoption.spec.md) (vendored-chart sidecar support OSG-HELM-06), [`generated-gateway-config-validation.spec.md`](./generated-gateway-config-validation.spec.md) (interceptor registration GTW-CFG-05), [`extension-api-openshell-api-mapping.spec.md`](./extension-api-openshell-api-mapping.spec.md) (AGT-EXT-06), [`hsctl-extension-commands.spec.md`](./hsctl-extension-commands.spec.md) (CLI-EXT-06), [`e2e-testing.spec.md`](./e2e-testing.spec.md) (enforcement canary short-mode and long-mode coverage E2E-CORE-49/50), [`../web-console/platform-policy-admin.spec.md`](../web-console/platform-policy-admin.spec.md) (admin control panel and Cedar editor WEB-PADM), [`../web-console/gateway-list-detail.spec.md`](../web-console/gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/control-plane/reconciliation-contract.spec.md`](../standards/control-plane/reconciliation-contract.spec.md) (STD-RCON idempotent reconcile), [`../standards/platform/api-conventions.spec.md`](../standards/platform/api-conventions.spec.md) (paginated sub-collections and server-computed summaries STD-API-01/02/03), [`gateway-deletion-finalization.spec.md`](./gateway-deletion-finalization.spec.md) (rollout entries deleted with their gateway GTW-DEL-11)
 
 ## Overview
 
@@ -29,8 +29,9 @@ This spec defines the behavior and security model of PlatformGatewayPolicy: the
 policy language and its validation, the enforcement mode and defaults, the
 enforcement architecture (interceptor packaging, static bindings, bundle
 distribution, failure policy, evaluation, and denial text), the audit-finding
-pipeline, and the effective-policy read surface. The data model lives in
-[`data-model.spec.md`](./data-model.spec.md) (PLAT-DATA-28/29/30); the
+pipeline, the per-gateway rollout read surface, and the effective-policy read
+surface. The data model lives in
+[`data-model.spec.md`](./data-model.spec.md) (PLAT-DATA-28/29/30/35); the
 authorization model lives in
 [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 (SEC-RBAC-30/31/32); this spec defers to both and restates only what a reader
@@ -67,7 +68,7 @@ platform-policy:admin
                                ▼
                   Control Plane ─ TokenReview + namespace check ─▶ API Server
                    (registered identity)                            policy_audit_findings,
-                                                                    per-gateway status write-back
+                                                                    per-gateway rollout entries
 ```
 
 The interceptor is a second binary built from `components/control-plane/cmd/` and
@@ -105,8 +106,13 @@ the `platform-policy:admin` role (or `platform:admin`), per
 A new policy SHALL start in `audit` regardless of the request, so that a policy
 cannot reject any request until an administrator enforces it or the global toggle
 is raised. The policy `status` SHALL carry the write-time validation result, the
-per-gateway applied bundle revision and condition (`Applied`, `Pending`, or
-`Unsupported`), and audit-finding counts for the last 24 hours.
+rollout counts `status.rollout` (`applied`, `pending`, `unsupported`, and `total`,
+computed by the server over live gateways, PLAT-PGP-22), and audit-finding counts
+for the last 24 hours. Each targeted gateway's applied bundle revision and
+condition (`Applied`, `Pending`, or `Unsupported`) SHALL be a per-gateway rollout
+entry (PLAT-PGP-22) read through the policy's gateways sub-collection
+(PLAT-PGP-23). The policy representation SHALL NOT embed per-gateway entries in
+the list response, the get response, or the gRPC messages (STD-API-01).
 
 #### Scenario: PLAT-PGP-01.01 -- Only the Policy Admin Role May Author
 
@@ -121,6 +127,13 @@ per-gateway applied bundle revision and condition (`Applied`, `Pending`, or
 - WHEN the policy is created
 - THEN the stored policy SHALL be in `audit`
 - AND raising it to `enforce` SHALL require a later authorized mode change (PLAT-PGP-06)
+
+#### Scenario: PLAT-PGP-01.03 -- Policy Representation Carries Counts, Not Per-Gateway Rows
+
+- GIVEN a `target: all` policy and a fleet of 500 live gateways, each with a rollout entry
+- WHEN a `platform-policy:admin` lists or gets the policy
+- THEN `status.rollout` SHALL report the applied, pending, and unsupported counts and a `total` of 500
+- AND the representation SHALL carry no per-gateway array, so its size is the same as with 5 gateways
 
 ---
 
@@ -616,16 +629,17 @@ dashboards; metrics SHALL NOT be the source of the UI finding data.
 Interceptors SHALL act only on writes; a policy change SHALL NOT retroactively stop
 a running sandbox. Bindings on `StartSandbox` and `ResumeSandbox` SHALL re-check a
 sandbox when it starts or resumes (PLAT-PGP-13). The control plane SHALL report, in
-policy status, the running sandboxes on a targeted gateway that do not comply with
-an enforced policy, so an administrator sees existing drift without a forced
-restart.
+the targeted gateway's rollout entry (PLAT-PGP-22), the running sandboxes on that
+gateway that do not comply with an enforced policy, so an administrator sees
+existing drift without a forced restart. The entry SHALL carry the number of
+non-compliant sandboxes and the names of at most 20 of them.
 
 #### Scenario: PLAT-PGP-16.01 -- Running Sandbox Re-Checked on Resume
 
 - GIVEN a suspended sandbox that would violate a now-enforced policy
 - WHEN it is resumed
 - THEN the `ResumeSandbox` binding SHALL re-evaluate it against the enforced set
-- AND a still-running non-compliant sandbox SHALL be reported in policy status
+- AND a still-running non-compliant sandbox SHALL be reported in that gateway's rollout entry
 
 ---
 
@@ -673,8 +687,9 @@ SHALL show `Unsupported` in policy status and SHALL never enforce a resource pol
 The API server SHALL expose a read endpoint, `GET
 /gateways/{id}/effective_policies`, returning the policies that apply to the
 gateway (name, `userMessage`, `documentationUrl`, effective mode and the reason it
-is enforced or audit-only, Cedar text, and the rendered summary), the fleet
-defaults, the global mode, and the gateway's audit findings. Every access level of
+is enforced or audit-only, Cedar text, the rendered summary, and the gateway's
+rollout condition), the fleet defaults, the global mode, and at most the 100 most
+recent audit findings of the gateway, newest first. Every access level of
 the gateway (owner, admin, viewer) SHALL read it; `platform-policy:admin` and
 `fleet:reader` SHALL additionally see policy targets and exclusions, which SHALL be
 hidden from gateway users so the endpoint never reveals another gateway
@@ -738,15 +753,20 @@ mode SHALL then report the policy check as skipped, never as passed (E2E-CORE-49
 The API server SHALL expose two endpoints that support the policy editor and the
 policy detail view (WEB-PADM-04, WEB-PADM-05, WEB-PADM-08):
 
-- `POST /api/hypershell/v1/ext/platform_gateway_policies/evaluate` SHALL take draft
+- `POST /api/hypershell/ext/platform_gateway_policies/evaluate` SHALL take draft
   Cedar text and an optional sample request, and SHALL return the write-time
   validation result (PLAT-PGP-04, with line-numbered diagnostics), the rendered
   summary (PLAT-PGP-17), the fleet-default check, and, when a sample request is
   given, the decision and the denial text the interceptor would produce
   (PLAT-PGP-14). It SHALL persist nothing.
-- `GET /api/hypershell/v1/ext/platform_gateway_policies/{id}/findings` SHALL return
-  the audit findings of one policy across its target gateways, paginated, with an
-  optional `outcome` filter (`would_reject` or `would_add_defaults`).
+- `GET /api/hypershell/ext/platform_gateway_policies/{id}/findings` SHALL return
+  the audit findings of one policy across its target gateways, newest first, as a
+  paginated sub-collection (STD-API-02), with optional `outcome` (`would_reject` or
+  `would_add_defaults`) and `gateway_id` filter parameters. It SHALL accept
+  `occurred_at` as its only `orderBy` field, with the default `occurred_at desc`,
+  and SHALL declare no `search` field. Each finding SHALL carry the
+  `gateway_name` that the server joins under the rule of PLAT-PGP-23, so the
+  console needs no separate gateway lookup.
 
 The evaluate endpoint SHALL be authorized for `platform-policy:admin` and
 `platform:admin` only (SEC-RBAC-30). The findings endpoint SHALL additionally be
@@ -767,6 +787,159 @@ PLAT-PGP-19 instead.
 - THEN the response SHALL list P's would-reject findings from both gateways, paginated
 - AND a `gateway:owner` reading the same path SHALL be refused
 
+---
+
+### Requirement: PLAT-PGP-22 -- Per-Gateway Rollout Entries Track Live Gateways
+
+The api-server SHALL store one **rollout entry** for each pair of a policy and a
+targeted gateway that a control plane has reported, in the
+`platform_gateway_policy_gateway_status` table (PLAT-DATA-35), not in the policy's
+`status` column. An entry SHALL carry the gateway's desired bundle revision, its
+applied bundle revision, its condition (`Applied`, `Pending`, or `Unsupported`),
+its effective mode, a message, its non-compliant sandboxes (PLAT-PGP-16), the
+time the control plane observed it, and the time the api-server last changed it.
+
+A rollout entry SHALL exist only for a live gateway and a live policy:
+
+- Deleting a gateway SHALL remove its rollout entries from every policy in the
+  same transaction that soft-deletes the gateway row (GTW-DEL-11).
+- Deleting a policy SHALL remove all of its rollout entries in the same
+  transaction that deletes the policy.
+- Changing a policy's `target` SHALL remove, in the same transaction as the
+  update, the entries of every gateway that the new target no longer selects.
+- The api-server SHALL ignore a written entry for a gateway that is not live or
+  that the policy does not target, without failing the other entries of the same
+  request, so a status write that races a gateway delete or a target change cannot
+  bring the entry back.
+
+The server SHALL compute `status.rollout` with a count grouped by condition over
+the entries of live gateways only (STD-API-03); `total` SHALL be the sum of
+`applied`, `pending`, and `unsupported`.
+
+The control plane SHALL write entries through the status write-back RPC
+(CTRL-CORE-22). The api-server SHALL apply each written entry as an update or an
+insert. An entry whose content is unchanged SHALL leave the stored row, including
+its update time, unchanged. A rollout write SHALL NOT change the policy record and
+SHALL NOT emit a policy watch event. The policy messages streamed to the control
+plane (list and watch) SHALL carry no rollout entries.
+
+#### Scenario: PLAT-PGP-22.01 -- Deleting a Gateway Removes It From Policy Status and Counts
+
+- GIVEN a live gateway G targeted by a `target: all` policy P, with an `Applied` rollout entry for G
+- WHEN G is deleted
+- THEN P's gateways sub-collection SHALL no longer list G
+- AND P's `status.rollout` counts and `total` SHALL no longer include G
+- AND every other policy that targeted G SHALL also have no entry for G
+
+#### Scenario: PLAT-PGP-22.02 -- A Late Write for a Deleted Gateway Is Ignored
+
+- GIVEN a gateway G that was deleted after the control plane built its status write
+- WHEN the write-back carries entries for G and for a live gateway H
+- THEN the api-server SHALL store H's entry
+- AND it SHALL store no entry for G and SHALL NOT fail the request
+
+#### Scenario: PLAT-PGP-22.03 -- An Unchanged Write Changes Nothing
+
+- GIVEN a stored rollout entry for policy P and gateway G
+- WHEN the control plane writes the same revision, applied revision, condition, effective mode, message, and non-compliant sandboxes again
+- THEN the entry's update time SHALL stay the same
+- AND P's record SHALL be unchanged and no policy watch event SHALL be emitted
+
+#### Scenario: PLAT-PGP-22.04 -- An Untargeted Gateway Leaves the Rollout
+
+- GIVEN a policy P with a rollout entry for gateway G
+- WHEN an administrator adds G to P's `exclude` list
+- THEN the api-server SHALL remove P's entry for G in the same transaction as the update
+- AND P's `status.rollout` SHALL no longer count G, and a later write-back entry for G SHALL be ignored
+
+---
+
+### Requirement: PLAT-PGP-23 -- Policy Gateways Sub-Collection
+
+The API server SHALL expose the rollout entries of one policy as a paginated
+sub-collection, `GET /api/hypershell/ext/platform_gateway_policies/{id}/gateways`,
+that follows STD-API-02 (`page`, `size` from 1 to 100 with default 20, `orderBy`,
+`search`, and `total` in the response). Each row SHALL carry `gateway_id`,
+`gateway_name`, `condition`, `revision`, `applied_revision`, `effective_mode`,
+`message`, `non_compliant_sandbox_count`, `non_compliant_sandboxes` (at most 20
+names), `would_reject_24h` (the policy's would-reject findings on that gateway in
+the last 24 hours, PLAT-DATA-30), `observed_at`, and `updated_at`.
+
+- `search` SHALL accept the fields `gateway_id`, `gateway_name`, and `condition`.
+- `orderBy` SHALL accept `gateway_name`, `gateway_id`, `condition`,
+  `would_reject_24h`, and `updated_at`. The default order SHALL be
+  `gateway_name asc`.
+- The server SHALL join `gateway_name` from the gateways table in the same query.
+  It SHALL return `gateway_name` only for a gateway that the caller may read under
+  the gateway read rules (SEC-RBAC-30) and SHALL omit it otherwise, without failing
+  the request and without widening gateway read authority. Search and sort on
+  `gateway_name` SHALL follow the omitted-field rule of STD-API-02.
+
+The sub-collection SHALL be authorized as a policy read (SEC-RBAC-30, SEC-RBAC-31).
+An unknown policy id SHALL return `404`.
+
+#### Scenario: PLAT-PGP-23.01 -- The Sub-Collection Pages on the Server
+
+- GIVEN a `target: all` policy with rollout entries for 500 live gateways
+- WHEN a `platform-policy:admin` requests `.../gateways?page=2&size=50&orderBy=condition%20asc`
+- THEN the response SHALL carry 50 rows, `page` 2, and `total` 500, ordered by condition and then by gateway id
+- AND a request with `size=101` SHALL be rejected with `400`
+
+#### Scenario: PLAT-PGP-23.02 -- Gateway Names Are Joined on the Server
+
+- GIVEN a caller who may read every gateway (for example `platform:admin` or `fleet:reader`)
+- WHEN the caller lists a policy's gateways
+- THEN every row SHALL carry the gateway's `gateway_name`
+- AND a search `gateway_name like 'team-a%'` SHALL return only the rows whose gateway name starts with `team-a`
+
+#### Scenario: PLAT-PGP-23.03 -- Name Omitted When Gateway Read Is Denied
+
+- GIVEN a caller holding only `platform-policy:admin`, with a `gateway:viewer` binding on gateway G and no binding on gateway H
+- WHEN the caller lists a policy's gateways that include G and H
+- THEN G's row SHALL carry `gateway_name` and H's row SHALL carry `gateway_id` without `gateway_name`
+- AND the request SHALL succeed, and a search for H's name SHALL NOT match H's row
+
+---
+
+### Requirement: PLAT-PGP-24 -- Enforcement Impact Summary
+
+The API server SHALL expose the impact of an enforcement change as a
+server-computed summary, so a confirmation shows the impact without per-gateway
+rows (UIS-PERF-02 rule 4):
+
+- `GET /api/hypershell/ext/platform_gateway_policies/enforcement_impact` SHALL
+  summarize every policy, for the global toggle (PLAT-PGP-06).
+- `GET /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact`
+  SHALL summarize one policy, for its own mode change.
+
+The summary SHALL carry, over live gateways only:
+
+| Field | Meaning |
+|---|---|
+| `gateways` | Distinct gateways with a rollout entry for a policy in scope |
+| `affected_gateways` | Distinct gateways with at least one `would_reject` finding in the last 24 hours from a policy in scope whose effective mode is audit |
+| `pending_gateways` | Distinct gateways where a policy in scope is `Pending` |
+| `unsupported_gateways` | Distinct gateways where a policy in scope is `Unsupported` |
+| `would_reject_24h` | `would_reject` findings in the last 24 hours from policies in scope whose effective mode is audit |
+| `would_add_defaults_24h` | `would_add_defaults` findings in the last 24 hours from policies in scope whose effective mode is audit |
+| `top_gateways` | At most 10 gateways that are affected, `Pending`, or `Unsupported`, ordered by `would_reject_24h` descending and then by gateway id. Each carries `gateway_id`, `gateway_name` (joined under the rule of PLAT-PGP-23), `would_reject_24h`, the most severe condition (`Unsupported`, then `Pending`, then `Applied`), and the `Unsupported` message when there is one |
+
+The summary endpoints SHALL be authorized as policy reads (SEC-RBAC-30,
+SEC-RBAC-31).
+
+#### Scenario: PLAT-PGP-24.01 -- Global Impact Is Bounded
+
+- GIVEN 3 audit-only policies, 500 live gateways with rollout entries, and would-reject findings on 40 of them
+- WHEN a `platform-policy:admin` reads the global enforcement impact
+- THEN `gateways` SHALL be 500 and `affected_gateways` SHALL be 40
+- AND `top_gateways` SHALL list the 10 gateways with the most would-reject findings, in that order
+
+#### Scenario: PLAT-PGP-24.02 -- Impact Excludes Deleted Gateways
+
+- GIVEN a policy whose only would-reject findings in the last 24 hours are on a gateway that was then deleted
+- WHEN the policy's enforcement impact is read
+- THEN `affected_gateways` SHALL be 0 and `top_gateways` SHALL NOT list the deleted gateway
+
 ## Security analysis
 
 - **Restrict-only by construction** (PLAT-PGP-02, PLAT-PGP-04): forbid-only Cedar
@@ -784,6 +957,9 @@ PLAT-PGP-19 instead.
 - **No cross-gateway disclosure** (PLAT-PGP-19, SEC-RBAC-31): targets and exclusions
   are visible only to platform policy admins and fleet readers; a gateway user sees
   the rules and findings of their own gateway only.
+- **Rollout reads widen no gateway authority** (PLAT-PGP-23, PLAT-PGP-24,
+  SEC-RBAC-30): the server joins a gateway name only when the caller may read that
+  gateway, and search and sort on names never reveal an omitted name.
 - **Denials leak no secrets** (PLAT-PGP-14): the reason carries only normalized
   resource values; the editor warns authors against secrets in `userMessage`.
 - **Safe rollout** (PLAT-PGP-06, PLAT-PGP-07): audit mode changes nothing and
@@ -802,6 +978,11 @@ PLAT-PGP-19 instead.
   controller with the controller's own image digest; no new image.
 - **Role name:** `platform-policy:admin`.
 - **Gateway owners:** read-only in this feature.
+- **Rollout storage: one row per policy and gateway** (PLAT-PGP-22, PLAT-DATA-35),
+  not a map in the policy's `status` column, so that foreign keys remove the
+  entries of a deleted gateway, the server counts rollout with one grouped query,
+  a rollout write does not rewrite and re-stream the policy, and the gateways
+  sub-collection pages with an index.
 
 ## Out of scope
 
