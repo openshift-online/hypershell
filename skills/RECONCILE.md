@@ -49,6 +49,193 @@ skills/
 
 ## Reconciliation State
 
+### HYPERSHELL-573 -- Console user docs, runbooks, and browser hsctl terminal (implemented, issue #1182, PR #1186)
+
+Scoped reconciliation of `web-console/user-documentation.spec.md` (WEB-UDOC-01..13),
+`web-console/hsctl-browser-terminal.spec.md` (WEB-TERM-01..14),
+`platform/hsctl-browser-build.spec.md` (CLI-WASM-01..06), WEB-PADM-13, and the
+WEB-BFF-01 / WEB-DPLY-02 / WEB-SEC-01 / WEB-UIEX-01 amendments.
+
+**Mockups:** none approved. Warning recorded: these production pages have no
+corresponding mockup under `specs/web-console/mockups/docs/`, so `ui-build-gate`
+and the UIS-VER-10 parity checks were skipped; every non-parity check ran.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| WEB-UDOC-01 | Present | `shared/routes.ts` (`docsRouteNames`), `route-contract.json`, lazy route modules `app/routes/docs*.tsx`; isolation test `app/routes/docs-route-isolation.test.ts` (01.02) |
+| WEB-UDOC-02, WEB-UDOC-13 (smoke) | Present | `bff/src/public-docs-routes.ts` `isPublicDocsRoute` on the normalized path; `bff/test/auth.test.ts` (02.01-02.03, 13.01: docs public, `/gateways` and `/api/*` protected, look-alike paths) |
+| WEB-UDOC-03 | Present | `features/docs/use-docs-session.ts`, cell sign-in link (`lib/sign-in.ts`), masthead `features/shell/sign-in-action.tsx`, docs gateway operations without the full-page re-auth redirect (`composition/docs-composition.ts`) |
+| WEB-UDOC-04..09 | Present | `features/docs/*` and `application/docs/*` (placement order, VPN availability, command builders, install command, refusal context); tests `runbook-page.test.tsx`, `docs-pages.test.tsx`, `application/docs/*.test.ts` (the install command is executed in `bash` against a stub release) |
+| WEB-UDOC-10..12 | Present | shared `CommandBlock` and builders exported from `packages/gateway-management-ui`, `shellArgument` everywhere, docs probes `application/docs/docs-probes.ts` + `adapters/observability/docs-observability.ts` |
+| WEB-UDOC-13 (stories, journeys) | Present | `features/docs/docs.stories.tsx`, `e2e/docs.spec.ts` (not run locally: no Playwright browser download in the sandbox) |
+| WEB-TERM-01..13 | Present | `features/terminal/*`, `application/terminal/*`, `adapters/terminal/*` (dedicated classic worker), `vite-plugins/hsctl-runtime.ts`, `vite-plugins/web-app-manifest.ts`, BFF worker CSP and `/manifest.webmanifest`; admission record `docs/decisions/UIS-PFLY-06-hsctl-terminal.md`; `e2e/hsctl-terminal.spec.ts` (not run locally) |
+| WEB-TERM-14 | Partial | Stories `features/terminal/terminal.stories.tsx`; Chromium dev-server journeys `e2e/hsctl-terminal.spec.ts` (toggle, resize, no runtime request before open; the quality gates job builds the runtime and sets `HSCTL_RUNTIME_DIR`, and the journey then requires the runtime to load in the worker, 14.02; `adapters/terminal/hsctl-worker-script.test.ts` keeps the dev-served classic worker free of `import`/`export`); BFF `inject` tests for the production command request and the CSP split (`bff/test/auth.test.ts`, 14.01, 10.01). Not met (open follow-up): the SHOULD for real-runtime journeys through the built BFF, with its CSP, in Chromium, Firefox, and WebKit |
+| CLI-WASM-01..06 | Present | `components/cli/cmd/hsctl/commands` (shared registration, `tui` native-only), `components/cli/cmd/hsctl-wasm` (bridge, capture, session transport, js/wasm tests), drift test `cmd/hsctl/browser_tree_test.go`, `scripts/build-hsctl-wasm.sh`, `scripts/check-hsctl-wasm-size.sh` (gzip 5,768,165 bytes of 8 MiB), web console Dockerfile Go stage, Konflux gomod prefetch and `components/cli` triggers |
+| WEB-PADM-13 | Present | `features/platform-policies/platform-policy-form-model.ts` (`shouldSuggestResourceLimitHelp`, `resourceLimitHelpUrl`), editor suggestion; tests in the form model and page tests |
+| WEB-DPLY-02 (`hsctl_download_base_url`) | Present | `bff/src/config.ts` (`HSCTL_DOWNLOAD_BASE_URL`, startup failure when invalid), `composition/browser-runtime-config.ts` |
+
+**Divergences and follow-ups:**
+
+- D-UDOC-1: the Gateway API response has no `placement` field, so the GitLab
+  runbook treats an existing gateway as eligible when the managed cluster it is
+  placed on carries the `network/vpn` capability label (a gateway still waiting
+  for placement does not qualify). Exposing `placement` on the Gateway response
+  (OpenAPI + SDK regeneration) would let the console check the placement intent
+  itself.
+- D-UDOC-2: OpenShell provider types for Jira (`generic`) and internal GitLab
+  (`gitlab`) in the runbook Step 3 commands should be confirmed against the
+  OpenShell release the fleet runs.
+- The online external-link check skips `gitlab.cee.redhat.com` (VPN-only).
+
+**Second pass (2026-12-01, rebased on main):**
+
+- CI: the dev-server Playwright journeys counted the main-thread
+  `hsctl-worker-protocol.ts` source module as a runtime asset; renamed it to
+  `terminal-worker-protocol.ts`. The refusal journey's rule locator is exact.
+- WEB-TERM-07.01: a runbook Step 1 that follows a gateway deleted elsewhere
+  (for example `hsctl delete gateway` in the terminal) now starts over instead
+  of showing the last cached record (`runbook-page.test.tsx`).
+- CLI-WASM-02: `commands.ResetFlags` reports a flag whose default does not parse
+  back, and the bridge refuses to run with leftover flags; drift tests require
+  every flag to reset and slice flags with non-empty defaults to be local-only.
+- Terminal mutations also invalidate the platform policy queries.
+- WEB-UDOC-13: home, install, and refusal pages have signed-out, signed-in, and
+  session-error stories rendered in the application shell.
+- Open follow-ups (no spec change made): runtime config key casing
+  (`hsctl_download_base_url` follows the spec), WEB-TERM-14 cross-browser
+  production-BFF journeys (dev-server journeys plus BFF `inject` tests today),
+  terminal correlation IDs on API requests, and the public SPA document's build
+  metadata.
+
+**Third pass (2026-12-01):**
+
+- CI: the shared `CommandBlock` code `pre` wraps long lines
+  (`white-space: pre-wrap; overflow-wrap: anywhere`) instead of scrolling, so
+  axe `scrollable-region-focusable` no longer fails on the refusal page, the
+  Connection tab, or the connection modal. The WEB-TERM-09.01 journey matches
+  only its end states (load error or an editable input).
+- CLI-WASM-02: `localOnlyFlagError` uses `VisitAll` with `Changed`, because
+  pflag's `Visit` keeps every flag ever parsed; a local-only flag no longer
+  blocks later runs of the same command (`TestLocalOnlyFlagDoesNotBlockLaterRuns`).
+- WEB-TERM-05/09: a read-only prompt (loading or load failed) still blocks the
+  browser default of the line-editing shortcuts but does not edit, recall, or
+  interrupt the line, and its hint says hsctl is not ready.
+- WEB-TERM-06/07: an identity change or sign-out clears the unsent line, and
+  sign-out drops the focus flag of the unmounted prompt, so the `beforeunload`
+  guard is released; terminal mutations also invalidate the placement
+  availability queries.
+- WEB-UDOC-08: the install command chains `chmod`, `mkdir -p`, and `mv`, and
+  runs `hsctl version` only after they succeed.
+- WEB-PADM-13: the spec states the existing name condition (13.03).
+- The web console Dockerfile no longer sets `GOFLAGS=-mod=mod` for the wasm
+  build, so the hermetic build stays read-only.
+- Not changed: E2E / Kind failed in `console.live.spec.ts` "deletes the gateway"
+  (the API still returned 200 for 60 s after a successful UI delete) and the
+  Konflux fullsend-sandbox pipeline failed; this PR touches neither the
+  API server, the control plane, nor the sandbox image, and both also fail on
+  `main`. WEB-TERM-09.01 and WEB-TERM-14 then ran without a real runtime in
+  CI; the eighth pass builds `.hsctl-runtime/` in the quality-gates job.
+
+**Seventh pass (2026-12-02, code review of `26ecd658`):**
+
+- WEB-TERM-14: the spec now states the verification CI runs (Chromium
+  dev-server journeys, BFF `inject` tests for the command request and the CSP
+  split) and keeps real-runtime journeys in three browsers through the built
+  BFF as a SHOULD; the row above is Partial. With `HSCTL_RUNTIME_DIR` set, the
+  WEB-TERM-09.01 journey now requires runtime requests and an editable prompt
+  (14.02). The BFF command test sends a browser-supplied `Authorization`
+  header and checks that only the session token reaches the upstream.
+- WEB-UDOC-09: the exception request message has one FormatJS message per
+  line, joined with line breaks in code (extraction collapsed the old
+  embedded line breaks into spaces); the test checks the exact copied text.
+- WEB-UDOC-06: runbook Step 3 chains `openshell sandbox connect` to the
+  create with `&&`.
+- WEB-UDOC-08: `HSCTL_DOWNLOAD_BASE_URL` must be written as `https://host...`
+  with no backslash; the BFF and the browser reject `https:host`,
+  `https:/host`, three slashes, and backslash separators, which the URL parser
+  repairs.
+- CLI-WASM-03: the session client sets `js.fetch:redirect: error` and its Go
+  client refuses redirects, so a redirect never sends the session cookie to an
+  unchecked path.
+- CLI-WASM-05: `make lint-cli` and the CI Go CLI job lint the js/wasm-only
+  packages with golangci-lint for `GOOS=js GOARCH=wasm`.
+
+**Eighth pass (2026-12-03, branch merged with `main` at `ea399d34`):**
+
+- WEB-TERM-14.02: the Vite dev server serves `hsctl-worker.ts` unbundled as a
+  classic worker script, and its `import` (even an erased `import type`, which
+  leaves `export {}`) was a syntax error there, so a built runtime could never
+  load under the dev server. The worker now has no `import` or `export`
+  statement (protocol types through `import()` types; `moduleDetection:
+  "force"` keeps it a module for the type checker), and
+  `hsctl-worker-script.test.ts` checks Vite's own transform output.
+- The quality gates job builds the runtime after the production build gate
+  and runs the Chromium journeys with `HSCTL_RUNTIME_DIR`, so a runtime that
+  does not load in the worker fails the required check. The journey ignores
+  the dev server's `?url` location modules (a production build inlines
+  them) and allows 120 s when a built runtime is present.
+- Guard test: `hsctl-worker-script.test.ts` compiles Vite's Oxc output of the
+  worker as a classic script with `node:vm`, so `import`, `export`,
+  `import.meta`, and top-level `await` all fail it.
+- WEB-UDOC-09: the exception message's expanded panel uses `isCode`, so it
+  shows one line per field (the single-line input above it is PatternFly's
+  standard preview).
+- WEB-UDOC-08: the raw `HSCTL_DOWNLOAD_BASE_URL` authority may not contain
+  `@`, so `https://@host` and `https://:@host` are rejected in the BFF and the
+  browser.
+- Open follow-up (WEB-TERM-14 SHOULD): real-runtime journeys through the
+  built BFF and its worker CSP in Chromium, Firefox, and WebKit.
+
+**Ninth pass (2026-12-03, code review of `7825238e`):**
+
+- WEB-TERM-01/07, SEC-OIDC-16: a session store outage (`session.unavailable`)
+  maps to a new terminal session status, `unavailable`. It is not an identity
+  change, so it keeps the history, the recall list, the unsent line, and a
+  running command. The drawer shows a retrying status with no sign-in link;
+  the status takes focus when the prompt unmounts (Escape still closes the
+  drawer), offers Cancel for a running command, and recovery moves focus only
+  when it is in the panel or on the body.
+  Spec scenario WEB-TERM-07.04; tests in `terminal-store.test.ts` and
+  `terminal-drawer.test.tsx`; story `SessionUnavailable`.
+- WEB-TERM-10.03: the terminal session check does not report an expired
+  session during a store outage.
+- SEC-OIDC-16.02, WEB-UDOC-03: the masthead sign-in action is hidden during an
+  outage on non-docs routes. Docs routes render as signed out during the
+  outage and keep the action and the cell sign-in links. The spec records this
+  decision.
+- WEB-UDOC-02: `HEAD` on a declared docs route answers like `GET`, with the
+  same `Content-Length` and no body (link checkers). The spec accepts the build facts in the public document.
+- CI: the `js/wasm` test step also runs `./cmd/hsctl/commands/...`; the
+  js/wasm golangci-lint step reads its version from the Makefile.
+- Not changed: a panic in a worker goroutine other than the command
+  goroutine still ends the module. No command starts such a goroutine today.
+
+**Tenth pass (2026-12-03, code review of `c24bb221`):**
+
+- The docs-page policy access check uses its own query key,
+  `platformPolicyQueryKeys.accessInPage()`, so an in-page `denied` is never
+  read by `RequirePlatformPolicyAdmin`.
+
+**Eleventh pass (2026-12-03, code review of `b22c8417`):**
+
+- WEB-UDOC-03, SEC-OIDC-16: during a session store outage the BFF session
+  lookup serves a `GET` or `HEAD` of a declared docs route, and the web app
+  manifest, as signed out instead of the 503 page; every other route keeps the
+  503. SEC-OIDC-16 states this exception. The public path helpers moved to
+  `bff/src/public-docs-routes.ts` (`session-store.test.ts`).
+- WEB-TERM-05: a line edit that leaves the line unchanged (Ctrl+W on an empty
+  line, Ctrl+K at the end) sets the cursor at once, so no stale cursor moves
+  the next keystroke (`terminal-prompt.test.tsx`).
+- WEB-TERM-04.03 (new scenario): a paste with line breaks becomes one line; a
+  backslash before a line break continues the line and other line breaks
+  become spaces, so a copied runbook `hsctl create gateway` command runs as
+  written (`line-editing.test.ts`, `terminal-prompt.test.tsx`,
+  `runbook-page.test.tsx`).
+- WEB-TERM-08: scroll events of the log's own smooth scroll no longer stop it
+  from following output; the reader's wheel, touch, pointer, or key input,
+  reaching the bottom, or `scrollend` ends that scroll
+  (`terminal-drawer.test.tsx`).
+
 ### PlatformGatewayPolicy / Cedar (complete, e2e verified, branch spec/HYPERSHELL-1151-policy-mockups, PR #1159, issue #1151)
 
 Scoped reconciliation of the PlatformGatewayPolicy spec set introduced by #1148

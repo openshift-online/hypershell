@@ -78,19 +78,15 @@ describe("session adapter", () => {
     });
   });
 
-  it("treats a network failure as no session", async () => {
+  // Verifies: WEB-UDOC-03
+  it("reports a network failure as an unreadable session, not no-auth mode", async () => {
     const fetchImplementation = vi
       .fn<typeof globalThis.fetch>()
       .mockRejectedValue(new Error("network down"));
 
-    const session =
-      await createSessionAdapter(fetchImplementation).getSession();
-
-    expect(session).toEqual({
-      authenticated: false,
-      authEnabled: false,
-      roles: [],
-    });
+    await expect(
+      createSessionAdapter(fetchImplementation).getSession(),
+    ).rejects.toThrow("The browser session could not be read.");
   });
 
   // Verifies: SEC-OIDC-16

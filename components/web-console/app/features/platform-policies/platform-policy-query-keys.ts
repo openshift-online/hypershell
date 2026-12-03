@@ -5,6 +5,14 @@ export const platformPolicyQueryRoot = ["platform-policies"] as const;
 
 export const platformPolicyQueryKeys = {
   access: () => [...platformPolicyQueryRoot, "access"] as const,
+  /**
+   * The docs-page check (WEB-UDOC-03) answers `denied` for a `401` where the
+   * standard check starts sign-in, so it must never share a cache entry with
+   * the standard check. It sits under `access()` so prefix invalidations of
+   * `access()` still refresh both.
+   */
+  accessInPage: () =>
+    [...platformPolicyQueryRoot, "access", "in-page"] as const,
   detail: (policyId: string) =>
     [...platformPolicyQueryRoot, "detail", policyId] as const,
   evaluation: (fingerprint: string) =>

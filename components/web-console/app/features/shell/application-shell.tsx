@@ -43,12 +43,16 @@ import { hasDashboardAdminRole } from "../../lib/session-roles";
 import { messages } from "../../i18n/messages";
 import productLogo from "../../../../../images/brand/logo.png";
 import { platformPoliciesMessages } from "../platform-policies/platform-policies-messages";
+import { TerminalProvider } from "../terminal/terminal-context";
+import { TerminalDrawer } from "../terminal/terminal-drawer";
+import { TerminalTrigger } from "../terminal/terminal-trigger";
 import { usePlatformPolicy } from "../platform-policies/use-platform-policies";
 import { usePlatformPolicyAccess } from "../platform-policies/use-platform-policy-access";
 import { useColorScheme } from "./use-color-scheme";
 import { useRouteHeadingFocus } from "./route-focus";
 import { SessionUnavailable } from "./session-unavailable";
 import { useSession } from "./use-session";
+import { SignInAction } from "./sign-in-action";
 import { UserMenu } from "./user-menu";
 import {
   gatewayDetailPath,
@@ -97,6 +101,8 @@ export function ApplicationShell() {
   const { scheme, toggle: toggleColorScheme } = useColorScheme();
   useRouteHeadingFocus(pathname);
   const segments = pathname.split("/").filter(Boolean);
+  const isDocsRoute =
+    pathname === routePaths.docs || pathname.startsWith(`${routePaths.docs}/`);
   const gatewaySegment = segments[0] === "gateways" ? segments[1] : undefined;
   const isNewGateway = gatewaySegment === "new";
   const gatewayId = isNewGateway ? undefined : gatewaySegment;
@@ -108,7 +114,11 @@ export function ApplicationShell() {
   });
   // Policy administration is visible only to platform-policy:admin or
   // platform:admin holders (WEB-PADM-01). The API remains the enforcement point.
-  const platformPolicyAccess = usePlatformPolicyAccess();
+  // Public docs pages offer their own sign-in link, so on them an expired
+  // session hides the item instead of navigating to sign-in (WEB-UDOC-03).
+  const platformPolicyAccess = usePlatformPolicyAccess({
+    signInInPage: segments[0] === "docs",
+  });
   const isPolicyAdminRoute =
     segments[0] === "admin" && segments[1] === "platform-policies";
   const policySegment = isPolicyAdminRoute ? segments[2] : undefined;
@@ -167,7 +177,11 @@ export function ApplicationShell() {
               />
             </ToolbarItem>
             <ToolbarItem>
+              <TerminalTrigger />
+            </ToolbarItem>
+            <ToolbarItem>
               <UserMenu />
+              <SignInAction isDocsRoute={isDocsRoute} />
             </ToolbarItem>
           </ToolbarContent>
         </Toolbar>
@@ -257,6 +271,11 @@ export function ApplicationShell() {
                 {intl.formatMessage(messages.dashboard)}
               </Link>
             </NavItem>
+            <NavItem isActive={isDocsRoute} key={routePaths.docs}>
+              <Link className={styles.navLink} to={routePaths.docs}>
+                {intl.formatMessage(messages.documentation)}
+              </Link>
+            </NavItem>
           </NavList>
           {platformPolicyAccess.isAuthorized ? (
             <NavGroup
@@ -285,40 +304,46 @@ export function ApplicationShell() {
   );
 
   return (
-    <DashboardUiProvider
-      dashboard={dashboardOperations}
-      isAdmin={hasDashboardAdminRole(session?.roles ?? [])}
-      navigation={dashboardNavigation}
-    >
-      <GatewayUiProvider
-        currentUser={gatewayCurrentUser}
-        gateways={gatewayOperations}
-        navigation={gatewayNavigation}
+    <TerminalProvider>
+      <DashboardUiProvider
+        dashboard={dashboardOperations}
+        isAdmin={hasDashboardAdminRole(session?.roles ?? [])}
+        navigation={dashboardNavigation}
       >
-        <Page
-          breadcrumb={breadcrumb}
-          isContentFilled
-          isManagedSidebar
-          mainContainerId="main-content"
-          masthead={masthead}
-          sidebar={sidebar}
-          skipToContent={skipToContent}
+        <GatewayUiProvider
+          currentUser={gatewayCurrentUser}
+          gateways={gatewayOperations}
+          navigation={gatewayNavigation}
         >
-          {session?.unavailable ? (
-            // The session store is down (SEC-OIDC-16.03): the session is
-            // unknown, so show a retryable state instead of route content and
-            // never send the browser through the identity provider.
-            <SessionUnavailable
-              isRetrying={sessionQuery.isFetching}
-              onRetry={() => {
-                void sessionQuery.refetch();
-              }}
-            />
-          ) : (
-            <Outlet />
-          )}
-        </Page>
-      </GatewayUiProvider>
-    </DashboardUiProvider>
+          <TerminalDrawer>
+            <Page
+              breadcrumb={breadcrumb}
+              isContentFilled
+              isManagedSidebar
+              mainContainerId="main-content"
+              masthead={masthead}
+              sidebar={sidebar}
+              skipToContent={skipToContent}
+            >
+              {session?.unavailable && !isDocsRoute ? (
+                // The session store is down (SEC-OIDC-16.03): the session is
+                // unknown, so show a retryable state instead of route content
+                // and never send the browser through the identity provider.
+                // Public docs pages still render: their prose needs no session
+                // (WEB-UDOC-03).
+                <SessionUnavailable
+                  isRetrying={sessionQuery.isFetching}
+                  onRetry={() => {
+                    void sessionQuery.refetch();
+                  }}
+                />
+              ) : (
+                <Outlet />
+              )}
+            </Page>
+          </TerminalDrawer>
+        </GatewayUiProvider>
+      </DashboardUiProvider>
+    </TerminalProvider>
   );
 }

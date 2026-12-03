@@ -22,6 +22,7 @@ import {
   SessionStoreUnavailableError,
   type StoredSession,
 } from "./session-store.js";
+import { isPublicDocsDocumentRequest } from "./public-docs-routes.js";
 import { createRefresher, sanitizeReturnTo, toTokenSet } from "./tokens.js";
 
 declare module "fastify" {
@@ -562,6 +563,12 @@ export async function registerAuth(
       // route answers 503 and keeps the cookie (SEC-OIDC-16).
       if (pathname === "/auth/logout" || pathname === "/auth/callback") {
         request.session = new RequestSession(presented, undefined, true);
+        return;
+      }
+      // A public docs document and the web app manifest are the same for
+      // every reader: serve them as signed out, not the unavailable page
+      // (WEB-UDOC-03). The SPA then shows the docs page as signed out.
+      if (isPublicDocsDocumentRequest(request.method, pathname)) {
         return;
       }
       if (wantsHtml(request, pathname)) {

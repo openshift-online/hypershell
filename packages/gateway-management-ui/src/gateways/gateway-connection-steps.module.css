@@ -88,7 +88,13 @@
   margin: 0;
   padding-block: var(--pf-t--global--spacer--md);
   padding-inline: var(--pf-t--global--spacer--md) 3rem;
-  overflow-x: auto;
+  /*
+   * Wrap long lines instead of scrolling, as the PatternFly CodeBlockCode
+   * fallback does: a horizontal scroll area with no focusable content is not
+   * reachable by keyboard (axe scrollable-region-focusable, WCAG 2.1.1).
+   */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   background-color: #ffffff;
   color: #0e1116;
 }
