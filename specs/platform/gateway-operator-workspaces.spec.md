@@ -356,6 +356,13 @@ JSON containing a valid Kubernetes `namespaceLabelKey` and nonempty, valid
 `allowedPodLabels` patterns. The controller SHALL reject invalid configuration at
 startup and SHALL refuse operator provisioning when the configuration is absent.
 
+An operator gateway's `allowedPodLabels` patterns SHALL be rendered together with
+the deployment-wide `GATEWAY_ALLOWED_POD_LABELS` set
+([`openshell-gateway.spec.md`](./openshell-gateway.spec.md), OSG-CORE-21): the
+effective `allowed_pod_labels` is their union, so the deployment-wide setting
+never narrows or replaces an operator's approved list, and an operator gateway's
+configuration keeps working when the deployment-wide setting is unset.
+
 The optional booleans `allowDriverConfig`, `disableResourceAdmission`, and
 `mtlsAuth` SHALL default to `false`. Thus selecting operator mode alone SHALL NOT
 allow caller-supplied OpenShell driver JSON, bypass resource-approval labels, or

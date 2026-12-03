@@ -123,6 +123,7 @@ The remaining controller settings are administrator-owned:
 | `GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY` | Controller | Scopes tenant namespace discovery to this gateway. |
 | `GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS` | Controller | Selects the operator sandbox RuntimeClass, which must exist before provisioning. |
 | `GATEWAY_OPERATOR_WORKSPACE` | Controller | OCE trust settings: namespace label, allowed Pod labels, and explicit driver, resource-admission, and mTLS-auth permissions. |
+| `GATEWAY_ALLOWED_POD_LABELS` | Controller | Optional, every workspace mode: comma-separated Pod label keys or `prefix/*` patterns a gateway client may set on its sandbox Pods. An operator gateway renders this list in addition to the operator JSON's `allowedPodLabels`. Unset allows none. This installation does not need it, because its OCE gateway is operator mode and carries its labels in the operator JSON. |
 
 The controller combines the configured label key with each gateway's own
 namespace as the value. For this installation, OCE labels each tenant namespace

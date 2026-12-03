@@ -165,6 +165,12 @@ type GatewayReconciler struct {
 	// sandboxRuntimeClass is the Kubernetes RuntimeClass name applied to every
 	// sandbox pod (GATEWAY_SANDBOX_RUNTIME_CLASS); empty uses the cluster default.
 	sandboxRuntimeClass string
+	// allowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
+	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
+	// integration labeling its own sandbox Pods works on a managed gateway; empty
+	// allows none (the OpenShell driver default).
+	allowedPodLabels []string
 	// operatorNamespaceLabelKey is the administrator-approved label KEY used to
 	// scope operator-mode gateways to their own tenant namespaces
 	// (GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY); empty fails operator gateways closed
@@ -270,6 +276,7 @@ func NewGatewayReconciler(
 	clusterID string,
 	gatewayResources *corev1.ResourceRequirements,
 	sandboxRuntimeClass string,
+	allowedPodLabels []string,
 	clusterPlatform string,
 	operatorWorkspace *helm.OperatorWorkspaceConfig,
 	operatorNamespaceLabelKey string,
@@ -335,6 +342,7 @@ func NewGatewayReconciler(
 		clusterID:                   clusterID,
 		gatewayResources:            gatewayResources,
 		sandboxRuntimeClass:         sandboxRuntimeClass,
+		allowedPodLabels:            allowedPodLabels,
 		operatorWorkspace:           operatorWorkspace,
 		operatorNamespaceLabelKey:   operatorNamespaceLabelKey,
 		operatorSandboxRuntimeClass: operatorSandboxRuntimeClass,
@@ -831,6 +839,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		IngressBaseDomain:           r.ingressBaseDomain,
 		GatewayResources:            r.gatewayResources,
 		SandboxRuntimeClass:         r.sandboxRuntimeClass,
+		AllowedPodLabels:            r.allowedPodLabels,
 		OperatorWorkspace:           r.operatorWorkspace,
 		OperatorNamespaceLabelKey:   r.operatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: r.operatorSandboxRuntimeClass,

@@ -243,7 +243,14 @@ type Config struct {
 	// GATEWAY_SANDBOX_RUNTIME_CLASS; empty string uses the cluster default (runc).
 	// Set to "kata" or "kata-remote" for hardware-enforced VM isolation.
 	SandboxRuntimeClass string
-	OperatorWorkspace   *helm.OperatorWorkspaceConfig
+	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods.
+	// Sourced from GATEWAY_ALLOWED_POD_LABELS; empty allows none, which is the
+	// OpenShell driver default. It applies to every workspace mode, so an
+	// integration that labels its own sandbox Pods works on a `managed` gateway
+	// too (OSG-CORE-21). An invalid pattern fails controller startup.
+	AllowedPodLabels  []string
+	OperatorWorkspace *helm.OperatorWorkspaceConfig
 
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY the
 	// external operator sets on an operator-mode gateway's tenant namespaces. The
@@ -423,6 +430,18 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("invalid GATEWAY_RESOURCES: %w", err)
 		}
 		cfg.GatewayResources = &rr
+	}
+
+	// An invalid GATEWAY_ALLOWED_POD_LABELS fails startup rather than silently
+	// dropping a label an integration depends on: an unrendered label surfaces
+	// later as SANDBOX_POD_LABELS_NOT_PERMITTED on every sandbox create. Unset (or
+	// blank) allows no client-settable Pod labels, the driver default.
+	if v := os.Getenv("GATEWAY_ALLOWED_POD_LABELS"); v != "" {
+		allowedPodLabels, err := helm.ParseAllowedPodLabels(v)
+		if err != nil {
+			return nil, fmt.Errorf("invalid GATEWAY_ALLOWED_POD_LABELS: %w", err)
+		}
+		cfg.AllowedPodLabels = allowedPodLabels
 	}
 
 	// An invalid admission limit fails startup like GATEWAY_RESOURCES: a value
