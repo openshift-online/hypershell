@@ -83,6 +83,22 @@ type fakeDeliveryGitHub struct {
 	// failures are each check run's titled failure annotations, by id.
 	failures     map[int64][]string
 	failureCalls map[int64]int
+	// openPRs are the application repository's open pull requests, and
+	// named each head's merge queue check run (FLT-DLV-26).
+	openPRs    []OpenPR
+	openPRsErr error
+	named      map[string]*CheckRun
+	queueCalls struct{ list, named int }
+}
+
+func (f *fakeDeliveryGitHub) OpenPullRequests(context.Context) ([]OpenPR, error) {
+	f.queueCalls.list++
+	return f.openPRs, f.openPRsErr
+}
+
+func (f *fakeDeliveryGitHub) NamedCheckRun(_ context.Context, sha, _ string) (*CheckRun, error) {
+	f.queueCalls.named++
+	return f.named[sha], nil
 }
 
 func (f *fakeDeliveryGitHub) CheckFailures(_ context.Context, id int64) ([]string, error) {
