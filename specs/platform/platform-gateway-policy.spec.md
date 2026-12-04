@@ -936,6 +936,14 @@ The summary SHALL carry, over live gateways only:
 | `would_add_defaults_24h` | `would_add_defaults` findings in the last 24 hours from policies in scope whose effective mode is audit |
 | `top_gateways` | At most 10 gateways that are affected, `Pending`, or `Unsupported`, ordered by `would_reject_24h` descending and then by gateway id. Each carries `gateway_id`, `gateway_name` (joined under the rule of PLAT-PGP-23), `would_reject_24h`, the most severe condition (`Unsupported`, then `Pending`, then `Applied`), and the `Unsupported` message when there is one |
 
+The summary SHALL be computed from the current effective modes. When the change
+lowers the mode from `enforce` to `audit`, no policy in scope is in audit, so the
+finding fields (`affected_gateways`, `would_reject_24h`,
+`would_add_defaults_24h`) SHALL be 0. `gateways`, `pending_gateways`, and
+`unsupported_gateways` SHALL still count the gateways in scope, which the change
+stops enforcing on, and `top_gateways` SHALL list only `Pending` or `Unsupported`
+gateways.
+
 The summary endpoints SHALL be authorized as policy reads (SEC-RBAC-30,
 SEC-RBAC-31).
 
