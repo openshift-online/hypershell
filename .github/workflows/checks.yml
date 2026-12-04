@@ -55,6 +55,7 @@ jobs:
     name: Detect changed components
     runs-on: ubuntu-24.04
     outputs:
+      agents: ${{ steps.detect.outputs.agents }}
       api_server: ${{ steps.detect.outputs.api_server }}
       cli: ${{ steps.detect.outputs.cli }}
       control_plane: ${{ steps.detect.outputs.control_plane }}
@@ -162,6 +163,28 @@ jobs:
             exit 1
           fi
           echo "Generated OpenAPI SDK files are up to date."
+
+  # ARI-06 (agent-runtime-images.spec.md): the container-free JAR OpenAPI path
+  # the agent-runtime sandbox uses must match the default Dockerfile.openapi
+  # container path byte for byte. Uses the JAR from the full agent-runtime tools
+  # lock (SHA-256 verified) on Java 21, the same major as the image's JRE.
+  openapi-generator-parity:
+    name: OpenAPI generator parity
+    needs: detect-changes
+    if: needs.detect-changes.outputs.agents == 'true' || needs.detect-changes.outputs.api_server == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: components/api-server/go.mod
+          cache: false
+      - name: Compare container and JAR generation output
+        run: |
+          export PATH="${JAVA_HOME_21_X64}/bin:${PATH}"
+          bash scripts/check-openapi-generator-parity.sh
 
   lint-api-server:
     name: Go - API server
@@ -524,6 +547,7 @@ jobs:
       - gitops-manifests
       - skillspector-scan
       - sdk-drift
+      - openapi-generator-parity
       - lint-api-server
       - lint-cli
       - lint-control-plane

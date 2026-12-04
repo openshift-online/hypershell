@@ -10,6 +10,7 @@ Build context: repository root. Containerfiles: `Containerfile.agent-runtime` an
 | Go, Rust compiler/Cargo/Clippy/rustfmt/standard library/source | | yes |
 | Node.js 24, npm and pnpm 11.15.1 | | yes |
 | GCC/G++, linker, make, pkg-config, OpenSSL and Python development headers | | yes |
+| `buf`, headless JRE + `openapi-generator-cli` 7.16.0 JAR, PostgreSQL server binaries (`initdb`/`pg_ctl`/`postgres`), headless Chromium (container-free generation/test toolchain, ARI-01) | | yes |
 
 Both variants bake the same reviewed, SHA-256-locked CLI tools via
 `install-tools.py`, so tooling never drifts between images. The `fullsend` CLI is
@@ -37,9 +38,46 @@ it.
 Rust comes from Red Hat's signed RPM toolchain, including its standard library
 and source; rustup and automatic toolchain downloads are not installed. Claude
 Code uses its native executable; slim contains no Node.js/npm or compilers.
-There is no container engine, Kubernetes CLI, browser, or database server.
+Neither image includes a container engine or a Kubernetes runtime. The full
+`agent-runtime` image does bake a container-free generation and verification
+toolchain (`buf`, a headless JRE with the `openapi-generator-cli` JAR, PostgreSQL
+server binaries, and a headless Chromium; see ARI-01) so the code-implementation
+agent can generate code, run the api-server integration suite, and capture
+`ui-build-gate` screenshots without a daemon; the slim image has none of these.
 Release-verification agents needing cluster checks must receive the appropriate
 cluster tooling and credentials from their harness or a dedicated future variant.
+
+## Container-free generation and the code-implementation sandbox
+
+The full `agent-runtime` sandbox template
+(`.hypershell/base/platform/sandbox-template.yaml`, `agent-runtime`; ARI-05) is the
+target sandbox for the `code-implementation` agent. Its pinned image digest predates
+the toolchain above, so `code-implementation` stays on `agent-runtime-slim` until a
+follow-up change repins the template to the first published
+`hypershell-agent-runtime-main` image that contains it and switches the agent in the
+same change (ARI-05 Rollout). That template keeps the inference and GitHub egress
+groups and adds three narrow, binary-scoped groups: Go modules (`proxy.golang.org`,
+`sum.golang.org` for `go`), npm packages (`registry.npmjs.org` for `node`/`pnpm`),
+and buf remote plugins (`buf.build`, `api.buf.build` for `buf`). No general internet
+egress is allowed.
+
+Because the sandbox has no container engine, the api-server offers container-free
+paths that match their container equivalents (ARI-06):
+
+- `cd components/api-server && make generate OPENAPI_GENERATOR=jar generate-sdk`
+  runs the same `openapi-generator-cli` version, arguments, and post-processing as
+  `Dockerfile.openapi` using the baked JAR, producing byte-identical output (a CI
+  job asserts parity), then regenerates the Go and TypeScript SDKs with `go run`.
+  The default `make generate` still uses the container engine.
+- `make test-integration-external-db` starts a throwaway PostgreSQL with
+  `initdb`/`pg_ctl` in a temporary directory, runs the integration suite with
+  `DB_FACTORY_MODE=external` against the committed `secrets/db.*` settings, and
+  stops and removes the database on every exit. The default `make test` still uses
+  testcontainers.
+
+The sandbox cannot run Kind; the agent treats the pull request's CI e2e jobs as the
+e2e gate (ARI-07, `e2e-testing.spec.md` E2E-CORE-51) and never reports e2e as passing
+from a run it did not perform.
 
 ## Builds and cache
 
@@ -90,7 +128,25 @@ remain available for Konflux scans; dnf is confined to the assembler stage.
 `update-rpm-locks.py` regenerates the RPM locks for review using the pinned
 assembler. Review and commit the resulting changes; regeneration is explicit.
 
-`locks/full-tools-*.json` pins the pnpm npm tarball (verified against npm integrity).
+The full variant's lock also resolves from the Red Hat UBI 10 BaseOS and
+AppStream repositories at a lower priority than Hummingbird, for the Chromium
+runtime libraries Hummingbird does not ship (ATK/AT-SPI, `libXdamage`,
+`libXfixes`, `libXrandr`, `mesa-libgbm` and their dependencies). They are Red Hat
+signed and verified against the Red Hat keys already in the base image's RPM
+database. Regenerate one variant with `update-rpm-locks.py full` (or `slim`);
+with no argument it regenerates both.
+
+`locks/full-tools-*.json` pins the pnpm npm tarball (verified against npm
+integrity), the `openapi-generator-cli` 7.16.0 JAR from Maven Central (its SHA-1
+matches the published `.jar.sha1`; the SHA-256 is recorded in the lock), and the
+Playwright 1.61.1 Chromium headless shell (revision 1228, Chrome 149.0.7827.55):
+the amd64 Chrome for Testing archive and the arm64 Playwright build, each hashed
+identically from two independent mirrors (`cdn.playwright.dev` and
+`storage.googleapis.com` for amd64; `cdn.playwright.dev` and
+`playwright.download.prss.microsoft.com` for arm64). When the repository's
+Playwright version changes, update the Chromium entries from that version's
+`browsers.json` and the directory name in `Containerfile.agent-runtime`. `buf`
+v1.75.0 is built from source from the `tools/buf` tool module, like `gh`.
 `locks/tools-*.json` pins native Claude Code, gh, acli, and ripgrep archives or
 executables. Checksums come from vendor release manifests: [Claude installer](https://claude.ai/install.sh),
 [GitHub CLI releases](https://github.com/cli/cli/releases),
