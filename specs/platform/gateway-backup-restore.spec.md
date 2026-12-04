@@ -655,7 +655,10 @@ when a `platform:admin` requests it with
 restore, naming sandboxes (`workspace/name`) or `all`. The rebuild action SHALL set
 `rebuild_state` `requested` on each named entry that is `pending` or `failed`, and emit
 the record's update event; a request that names a `requested`, `rebuilding`, or
-`rebuilt` entry, or an unknown name, SHALL be refused with `409 Conflict` naming it. The
+`rebuilt` entry, or an unknown name, SHALL be refused with `409 Conflict` naming it.
+`all`, in the request or in `rebuild_sandboxes`, selects every entry that is `pending`
+or `failed`; a request for `all` SHALL be refused with `409 Conflict` only when no entry
+is selectable. The
 control plane moves each `requested` entry to `rebuilding` and then to `rebuilt` or
 `failed`. When the backup has been deleted, the rebuild SHALL fail with the message
 `backup deleted`. To rebuild one sandbox, the destination controller SHALL, through the
