@@ -11,11 +11,13 @@ import (
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 )
 
-// LiveGateway is the part of a live gateway a backup request records.
-type LiveGateway struct {
+// BackupGateway is the part of a gateway a backup request records. Deleted is
+// true when the gateway row is soft-deleted.
+type BackupGateway struct {
 	ID        string `gorm:"column:id"`
 	Name      string `gorm:"column:name"`
 	ClusterID string `gorm:"column:cluster_id"`
+	Deleted   bool   `gorm:"column:deleted"`
 }
 
 type GatewayBackupDao interface {
@@ -29,9 +31,9 @@ type GatewayBackupDao interface {
 	Replace(ctx context.Context, backup *GatewayBackup) (*GatewayBackup, error)
 	Delete(ctx context.Context, id string) error
 	All(ctx context.Context) (GatewayBackupList, error)
-	// LiveGateway returns the live (not deleted) gateway with this id; found is
-	// false when there is none.
-	LiveGateway(ctx context.Context, gatewayID string) (gateway *LiveGateway, found bool, err error)
+	// BackupGateway returns the gateway with this id, deleted or not; found is
+	// false when no such gateway was ever stored.
+	BackupGateway(ctx context.Context, gatewayID string) (gateway *BackupGateway, found bool, err error)
 	// HasActiveRestore reports whether a GatewayRestore of this backup is in a
 	// non-terminal phase or has a sandbox rebuild open (GTW-BKP-15).
 	HasActiveRestore(ctx context.Context, backupID string) (bool, error)
@@ -113,12 +115,12 @@ func (d *sqlGatewayBackupDao) All(ctx context.Context) (GatewayBackupList, error
 	return items, nil
 }
 
-func (d *sqlGatewayBackupDao) LiveGateway(ctx context.Context, gatewayID string) (*LiveGateway, bool, error) {
+func (d *sqlGatewayBackupDao) BackupGateway(ctx context.Context, gatewayID string) (*BackupGateway, bool, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	var row LiveGateway
+	var row BackupGateway
 	if err := g2.Table("gateways").
-		Select("id, name, cluster_id").
-		Where("id = ? AND deleted_at IS NULL", gatewayID).
+		Select("id, name, cluster_id, deleted_at IS NOT NULL AS deleted").
+		Where("id = ?", gatewayID).
 		Take(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, false, nil

@@ -120,7 +120,11 @@ func TestGatewayBackupOfUnplacedOrDeletedGatewayIsRejected(t *testing.T) {
 	Expect(gateways.Service(&environments.Environment().Services).Delete(context.Background(), deleted)).To(BeNil())
 	_, resp, err = client.DefaultAPI.CreateGatewayBackup(ctx).GatewayBackup(openapi.GatewayBackup{GatewayId: deleted}).Execute()
 	Expect(statusOf(resp)).To(Equal(http.StatusBadRequest))
-	Expect(test.APIErrorReason(err)).To(ContainSubstring("live gateway"))
+	Expect(test.APIErrorReason(err)).To(ContainSubstring("is deleted"))
+
+	_, resp, err = client.DefaultAPI.CreateGatewayBackup(ctx).GatewayBackup(openapi.GatewayBackup{GatewayId: "no-such-gateway"}).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusBadRequest))
+	Expect(test.APIErrorReason(err)).To(ContainSubstring("does not exist"))
 
 	list, _, err := client.DefaultAPI.ListGatewayBackups(ctx).Execute()
 	Expect(err).NotTo(HaveOccurred())

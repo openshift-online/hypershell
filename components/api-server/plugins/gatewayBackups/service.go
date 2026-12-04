@@ -81,17 +81,21 @@ func (s *sqlGatewayBackupService) GetForUpdate(ctx context.Context, id string) (
 	return item, nil
 }
 
-// Create records a backup request for a live, placed gateway (GTW-BKP-01).
+// Create records a backup request for a live, placed gateway (GTW-BKP-01). An
+// unknown, deleted, or unplaced gateway is a validation error naming which.
 func (s *sqlGatewayBackupService) Create(ctx context.Context, gatewayID string) (*GatewayBackup, *errors.ServiceError) {
 	if gatewayID == "" {
 		return nil, errors.Validation("gateway_id is required")
 	}
-	gateway, found, err := s.dao.LiveGateway(ctx, gatewayID)
+	gateway, found, err := s.dao.BackupGateway(ctx, gatewayID)
 	if err != nil {
 		return nil, errors.GeneralError("unable to look up gateway %s: %s", gatewayID, err)
 	}
 	if !found {
-		return nil, errors.Validation("gateway_id %q does not reference a live gateway", gatewayID)
+		return nil, errors.Validation("gateway %q does not exist", gatewayID)
+	}
+	if gateway.Deleted {
+		return nil, errors.Validation("gateway %q is deleted", gatewayID)
 	}
 	if gateway.ClusterID == "" {
 		return nil, errors.Validation("gateway %q is not placed on a managed cluster", gatewayID)
