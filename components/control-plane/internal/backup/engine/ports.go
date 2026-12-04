@@ -134,7 +134,10 @@ const (
 	defaultChecksTimeout  = 15 * time.Minute
 	defaultPollInterval   = 10 * time.Second
 	defaultSandboxTimeout = 2 * time.Minute
-	agentURLTTL           = 15 * time.Minute
+	// agentURLTTL bounds a pre-signed URL to the agent Job's
+	// activeDeadlineSeconds: the URL is never valid longer than the Job may
+	// run (GTW-BKP-06).
+	agentURLTTL = time.Duration(agentjob.ActiveDeadline) * time.Second
 )
 
 func (s Settings) now() time.Time {

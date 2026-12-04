@@ -317,9 +317,11 @@ ServiceAccount `openshell-gateway-backup`. The agent SHALL:
    termination message, or any API.
 
 The controller SHALL give the agent a pre-signed URL for exactly one object key and
-one method, valid for at most 15 minutes, so the agent holds no bucket credential. It
+one method, valid no longer than the Job's `activeDeadlineSeconds` (600 seconds), so the
+agent holds no bucket credential. It
 SHALL create the ServiceAccount and the Job for one operation and delete both when
-the Job ends. It SHALL apply a NetworkPolicy that lets the agent pod reach only DNS,
+the Job ends. It SHALL apply a NetworkPolicy that lets the agent pod reach only the
+cluster DNS pods (`openshift-dns` on OpenShift, `kube-dns` in `kube-system` on Kind),
 the Vault service, and `HYPERSHELL_BACKUP_AGENT_EGRESS_CIDRS`. The agent Job SHALL use
 the restricted security context (`runAsNonRoot`, all capabilities dropped,
 `allowPrivilegeEscalation: false`, `seccompProfile: RuntimeDefault`), a read-only

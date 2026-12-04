@@ -143,14 +143,38 @@ func VaultEgress(address string) (string, int32, error) {
 	return labels[1], int32(port), nil
 }
 
-// BuildNetworkPolicy lets the agent pod reach only DNS, the Vault service, and
-// the configured egress CIDRs, and accept no ingress.
+// ClusterDNSPeers are the cluster DNS pods the agent may query: the OpenShift
+// DNS operator's daemonset in openshift-dns (which listens on 5353 behind the
+// 53 service port) and CoreDNS in kube-system on Kubernetes and Kind. A
+// NetworkPolicy matches the pod port after service translation, so both
+// ports are allowed.
+func ClusterDNSPeers() []networkingv1.NetworkPolicyPeer {
+	peer := func(namespace, labelKey, labelValue string) networkingv1.NetworkPolicyPeer {
+		return networkingv1.NetworkPolicyPeer{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": namespace}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{labelKey: labelValue}},
+		}
+	}
+	return []networkingv1.NetworkPolicyPeer{
+		peer("openshift-dns", "dns.operator.openshift.io/daemonset-dns", "default"),
+		peer("kube-system", "k8s-app", "kube-dns"),
+	}
+}
+
+// BuildNetworkPolicy lets the agent pod reach only the cluster DNS pods, the
+// Vault service, and the configured egress CIDRs, and accept no ingress.
 func BuildNetworkPolicy(namespace, vaultNamespace string, vaultPort int32, cidrs []string) *networkingv1.NetworkPolicy {
 	udp, tcp := corev1.ProtocolUDP, corev1.ProtocolTCP
-	dns := intstr.FromInt32(53)
+	dns, openshiftDNS := intstr.FromInt32(53), intstr.FromInt32(5353)
 	vp := intstr.FromInt32(vaultPort)
 	egress := []networkingv1.NetworkPolicyEgressRule{
-		{Ports: []networkingv1.NetworkPolicyPort{{Protocol: &udp, Port: &dns}, {Protocol: &tcp, Port: &dns}}},
+		{
+			To: ClusterDNSPeers(),
+			Ports: []networkingv1.NetworkPolicyPort{
+				{Protocol: &udp, Port: &dns}, {Protocol: &tcp, Port: &dns},
+				{Protocol: &udp, Port: &openshiftDNS}, {Protocol: &tcp, Port: &openshiftDNS},
+			},
+		},
 		{
 			To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{"kubernetes.io/metadata.name": vaultNamespace},
