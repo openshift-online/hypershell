@@ -179,6 +179,7 @@ backup store is configured.
 | `HYPERSHELL_BACKUP_KEYPROTECT_URL`, `HYPERSHELL_BACKUP_KEYPROTECT_INSTANCE_ID` | required for `keyprotect` | IBM Key Protect endpoint and instance |
 | `HYPERSHELL_BACKUP_KEYPROTECT_KEY_ID` | required for `keyprotect` | Root key that wraps and unwraps the data keys of controller-sealed items. Only the controller's trusted profile can use it |
 | `HYPERSHELL_BACKUP_AGENT_KEYPROTECT_KEY_ID` | required for `keyprotect` | A separate root key that wraps and unwraps the data keys of the `provider-secrets` item. Only the backup agent's trusted profile can use it; no controller identity has access |
+| `HYPERSHELL_BACKUP_IAM_TOKEN_FILE` | optional | Path of the controller's projected ServiceAccount token of audience `iam`, exchanged for an IAM token. Default `/var/run/secrets/hypershell/iam/token` |
 | `HYPERSHELL_BACKUP_IAM_TOKEN_URL` | required for `keyprotect` | IAM token endpoint the controller and the backup agent exchange their tokens at, for example `https://private.iam.cloud.ibm.com/identity/token` |
 | `HYPERSHELL_BACKUP_CONTROLLER_PROFILE_ID`, `HYPERSHELL_BACKUP_AGENT_PROFILE_ID` | required for `keyprotect` | IBM trusted profiles the controller and the backup agent (GTW-BKP-06) exchange their projected ServiceAccount tokens (audience `iam`) for to call Key Protect. No API key is stored |
 | `HYPERSHELL_BACKUP_AGENT_EGRESS_CIDRS` | required when the bucket is set | Comma-separated CIDRs the backup agent may reach besides the in-cluster Vault service and DNS: the backup store, Key Protect, and IAM token endpoints. A NetworkPolicy matches addresses, not host names |
@@ -200,6 +201,10 @@ units; the local Kind environment has one (GTW-BKP-18).
 When a controller without a backup store receives a GatewayBackup or a
 GatewayRestore, it SHALL set the record to `Failed` with the message
 `backup store not configured on cluster <name>` and SHALL change nothing else.
+
+Backup covers gateways whose credential driver is Vault, the default
+(`openshell-gateway-credentials.spec.md`). A backup of a gateway with another
+credential driver SHALL fail with a message naming the driver.
 
 #### Scenario: GTW-BKP-04.01 -- Backup requested on a cluster without a backup store
 
@@ -439,7 +444,8 @@ applied to the backup's placement intent plus the required label
 - Without it, the stored selector and excluded selector are used, including a stored
   `managed-cluster/<name>` token and any `purpose/` label, under their normal
   authorization gates (SEC-RBAC-33, SEC-RBAC-35). A cluster is chosen at random among
-  the eligible ones.
+  the eligible ones. A gateway that was pinned to a cluster has no stored selector;
+  its intent is `managed-cluster/<source cluster name>` plus `purpose/gateway-backup`.
 
 Unlike gateway create, a restore SHALL NOT be late-bound: no eligible cluster is a
 validation error naming the selector. Only ManagedClusters registered with this hub's
@@ -484,8 +490,9 @@ anything, in phase `Verifying`. It SHALL:
    bundle, the restore SHALL clear it and say so in the restore's `message`
    (`data-model.spec.md` PLAT-DATA-33);
 6. check that no leftover of the gateway exists on the destination: its namespace,
-   its Vault mount `openshell-gw/<namespace>`, database `gw_<gatewayID>`, and every
-   Keycloak client with one of the backed-up client IDs. A deletion can finalize
+   its Vault mount `openshell-gw/<namespace>`, database `gw_<gatewayID>`, every
+   Keycloak client with one of the backed-up client IDs, and the gateway bootstrap
+   admin client, which provisioning recreates. A deletion can finalize
    while a namespace or a Keycloak client is handed to a recovery path
    (`gateway-deletion-finalization.spec.md` GTW-DEL-06).
 
@@ -709,7 +716,7 @@ and record each check in `checks`:
 |---|---|
 | `deployed` | The gateway's `GatewayDeployed` condition is `True` |
 | `healthy` | The gateway's health check passes (`openshell-gateway-health.spec.md`) |
-| `database` | The row count of each table equals the count in the backup |
+| `database` | The row count of each table, counted in the transaction that loads the rows (GTW-BKP-11 step 3), equals the count in the backup. The count is taken there because the gateway may change its own rows once it runs |
 | `jwt-kid` | After provisioning, the `kid` in Secret `openshell-gateway-jwt-keys` equals the backed-up `kid` |
 | `keycloak-clients` | The gateway and console clients exist with the backed-up client IDs |
 | `provider-secrets` | The backup agent wrote exactly the manifest's entry count |
@@ -735,9 +742,9 @@ otherwise. A check that does not pass within 15 minutes of the restore entering
 Deleting a GatewayBackup SHALL soft-delete the record, and the controller of the
 backup's cluster SHALL then delete the backup's objects from the backup store,
 retrying until they are gone. A failed deletion SHALL be logged with the backup ID,
-not hidden. When the backup's cluster is no longer registered, the hub unit's
-controller SHALL delete the objects instead, because every unit of the hub shares the
-bucket. The API server SHALL refuse the delete while a GatewayRestore of that
+not hidden. When the backup's cluster is no longer registered, no controller receives
+the delete; its objects SHALL then be removed by a platform administrator with the
+gateway backup runbook. The API server SHALL refuse the delete while a GatewayRestore of that
 backup is in a non-terminal phase or has a sandbox in `rebuild_state` `requested` or
 `rebuilding`. Deleting a GatewayRestore SHALL be allowed only in a terminal phase with
 no sandbox `requested` or `rebuilding`, and SHALL soft-delete the record only.
