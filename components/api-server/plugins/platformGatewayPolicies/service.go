@@ -355,8 +355,8 @@ func (s *sqlService) UpdateStatus(ctx context.Context, id string, entries []Gate
 	if svcErr != nil {
 		return nil, svcErr
 	}
-	if len(entries) > maxRolloutEntriesPerWrite {
-		return nil, errors.Validation("at most %d gateway status entries per write", maxRolloutEntriesPerWrite)
+	if len(entries)+len(removed) > maxRolloutEntriesPerWrite {
+		return nil, errors.Validation("at most %d gateway status entries and removals per write", maxRolloutEntriesPerWrite)
 	}
 	for _, e := range entries {
 		if e.GatewayID == "" {

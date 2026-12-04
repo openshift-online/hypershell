@@ -12,7 +12,8 @@ const rolloutTable = "platform_gateway_policy_gateway_status"
 
 // migrationRolloutTable creates platform_gateway_policy_gateway_status
 // (PLAT-DATA-35), moves each per-gateway entry of the policy status column into
-// it when both the policy and the gateway are live, drops every other entry,
+// it when both the policy and the gateway are live and the policy targets the
+// gateway, drops every other entry,
 // and removes the per-gateway map from the status column. Raw SQL
 // (SDLC-CONF-02) and idempotent: the table and index use IF NOT EXISTS, the copy
 // skips existing rows, and a second run finds no map to move.
@@ -27,7 +28,9 @@ func migrationRolloutTable() *gormigrate.Migration {
 }
 
 // copyStmt moves each per-gateway entry of a live policy's status document
-// into the rollout table when the gateway is live.
+// into the rollout table when the gateway is live and the policy still targets
+// it (PLAT-PGP-22): an entry for a gateway the policy no longer targets would
+// otherwise stay until the next policy update.
 const copyStmt = `INSERT INTO platform_gateway_policy_gateway_status
 			(policy_id, gateway_id, condition, revision, applied_revision, effective_mode, message,
 			 non_compliant_sandbox_count, non_compliant_sandboxes, observed_at, updated_at)
@@ -52,6 +55,7 @@ const copyStmt = `INSERT INTO platform_gateway_policy_gateway_status
 		JOIN gateways g ON g.id = e.key AND g.deleted_at IS NULL
 		WHERE p.deleted_at IS NULL
 			AND e.value->>'condition' IN ('Applied', 'Pending', 'Unsupported')
+			AND ` + targetedExpr + `
 		ON CONFLICT (policy_id, gateway_id) DO NOTHING`
 
 // MigrateRolloutTable is the body of migrationRolloutTable. It is exported so

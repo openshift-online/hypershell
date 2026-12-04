@@ -119,8 +119,8 @@ func (h *policyGRPCHandler) UpdatePlatformGatewayPolicyStatus(ctx context.Contex
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
 	}
-	if len(req.GatewayStatuses) > maxRolloutEntriesPerWrite {
-		return nil, status.Errorf(codes.InvalidArgument, "at most %d gateway status entries per write", maxRolloutEntriesPerWrite)
+	if len(req.GatewayStatuses)+len(req.RemovedGatewayIds) > maxRolloutEntriesPerWrite {
+		return nil, status.Errorf(codes.InvalidArgument, "at most %d gateway status entries and removals per write", maxRolloutEntriesPerWrite)
 	}
 	entries := make([]GatewayStatus, 0, len(req.GatewayStatuses))
 	for _, g := range req.GatewayStatuses {
