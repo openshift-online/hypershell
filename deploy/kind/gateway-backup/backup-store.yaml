@@ -1,0 +1,129 @@
+# Stand-in S3-compatible backup store for gateway backup and restore in Kind
+# (specs/platform/gateway-backup-restore.spec.md, GTW-BKP-04 and GTW-BKP-18).
+#
+# Production backup stores are IBM Cloud Object Storage buckets; in Kind the
+# controller talks to Versity S3 Gateway (Apache-2.0) over the same S3 API,
+# SigV4 signing and pre-signed URLs, so backup and restore run through the same
+# code paths. Applied by scripts/kind/gateway-backup.sh, which first creates the
+# root credentials Secret backup-store-root (never committed) and afterwards
+# copies them into the controller's hypershell-backup-store Secret.
+#
+# Objects live in an emptyDir: a pod restart loses every backup, which is
+# acceptable for a throwaway local environment. The init container recreates
+# the bucket directory idempotently on every start (the posix backend treats
+# each top-level directory as a bucket).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: backup-store
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+  namespace: backup-store
+  labels:
+    app: backup-store
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backup-store
+  template:
+    metadata:
+      labels:
+        app: backup-store
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: bucket
+          # docker.io/versity/versitygw:v1.9.0, multi-arch (amd64 + arm64)
+          # index digest.
+          image: docker.io/versity/versitygw@sha256:eb7f786fcd91e72194e48fcf1ac16302d686bf8e3a71434bdbc067a6efd3fdc7
+          command: ["mkdir", "-p", "/data/hypershell-backups"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: s3
+          image: docker.io/versity/versitygw@sha256:eb7f786fcd91e72194e48fcf1ac16302d686bf8e3a71434bdbc067a6efd3fdc7
+          args:
+            - --port
+            - ":7070"
+            - --region
+            - us-east-1
+            - posix
+            - --sidecar
+            - /meta
+            - /data
+          env:
+            - name: ROOT_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: backup-store-root
+                  key: access_key_id
+            - name: ROOT_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backup-store-root
+                  key: secret_access_key
+          ports:
+            - name: s3
+              containerPort: 7070
+          readinessProbe:
+            tcpSocket:
+              port: 7070
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: meta
+              mountPath: /meta
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: meta
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+  namespace: backup-store
+spec:
+  selector:
+    app: backup-store
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: 7070
