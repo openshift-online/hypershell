@@ -171,6 +171,15 @@ func (d *sqlGatewayDao) Delete(ctx context.Context, id string) error {
 		if err := tx.Omit(clause.Associations).Delete(&Gateway{Meta: api.Meta{ID: id}}).Error; err != nil {
 			return err
 		}
+		// A binary that does not link the policies plugin (some test binaries)
+		// has no rollout table and therefore no entries to delete.
+		var hasRollout bool
+		if err := tx.Raw(`SELECT to_regclass('platform_gateway_policy_gateway_status') IS NOT NULL`).Scan(&hasRollout).Error; err != nil {
+			return fmt.Errorf("check policy rollout table: %w", err)
+		}
+		if !hasRollout {
+			return nil
+		}
 		if err := tx.Exec(`DELETE FROM platform_gateway_policy_gateway_status WHERE gateway_id = ?`, id).Error; err != nil {
 			return fmt.Errorf("delete policy rollout entries of gateway %s: %w", id, err)
 		}
