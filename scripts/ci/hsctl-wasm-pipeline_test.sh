@@ -56,6 +56,8 @@ assert_ok "the build context includes the module build script" \
   grep -qx '!scripts/build-hsctl-wasm.sh' "${REPO_ROOT}/.dockerignore"
 assert_ok "the build script copies wasm_exec.js from the compiling toolchain" \
   grep -q 'lib/wasm/wasm_exec.js' "${REPO_ROOT}/scripts/build-hsctl-wasm.sh"
+assert_ok "the build script disables GOFIPS140 for browser js/wasm" \
+  grep -q 'GOFIPS140=off' "${REPO_ROOT}/scripts/build-hsctl-wasm.sh"
 
 # The browser module is not a release asset (CLI-REL-02, CLI-REL-03).
 if grep -q 'hsctl-wasm\|GOOS=js\|wasm' "${REPO_ROOT}/components/cli/build-release.sh"; then

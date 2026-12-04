@@ -14,7 +14,6 @@ import Fastify, {
 } from "fastify";
 
 import {
-  AUTH_DENIED_PAGE_HTML,
   endSession,
   registerAuth,
   respondSessionStoreUnavailable,
@@ -277,10 +276,6 @@ function inlineScriptHashes(document: string): string[] {
   );
 }
 
-function inlineStyleHashes(document: string): string[] {
-  return cspHashes(document, /<style\b[^>]*>([\s\S]*?)<\/style>/giu);
-}
-
 function cspHashes(document: string, pattern: RegExp): string[] {
   const hashes = new Set<string>();
   for (const match of document.matchAll(pattern)) {
@@ -358,7 +353,6 @@ export async function buildApp(
   // version value never affects the CSP script hashes -- compute them once from
   // the initial render; later re-renders only swap the meta content.
   const scriptHashes = inlineScriptHashes(indexDocument);
-  const styleHashes = inlineStyleHashes(AUTH_DENIED_PAGE_HTML);
 
   const refreshApiVersion = async (): Promise<void> => {
     const next = await fetchApiVersion(config, app.log);
@@ -409,8 +403,14 @@ export async function buildApp(
         imgSrc: ["'self'", "data:"],
         objectSrc: ["'none'"],
         scriptSrc: ["'self'", ...scriptHashes],
-        styleSrc: ["'self'", ...styleHashes],
-        styleSrcAttr: ["'none'"],
+        // Inline styles are a reviewed exception (WEB-SEC-01): Monaco, inside
+        // the PatternFly CodeEditor (UIS-PFLY-11), positions view lines with
+        // style attributes and injects token colours as a runtime <style>,
+        // with no nonce support. Hashes cannot be listed alongside, because
+        // browsers ignore 'unsafe-inline' when a hash is present. Scripts
+        // stay hash-only.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        styleSrcAttr: ["'unsafe-inline'"],
         // The hsctl terminal runs in a same-origin dedicated worker, and the
         // installable app window reads the same-origin web app manifest
         // (WEB-TERM-10, WEB-TERM-11). The document never allows WebAssembly

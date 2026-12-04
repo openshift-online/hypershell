@@ -470,6 +470,7 @@ func main() {
 			clusterID,
 			cfg.GatewayResources,
 			cfg.SandboxRuntimeClass,
+			cfg.AllowedPodLabels,
 			cfg.ClusterPlatform,
 			cfg.OperatorWorkspace,
 			cfg.OperatorNamespaceLabelKey,
