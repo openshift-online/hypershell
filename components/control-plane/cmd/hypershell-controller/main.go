@@ -748,6 +748,12 @@ func main() {
 	// engines set each record Failed with "backup store not configured"
 	// (GTW-BKP-04).
 	if clientset != nil && kcClient != nil && serviceAccountProvider != nil {
+		// The backup agent Job runs the controller's own image (GTW-BKP-06).
+		// With a backup store configured, a missing image would only surface
+		// when the first backup fails, so stop here with a clear message.
+		if backupCfg.Enabled() && controllerImage == "" {
+			fatal("Cannot determine the control-plane image that runs the gateway backup agent; the controller reads it from its own Pod (HYPERSHELL_POD_NAME, container controller) or unset HYPERSHELL_BACKUP_STORE_BUCKET")
+		}
 		settings := engine.Settings{
 			ClusterID: clusterID, ClusterName: cfg.ManagedClusterName, DeployedBundle: controllerBundle,
 			PinnedMigration: backup.PinnedOpenShellMigration, Store: backupStore, KEK: backupKEK,

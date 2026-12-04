@@ -1324,6 +1324,13 @@ func effectiveRouteConfig(gw *pb.Gateway) (gateway.RouteConfig, error) {
 	return config, nil
 }
 
+// EffectiveRouteConfig returns the route configuration provisioning applies to
+// gw. The restore engine uses it to derive the destination console redirect
+// URI (GTW-BKP-11 step 4).
+func EffectiveRouteConfig(gw *pb.Gateway) (gateway.RouteConfig, error) {
+	return effectiveRouteConfig(gw)
+}
+
 // gatewayNamespace returns the Kubernetes namespace a Gateway is deployed into.
 // The namespace is assigned deterministically at creation (the API server's
 // Gateway.BeforeCreate sets `openshell-<hex(ksuid)>`) and is carried on every
@@ -1332,13 +1339,6 @@ func effectiveRouteConfig(gw *pb.Gateway) (gateway.RouteConfig, error) {
 // diverge from the real `openshell-<hex(ksuid)>` scheme and, on the delete
 // path, could hand a wrong (possibly live) namespace to the destructive
 // DeleteManagedNamespace.
-// EffectiveRouteConfig returns the route configuration provisioning applies to
-// gw. The restore engine uses it to derive the destination console redirect
-// URI (GTW-BKP-11 step 4).
-func EffectiveRouteConfig(gw *pb.Gateway) (gateway.RouteConfig, error) {
-	return effectiveRouteConfig(gw)
-}
-
 func gatewayNamespace(gw *pb.Gateway) (string, error) {
 	ns := gw.GetNamespace()
 	if ns == "" {
