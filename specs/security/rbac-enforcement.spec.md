@@ -2367,7 +2367,10 @@ SHALL be authorized as follows:
   account's old subject in the gateway's WorkspaceMembership records, and to set
   restored service accounts' status (GTW-BKP-12), only for a GatewayRestore in phase
   `Restoring` whose `cluster_id` is its own cluster, and only for that restore's
-  `gateway_id`.
+  `gateway_id`. `ReactivateGateway` SHALL restore only bindings of the roles
+  `gateway:owner`, `gateway:admin`, and `gateway:viewer` scoped to that gateway,
+  resolving each binding's role against the roles table; a request that names any
+  other role SHALL be refused with a validation error and SHALL change nothing.
 - To run a backup the control-plane identity SHALL read the API-owned items of a
   GatewayBackup in phase `Running` whose `cluster_id` is its own cluster (the
   gateway record, its RoleBindings, and its service accounts).
@@ -2381,6 +2384,12 @@ SHALL be authorized as follows:
 - GIVEN a GatewayRestore whose `cluster_id` is cluster B
 - WHEN the control-plane identity of cluster A updates its status or reactivates its gateway
 - THEN the API server SHALL deny the request
+
+#### Scenario: SEC-RBAC-37.03 -- A controller cannot grant a platform role through a restore
+- GIVEN a GatewayRestore in phase `Restoring` whose `cluster_id` is the caller's cluster
+- WHEN the control-plane identity calls `ReactivateGateway` with a role-bindings item that binds `platform:admin`
+- THEN the API server SHALL refuse the request with a validation error
+- AND the gateway SHALL stay deleted and no RoleBinding SHALL be written or undeleted
 
 ---
 
