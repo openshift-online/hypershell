@@ -11,12 +11,18 @@ import (
 
 type GatewayRestoreDao interface {
 	Get(ctx context.Context, id string) (*GatewayRestore, error)
+	GetUnscoped(ctx context.Context, id string) (*GatewayRestore, error)
+	// GetForUpdate reads a live restore and locks its row until the caller's
+	// transaction ends, so concurrent status writes and rebuild requests
+	// serialize on the sandboxes field.
 	GetForUpdate(ctx context.Context, id string) (*GatewayRestore, error)
-	Create(ctx context.Context, gatewayRestore *GatewayRestore) (*GatewayRestore, error)
-	Replace(ctx context.Context, gatewayRestore *GatewayRestore) (*GatewayRestore, error)
+	Create(ctx context.Context, restore *GatewayRestore) (*GatewayRestore, error)
+	Replace(ctx context.Context, restore *GatewayRestore) (*GatewayRestore, error)
 	Delete(ctx context.Context, id string) error
-	FindByIDs(ctx context.Context, ids []string) (GatewayRestoreList, error)
 	All(ctx context.Context) (GatewayRestoreList, error)
+	// HasActiveRestoreForGateway reports whether a live restore of gatewayID is
+	// in a non-terminal phase (GTW-BKP-09).
+	HasActiveRestoreForGateway(ctx context.Context, gatewayID string) (bool, error)
 }
 
 var _ GatewayRestoreDao = &sqlGatewayRestoreDao{}
@@ -31,40 +37,47 @@ func NewGatewayRestoreDao(sessionFactory *db.SessionFactory) GatewayRestoreDao {
 
 func (d *sqlGatewayRestoreDao) Get(ctx context.Context, id string) (*GatewayRestore, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	var gatewayRestore GatewayRestore
-	if err := g2.Take(&gatewayRestore, "id = ?", id).Error; err != nil {
+	var item GatewayRestore
+	if err := g2.Take(&item, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
-	return &gatewayRestore, nil
+	return &item, nil
 }
 
-// GetForUpdate reads a gatewayRestore and row-locks it (SELECT ... FOR UPDATE) until the
-// request transaction ends, so a read-modify-write cannot lose a concurrent update.
+func (d *sqlGatewayRestoreDao) GetUnscoped(ctx context.Context, id string) (*GatewayRestore, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var item GatewayRestore
+	if err := g2.Unscoped().Take(&item, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
 func (d *sqlGatewayRestoreDao) GetForUpdate(ctx context.Context, id string) (*GatewayRestore, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	var gatewayRestore GatewayRestore
-	if err := g2.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&gatewayRestore, "id = ?", id).Error; err != nil {
+	var item GatewayRestore
+	if err := g2.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&item, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
-	return &gatewayRestore, nil
+	return &item, nil
 }
 
-func (d *sqlGatewayRestoreDao) Create(ctx context.Context, gatewayRestore *GatewayRestore) (*GatewayRestore, error) {
+func (d *sqlGatewayRestoreDao) Create(ctx context.Context, restore *GatewayRestore) (*GatewayRestore, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	if err := g2.Omit(clause.Associations).Create(gatewayRestore).Error; err != nil {
+	if err := g2.Omit(clause.Associations).Create(restore).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
-	return gatewayRestore, nil
+	return restore, nil
 }
 
-func (d *sqlGatewayRestoreDao) Replace(ctx context.Context, gatewayRestore *GatewayRestore) (*GatewayRestore, error) {
+func (d *sqlGatewayRestoreDao) Replace(ctx context.Context, restore *GatewayRestore) (*GatewayRestore, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	if err := g2.Omit(clause.Associations).Save(gatewayRestore).Error; err != nil {
+	if err := g2.Omit(clause.Associations).Save(restore).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
-	return gatewayRestore, nil
+	return restore, nil
 }
 
 func (d *sqlGatewayRestoreDao) Delete(ctx context.Context, id string) error {
@@ -76,20 +89,22 @@ func (d *sqlGatewayRestoreDao) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (d *sqlGatewayRestoreDao) FindByIDs(ctx context.Context, ids []string) (GatewayRestoreList, error) {
-	g2 := (*d.sessionFactory).New(ctx)
-	gatewayRestores := GatewayRestoreList{}
-	if err := g2.Where("id in (?)", ids).Find(&gatewayRestores).Error; err != nil {
-		return nil, err
-	}
-	return gatewayRestores, nil
-}
-
 func (d *sqlGatewayRestoreDao) All(ctx context.Context) (GatewayRestoreList, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	gatewayRestores := GatewayRestoreList{}
-	if err := g2.Find(&gatewayRestores).Error; err != nil {
+	items := GatewayRestoreList{}
+	if err := g2.Find(&items).Error; err != nil {
 		return nil, err
 	}
-	return gatewayRestores, nil
+	return items, nil
+}
+
+func (d *sqlGatewayRestoreDao) HasActiveRestoreForGateway(ctx context.Context, gatewayID string) (bool, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var count int64
+	if err := g2.Model(&GatewayRestore{}).
+		Where("gateway_id = ? AND phase NOT IN ?", gatewayID, []string{PhaseSucceeded, PhaseFailed}).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }

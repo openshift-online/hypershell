@@ -153,7 +153,7 @@ paths:
               schema:
                 $ref: 'openapi.yaml#/components/schemas/Error'
         '409':
-          description: The request conflicts with the current state (GTW-BKP-08, GTW-BKP-12)
+          description: The request conflicts with the current state (GTW-BKP-15)
           content:
             application/json:
               schema:

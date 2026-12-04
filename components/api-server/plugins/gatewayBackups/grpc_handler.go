@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
-	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -143,6 +141,3 @@ func (h *gatewayBackupGRPCHandler) WatchGatewayBackups(req *pb.WatchGatewayBacku
 		}
 	}
 }
-
-var _ = api.CreateEventType
-var _ = time.Now

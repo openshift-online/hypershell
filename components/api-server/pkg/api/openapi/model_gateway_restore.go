@@ -29,7 +29,7 @@ type GatewayRestore struct {
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	// The GatewayBackup to restore. Immutable (GTW-BKP-02)
 	BackupId string `json:"backup_id"`
-	// Name of the ManagedCluster to restore onto. Omitted, the API server resolves a target from the backup's placement (GTW-BKP-08)
+	// Name of the ManagedCluster to restore onto. Omitted, the API server resolves a target from the backup's placement (GTW-BKP-09)
 	TargetCluster *string `json:"target_cluster,omitempty"`
 	// The resolved destination ManagedCluster; selects the controller that runs the restore
 	ClusterId *string `json:"cluster_id,omitempty"`
@@ -41,7 +41,7 @@ type GatewayRestore struct {
 	Phase *string `json:"phase,omitempty"`
 	// Human-readable reason for the current phase; never contains secret material
 	Message *string `json:"message,omitempty"`
-	// Result of each check after restore (GTW-BKP-11)
+	// Result of each check after restore (GTW-BKP-14)
 	Checks []GatewayRestoreCheck `json:"checks,omitempty"`
 	// True when every provider secret in the backup was written to the restored gateway's Vault mount (GTW-BKP-02)
 	ProviderSecretsRestored *bool `json:"provider_secrets_restored,omitempty"`

@@ -21,7 +21,7 @@ message GatewayRestore {
   string created_by = 6;
   string phase = 7;
   string message = 8;
-  // checks_json is the list of checks after restore (GTW-BKP-11), JSON encoded.
+  // checks_json is the list of checks after restore (GTW-BKP-14), JSON encoded.
   string checks_json = 9;
   bool provider_secrets_restored = 10;
   google.protobuf.Timestamp started_at = 11;
@@ -29,7 +29,7 @@ message GatewayRestore {
   // rebuild_sandboxes is "none" or "all" (GTW-BKP-13).
   string rebuild_sandboxes = 13;
   // sandboxes_json lists the backed-up sandboxes and their rebuild_state
-  // (GTW-BKP-13), JSON encoded. Entries in rebuild_state "rebuilding" are
+  // (GTW-BKP-13), JSON encoded. Entries in rebuild_state "requested" are
   // waiting for the destination controller.
   string sandboxes_json = 14;
 }
@@ -85,7 +85,7 @@ message UpdateGatewayRestoreStatusResponse {
 }
 
 // ReactivateGatewayRequest makes the restore's deleted gateway live again under
-// its original ID on the restore's cluster (GTW-BKP-10). The snapshots are the
+// its original ID on the restore's cluster (GTW-BKP-11). The snapshots are the
 // API-owned items read from the verified backup.
 message ReactivateGatewayRequest {
   string restore_id = 1;
