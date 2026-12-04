@@ -332,7 +332,6 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, false, "grpcRoute", "enabled")
 	setNestedValue(values, false, "grpcRoute", "backendTLSPolicy", "enabled")
 
-
 	// cert-manager configuration
 	setNestedValue(values, b.HasCertManager, "certManager", "enabled")
 
