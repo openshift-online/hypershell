@@ -132,8 +132,20 @@ func TestBuildNetworkPolicy(t *testing.T) {
 	if len(np.Spec.Ingress) != 0 || len(np.Spec.PolicyTypes) != 2 || len(np.Spec.Egress) != 3 {
 		t.Fatalf("policy %+v", np.Spec)
 	}
-	if np.Spec.Egress[0].Ports[0].Port.IntValue() != 53 || len(np.Spec.Egress[0].To) != 0 {
-		t.Fatal("dns rule")
+	dnsRule := np.Spec.Egress[0]
+	if dnsRule.Ports[0].Port.IntValue() != 53 || dnsRule.Ports[2].Port.IntValue() != 5353 || len(dnsRule.To) != 2 {
+		t.Fatalf("dns rule %+v", dnsRule)
+	}
+	// DNS is allowed only to the cluster DNS pods, on OpenShift and on Kind.
+	for i, want := range []struct{ ns, key, value string }{
+		{"openshift-dns", "dns.operator.openshift.io/daemonset-dns", "default"},
+		{"kube-system", "k8s-app", "kube-dns"},
+	} {
+		peer := dnsRule.To[i]
+		if peer.NamespaceSelector == nil || peer.PodSelector == nil ||
+			peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != want.ns || peer.PodSelector.MatchLabels[want.key] != want.value {
+			t.Fatalf("dns peer %d = %+v, want %s pods %s=%s", i, peer, want.ns, want.key, want.value)
+		}
 	}
 	if np.Spec.Egress[1].To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "openshell-vault" || np.Spec.Egress[1].Ports[0].Port.IntValue() != 8200 {
 		t.Fatal("vault rule")

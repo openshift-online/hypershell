@@ -83,6 +83,10 @@ func TestBackupWritesEveryItemThenTheManifest(t *testing.T) {
 	if h.backups.updates[0].GetPhase() != PhaseRunning || h.backups.updates[0].GetStartedAt() == nil {
 		t.Fatal("the backup must be set Running first")
 	}
+	// The agent's pre-signed URL is valid no longer than its Job may run.
+	if len(h.agent.requests) != 1 || !strings.Contains(h.agent.requests[0].ObjectURL, "ttl=600") {
+		t.Fatalf("agent requests %+v, want one URL valid for 600 seconds", h.agent.requests)
+	}
 	manifestKey := backupcontract.ManifestKey(testGatewayID, testBackupID)
 	if got := h.store.Puts[len(h.store.Puts)-1]; got != manifestKey {
 		t.Fatalf("last write = %s, want the manifest", got)
