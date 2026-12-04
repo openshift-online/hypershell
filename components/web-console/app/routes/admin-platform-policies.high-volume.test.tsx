@@ -20,27 +20,23 @@ import PlatformPolicyRoute from "./admin-platform-policy";
  * the longest request URL.
  */
 
+type TransportFactory = (correlationId: string) => {
+  request: (method: string, path: string) => Promise<unknown>;
+};
+
 const { requests, transportFactory } = vi.hoisted(() => {
   const recorded: { path: string; rows: number }[] = [];
-  return {
-    requests: recorded,
-    transportFactory: {
-      current: (() => ({
-        request: () => Promise.resolve(undefined as unknown),
-      })) as (correlationId: string) => {
-        request: (method: string, path: string) => Promise<unknown>;
-      },
-    },
-  };
+  const current: TransportFactory = () => ({
+    request: () => Promise.resolve<unknown>(undefined),
+  });
+  return { requests: recorded, transportFactory: { current } };
 });
 
 vi.mock("../composition/platform-policy-composition", async () => {
-  const { createPlatformPolicyOperations } = await import(
-    "../application/platform-policies/platform-policy-operations"
-  );
-  const { createPlatformPolicyControlPlaneAdapter } = await import(
-    "../adapters/api/platform-policies"
-  );
+  const { createPlatformPolicyOperations } =
+    await import("../application/platform-policies/platform-policy-operations");
+  const { createPlatformPolicyControlPlaneAdapter } =
+    await import("../adapters/api/platform-policies");
   return {
     platformPolicyOperations: createPlatformPolicyOperations({
       controlPlane: createPlatformPolicyControlPlaneAdapter((correlationId) =>
