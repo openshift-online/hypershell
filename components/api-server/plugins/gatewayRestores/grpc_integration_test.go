@@ -53,6 +53,10 @@ func eventCount(source, sourceID, eventType string) int64 {
 	return n
 }
 
+// Verifies: GTW-BKP-11.02
+// The API half of a restore onto another cluster of the hub: the gateway is
+// live on cluster B under its original ID and namespace, with its bindings and
+// service accounts back, in one transaction.
 func TestReactivateGatewayRestoresTheGatewayInOneTransaction(t *testing.T) {
 	h, _ := test.RegisterIntegration(t)
 	f := newRestoreFixture(t, true)
@@ -287,6 +291,7 @@ func TestFailedRestoreMovesRestoringAccountsToError(t *testing.T) {
 	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition))
 }
 
+// Verifies: GTW-BKP-03.02
 func TestGRPCListAndWatchAreFilteredByCluster(t *testing.T) {
 	h, _ := test.RegisterIntegration(t)
 	h.StartControllersServer()

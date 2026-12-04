@@ -194,6 +194,7 @@ func TestGatewayRestoreOntoClusterWithoutBackupStoreIsRejected(t *testing.T) {
 	Expect(list.Items).To(BeEmpty())
 }
 
+// Verifies: GTW-BKP-13.02
 func TestGatewayRestoreRebuildSandboxes(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
