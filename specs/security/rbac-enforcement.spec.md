@@ -122,6 +122,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `ci-federation:admin` | global | DB (RoleBinding API, granted by platform:admin or ci-federation:grantor) | Authorizes the `ci_providers` extension kind (register/read/update/delete a CI OIDC forge, PLAT-DATA-24) and nothing else. Granted through the RoleBinding API (not JWT-synced): HyperShell owns the authorization decision rather than delegating it to a Keycloak realm role. The gitops CI-federation seeder holds only this role instead of `platform:admin`. It confers no gateway, platform, or other ext-kind authority. See "Requirement: CI Federation Admin Role" (SEC-RBAC-21) |
 | `ci-federation:grantor` | global | Keycloak JWT | Narrow bootstrap role: authorizes creating/deleting a global `ci-federation:admin` RoleBinding and nothing else. Held by a gitops bootstrap identity so the seeder's `ci_providers` authorization can be granted declaratively without `platform:admin`. Confers no `ci_providers`, gateway, or platform authority and cannot grant any other role. See "Requirement: CI Federation Grantor Role" (SEC-RBAC-23) |
 | `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view) and nothing else. Grants no delete, no access management, no create, no configuration modify, no ManagedCluster access, no gateway login, and no sandbox-events read. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
+| `dashboard:viewer` | global | Keycloak JWT | Narrow operational-dashboard role: opens the platform-wide operational dashboard in the web console (`web-console/operational-dashboard.spec.md` WEB-OPS-04) and authorizes only the API reads its panels need - listing all gateways, reading any gateway, listing any gateway's access grants, and reading ManagedClusters. Grants no create, modify, delete, access management, gateway login, sandbox-events read, or gRPC list/watch. `platform:admin` implies it. See "Requirement: Dashboard Viewer Role" (SEC-RBAC-37) |
 | `platform-policy:admin` | global | DB (RoleBinding API, granted by platform:admin) | Authorizes the `platform_gateway_policies` extension kind and the `platform_policy_settings` toggle (create/read/update/delete policies, change policy enforcement modes, and move the global toggle, PLAT-DATA-28/29) and nothing else. Granted through the RoleBinding API (not JWT-synced), so an IT or security group can receive it without Keycloak changes. `platform:admin` implies it. Confers no gateway, ManagedCluster, or other ext-kind authority. See "Requirement: Platform Policy Admin Role" (SEC-RBAC-30) |
 
 ### Permission Matrix
@@ -141,6 +142,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `ci-federation:grantor` | none | none | create/delete a `ci-federation:admin` binding only | none | none | none (bootstrap grantor; see SEC-RBAC-23) |
 | `fleet:reader` | view all (read only) | view all, no writes (no delete) | none | None (no gateway login) | none | none (authorizes only fleet-wide gateway read; see SEC-RBAC-29) |
 | `platform-policy:admin` | none | none | none | None (no gateway login) | none | none (authorizes only `platform_gateway_policies` and the enforcement toggle; see SEC-RBAC-30) |
+| `dashboard:viewer` | view all (read only) | view all, no writes (no delete); read any gateway's access grants | none | None (no gateway login) | none | View all records; no writes (see SEC-RBAC-37) |
 
 `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` is a gateway-bound diagnostic read. It requires a `gateway:viewer`, `gateway:admin`, or `gateway:owner` binding on the requested Gateway. A `platform:admin` without such a binding SHALL receive `404`, so the endpoint does not disclose Gateway or sandbox-event existence. See `platform/gateway-sandbox-events.spec.md` (OSG-SEVT-05).
 
@@ -172,7 +174,7 @@ granted `gateway:admin` or `gateway:viewer` on that gateway.
 
 ### Requirement: SEC-RBAC-01 -- Keycloak as Authority for Platform Roles
 
-Keycloak is the source of truth for the `gateway:creator`, `gateway:dedicated-route-creator`, `gateway:operator-workspace-creator`, `gateway:cluster-targeting`, `ci-federation:grantor`, `fleet:reader`, and `platform:admin` roles. A
+Keycloak is the source of truth for the `gateway:creator`, `gateway:dedicated-route-creator`, `gateway:operator-workspace-creator`, `gateway:cluster-targeting`, `ci-federation:grantor`, `fleet:reader`, `dashboard:viewer`, and `platform:admin` roles. A
 Keycloak administrator assigns these roles to users and service accounts via Keycloak's
 admin console or API. (`ci-federation:admin` is the exception: it is granted
 through the RoleBinding API by a `platform:admin` or `ci-federation:grantor`, not
@@ -1662,6 +1664,11 @@ SEC-RBAC-29). Like `gateway:dedicated-route-creator` and unlike
 are assigned via Keycloak and reconciled by `SyncJWTRoles` exactly like
 `gateway:creator` and `platform:admin`.
 
+A migration SHALL also seed the `dashboard:viewer` role record with
+`built_in: true` ("Dashboard Viewer", a description naming its scope as
+read-only operational-dashboard access; see "Requirement: Dashboard Viewer
+Role", SEC-RBAC-37). Like `fleet:reader` it IS JWT-synced.
+
 These migrations SHALL run alongside the existing migrations that seed `gateway:creator`,
 `gateway:owner`, and `gateway:viewer` roles.
 
@@ -2390,6 +2397,66 @@ its operators intend.
 - GIVEN a user caller holding only `gateway:creator`
 - WHEN the caller creates a Gateway whose excluded selector contains `purpose/release-check` and whose required selector holds ordinary capability labels
 - THEN the purpose-label gate SHALL NOT apply
+
+### Requirement: SEC-RBAC-37 -- Dashboard Viewer Role
+
+The `dashboard:viewer` role SHALL let a principal use the platform-wide
+operational dashboard in the web console without `platform:admin`. It is the
+role the web console checks for dashboard-operator access
+(`web-console/operational-dashboard.spec.md` WEB-OPS-04), and `platform:admin`
+SHALL imply it: every check that admits `dashboard:viewer` SHALL also admit
+`platform:admin`, so no principal needs both roles.
+
+At the API server, a caller holding `dashboard:viewer` SHALL be able to:
+
+- List all gateways across the platform (`GET /api/hypershell/v1/gateways`
+  returns the unfiltered fleet, as for `platform:admin` and `fleet:reader`)
+- View any specific gateway (`GET /api/hypershell/v1/gateways/{id}`)
+- List any gateway's access grants
+  (`GET /api/hypershell/v1/gateways/{gateway_id}/access`), so the dashboard can
+  attribute cost to each gateway's billing owner. The access facade SHALL report
+  no management capability for this caller.
+- List and read ManagedClusters (`GET /api/hypershell/v1/managed_clusters`)
+
+A caller holding only `dashboard:viewer` SHALL NOT be able to:
+
+- Create, modify, or delete any gateway or ManagedCluster
+- Grant, change, or revoke gateway access, search the access directory, or
+  create or delete `RoleBinding` records
+- Obtain `openshell` CLI gateway login (the role maps to no OpenShell client
+  role)
+- Read sandbox Events, gateway service accounts, or the users inventory
+- Use the gRPC `ListGateways` or `WatchGateways` streams (SEC-RBAC-09)
+
+`dashboard:viewer` is global, assigned via Keycloak, and synced to the database
+identically to `fleet:reader` (SEC-RBAC-01, SEC-RBAC-15). Introducing it SHALL
+NOT change what `platform:admin` can do.
+
+#### Scenario: SEC-RBAC-37.01 -- Dashboard viewer lists the whole fleet
+
+- GIVEN user A has only `dashboard:viewer` (from Keycloak)
+- AND user B owns a gateway
+- WHEN user A sends `GET /api/hypershell/v1/gateways`
+- THEN the response SHALL include user B's gateway
+
+#### Scenario: SEC-RBAC-37.02 -- Dashboard viewer reads access grants but cannot manage them
+
+- GIVEN user A has only `dashboard:viewer`
+- WHEN user A sends `GET /api/hypershell/v1/gateways/{id}/access` for any gateway
+- THEN the response SHALL be `200` with the gateway's grants
+- AND `POST`, `PATCH`, and `DELETE` on the access facade SHALL be refused
+
+#### Scenario: SEC-RBAC-37.03 -- Dashboard viewer cannot write
+
+- GIVEN user A has only `dashboard:viewer`
+- WHEN user A attempts to delete a gateway or a ManagedCluster
+- THEN the request SHALL be refused
+
+#### Scenario: SEC-RBAC-37.04 -- Dashboard viewer has no gRPC fleet list
+
+- GIVEN user A has only `dashboard:viewer`
+- WHEN user A calls gRPC `ListGateways`
+- THEN the call SHALL fail with `PermissionDenied`
 
 ## API Reference
 
