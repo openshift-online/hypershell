@@ -152,12 +152,6 @@ type ValuesBuilder struct {
 	// interceptor native sidecar and its gateway.toml registration
 	// (OSG-CORE-19, OSG-HELM-06).
 	PolicyInterceptor *PolicyInterceptorConfig
-
-	// MutationAdmissionLimitPerCaller sets
-	// [openshell.gateway].mutation_admission_limit_per_caller
-	// (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20). Zero omits
-	// the key, so OpenShell's own default applies.
-	MutationAdmissionLimitPerCaller uint32
 }
 
 // Build computes Helm chart values from the Gateway configuration.
@@ -338,12 +332,6 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, false, "grpcRoute", "enabled")
 	setNestedValue(values, false, "grpcRoute", "backendTLSPolicy", "enabled")
 
-	// Fleet-wide durable mutation admission cap (OSG-CORE-20). The controller
-	// always supplies one (default 50000); zero only reaches here from direct
-	// builder callers and leaves OpenShell's default.
-	if b.MutationAdmissionLimitPerCaller > 0 {
-		setNestedValue(values, b.MutationAdmissionLimitPerCaller, "gatewayConfig", "openshell.gateway", "mutation_admission_limit_per_caller")
-	}
 
 	// cert-manager configuration
 	setNestedValue(values, b.HasCertManager, "certManager", "enabled")

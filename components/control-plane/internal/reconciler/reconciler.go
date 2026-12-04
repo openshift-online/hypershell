@@ -115,10 +115,6 @@ func recordIncompleteFinalizationEvent(ctx context.Context, client kubernetes.In
 }
 
 type GatewayReconciler struct {
-	// mutationAdmissionLimitPerCaller is the fleet-wide OpenShell durable
-	// mutation admission cap rendered into every gateway (OSG-CORE-20); zero
-	// keeps OpenShell's default.
-	mutationAdmissionLimitPerCaller uint32
 	// policyInterceptor, when set, renders the policy interceptor sidecar into
 	// every gateway's Helm values (OSG-CORE-19).
 	policyInterceptor PolicyInterceptorProvider
@@ -843,8 +839,6 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		OperatorWorkspace:           r.operatorWorkspace,
 		OperatorNamespaceLabelKey:   r.operatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: r.operatorSandboxRuntimeClass,
-
-		MutationAdmissionLimitPerCaller: r.mutationAdmissionLimitPerCaller,
 	}
 
 	if r.policyInterceptor != nil {
@@ -1681,12 +1675,4 @@ func lastProvisioningPassFailed(gw *pb.Gateway) bool {
 		}
 	}
 	return false
-}
-
-// SetMutationAdmissionLimitPerCaller sets the fleet-wide OpenShell durable
-// mutation admission cap rendered into every gateway's Helm values
-// (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20). Zero keeps
-// OpenShell's default.
-func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
-	r.mutationAdmissionLimitPerCaller = limit
 }
