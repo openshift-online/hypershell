@@ -180,3 +180,36 @@ func TestGatewayBackupStatusAndSnapshotOverGRPC(t *testing.T) {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(list.GetItems()).To(BeEmpty())
 }
+
+// Verifies: GTW-BKP-15.02
+// A control plane lists its cluster's deleted backups after a restart, so it
+// still deletes their objects (GTW-BKP-15). deleted_only returns only the
+// soft-deleted records of the requested cluster; the default list never does.
+func TestListDeletedGatewayBackupsOverGRPC(t *testing.T) {
+	h, _ := test.RegisterIntegration(t)
+	svc := gatewayBackups.Service(&environments.Environment().Services)
+	ctx := context.Background()
+	gatewayID, clusterID := newGateway(t, true)
+	kept, svcErr := svc.Create(ctx, gatewayID)
+	Expect(svcErr).To(BeNil())
+	gone, svcErr := svc.Create(ctx, gatewayID)
+	Expect(svcErr).To(BeNil())
+	Expect(svc.Delete(ctx, gone.ID)).To(BeNil())
+	otherGateway, _ := newGateway(t, true)
+	otherGone, svcErr := svc.Create(ctx, otherGateway)
+	Expect(svcErr).To(BeNil())
+	Expect(svc.Delete(ctx, otherGone.ID)).To(BeNil())
+	bc := backupClient(t, h)
+
+	deleted, err := bc.ListGatewayBackups(ctx, &pb.ListGatewayBackupsRequest{ClusterId: &clusterID, DeletedOnly: true})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(deleted.GetItems()).To(HaveLen(1))
+	Expect(deleted.GetItems()[0].GetMetadata().GetId()).To(Equal(gone.ID))
+	Expect(deleted.GetItems()[0].GetGatewayId()).To(Equal(gatewayID))
+	Expect(deleted.GetMetadata().GetTotal()).To(BeEquivalentTo(1))
+
+	live, err := bc.ListGatewayBackups(ctx, &pb.ListGatewayBackupsRequest{ClusterId: &clusterID})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(live.GetItems()).To(HaveLen(1))
+	Expect(live.GetItems()[0].GetMetadata().GetId()).To(Equal(kept.ID))
+}

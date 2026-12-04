@@ -60,7 +60,8 @@ func (h *gatewayBackupGRPCHandler) GetGatewayBackup(ctx context.Context, req *pb
 func (h *gatewayBackupGRPCHandler) ListGatewayBackups(ctx context.Context, req *pb.ListGatewayBackupsRequest) (*pb.ListGatewayBackupsResponse, error) {
 	page, size := grpcutil.NormalizePagination(req.Page, req.Size)
 	listArgs := &services.ListArguments{Page: int(page), Size: int64(size)}
-	if clusterID := req.GetClusterId(); clusterID != "" {
+	clusterID := req.GetClusterId()
+	if clusterID != "" {
 		if err := grpcutil.ValidateStringField("cluster_id", clusterID, false); err != nil {
 			return nil, err
 		}
@@ -68,6 +69,17 @@ func (h *gatewayBackupGRPCHandler) ListGatewayBackups(ctx context.Context, req *
 			return nil, status.Error(codes.InvalidArgument, "cluster_id is not a cluster identifier")
 		}
 		listArgs.Search = fmt.Sprintf("cluster_id = '%s'", clusterID)
+	}
+	if req.GetDeletedOnly() {
+		deleted, total, svcErr := h.service.ListDeleted(ctx, clusterID, int(page), int(size))
+		if svcErr != nil {
+			return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		}
+		out := make([]*pb.GatewayBackup, len(deleted))
+		for i := range deleted {
+			out[i] = gatewayBackupToProto(deleted[i])
+		}
+		return &pb.ListGatewayBackupsResponse{Items: out, Metadata: &pb.ListMeta{Page: page, Size: size, Total: int32(total)}}, nil
 	}
 	var items []GatewayBackup
 	paging, svcErr := h.generic.List(ctx, "id", listArgs, &items)

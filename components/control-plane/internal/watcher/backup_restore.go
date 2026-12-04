@@ -9,6 +9,8 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // backupRestoreSeedPageSize is the page size of the GatewayBackup and
@@ -30,6 +32,7 @@ func WatchGatewayBackups(ctx context.Context, conn *grpc.ClientConn, handler Han
 	client := pb.NewGatewayBackupServiceClient(conn)
 	rq := newReconcileQueue(ctx, "GatewayBackup", handler)
 	defer rq.stop()
+	deletedSeeded := false
 	return watchSeeded(ctx, "GatewayBackup", idleTimeout, resyncInterval,
 		func(ctx context.Context) (func() (*Event[*pb.GatewayBackup], error), func() error, error) {
 			stream, err := client.WatchGatewayBackups(ctx, &pb.WatchGatewayBackupsRequest{ClusterId: clusterFilter})
@@ -46,7 +49,22 @@ func WatchGatewayBackups(ctx context.Context, conn *grpc.ClientConn, handler Han
 			header := func() error { _, err := stream.Header(); return err }
 			return recv, header, nil
 		},
-		func(ctx context.Context) error { return seedGatewayBackups(ctx, client, rq, clusterFilter) },
+		func(ctx context.Context) error {
+			if err := seedGatewayBackups(ctx, client, rq, clusterFilter); err != nil {
+				return err
+			}
+			// Deleted backups are seeded once per watch, not on every
+			// resync: a failed object deletion is retried by the queue, so
+			// only a restart can lose one (GTW-BKP-15).
+			if deletedSeeded {
+				return nil
+			}
+			if err := seedDeletedGatewayBackups(ctx, client, rq, clusterFilter); err != nil {
+				return err
+			}
+			deletedSeeded = true
+			return nil
+		},
 		rq.enqueue)
 }
 
@@ -227,6 +245,46 @@ func seedGatewayBackups(ctx context.Context, client pb.GatewayBackupServiceClien
 		}
 	}
 	slog.DebugContext(ctx, "Seeded gateway backups into reconcile queue", "count", seeded)
+	return nil
+}
+
+// seedDeletedGatewayBackups lists this cluster's soft-deleted backups and
+// enqueues a delete event for each, so the objects of a backup deleted while
+// the controller was down, or whose deletion was still being retried when it
+// stopped, are deleted (GTW-BKP-15). Deleting the objects of a backup whose
+// objects are already gone lists its prefix and finds nothing.
+func seedDeletedGatewayBackups(ctx context.Context, client pb.GatewayBackupServiceClient, sink gatewayBackupSeedSink, clusterFilter *string) error {
+	var seeded int
+	for page := int32(1); ; page++ {
+		resp, err := client.ListGatewayBackups(ctx, &pb.ListGatewayBackupsRequest{Page: page, Size: backupRestoreSeedPageSize, ClusterId: clusterFilter, DeletedOnly: true})
+		if err != nil {
+			return fmt.Errorf("listing deleted gateway backups to seed reconcile queue: %w", err)
+		}
+		items := resp.GetItems()
+		for _, item := range items {
+			if item == nil {
+				continue
+			}
+			// Confirm the deletion before deleting objects: an API server
+			// that predates deleted_only ignores it and lists live backups.
+			id := item.GetMetadata().GetId()
+			_, err := client.GetGatewayBackup(ctx, &pb.GetGatewayBackupRequest{Id: id})
+			if err == nil {
+				slog.WarnContext(ctx, "The API server listed a live gateway backup as deleted; skipping deleted-backup seeding", "backup_id", id)
+				return nil
+			}
+			if status.Code(err) != codes.NotFound {
+				return fmt.Errorf("reading deleted gateway backup %s: %w", id, err)
+			}
+			sink.enqueue(Event[*pb.GatewayBackup]{Type: EventDeleted, ResourceID: id, Resource: item})
+			seeded++
+		}
+		total := int(resp.GetMetadata().GetTotal())
+		if len(items) == 0 || len(items) < backupRestoreSeedPageSize || (total > 0 && seeded >= total) {
+			break
+		}
+	}
+	slog.DebugContext(ctx, "Seeded deleted gateway backups into reconcile queue", "count", seeded)
 	return nil
 }
 

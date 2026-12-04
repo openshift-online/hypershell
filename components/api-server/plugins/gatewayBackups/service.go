@@ -43,6 +43,9 @@ type GatewayBackupService interface {
 	UpdateStatus(ctx context.Context, id string, update StatusUpdate) (*GatewayBackup, *errors.ServiceError)
 	Delete(ctx context.Context, id string) *errors.ServiceError
 	All(ctx context.Context) (GatewayBackupList, *errors.ServiceError)
+	// ListDeleted pages through the soft-deleted backups, of one cluster when
+	// clusterID is set, oldest ID first (GTW-BKP-15).
+	ListDeleted(ctx context.Context, clusterID string, page, size int) (GatewayBackupList, int64, *errors.ServiceError)
 	Snapshot(ctx context.Context, id string) (*Snapshot, *errors.ServiceError)
 }
 
@@ -71,6 +74,14 @@ func (s *sqlGatewayBackupService) GetUnscoped(ctx context.Context, id string) (*
 		return nil, services.HandleGetError("GatewayBackup", "id", id, err)
 	}
 	return item, nil
+}
+
+func (s *sqlGatewayBackupService) ListDeleted(ctx context.Context, clusterID string, page, size int) (GatewayBackupList, int64, *errors.ServiceError) {
+	items, total, err := s.dao.ListDeleted(ctx, clusterID, page, size)
+	if err != nil {
+		return nil, 0, errors.GeneralError("unable to list deleted gateway backups: %s", err)
+	}
+	return items, total, nil
 }
 
 func (s *sqlGatewayBackupService) GetForUpdate(ctx context.Context, id string) (*GatewayBackup, *errors.ServiceError) {

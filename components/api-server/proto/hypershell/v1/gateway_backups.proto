@@ -40,6 +40,10 @@ message ListGatewayBackupsRequest {
   // cluster_id restricts results to backups run by that cluster's control
   // plane. A control plane may only request its own cluster.
   optional string cluster_id = 3;
+  // deleted_only lists soft-deleted backups instead of live ones. A control
+  // plane lists its own cluster's deleted backups after a restart, so it still
+  // deletes the objects of a backup deleted while it was down (GTW-BKP-15).
+  bool deleted_only = 4;
 }
 
 message ListGatewayBackupsResponse {
