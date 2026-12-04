@@ -136,7 +136,7 @@ The provisioner address and its NetworkPolicy are configuration. A change to eit
 
 The API server SHALL NOT place the client secret on an asynchronous gRPC watch, event broker, controller work queue, or Kubernetes object. The internal response SHALL carry the secret only in memory. Browsers, CLIs, and BFFs SHALL never receive Keycloak administration credentials.
 
-A gateway backup carries each service account's client secret only inside an encrypted backup item, and a restore recreates the client with the same client ID and secret ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md) GTW-BKP-05, GTW-BKP-11, GTW-BKP-12).
+A gateway backup carries each service account's client secret only inside an encrypted backup item, and a restore recreates the client with the same client ID and secret ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md) GTW-BKP-05, GTW-BKP-11, GTW-BKP-12). A restored row has status `restoring` until the restore completes. The service-account reconciler, drift reconciliation, and orphan-client cleanup SHALL skip a `restoring` row; the restore moves it to `ready`, `expired`, or, when the restore fails, `error`.
 
 ## Data Model
 
@@ -150,7 +150,7 @@ OpenShellGatewayServiceAccount {
     string description nullable
     string credential_type       "client_secret"
     string role                  "selected highest OpenShell role"
-    string status                "provisioning | ready | degraded | expired | revoking | revoked | deleting | error"
+    string status                "provisioning | ready | degraded | expired | revoking | revoked | deleting | error | restoring"
     string created_by_user_id FK
     string keycloak_client_id
     string keycloak_client_uuid
