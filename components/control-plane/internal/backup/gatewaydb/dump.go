@@ -115,11 +115,6 @@ func qualified(name string) string {
 	return quoteIdent(Schema) + "." + quoteIdent(name)
 }
 
-// quoteLiteral quotes a string literal.
-func quoteLiteral(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
-}
-
 // sqlError reduces a driver error to text that cannot carry row values: a
 // PostgreSQL error keeps only its SQLSTATE and the object names it reports.
 func sqlError(op string, err error) error {
