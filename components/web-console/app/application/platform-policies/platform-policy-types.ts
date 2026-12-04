@@ -34,6 +34,7 @@ export interface PlatformPolicyGatewayStatus {
   /** Joined on the server when the caller may read the gateway; otherwise absent. */
   gatewayName?: string;
   message?: string;
+  /** The true total from the server (PLAT-PGP-16), not capped by the 20-name sample. */
   nonCompliantSandboxCount: number;
   revision?: string;
   wouldReject24h: number;

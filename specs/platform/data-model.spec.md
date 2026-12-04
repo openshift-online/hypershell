@@ -2236,8 +2236,8 @@ Per-gateway policy rollout entries (PLAT-PGP-22) SHALL be stored in a
 | `applied_revision` | text | The bundle revision the gateway's sidecar reported as applied |
 | `effective_mode` | text | `audit` or `enforce` on that gateway (PLAT-PGP-06) |
 | `message` | text | Control-plane message, for example the reason a gateway is `Unsupported` |
-| `non_compliant_sandbox_count` | integer | Running sandboxes on the gateway that do not comply with an enforced policy (PLAT-PGP-16) |
-| `non_compliant_sandboxes` | text array | At most 20 of those sandbox names |
+| `non_compliant_sandbox_count` | integer | The true total of running sandboxes on the gateway that do not comply with an enforced policy (PLAT-PGP-16), as the control plane wrote it. Not capped and not derived from `non_compliant_sandboxes` |
+| `non_compliant_sandboxes` | text array | A sample of at most 20 of those sandbox names; it can hold fewer names than the count |
 | `observed_at` | timestamptz | When the control plane observed the entry |
 | `updated_at` | timestamptz | When the api-server last changed the row |
 

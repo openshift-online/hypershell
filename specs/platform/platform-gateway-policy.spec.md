@@ -631,8 +631,11 @@ a running sandbox. Bindings on `StartSandbox` and `ResumeSandbox` SHALL re-check
 sandbox when it starts or resumes (PLAT-PGP-13). The control plane SHALL report, in
 the targeted gateway's rollout entry (PLAT-PGP-22), the running sandboxes on that
 gateway that do not comply with an enforced policy, so an administrator sees
-existing drift without a forced restart. The entry SHALL carry the number of
-non-compliant sandboxes and the names of at most 20 of them.
+existing drift without a forced restart. The entry SHALL carry the true total
+number of non-compliant sandboxes, which SHALL NOT be capped, and a sample of the
+names of at most 20 of them (the first 20 in sorted order). The control plane SHALL
+send the count explicitly in the status write-back; the api-server SHALL store and
+present the count as written and SHALL NOT derive it from the number of names.
 
 #### Scenario: PLAT-PGP-16.01 -- Running Sandbox Re-Checked on Resume
 
@@ -640,6 +643,14 @@ non-compliant sandboxes and the names of at most 20 of them.
 - WHEN it is resumed
 - THEN the `ResumeSandbox` binding SHALL re-evaluate it against the enforced set
 - AND a still-running non-compliant sandbox SHALL be reported in that gateway's rollout entry
+
+#### Scenario: PLAT-PGP-16.02 -- Count Is Not Capped by the Name Sample
+
+- GIVEN an enforced policy that targets a gateway with 25 running non-compliant sandboxes
+- WHEN the control plane writes that gateway's rollout entry
+- THEN the entry SHALL report a non-compliant sandbox count of 25
+- AND the entry SHALL list at most 20 sandbox names as a sample
+- AND the policy's `/{id}/gateways` row for that gateway SHALL present `non_compliant_sandbox_count` 25
 
 ---
 
@@ -861,9 +872,10 @@ sub-collection, `GET /api/hypershell/ext/platform_gateway_policies/{id}/gateways
 that follows STD-API-02 (`page`, `size` from 1 to 100 with default 20, `orderBy`,
 `search`, and `total` in the response). Each row SHALL carry `gateway_id`,
 `gateway_name`, `condition`, `revision`, `applied_revision`, `effective_mode`,
-`message`, `non_compliant_sandbox_count`, `non_compliant_sandboxes` (at most 20
-names), `would_reject_24h` (the policy's would-reject findings on that gateway in
-the last 24 hours, PLAT-DATA-30), `observed_at`, and `updated_at`.
+`message`, `non_compliant_sandbox_count` (the true total, PLAT-PGP-16),
+`non_compliant_sandboxes` (a sample of at most 20 names), `would_reject_24h`
+(the policy's would-reject findings on that gateway in the last 24 hours,
+PLAT-DATA-30), `observed_at`, and `updated_at`.
 
 - `search` SHALL accept the fields `gateway_id`, `gateway_name`, and `condition`.
 - `orderBy` SHALL accept `gateway_name`, `gateway_id`, `condition`,

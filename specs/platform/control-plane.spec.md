@@ -1425,7 +1425,10 @@ PLAT-PGP-15). It SHALL:
 - Write each managed gateway's sidecar-applied bundle revision and policy
   condition (`Applied`, `Pending`, `Unsupported`) as that gateway's rollout entry
   (PLAT-PGP-22) through the status-only write-back (mirroring CTRL-CORE-13 and
-  SEC-RBAC-27). The watched policy carries no rollout entries, so the control plane
+  SEC-RBAC-27). Each entry SHALL carry the true total count of non-compliant
+  running sandboxes in its own field and a sorted sample of at most 20 of their
+  names (PLAT-PGP-16); a change in the count alone is a change of the entry. The
+  watched policy carries no rollout entries, so the control plane
   SHALL remember the entries it wrote and SHALL send an entry only when it differs
   from the entry it last wrote; after a restart it MAY send every entry once. It
   SHALL send at most 100 entries in one request and SHALL write entries only for

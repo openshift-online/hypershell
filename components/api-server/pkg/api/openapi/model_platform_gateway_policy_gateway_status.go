@@ -30,9 +30,9 @@ type PlatformGatewayPolicyGatewayStatus struct {
 	AppliedRevision *string `json:"applied_revision,omitempty"`
 	EffectiveMode   *string `json:"effective_mode,omitempty"`
 	Message         *string `json:"message,omitempty"`
-	// Running sandboxes on the gateway that an enforced policy would reject (PLAT-PGP-16)
+	// The true total of running sandboxes on the gateway that an enforced policy would reject (PLAT-PGP-16). Not capped; it can exceed the number of names in non_compliant_sandboxes.
 	NonCompliantSandboxCount *int32 `json:"non_compliant_sandbox_count,omitempty"`
-	// At most 20 of the non-compliant sandbox names
+	// A sorted sample of at most 20 of the non-compliant sandbox names; non_compliant_sandbox_count is the total
 	NonCompliantSandboxes []string `json:"non_compliant_sandboxes,omitempty"`
 	WouldReject24h        *int32   `json:"would_reject_24h,omitempty"`
 	// When the control plane last observed this rollout entry

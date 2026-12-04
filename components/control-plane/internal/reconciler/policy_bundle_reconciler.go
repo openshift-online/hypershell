@@ -38,7 +38,7 @@ const (
 
 	sandboxPodLabel  = "agents.x-k8s.io/sandbox-name-hash"
 	gatewayPageSize  = 500
-	statusWriteLimit = 20 // non-compliant sandbox names kept per gateway
+	statusWriteLimit = 20 // non-compliant sandbox names sent per gateway, a sample; the count is not capped
 	// statusBatchSize caps the rollout entries (written plus removed) in one
 	// status write-back request (CTRL-CORE-22).
 	statusBatchSize = 100
@@ -389,7 +389,9 @@ func (r *PolicyBundleReconciler) ReconcileOnce(ctx context.Context) error {
 				st.Message = "waiting for the gateway's policy interceptor to apply revision " + bundle.Revision
 			}
 			if enforced {
-				st.NonCompliant = nonCompliant[p.GetName()]
+				nc := nonCompliant[p.GetName()]
+				st.NonCompliantCount = nc.Count
+				st.NonCompliant = nc.Names
 			}
 			if desired[id] == nil {
 				desired[id] = map[string]GatewayPolicyStatus{}
@@ -475,11 +477,19 @@ func (r *PolicyBundleReconciler) listSandboxPods(ctx context.Context) ([]corev1.
 	return list.Items, nil
 }
 
+// nonCompliantSandboxes is the non-compliant sandbox report of one enforced
+// policy on one gateway (PLAT-PGP-16): the true total count and a sample of at
+// most statusWriteLimit names, the first names in sorted order.
+type nonCompliantSandboxes struct {
+	Count int32
+	Names []string
+}
+
 // nonCompliant evaluates the enforced set against this gateway's running
 // sandbox pods and returns, per policy name, the sandboxes it would reject
 // (PLAT-PGP-16). It never stops a sandbox.
-func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw PolicyGateway, pods []corev1.Pod) map[string][]string {
-	out := map[string][]string{}
+func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw PolicyGateway, pods []corev1.Pod) map[string]nonCompliantSandboxes {
+	out := map[string]nonCompliantSandboxes{}
 	if len(bundle.Enforced) == 0 || len(pods) == 0 {
 		return out
 	}
@@ -487,6 +497,7 @@ func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw Pol
 	if err != nil {
 		return out
 	}
+	matched := map[string][]string{}
 	for i := range pods {
 		pod := &pods[i]
 		if pod.Status.Phase != corev1.PodRunning || gateway.SandboxGatewayNamespace(pod.Namespace) != gw.Namespace {
@@ -495,13 +506,17 @@ func (r *PolicyBundleReconciler) nonCompliant(bundle policybundle.Bundle, gw Pol
 		ctx := podContext(pod)
 		decision := enforced.Evaluate(cedar.Request{GatewayID: gw.ID, GatewayName: gw.Name, Context: ctx})
 		for _, name := range decision.MatchedPolicies() {
-			if len(out[name]) < statusWriteLimit {
-				out[name] = append(out[name], pod.Name)
-			}
+			matched[name] = append(matched[name], pod.Name)
 		}
 	}
-	for k := range out {
-		sort.Strings(out[k])
+	for name, names := range matched {
+		// Sort before sampling so the sample is stable across passes and an
+		// unchanged set of sandboxes does not cause a status write.
+		sort.Strings(names)
+		out[name] = nonCompliantSandboxes{
+			Count: int32(len(names)),
+			Names: slices.Clone(names[:min(len(names), statusWriteLimit)]),
+		}
 	}
 	return out
 }
@@ -542,13 +557,16 @@ type GatewayPolicyStatus struct {
 	Applied       string
 	EffectiveMode string
 	Message       string
-	NonCompliant  []string
+	// NonCompliantCount is the true number of non-compliant running sandboxes;
+	// NonCompliant is a sample of at most statusWriteLimit of their names.
+	NonCompliantCount int32
+	NonCompliant      []string
 }
 
 func (s GatewayPolicyStatus) equal(o GatewayPolicyStatus) bool {
 	return s.GatewayID == o.GatewayID && s.Condition == o.Condition && s.Revision == o.Revision &&
 		s.Applied == o.Applied && s.EffectiveMode == o.EffectiveMode && s.Message == o.Message &&
-		slices.Equal(s.NonCompliant, o.NonCompliant)
+		s.NonCompliantCount == o.NonCompliantCount && slices.Equal(s.NonCompliant, o.NonCompliant)
 }
 
 func (s GatewayPolicyStatus) clone() GatewayPolicyStatus {
@@ -558,14 +576,15 @@ func (s GatewayPolicyStatus) clone() GatewayPolicyStatus {
 
 func (s GatewayPolicyStatus) proto(observedAt *timestamppb.Timestamp) *pb.PlatformGatewayPolicyGatewayStatus {
 	return &pb.PlatformGatewayPolicyGatewayStatus{
-		GatewayId:             s.GatewayID,
-		Condition:             s.Condition,
-		Revision:              s.Revision,
-		AppliedRevision:       s.Applied,
-		EffectiveMode:         s.EffectiveMode,
-		Message:               s.Message,
-		NonCompliantSandboxes: slices.Clone(s.NonCompliant),
-		ObservedAt:            observedAt,
+		GatewayId:                s.GatewayID,
+		Condition:                s.Condition,
+		Revision:                 s.Revision,
+		AppliedRevision:          s.Applied,
+		EffectiveMode:            s.EffectiveMode,
+		Message:                  s.Message,
+		NonCompliantSandboxes:    slices.Clone(s.NonCompliant),
+		NonCompliantSandboxCount: s.NonCompliantCount,
+		ObservedAt:               observedAt,
 	}
 }
 

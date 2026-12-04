@@ -124,9 +124,11 @@ func (h *policyGRPCHandler) UpdatePlatformGatewayPolicyStatus(ctx context.Contex
 	}
 	entries := make([]GatewayStatus, 0, len(req.GatewayStatuses))
 	for _, g := range req.GatewayStatuses {
-		// The message carries every non-compliant sandbox name the control
-		// plane found; the api-server keeps the count and at most 20 names
-		// (PLAT-PGP-16, PLAT-DATA-35).
+		// The message carries the true non-compliant sandbox count and a
+		// sample of names. The api-server stores the count as written (never
+		// derived from the names) and keeps at most 20 names (PLAT-PGP-16,
+		// PLAT-DATA-35). A count below the number of names (a control plane
+		// that predates the count field) is raised to the number of names.
 		entry := GatewayStatus{
 			GatewayID:                g.GatewayId,
 			Condition:                g.Condition,
@@ -134,7 +136,7 @@ func (h *policyGRPCHandler) UpdatePlatformGatewayPolicyStatus(ctx context.Contex
 			AppliedRevision:          g.AppliedRevision,
 			EffectiveMode:            g.EffectiveMode,
 			Message:                  g.Message,
-			NonCompliantSandboxCount: int32(len(g.NonCompliantSandboxes)),
+			NonCompliantSandboxCount: g.NonCompliantSandboxCount,
 			NonCompliantSandboxes:    g.NonCompliantSandboxes,
 		}
 		if g.ObservedAt != nil {

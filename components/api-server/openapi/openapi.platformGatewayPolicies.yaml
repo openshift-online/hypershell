@@ -471,13 +471,13 @@ components:
         non_compliant_sandbox_count:
           type: integer
           format: int32
-          description: Running sandboxes on the gateway that an enforced policy would reject (PLAT-PGP-16)
+          description: The true total of running sandboxes on the gateway that an enforced policy would reject (PLAT-PGP-16). Not capped; it can exceed the number of names in non_compliant_sandboxes.
         non_compliant_sandboxes:
           type: array
           maxItems: 20
           items:
             type: string
-          description: At most 20 of the non-compliant sandbox names
+          description: A sorted sample of at most 20 of the non-compliant sandbox names; non_compliant_sandbox_count is the total
         would_reject_24h:
           type: integer
           format: int32

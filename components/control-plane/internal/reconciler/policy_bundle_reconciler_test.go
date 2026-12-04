@@ -154,6 +154,60 @@ func TestPolicyReconcileReportsNonCompliantRunningSandboxes(t *testing.T) {
 	}
 }
 
+// Verifies: PLAT-PGP-16.02, CTRL-CORE-22.03
+func TestPolicyReconcileReportsTrueNonCompliantCountWithNameSample(t *testing.T) {
+	var pods []corev1.Pod
+	// Created in reverse order so the sample must come from sorting, not
+	// from the list order.
+	for i := 24; i >= 0; i-- {
+		pods = append(pods, corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("big-sandbox-%02d", i), Namespace: "openshell-aaaaaaaaaaaaaaaa-default", Labels: map[string]string{sandboxPodLabel: "x"}},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+			}}}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning},
+		})
+	}
+	r, policies, kube := newTestPolicyReconciler(t, pods...)
+	ctx := context.Background()
+	if err := r.ReconcileOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st := policies.updates[0].GetGatewayStatuses()[0]
+	if st.GetNonCompliantSandboxCount() != 25 {
+		t.Fatalf("non-compliant count = %d, want 25", st.GetNonCompliantSandboxCount())
+	}
+	names := st.GetNonCompliantSandboxes()
+	if len(names) != 20 {
+		t.Fatalf("non-compliant names = %d, want a sample of 20", len(names))
+	}
+	for i, n := range names {
+		if want := fmt.Sprintf("big-sandbox-%02d", i); n != want {
+			t.Fatalf("names[%d] = %q, want %q (first 20 in sorted order)", i, n, want)
+		}
+	}
+
+	// A count change alone is a change of the entry: one more non-compliant
+	// sandbox that sorts after the sample is written.
+	writes := len(policies.updates)
+	extra := pods[0].DeepCopy()
+	extra.Name = "big-sandbox-99"
+	extra.ResourceVersion = ""
+	if _, err := kube.CoreV1().Pods(extra.Namespace).Create(ctx, extra, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ReconcileOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(policies.updates) != writes+1 {
+		t.Fatalf("updates = %d, want %d: a count-only change must be written", len(policies.updates), writes+1)
+	}
+	st = policies.updates[writes].GetGatewayStatuses()[0]
+	if st.GetNonCompliantSandboxCount() != 26 || len(st.GetNonCompliantSandboxes()) != 20 {
+		t.Fatalf("after one more sandbox: count = %d names = %d, want 26 and 20", st.GetNonCompliantSandboxCount(), len(st.GetNonCompliantSandboxes()))
+	}
+}
+
 // Verifies: PLAT-PGP-08.03, CTRL-CORE-22.04
 func TestPolicyBundleUsesSettingsProvidedDefaults(t *testing.T) {
 	r, policies, kube := newTestPolicyReconciler(t)

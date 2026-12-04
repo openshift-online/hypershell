@@ -2,6 +2,7 @@ package authz_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -164,4 +165,64 @@ func TestRolloutMigrationDropsEntriesOfDeletedGateways(t *testing.T) {
 
 	Expect(platformGatewayPolicies.MigrateRolloutTable(g2)).To(Succeed(), "the migration is idempotent")
 	Expect(rolloutRows(t, p.GetId())).To(Equal(rows))
+}
+
+// Verifies: PLAT-PGP-16.02
+func TestPolicyRolloutNonCompliantCountIsStoredIndependentlyOfNames(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	spoke := registerSpoke(t, h, client)
+	owner := newPrincipal(t, h, "pgnc-owner-"+short(), realmRoles("gateway:creator"))
+	gw := createGateway(t, client, owner, spoke.clusterID)
+	policyAdmin := newPrincipal(t, h, "pgnc-admin-"+short(), nil)
+	grantPolicyAdmin(t, h, client, policyAdmin)
+
+	policy, _, err := createPolicy(t, client, policyAdmin, "noncompliant-count", cpuMaxCedar)
+	Expect(err).NotTo(HaveOccurred(), test.APIErrorReason(err))
+
+	cp := pb.NewPlatformGatewayPolicyServiceClient(spoke.conn)
+	write := func(count int32, names []string) {
+		_, err := cp.UpdatePlatformGatewayPolicyStatus(context.Background(), &pb.UpdatePlatformGatewayPolicyStatusRequest{
+			Id: policy.GetId(),
+			GatewayStatuses: []*pb.PlatformGatewayPolicyGatewayStatus{{
+				GatewayId: *gw.Id, Condition: "Applied", Revision: "rev-1", AppliedRevision: "rev-1", EffectiveMode: "enforce",
+				NonCompliantSandboxCount: count, NonCompliantSandboxes: names,
+			}},
+		})
+		Expect(err).NotTo(HaveOccurred())
+	}
+	row := func() *openapi.PlatformGatewayPolicyGatewayStatus {
+		list, _, err := client.DefaultAPI.ListPlatformGatewayPolicyGateways(policyAdmin.rest, policy.GetId()).Execute()
+		Expect(err).NotTo(HaveOccurred(), test.APIErrorReason(err))
+		Expect(list.GetItems()).To(HaveLen(1))
+		return &list.GetItems()[0]
+	}
+	names := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("sandbox-%02d", i)
+		}
+		return out
+	}
+
+	// 25 non-compliant sandboxes: the control plane sends count 25 and a
+	// sample of 20 names; the count is presented as written.
+	write(25, names(20))
+	got := row()
+	Expect(got.GetNonCompliantSandboxCount()).To(Equal(int32(25)))
+	Expect(got.GetNonCompliantSandboxes()).To(Equal(names(20)))
+
+	// A count change alone is stored even when the sample is unchanged.
+	write(40, names(20))
+	Expect(row().GetNonCompliantSandboxCount()).To(Equal(int32(40)))
+
+	// More than 20 names are trimmed to the sample; the count is kept.
+	write(30, names(25))
+	got = row()
+	Expect(got.GetNonCompliantSandboxCount()).To(Equal(int32(30)))
+	Expect(got.GetNonCompliantSandboxes()).To(HaveLen(20))
+
+	// A writer that predates the count field (count 0 with names) reports at
+	// least the number of names it sent.
+	write(0, names(3))
+	Expect(row().GetNonCompliantSandboxCount()).To(Equal(int32(3)))
 }
