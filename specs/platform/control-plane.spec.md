@@ -1517,7 +1517,7 @@ store and key-encryption key from the settings in GTW-BKP-04.
 
 ## Known Limitations
 
-- **Service-account provisioner is hub-local.** The API server reaches the internal OpenShellGatewayServiceAccount provisioner at one in-cluster address, so only the control plane co-located with the hub can serve it. Gateways hosted on a remote cluster cannot yet have service accounts provisioned; see the Non-Goals of `hub-grpc-tls.spec.md`.
+- **Service-account provisioner is hub-local.** The API server reaches the internal OpenShellGatewayServiceAccount provisioner at one in-cluster address, so the provisioner runs only on the control plane co-located with the hub. It serves gateways on every ManagedCluster of the hub: client creation is a realm operation, and workspace calls follow `default-workspace-membership-bootstrap.spec.md` GTW-BOOT-09. See the Non-Goals of `hub-grpc-tls.spec.md`.
 
 ## Design Decisions
 
