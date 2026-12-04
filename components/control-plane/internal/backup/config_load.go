@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net"
@@ -146,12 +147,21 @@ func LoadConfig(getenv func(string) string, capabilities []string) (*Config, err
 			errs = append(errs, fmt.Errorf("projected IAM token file %s (%s) is missing", cfg.ControllerIAMTokenFile, EnvIAMTokenFile))
 		}
 	case KEKProviderSecret:
-		if _, err := ReadKEKFile(filepath.Join(cfg.KEKDir, KEKFileName)); err != nil {
+		controllerKEK, err := ReadKEKFile(filepath.Join(cfg.KEKDir, KEKFileName))
+		if err != nil {
 			errs = append(errs, fmt.Errorf("the Secret hypershell-backup-kek mounted at %s is missing or invalid (%s)", cfg.KEKDir, EnvKEKDir))
 		}
-		if _, err := ReadKEKFile(filepath.Join(cfg.AgentKEKDir, KEKFileName)); err != nil {
+		agentKEK, err := ReadKEKFile(filepath.Join(cfg.AgentKEKDir, KEKFileName))
+		if err != nil {
 			errs = append(errs, fmt.Errorf("the Secret hypershell-backup-agent-kek mounted at %s is missing or invalid (%s)", cfg.AgentKEKDir, EnvAgentKEKDir))
 		}
+		// One key per sealing party (GTW-BKP-04, GTW-BKP-06): with the same
+		// key the controller could unwrap provider-secrets data keys.
+		if controllerKEK != nil && agentKEK != nil && subtle.ConstantTimeCompare(controllerKEK, agentKEK) == 1 {
+			errs = append(errs, fmt.Errorf("the Secrets hypershell-backup-kek (%s) and hypershell-backup-agent-kek (%s) must hold different keys", EnvKEKDir, EnvAgentKEKDir))
+		}
+		Zero(controllerKEK)
+		Zero(agentKEK)
 	default:
 		errs = append(errs, fmt.Errorf("%s must be %q or %q", EnvKEKProvider, KEKProviderKeyProtect, KEKProviderSecret))
 	}

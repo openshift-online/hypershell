@@ -28,9 +28,8 @@ func newFixture(t *testing.T, provider string) configFixture {
 	}
 	_ = os.WriteFile(filepath.Join(store, StoreAccessKeyIDFile), []byte("ak"), 0o600)
 	_ = os.WriteFile(filepath.Join(store, StoreSecretAccessKeyFile), []byte("sk"), 0o600)
-	k := base64.StdEncoding.EncodeToString(make([]byte, DataKeySize))
-	_ = os.WriteFile(filepath.Join(kek, KEKFileName), []byte(k), 0o600)
-	_ = os.WriteFile(filepath.Join(agent, KEKFileName), []byte(k), 0o600)
+	_ = os.WriteFile(filepath.Join(kek, KEKFileName), []byte(testKEK(1)), 0o600)
+	_ = os.WriteFile(filepath.Join(agent, KEKFileName), []byte(testKEK(2)), 0o600)
 	token := filepath.Join(root, "iam-token")
 	_ = os.WriteFile(token, []byte("jwt"), 0o600)
 	env := map[string]string{
@@ -54,6 +53,15 @@ func newFixture(t *testing.T, provider string) configFixture {
 		env[EnvAgentProfileID] = "Profile-a"
 	}
 	return configFixture{env: env, caps: []string{"provider/ibm", backupcontract.CapabilityGatewayBackup}}
+}
+
+// testKEK is a base64 KEK file whose bytes are all seed.
+func testKEK(seed byte) string {
+	key := make([]byte, DataKeySize)
+	for i := range key {
+		key[i] = seed
+	}
+	return base64.StdEncoding.EncodeToString(key)
 }
 
 func (f configFixture) load() (*Config, error) {
@@ -132,5 +140,21 @@ func TestLoadConfigSecretModeFiles(t *testing.T) {
 	f.env[EnvKEKProvider] = "vault"
 	if _, err := f.load(); err == nil || !strings.Contains(err.Error(), EnvKEKProvider) {
 		t.Fatalf("invalid provider: %v", err)
+	}
+}
+
+// In secret mode the controller and the agent each need their own key: with
+// one shared key the controller could unwrap provider-secrets data keys.
+func TestLoadConfigSecretModeRejectsASharedKEK(t *testing.T) {
+	f := newFixture(t, KEKProviderSecret)
+	shared := testKEK(7)
+	_ = os.WriteFile(filepath.Join(f.env[EnvKEKDir], KEKFileName), []byte(shared), 0o600)
+	_ = os.WriteFile(filepath.Join(f.env[EnvAgentKEKDir], KEKFileName), []byte(shared+"\n"), 0o600)
+	_, err := f.load()
+	if err == nil || !strings.Contains(err.Error(), "must hold different keys") {
+		t.Fatalf("shared KEK: %v", err)
+	}
+	if strings.Contains(err.Error(), shared) {
+		t.Fatal("error leaked key material")
 	}
 }

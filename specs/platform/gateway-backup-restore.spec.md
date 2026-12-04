@@ -195,7 +195,7 @@ backup store is configured.
 | `HYPERSHELL_BACKUP_IAM_TOKEN_URL` | required for `keyprotect` | IAM token endpoint the controller and the backup agent exchange their tokens at, for example `https://private.iam.cloud.ibm.com/identity/token` |
 | `HYPERSHELL_BACKUP_CONTROLLER_PROFILE_ID`, `HYPERSHELL_BACKUP_AGENT_PROFILE_ID` | required for `keyprotect` | IBM trusted profiles the controller and the backup agent (GTW-BKP-06) exchange their projected ServiceAccount tokens (audience `iam`) for to call Key Protect. No API key is stored |
 | `HYPERSHELL_BACKUP_AGENT_EGRESS_CIDRS` | required when the bucket is set | Comma-separated CIDRs the backup agent may reach besides the in-cluster Vault service and DNS: the backup store, Key Protect, and IAM token endpoints. A NetworkPolicy matches addresses, not host names |
-| Secrets `hypershell-backup-kek` and `hypershell-backup-agent-kek` | required for `secret` | Mounted at `/etc/hypershell/backup-kek` and `/etc/hypershell/backup-agent-kek`, file `kek`: 32 random bytes, base64 encoded, one per sealing party. For local and test environments only |
+| Secrets `hypershell-backup-kek` and `hypershell-backup-agent-kek` | required for `secret` | Mounted at `/etc/hypershell/backup-kek` and `/etc/hypershell/backup-agent-kek`, file `kek`: 32 random bytes, base64 encoded, one per sealing party; the two keys SHALL differ. For local and test environments only |
 
 The controller SHALL validate these settings at startup and report a configuration
 error naming each missing or invalid setting. It SHALL re-read the mounted
