@@ -128,7 +128,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `OSG-CON` | `platform/openshell-gateway-console.spec.md` | 10 |
-| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 17 |
+| `OSG-CORE` | `platform/openshell-gateway.spec.md` | 18 |
 | `OSG-CRED` | `platform/openshell-gateway-credentials.spec.md` | 12 |
 | `OSG-DBS` | `platform/openshell-gateway-database.spec.md` | 12 |
 | `OSG-HELM` | `platform/openshell-gateway-helm-adoption.spec.md` | 4 |
@@ -156,6 +156,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
 | `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 21 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 18 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL

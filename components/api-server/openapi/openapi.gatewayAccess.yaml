@@ -229,11 +229,16 @@ components:
     GatewayAccessGrantRequest:
       type: object
       additionalProperties: false
-      required: [username, role]
+      required: [role]
+      description: Give exactly one of username and service_account_id.
       properties:
         username:
           type: string
           minLength: 1
+        service_account_id:
+          type: string
+          minLength: 1
+          description: ID of a PlatformServiceAccount to grant the role to, in place of username
         subject:
           type: string
           description: Optional Keycloak subject reference returned by the directory search
@@ -274,6 +279,9 @@ components:
           nullable: true
         role:
           $ref: '#/components/schemas/GatewayAccessRole'
+        service_account_id:
+          type: string
+          description: Set when the grant belongs to a PlatformServiceAccount
         granted_at:
           type: string
           format: date-time

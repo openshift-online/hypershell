@@ -1046,6 +1046,503 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Keycloak provisioning or lifecycle verification is unavailable
       summary: Change an OpenShell gateway service account's role
+  /api/hypershell/v1/platform_service_accounts:
+    get:
+      description: |
+        Return the platform service accounts the caller owns. A platform administrator sees every account.
+      operationId: listPlatformServiceAccounts
+      parameters:
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return
+        explode: true
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 100
+          minimum: 0
+          type: integer
+        style: form
+      - in: query
+        name: status
+        required: false
+        schema:
+          $ref: "#/components/schemas/OpenShellGatewayServiceAccountStatus"
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Exact cost center to filter by
+        in: query
+        name: cost_center
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: sort
+        required: false
+        schema:
+          default: created_at
+          enum:
+          - name
+          - role
+          - status
+          - expires_at
+          - created_at
+          type: string
+      - in: query
+        name: order
+        required: false
+        schema:
+          default: desc
+          enum:
+          - asc
+          - desc
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountList"
+          description: Visible platform service accounts
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      summary: List platform service accounts
+    post:
+      description: |
+        Create the account and its Keycloak client in one request. The client secret is returned once, in this response only.
+      operationId: createPlatformServiceAccount
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformServiceAccountCreateRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountSecretResponse"
+          description: Account created; the credential is returned once
+          headers:
+            Cache-Control:
+              description: Prevent storage of the one-time credential response
+              schema:
+                example: no-store
+                type: string
+            Pragma:
+              description: Prevent legacy caches from storing the response
+              schema:
+                example: no-cache
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Keycloak provisioning or lifecycle verification is unavailable
+      summary: Create a platform service account
+  /api/hypershell/v1/platform_service_accounts/{id}:
+    delete:
+      description: |
+        Rejected with 409 while the account is the only owner of a gateway.
+      operationId: deletePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Deletion is persisted and cleanup is still pending
+        "204":
+          description: Keycloak client removed and account soft-deleted
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Delete a platform service account
+    get:
+      operationId: getPlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountGetResponse"
+          description: Account metadata and non-secret connection details
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      summary: Get a platform service account
+    patch:
+      description: |
+        Only the fields present in the body change. An empty description or cost center clears the stored value.
+      operationId: updatePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformServiceAccountPatchRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Updated account
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: "Change the name, description or cost center"
+  /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret:
+    post:
+      description: |
+        The old secret stops working at once. The new secret is returned once, in this response only.
+      operationId: regeneratePlatformServiceAccountSecret
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountSecretResponse"
+          description: New credential
+          headers:
+            Cache-Control:
+              description: Prevent storage of the one-time credential response
+              schema:
+                example: no-store
+                type: string
+            Pragma:
+              description: Prevent legacy caches from storing the response
+              schema:
+                example: no-cache
+                type: string
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Keycloak provisioning or lifecycle verification is unavailable
+      summary: Replace the client secret
+  /api/hypershell/v1/platform_service_accounts/{id}/disable:
+    post:
+      operationId: disablePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Keycloak client disabled
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Disablement is persisted and Keycloak convergence is pending
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Stop the account from obtaining tokens
+  /api/hypershell/v1/platform_service_accounts/{id}/enable:
+    post:
+      operationId: enablePlatformServiceAccount
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Keycloak client enabled
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccount"
+          description: Enablement is persisted and Keycloak convergence is pending
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Let a disabled account obtain tokens again
+  /api/hypershell/v1/platform_service_accounts/{id}/owners:
+    get:
+      operationId: listPlatformServiceAccountOwners
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwnerList"
+          description: Owners
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: List the owners of a platform service account
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
+    delete:
+      description: Rejected with 409 when the user is the only remaining owner.
+      operationId: removePlatformServiceAccountOwner
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: User ID of the owner
+        in: path
+        name: user_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: The user is no longer an owner
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+      summary: Remove an owner
+    put:
+      description: |
+        Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user.
+      operationId: addPlatformServiceAccountOwner
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: User ID of the owner
+        in: path
+        name: user_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          description: The user is an owner
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: Add an owner
   /api/hypershell/v1/roles:
     get:
       operationId: listRoles
@@ -1695,7 +2192,7 @@ paths:
         required: true
         schema:
           type: string
-      - description: HyperShell User ID
+      - description: User ID of the owner
         in: path
         name: user_id
         required: true
@@ -1730,7 +2227,7 @@ paths:
         required: true
         schema:
           type: string
-      - description: HyperShell User ID
+      - description: User ID of the owner
         in: path
         name: user_id
         required: true
@@ -4872,6 +5369,20 @@ components:
       required: true
       schema:
         type: string
+    costCenter:
+      description: Exact cost center to filter by
+      in: query
+      name: cost_center
+      required: false
+      schema:
+        type: string
+    userId:
+      description: User ID of the owner
+      in: path
+      name: user_id
+      required: true
+      schema:
+        type: string
     role:
       description: Filter by console role tier
       in: query
@@ -4886,13 +5397,6 @@ components:
       required: false
       schema:
         minLength: 1
-        type: string
-    userId:
-      description: HyperShell User ID
-      in: path
-      name: user_id
-      required: true
-      schema:
         type: string
   responses:
     UnauthorizedError:
@@ -6107,6 +6611,348 @@ components:
       required:
       - status
       type: object
+    PlatformServiceAccountCreateRequest:
+      additionalProperties: false
+      example:
+        cost_center: cost_center
+        name: name
+        description: description
+      properties:
+        name:
+          maxLength: 128
+          minLength: 1
+          type: string
+        description:
+          maxLength: 1024
+          nullable: true
+          type: string
+        cost_center:
+          description: Cost center the account's gateway costs are reported under
+          maxLength: 64
+          minLength: 1
+          nullable: true
+          pattern: "^[A-Za-z0-9._-]+$"
+          type: string
+      required:
+      - name
+      type: object
+    PlatformServiceAccountPatchRequest:
+      additionalProperties: false
+      example:
+        cost_center: cost_center
+        name: name
+        description: description
+      properties:
+        name:
+          maxLength: 128
+          minLength: 1
+          type: string
+        description:
+          description: An empty string clears the description
+          maxLength: 1024
+          type: string
+        cost_center:
+          description: An empty string clears the cost center
+          maxLength: 64
+          pattern: "^[A-Za-z0-9._-]*$"
+          type: string
+      type: object
+    PlatformServiceAccount:
+      example:
+        subject: subject
+        disabled_at: 2000-01-23T04:56:07.000+00:00
+        description: description
+        created_at: 2000-01-23T04:56:07.000+00:00
+        created_by_user_id: created_by_user_id
+        client_id: client_id
+        secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        cost_center: cost_center
+        user_id: user_id
+        name: name
+        id: id
+        last_error: last_error
+        status: provisioning
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          nullable: true
+          type: string
+        cost_center:
+          nullable: true
+          type: string
+        status:
+          enum:
+          - provisioning
+          - ready
+          - degraded
+          - disabled
+          - deleting
+          - error
+          type: string
+        user_id:
+          description: The HyperShell user that represents this account in role bindings
+            and gateway ownership
+          nullable: true
+          type: string
+        created_by_user_id:
+          type: string
+        client_id:
+          type: string
+        subject:
+          type: string
+        secret_generated_at:
+          format: date-time
+          nullable: true
+          type: string
+        disabled_at:
+          format: date-time
+          nullable: true
+          type: string
+        last_error:
+          nullable: true
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+      - client_id
+      - created_at
+      - created_by_user_id
+      - id
+      - name
+      - status
+      - subject
+      - updated_at
+      type: object
+    PlatformServiceAccountConnection:
+      example:
+        grant_type: client_credentials
+        management_scope: management_scope
+        access_token_lifetime_seconds: 72
+        issuer: https://openapi-generator.tech
+        client_id: client_id
+        token_endpoint: https://openapi-generator.tech
+      properties:
+        issuer:
+          format: uri
+          type: string
+        token_endpoint:
+          format: uri
+          type: string
+        grant_type:
+          enum:
+          - client_credentials
+          type: string
+        client_id:
+          type: string
+        management_scope:
+          description: Scope to request for a token that the HyperShell API accepts
+          type: string
+        access_token_lifetime_seconds:
+          maximum: 900
+          minimum: 1
+          type: integer
+      required:
+      - access_token_lifetime_seconds
+      - client_id
+      - grant_type
+      - issuer
+      - management_scope
+      - token_endpoint
+      type: object
+    PlatformServiceAccountCredential:
+      example:
+        grant_type: client_credentials
+        management_scope: management_scope
+        client_secret: client_secret
+        access_token_lifetime_seconds: 72
+        issuer: https://openapi-generator.tech
+        client_id: client_id
+        token_endpoint: https://openapi-generator.tech
+      properties:
+        issuer:
+          format: uri
+          type: string
+        token_endpoint:
+          format: uri
+          type: string
+        grant_type:
+          enum:
+          - client_credentials
+          type: string
+        client_id:
+          type: string
+        client_secret:
+          format: password
+          readOnly: true
+          type: string
+          x-sensitive: true
+        management_scope:
+          type: string
+        access_token_lifetime_seconds:
+          maximum: 900
+          minimum: 1
+          type: integer
+      required:
+      - access_token_lifetime_seconds
+      - client_id
+      - client_secret
+      - grant_type
+      - issuer
+      - management_scope
+      - token_endpoint
+      type: object
+    PlatformServiceAccountGetResponse:
+      allOf:
+      - $ref: "#/components/schemas/PlatformServiceAccount"
+      - properties:
+          connection:
+            $ref: "#/components/schemas/PlatformServiceAccountConnection"
+        required:
+        - connection
+        type: object
+      example:
+        subject: subject
+        disabled_at: 2000-01-23T04:56:07.000+00:00
+        description: description
+        created_at: 2000-01-23T04:56:07.000+00:00
+        created_by_user_id: created_by_user_id
+        client_id: client_id
+        secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        cost_center: cost_center
+        user_id: user_id
+        name: name
+        connection:
+          grant_type: client_credentials
+          management_scope: management_scope
+          access_token_lifetime_seconds: 72
+          issuer: https://openapi-generator.tech
+          client_id: client_id
+          token_endpoint: https://openapi-generator.tech
+        id: id
+        last_error: last_error
+        status: provisioning
+    PlatformServiceAccountSecretResponse:
+      allOf:
+      - $ref: "#/components/schemas/PlatformServiceAccount"
+      - properties:
+          credential:
+            $ref: "#/components/schemas/PlatformServiceAccountCredential"
+        required:
+        - credential
+        type: object
+      example:
+        subject: subject
+        disabled_at: 2000-01-23T04:56:07.000+00:00
+        description: description
+        created_at: 2000-01-23T04:56:07.000+00:00
+        created_by_user_id: created_by_user_id
+        client_id: client_id
+        secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        credential:
+          grant_type: client_credentials
+          management_scope: management_scope
+          client_secret: client_secret
+          access_token_lifetime_seconds: 72
+          issuer: https://openapi-generator.tech
+          client_id: client_id
+          token_endpoint: https://openapi-generator.tech
+        cost_center: cost_center
+        user_id: user_id
+        name: name
+        id: id
+        last_error: last_error
+        status: provisioning
+    PlatformServiceAccountList:
+      example:
+        total: 1
+        size: 6
+        page: 0
+        items:
+        - subject: subject
+          disabled_at: 2000-01-23T04:56:07.000+00:00
+          description: description
+          created_at: 2000-01-23T04:56:07.000+00:00
+          created_by_user_id: created_by_user_id
+          client_id: client_id
+          secret_generated_at: 2000-01-23T04:56:07.000+00:00
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          cost_center: cost_center
+          user_id: user_id
+          name: name
+          id: id
+          last_error: last_error
+          status: provisioning
+        - subject: subject
+          disabled_at: 2000-01-23T04:56:07.000+00:00
+          description: description
+          created_at: 2000-01-23T04:56:07.000+00:00
+          created_by_user_id: created_by_user_id
+          client_id: client_id
+          secret_generated_at: 2000-01-23T04:56:07.000+00:00
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          cost_center: cost_center
+          user_id: user_id
+          name: name
+          id: id
+          last_error: last_error
+          status: provisioning
+      properties:
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          format: int64
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccount"
+          type: array
+      required:
+      - items
+      - page
+      - size
+      - total
+      type: object
+    PlatformServiceAccountOwner:
+      example:
+        user_id: user_id
+        created_at: 2000-01-23T04:56:07.000+00:00
+      properties:
+        user_id:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+      required:
+      - created_at
+      - user_id
+      type: object
+    PlatformServiceAccountOwnerList:
+      example:
+        items:
+        - user_id: user_id
+          created_at: 2000-01-23T04:56:07.000+00:00
+        - user_id: user_id
+          created_at: 2000-01-23T04:56:07.000+00:00
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          type: array
+      required:
+      - items
+      type: object
     Role:
       allOf:
       - $ref: "#/components/schemas/ObjectReference"
@@ -6305,13 +7151,20 @@ components:
       type: string
     GatewayAccessGrantRequest:
       additionalProperties: false
+      description: Give exactly one of username and service_account_id.
       example:
         role: owner
         skip_default_workspace_bootstrap: false
         subject: subject
+        service_account_id: service_account_id
         username: username
       properties:
         username:
+          minLength: 1
+          type: string
+        service_account_id:
+          description: "ID of a PlatformServiceAccount to grant the role to, in place\
+            \ of username"
           minLength: 1
           type: string
         subject:
@@ -6327,7 +7180,6 @@ components:
           type: boolean
       required:
       - role
-      - username
       type: object
     GatewayAccessChangeRoleRequest:
       additionalProperties: false
@@ -6349,6 +7201,7 @@ components:
         workspaces:
         - workspaces
         - workspaces
+        service_account_id: service_account_id
         email: email
         username: username
       properties:
@@ -6366,6 +7219,9 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/GatewayAccessRole"
+        service_account_id:
+          description: Set when the grant belongs to a PlatformServiceAccount
+          type: string
         granted_at:
           format: date-time
           type: string
@@ -6395,6 +7251,7 @@ components:
         workspaces:
         - workspaces
         - workspaces
+        service_account_id: service_account_id
         email: email
         username: username
     GatewayAccessCapabilities:
@@ -6438,6 +7295,7 @@ components:
           workspaces:
           - workspaces
           - workspaces
+          service_account_id: service_account_id
           email: email
           username: username
         - granted_at: 2000-01-23T04:56:07.000+00:00
@@ -6448,6 +7306,7 @@ components:
           workspaces:
           - workspaces
           - workspaces
+          service_account_id: service_account_id
           email: email
           username: username
       properties:

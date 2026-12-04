@@ -360,6 +360,8 @@ The API server SHALL expose the gauge `hypershell_gateway_billing_owner_info` on
 
 The fleet cost dashboards in hypershell-gitops join this metric to namespace cost to show cost by billing owner.
 
+The gauge `hypershell_platform_service_account_info` (labels `owner_id`, `cost_center`) joins this metric on `owner_id` to map a PlatformServiceAccount's gateway costs to its cost center. It is specified in `platform-service-accounts.spec.md`, PLAT-PSA-14.
+
 **Verification:** A unit test feeds the collector two gateways and compares the exposition, checks the label names, and checks that a query error fails the scrape. A database integration test checks the owner selection: oldest owner, viewer ignored, fallback after demotion and after revocation, a promoted viewer keeping the first grant time, the RoleBinding ID tie-break, and deleted gateways left out.
 
 #### Scenario: API-OBS-12.01 -- One series per gateway names its billing owner

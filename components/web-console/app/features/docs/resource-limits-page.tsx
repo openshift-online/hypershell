@@ -18,9 +18,8 @@ import {
   type RefusalContext,
 } from "../../application/docs/refusal-context";
 import {
+  buildBoundedResourcesSandboxCommand,
   buildDefaultResourcesSandboxCommand,
-  buildStandardResourcesSandboxCommand,
-  standardSandboxResources,
 } from "../../application/docs/runbook-commands";
 import { DocsArticle } from "./docs-article";
 import { DocsCommand } from "./docs-command";
@@ -29,12 +28,8 @@ import { docsMessages } from "./docs-messages";
 import styles from "./docs-page.module.css";
 import { RefusalDiagram } from "./refusal-diagram";
 import { useDocsSession } from "./use-docs-session";
-
-const blockedExample = [
-  "openshell sandbox create \\",
-  "  --name my-sandbox \\",
-  `  --driver-config-json '{"kubernetes":{"containers":{"agent":{"resources":{"requests":{"cpu":"8","memory":"32Gi"},"limits":{"cpu":"8","memory":"32Gi"}}}}}}'`,
-].join("\n");
+const blockedExample =
+  "openshell sandbox create --name my-sandbox --cpu 8 --memory 32Gi";
 
 /**
  * Direct-link help page for a sandbox request refused because of its CPU or
@@ -105,27 +100,12 @@ export function ResourceLimitsSurface({
           label={intl.formatMessage(docsMessages.refusalDefaultFixLabel)}
         />
         <Content component="p">
-          <FormattedMessage {...docsMessages.refusalStandardFixBody} />
+          <FormattedMessage {...docsMessages.refusalBoundedFixBody} />
         </Content>
         <DocsCommand
-          command={buildStandardResourcesSandboxCommand()}
-          label={intl.formatMessage(docsMessages.refusalStandardFixLabel)}
+          command={buildBoundedResourcesSandboxCommand()}
+          label={intl.formatMessage(docsMessages.refusalBoundedFixLabel)}
         />
-        <Content component="p">
-          <FormattedMessage
-            {...docsMessages.refusalStandardValues}
-            values={{
-              cpuLimit: <code>{standardSandboxResources.limits.cpu}</code>,
-              cpuRequest: <code>{standardSandboxResources.requests.cpu}</code>,
-              memoryLimit: (
-                <code>{standardSandboxResources.limits.memory}</code>
-              ),
-              memoryRequest: (
-                <code>{standardSandboxResources.requests.memory}</code>
-              ),
-            }}
-          />
-        </Content>
       </Stack>
       <Stack className={styles.section} hasGutter>
         <Title headingLevel="h2" size="xl">

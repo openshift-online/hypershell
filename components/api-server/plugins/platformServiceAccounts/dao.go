@@ -1,0 +1,224 @@
+package platformServiceAccounts
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type ListOptions struct {
+	Page       int
+	Size       int
+	Status     string
+	Search     string
+	CostCenter string
+	Sort       string
+	Order      string
+	// VisibleToUserID limits the list to accounts the user owns or is. Empty
+	// means no limit (platform:admin).
+	VisibleToUserID string
+}
+
+type Dao interface {
+	NameExists(ctx context.Context, name, exceptID string) (bool, error)
+	Create(ctx context.Context, account *PlatformServiceAccount) error
+	Update(ctx context.Context, account *PlatformServiceAccount) error
+	Get(ctx context.Context, id string) (*PlatformServiceAccount, error)
+	FindByUserID(ctx context.Context, userID string) (*PlatformServiceAccount, error)
+	List(ctx context.Context, options ListOptions) ([]PlatformServiceAccount, int64, error)
+	ListUnconverged(ctx context.Context, provisioningBefore time.Time, limit int) ([]PlatformServiceAccount, error)
+	SoftDelete(ctx context.Context, account *PlatformServiceAccount) error
+	SolelyOwnedGatewayIDs(ctx context.Context, userID string) ([]string, error)
+
+	IsOwner(ctx context.Context, accountID, userID string) (bool, error)
+	Owners(ctx context.Context, accountID string) ([]PlatformServiceAccountOwner, error)
+	AddOwner(ctx context.Context, accountID, userID string) error
+	// RemoveOwner deletes the owner unless it is the last one. removed is false
+	// with a nil error when the user was not an owner; lastOwner is true when
+	// the removal was refused.
+	RemoveOwner(ctx context.Context, accountID, userID string) (removed bool, lastOwner bool, err error)
+}
+
+type sqlDao struct{ sessionFactory *db.SessionFactory }
+
+func NewDao(factory *db.SessionFactory) Dao { return &sqlDao{sessionFactory: factory} }
+
+func (d *sqlDao) session(ctx context.Context) *gorm.DB { return (*d.sessionFactory).New(ctx) }
+
+func (d *sqlDao) NameExists(ctx context.Context, name, exceptID string) (bool, error) {
+	var count int64
+	query := d.session(ctx).Model(&PlatformServiceAccount{}).Where("lower(name) = lower(?)", name)
+	if exceptID != "" {
+		query = query.Where("id <> ?", exceptID)
+	}
+	err := query.Count(&count).Error
+	return count > 0, err
+}
+
+func (d *sqlDao) Create(ctx context.Context, account *PlatformServiceAccount) error {
+	if err := d.session(ctx).Omit(clause.Associations).Create(account).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return err
+	}
+	return nil
+}
+
+func (d *sqlDao) Update(ctx context.Context, account *PlatformServiceAccount) error {
+	if err := d.session(ctx).Omit(clause.Associations).Save(account).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return err
+	}
+	return nil
+}
+
+func (d *sqlDao) Get(ctx context.Context, id string) (*PlatformServiceAccount, error) {
+	var account PlatformServiceAccount
+	if err := d.session(ctx).Where("id = ?", id).Take(&account).Error; err != nil {
+		return nil, err
+	}
+	return &account, nil
+}
+
+// FindByUserID returns the account whose account user is userID, or nil when
+// the user is not a PlatformServiceAccount.
+func (d *sqlDao) FindByUserID(ctx context.Context, userID string) (*PlatformServiceAccount, error) {
+	if userID == "" {
+		return nil, nil
+	}
+	var account PlatformServiceAccount
+	err := d.session(ctx).Where("user_id = ?", userID).Take(&account).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &account, nil
+}
+
+func (d *sqlDao) List(ctx context.Context, options ListOptions) ([]PlatformServiceAccount, int64, error) {
+	query := d.session(ctx).Model(&PlatformServiceAccount{})
+	// The visibility filter is applied before paging and totals (PLAT-PSA-06).
+	if options.VisibleToUserID != "" {
+		query = query.Where("(user_id = ? OR id IN (SELECT service_account_id FROM platform_service_account_owners WHERE user_id = ?))",
+			options.VisibleToUserID, options.VisibleToUserID)
+	}
+	if options.Status != "" {
+		query = query.Where("status = ?", options.Status)
+	}
+	if options.CostCenter != "" {
+		query = query.Where("cost_center = ?", options.CostCenter)
+	}
+	if options.Search != "" {
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(options.Search)
+		pattern := "%" + escaped + "%"
+		query = query.Where(`(name ILIKE ? ESCAPE '\' OR keycloak_client_id ILIKE ? ESCAPE '\' OR subject ILIKE ? ESCAPE '\')`, pattern, pattern, pattern)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	sortColumn := map[string]string{"name": "name", "status": "status", "created_at": "created_at"}[options.Sort]
+	if sortColumn == "" {
+		sortColumn = "created_at"
+	}
+	direction := "DESC"
+	if options.Order == "asc" {
+		direction = "ASC"
+	}
+	var accounts []PlatformServiceAccount
+	offset := (options.Page - 1) * options.Size
+	if err := query.Order(sortColumn + " " + direction).Order("id " + direction).Offset(offset).Limit(options.Size).Find(&accounts).Error; err != nil {
+		return nil, 0, err
+	}
+	return accounts, total, nil
+}
+
+// ListUnconverged returns accounts whose Keycloak state may not match the
+// record: pending enable/disable, pending delete, and creates that were
+// interrupted before provisioningBefore.
+func (d *sqlDao) ListUnconverged(ctx context.Context, provisioningBefore time.Time, limit int) ([]PlatformServiceAccount, error) {
+	var accounts []PlatformServiceAccount
+	err := d.session(ctx).
+		Where("status IN ? OR (status = ? AND created_at < ?)", []string{StatusDegraded, StatusDeleting}, StatusProvisioning, provisioningBefore).
+		Order("updated_at ASC").Limit(limit).Find(&accounts).Error
+	return accounts, err
+}
+
+func (d *sqlDao) SoftDelete(ctx context.Context, account *PlatformServiceAccount) error {
+	if err := d.session(ctx).Delete(account).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return err
+	}
+	return nil
+}
+
+// SolelyOwnedGatewayIDs returns the live gateways on which userID holds
+// gateway:owner and no other live user does (PLAT-PSA-13).
+func (d *sqlDao) SolelyOwnedGatewayIDs(ctx context.Context, userID string) ([]string, error) {
+	var ids []string
+	err := d.session(ctx).Raw(`
+		SELECT DISTINCT rb.gateway_id
+		FROM role_bindings rb
+		JOIN roles r ON r.id = rb.role_id AND r.name = 'gateway:owner'
+		JOIN gateways g ON g.id = rb.gateway_id AND g.deleted_at IS NULL
+		WHERE rb.user_id = ? AND rb.deleted_at IS NULL
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM role_bindings o
+			JOIN roles r2 ON r2.id = o.role_id AND r2.name = 'gateway:owner'
+			JOIN users u ON u.id = o.user_id AND u.deleted_at IS NULL
+			WHERE o.gateway_id = rb.gateway_id AND o.user_id <> rb.user_id AND o.deleted_at IS NULL
+		  )
+		ORDER BY rb.gateway_id`, userID).Scan(&ids).Error
+	return ids, err
+}
+
+func (d *sqlDao) IsOwner(ctx context.Context, accountID, userID string) (bool, error) {
+	var count int64
+	err := d.session(ctx).Model(&PlatformServiceAccountOwner{}).
+		Where("service_account_id = ? AND user_id = ?", accountID, userID).Count(&count).Error
+	return count > 0, err
+}
+
+func (d *sqlDao) Owners(ctx context.Context, accountID string) ([]PlatformServiceAccountOwner, error) {
+	var owners []PlatformServiceAccountOwner
+	err := d.session(ctx).Where("service_account_id = ?", accountID).Order("created_at ASC").Order("user_id ASC").Find(&owners).Error
+	return owners, err
+}
+
+func (d *sqlDao) AddOwner(ctx context.Context, accountID, userID string) error {
+	owner := &PlatformServiceAccountOwner{ServiceAccountID: accountID, UserID: userID, CreatedAt: time.Now().UTC()}
+	if err := d.session(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(owner).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return err
+	}
+	return nil
+}
+
+func (d *sqlDao) RemoveOwner(ctx context.Context, accountID, userID string) (bool, bool, error) {
+	// One statement, so two concurrent removals cannot both pass a separate
+	// count check and leave the account with no owner.
+	result := d.session(ctx).Exec(`
+		DELETE FROM platform_service_account_owners
+		WHERE service_account_id = ? AND user_id = ?
+		  AND (SELECT count(*) FROM platform_service_account_owners WHERE service_account_id = ?) > 1`,
+		accountID, userID, accountID)
+	if result.Error != nil {
+		db.MarkForRollback(ctx, result.Error)
+		return false, false, result.Error
+	}
+	if result.RowsAffected > 0 {
+		return true, false, nil
+	}
+	isOwner, err := d.IsOwner(ctx, accountID, userID)
+	if err != nil {
+		return false, false, err
+	}
+	return false, isOwner, nil
+}

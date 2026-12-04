@@ -37,7 +37,6 @@ import {
   CubesIcon,
   ExclamationCircleIcon,
   ExclamationTriangleIcon,
-  ExternalLinkAltIcon,
   InProgressIcon,
   RedoIcon,
   SyncAltIcon,
@@ -85,6 +84,7 @@ import { useDelivery } from "../../query/hooks";
 import { useRouter } from "../../routing/router";
 import {
   BundleName,
+  ExternalLink,
   RichText,
   SOURCE_LABEL,
   STATE_LABEL,
@@ -991,29 +991,6 @@ const STEP_VARIANT: Readonly<
   unknown: "default",
 };
 
-function ExternalLink({
-  href,
-  children,
-}: {
-  readonly href: string;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <Button
-      component="a"
-      href={href}
-      icon={<ExternalLinkAltIcon />}
-      iconPosition="end"
-      isInline
-      rel="noopener noreferrer"
-      target="_blank"
-      variant="link"
-    >
-      {children}
-    </Button>
-  );
-}
-
 /**
  * The description of one stepper step: its state's time (FLT-DLV-19), the
  * Release step's bundle, the Renovate pull request's opening time
@@ -1763,11 +1740,13 @@ function SourceAlerts({ data }: { readonly data: DeliveryData }) {
             ? intl.formatMessage(m.environmentStages)
             : key === "history"
               ? intl.formatMessage(m.historyStages)
-              : intl.formatList(
-                  SOURCE_STAGES[key].map((k) =>
-                    stageLabel(intl, { key: k, group: null }),
-                  ),
-                );
+              : key === "queue"
+                ? intl.formatMessage(m.queueStages)
+                : intl.formatList(
+                    SOURCE_STAGES[key].map((k) =>
+                      stageLabel(intl, { key: k, group: null }),
+                    ),
+                  );
         const title =
           status.never || status.lastSuccess === null
             ? intl.formatMessage(m.sourceNeverTitle, { source })
