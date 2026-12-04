@@ -110,8 +110,10 @@ func TestRESTGatewayBackupAndRestoreArePlatformAdminOnly(t *testing.T) {
 	// The control plane runs the backup; the owner deletes the gateway and its
 	// control plane finalizes the deletion.
 	cpA := pb.NewGatewayBackupServiceClient(w.a.conn)
-	_, err = cpA.UpdateGatewayBackupStatus(ctx, &pb.UpdateGatewayBackupStatusRequest{Id: backup.GetId(), Phase: "Succeeded"})
-	Expect(err).NotTo(HaveOccurred())
+	for _, phase := range []string{"Running", "Succeeded"} {
+		_, err = cpA.UpdateGatewayBackupStatus(ctx, &pb.UpdateGatewayBackupStatusRequest{Id: backup.GetId(), Phase: phase})
+		Expect(err).NotTo(HaveOccurred())
+	}
 	_, err = pb.NewGatewayServiceClient(w.owner.conn).DeleteGateway(ctx, &pb.DeleteGatewayRequest{Id: w.gatewayID})
 	Expect(err).NotTo(HaveOccurred())
 	_, err = pb.NewGatewayServiceClient(w.a.conn).FinalizeGatewayDeletion(ctx, &pb.FinalizeGatewayDeletionRequest{Id: w.gatewayID})
@@ -234,8 +236,10 @@ func TestGRPCGatewayBackupAndRestoreAreScopedToTheControlPlanesCluster(t *testin
 	// The destination may reactivate only while the restore is Restoring.
 	_, err = rsB.ReactivateGateway(ctx, reactivate)
 	Expect(grpcCode(err)).To(Equal(codes.PermissionDenied), "reactivate a pending restore: %v", err)
-	_, err = rsB.UpdateGatewayRestoreStatus(ctx, &pb.UpdateGatewayRestoreStatusRequest{Id: restore.GetId(), Phase: "Restoring"})
-	Expect(err).NotTo(HaveOccurred())
+	for _, phase := range []string{"Verifying", "Restoring"} {
+		_, err = rsB.UpdateGatewayRestoreStatus(ctx, &pb.UpdateGatewayRestoreStatusRequest{Id: restore.GetId(), Phase: phase})
+		Expect(err).NotTo(HaveOccurred())
+	}
 	_, err = rsA.ReactivateGateway(ctx, reactivate)
 	Expect(grpcCode(err)).To(Equal(codes.PermissionDenied), "a foreign control plane reactivated the gateway: %v", err)
 	_, err = pb.NewGatewayRestoreServiceClient(w.admin.conn).ReactivateGateway(ctx, reactivate)

@@ -410,10 +410,13 @@ func authorizeControlPlaneBackupGRPC(ctx context.Context, clusterID, method stri
 }
 
 // authorizeControlPlaneRestoreGRPC holds a control plane to the GatewayRestores
-// whose destination is its own cluster (SEC-RBAC-37). The status write-back is
-// allowed in any phase; reactivation and the service-account restore steps only
-// while the restore is Restoring, so a finished or failed restore cannot be used
-// to undelete a gateway or rewrite its grants.
+// whose destination is its own cluster (SEC-RBAC-37). For the status
+// write-back this interceptor checks only the cluster; the gatewayRestores
+// service then accepts only the allowed phase transitions under the restore's
+// row lock and keeps a finished restore frozen. Reactivation and the
+// service-account restore steps are authorized only while the restore is
+// Restoring, so a finished or failed restore cannot be used to undelete a
+// gateway or rewrite its grants.
 func authorizeControlPlaneRestoreGRPC(ctx context.Context, clusterID, method string, req interface{}, gateways GatewayClusterResolver) error {
 	switch method {
 	case "ListGatewayRestores", "WatchGatewayRestores":

@@ -137,7 +137,7 @@ func TestGatewayBackupStatusAndSnapshotOverGRPC(t *testing.T) {
 
 	// The snapshot is served only while the backup is Running.
 	_, err := bc.GetGatewayBackupSnapshot(ctx, &pb.GetGatewayBackupSnapshotRequest{BackupId: backup.ID})
-	Expect(status.Code(err)).To(Equal(codes.AlreadyExists), "snapshot of a pending backup: %v", err)
+	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition), "snapshot of a pending backup: %v", err)
 
 	_, err = bc.UpdateGatewayBackupStatus(ctx, &pb.UpdateGatewayBackupStatusRequest{Id: backup.ID, Phase: "Exploded"})
 	Expect(status.Code(err)).To(Equal(codes.InvalidArgument))
@@ -161,6 +161,12 @@ func TestGatewayBackupStatusAndSnapshotOverGRPC(t *testing.T) {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(updated.GetGatewayBackup().GetPhase()).To(Equal(gatewayBackups.PhaseSucceeded))
 	Expect(updated.GetGatewayBackup().GetManifestJson()).To(MatchJSON(manifest))
+
+	// A finished backup is frozen: the API server refuses any further phase,
+	// naming both phases.
+	_, err = bc.UpdateGatewayBackupStatus(ctx, &pb.UpdateGatewayBackupStatusRequest{Id: backup.ID, Phase: gatewayBackups.PhaseRunning})
+	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition), "Succeeded to Running: %v", err)
+	Expect(status.Convert(err).Message()).To(And(ContainSubstring("Succeeded"), ContainSubstring("Running")))
 
 	list, err := bc.ListGatewayBackups(ctx, &pb.ListGatewayBackupsRequest{ClusterId: &clusterID})
 	Expect(err).NotTo(HaveOccurred())

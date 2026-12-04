@@ -36,6 +36,9 @@ type Snapshot struct {
 type GatewayBackupService interface {
 	Get(ctx context.Context, id string) (*GatewayBackup, *errors.ServiceError)
 	GetUnscoped(ctx context.Context, id string) (*GatewayBackup, *errors.ServiceError)
+	// GetForUpdate reads a live backup and locks its row for the rest of the
+	// caller's transaction (see GatewayBackupDao.GetForUpdate).
+	GetForUpdate(ctx context.Context, id string) (*GatewayBackup, *errors.ServiceError)
 	Create(ctx context.Context, gatewayID string) (*GatewayBackup, *errors.ServiceError)
 	UpdateStatus(ctx context.Context, id string, update StatusUpdate) (*GatewayBackup, *errors.ServiceError)
 	Delete(ctx context.Context, id string) *errors.ServiceError
@@ -64,6 +67,14 @@ func (s *sqlGatewayBackupService) Get(ctx context.Context, id string) (*GatewayB
 
 func (s *sqlGatewayBackupService) GetUnscoped(ctx context.Context, id string) (*GatewayBackup, *errors.ServiceError) {
 	item, err := s.dao.GetUnscoped(ctx, id)
+	if err != nil {
+		return nil, services.HandleGetError("GatewayBackup", "id", id, err)
+	}
+	return item, nil
+}
+
+func (s *sqlGatewayBackupService) GetForUpdate(ctx context.Context, id string) (*GatewayBackup, *errors.ServiceError) {
+	item, err := s.dao.GetForUpdate(ctx, id)
 	if err != nil {
 		return nil, services.HandleGetError("GatewayBackup", "id", id, err)
 	}
@@ -103,13 +114,18 @@ func (s *sqlGatewayBackupService) Create(ctx context.Context, gatewayID string) 
 }
 
 // UpdateStatus applies the control plane's status write-back (GTW-BKP-08).
+// Under the row lock it accepts only the allowed phase transitions
+// (BackupTransitionAllowed); a finished backup does not change.
 func (s *sqlGatewayBackupService) UpdateStatus(ctx context.Context, id string, update StatusUpdate) (*GatewayBackup, *errors.ServiceError) {
 	if !IsBackupPhase(update.Phase) {
 		return nil, errors.Validation("phase %q is not a backup phase", update.Phase)
 	}
-	found, svcErr := s.Get(ctx, id)
+	found, svcErr := s.GetForUpdate(ctx, id)
 	if svcErr != nil {
 		return nil, svcErr
+	}
+	if !BackupTransitionAllowed(found.Phase, update.Phase) {
+		return nil, errors.Conflict("backup %s cannot move from phase %s to phase %s", id, found.Phase, update.Phase)
 	}
 	if update.Manifest != nil && *update.Manifest != "" && !json.Valid([]byte(*update.Manifest)) {
 		return nil, errors.Validation("manifest is not valid JSON")
@@ -137,9 +153,11 @@ func (s *sqlGatewayBackupService) UpdateStatus(ctx context.Context, id string, u
 
 // Delete soft-deletes the record; the backup's controller then removes the
 // stored objects (GTW-BKP-15). It is refused while a restore of the backup is
-// running or has sandbox rebuilds open.
+// running or has sandbox rebuilds open. It holds the backup's row lock, which
+// a restore create also takes, so a restore created concurrently is either
+// seen here or finds the backup deleted.
 func (s *sqlGatewayBackupService) Delete(ctx context.Context, id string) *errors.ServiceError {
-	if _, svcErr := s.Get(ctx, id); svcErr != nil {
+	if _, svcErr := s.GetForUpdate(ctx, id); svcErr != nil {
 		return svcErr
 	}
 	busy, err := s.dao.HasActiveRestore(ctx, id)

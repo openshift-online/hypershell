@@ -104,7 +104,7 @@ func (h *gatewayRestoreGRPCHandler) UpdateGatewayRestoreStatus(ctx context.Conte
 	}
 	updated, svcErr := h.service.UpdateStatus(ctx, req.Id, update)
 	if svcErr != nil {
-		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		return nil, toGRPC(svcErr)
 	}
 	return &pb.UpdateGatewayRestoreStatusResponse{GatewayRestore: gatewayRestoreToProto(updated)}, nil
 }

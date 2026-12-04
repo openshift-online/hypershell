@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/agentWorkspaces"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayBackups"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayRestores"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
@@ -170,9 +172,29 @@ func restoreClient(t *testing.T, h *test.Helper) pb.GatewayRestoreServiceClient 
 	return pb.NewGatewayRestoreServiceClient(conn)
 }
 
+// restorePath is the forward phase order the API server accepts.
+var restorePath = []string{
+	gatewayRestores.PhasePending, gatewayRestores.PhaseVerifying, gatewayRestores.PhaseRestoring,
+	gatewayRestores.PhaseChecking, gatewayRestores.PhaseSucceeded,
+}
+
+// setPhase moves a restore to phase the way the control plane does: through
+// each forward phase in order, or straight to Failed.
 func setPhase(client pb.GatewayRestoreServiceClient, id, phase string) {
-	_, err := client.UpdateGatewayRestoreStatus(context.Background(), &pb.UpdateGatewayRestoreStatusRequest{Id: id, Phase: phase})
-	Expect(err).NotTo(HaveOccurred(), "set restore %s to %s", id, phase)
+	ctx := context.Background()
+	steps := []string{phase}
+	if phase != gatewayRestores.PhaseFailed {
+		current, err := client.GetGatewayRestore(ctx, &pb.GetGatewayRestoreRequest{Id: id})
+		Expect(err).NotTo(HaveOccurred())
+		from, to := slices.Index(restorePath, current.GetGatewayRestore().GetPhase()), slices.Index(restorePath, phase)
+		if from >= 0 && to > from {
+			steps = restorePath[from+1 : to+1]
+		}
+	}
+	for _, step := range steps {
+		_, err := client.UpdateGatewayRestoreStatus(ctx, &pb.UpdateGatewayRestoreStatusRequest{Id: id, Phase: step})
+		Expect(err).NotTo(HaveOccurred(), "set restore %s to %s", id, step)
+	}
 }
 
 func statusOf(resp *http.Response) int {
