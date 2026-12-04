@@ -24,6 +24,8 @@ func TestIsSupportedKind(t *testing.T) {
 		{"SecretSource", true},
 		{"Repository", true},
 		{"PlatformGatewayPolicy", true},
+		{"GatewayBackup", true},
+		{"GatewayRestore", true},
 		{"Pod", false},
 		{"Deployment", false},
 		{"", false},
