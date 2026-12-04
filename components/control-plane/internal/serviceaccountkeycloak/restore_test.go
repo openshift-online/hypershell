@@ -72,3 +72,46 @@ func TestProvisionServiceAccountDisabledSkipsTokenCheck(t *testing.T) {
 		t.Fatal("client must be created disabled")
 	}
 }
+
+// A retried RestoreServiceAccountClients finds the client an earlier attempt
+// created and adopts it instead of failing, so the call is idempotent
+// (GTW-BKP-11 step 5).
+func TestProvisionServiceAccountAdoptsRestoredClientOnRetry(t *testing.T) {
+	fake := newServiceAccountKeycloak(t, []string{RoleUser}, false)
+	fake.secret = "restored-secret"
+	fake.conflict = true
+	fake.created = map[string]any{"clientId": "hs-sa-gateway-id-resource-id", "attributes": map[string]any{
+		managedAttribute: "true", gatewayIDAttribute: "gateway-id", serviceAccountIDAttribute: "resource-id",
+	}}
+	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
+	spec := fake.spec(RoleUser)
+	spec.ClientSecret = "restored-secret"
+
+	result, err := client.ProvisionServiceAccount(t.Context(), spec)
+	if err != nil {
+		t.Fatalf("ProvisionServiceAccount() error = %v", err)
+	}
+	if result.ClientUUID != fake.serviceUUID || result.Subject != fake.subject {
+		t.Fatalf("result = %+v", result)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.deleted {
+		t.Fatal("an adopted client must not be deleted")
+	}
+}
+
+func TestProvisionServiceAccountDoesNotAdoptUnmanagedClient(t *testing.T) {
+	fake := newServiceAccountKeycloak(t, []string{RoleUser}, false)
+	fake.conflict = true
+	fake.created = map[string]any{"clientId": "hs-sa-gateway-id-resource-id", "attributes": map[string]any{}}
+	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
+	spec := fake.spec(RoleUser)
+	spec.ClientSecret = "restored-secret"
+	if _, err := client.ProvisionServiceAccount(t.Context(), spec); err == nil {
+		t.Fatal("a client without the account's ownership attributes must not be adopted")
+	}
+	if fake.deleted {
+		t.Fatal("a client that was not adopted must not be deleted")
+	}
+}

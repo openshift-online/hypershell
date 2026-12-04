@@ -164,10 +164,17 @@ func (c *Client) ProvisionServiceAccount(ctx context.Context, spec ServiceAccoun
 		return nil, fmt.Errorf("resolve gateway authorization: %w", err)
 	}
 	clientUUID, err := c.createServiceAccountClient(ctx, spec)
+	adopted := false
+	if errors.Is(err, errClientExists) && spec.ClientSecret != "" {
+		// A retried restore adopts the client an earlier attempt created, so
+		// RestoreServiceAccountClients is idempotent (GTW-BKP-11 step 5).
+		clientUUID, err = c.adoptRestoredClient(ctx, spec)
+		adopted = err == nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create service-account client: %w", err)
 	}
-	rollback := true
+	rollback := !adopted
 	defer func() {
 		if rollback {
 			_ = c.deleteClient(ctx, clientUUID)
@@ -833,7 +840,7 @@ func (c *Client) createServiceAccountClient(ctx context.Context, spec ServiceAcc
 		return "", err
 	}
 	if status == http.StatusConflict {
-		return "", errors.New("keycloak client identifier already exists")
+		return "", errClientExists
 	}
 	if status != http.StatusCreated {
 		return "", statusError("create service-account client", status)
@@ -844,6 +851,30 @@ func (c *Client) createServiceAccountClient(ctx context.Context, spec ServiceAcc
 		return "", errors.New("keycloak create response omitted the client identifier")
 	}
 	return parts[len(parts)-1], nil
+}
+
+// errClientExists reports a create that found the client ID taken.
+var errClientExists = errors.New("keycloak client identifier already exists")
+
+// adoptRestoredClient takes over the HyperShell-managed client a previous
+// restore attempt created for the same account: it must carry the account's
+// ownership attributes, and it is reset to the desired representation with
+// the backed-up secret, disabled until verification.
+func (c *Client) adoptRestoredClient(ctx context.Context, spec ServiceAccountSpec) (string, error) {
+	uuid, err := c.clientUUID(ctx, spec.ClientID)
+	if err != nil {
+		return "", err
+	}
+	if uuid == "" {
+		return "", errClientExists
+	}
+	if _, err := c.requireManagedClient(ctx, uuid, spec.GatewayID, spec.ServiceAccountID); err != nil {
+		return "", err
+	}
+	if err := c.updateRepresentation(ctx, uuid, spec, false); err != nil {
+		return "", err
+	}
+	return uuid, nil
 }
 
 func (c *Client) updateRepresentation(ctx context.Context, uuid string, spec ServiceAccountSpec, enabled bool) error {
@@ -864,6 +895,9 @@ func (c *Client) updateRepresentation(ctx context.Context, uuid string, spec Ser
 			accessTokenLifespanAttribute: fmt.Sprint(lifetime), clientRefreshTokenAttribute: "false",
 			deviceGrantAttribute: "false", cibaGrantAttribute: "false",
 		},
+	}
+	if spec.ClientSecret != "" {
+		payload["secret"] = spec.ClientSecret
 	}
 	body, _ := json.Marshal(payload)
 	_, status, err := c.admin(ctx, http.MethodPut, fmt.Sprintf("/admin/realms/%s/clients/%s", c.realm, url.PathEscape(uuid)), body)
@@ -926,6 +960,13 @@ func (c *Client) getClient(ctx context.Context, uuid string) (*kcClient, error) 
 		return nil, errors.New("parse Keycloak client")
 	}
 	return &client, nil
+}
+
+// ServiceAccountSubject returns the subject (the service-account user ID)
+// Keycloak assigned to a client. A restore reads it to move workspace grants
+// to the recreated account (GTW-BKP-12).
+func (c *Client) ServiceAccountSubject(ctx context.Context, clientUUID string) (string, error) {
+	return c.serviceAccountUserID(ctx, clientUUID)
 }
 
 // LookupClientUUID returns the Keycloak UUID of the client with clientID, or
