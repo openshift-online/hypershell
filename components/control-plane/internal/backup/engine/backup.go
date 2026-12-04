@@ -138,9 +138,13 @@ func (e *BackupEngine) collect(ctx context.Context, b *pb.GatewayBackup) (*backu
 	if namespace == "" {
 		return nil, "record", errors.New("the gateway record has no namespace")
 	}
-	vaultBacked, err := gateway.IsVaultBacked(rec.credentialDriver())
-	if err != nil || !vaultBacked {
-		return nil, "provider-secrets", errors.New("only Vault-backed gateways can be backed up: provider secrets are read from the gateway's Vault mount")
+	driver, err := gateway.ParseCredentialDriver(rec.credentialDriver())
+	if err != nil {
+		return nil, "provider-secrets", errors.New("the gateway's credential_driver cannot be read")
+	}
+	if vaultBacked, _ := gateway.IsVaultBacked(rec.credentialDriver()); !vaultBacked {
+		// GTW-BKP-04: the message names the driver.
+		return nil, "provider-secrets", fmt.Errorf("the gateway uses credential driver %q; only Vault-backed gateways can be backed up, because provider secrets are read from the gateway's Vault mount", driver.Type)
 	}
 	clientID, err := gatewayClientID(gatewayID, rec)
 	if err != nil {

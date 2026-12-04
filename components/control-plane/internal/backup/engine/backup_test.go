@@ -47,6 +47,29 @@ func TestBackupWithoutStoreFailsWithoutReadingTheDatabase(t *testing.T) {
 	}
 }
 
+// A backup of a gateway whose credential driver is not Vault fails with a
+// message naming the driver, and runs no agent (GTW-BKP-04).
+func TestBackupOfNonVaultGatewayNamesTheDriver(t *testing.T) {
+	h := newHarness()
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(h.backups.snapshot.GetRecordJson()), &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec["credential_driver"] = map[string]any{"type": "kubernetes"}
+	raw, _ := json.Marshal(rec)
+	h.backups.snapshot.RecordJson = string(raw)
+	if err := h.backupEng.Handle(t.Context(), backupEvent()); err != nil {
+		t.Fatal(err)
+	}
+	u := lastBackupUpdate(t, h.backups)
+	if u.GetPhase() != PhaseFailed || !strings.Contains(u.GetMessage(), `credential driver "kubernetes"`) || !strings.Contains(u.GetMessage(), "provider-secrets") {
+		t.Fatalf("status = %s %q, want Failed naming the driver", u.GetPhase(), u.GetMessage())
+	}
+	if len(h.agent.requests) != 0 {
+		t.Fatal("no backup agent may run")
+	}
+}
+
 // Verifies: GTW-BKP-08.01
 func TestBackupWritesEveryItemThenTheManifest(t *testing.T) {
 	h := newHarness()
