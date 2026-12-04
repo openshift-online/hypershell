@@ -10,6 +10,8 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/backup"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/backupfake"
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -173,6 +175,103 @@ func TestCorruptedBackupIsRejectedWithoutChange(t *testing.T) {
 	r := h.restores.last()
 	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "database") {
 		t.Fatalf("restore = %s %q, want Failed naming the database item", r.GetPhase(), r.GetMessage())
+	}
+	assertNothingChanged(t, h)
+}
+
+// rewriteManifest applies edit to the stored manifest of the test backup.
+func rewriteManifest(t *testing.T, h *harness, edit func(m *backupcontract.Manifest)) {
+	t.Helper()
+	key := backupcontract.ManifestKey(testGatewayID, testBackupID)
+	var m backupcontract.Manifest
+	if err := json.Unmarshal(h.store.Objects[key], &m); err != nil {
+		t.Fatal(err)
+	}
+	edit(&m)
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.store.Objects[key] = raw
+}
+
+// Verifies: GTW-BKP-10.01
+// An item sealed for another gateway, another backup, or another item name,
+// moved into this backup with matching digests and storage key, fails to open:
+// its data key is wrapped, and its ciphertext sealed, under another AAD.
+func TestRestoreRejectsAnItemSealedForAnotherContext(t *testing.T) {
+	for name, foreign := range map[string]backup.ItemBinding{
+		"other gateway": backup.NewItemBinding("gw-other", testBackupID, backupcontract.ItemDatabase),
+		"other backup":  backup.NewItemBinding(testGatewayID, "bk-other", backupcontract.ItemDatabase),
+		"other item":    backup.NewItemBinding(testGatewayID, testBackupID, backupcontract.ItemRecord),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := backedUpAndDeleted(t)
+			foreignStore := backupfake.NewStore()
+			sealer := &BackupEngine{Settings: Settings{Store: foreignStore, KEK: h.kek}}
+			plain, err := json.Marshal(testDump(10))
+			if err != nil {
+				t.Fatal(err)
+			}
+			item, err := sealer.sealAndPut(t.Context(), foreign, plain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ownKey := backupcontract.ItemKey(testGatewayID, testBackupID, backupcontract.ItemDatabase)
+			h.store.Objects[ownKey] = foreignStore.Objects[item.StorageKey]
+			rewriteManifest(t, h, func(m *backupcontract.Manifest) {
+				for i := range m.Items {
+					if m.Items[i].Name == backupcontract.ItemDatabase {
+						moved := *item
+						moved.Name, moved.StorageKey = backupcontract.ItemDatabase, ownKey
+						m.Items[i] = moved
+					}
+				}
+			})
+			e := h.restoreEngine(testClusterA)
+			if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+				t.Fatal(err)
+			}
+			r := h.restores.last()
+			if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "item database") {
+				t.Fatalf("restore = %s %q, want Failed naming the database item", r.GetPhase(), r.GetMessage())
+			}
+			assertNothingChanged(t, h)
+		})
+	}
+}
+
+// Verifies: GTW-BKP-10.01
+// A manifest whose provider-secrets entry points at another backup's object is
+// rejected before any item is read or pre-signed for the agent.
+func TestProviderSecretsWithForeignStorageKeyIsRejectedBeforeDownload(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	ownKey := backupcontract.ItemKey(testGatewayID, testBackupID, backupcontract.ItemProviderSecrets)
+	foreignKey := backupcontract.ItemKey("gw-other", "bk-other", backupcontract.ItemProviderSecrets)
+	h.store.Objects[foreignKey] = h.store.Objects[ownKey]
+	rewriteManifest(t, h, func(m *backupcontract.Manifest) {
+		for i := range m.Items {
+			if m.Items[i].Name == backupcontract.ItemProviderSecrets {
+				m.Items[i].StorageKey = foreignKey
+			}
+		}
+	})
+	h.store.Gets, h.store.Presigns = nil, nil
+	e := h.restoreEngine(testClusterA)
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "storage key of item provider-secrets") {
+		t.Fatalf("restore = %s %q, want Failed naming the provider-secrets storage key", r.GetPhase(), r.GetMessage())
+	}
+	for _, k := range h.store.Gets {
+		if k != backupcontract.ManifestKey(testGatewayID, testBackupID) {
+			t.Fatalf("read %s before the storage keys were checked", k)
+		}
+	}
+	if len(h.store.Presigns) != 0 || len(h.agent.requests) != 0 {
+		t.Fatal("no URL may be pre-signed and no agent run for a foreign storage key")
 	}
 	assertNothingChanged(t, h)
 }

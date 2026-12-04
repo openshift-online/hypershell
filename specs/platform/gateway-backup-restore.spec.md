@@ -364,10 +364,19 @@ The controller SHALL never read, decrypt, or log a provider secret.
 ### Requirement: GTW-BKP-07 -- Encryption
 
 The controller SHALL encrypt every controller-sealed item with AES-256-GCM under a
-data key generated at random for that backup, wrap the data key with the KEK (Key
+data key generated at random for that item of that backup, wrap the data key with the KEK (Key
 Protect `wrap` for `keyprotect`; AES-256-GCM with the KEK for `secret`), and store
 only the wrapped data key in the manifest. The backup agent seals the
-`provider-secrets` item under its own data key and the agent root key (GTW-BKP-06). Plaintext item data and
+`provider-secrets` item under its own data key and the agent root key (GTW-BKP-06).
+
+Each item's ciphertext and the wrap of its data key SHALL be bound to the item's
+context with the additional authenticated data (AAD)
+`<format_version>|<gateway_id>|<backup_id>|<item>`: the AES-256-GCM AAD of the item,
+the Key Protect `aad` of `wrap` and `unwrap`, and the AES-256-GCM AAD of the `secret`
+KEK wrap. An object or a wrapped data key moved to another gateway, backup, or item
+name therefore fails to open. Before a restore reads or pre-signs any item object, it
+SHALL check that every item's storage key is the key its gateway ID, backup ID, and
+item name derive. Plaintext item data and
 unwrapped data keys SHALL exist only in process memory: they SHALL NOT be written to
 disk, logs, events, record status, metrics, or API responses.
 

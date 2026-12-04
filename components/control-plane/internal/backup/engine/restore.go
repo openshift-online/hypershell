@@ -381,6 +381,10 @@ func (e *RestoreEngine) stepVault(ctx context.Context, run *restoreRun, gw *pb.G
 	report, err := e.Agent.Run(ctx, agentjob.Request{
 		Mode: backup.AgentModeRestore, Namespace: gw.GetNamespace(), GatewayID: run.r.GetGatewayId(),
 		RecordID: run.r.GetMetadata().GetId(), ClusterID: run.r.GetClusterId(), ObjectURL: url,
+		Binding: backup.ItemBinding{
+			FormatVersion: run.lb.manifest.FormatVersion, GatewayID: run.r.GetGatewayId(),
+			BackupID: run.r.GetBackupId(), Item: backupcontract.ItemProviderSecrets,
+		},
 		Expect: &backup.AgentExpectation{
 			CiphertextSize: ps.CiphertextSize, CiphertextSHA256: ps.CiphertextSHA256, SHA256: ps.SHA256,
 			EntryCount: *ps.EntryCount, WrappedKey: ps.WrappedKey,

@@ -20,6 +20,9 @@ type Store struct {
 	Fail    map[string]error
 	Puts    []string
 	Deletes []string
+	// Gets and Presigns record every key read or pre-signed, in order.
+	Gets     []string
+	Presigns []string
 }
 
 // NewStore returns an empty Store.
@@ -48,6 +51,7 @@ func (s *Store) Put(_ context.Context, key string, data []byte) error {
 func (s *Store) Get(_ context.Context, key string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.Gets = append(s.Gets, key)
 	if err := s.fail("get", key); err != nil {
 		return nil, err
 	}
@@ -93,10 +97,16 @@ func (s *Store) List(_ context.Context, prefix string) ([]string, error) {
 }
 
 func (s *Store) PresignGet(_ context.Context, key string, ttl time.Duration) (string, error) {
+	s.mu.Lock()
+	s.Presigns = append(s.Presigns, key)
+	s.mu.Unlock()
 	return fmt.Sprintf("https://store.test/%s?method=GET&ttl=%d", key, int(ttl.Seconds())), nil
 }
 
 func (s *Store) PresignPut(_ context.Context, key string, ttl time.Duration) (string, error) {
+	s.mu.Lock()
+	s.Presigns = append(s.Presigns, key)
+	s.mu.Unlock()
 	return fmt.Sprintf("https://store.test/%s?method=PUT&ttl=%d", key, int(ttl.Seconds())), nil
 }
 

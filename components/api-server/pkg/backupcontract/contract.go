@@ -5,7 +5,10 @@
 // values: secrets travel only inside sealed backup items.
 package backupcontract
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // FormatVersion is the manifest format_version this release writes and reads
 // (GTW-BKP-05).
@@ -77,13 +80,23 @@ type ManifestSummaryItem struct {
 	EntryCount       *int64 `json:"entry_count,omitempty"`
 }
 
-// StorageKeys returns the object keys of a backup (GTW-BKP-07).
+// ManifestKey and ItemKey return the object keys of a backup (GTW-BKP-07).
 func ManifestKey(gatewayID, backupID string) string {
 	return "gateways/" + gatewayID + "/" + backupID + "/manifest.json"
 }
 
 func ItemKey(gatewayID, backupID, item string) string {
 	return "gateways/" + gatewayID + "/" + backupID + "/items/" + item + ".enc"
+}
+
+// ItemAAD is the additional authenticated data that binds one sealed item and
+// its wrapped data key to their context (GTW-BKP-07):
+// "<format_version>|<gateway_id>|<backup_id>|<item>". The item's AES-256-GCM
+// ciphertext and the wrap of its data key (Key Protect "aad", or AES-256-GCM
+// for the "secret" KEK) both use it, so an object or a wrapped key moved to
+// another gateway, backup, or item name fails to open.
+func ItemAAD(formatVersion int, gatewayID, backupID, item string) string {
+	return strconv.Itoa(formatVersion) + "|" + gatewayID + "|" + backupID + "|" + item
 }
 
 // ServiceAccountItem is one entry of the service-accounts item: the API-owned

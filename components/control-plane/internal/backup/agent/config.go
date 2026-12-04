@@ -20,6 +20,9 @@ const (
 	EnvGatewayID              = "HYPERSHELL_BACKUP_AGENT_GATEWAY_ID"
 	EnvRecordID               = "HYPERSHELL_BACKUP_AGENT_RECORD_ID"
 	EnvClusterID              = "HYPERSHELL_BACKUP_AGENT_CLUSTER_ID"
+	EnvFormatVersion          = "HYPERSHELL_BACKUP_AGENT_FORMAT_VERSION"
+	EnvBackupID               = "HYPERSHELL_BACKUP_AGENT_BACKUP_ID"
+	EnvItem                   = "HYPERSHELL_BACKUP_AGENT_ITEM"
 	EnvVaultAddress           = "HYPERSHELL_BACKUP_AGENT_VAULT_ADDRESS"
 	EnvVaultCAFile            = "HYPERSHELL_BACKUP_AGENT_VAULT_CA_FILE"
 	EnvVaultAuthMount         = "HYPERSHELL_BACKUP_AGENT_VAULT_AUTH_MOUNT"
@@ -62,7 +65,10 @@ type Config struct {
 	VaultAddress, VaultCAFile, VaultAuthMount, VaultRole, VaultTokenFile string
 
 	ObjectURLFile string
-	Expect        backup.AgentExpectation
+	// Binding is the sealed item's context; its AAD binds the ciphertext and
+	// the wrapped data key to the gateway, backup, and item (GTW-BKP-07).
+	Binding backup.ItemBinding
+	Expect  backup.AgentExpectation
 
 	KEKProvider string
 	KEKFile     string
@@ -104,6 +110,15 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	require(EnvVaultAddress, cfg.VaultAddress)
 	require(EnvVaultTokenFile, cfg.VaultTokenFile)
 	require(EnvObjectURLFile, cfg.ObjectURLFile)
+	cfg.Binding = backup.ItemBinding{GatewayID: cfg.GatewayID, BackupID: get(EnvBackupID), Item: get(EnvItem)}
+	if n, err := strconv.Atoi(get(EnvFormatVersion)); err != nil || n <= 0 {
+		errs = append(errs, fmt.Errorf("%s must be a positive integer", EnvFormatVersion))
+	} else {
+		cfg.Binding.FormatVersion = n
+	}
+	require(EnvGatewayID, cfg.GatewayID)
+	require(EnvBackupID, cfg.Binding.BackupID)
+	require(EnvItem, cfg.Binding.Item)
 	switch cfg.KEKProvider {
 	case backup.KEKProviderSecret:
 		require(EnvKEKFile, cfg.KEKFile)

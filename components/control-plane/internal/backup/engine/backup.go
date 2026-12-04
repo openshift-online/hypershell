@@ -212,15 +212,6 @@ func (e *BackupEngine) collect(ctx context.Context, b *pb.GatewayBackup) (*backu
 		return nil, "provider-secrets", err
 	}
 
-	dataKey, err := backup.NewDataKey()
-	if err != nil {
-		return nil, "upload", err
-	}
-	defer backup.Zero(dataKey)
-	wrapped, err := e.Settings.KEK.Wrap(ctx, dataKey)
-	if err != nil {
-		return nil, "upload", fmt.Errorf("wrap data key: %w", err)
-	}
 	manifest := &backupcontract.Manifest{
 		FormatVersion:      backupcontract.FormatVersion,
 		BackupID:           backupID,
@@ -233,19 +224,11 @@ func (e *BackupEngine) collect(ctx context.Context, b *pb.GatewayBackup) (*backu
 		ObjectPrefix:       objectPrefix(gatewayID, backupID),
 	}
 	for _, name := range controllerItems {
-		sealed, err := backup.Seal(dataKey, plain[name])
+		item, err := e.sealAndPut(ctx, backup.NewItemBinding(gatewayID, backupID, name), plain[name])
 		if err != nil {
-			return nil, "upload", fmt.Errorf("seal item %s: %w", name, err)
+			return nil, "upload", err
 		}
-		key := backupcontract.ItemKey(gatewayID, backupID, name)
-		if err := e.Settings.Store.Put(ctx, key, sealed.Ciphertext); err != nil {
-			return nil, "upload", fmt.Errorf("write item %s: %w", name, err)
-		}
-		manifest.Items = append(manifest.Items, backupcontract.ManifestItem{
-			Name: name, Type: backup.ItemContentType, StorageKey: key, Algorithm: backupcontract.AlgorithmAES256GCM,
-			WrappedKey: wrapped, Size: sealed.Size, SHA256: sealed.SHA256,
-			CiphertextSize: sealed.CiphertextSize, CiphertextSHA256: sealed.CiphertextSHA256,
-		})
+		manifest.Items = append(manifest.Items, *item)
 	}
 	manifest.Items = append(manifest.Items, *psItem)
 
@@ -263,6 +246,35 @@ func (e *BackupEngine) collect(ctx context.Context, b *pb.GatewayBackup) (*backu
 	return manifest, "", nil
 }
 
+// sealAndPut seals one controller item under its own data key, bound with its
+// AAD to the gateway, backup, and item name, wraps the data key under the same
+// AAD, and writes the ciphertext (GTW-BKP-07).
+func (e *BackupEngine) sealAndPut(ctx context.Context, binding backup.ItemBinding, plaintext []byte) (*backupcontract.ManifestItem, error) {
+	dataKey, err := backup.NewDataKey()
+	if err != nil {
+		return nil, err
+	}
+	defer backup.Zero(dataKey)
+	aad := binding.AAD()
+	wrapped, err := e.Settings.KEK.Wrap(ctx, dataKey, aad)
+	if err != nil {
+		return nil, fmt.Errorf("wrap the data key of item %s: %w", binding.Item, err)
+	}
+	sealed, err := backup.Seal(dataKey, plaintext, aad)
+	if err != nil {
+		return nil, fmt.Errorf("seal item %s: %w", binding.Item, err)
+	}
+	key := backupcontract.ItemKey(binding.GatewayID, binding.BackupID, binding.Item)
+	if err := e.Settings.Store.Put(ctx, key, sealed.Ciphertext); err != nil {
+		return nil, fmt.Errorf("write item %s: %w", binding.Item, err)
+	}
+	return &backupcontract.ManifestItem{
+		Name: binding.Item, Type: backup.ItemContentType, StorageKey: key, Algorithm: backupcontract.AlgorithmAES256GCM,
+		WrappedKey: wrapped, Size: sealed.Size, SHA256: sealed.SHA256,
+		CiphertextSize: sealed.CiphertextSize, CiphertextSHA256: sealed.CiphertextSHA256,
+	}, nil
+}
+
 // runAgentBackup runs the agent in backup mode and checks the uploaded object
 // against its report, so an object replaced through the pre-signed URL is
 // caught (GTW-BKP-06).
@@ -275,6 +287,7 @@ func (e *BackupEngine) runAgentBackup(ctx context.Context, b *pb.GatewayBackup, 
 	report, err := e.Agent.Run(ctx, agentjob.Request{
 		Mode: backup.AgentModeBackup, Namespace: namespace, GatewayID: b.GetGatewayId(),
 		RecordID: b.GetMetadata().GetId(), ClusterID: b.GetClusterId(), ObjectURL: url,
+		Binding: backup.NewItemBinding(b.GetGatewayId(), b.GetMetadata().GetId(), backupcontract.ItemProviderSecrets),
 	})
 	if err != nil {
 		return nil, err

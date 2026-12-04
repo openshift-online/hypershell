@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
 )
 
 // DataKeySize is the size of an AES-256 data key in bytes.
@@ -51,7 +53,9 @@ type Sealed struct {
 }
 
 // Seal encrypts plaintext under dataKey with AES-256-GCM and a random nonce.
-func Seal(dataKey, plaintext []byte) (*Sealed, error) {
+// aad is authenticated but not encrypted: Open must be given the same aad
+// (see ItemBinding.AAD).
+func Seal(dataKey, plaintext, aad []byte) (*Sealed, error) {
 	aead, err := newGCM(dataKey)
 	if err != nil {
 		return nil, err
@@ -60,7 +64,7 @@ func Seal(dataKey, plaintext []byte) (*Sealed, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, fmt.Errorf("generate nonce: %w", err)
 	}
-	ciphertext := aead.Seal(nonce, nonce, plaintext, nil)
+	ciphertext := aead.Seal(nonce, nonce, plaintext, aad)
 	return &Sealed{
 		Ciphertext:       ciphertext,
 		Size:             int64(len(plaintext)),
@@ -70,8 +74,10 @@ func Seal(dataKey, plaintext []byte) (*Sealed, error) {
 	}, nil
 }
 
-// Open decrypts ciphertext produced by Seal and checks the GCM tag.
-func Open(dataKey, ciphertext []byte) ([]byte, error) {
+// Open decrypts ciphertext produced by Seal and checks the GCM tag over the
+// ciphertext and aad. A different aad, for example the context of another
+// gateway, backup, or item, fails like a tampered ciphertext.
+func Open(dataKey, ciphertext, aad []byte) ([]byte, error) {
 	aead, err := newGCM(dataKey)
 	if err != nil {
 		return nil, err
@@ -80,11 +86,40 @@ func Open(dataKey, ciphertext []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: ciphertext too short", ErrIntegrity)
 	}
 	nonce, body := ciphertext[:aead.NonceSize()], ciphertext[aead.NonceSize():]
-	plaintext, err := aead.Open(nil, nonce, body, nil)
+	plaintext, err := aead.Open(nil, nonce, body, aad)
 	if err != nil {
 		return nil, fmt.Errorf("%w: GCM tag mismatch", ErrIntegrity)
 	}
 	return plaintext, nil
+}
+
+// ItemBinding is the context one sealed item belongs to. Its AAD binds the
+// item's ciphertext and the wrap of its data key to it (GTW-BKP-07).
+type ItemBinding struct {
+	FormatVersion int
+	GatewayID     string
+	BackupID      string
+	Item          string
+}
+
+// NewItemBinding returns the binding of item in backup backupID of gateway
+// gatewayID under this release's manifest format_version.
+func NewItemBinding(gatewayID, backupID, item string) ItemBinding {
+	return ItemBinding{FormatVersion: backupcontract.FormatVersion, GatewayID: gatewayID, BackupID: backupID, Item: item}
+}
+
+// AAD returns the additional authenticated data of the binding.
+func (b ItemBinding) AAD() []byte {
+	return []byte(backupcontract.ItemAAD(b.FormatVersion, b.GatewayID, b.BackupID, b.Item))
+}
+
+// Validate reports a binding with an empty part, which would make the AAD
+// ambiguous.
+func (b ItemBinding) Validate() error {
+	if b.FormatVersion <= 0 || b.GatewayID == "" || b.BackupID == "" || b.Item == "" {
+		return errors.New("item binding needs format_version, gateway ID, backup ID, and item name")
+	}
+	return nil
 }
 
 // VerifyDigest checks that data has the expected size and sha256. what names

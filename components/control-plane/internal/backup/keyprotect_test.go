@@ -27,8 +27,9 @@ func newIAMServer(t *testing.T, calls *int32) *httptest.Server {
 	}))
 }
 
-// fakeKeyProtect wraps by XOR with a server-held key and refuses callers whose
-// token or instance does not match.
+// fakeKeyProtect wraps by XOR with a server-held key, binds the wrap to the
+// request's aad as Key Protect does, and refuses callers whose token or
+// instance does not match.
 func newKeyProtectServer(t *testing.T, allowedKey string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer iam-token" || r.Header.Get("Bluemix-Instance") != "inst-1" ||
@@ -40,8 +41,13 @@ func newKeyProtectServer(t *testing.T, allowedKey string) *httptest.Server {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		var body map[string]string
+		var body struct {
+			Plaintext  string   `json:"plaintext"`
+			Ciphertext string   `json:"ciphertext"`
+			AAD        []string `json:"aad"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		aad := base64.StdEncoding.EncodeToString([]byte(strings.Join(body.AAD, "\x00")))
 		xor := func(s string) string {
 			b, _ := base64.StdEncoding.DecodeString(s)
 			for i := range b {
@@ -51,9 +57,14 @@ func newKeyProtectServer(t *testing.T, allowedKey string) *httptest.Server {
 		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/wrap"):
-			_ = json.NewEncoder(w).Encode(map[string]string{"ciphertext": xor(body["plaintext"])})
+			_ = json.NewEncoder(w).Encode(map[string]string{"ciphertext": xor(body.Plaintext) + "." + aad})
 		case strings.HasSuffix(r.URL.Path, "/unwrap"):
-			_ = json.NewEncoder(w).Encode(map[string]string{"plaintext": xor(body["ciphertext"])})
+			wrapped, boundAAD, _ := strings.Cut(body.Ciphertext, ".")
+			if boundAAD != aad {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"plaintext": xor(wrapped)})
 		}
 	}))
 }
@@ -72,13 +83,19 @@ func TestKeyProtectWrapUnwrap(t *testing.T) {
 	kek := NewKeyProtectKEK(cfg)
 	ctx := context.Background()
 	key, _ := NewDataKey()
-	wrapped, err := kek.Wrap(ctx, key)
+	aad := NewItemBinding("gw-1", "bk-1", "record").AAD()
+	wrapped, err := kek.Wrap(ctx, key, aad)
 	if err != nil {
 		t.Fatalf("wrap: %v", err)
 	}
-	got, err := kek.Unwrap(ctx, wrapped)
+	got, err := kek.Unwrap(ctx, wrapped, aad)
 	if err != nil || string(got) != string(key) {
 		t.Fatalf("unwrap: %v", err)
+	}
+	// Verifies: GTW-BKP-07.02
+	// The wrap is bound to the item's AAD: another item's AAD does not unwrap it.
+	if _, err := kek.Unwrap(ctx, wrapped, NewItemBinding("gw-1", "bk-1", "database").AAD()); err == nil {
+		t.Fatal("unwrap with another item's aad must fail")
 	}
 	if n := atomic.LoadInt32(&iamCalls); n != 1 {
 		t.Fatalf("IAM token should be cached, got %d exchanges", n)
@@ -98,7 +115,7 @@ func TestWrappedKeyNeedsTheKEK(t *testing.T) {
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	_ = os.WriteFile(tokenFile, []byte("projected-sa-token"), 0o600)
 	controller := NewKeyProtectKEK(KeyProtectConfig{URL: kp.URL, InstanceID: "inst-1", KeyID: "controller-key", IAMTokenURL: iam.URL, ProfileID: "Profile-1", TokenFile: tokenFile})
-	_, err := controller.Unwrap(context.Background(), "d3JhcHBlZA==")
+	_, err := controller.Unwrap(context.Background(), "d3JhcHBlZA==", nil)
 	if !errors.Is(err, ErrKEKDenied) {
 		t.Fatalf("expected ErrKEKDenied, got %v", err)
 	}
@@ -107,11 +124,12 @@ func TestWrappedKeyNeedsTheKEK(t *testing.T) {
 	a := NewStaticKEK(make([]byte, DataKeySize))
 	other := make([]byte, DataKeySize)
 	other[0] = 1
-	wrapped, err := a.Wrap(context.Background(), key)
+	aad := NewItemBinding("gw-1", "bk-1", "jwt-key").AAD()
+	wrapped, err := a.Wrap(context.Background(), key, aad)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewStaticKEK(other).Unwrap(context.Background(), wrapped); err == nil {
+	if _, err := NewStaticKEK(other).Unwrap(context.Background(), wrapped, aad); err == nil {
 		t.Fatal("unwrap with the wrong KEK must fail")
 	}
 }
