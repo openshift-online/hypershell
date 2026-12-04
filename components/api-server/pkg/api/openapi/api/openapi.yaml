@@ -4630,6 +4630,8 @@ paths:
       summary: "Update a platform gateway policy, including its enforcement mode"
   /api/hypershell/ext/platform_gateway_policies/{id}/findings:
     get:
+      description: "A paginated sub-collection (STD-API-02, PLAT-PGP-21). Each finding\
+        \ carries the server-joined gateway_name when the caller may read that gateway."
       operationId: listPlatformGatewayPolicyFindings
       parameters:
       - description: The id of record
@@ -4651,16 +4653,21 @@ paths:
           minimum: 1
           type: integer
         style: form
-      - description: Maximum number of records to return
-        explode: true
+      - description: Maximum number of records to return (STD-API-02)
         in: query
         name: size
         required: false
         schema:
-          default: 100
-          minimum: 0
+          default: 20
+          maximum: 100
+          minimum: 1
           type: integer
-        style: form
+      - description: Only occurred_at is sortable; the default is occurred_at desc
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
       - description: Only findings recorded on this gateway
         in: query
         name: gateway_id
@@ -4702,6 +4709,156 @@ paths:
       security:
       - Bearer: []
       summary: List the audit findings that name a platform gateway policy
+  /api/hypershell/ext/platform_gateway_policies/{id}/gateways:
+    get:
+      description: "A paginated sub-collection (STD-API-02, PLAT-PGP-23). search accepts\
+        \ gateway_id, gateway_name, and condition. orderBy accepts gateway_name, gateway_id,\
+        \ condition, would_reject_24h, and updated_at; the default is gateway_name\
+        \ asc. gateway_name is joined on the server and omitted for a gateway the\
+        \ caller may not read (SEC-RBAC-30)."
+      operationId: listPlatformGatewayPolicyGateways
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return (STD-API-02)
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Specifies the order by criteria
+        explode: true
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformGatewayPolicyGatewayList"
+          description: One page of rollout entries
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "A page, size, search, or orderBy value is invalid"
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No platform gateway policy with specified ID exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: List the per-gateway rollout entries of a platform gateway policy
+  /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact:
+    get:
+      description: PLAT-PGP-24. Counts cover live gateways only; top_gateways holds
+        at most 10 gateways.
+      operationId: getPlatformGatewayPolicyEnforcementImpact
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyEnforcementImpact"
+          description: The enforcement impact summary of the policy
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No platform gateway policy with specified ID exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Read the server-computed impact summary of one policy's mode change
+  /api/hypershell/ext/platform_gateway_policies/enforcement_impact:
+    get:
+      description: PLAT-PGP-24. Covers every policy. Counts cover live gateways only;
+        top_gateways holds at most 10 gateways.
+      operationId: getPlatformGatewayPoliciesEnforcementImpact
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyEnforcementImpact"
+          description: The global enforcement impact summary
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Read the server-computed impact summary of the global enforcement toggle
   /api/hypershell/ext/platform_policy_settings:
     get:
       operationId: getPlatformPolicySettings
@@ -4894,6 +5051,16 @@ components:
       required: true
       schema:
         type: string
+    subCollectionSize:
+      description: Maximum number of records to return (STD-API-02)
+      in: query
+      name: size
+      required: false
+      schema:
+        default: 20
+        maximum: 100
+        minimum: 1
+        type: integer
   responses:
     UnauthorizedError:
       description: Access token is missing or invalid
@@ -7648,6 +7815,7 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
         - occurred_at: 2000-01-23T04:56:07.000+00:00
           bundle_revision: bundle_revision
@@ -7660,6 +7828,7 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
         policies:
         - built_in: true
@@ -8046,6 +8215,7 @@ components:
         operation: operation
         gateway_id: gateway_id
         outcome: would_reject
+        gateway_name: gateway_name
         principal_subject: principal_subject
       properties:
         id:
@@ -8054,6 +8224,10 @@ components:
           format: date-time
           type: string
         gateway_id:
+          type: string
+        gateway_name:
+          description: Joined on the server in the per-policy findings; omitted when
+            the caller may not read the gateway (SEC-RBAC-30)
           type: string
         policy_names:
           items:
@@ -8520,33 +8694,11 @@ components:
           id: id
           href: href
           status:
-            gateways:
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
             rollout:
-              unsupported: 3
-              applied: 7
-              pending: 9
+              total: 3
+              unsupported: 9
+              applied: 2
+              pending: 7
             validation:
               valid: true
               schema_version: schema_version
@@ -8621,33 +8773,11 @@ components:
           id: id
           href: href
           status:
-            gateways:
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
-            - observed_at: observed_at
-              condition: Applied
-              non_compliant_sandboxes:
-              - non_compliant_sandboxes
-              - non_compliant_sandboxes
-              effective_mode: audit
-              message: message
-              would_reject_24h: 2
-              gateway_id: gateway_id
-              applied_revision: applied_revision
-              revision: revision
             rollout:
-              unsupported: 3
-              applied: 7
-              pending: 9
+              total: 3
+              unsupported: 9
+              applied: 2
+              pending: 7
             validation:
               valid: true
               schema_version: schema_version
@@ -8772,33 +8902,11 @@ components:
         id: id
         href: href
         status:
-          gateways:
-          - observed_at: observed_at
-            condition: Applied
-            non_compliant_sandboxes:
-            - non_compliant_sandboxes
-            - non_compliant_sandboxes
-            effective_mode: audit
-            message: message
-            would_reject_24h: 2
-            gateway_id: gateway_id
-            applied_revision: applied_revision
-            revision: revision
-          - observed_at: observed_at
-            condition: Applied
-            non_compliant_sandboxes:
-            - non_compliant_sandboxes
-            - non_compliant_sandboxes
-            effective_mode: audit
-            message: message
-            would_reject_24h: 2
-            gateway_id: gateway_id
-            applied_revision: applied_revision
-            revision: revision
           rollout:
-            unsupported: 3
-            applied: 7
-            pending: 9
+            total: 3
+            unsupported: 9
+            applied: 2
+            pending: 7
           validation:
             valid: true
             schema_version: schema_version
@@ -8816,33 +8924,11 @@ components:
             would_add_defaults: 9
     PlatformGatewayPolicyStatus:
       example:
-        gateways:
-        - observed_at: observed_at
-          condition: Applied
-          non_compliant_sandboxes:
-          - non_compliant_sandboxes
-          - non_compliant_sandboxes
-          effective_mode: audit
-          message: message
-          would_reject_24h: 2
-          gateway_id: gateway_id
-          applied_revision: applied_revision
-          revision: revision
-        - observed_at: observed_at
-          condition: Applied
-          non_compliant_sandboxes:
-          - non_compliant_sandboxes
-          - non_compliant_sandboxes
-          effective_mode: audit
-          message: message
-          would_reject_24h: 2
-          gateway_id: gateway_id
-          applied_revision: applied_revision
-          revision: revision
         rollout:
-          unsupported: 3
-          applied: 7
-          pending: 9
+          total: 3
+          unsupported: 9
+          applied: 2
+          pending: 7
         validation:
           valid: true
           schema_version: schema_version
@@ -8861,10 +8947,6 @@ components:
       properties:
         validation:
           $ref: "#/components/schemas/PlatformGatewayPolicyValidation"
-        gateways:
-          items:
-            $ref: "#/components/schemas/PlatformGatewayPolicyGatewayStatus"
-          type: array
         rollout:
           $ref: "#/components/schemas/PlatformGatewayPolicyStatus_rollout"
         findings_last_24h:
@@ -8912,57 +8994,6 @@ components:
           type: string
         suggestion:
           type: string
-      type: object
-    PlatformGatewayPolicyGatewayStatus:
-      example:
-        observed_at: observed_at
-        condition: Applied
-        non_compliant_sandboxes:
-        - non_compliant_sandboxes
-        - non_compliant_sandboxes
-        effective_mode: audit
-        message: message
-        would_reject_24h: 2
-        gateway_id: gateway_id
-        applied_revision: applied_revision
-        revision: revision
-      properties:
-        gateway_id:
-          type: string
-        condition:
-          enum:
-          - Applied
-          - Pending
-          - Unsupported
-          type: string
-        revision:
-          description: The bundle revision the control plane wrote for the gateway
-          type: string
-        applied_revision:
-          description: The bundle revision the gateway's interceptor last reported
-            as applied
-          type: string
-        effective_mode:
-          enum:
-          - audit
-          - enforce
-          type: string
-        message:
-          type: string
-        non_compliant_sandboxes:
-          description: Running sandboxes on the gateway that an enforced policy would
-            reject (PLAT-PGP-16)
-          items:
-            type: string
-          type: array
-        observed_at:
-          description: RFC 3339 time the control plane last observed this rollout
-            entry
-          type: string
-        would_reject_24h:
-          format: int32
-          readOnly: true
-          type: integer
       type: object
     PlatformGatewayPolicyEvaluation:
       example:
@@ -9181,6 +9212,7 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
         - occurred_at: 2000-01-23T04:56:07.000+00:00
           bundle_revision: bundle_revision
@@ -9193,7 +9225,201 @@ components:
           operation: operation
           gateway_id: gateway_id
           outcome: would_reject
+          gateway_name: gateway_name
           principal_subject: principal_subject
+    PlatformGatewayPolicyGatewayList:
+      allOf:
+      - $ref: "#/components/schemas/List"
+      - properties:
+          items:
+            items:
+              $ref: "#/components/schemas/PlatformGatewayPolicyGatewayStatus"
+            type: array
+        type: object
+      example:
+        total: 1
+        size: 6
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        kind: kind
+        created_at: 2000-01-23T04:56:07.000+00:00
+        page: 0
+        id: id
+        href: href
+        items:
+        - observed_at: 2000-01-23T04:56:07.000+00:00
+          condition: Applied
+          non_compliant_sandboxes:
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          effective_mode: audit
+          message: message
+          would_reject_24h: 5
+          gateway_id: gateway_id
+          applied_revision: applied_revision
+          gateway_name: gateway_name
+          revision: revision
+          non_compliant_sandbox_count: 5
+        - observed_at: 2000-01-23T04:56:07.000+00:00
+          condition: Applied
+          non_compliant_sandboxes:
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          effective_mode: audit
+          message: message
+          would_reject_24h: 5
+          gateway_id: gateway_id
+          applied_revision: applied_revision
+          gateway_name: gateway_name
+          revision: revision
+          non_compliant_sandbox_count: 5
+    PlatformGatewayPolicyGatewayStatus:
+      description: "One gateway's rollout entry for a policy (PLAT-PGP-22), a row\
+        \ of the policy gateways sub-collection (PLAT-PGP-23)."
+      example:
+        observed_at: 2000-01-23T04:56:07.000+00:00
+        condition: Applied
+        non_compliant_sandboxes:
+        - non_compliant_sandboxes
+        - non_compliant_sandboxes
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        effective_mode: audit
+        message: message
+        would_reject_24h: 5
+        gateway_id: gateway_id
+        applied_revision: applied_revision
+        gateway_name: gateway_name
+        revision: revision
+        non_compliant_sandbox_count: 5
+      properties:
+        gateway_id:
+          type: string
+        gateway_name:
+          description: Joined on the server; omitted when the caller may not read
+            the gateway (SEC-RBAC-30)
+          type: string
+        condition:
+          enum:
+          - Applied
+          - Pending
+          - Unsupported
+          type: string
+        revision:
+          description: The bundle revision the control plane wrote for the gateway
+          type: string
+        applied_revision:
+          description: The bundle revision the gateway's interceptor last reported
+            as applied
+          type: string
+        effective_mode:
+          enum:
+          - audit
+          - enforce
+          type: string
+        message:
+          type: string
+        non_compliant_sandbox_count:
+          description: Running sandboxes on the gateway that an enforced policy would
+            reject (PLAT-PGP-16)
+          format: int32
+          type: integer
+        non_compliant_sandboxes:
+          description: At most 20 of the non-compliant sandbox names
+          items:
+            type: string
+          maxItems: 20
+          type: array
+        would_reject_24h:
+          format: int32
+          readOnly: true
+          type: integer
+        observed_at:
+          description: When the control plane last observed this rollout entry
+          format: date-time
+          type: string
+        updated_at:
+          description: When the api-server last changed this rollout entry
+          format: date-time
+          type: string
+      type: object
+    PolicyEnforcementImpact:
+      description: Server-computed impact of an enforcement change over live gateways
+        (PLAT-PGP-24)
+      example:
+        gateways: 0
+        unsupported_gateways: 5
+        top_gateways:
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        would_add_defaults_24h: 2
+        kind: kind
+        pending_gateways: 1
+        affected_gateways: 6
+        would_reject_24h: 5
+      properties:
+        kind:
+          type: string
+        gateways:
+          format: int32
+          type: integer
+        affected_gateways:
+          format: int32
+          type: integer
+        pending_gateways:
+          format: int32
+          type: integer
+        unsupported_gateways:
+          format: int32
+          type: integer
+        would_reject_24h:
+          format: int32
+          type: integer
+        would_add_defaults_24h:
+          format: int32
+          type: integer
+        top_gateways:
+          items:
+            $ref: "#/components/schemas/PolicyImpactGateway"
+          maxItems: 10
+          type: array
+      type: object
+    PolicyImpactGateway:
+      example:
+        condition: Applied
+        would_reject_24h: 7
+        message: message
+        gateway_id: gateway_id
+        gateway_name: gateway_name
+      properties:
+        gateway_id:
+          type: string
+        gateway_name:
+          description: Joined on the server; omitted when the caller may not read
+            the gateway (SEC-RBAC-30)
+          type: string
+        would_reject_24h:
+          format: int32
+          type: integer
+        condition:
+          description: The most severe condition across the policies in scope
+          enum:
+          - Applied
+          - Pending
+          - Unsupported
+          type: string
+        message:
+          description: "The Unsupported message, when there is one"
+          type: string
+      type: object
     PlatformPolicySettings:
       example:
         mode: audit
@@ -9353,10 +9579,12 @@ components:
           type: boolean
       type: object
     PlatformGatewayPolicyStatus_rollout:
+      description: Rollout counts computed on the server over live gateways (PLAT-PGP-22)
       example:
-        unsupported: 3
-        applied: 7
-        pending: 9
+        total: 3
+        unsupported: 9
+        applied: 2
+        pending: 7
       properties:
         applied:
           format: int32
@@ -9365,6 +9593,9 @@ components:
           format: int32
           type: integer
         unsupported:
+          format: int32
+          type: integer
+        total:
           format: int32
           type: integer
       type: object

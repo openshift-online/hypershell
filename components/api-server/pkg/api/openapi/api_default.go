@@ -9591,7 +9591,7 @@ func (a *DefaultAPIService) ListPlatformGatewayPolicyFindingsExecute(r ApiListPl
 		r.page = &defaultValue
 	}
 	if r.size != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "size", r.size, "form", "")
+		parameterAddToHeaderOrQuery(localVarQueryParams, "size", r.size, "", "")
 	} else {
 		var defaultValue int32 = 20
 		r.size = &defaultValue
@@ -9765,7 +9765,7 @@ func (a *DefaultAPIService) ListPlatformGatewayPolicyGatewaysExecute(r ApiListPl
 		r.page = &defaultValue
 	}
 	if r.size != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "size", r.size, "form", "")
+		parameterAddToHeaderOrQuery(localVarQueryParams, "size", r.size, "", "")
 	} else {
 		var defaultValue int32 = 20
 		r.size = &defaultValue
