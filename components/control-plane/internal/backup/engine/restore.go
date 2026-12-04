@@ -37,7 +37,6 @@ const (
 type RestoreEngine struct {
 	Settings   Settings
 	Restores   pb.GatewayRestoreServiceClient
-	Backups    pb.GatewayBackupServiceClient
 	Gateways   pb.GatewayServiceClient
 	Cluster    Cluster
 	Keycloak   Keycloak

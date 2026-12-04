@@ -703,7 +703,9 @@ or `failed`; a request for `all` SHALL be refused with `409 Conflict` only when 
 is selectable. The
 control plane moves each `requested` entry to `rebuilding` and then to `rebuilt` or
 `failed`. When the backup has been deleted, the rebuild SHALL fail with the message
-`backup deleted`. To rebuild one sandbox, the destination controller SHALL, through the
+`backup deleted`. The controller SHALL detect a deleted backup by its missing manifest
+(GTW-BKP-15), not by reading the backup record, which a destination on another cluster
+may not read (GTW-BKP-03). To rebuild one sandbox, the destination controller SHALL, through the
 gateway API as the gateway bootstrap admin
 (`default-workspace-membership-bootstrap.spec.md` GTW-BOOT-01):
 
@@ -776,7 +778,8 @@ otherwise. A check that does not pass within 15 minutes of the restore entering
 
 Deleting a GatewayBackup SHALL soft-delete the record, and the controller of the
 backup's cluster SHALL then delete the backup's objects from the backup store,
-retrying until they are gone. A failed deletion SHALL be logged with the backup ID,
+retrying until they are gone. It SHALL delete the manifest first and the other objects
+only after the manifest is gone. A failed deletion SHALL be logged with the backup ID,
 not hidden. When the backup's cluster is no longer registered, no controller receives
 the delete; its objects SHALL then be removed by a platform administrator with the
 [gateway backup runbook](../../docs/runbooks/gateway-backup-restore.md). The API server SHALL refuse the delete while a GatewayRestore of that

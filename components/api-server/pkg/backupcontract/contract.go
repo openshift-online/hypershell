@@ -170,6 +170,30 @@ type Sandbox struct {
 	Message      string `json:"message,omitempty"`
 }
 
+// KeepRequested applies an administrator's rebuild request that the control
+// plane had not yet seen when it wrote next: an entry that current shows
+// requested and next shows pending or failed (the states a request selects)
+// stays requested. A control plane that acts on a request first moves the
+// entry to rebuilding, so its own failed write is never undone (GTW-BKP-13).
+// The API server applies it to every status write of a restore's sandboxes.
+func KeepRequested(current, next []Sandbox) {
+	requested := make(map[string]bool, len(current))
+	for _, entry := range current {
+		if entry.RebuildState == RebuildRequested {
+			requested[entry.Workspace+"/"+entry.Name] = true
+		}
+	}
+	for i, entry := range next {
+		if !requested[entry.Workspace+"/"+entry.Name] {
+			continue
+		}
+		if entry.RebuildState == RebuildPending || entry.RebuildState == RebuildFailed {
+			next[i].RebuildState = RebuildRequested
+			next[i].Message = ""
+		}
+	}
+}
+
 // CapabilityGatewayBackup is advertised by every controller that has a backup
 // store (GTW-BKP-04) and required by restore placement (GTW-BKP-09).
 const CapabilityGatewayBackup = "purpose/gateway-backup"

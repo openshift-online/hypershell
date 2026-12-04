@@ -257,3 +257,31 @@ func TestDeletedBackupRetriesUntilObjectsAreGone(t *testing.T) {
 		t.Fatal("a failed deletion must return an error so it is retried")
 	}
 }
+
+// The manifest goes first, and the items stay until it is gone, so a backup
+// whose manifest exists is always whole (GTW-BKP-13, GTW-BKP-15).
+func TestDeletedBackupKeepsItemsWhileTheManifestRemains(t *testing.T) {
+	h := newHarness()
+	manifest := backupcontract.ManifestKey(testGatewayID, testBackupID)
+	item := backupcontract.ItemKey(testGatewayID, testBackupID, "record")
+	h.store.Objects[manifest] = []byte("{}")
+	h.store.Objects[item] = []byte("x")
+	h.store.Fail["delete:"+manifest] = errors.New("503")
+	ev := watcher.Event[*pb.GatewayBackup]{Type: watcher.EventDeleted, ResourceID: testBackupID, Resource: &pb.GatewayBackup{GatewayId: testGatewayID}}
+	if err := h.backupEng.Handle(context.Background(), ev); err == nil {
+		t.Fatal("a failed manifest deletion must return an error so it is retried")
+	}
+	if _, ok := h.store.Objects[item]; !ok {
+		t.Fatal("an item was deleted while the manifest remained")
+	}
+	delete(h.store.Fail, "delete:"+manifest)
+	if err := h.backupEng.Handle(context.Background(), ev); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.store.Deletes) < 2 || h.store.Deletes[len(h.store.Deletes)-2] != manifest {
+		t.Fatalf("deletes = %v, want the manifest before the item", h.store.Deletes)
+	}
+	if keys := h.store.Keys(); len(keys) != 0 {
+		t.Fatalf("remaining objects = %v", keys)
+	}
+}

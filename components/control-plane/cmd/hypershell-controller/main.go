@@ -772,7 +772,7 @@ func main() {
 			Cluster: backupCluster, Keycloak: backupKeycloak, Database: backupDatabases, Agent: agentRunner,
 		}
 		restoreEngine := &engine.RestoreEngine{
-			Settings: settings, Restores: restoreClient, Backups: pb.NewGatewayBackupServiceClient(conn),
+			Settings: settings, Restores: restoreClient,
 			Gateways: pb.NewGatewayServiceClient(conn), Cluster: backupCluster, Keycloak: backupKeycloak,
 			Database: backupDatabases, Vault: &engine.TenantVault{Kube: clientset, ControlPlaneNamespace: cfg.Namespace},
 			Agent: agentRunner, Queue: gatewayQueue, Hold: restoreHold,
