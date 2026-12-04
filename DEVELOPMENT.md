@@ -880,8 +880,13 @@ the `openshell-gateway-backup` Vault role, and the Kind controller advertises
 Run the backup and restore end-to-end step (P2.13, long mode) on its own:
 
 ```bash
-E2E_INFRA_DRIVER=kind E2E_KUBECONTEXT=kind-hypershell-dev make e2e E2E_RUN='P2\.13'
+E2E_INFRA_DRIVER=kind E2E_KUBECONTEXT=kind-hypershell-dev make e2e E2E_RUN='Phase-P2/P2\.13'
 ```
+
+The `Phase-P2/` prefix keeps the run from provisioning the primary gateway. When
+`make kind-up` ran without sudo, the ingress is on the cloud-provider-kind host
+port instead of 443: also set `E2E_KIND_INGRESS_ADDR=127.0.0.1:<port>` and
+`E2E_OIDC_ISSUER=https://keycloak.hypershell.localhost:<port>/realms/hypershell`.
 
 The step skips on a cluster that does not advertise `purpose/gateway-backup`.
 Restore onto a second cluster is skipped in Kind, which registers one

@@ -159,7 +159,7 @@ the backed-up sandbox and runs `id -u` in it with the service account's original
 client ID and secret. The developer gets 403 on every backup and restore call.
 Restore onto a second cluster runs only when another cluster advertises
 `purpose/gateway-backup`; in Kind it is skipped. Run it alone with
-`make e2e E2E_RUN='P2\.13'` (see `DEVELOPMENT.md`).
+`make e2e E2E_RUN='Phase-P2/P2\.13'` (see `DEVELOPMENT.md`).
 
 ## Failure diagnostics
 

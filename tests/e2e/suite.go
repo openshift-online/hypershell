@@ -117,6 +117,9 @@ type E2ESuite struct {
 	failures      *failureRecorder
 	orphan        *orphanReaper
 	gcTimingLease *namespaceGCTimingLease
+	// adminTokenAt is when freshAdmin last re-acquired the admin token, for
+	// steps that outlive one access token (P2.13).
+	adminTokenAt time.Time
 }
 
 // primaryGatewayState holds the shared primary-gateway provisioning result. A full
