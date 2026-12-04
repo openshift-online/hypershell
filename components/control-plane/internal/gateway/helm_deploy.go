@@ -57,8 +57,6 @@ func deployGatewayViaHelm(
 		OperatorNamespaceLabelKey:   opts.OperatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: opts.OperatorSandboxRuntimeClass,
 		PolicyInterceptor:           opts.PolicyInterceptor,
-
-		MutationAdmissionLimitPerCaller: opts.MutationAdmissionLimitPerCaller,
 	}
 
 	values, err := valuesBuilder.Build()
