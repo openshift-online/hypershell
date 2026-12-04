@@ -124,6 +124,16 @@ paths:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}~1findings'
   /api/hypershell/ext/platform_policy_settings:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_policy_settings'
+  /api/hypershell/v1/gateway_backups:
+    $ref: 'openapi.gatewayBackups.yaml#/paths/~1api~1hypershell~1v1~1gateway_backups'
+  /api/hypershell/v1/gateway_backups/{id}:
+    $ref: 'openapi.gatewayBackups.yaml#/paths/~1api~1hypershell~1v1~1gateway_backups~1{id}'
+  /api/hypershell/v1/gateway_restores:
+    $ref: 'openapi.gatewayRestores.yaml#/paths/~1api~1hypershell~1v1~1gateway_restores'
+  /api/hypershell/v1/gateway_restores/{id}:
+    $ref: 'openapi.gatewayRestores.yaml#/paths/~1api~1hypershell~1v1~1gateway_restores~1{id}'
+  /api/hypershell/v1/gateway_restores/{id}/rebuild_sandboxes:
+    $ref: 'openapi.gatewayRestores.yaml#/paths/~1api~1hypershell~1v1~1gateway_restores~1{id}~1rebuild_sandboxes'
   # AUTO-ADD NEW PATHS
 components:
   schemas:
@@ -300,6 +310,24 @@ components:
       $ref: 'openapi.workspaceMemberships.yaml#/components/schemas/WorkspaceMembershipList'
     WorkspaceMembershipPatchRequest:
       $ref: 'openapi.workspaceMemberships.yaml#/components/schemas/WorkspaceMembershipPatchRequest'
+    GatewayBackup:
+      $ref: 'openapi.gatewayBackups.yaml#/components/schemas/GatewayBackup'
+    GatewayBackupList:
+      $ref: 'openapi.gatewayBackups.yaml#/components/schemas/GatewayBackupList'
+    GatewayBackupManifest:
+      $ref: 'openapi.gatewayBackups.yaml#/components/schemas/GatewayBackupManifest'
+    GatewayBackupManifestItem:
+      $ref: 'openapi.gatewayBackups.yaml#/components/schemas/GatewayBackupManifestItem'
+    GatewayRestore:
+      $ref: 'openapi.gatewayRestores.yaml#/components/schemas/GatewayRestore'
+    GatewayRestoreList:
+      $ref: 'openapi.gatewayRestores.yaml#/components/schemas/GatewayRestoreList'
+    GatewayRestoreCheck:
+      $ref: 'openapi.gatewayRestores.yaml#/components/schemas/GatewayRestoreCheck'
+    GatewayRestoreSandbox:
+      $ref: 'openapi.gatewayRestores.yaml#/components/schemas/GatewayRestoreSandbox'
+    GatewayRebuildSandboxesRequest:
+      $ref: 'openapi.gatewayRestores.yaml#/components/schemas/GatewayRebuildSandboxesRequest'
     # AUTO-ADD NEW SCHEMAS
   parameters:
     id:

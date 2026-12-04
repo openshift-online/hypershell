@@ -32,6 +32,11 @@ type GatewayService interface {
 	// no-op when no open delete window remains.
 	FinalizeDeletion(ctx context.Context, id string) *errors.ServiceError
 
+	// Reactivate makes a deleted, finalized gateway live again for a restore
+	// (reactivation.go, GTW-BKP-11). Idempotent for a gateway already live on
+	// the input's cluster.
+	Reactivate(ctx context.Context, id string, input ReactivationInput) (*Gateway, *errors.ServiceError)
+
 	All(ctx context.Context) (GatewayList, *errors.ServiceError)
 
 	// AdjustActiveSandboxCount applies a relative delta to the
@@ -565,6 +570,12 @@ func (s *sqlGatewayService) Delete(ctx context.Context, id string) *errors.Servi
 }
 
 func (s *sqlGatewayService) FinalizeDeletion(ctx context.Context, id string) *errors.ServiceError {
+	// Record the finalization time on the tombstone so a restore can require a
+	// finalized deletion (GTW-BKP-09). Idempotent: the first time is kept.
+	if err := s.gatewayDao.MarkDeletionFinalized(ctx, id); err != nil {
+		db.MarkForRollback(ctx, err)
+		return errors.GeneralError("Unable to record gateway deletion finalization for %s: %s", id, err)
+	}
 	if s.convergence == nil {
 		return nil
 	}

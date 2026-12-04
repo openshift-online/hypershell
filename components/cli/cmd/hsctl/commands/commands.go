@@ -25,6 +25,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list"
 	listgatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gatewayAccess"
 	listserviceaccounts "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/serviceAccounts"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/rebuild"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/revoke"
 	secretsource "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/secretSource"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update"
@@ -90,6 +91,7 @@ func addSharedCommands(root *cobra.Command) {
 	// Hand-written commands.
 	root.AddCommand(apply.Cmd)
 	root.AddCommand(revoke.Cmd)
+	root.AddCommand(rebuild.Cmd)
 	root.AddCommand(secretsource.Cmd)
 }
 

@@ -202,9 +202,9 @@ remain exempt. This supersedes the "gRPC Bypass" list in `oidc-integration.spec.
   control-plane's internal service-account provisioner at one in-cluster address
   (`HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_ADDR`, see
   `openshell-gateway-service-accounts.spec.md`). That path is unchanged and only
-  reaches the hub's co-located control plane. OpenShellGatewayServiceAccount
-  provisioning for gateways hosted on a remote spoke is out of scope here and needs
-  its own spec.
+  reaches the hub's co-located control plane, which serves gateways on every
+  ManagedCluster of the hub (`default-workspace-membership-bootstrap.spec.md`
+  GTW-BOOT-09). This spec adds no other path to the provisioner.
 
 ---
 

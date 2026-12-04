@@ -185,6 +185,22 @@ type GatewayReconciler struct {
 	// and dials grpcConn; tests inject a fake without standing up a gRPC server.
 	gatewayClientOverride pb.GatewayServiceClient
 	bootstrapAdmin        BootstrapAdminProvisioner
+	// restoreHold, when set, holds provisioning of a gateway whose restore has
+	// not finished its pre-provisioning steps (GTW-BKP-11, GTW-DEL-11).
+	restoreHold RestoreHold
+}
+
+// RestoreHold reports whether a gateway restore holds provisioning of a
+// gateway (gateway-backup-restore.spec.md GTW-BKP-11). An error means the
+// hold state is unknown, so the reconcile is retried rather than provisioning
+// a gateway that may be held.
+type RestoreHold interface {
+	Held(ctx context.Context, gatewayID string) (restoreID string, held bool, err error)
+}
+
+// SetRestoreHold wires the restore provisioning hold.
+func (r *GatewayReconciler) SetRestoreHold(hold RestoreHold) {
+	r.restoreHold = hold
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC
@@ -585,6 +601,29 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			r.reportDeletionFinalized(ctx, event.ResourceID)
 		}
 		return reconcileErr
+	}
+
+	// Provisioning hold (GTW-BKP-11, GTW-DEL-11): while a restore of this
+	// gateway has not completed its steps 1-5 (namespace and JWT key, Vault
+	// mount and provider secrets, database, Keycloak clients, service
+	// accounts), or after it failed past reactivation, create nothing. The
+	// restore engine re-enqueues the gateway when it releases the hold.
+	// Deletes above are never held, so an administrator can delete a held
+	// gateway.
+	if r.restoreHold != nil {
+		restoreID, held, holdErr := r.restoreHold.Held(ctx, event.ResourceID)
+		if holdErr != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonGRPCUnavailable
+			reconcileErr = fmt.Errorf("check restore hold for gateway %s: %w", event.ResourceID, holdErr)
+			return watcher.WithRetryableReason(reconcileErr, reason)
+		}
+		if held {
+			slog.InfoContext(ctx, "Gateway provisioning held by a restore",
+				"gateway_id", event.ResourceID, "restore_id", restoreID)
+			outcome = cpotel.OutcomeNoop
+			return nil
+		}
 	}
 
 	slog.InfoContext(ctx, "Reconciling Gateway",
@@ -1086,6 +1125,13 @@ func gatewayKeycloakClientID(gatewayID string, gw *pb.Gateway) (string, error) {
 	return gatewayID, nil
 }
 
+// GatewayKeycloakClientID returns the gateway's Keycloak client ID with the
+// same validation provisioning uses. The backup and restore engines use it so
+// the backed-up and recreated client IDs are exactly the provisioned ones.
+func GatewayKeycloakClientID(gatewayID string, gw *pb.Gateway) (string, error) {
+	return gatewayKeycloakClientID(gatewayID, gw)
+}
+
 func isGatewayOwnedKeycloakClientID(clientID, gatewayID string) bool {
 	if clientID == "" || containsControlCharacter(clientID) {
 		return false
@@ -1276,6 +1322,13 @@ func effectiveRouteConfig(gw *pb.Gateway) (gateway.RouteConfig, error) {
 		return gateway.RouteConfig{}, err
 	}
 	return config, nil
+}
+
+// EffectiveRouteConfig returns the route configuration provisioning applies to
+// gw. The restore engine uses it to derive the destination console redirect
+// URI (GTW-BKP-11 step 4).
+func EffectiveRouteConfig(gw *pb.Gateway) (gateway.RouteConfig, error) {
+	return effectiveRouteConfig(gw)
 }
 
 // gatewayNamespace returns the Kubernetes namespace a Gateway is deployed into.

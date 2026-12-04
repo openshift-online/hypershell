@@ -4759,6 +4759,513 @@ paths:
       security:
       - Bearer: []
       summary: Change the global policy enforcement toggle
+  /api/hypershell/v1/gateway_backups:
+    get:
+      operationId: listGatewayBackups
+      parameters:
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return
+        explode: true
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 100
+          minimum: 0
+          type: integer
+        style: form
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Specifies the order by criteria
+        explode: true
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Supplies a comma-separated list of fields to be returned
+        explode: true
+        in: query
+        name: fields
+        required: false
+        schema:
+          type: string
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayBackupList"
+          description: A JSON array of gatewayBackup objects
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Returns a list of gateway backups
+    post:
+      operationId: createGatewayBackup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayBackup"
+        description: GatewayBackup data
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayBackup"
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Validation errors occurred
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: GatewayBackup already exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: An unexpected error occurred creating the gatewayBackup
+      security:
+      - Bearer: []
+      summary: Create a gateway backup request
+  /api/hypershell/v1/gateway_backups/{id}:
+    delete:
+      operationId: deleteGatewayBackup
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "204":
+          description: GatewayBackup deleted successfully
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No gatewayBackup with specified id exists
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The request conflicts with the current state (GTW-BKP-15)
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error deleting gatewayBackup
+      security:
+      - Bearer: []
+      summary: Delete a gateway backup
+    get:
+      operationId: getGatewayBackup
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayBackup"
+          description: GatewayBackup found by id
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No gatewayBackup with specified id exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Get a gateway backup by id
+  /api/hypershell/v1/gateway_restores:
+    get:
+      operationId: listGatewayRestores
+      parameters:
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return
+        explode: true
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 100
+          minimum: 0
+          type: integer
+        style: form
+      - description: Specifies the search criteria
+        explode: true
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Specifies the order by criteria
+        explode: true
+        in: query
+        name: orderBy
+        required: false
+        schema:
+          type: string
+        style: form
+      - description: Supplies a comma-separated list of fields to be returned
+        explode: true
+        in: query
+        name: fields
+        required: false
+        schema:
+          type: string
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayRestoreList"
+          description: A JSON array of gatewayRestore objects
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Returns a list of gateway restores
+    post:
+      operationId: createGatewayRestore
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayRestore"
+        description: GatewayRestore data
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayRestore"
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Validation errors occurred
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "A restore precondition failed - the backup is not Succeeded,\
+            \ its gateway still exists or its deletion is not finalized, or another\
+            \ restore of the gateway is running (GTW-BKP-09)"
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: An unexpected error occurred creating the gatewayRestore
+      security:
+      - Bearer: []
+      summary: Create a gateway restore request
+  /api/hypershell/v1/gateway_restores/{id}:
+    delete:
+      operationId: deleteGatewayRestore
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "204":
+          description: GatewayRestore deleted successfully
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No gatewayRestore with specified id exists
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "The request conflicts with the current state (GTW-BKP-09,\
+            \ GTW-BKP-13, GTW-BKP-15)"
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error deleting gatewayRestore
+      security:
+      - Bearer: []
+      summary: Delete a gateway restore
+    get:
+      operationId: getGatewayRestore
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayRestore"
+          description: GatewayRestore found by id
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No gatewayRestore with specified id exists
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Get a gateway restore by id
+  /api/hypershell/v1/gateway_restores/{id}/rebuild_sandboxes:
+    post:
+      operationId: rebuildGatewayRestoreSandboxes
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayRebuildSandboxesRequest"
+        description: Sandboxes to rebuild
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayRestore"
+          description: Accepted; the restore's sandboxes field reports progress
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Validation errors occurred
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Auth token is invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized to perform operation
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No restore with specified id exists
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: "The restore is not Succeeded, or a named sandbox is not pending\
+            \ or failed, or no sandbox is selectable (GTW-BKP-13)"
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      security:
+      - Bearer: []
+      summary: Rebuild sandboxes of a succeeded gateway restore
 components:
   parameters:
     id:
@@ -7506,6 +8013,510 @@ components:
           - admin
           - member
           type: string
+      type: object
+    GatewayBackup:
+      allOf:
+      - $ref: "#/components/schemas/ObjectReference"
+      - properties:
+          gateway_id:
+            description: The gateway to back up. Immutable (GTW-BKP-01)
+            type: string
+          gateway_name:
+            description: The gateway's name when the backup was requested
+            readOnly: true
+            type: string
+          cluster_id:
+            description: The gateway's ManagedCluster when the backup was requested;
+              selects the controller that runs the backup
+            readOnly: true
+            type: string
+          created_by:
+            description: Subject of the caller that created the record
+            readOnly: true
+            type: string
+          phase:
+            description: "Backup phase, written by the control plane"
+            enum:
+            - Pending
+            - Running
+            - Succeeded
+            - Failed
+            readOnly: true
+            type: string
+          message:
+            description: Human-readable reason for the current phase; never contains
+              secret material
+            readOnly: true
+            type: string
+          manifest:
+            $ref: "#/components/schemas/GatewayBackupManifest"
+          started_at:
+            format: date-time
+            readOnly: true
+            type: string
+          completed_at:
+            format: date-time
+            readOnly: true
+            type: string
+        required:
+        - gateway_id
+        type: object
+      example:
+        phase: Pending
+        kind: kind
+        manifest:
+          openshell_migration: 5
+          object_prefix: object_prefix
+          format_version: 5
+          deployed_bundle: deployed_bundle
+          items:
+          - size: 2
+            sha256: sha256
+            entry_count: 9
+            name: name
+            ciphertext_sha256: ciphertext_sha256
+            type: type
+            ciphertext_size: 7
+          - size: 2
+            sha256: sha256
+            entry_count: 9
+            name: name
+            ciphertext_sha256: ciphertext_sha256
+            type: type
+            ciphertext_size: 7
+        created_at: 2000-01-23T04:56:07.000+00:00
+        message: message
+        created_by: created_by
+        gateway_id: gateway_id
+        completed_at: 2000-01-23T04:56:07.000+00:00
+        cluster_id: cluster_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        started_at: 2000-01-23T04:56:07.000+00:00
+        id: id
+        href: href
+        gateway_name: gateway_name
+    GatewayBackupList:
+      allOf:
+      - $ref: "#/components/schemas/List"
+      - properties:
+          items:
+            items:
+              $ref: "#/components/schemas/GatewayBackup"
+            type: array
+        type: object
+      example:
+        total: 1
+        size: 6
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        kind: kind
+        created_at: 2000-01-23T04:56:07.000+00:00
+        page: 0
+        id: id
+        href: href
+        items:
+        - phase: Pending
+          kind: kind
+          manifest:
+            openshell_migration: 5
+            object_prefix: object_prefix
+            format_version: 5
+            deployed_bundle: deployed_bundle
+            items:
+            - size: 2
+              sha256: sha256
+              entry_count: 9
+              name: name
+              ciphertext_sha256: ciphertext_sha256
+              type: type
+              ciphertext_size: 7
+            - size: 2
+              sha256: sha256
+              entry_count: 9
+              name: name
+              ciphertext_sha256: ciphertext_sha256
+              type: type
+              ciphertext_size: 7
+          created_at: 2000-01-23T04:56:07.000+00:00
+          message: message
+          created_by: created_by
+          gateway_id: gateway_id
+          completed_at: 2000-01-23T04:56:07.000+00:00
+          cluster_id: cluster_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          started_at: 2000-01-23T04:56:07.000+00:00
+          id: id
+          href: href
+          gateway_name: gateway_name
+        - phase: Pending
+          kind: kind
+          manifest:
+            openshell_migration: 5
+            object_prefix: object_prefix
+            format_version: 5
+            deployed_bundle: deployed_bundle
+            items:
+            - size: 2
+              sha256: sha256
+              entry_count: 9
+              name: name
+              ciphertext_sha256: ciphertext_sha256
+              type: type
+              ciphertext_size: 7
+            - size: 2
+              sha256: sha256
+              entry_count: 9
+              name: name
+              ciphertext_sha256: ciphertext_sha256
+              type: type
+              ciphertext_size: 7
+          created_at: 2000-01-23T04:56:07.000+00:00
+          message: message
+          created_by: created_by
+          gateway_id: gateway_id
+          completed_at: 2000-01-23T04:56:07.000+00:00
+          cluster_id: cluster_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          started_at: 2000-01-23T04:56:07.000+00:00
+          id: id
+          href: href
+          gateway_name: gateway_name
+    GatewayBackupManifest:
+      description: Summary of the stored manifest (GTW-BKP-05)
+      example:
+        openshell_migration: 5
+        object_prefix: object_prefix
+        format_version: 5
+        deployed_bundle: deployed_bundle
+        items:
+        - size: 2
+          sha256: sha256
+          entry_count: 9
+          name: name
+          ciphertext_sha256: ciphertext_sha256
+          type: type
+          ciphertext_size: 7
+        - size: 2
+          sha256: sha256
+          entry_count: 9
+          name: name
+          ciphertext_sha256: ciphertext_sha256
+          type: type
+          ciphertext_size: 7
+      properties:
+        format_version:
+          format: int32
+          type: integer
+        deployed_bundle:
+          type: string
+        openshell_migration:
+          format: int64
+          type: integer
+        object_prefix:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/GatewayBackupManifestItem"
+          type: array
+      readOnly: true
+      type: object
+    GatewayBackupManifestItem:
+      example:
+        size: 2
+        sha256: sha256
+        entry_count: 9
+        name: name
+        ciphertext_sha256: ciphertext_sha256
+        type: type
+        ciphertext_size: 7
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        size:
+          description: Plaintext size
+          format: int64
+          type: integer
+        sha256:
+          description: Plaintext SHA-256
+          type: string
+        ciphertext_size:
+          format: int64
+          type: integer
+        ciphertext_sha256:
+          type: string
+        entry_count:
+          description: Number of provider secrets (provider-secrets item only)
+          format: int64
+          type: integer
+      type: object
+    GatewayRestore:
+      allOf:
+      - $ref: "#/components/schemas/ObjectReference"
+      - properties:
+          backup_id:
+            description: The GatewayBackup to restore. Immutable (GTW-BKP-02)
+            type: string
+          target_cluster:
+            description: "Name of the ManagedCluster to restore onto. Omitted, the\
+              \ API server resolves a target from the backup's placement (GTW-BKP-09)"
+            type: string
+          cluster_id:
+            description: The resolved destination ManagedCluster; selects the controller
+              that runs the restore
+            readOnly: true
+            type: string
+          gateway_id:
+            description: The restored gateway's ID; always the backup's gateway_id
+            readOnly: true
+            type: string
+          created_by:
+            description: Subject of the caller that created the record
+            readOnly: true
+            type: string
+          phase:
+            description: "Restore phase, written by the control plane"
+            enum:
+            - Pending
+            - Verifying
+            - Restoring
+            - Checking
+            - Succeeded
+            - Failed
+            readOnly: true
+            type: string
+          message:
+            description: Human-readable reason for the current phase; never contains
+              secret material
+            readOnly: true
+            type: string
+          checks:
+            description: Result of each check after restore (GTW-BKP-14)
+            items:
+              $ref: "#/components/schemas/GatewayRestoreCheck"
+            readOnly: true
+            type: array
+          provider_secrets_restored:
+            description: True when every provider secret in the backup was written
+              to the restored gateway's Vault mount (GTW-BKP-02)
+            readOnly: true
+            type: boolean
+          rebuild_sandboxes:
+            default: none
+            description: "With all, the controller rebuilds every backed-up sandbox\
+              \ when the restore succeeds (GTW-BKP-13). Immutable"
+            enum:
+            - none
+            - all
+            type: string
+          sandboxes:
+            description: One entry per sandbox in the backup (GTW-BKP-13)
+            items:
+              $ref: "#/components/schemas/GatewayRestoreSandbox"
+            readOnly: true
+            type: array
+          started_at:
+            format: date-time
+            readOnly: true
+            type: string
+          completed_at:
+            format: date-time
+            readOnly: true
+            type: string
+          completed_steps:
+            description: How many of the restore steps 1 to 5 are complete; a restarted
+              controller resumes from the next one (GTW-BKP-11)
+            format: int32
+            readOnly: true
+            type: integer
+          checking_started_at:
+            description: When the restore entered Checking; the checks time out 15
+              minutes after it (GTW-BKP-14)
+            format: date-time
+            readOnly: true
+            type: string
+          holds_gateway:
+            description: True when the restore failed after its gateway was reactivated;
+              the gateway's provisioning stays held until the gateway is deleted (GTW-BKP-11)
+            readOnly: true
+            type: boolean
+        required:
+        - backup_id
+        type: object
+      example:
+        phase: Pending
+        provider_secrets_restored: true
+        kind: kind
+        target_cluster: target_cluster
+        created_at: 2000-01-23T04:56:07.000+00:00
+        message: message
+        created_by: created_by
+        holds_gateway: true
+        gateway_id: gateway_id
+        sandboxes:
+        - workspace: workspace
+          name: name
+          message: message
+          rebuild_state: pending
+        - workspace: workspace
+          name: name
+          message: message
+          rebuild_state: pending
+        backup_id: backup_id
+        completed_at: 2000-01-23T04:56:07.000+00:00
+        cluster_id: cluster_id
+        checks:
+        - name: name
+          passed: true
+          detail: detail
+        - name: name
+          passed: true
+          detail: detail
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        completed_steps: 5
+        started_at: 2000-01-23T04:56:07.000+00:00
+        checking_started_at: 2000-01-23T04:56:07.000+00:00
+        id: id
+        href: href
+        rebuild_sandboxes: none
+    GatewayRestoreList:
+      allOf:
+      - $ref: "#/components/schemas/List"
+      - properties:
+          items:
+            items:
+              $ref: "#/components/schemas/GatewayRestore"
+            type: array
+        type: object
+      example:
+        total: 1
+        size: 6
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        kind: kind
+        created_at: 2000-01-23T04:56:07.000+00:00
+        page: 0
+        id: id
+        href: href
+        items:
+        - phase: Pending
+          provider_secrets_restored: true
+          kind: kind
+          target_cluster: target_cluster
+          created_at: 2000-01-23T04:56:07.000+00:00
+          message: message
+          created_by: created_by
+          holds_gateway: true
+          gateway_id: gateway_id
+          sandboxes:
+          - workspace: workspace
+            name: name
+            message: message
+            rebuild_state: pending
+          - workspace: workspace
+            name: name
+            message: message
+            rebuild_state: pending
+          backup_id: backup_id
+          completed_at: 2000-01-23T04:56:07.000+00:00
+          cluster_id: cluster_id
+          checks:
+          - name: name
+            passed: true
+            detail: detail
+          - name: name
+            passed: true
+            detail: detail
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          completed_steps: 5
+          started_at: 2000-01-23T04:56:07.000+00:00
+          checking_started_at: 2000-01-23T04:56:07.000+00:00
+          id: id
+          href: href
+          rebuild_sandboxes: none
+        - phase: Pending
+          provider_secrets_restored: true
+          kind: kind
+          target_cluster: target_cluster
+          created_at: 2000-01-23T04:56:07.000+00:00
+          message: message
+          created_by: created_by
+          holds_gateway: true
+          gateway_id: gateway_id
+          sandboxes:
+          - workspace: workspace
+            name: name
+            message: message
+            rebuild_state: pending
+          - workspace: workspace
+            name: name
+            message: message
+            rebuild_state: pending
+          backup_id: backup_id
+          completed_at: 2000-01-23T04:56:07.000+00:00
+          cluster_id: cluster_id
+          checks:
+          - name: name
+            passed: true
+            detail: detail
+          - name: name
+            passed: true
+            detail: detail
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          completed_steps: 5
+          started_at: 2000-01-23T04:56:07.000+00:00
+          checking_started_at: 2000-01-23T04:56:07.000+00:00
+          id: id
+          href: href
+          rebuild_sandboxes: none
+    GatewayRestoreCheck:
+      example:
+        name: name
+        passed: true
+        detail: detail
+      properties:
+        name:
+          type: string
+        passed:
+          type: boolean
+        detail:
+          type: string
+      type: object
+    GatewayRestoreSandbox:
+      example:
+        workspace: workspace
+        name: name
+        message: message
+        rebuild_state: pending
+      properties:
+        workspace:
+          type: string
+        name:
+          type: string
+        rebuild_state:
+          enum:
+          - pending
+          - requested
+          - rebuilding
+          - rebuilt
+          - failed
+          type: string
+        message:
+          type: string
+      type: object
+    GatewayRebuildSandboxesRequest:
+      description: "Sandboxes to rebuild, as workspace/name, or all (GTW-BKP-13)"
+      example:
+        all: true
+        sandboxes:
+        - sandboxes
+        - sandboxes
+      properties:
+        sandboxes:
+          items:
+            type: string
+          type: array
+        all:
+          type: boolean
       type: object
     GatewayCreateRequest:
       description: "A gateway is created with only its user-writable fields: a name,\

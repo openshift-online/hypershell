@@ -190,6 +190,12 @@ type Config struct {
 	// specs/platform/control-plane.spec.md ("CI Provider Resync", CTRL-CORE-21).
 	CIProviderResyncInterval time.Duration
 
+	// GatewayBackupResyncInterval is how often, while connected, the
+	// GatewayBackup and GatewayRestore watches re-list their records so a
+	// missed event is recovered (CTRL-CORE-23). Sourced from
+	// HYPERSHELL_GATEWAY_BACKUP_RESYNC_INTERVAL; default 2m.
+	GatewayBackupResyncInterval time.Duration
+
 	// Platform gateway policy (PLAT-PGP-08, PLAT-PGP-20, CTRL-CORE-22).
 	//
 	// The fleet-wide sandbox resource defaults are not controller
@@ -359,10 +365,11 @@ func Load() (*Config, error) {
 		GRPCKeepaliveTime:    getEnvDuration("HYPERSHELL_GRPC_KEEPALIVE_TIME", 5*time.Minute),
 		GRPCKeepaliveTimeout: getEnvDuration("HYPERSHELL_GRPC_KEEPALIVE_TIMEOUT", 10*time.Second),
 
-		WatchIdleTimeout:          getEnvDuration("HYPERSHELL_WATCH_IDLE_TIMEOUT", 10*time.Minute),
-		RoleBindingResyncInterval: getEnvDuration("HYPERSHELL_ROLE_BINDING_RESYNC_INTERVAL", 5*time.Minute),
-		CITrustResyncInterval:     getEnvDuration("HYPERSHELL_CI_TRUST_RESYNC_INTERVAL", 5*time.Minute),
-		CIProviderResyncInterval:  getEnvDuration("HYPERSHELL_CI_PROVIDER_RESYNC_INTERVAL", 5*time.Minute),
+		WatchIdleTimeout:            getEnvDuration("HYPERSHELL_WATCH_IDLE_TIMEOUT", 10*time.Minute),
+		RoleBindingResyncInterval:   getEnvDuration("HYPERSHELL_ROLE_BINDING_RESYNC_INTERVAL", 5*time.Minute),
+		CITrustResyncInterval:       getEnvDuration("HYPERSHELL_CI_TRUST_RESYNC_INTERVAL", 5*time.Minute),
+		CIProviderResyncInterval:    getEnvDuration("HYPERSHELL_CI_PROVIDER_RESYNC_INTERVAL", 5*time.Minute),
+		GatewayBackupResyncInterval: getEnvDuration("HYPERSHELL_GATEWAY_BACKUP_RESYNC_INTERVAL", 2*time.Minute),
 
 		HelmChartPath: getEnv("HELM_CHART_PATH", "/charts/openshell.tgz"),
 

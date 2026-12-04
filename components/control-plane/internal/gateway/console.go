@@ -369,7 +369,7 @@ func reconcileConsole(ctx context.Context, dynamicClient dynamic.Interface, clie
 	}
 	consoleURL := "https://" + host
 	gwClientID := opts.GatewayClientID
-	consoleClientID := gwClientID + "-console"
+	consoleClientID := ConsoleClientIDFor(gwClientID)
 	redirectURI := consoleURL + "/oauth2/callback"
 
 	kc := keycloak.NewClient(

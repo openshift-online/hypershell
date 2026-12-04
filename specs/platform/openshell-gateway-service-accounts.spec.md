@@ -136,6 +136,8 @@ The provisioner address and its NetworkPolicy are configuration. A change to eit
 
 The API server SHALL NOT place the client secret on an asynchronous gRPC watch, event broker, controller work queue, or Kubernetes object. The internal response SHALL carry the secret only in memory. Browsers, CLIs, and BFFs SHALL never receive Keycloak administration credentials.
 
+A gateway backup carries each service account's client secret only inside an encrypted backup item, and a restore recreates the client with the same client ID and secret ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md) GTW-BKP-05, GTW-BKP-11, GTW-BKP-12). A restored row has status `restoring` until the restore completes. The service-account reconciler, drift reconciliation, and orphan-client cleanup SHALL skip a `restoring` row; the restore moves it to `ready`, `expired`, or, when the restore fails, `error`.
+
 ## Data Model
 
 OpenShellGatewayServiceAccount is a first-class, gateway-scoped API resource.
@@ -148,7 +150,7 @@ OpenShellGatewayServiceAccount {
     string description nullable
     string credential_type       "client_secret"
     string role                  "selected highest OpenShell role"
-    string status                "provisioning | ready | degraded | expired | revoking | revoked | deleting | error"
+    string status                "provisioning | ready | degraded | expired | revoking | revoked | deleting | error | restoring"
     string created_by_user_id FK
     string keycloak_client_id
     string keycloak_client_uuid
@@ -1048,7 +1050,7 @@ The service-account create request MAY set `skip_default_workspace_bootstrap` to
 
 HyperShell SHALL return the non-secret subject. UI and CLI output SHALL label it as the service-account subject and state whether automatic `default` workspace membership was added. The UI SHALL keep the subject available with a copy action after the one-time client-secret view closes.
 
-Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap. The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
+Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap, with one exception: a gateway restore moves a restored service account's workspace memberships from its old subject to its new subject (`gateway-backup-restore.spec.md` GTW-BKP-12). The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
 
 #### Scenario: OSG-SACC-13.01 -- openshell-user OpenShellGatewayServiceAccount receives default-workspace membership
 

@@ -117,6 +117,9 @@ type E2ESuite struct {
 	failures      *failureRecorder
 	orphan        *orphanReaper
 	gcTimingLease *namespaceGCTimingLease
+	// adminTokenAt is when freshAdmin last re-acquired the admin token, for
+	// steps that outlive one access token (P2.13).
+	adminTokenAt time.Time
 }
 
 // primaryGatewayState holds the shared primary-gateway provisioning result. A full
@@ -510,6 +513,11 @@ func (s *E2ESuite) p2ParallelSteps() []parallelSubtest {
 		// P2.12 acts as a platform-policy:admin and a gateway user and mutates
 		// enforcement state, so it is long-only (E2E-CORE-50).
 		s.parallelStep("P2.12", "platform-gateway-policies", tagLong, (*E2ESuite).p2_12PlatformGatewayPolicies),
+		// P2.13 backs up its own gateway, deletes it, and restores it as a
+		// platform:admin, with kube access to the backup store, Vault, and the
+		// gateway database server, so it is long-only (GTW-BKP-18). It skips on a
+		// cluster without a backup store.
+		s.parallelStep("P2.13", "gateway-backup-restore", tagLong, (*E2ESuite).p2_13GatewayBackupRestore),
 	}
 }
 
@@ -622,6 +630,7 @@ func plannedReportSteps() []harness.PlannedStep {
 		{StepID: "P2.10", Name: "alerting-signal"},
 		{StepID: "P2.11", Name: "cli-ui-parity"},
 		{StepID: "P2.12", Name: "platform-gateway-policies"},
+		{StepID: "P2.13", Name: "gateway-backup-restore"},
 		{StepID: "P3.1", Name: "admin-inventory-validation"},
 		// P2.7 runs serially last (it makes the cluster Vault unreachable); see TestPhases.
 		{StepID: "P2.7", Name: "vault-fail-closed"},

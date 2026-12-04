@@ -83,6 +83,7 @@ func init() {
 
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddAuditPreviousRole())
+	db.RegisterMigration(migrationAddRestoreOldSubject())
 }
 
 func reconcileInterval() time.Duration {

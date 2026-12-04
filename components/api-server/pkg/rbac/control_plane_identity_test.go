@@ -109,6 +109,40 @@ func (f fakeGateways) CITrustGatewayClusterID(_ context.Context, id string) (str
 	return "", false, nil
 }
 
+// GatewayBackupCluster maps bk-own (Running) and bk-own-done (Succeeded) to the
+// spoke's cluster and bk-foreign to another.
+func (f fakeGateways) GatewayBackupCluster(_ context.Context, id string) (string, string, bool, error) {
+	if f.err != nil {
+		return "", "", false, f.err
+	}
+	switch id {
+	case "bk-own":
+		return "cluster-spoke3", "Running", true, nil
+	case "bk-own-done":
+		return "cluster-spoke3", "Succeeded", true, nil
+	case "bk-foreign":
+		return "cluster-other", "Running", true, nil
+	}
+	return "", "", false, nil
+}
+
+// GatewayRestoreCluster maps rs-own (Restoring) and rs-own-pending (Pending) to
+// the spoke's cluster and rs-foreign (Restoring) to another.
+func (f fakeGateways) GatewayRestoreCluster(_ context.Context, id string) (string, string, bool, error) {
+	if f.err != nil {
+		return "", "", false, f.err
+	}
+	switch id {
+	case "rs-own":
+		return "cluster-spoke3", "Restoring", true, nil
+	case "rs-own-pending":
+		return "cluster-spoke3", "Pending", true, nil
+	case "rs-foreign":
+		return "cluster-other", "Restoring", true, nil
+	}
+	return "", "", false, nil
+}
+
 // grpcCallerContext is an authenticated gRPC caller: the framework auth
 // interceptor has set the username, and the bearer token carries sub.
 func grpcCallerContext(t *testing.T, username, sub string) context.Context {

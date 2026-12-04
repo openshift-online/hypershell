@@ -1859,6 +1859,36 @@ func (d *memoryDAO) CreateAudit(_ context.Context, event *AuditEvent) error {
 	return nil
 }
 
+func (d *memoryDAO) ReplaceWorkspaceSubject(_ context.Context, _, _, _ string) ([]string, error) {
+	return nil, nil
+}
+
+func (d *memoryDAO) ListRestoring(_ context.Context, gatewayID string) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var ids []string
+	for _, account := range d.items {
+		if account.GatewayID == gatewayID && account.Status == StatusRestoring {
+			ids = append(ids, account.ID)
+		}
+	}
+	return ids, nil
+}
+
+func (d *memoryDAO) FailRestoring(_ context.Context, gatewayID, reason string) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var moved int64
+	for _, account := range d.items {
+		if account.GatewayID == gatewayID && account.Status == StatusRestoring {
+			account.Status = StatusError
+			account.LastError = &reason
+			moved++
+		}
+	}
+	return moved, nil
+}
+
 func itemsIDByCreator(dao *memoryDAO, creator string) string {
 	for id, account := range dao.items {
 		if account.CreatedByUserID == creator {

@@ -32,6 +32,16 @@ type ServiceAccountDao interface {
 	ListDrift(context.Context, time.Time, int) ([]OpenShellGatewayServiceAccount, error)
 	SoftDelete(context.Context, *OpenShellGatewayServiceAccount) error
 	CreateAudit(context.Context, *AuditEvent) error
+	// ReplaceWorkspaceSubject moves the live WorkspaceMemberships of a gateway's
+	// AgentWorkspaces from oldSubject to newSubject and returns the IDs of the
+	// records it changed (GTW-BKP-12).
+	ReplaceWorkspaceSubject(ctx context.Context, gatewayID, oldSubject, newSubject string) ([]string, error)
+	// FailRestoring moves every restoring account of a gateway to error with the
+	// given reason and returns the number moved (GTW-BKP-11).
+	FailRestoring(ctx context.Context, gatewayID, reason string) (int64, error)
+	// ListRestoring returns the IDs of the live restoring accounts of a gateway
+	// (GTW-BKP-11 step 5).
+	ListRestoring(ctx context.Context, gatewayID string) ([]string, error)
 }
 
 type sqlServiceAccountDao struct{ sessionFactory *db.SessionFactory }
@@ -83,6 +93,7 @@ func (d *sqlServiceAccountDao) ConditionalUpdate(ctx context.Context, account *O
 			"keycloak_client_uuid": account.KeycloakClientUUID,
 			"revoked_at":           account.RevokedAt,
 			"last_error":           account.LastError,
+			"restore_old_subject":  account.RestoreOldSubject,
 		})
 	if result.Error != nil {
 		db.MarkForRollback(ctx, result.Error)
@@ -220,4 +231,58 @@ func (d *sqlServiceAccountDao) SoftDelete(ctx context.Context, account *OpenShel
 
 func (d *sqlServiceAccountDao) CreateAudit(ctx context.Context, event *AuditEvent) error {
 	return d.session(ctx).Omit(clause.Associations).Create(event).Error
+}
+
+// ReplaceWorkspaceSubject rewrites the subject of the live WorkspaceMemberships
+// in the gateway's live AgentWorkspaces. A membership whose name is the derived
+// default (workspace_id/subject, see workspaceMemberships.DeriveName) gets the
+// derived name of the new subject too, so find-by-name keeps resolving it. Where
+// the new subject already holds a membership in the same workspace, the old
+// subject's record is soft-deleted instead, so no workspace holds two records
+// for one subject. The tables are addressed by name because the
+// workspaceMemberships and agentWorkspaces plugins are not imported here.
+func (d *sqlServiceAccountDao) ReplaceWorkspaceSubject(ctx context.Context, gatewayID, oldSubject, newSubject string) ([]string, error) {
+	g := d.session(ctx)
+	var deleted []string
+	if err := g.Raw(`UPDATE workspace_memberships AS m SET deleted_at = now(), updated_at = now()
+		WHERE m.deleted_at IS NULL AND m.subject = ?
+		AND m.workspace_id IN (SELECT id FROM agent_workspaces WHERE gateway_id = ? AND deleted_at IS NULL)
+		AND EXISTS (SELECT 1 FROM workspace_memberships AS n
+			WHERE n.deleted_at IS NULL AND n.workspace_id = m.workspace_id AND n.subject = ?)
+		RETURNING m.id`, oldSubject, gatewayID, newSubject).Scan(&deleted).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return nil, err
+	}
+	var updated []string
+	if err := g.Raw(`UPDATE workspace_memberships AS m SET subject = ?,
+			name = CASE WHEN m.name = m.workspace_id || '/' || ? THEN m.workspace_id || '/' || ? ELSE m.name END,
+			updated_at = now()
+		WHERE m.deleted_at IS NULL AND m.subject = ?
+		AND m.workspace_id IN (SELECT id FROM agent_workspaces WHERE gateway_id = ? AND deleted_at IS NULL)
+		RETURNING m.id`, newSubject, oldSubject, newSubject, oldSubject, gatewayID).Scan(&updated).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return nil, err
+	}
+	return append(deleted, updated...), nil
+}
+
+func (d *sqlServiceAccountDao) FailRestoring(ctx context.Context, gatewayID, reason string) (int64, error) {
+	result := d.session(ctx).Model(&OpenShellGatewayServiceAccount{}).
+		Where("gateway_id = ? AND status = ?", gatewayID, StatusRestoring).
+		Updates(map[string]any{"status": StatusError, "last_error": reason})
+	if result.Error != nil {
+		db.MarkForRollback(ctx, result.Error)
+		return 0, result.Error
+	}
+	return result.RowsAffected, nil
+}
+
+func (d *sqlServiceAccountDao) ListRestoring(ctx context.Context, gatewayID string) ([]string, error) {
+	var ids []string
+	if err := d.session(ctx).Model(&OpenShellGatewayServiceAccount{}).
+		Where("gateway_id = ? AND status = ?", gatewayID, StatusRestoring).
+		Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	return ids, nil
 }

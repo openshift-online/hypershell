@@ -580,6 +580,7 @@ func init() {
 	db.RegisterMigration(migrationAddConvergenceTracking())
 	db.RegisterMigration(migrationReplaceRetiredPlacementLabels())
 	db.RegisterMigration(migrationAddTargetAndDeployedBundle())
+	db.RegisterMigration(migrationAddDeletionFinalizedAt())
 }
 
 // gatewayGRPCResources declares every GatewayService method for authorization.
@@ -599,4 +600,11 @@ func gatewayGRPCResources() authz.GRPCResources {
 	resources[method("FinalizeGatewayDeletion")] = authz.GRPCResource{Kind: "gateways", Action: authz.ActionUpdate}
 	resources[method("ReportSandboxEvents")] = authz.GRPCResource{Kind: "sandbox_events", Action: authz.ActionCreate}
 	return resources
+}
+
+// RestorePlacementResolver resolves a gateway restore's destination with the same
+// resolver gateway create uses (GTW-BKP-09). It never late-binds: the caller
+// treats resolved=false as "no eligible cluster".
+func RestorePlacementResolver(s *environments.Services) PlacementResolver {
+	return newRegisteredPlacementService(s).Resolve
 }

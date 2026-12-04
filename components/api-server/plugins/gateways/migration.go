@@ -648,3 +648,18 @@ func migrationAddTargetAndDeployedBundle() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddDeletionFinalizedAt records when the control plane reported a
+// gateway's deletion finalized (GTW-DEL-10). A restore is accepted only for a
+// finalized deletion (gateway-backup-restore.spec.md GTW-BKP-09).
+func migrationAddDeletionFinalizedAt() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026120400000001",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`ALTER TABLE gateways ADD COLUMN IF NOT EXISTS deletion_finalized_at TIMESTAMP WITH TIME ZONE`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`ALTER TABLE gateways DROP COLUMN IF EXISTS deletion_finalized_at`).Error
+		},
+	}
+}

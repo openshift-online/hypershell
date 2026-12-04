@@ -1,0 +1,129 @@
+# Admission policy for the gateway backup agent identity in Kind
+# (specs/platform/gateway-backup-restore.spec.md GTW-BKP-06 and GTW-BKP-18).
+#
+# Equivalent to the GitOps policy hypershell-gateway-backup-agent
+# (hypershell-gitops clusters/hypc-ibm-golden/3-bootstrap-apps/
+# 04-gateway-backup-admission/policy.yaml, GBR-STOR-07). Keep the two in step.
+# The only difference is the allowed control plane: the GitOps policy lists one
+# hypershell-controller ServiceAccount per unit namespace of the cluster; here
+# scripts/kind/gateway-backup.sh renders __KIND_NAMESPACE__ to this Kind
+# environment's namespace.
+#
+# The Vault role openshell-gateway-backup (scripts/cluster/vault.sh) trusts any
+# ServiceAccount named openshell-gateway-backup in a gateway namespace.
+# Gateways may create Pods and ServiceAccounts in some workspace modes, so this
+# policy lets only the control plane create that ServiceAccount, its tokens,
+# its token Secrets and the Jobs that use it, and only the Kubernetes Job
+# controller create its Pods:
+#   * control plane: ServiceAccount hypershell-controller in KIND_NAMESPACE
+#     (variables.controlPlane);
+#   * kubelets (system:node:*): projected tokens of the agent Pod;
+#   * the Job controller (system:serviceaccount:kube-system:job-controller): the
+#     agent Pod of the control plane's Job.
+#
+# Each validation first checks the kind of request, so a request of another kind
+# passes it. failurePolicy Fail: if the policy cannot be evaluated, the request
+# is rejected.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: hypershell-gateway-backup-agent
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["serviceaccounts", "serviceaccounts/token", "pods"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["jobs"]
+  variables:
+    - name: agent
+      expression: "'openshell-gateway-backup'"
+    # Rendered by scripts/kind/gateway-backup.sh: the controller of this Kind
+    # environment (KIND_NAMESPACE).
+    - name: controlPlane
+      expression: >-
+        request.userInfo.username in [
+        'system:serviceaccount:__KIND_NAMESPACE__:hypershell-controller'
+        ]
+    # request.subResource is absent, not empty, on a request for the resource itself.
+    - name: subResource
+      expression: "has(request.subResource) ? request.subResource : ''"
+    - name: isServiceAccount
+      expression: "request.resource.resource == 'serviceaccounts' && variables.subResource == ''"
+    - name: isToken
+      expression: "request.resource.resource == 'serviceaccounts' && variables.subResource == 'token'"
+    - name: isSecret
+      expression: "request.resource.resource == 'secrets' && variables.subResource == ''"
+    - name: isJob
+      expression: "request.resource.resource == 'jobs' && variables.subResource == ''"
+    - name: isPod
+      expression: "request.resource.resource == 'pods' && variables.subResource == ''"
+    # A Pod, or the Pod template of a Job, that runs as the agent (either field;
+    # serviceAccount is the deprecated name). dyn(): the policy matches several
+    # kinds, and each expression is checked against every one of them.
+    - name: podRunsAsAgent
+      expression: >-
+        variables.isPod &&
+        ((has(dyn(object).spec.serviceAccountName) && dyn(object).spec.serviceAccountName == variables.agent) ||
+        (has(dyn(object).spec.serviceAccount) && dyn(object).spec.serviceAccount == variables.agent))
+    - name: jobRunsAsAgent
+      expression: >-
+        variables.isJob &&
+        ((has(dyn(object).spec.template.spec.serviceAccountName) &&
+        dyn(object).spec.template.spec.serviceAccountName == variables.agent) ||
+        (has(dyn(object).spec.template.spec.serviceAccount) &&
+        dyn(object).spec.template.spec.serviceAccount == variables.agent))
+    # A Secret of type kubernetes.io/service-account-token that names the agent.
+    - name: secretNamesAgent
+      expression: >-
+        variables.isSecret &&
+        has(object.type) && object.type == 'kubernetes.io/service-account-token' &&
+        has(object.metadata.annotations) &&
+        'kubernetes.io/service-account.name' in object.metadata.annotations &&
+        object.metadata.annotations['kubernetes.io/service-account.name'] == variables.agent
+    - name: oldSecretNamedAgent
+      expression: >-
+        oldObject != null &&
+        has(oldObject.type) && oldObject.type == 'kubernetes.io/service-account-token' &&
+        has(oldObject.metadata.annotations) &&
+        'kubernetes.io/service-account.name' in oldObject.metadata.annotations &&
+        oldObject.metadata.annotations['kubernetes.io/service-account.name'] == variables.agent
+  validations:
+    - expression: >-
+        !variables.isServiceAccount || object.metadata.name != variables.agent ||
+        variables.controlPlane
+      message: "Only the HyperShell control plane may create ServiceAccount openshell-gateway-backup (GBR-STOR-07)."
+    - expression: >-
+        !variables.isToken || request.name != variables.agent ||
+        variables.controlPlane || request.userInfo.username.startsWith('system:node:')
+      message: "Only the HyperShell control plane and kubelets may request a token for ServiceAccount openshell-gateway-backup (GBR-STOR-07)."
+    # CREATE, and an UPDATE that makes an existing Secret name the agent. The
+    # token controller's own updates of such a Secret keep the name and pass.
+    - expression: >-
+        !variables.secretNamesAgent || variables.oldSecretNamedAgent ||
+        variables.controlPlane
+      message: "Only the HyperShell control plane may create a token Secret for ServiceAccount openshell-gateway-backup (GBR-STOR-07)."
+    - expression: >-
+        !variables.jobRunsAsAgent || variables.controlPlane
+      message: "Only the HyperShell control plane may create a Job that runs as ServiceAccount openshell-gateway-backup (GBR-STOR-07)."
+    - expression: >-
+        !variables.podRunsAsAgent ||
+        request.userInfo.username == 'system:serviceaccount:kube-system:job-controller'
+      message: "Only the Kubernetes Job controller may create a Pod that runs as ServiceAccount openshell-gateway-backup (GBR-STOR-07)."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: hypershell-gateway-backup-agent
+spec:
+  policyName: hypershell-gateway-backup-agent
+  validationActions: [Deny]

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
@@ -82,7 +83,9 @@ type GatewayLookup interface {
 var ErrProvisionerNotFound = errors.New("provisioned service account not found")
 
 // ProvisioningSpec is the complete desired identity state sent to the control
-// plane. It contains no client secret.
+// plane. It carries a client secret only for a gateway restore, which recreates
+// a backed-up account's client with its original credential (GTW-BKP-11); the
+// secret is passed through to the provisioner and never persisted or logged.
 type ProvisioningSpec struct {
 	ClientID                   string
 	DisplayName                string
@@ -93,6 +96,12 @@ type ProvisioningSpec struct {
 	Role                       string
 	ExpectedIssuer             string
 	AccessTokenLifetimeSeconds int
+	// ClientSecret, when set, is the secret the client is created with. Only a
+	// restore sets it (GTW-BKP-11). Never persisted or logged.
+	ClientSecret string `json:"-"`
+	// Disabled creates the client disabled, for a restored account whose
+	// expires_at has passed (GTW-BKP-11).
+	Disabled bool
 }
 
 // ProvisionedServiceAccount contains persistent provider identifiers and the
@@ -183,6 +192,11 @@ type Service interface {
 	Delete(context.Context, string, string, string) (*OpenShellGatewayServiceAccount, bool, *APIError)
 	CleanupGateway(context.Context, string, func(context.Context) error) error
 	ReconcileOnce(context.Context) error
+	// RestoreClients, CompleteRestore, and FailRestoring carry the gateway
+	// restore steps for service accounts (restore.go, GTW-BKP-11, GTW-BKP-12).
+	RestoreClients(ctx context.Context, gatewayID string, items []backupcontract.ServiceAccountItem) ([]RestoredClient, *APIError)
+	CompleteRestore(ctx context.Context, gatewayID string, outcomes []RestoreOutcome) ([]string, *APIError)
+	FailRestoring(ctx context.Context, gatewayID string) (int64, *APIError)
 }
 
 type service struct {
@@ -834,6 +848,9 @@ func (s *service) cleanupOrphanedClients(ctx context.Context) error {
 				}
 				continue
 			}
+		}
+		if account != nil && account.Status == StatusRestoring {
+			continue
 		}
 		if account != nil {
 			if account.KeycloakClientUUID != "" && account.KeycloakClientUUID != client.UUID {
