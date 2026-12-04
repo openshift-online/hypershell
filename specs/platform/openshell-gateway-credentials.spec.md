@@ -34,7 +34,10 @@ driver (`kubernetes-secrets`).
 The control plane never holds a provider secret value and holds **no Vault admin**: it
 cannot write Vault policies, roles, auth config, or any mount outside the per-tenant
 `openshell-gw/*` prefix. Only the gateway's own process reads and writes KV secrets,
-authenticating to Vault with its ServiceAccount. The control plane acts **as the gateway's
+authenticating to Vault with its ServiceAccount, and the gateway backup agent, which runs
+in the gateway's own namespace, can reach no other mount, and seals the values before
+they leave the namespace ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md)
+GTW-BKP-06). The control plane acts **as the gateway's
 own identity** for the fail-closed reachability probe, and holds a **narrowly scoped**
 provisioner identity whose sole power is to create and delete a gateway's own per-tenant KV
 mount - never to read a secret or rewrite the isolation boundary (see the Provider
@@ -643,9 +646,9 @@ the project secret-handling standard
 ([`security.spec.md`](../standards/security/security.spec.md)); it introduces no new
 standard.
 
-- The control plane never holds a provider secret value: only the gateway process talks
-  to Vault's KV endpoints, and the API returns provider metadata and key names only,
-  never values.
+- The control plane never holds a provider secret value: only the gateway process and,
+  during a backup or restore, the gateway's own backup agent (GTW-BKP-06) talk to Vault's
+  KV endpoints, and the API returns provider metadata and key names only, never values.
 - `gateway.toml`, as generated for the Vault driver, SHALL carry only non-secret
   coordinates - never a secret value or a token.
 - The SA token SHALL never appear in a log line, including on the fail-closed

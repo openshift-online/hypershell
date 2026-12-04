@@ -2345,6 +2345,42 @@ Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 - WHEN it PATCHes `name`
 - THEN the API server SHALL return `403 Forbidden`
 
+### Requirement: SEC-RBAC-37 -- Gateway Backup and Restore Authorization
+
+`GatewayBackup` and `GatewayRestore` records
+([`platform/gateway-backup-restore.spec.md`](../platform/gateway-backup-restore.spec.md))
+SHALL be authorized as follows:
+
+- A caller holding `platform:admin` SHALL create, read, list, and delete them over
+  REST, and read and list them over gRPC. No user caller has a gRPC write method.
+- Every other platform and gateway role SHALL be denied with `403 Forbidden`,
+  including `gateway:owner` and `gateway:admin` of the gateway concerned, and
+  `fleet:reader`.
+- A control-plane identity SHALL watch and read only the records whose
+  `cluster_id` is its own registered cluster, and SHALL update only their status
+  fields (`phase`, `message`, `manifest`, `checks`, `provider_secrets_restored`,
+  `started_at`, `completed_at`). It SHALL NOT create or delete them, nor change
+  their `cluster_id`, `gateway_id`, `backup_id`, or `target_cluster`.
+- The control-plane identity SHALL be authorized to reactivate a deleted gateway
+  (GTW-BKP-11), and to record restored service accounts' new subjects
+  (GTW-BKP-12), only for a GatewayRestore in phase `Restoring` or `Checking` whose
+  `cluster_id` is its own cluster, and only for that restore's `gateway_id`.
+- To run a backup the control-plane identity SHALL read the API-owned items of a
+  GatewayBackup in phase `Running` whose `cluster_id` is its own cluster (the
+  gateway record, its RoleBindings, and its service accounts).
+
+#### Scenario: SEC-RBAC-37.01 -- Only platform admin creates backups
+- GIVEN a caller holding `gateway:owner` on gateway G and no `platform:admin`
+- WHEN it creates a GatewayBackup of G
+- THEN the API server SHALL return `403 Forbidden`
+
+#### Scenario: SEC-RBAC-37.02 -- A controller cannot act on another cluster's restore
+- GIVEN a GatewayRestore whose `cluster_id` is cluster B
+- WHEN the control-plane identity of cluster A updates its status or reactivates its gateway
+- THEN the API server SHALL deny the request
+
+---
+
 ### Requirement: SEC-RBAC-35 -- Purpose Label Gate
 
 The `purpose` capability namespace holds labels a cluster advertises to say what
