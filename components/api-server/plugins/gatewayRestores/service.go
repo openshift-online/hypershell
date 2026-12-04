@@ -447,7 +447,10 @@ func (s *sqlGatewayRestoreService) RequestRebuild(ctx context.Context, id string
 }
 
 // Delete soft-deletes a restore in a terminal phase with no sandbox rebuild
-// open (GTW-BKP-15).
+// open (GTW-BKP-15). It refuses the newest Failed restore of a gateway that is
+// live: that restore failed after reactivation and is what holds the gateway's
+// provisioning across a controller restart (GTW-BKP-11), so it can be deleted
+// only after the gateway is.
 func (s *sqlGatewayRestoreService) Delete(ctx context.Context, id string) *errors.ServiceError {
 	restore, svcErr := s.Get(ctx, id)
 	if svcErr != nil {
@@ -455,6 +458,11 @@ func (s *sqlGatewayRestoreService) Delete(ctx context.Context, id string) *error
 	}
 	if !IsTerminalPhase(restore.Phase) {
 		return errors.Conflict("restore %s is %s; it can be deleted only when it is %s or %s", id, restore.Phase, PhaseSucceeded, PhaseFailed)
+	}
+	if restore.Phase == PhaseFailed {
+		if svcErr := s.requireHoldReleased(ctx, restore); svcErr != nil {
+			return svcErr
+		}
 	}
 	entries, svcErr := parseSandboxes(restore.Sandboxes)
 	if svcErr != nil {
@@ -469,6 +477,33 @@ func (s *sqlGatewayRestoreService) Delete(ctx context.Context, id string) *error
 		return services.HandleDeleteError("GatewayRestore", errors.GeneralError("%s", err))
 	}
 	return s.emit(ctx, GatewayRestoreEventSource, id, api.DeleteEventType)
+}
+
+// requireHoldReleased refuses to delete a Failed restore that still holds its
+// gateway: the gateway is live and no newer restore of it exists.
+func (s *sqlGatewayRestoreService) requireHoldReleased(ctx context.Context, restore *GatewayRestore) *errors.ServiceError {
+	gatewaysSvc := s.deps.gateways()
+	if gatewaysSvc == nil {
+		return errors.GeneralError("gateway service is not available")
+	}
+	gateway, svcErr := gatewaysSvc.GetUnscoped(ctx, restore.GatewayID)
+	if svcErr != nil {
+		if svcErr.Is404() {
+			return nil
+		}
+		return svcErr
+	}
+	if gateway.DeletedAt.Valid {
+		return nil
+	}
+	newer, err := s.dao.HasNewerRestore(ctx, restore)
+	if err != nil {
+		return errors.GeneralError("unable to check restores of gateway %s: %s", restore.GatewayID, err)
+	}
+	if newer {
+		return nil
+	}
+	return errors.Conflict("restore %s failed after gateway %s was reactivated and holds its provisioning; delete the gateway first, then this restore", restore.ID, restore.GatewayID)
 }
 
 // ReactivateGateway makes the restore's deleted gateway live again on the

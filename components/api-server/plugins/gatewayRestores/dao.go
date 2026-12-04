@@ -23,6 +23,9 @@ type GatewayRestoreDao interface {
 	// HasActiveRestoreForGateway reports whether a live restore of gatewayID is
 	// in a non-terminal phase (GTW-BKP-09).
 	HasActiveRestoreForGateway(ctx context.Context, gatewayID string) (bool, error)
+	// HasNewerRestore reports whether a live restore of the same gateway was
+	// created after restore.
+	HasNewerRestore(ctx context.Context, restore *GatewayRestore) (bool, error)
 }
 
 var _ GatewayRestoreDao = &sqlGatewayRestoreDao{}
@@ -103,6 +106,17 @@ func (d *sqlGatewayRestoreDao) HasActiveRestoreForGateway(ctx context.Context, g
 	var count int64
 	if err := g2.Model(&GatewayRestore{}).
 		Where("gateway_id = ? AND phase NOT IN ?", gatewayID, []string{PhaseSucceeded, PhaseFailed}).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (d *sqlGatewayRestoreDao) HasNewerRestore(ctx context.Context, restore *GatewayRestore) (bool, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var count int64
+	if err := g2.Model(&GatewayRestore{}).
+		Where("gateway_id = ? AND id <> ? AND created_at > ?", restore.GatewayID, restore.ID, restore.CreatedAt).
 		Count(&count).Error; err != nil {
 		return false, err
 	}

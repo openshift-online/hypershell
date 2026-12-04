@@ -3,6 +3,7 @@ package gatewayRestores_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -313,4 +314,30 @@ func TestGRPCListAndWatchAreFilteredByCluster(t *testing.T) {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(event.GetResourceId()).To(Equal(onA.ID), "the watch for cluster A skips cluster B's restore")
 	Expect(event.GetGatewayRestore().GetPhase()).To(Equal(gatewayRestores.PhaseVerifying))
+}
+
+// A restore that failed after reactivation holds its live gateway's
+// provisioning, and the hold is rebuilt from the restore records after a
+// controller restart (GTW-BKP-11). The API server therefore refuses to delete
+// it until the gateway is deleted.
+func TestFailedRestoreHoldingALiveGatewayCannotBeDeleted(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	f := newRestoreFixture(t, true)
+	restore := createRestore(f, f.a)
+	rc := restoreClient(t, h)
+	ctx := context.Background()
+	setPhase(rc, restore.ID, gatewayRestores.PhaseRestoring)
+	_, err := rc.ReactivateGateway(ctx, reactivateRequest(f, restore.ID))
+	Expect(err).NotTo(HaveOccurred())
+	setPhase(rc, restore.ID, gatewayRestores.PhaseFailed)
+
+	rest := h.NewAuthenticatedContext(h.NewRandAccount())
+	resp, err := client.DefaultAPI.DeleteGatewayRestore(rest, restore.ID).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusConflict), "delete a failed restore of a live gateway: %v", err)
+	Expect(test.APIErrorReason(err)).To(ContainSubstring("delete the gateway first"))
+
+	Expect(gateways.Service(envServices()).Delete(ctx, f.gatewayID)).To(BeNil())
+	resp, err = client.DefaultAPI.DeleteGatewayRestore(rest, restore.ID).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(statusOf(resp)).To(Equal(http.StatusNoContent))
 }
