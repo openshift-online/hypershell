@@ -380,7 +380,6 @@ changed story.
 Use this template:
 
 ```markdown
-<!-- hypershell-ui-view-instructions -->
 ## How to view this change
 
 ### In the browser
@@ -402,9 +401,9 @@ Use this template:
 
 Rules:
 
-- The first line is the marker `<!-- hypershell-ui-view-instructions -->`.
-  When a comment with that marker already exists on the PR (a later run of
-  this phase), edit it instead of posting another.
+- The first line is the heading `## How to view this change`. When a comment
+  that starts with that heading already exists on the PR (a later run of this
+  phase), edit it instead of posting another.
 - For a Tier 0 copy-only change, still post the comment; name the page and the
   story where the new text appears.
 - When the change has no route of its own (for example a dialog or a shared
