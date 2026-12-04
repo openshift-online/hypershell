@@ -1,23 +1,39 @@
 import { describe, expect, it } from "vitest";
 
-import { hasDashboardAdminRole } from "./session-roles";
+import { hasDashboardViewerRole, hasPlatformAdminRole } from "./session-roles";
 
-describe("hasDashboardAdminRole", () => {
-  it("returns false when only hypershell-admins is present", () => {
+describe("hasDashboardViewerRole", () => {
+  it("does not treat legacy hypershell-admins as dashboard access", () => {
     expect(
-      hasDashboardAdminRole(["hypershell-users", "hypershell-admins"]),
+      hasDashboardViewerRole(["hypershell-users", "hypershell-admins"]),
     ).toBe(false);
   });
 
-  it("returns true when platform:admin is present", () => {
-    expect(hasDashboardAdminRole(["hypershell-users", "platform:admin"])).toBe(
+  it("grants dashboard access to dashboard:viewer", () => {
+    expect(
+      hasDashboardViewerRole(["hypershell-users", "dashboard:viewer"]),
+    ).toBe(true);
+  });
+
+  it("grants dashboard access to platform:admin (it implies dashboard:viewer)", () => {
+    expect(hasDashboardViewerRole(["hypershell-users", "platform:admin"])).toBe(
       true,
     );
   });
 
-  it("returns false for non-admin roles", () => {
-    expect(hasDashboardAdminRole(["hypershell-users", "gateway:creator"])).toBe(
-      false,
-    );
+  it("denies dashboard access to gateway:creator alone", () => {
+    expect(
+      hasDashboardViewerRole(["hypershell-users", "gateway:creator"]),
+    ).toBe(false);
+  });
+});
+
+describe("hasPlatformAdminRole", () => {
+  it("is true for platform:admin", () => {
+    expect(hasPlatformAdminRole(["platform:admin"])).toBe(true);
+  });
+
+  it("is false for dashboard:viewer alone", () => {
+    expect(hasPlatformAdminRole(["dashboard:viewer"])).toBe(false);
   });
 });

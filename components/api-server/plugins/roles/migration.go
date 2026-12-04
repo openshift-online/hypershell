@@ -229,6 +229,12 @@ var builtInRoleSeeds = []roleSeed{
 		},
 	},
 	{
+		Name:        RoleDashboardViewer,
+		DisplayName: dashboardViewerDisplayName,
+		Description: dashboardViewerDescription,
+		Permissions: dashboardViewerPermissions(),
+	},
+	{
 		// Kept in lockstep with migrationSeedManagedClusterRegistrarRole
 		// (2026091000000002): every built-in role is created by a migration for
 		// existing databases AND listed here so a fresh database seeded through
@@ -810,4 +816,69 @@ func SeedRoles(ctx context.Context, dao RoleDao) error {
 		}
 	}
 	return nil
+}
+
+const (
+	dashboardViewerDisplayName = "Dashboard Viewer"
+	dashboardViewerDescription = "Read-only operational-dashboard access (SEC-RBAC-37): opens the platform-wide operational dashboard and reads what its panels need (list and read any gateway, list any gateway's access grants, read ManagedClusters), and nothing else. platform:admin implies it; confers no create, modify, delete, access management, or gateway login."
+)
+
+// dashboardViewerPermissions is shared by builtInRoleSeeds and
+// migrationAddDashboardViewerRole so both seed paths store the same metadata.
+func dashboardViewerPermissions() map[string]interface{} {
+	return map[string]interface{}{
+		"gateways":         []string{"read", "list"},
+		"access":           []string{"list"},
+		"managed_clusters": []string{"read", "list"},
+		"dashboard":        []string{"view"},
+	}
+}
+
+// migrationAddDashboardViewerRole seeds the dashboard:viewer built-in role
+// idempotently (SEC-RBAC-37). It is a platform-wide (global-scope) role for the
+// operational dashboard; platform:admin implies it. Like fleet:reader it IS
+// JWT-synced (assigned through Keycloak), and no existing binding is touched.
+// Re-running is safe: an existing row short-circuits.
+func migrationAddDashboardViewerRole() *gormigrate.Migration {
+	type Role struct {
+		db.Model
+		Name        string `gorm:"uniqueIndex"`
+		DisplayName *string
+		Description *string
+		Permissions *string `gorm:"type:jsonb"`
+		BuiltIn     bool
+	}
+
+	return &gormigrate.Migration{
+		ID: "2026120412000001",
+		Migrate: func(tx *gorm.DB) error {
+			var existing Role
+			lookupErr := tx.Where("name = ?", RoleDashboardViewer).First(&existing).Error
+			if lookupErr == nil {
+				return nil
+			}
+			if !stderrors.Is(lookupErr, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("look up role %s: %w", RoleDashboardViewer, lookupErr)
+			}
+			permJSON, err := json.Marshal(dashboardViewerPermissions())
+			if err != nil {
+				return fmt.Errorf("marshal permissions for %s: %w", RoleDashboardViewer, err)
+			}
+			permStr := string(permJSON)
+			displayName := dashboardViewerDisplayName
+			description := dashboardViewerDescription
+			role := Role{
+				Model:       db.Model{ID: api.NewID()},
+				Name:        RoleDashboardViewer,
+				DisplayName: &displayName,
+				Description: &description,
+				Permissions: &permStr,
+				BuiltIn:     true,
+			}
+			return tx.Create(&role).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Where("name = ?", RoleDashboardViewer).Delete(&Role{}).Error
+		},
+	}
 }

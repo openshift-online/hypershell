@@ -8,7 +8,7 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { messages } from "../../i18n/messages";
-import { hasDashboardAdminRole } from "../../lib/session-roles";
+import { hasDashboardViewerRole } from "../../lib/session-roles";
 import { useSession } from "../shell/use-session";
 
 function DashboardAccessGate({
@@ -54,7 +54,7 @@ function DashboardAccessGate({
   if (
     requireAdmin &&
     session?.authenticated &&
-    !hasDashboardAdminRole(session.roles)
+    !hasDashboardViewerRole(session.roles)
   ) {
     return accessDenied;
   }

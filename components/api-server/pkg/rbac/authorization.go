@@ -295,6 +295,25 @@ func hasFleetReader(bindings []BindingSummary) bool {
 	return false
 }
 
+// roleDashboardViewer mirrors roles.RoleDashboardViewer; kept local to avoid an
+// import cycle with the roles plugin package.
+const roleDashboardViewer = "dashboard:viewer"
+
+// hasDashboardViewer reports whether the caller holds the narrow operational
+// dashboard role (SEC-RBAC-37). It grants only the read surface the dashboard's
+// API-backed panels use: the unfiltered gateway list, GET of any gateway, GET of
+// any gateway's access facade, and ManagedCluster reads. It is never checked on a
+// write, access-management, or gRPC path. platform:admin implies it, but the
+// existing platform:admin checks already admit every path it opens.
+func hasDashboardViewer(bindings []BindingSummary) bool {
+	for _, b := range bindings {
+		if b.RoleName == roleDashboardViewer {
+			return true
+		}
+	}
+	return false
+}
+
 // roleGatewayClusterTargeting mirrors roles.RoleGatewayClusterTargeting; kept local
 // to avoid an import cycle with the roles plugin package.
 const roleGatewayClusterTargeting = "gateway:cluster-targeting"
@@ -737,7 +756,9 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		// and a delete detaches every gateway on the cluster. A control plane
 		// deregistering itself is decided in AuthorizeApi before this.
 		if method == http.MethodGet {
-			return hasDashboardInventoryAccess(bindings, jwtRoles)
+			// dashboard:viewer reads ManagedClusters for the dashboard's
+			// platform overview (SEC-RBAC-37); it gains no write.
+			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings)
 		}
 		return hasPlatformAdmin(bindings)
 	}
@@ -784,6 +805,13 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 	}
 
 	if resource == "access" && gatewayID != "" {
+		if method == http.MethodGet && resourceID == "" && hasDashboardViewer(bindings) {
+			// dashboard:viewer may read any gateway's access grants for cost
+			// billing-owner attribution (SEC-RBAC-37). The access service still
+			// resolves its management tier from real bindings, so it reports no
+			// management capability and every write is refused there.
+			return true
+		}
 		return isAccessFacadeAuthorized(gatewayID, bindings)
 	}
 
@@ -838,6 +866,12 @@ func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSumm
 	// it may GET any gateway, but never modify or delete one. Deliberately scoped
 	// to GET so it confers no write authority.
 	if hasFleetReader(bindings) && method == http.MethodGet {
+		return true
+	}
+
+	// dashboard:viewer reads any gateway for the operational dashboard
+	// (SEC-RBAC-37); like fleet:reader it is scoped to GET.
+	if hasDashboardViewer(bindings) && method == http.MethodGet {
 		return true
 	}
 

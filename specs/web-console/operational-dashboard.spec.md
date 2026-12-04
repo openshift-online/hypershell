@@ -1,5 +1,7 @@
 # Operational Dashboard
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Active
 **Version:** 0.4.0
 **Applies to:** `packages/operational-dashboard-ui`, `components/web-console` SPA and BFF, `packages/gateway-management-ui` (display-status aggregation), `components/sdk-typescript` (gateway list client)
@@ -92,9 +94,9 @@ Access to the operational dashboard SHALL require an authenticated user with per
 
 The dashboard SHALL apply authorization scope before calculating or returning aggregate metrics. The browser SHALL NOT receive fleet aggregates and filter those aggregates locally.
 
-Users with gateway- or sandbox-scoped access SHALL see only gateways and sandboxes authorized for the signed-in user. A user with the `platform:admin` realm role SHALL see all gateways and sandboxes in the platform scope. This resource-scope rule is independent of dashboard-navigation visibility: a non-admin sees the dashboard widgets populated from the resources they can access, while an admin sees the platform-wide resource totals and details.
+Users with gateway- or sandbox-scoped access SHALL see only gateways and sandboxes authorized for the signed-in user. A dashboard operator SHALL see all gateways and sandboxes in the platform scope. A dashboard operator is a user with the `dashboard:viewer` realm role (`security/rbac-enforcement.spec.md` SEC-RBAC-37) or the `platform:admin` realm role; `platform:admin` implies `dashboard:viewer`. Every dashboard-operator gate (the platform-wide dashboard pages, the platform-only metric routes, fleet-wide aggregates, and dashboard navigation) SHALL use this one check. Holding only `dashboard:viewer` SHALL NOT grant any platform-administration capability outside the dashboard, such as the gateway list's search by creator. This resource-scope rule is independent of dashboard-navigation visibility: a non-admin sees the dashboard widgets populated from the resources they can access, while an admin sees the platform-wide resource totals and details.
 
-The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user has `platform:admin`. The badge SHALL NOT appear for non-admin users.
+The dashboard SHALL display an `Admin` badge in the resource-summary widget title when the signed-in user is a dashboard operator. The badge SHALL NOT appear for other users.
 
 The SPA route module for `/dashboard` and the dashboard-host root (`/`) SHALL wrap the operational dashboard page in an authorization guard, which:
 
@@ -121,6 +123,13 @@ When OIDC is enabled, the BFF SHALL enforce authentication and resource authoriz
 - WHEN the user navigates to `/dashboard`
 - THEN the BFF SHALL serve `index.html` with HTTP `200`
 - AND `OperationalDashboardPage` SHALL render
+
+#### Scenario: WEB-OPS-04.08 -- Dashboard viewer can open the dashboard without platform:admin
+
+- GIVEN OIDC is enabled and the signed-in user has `dashboard:viewer` and not `platform:admin`
+- WHEN the user navigates to a platform-wide dashboard page or requests a platform-only metric route
+- THEN the BFF SHALL serve the page or the fleet-wide metrics as for `platform:admin`
+- AND the gateway list SHALL NOT offer the platform-admin search by creator
 
 #### Scenario: WEB-OPS-04.03 -- User cannot fetch metrics outside the authorized scope
 

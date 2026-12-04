@@ -439,10 +439,12 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 			onlyMine := r.URL.Query().Get("mine") == "true"
 
 			userID := rbac.GetUserIDFromContext(ctx)
-			// platform:admin and fleet:reader both see the whole fleet unfiltered
-			// (SEC-RBAC-07, SEC-RBAC-29); every other caller is scoped to its
-			// accessible gateways (SEC-RBAC-10).
-			hasFleetWideRead := rbac.HasPlatformAdminRole(ctx, userID) || rbac.HasFleetReaderRole(ctx, userID)
+			// platform:admin, fleet:reader, and dashboard:viewer see the whole
+			// fleet unfiltered (SEC-RBAC-07, SEC-RBAC-29, SEC-RBAC-37); every
+			// other caller is scoped to its accessible gateways (SEC-RBAC-10).
+			hasFleetWideRead := rbac.HasPlatformAdminRole(ctx, userID) ||
+				rbac.HasFleetReaderRole(ctx, userID) ||
+				rbac.HasDashboardViewerRole(ctx, userID)
 			scoped := userID != "" && h.visibilityFilter != nil && !hasFleetWideRead
 
 			// Check the caller's search on its own before any restriction is
