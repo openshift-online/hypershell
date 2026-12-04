@@ -10110,6 +10110,9 @@ components:
           non_compliant_sandboxes:
           - non_compliant_sandboxes
           - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
           updated_at: 2000-01-23T04:56:07.000+00:00
           effective_mode: audit
           message: message
@@ -10122,6 +10125,9 @@ components:
         - observed_at: 2000-01-23T04:56:07.000+00:00
           condition: Applied
           non_compliant_sandboxes:
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
+          - non_compliant_sandboxes
           - non_compliant_sandboxes
           - non_compliant_sandboxes
           updated_at: 2000-01-23T04:56:07.000+00:00
@@ -10140,6 +10146,9 @@ components:
         observed_at: 2000-01-23T04:56:07.000+00:00
         condition: Applied
         non_compliant_sandboxes:
+        - non_compliant_sandboxes
+        - non_compliant_sandboxes
+        - non_compliant_sandboxes
         - non_compliant_sandboxes
         - non_compliant_sandboxes
         updated_at: 2000-01-23T04:56:07.000+00:00
@@ -10209,6 +10218,21 @@ components:
         gateways: 0
         unsupported_gateways: 5
         top_gateways:
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
+        - condition: Applied
+          would_reject_24h: 7
+          message: message
+          gateway_id: gateway_id
+          gateway_name: gateway_name
         - condition: Applied
           would_reject_24h: 7
           message: message
