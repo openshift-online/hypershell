@@ -17,6 +17,11 @@ host_files:
   - src: ${GOOGLE_APPLICATION_CREDENTIALS}
     dest: /tmp/.gcp-credentials.json
     optional: true
+  # Hosted dispatch (SDLC-HOST-09): the GitHub OIDC subject token that the
+  # Workload Identity external_account credential reads; fullsend refreshes it.
+  - src: ${GCP_OIDC_TOKEN_FILE}
+    dest: /sandbox/workspace/.gcp-oidc-token
+    optional: true
 model: claude-opus-5-5
 effort: high
 env:

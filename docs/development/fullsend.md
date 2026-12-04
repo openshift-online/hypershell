@@ -4,6 +4,10 @@ Use the local dispatcher to run HyperShell's agent lifecycle from your worktree.
 The coordinator and dashboard run on your laptop; agents run in sandboxes on an
 OpenShell gateway. You do not need a local Kubernetes cluster.
 
+To run the same lifecycle from GitHub events instead of your laptop, see
+[Run Fullsend from GitHub Actions](fullsend-hosted.md). The hosted workflow serves
+`agent/scope/hyp0`; a local dispatcher serves your own scope.
+
 ## Before you begin
 
 Run the commands in this guide from the root of a HyperShell checkout or worktree.

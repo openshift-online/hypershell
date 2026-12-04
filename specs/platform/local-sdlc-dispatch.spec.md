@@ -5,7 +5,8 @@
 **ID prefix:** SDLC-LOC
 **Related:** [Local development](local-development.spec.md),
 [Jira/GitHub synchronization](../standards/sdlc/jira-github-sync.spec.md),
-[Agent runtime images](agent-runtime-images.spec.md)
+[Agent runtime images](agent-runtime-images.spec.md),
+[Hosted SDLC dispatch](hosted-sdlc-dispatch.spec.md)
 
 ## Purpose and scope
 
