@@ -113,6 +113,17 @@ export const deliveryMessages = defineMessages({
     defaultMessage: "Promotion history",
     description: "Name of the per-environment promotion history source.",
   },
+  sourceQueue: {
+    id: "fleet.delivery.source.queue",
+    defaultMessage: "Merge queue",
+    description: "Name of the merge queue source (FLT-DLV-26).",
+  },
+  queueStages: {
+    id: "fleet.delivery.source.queueStages",
+    defaultMessage: "The merge queue",
+    description:
+      "Names what the merge queue source feeds, in a source alert (FLT-DLV-26).",
+  },
   historyStages: {
     id: "fleet.delivery.source.historyStages",
     defaultMessage: "Promotion times and attempts",
@@ -993,6 +1004,73 @@ export const deliveryMessages = defineMessages({
     id: "fleet.delivery.now.answerNext",
     defaultMessage: "what happens next",
     description: "The Next answer of the Pipeline now panel.",
+  },
+  queueTitle: {
+    id: "fleet.delivery.queue.title",
+    defaultMessage: "Merge queue",
+    description: "Pipeline now: merge queue table label (FLT-DLV-26).",
+  },
+  queuePr: {
+    id: "fleet.delivery.queue.pr",
+    defaultMessage: "Pull request",
+    description: "Merge queue column: the queued pull request.",
+  },
+  queueState: {
+    id: "fleet.delivery.queue.state",
+    defaultMessage: "State",
+    description: "Merge queue column: the pull request's queue state.",
+  },
+  queueSince: {
+    id: "fleet.delivery.queue.since",
+    defaultMessage: "In queue",
+    description:
+      "Merge queue column: time since the pull request entered the queue.",
+  },
+  queueBy: {
+    id: "fleet.delivery.queue.by",
+    defaultMessage: "{title} by {author}",
+    description: "Merge queue: the pull request's title and author.",
+  },
+  queueEmpty: {
+    id: "fleet.delivery.queue.empty",
+    defaultMessage: "No pull requests in the merge queue.",
+    description: "Merge queue: nothing is queued (FLT-DLV-26.05).",
+  },
+  queueUnknown: {
+    id: "fleet.delivery.queue.unknown",
+    defaultMessage: "The merge queue is unknown: it has not been read yet.",
+    description: "Merge queue: the source never succeeded (FLT-DLV-26).",
+  },
+  queueOmitted: {
+    id: "fleet.delivery.queue.omitted",
+    defaultMessage:
+      "{count, plural, one {# more pull request is} other {# more pull requests are}} queued and not shown.",
+    description: "Merge queue: queued pull requests past the listed ones.",
+  },
+  queueChecking: {
+    id: "fleet.delivery.queue.checking",
+    defaultMessage: "Checking",
+    description: "Merge queue state: the queue is testing this pull request.",
+  },
+  queueQueued: {
+    id: "fleet.delivery.queue.queued",
+    defaultMessage: "Queued",
+    description: "Merge queue state: waiting for its turn.",
+  },
+  queueWaiting: {
+    id: "fleet.delivery.queue.waiting",
+    defaultMessage: "Waiting for conditions",
+    description: "Merge queue state: the queue conditions do not match yet.",
+  },
+  queueDequeued: {
+    id: "fleet.delivery.queue.dequeued",
+    defaultMessage: "Dequeued",
+    description: "Merge queue state: the queue removed it.",
+  },
+  queueUnknownState: {
+    id: "fleet.delivery.queue.unknownState",
+    defaultMessage: "Unknown",
+    description: "Merge queue state: no merge queue check run was found.",
   },
   trainTitle: {
     id: "fleet.delivery.train.title",

@@ -283,13 +283,17 @@ type Delivery struct {
 	releaseLogURL string
 	releaseAppURL string
 	releasePaths  []string
-	gh            DeliveryGitHub
-	registry      BundleRegistry
-	lock          LockTimeline
-	windower      BundleWindower
-	promo         SnapshotReader
-	now           func() time.Time
-	logger        *slog.Logger
+	// Merge queue settings (FLT-DLV-26); an empty label turns it off.
+	queueLabel  string
+	queueCheck  string
+	queuePrefix string
+	gh          DeliveryGitHub
+	registry    BundleRegistry
+	lock        LockTimeline
+	windower    BundleWindower
+	promo       SnapshotReader
+	now         func() time.Time
+	logger      *slog.Logger
 
 	mu sync.Mutex
 	// Last good data per source, so a failing source serves stale (FLT-DLV-13).
@@ -302,7 +306,11 @@ type Delivery struct {
 	tagsEver  bool
 	pr        *BundlePR
 	prErr     string
-	checks    map[string][]CheckRun
+	// The merge queue's last good list (FLT-DLV-26).
+	queue    *DeliveryQueue
+	queueAt  time.Time
+	queueErr string
+	checks   map[string][]CheckRun
 	// failures caches a failed image check run's annotations by check run id.
 	// A re-run creates a new check run, so an entry never changes.
 	failures map[int64][]string
@@ -360,6 +368,9 @@ func newDelivery(c *config.Config, gh DeliveryGitHub, reg BundleRegistry, lock L
 		releaseLogURL: c.DeliveryReleaseLogURL,
 		releaseAppURL: c.DeliveryReleaseAppURL,
 		releasePaths:  c.DeliveryReleasePaths,
+		queueLabel:    c.DeliveryQueueLabel,
+		queueCheck:    c.DeliveryQueueCheck,
+		queuePrefix:   c.DeliveryQueueBranchPrefix,
 		gh:            gh,
 		registry:      reg,
 		lock:          lock,
@@ -434,6 +445,13 @@ func (d *Delivery) Delivery(ctx context.Context) (any, error) {
 		}
 	}
 
+	// 4b. The merge queue (one pull-request list call and one check-runs call
+	// per queued pull request, FLT-DLV-26).
+	queue, queueStatus := d.readQueue(ctx, now)
+	if queueStatus != nil {
+		sources[srcQueue] = *queueStatus
+	}
+
 	// 5. Promotion snapshot (shared cache, no call).
 	promo, promoStatus := d.promotion()
 	sources[srcPromotion] = promoStatus
@@ -486,6 +504,7 @@ func (d *Delivery) Delivery(ctx context.Context) (any, error) {
 	in.appName = d.appName
 
 	payload := buildDelivery(in, listed, omitted)
+	payload.Now.Queue = queue
 	d.attachReleaseLinks(ctx, &payload)
 	d.attachImageFailures(ctx, &payload)
 	if releaseOverdue(payload, now) {

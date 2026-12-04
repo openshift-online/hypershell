@@ -219,7 +219,7 @@ export interface DeliveryChange {
 }
 
 export type DeliverySourceKey =
-  "upstream" | "registry" | "gitops" | "promotion" | "history";
+  "upstream" | "registry" | "gitops" | "promotion" | "history" | "queue";
 
 export const DELIVERY_SOURCE_KEYS: readonly DeliverySourceKey[] = [
   "upstream",
@@ -227,6 +227,7 @@ export const DELIVERY_SOURCE_KEYS: readonly DeliverySourceKey[] = [
   "gitops",
   "promotion",
   "history",
+  "queue",
 ];
 
 export interface DeliverySourceStatus {
@@ -328,6 +329,30 @@ export interface DeliveryNextEvent {
   readonly at: string | null;
 }
 
+/** A queued pull request's state (FLT-DLV-26). */
+export type DeliveryQueueState =
+  "checking" | "queued" | "waiting" | "dequeued" | "unknown";
+
+/** One pull request waiting to merge into main (FLT-DLV-26). */
+export interface DeliveryQueueEntry {
+  readonly number: number;
+  readonly title: string;
+  readonly url: string | null;
+  readonly author: string | null;
+  readonly state: DeliveryQueueState;
+  /** The merge queue check run's title, unchanged. */
+  readonly detail: string | null;
+  /** When the merge queue check run started. */
+  readonly since: string | null;
+}
+
+/** The merge queue (FLT-DLV-26). */
+export interface DeliveryQueue {
+  readonly entries: readonly DeliveryQueueEntry[];
+  /** Queued pull requests past the listed ones. */
+  readonly omitted: number;
+}
+
 /** The situation at this moment, for the Pipeline now panel (FLT-DLV-23). */
 export interface DeliveryNow {
   readonly appHead: {
@@ -366,6 +391,8 @@ export interface DeliveryNow {
   } | null;
   readonly environments: readonly DeliveryEnvNow[];
   readonly next: readonly DeliveryNextEvent[];
+  /** The merge queue; null when it is not configured (FLT-DLV-26). */
+  readonly queue: DeliveryQueue | null;
 }
 
 /** A Pipeline now with nothing known (FLT-DLV-23). */
@@ -376,6 +403,7 @@ export const EMPTY_NOW: DeliveryNow = {
   bundlePr: null,
   environments: [],
   next: [],
+  queue: null,
 };
 
 export interface DeliveryData {
@@ -401,6 +429,7 @@ export const SOURCE_STAGES: Readonly<
   gitops: ["release", "gitops"],
   promotion: [],
   history: [],
+  queue: [],
 };
 
 /** Severity of a change panel (FLT-DLV-10). */
@@ -892,7 +921,12 @@ export function nowUnknown(data: DeliveryData): {
   readonly answers: readonly NowAnswer[];
   readonly sources: readonly DeliverySourceKey[];
 } | null {
+  const answered = new Set(Object.values(ANSWER_SOURCES).flat());
   const down = DELIVERY_SOURCE_KEYS.filter((k) => {
+    if (!answered.has(k)) {
+      // The merge queue section reports its own outage (FLT-DLV-26).
+      return false;
+    }
     const status = data.sources[k];
     return status !== undefined && status.never && !status.loading;
   });
