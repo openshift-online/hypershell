@@ -795,6 +795,15 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		return canReadEffectivePolicies(gatewayID, bindings)
 	}
 
+	if resource == "platform_service_accounts" {
+		// Any provisioned caller reaches the handler, which decides per account:
+		// create needs gateway:creator or platform:admin, and an account is
+		// visible only to its owners, platform:admin, and the account itself
+		// (PLAT-PSA-02, PLAT-PSA-06). Ownership is not a RoleBinding, so it
+		// cannot be decided here.
+		return true
+	}
+
 	if resource == "role_bindings" {
 		return len(bindings) > 0
 	}

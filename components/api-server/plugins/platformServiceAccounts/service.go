@@ -1,0 +1,771 @@
+package platformServiceAccounts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/users"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
+	trexerrors "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
+	"gorm.io/gorm"
+)
+
+const (
+	// ManagementScope is the optional Keycloak client scope that puts the
+	// management API audience in an access token (PLAT-PSA-07).
+	ManagementScope = "hypershell-api-access"
+
+	AccessTokenLifetimeSeconds = 300
+
+	lockType db.LockType = "platform-service-accounts"
+
+	// provisioningReclaimAfter is how long a record may stay in provisioning
+	// before reconciliation treats the create as interrupted. It is well above
+	// the provisioner call timeout.
+	provisioningReclaimAfter = 15 * time.Minute
+
+	reconcileScanLimit = 200
+)
+
+var costCenterPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// APIError carries a stable public error code without exposing provider
+// responses or credentials.
+type APIError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *APIError) Error() string { return e.Message }
+
+type BindingStore interface {
+	FindBindingsByUserID(ctx context.Context, userID string) ([]rbac.BindingSummary, error)
+	// RevokeGatewayAccess and SyncJWTRoles perform no caller authorization.
+	// Deletion needs that: the caller owns the account, not its gateways, and
+	// reconciliation has no caller at all.
+	RevokeGatewayAccess(ctx context.Context, userID string, gatewayID string) (int, *trexerrors.ServiceError)
+	SyncJWTRoles(ctx context.Context, userID string, jwtRoles []string) error
+}
+
+type UserStore interface {
+	Get(ctx context.Context, id string) (*users.User, *trexerrors.ServiceError)
+	UpsertByUsername(ctx context.Context, username string, email *string, name *string) (string, error)
+}
+
+// Connection is the non-secret information a client needs to obtain tokens.
+type Connection struct {
+	Issuer                     string `json:"issuer"`
+	TokenEndpoint              string `json:"token_endpoint"`
+	GrantType                  string `json:"grant_type"`
+	ClientID                   string `json:"client_id"`
+	ManagementScope            string `json:"management_scope"`
+	AccessTokenLifetimeSeconds int    `json:"access_token_lifetime_seconds"`
+}
+
+type Credential struct {
+	Connection
+	ClientSecret string `json:"client_secret"`
+}
+
+type CreateInput struct {
+	Name        string
+	Description *string
+	CostCenter  *string
+}
+
+// UpdateInput changes only the fields that are not nil. An empty Description
+// or CostCenter clears the stored value.
+type UpdateInput struct {
+	Name        *string
+	Description *string
+	CostCenter  *string
+}
+
+type SecretResult struct {
+	Account    *PlatformServiceAccount
+	Credential Credential
+}
+
+type Service interface {
+	Create(ctx context.Context, userID string, input CreateInput) (*SecretResult, *APIError)
+	List(ctx context.Context, userID string, options ListOptions) ([]PlatformServiceAccount, int64, *APIError)
+	Get(ctx context.Context, userID, id string) (*PlatformServiceAccount, *APIError)
+	Update(ctx context.Context, userID, id string, input UpdateInput) (*PlatformServiceAccount, *APIError)
+	RegenerateSecret(ctx context.Context, userID, id string) (*SecretResult, *APIError)
+	// SetEnabled returns complete = false when the request is stored and
+	// Keycloak has not converged yet.
+	SetEnabled(ctx context.Context, userID, id string, enabled bool) (account *PlatformServiceAccount, complete bool, problem *APIError)
+	Delete(ctx context.Context, userID, id string) (account *PlatformServiceAccount, complete bool, problem *APIError)
+	Owners(ctx context.Context, userID, id string) ([]PlatformServiceAccountOwner, *APIError)
+	AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError)
+	RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError
+	// AccountForUser returns the account whose account user is userID, or nil.
+	AccountForUser(ctx context.Context, userID string) (*PlatformServiceAccount, error)
+	ConnectionFor(account *PlatformServiceAccount) Connection
+	ReconcileOnce(ctx context.Context) error
+}
+
+type service struct {
+	dao         Dao
+	bindings    BindingStore
+	users       UserStore
+	provisioner Provisioner
+	lockFactory db.LockFactory
+	issuer      string
+	now         func() time.Time
+}
+
+func NewService(dao Dao, bindings BindingStore, userStore UserStore, provisioner Provisioner, lockFactory db.LockFactory, issuer string) Service {
+	return &service{dao: dao, bindings: bindings, users: userStore, provisioner: provisioner, lockFactory: lockFactory, issuer: strings.TrimRight(issuer, "/"), now: time.Now}
+}
+
+// caller is what the service knows about the authenticated user.
+type caller struct {
+	userID  string
+	admin   bool
+	creator bool
+	// self is the PlatformServiceAccount the caller is, or nil for a human.
+	self *PlatformServiceAccount
+}
+
+func (s *service) caller(ctx context.Context, userID string) (caller, *APIError) {
+	if userID == "" {
+		return caller{}, forbiddenProblem()
+	}
+	summaries, err := s.bindings.FindBindingsByUserID(ctx, userID)
+	if err != nil {
+		return caller{}, internalProblem()
+	}
+	c := caller{userID: userID}
+	for _, binding := range summaries {
+		switch binding.RoleName {
+		case "platform:admin":
+			c.admin = true
+		case "gateway:creator":
+			c.creator = true
+		}
+	}
+	self, err := s.dao.FindByUserID(ctx, userID)
+	if err != nil {
+		return caller{}, internalProblem()
+	}
+	c.self = self
+	return c, nil
+}
+
+// visible loads an account the caller may read: an owner, a platform admin, or
+// the account itself. Anything else is reported as not found (PLAT-PSA-06).
+func (s *service) visible(ctx context.Context, c caller, id string) (*PlatformServiceAccount, bool, *APIError) {
+	account, err := s.dao.Get(ctx, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, notFoundProblem()
+	}
+	if err != nil {
+		return nil, false, internalProblem()
+	}
+	if c.self != nil && c.self.ID == account.ID {
+		return account, false, nil
+	}
+	if c.admin {
+		return account, true, nil
+	}
+	owner, err := s.dao.IsOwner(ctx, account.ID, c.userID)
+	if err != nil {
+		return nil, false, internalProblem()
+	}
+	if !owner {
+		return nil, false, notFoundProblem()
+	}
+	return account, true, nil
+}
+
+// manageable is visible plus the right to change the account. The account
+// itself may read its record but never manage it.
+func (s *service) manageable(ctx context.Context, userID, id string) (*PlatformServiceAccount, *APIError) {
+	c, problem := s.caller(ctx, userID)
+	if problem != nil {
+		return nil, problem
+	}
+	account, canManage, problem := s.visible(ctx, c, id)
+	if problem != nil {
+		return nil, problem
+	}
+	if !canManage {
+		return nil, &APIError{Status: http.StatusForbidden, Code: "service_account_cannot_manage_itself", Message: "A service account cannot manage itself"}
+	}
+	return account, nil
+}
+
+func (s *service) lock(ctx context.Context, id string) (func(), *APIError) {
+	owner, err := s.lockFactory.NewAdvisoryLock(ctx, id, lockType)
+	if err != nil {
+		return nil, internalProblem()
+	}
+	return func() { s.lockFactory.Unlock(ctx, owner) }, nil
+}
+
+func (s *service) provisionerReady() *APIError {
+	if s.provisioner == nil || !s.provisioner.Configured() {
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "keycloak_unavailable", Message: "Service-account provisioning is unavailable"}
+	}
+	if s.issuer == "" {
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "issuer_unconfigured", Message: "The API server has no OIDC issuer configured"}
+	}
+	return nil
+}
+
+func (s *service) Create(ctx context.Context, userID string, input CreateInput) (*SecretResult, *APIError) {
+	c, problem := s.caller(ctx, userID)
+	if problem != nil {
+		return nil, problem
+	}
+	if c.self != nil {
+		return nil, &APIError{Status: http.StatusForbidden, Code: "service_account_cannot_create_service_accounts", Message: "A service account cannot create service accounts"}
+	}
+	if !c.admin && !c.creator {
+		return nil, forbiddenProblem()
+	}
+	if problem = validateName(&input.Name); problem != nil {
+		return nil, problem
+	}
+	if problem = normalizeOptional(&input.Description, &input.CostCenter); problem != nil {
+		return nil, problem
+	}
+	if problem = s.provisionerReady(); problem != nil {
+		return nil, problem
+	}
+	if duplicate, err := s.dao.NameExists(ctx, input.Name, ""); err != nil {
+		return nil, internalProblem()
+	} else if duplicate {
+		return nil, nameExistsProblem()
+	}
+
+	account := &PlatformServiceAccount{
+		Name: input.Name, Description: input.Description, CostCenter: input.CostCenter,
+		Status: StatusProvisioning, CreatedByUserID: userID,
+	}
+	account.ID = api.NewID()
+	account.KeycloakClientID = "hs-psa-" + account.ID
+	if err := s.dao.Create(ctx, account); err != nil {
+		if duplicate, _ := s.dao.NameExists(ctx, input.Name, account.ID); duplicate {
+			return nil, nameExistsProblem()
+		}
+		return nil, internalProblem()
+	}
+
+	provisioned, err := s.provisioner.Provision(ctx, ProvisioningSpec{
+		ClientID: account.KeycloakClientID, DisplayName: account.Name, ServiceAccountID: account.ID,
+		CreatorUserID: userID, ExpectedIssuer: s.issuer, AccessTokenLifetimeSeconds: AccessTokenLifetimeSeconds,
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "Keycloak platform service-account provisioning failed", "service_account_id", account.ID, "error", err)
+		// The provisioner removes its own partial objects. Drop the record so
+		// the name is free again; if that fails, reconciliation reclaims it.
+		s.abandon(ctx, account, "keycloak_provisioning_failed")
+		return nil, &APIError{Status: http.StatusServiceUnavailable, Code: "keycloak_provisioning_failed", Message: "Keycloak could not provision and verify the service account"}
+	}
+
+	// From here a usable client exists. Any failure must remove it, because the
+	// secret is never returned for a record that was not saved (PLAT-PSA-03).
+	account.KeycloakClientUUID = provisioned.ClientUUID
+	account.Subject = provisioned.Subject
+	if err := s.finishCreate(ctx, account, provisioned.Username, userID); err != nil {
+		slog.ErrorContext(ctx, "platform service-account record could not be completed", "service_account_id", account.ID, "error", err)
+		if deleteErr := s.provisioner.Delete(ctx, provisioned.ClientUUID, account.ID); deleteErr != nil {
+			slog.ErrorContext(ctx, "platform service-account client cleanup failed", "service_account_id", account.ID, "error", deleteErr)
+			// Leave the record in provisioning with the client UUID so
+			// reconciliation deletes the client.
+			reason := "create_incomplete"
+			account.LastError = &reason
+			_ = s.dao.Update(ctx, account)
+		} else {
+			s.abandon(ctx, account, "create_incomplete")
+		}
+		return nil, internalProblem()
+	}
+	return &SecretResult{Account: account, Credential: Credential{Connection: s.ConnectionFor(account), ClientSecret: provisioned.ClientSecret}}, nil
+}
+
+// finishCreate creates the account user, makes the creator the first owner,
+// and marks the record ready.
+func (s *service) finishCreate(ctx context.Context, account *PlatformServiceAccount, username, creatorUserID string) error {
+	if username == "" {
+		return errors.New("provisioner returned no service-account username")
+	}
+	displayName := account.Name
+	accountUserID, err := s.users.UpsertByUsername(ctx, username, nil, &displayName)
+	if err != nil {
+		return fmt.Errorf("create account user: %w", err)
+	}
+	if err := s.dao.AddOwner(ctx, account.ID, creatorUserID); err != nil {
+		return fmt.Errorf("add first owner: %w", err)
+	}
+	now := s.now().UTC()
+	account.UserID = &accountUserID
+	account.SecretGeneratedAt = &now
+	account.Status = StatusReady
+	account.LastError = nil
+	if err := s.dao.Update(ctx, account); err != nil {
+		return fmt.Errorf("save account: %w", err)
+	}
+	return nil
+}
+
+func (s *service) abandon(ctx context.Context, account *PlatformServiceAccount, reason string) {
+	account.Status = StatusError
+	account.LastError = &reason
+	if err := s.dao.Update(ctx, account); err != nil {
+		slog.ErrorContext(ctx, "platform service-account record could not be marked failed", "service_account_id", account.ID, "error", err)
+		return
+	}
+	if err := s.dao.SoftDelete(ctx, account); err != nil {
+		slog.ErrorContext(ctx, "platform service-account record could not be removed", "service_account_id", account.ID, "error", err)
+	}
+}
+
+func (s *service) List(ctx context.Context, userID string, options ListOptions) ([]PlatformServiceAccount, int64, *APIError) {
+	c, problem := s.caller(ctx, userID)
+	if problem != nil {
+		return nil, 0, problem
+	}
+	if !c.admin {
+		options.VisibleToUserID = c.userID
+	}
+	accounts, total, err := s.dao.List(ctx, options)
+	if err != nil {
+		return nil, 0, internalProblem()
+	}
+	return accounts, total, nil
+}
+
+func (s *service) Get(ctx context.Context, userID, id string) (*PlatformServiceAccount, *APIError) {
+	c, problem := s.caller(ctx, userID)
+	if problem != nil {
+		return nil, problem
+	}
+	account, _, problem := s.visible(ctx, c, id)
+	return account, problem
+}
+
+func (s *service) Update(ctx context.Context, userID, id string, input UpdateInput) (*PlatformServiceAccount, *APIError) {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, problem
+	}
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, problem
+	}
+	defer unlock()
+	account, err := s.dao.Get(ctx, id)
+	if err != nil {
+		return nil, notFoundProblem()
+	}
+	if input.Name != nil {
+		if problem := validateName(input.Name); problem != nil {
+			return nil, problem
+		}
+		if duplicate, err := s.dao.NameExists(ctx, *input.Name, account.ID); err != nil {
+			return nil, internalProblem()
+		} else if duplicate {
+			return nil, nameExistsProblem()
+		}
+		account.Name = *input.Name
+	}
+	if problem := normalizeOptional(&input.Description, &input.CostCenter); problem != nil {
+		return nil, problem
+	}
+	if input.Description != nil {
+		account.Description = emptyToNil(input.Description)
+	}
+	if input.CostCenter != nil {
+		account.CostCenter = emptyToNil(input.CostCenter)
+	}
+	if err := s.dao.Update(ctx, account); err != nil {
+		if duplicate, _ := s.dao.NameExists(ctx, account.Name, account.ID); duplicate {
+			return nil, nameExistsProblem()
+		}
+		return nil, internalProblem()
+	}
+	return account, nil
+}
+
+func (s *service) RegenerateSecret(ctx context.Context, userID, id string) (*SecretResult, *APIError) {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, problem
+	}
+	if problem := s.provisionerReady(); problem != nil {
+		return nil, problem
+	}
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, problem
+	}
+	defer unlock()
+	account, err := s.dao.Get(ctx, id)
+	if err != nil {
+		return nil, notFoundProblem()
+	}
+	if account.Status != StatusReady && account.Status != StatusDisabled {
+		return nil, notMutableProblem()
+	}
+	secret, err := s.provisioner.RegenerateSecret(ctx, account.KeycloakClientUUID, account.ID)
+	if err != nil {
+		slog.WarnContext(ctx, "Keycloak platform service-account secret regeneration failed", "service_account_id", account.ID, "error", err)
+		return nil, &APIError{Status: http.StatusServiceUnavailable, Code: "keycloak_unavailable", Message: "Keycloak could not regenerate the client secret"}
+	}
+	now := s.now().UTC()
+	account.SecretGeneratedAt = &now
+	if err := s.dao.Update(ctx, account); err != nil {
+		// The new secret is already active in Keycloak. Returning it is the only
+		// way the owner can keep using the account; the timestamp is cosmetic.
+		slog.ErrorContext(ctx, "platform service-account secret timestamp could not be saved", "service_account_id", account.ID, "error", err)
+	}
+	return &SecretResult{Account: account, Credential: Credential{Connection: s.ConnectionFor(account), ClientSecret: secret}}, nil
+}
+
+func (s *service) SetEnabled(ctx context.Context, userID, id string, enabled bool) (*PlatformServiceAccount, bool, *APIError) {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, false, problem
+	}
+	if problem := s.provisionerReady(); problem != nil {
+		return nil, false, problem
+	}
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, false, problem
+	}
+	defer unlock()
+	account, err := s.dao.Get(ctx, id)
+	if err != nil {
+		return nil, false, notFoundProblem()
+	}
+	switch account.Status {
+	case StatusReady, StatusDisabled, StatusDegraded:
+	default:
+		return nil, false, notMutableProblem()
+	}
+	// Persist the request before calling Keycloak, so reconciliation can
+	// finish it if this call fails (PLAT-PSA-12).
+	if enabled {
+		account.DisabledAt = nil
+	} else if account.DisabledAt == nil {
+		now := s.now().UTC()
+		account.DisabledAt = &now
+	}
+	account.Status = StatusDegraded
+	if err := s.dao.Update(ctx, account); err != nil {
+		return nil, false, internalProblem()
+	}
+	if err := s.converge(ctx, account); err != nil {
+		slog.WarnContext(ctx, "Keycloak platform service-account enable state is pending", "service_account_id", account.ID, "enabled", enabled, "error", err)
+		return account, false, nil
+	}
+	return account, true, nil
+}
+
+// converge makes the Keycloak client match DisabledAt and records the result.
+func (s *service) converge(ctx context.Context, account *PlatformServiceAccount) error {
+	enabled := account.DisabledAt == nil
+	if err := s.provisioner.SetEnabled(ctx, account.KeycloakClientUUID, account.ID, enabled); err != nil {
+		reason := "keycloak_state_pending"
+		account.LastError = &reason
+		if saveErr := s.dao.Update(ctx, account); saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
+		return err
+	}
+	account.Status = StatusReady
+	if !enabled {
+		account.Status = StatusDisabled
+	}
+	account.LastError = nil
+	return s.dao.Update(ctx, account)
+}
+
+func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServiceAccount, bool, *APIError) {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, false, problem
+	}
+	if problem := s.provisionerReady(); problem != nil {
+		return nil, false, problem
+	}
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, false, problem
+	}
+	defer unlock()
+	account, err := s.dao.Get(ctx, id)
+	if err != nil {
+		return nil, false, notFoundProblem()
+	}
+	if account.Status != StatusDeleting && account.UserID != nil {
+		gatewayIDs, err := s.dao.SolelyOwnedGatewayIDs(ctx, *account.UserID)
+		if err != nil {
+			return nil, false, internalProblem()
+		}
+		if len(gatewayIDs) > 0 {
+			return nil, false, &APIError{
+				Status: http.StatusConflict, Code: "service_account_sole_gateway_owner",
+				Message: "The service account is the only owner of these gateways: " + strings.Join(gatewayIDs, ", ") + ". Add another owner to each gateway, or delete the gateway, then try again",
+			}
+		}
+	}
+	account.Status = StatusDeleting
+	if err := s.dao.Update(ctx, account); err != nil {
+		return nil, false, internalProblem()
+	}
+	if err := s.finishDelete(ctx, account); err != nil {
+		slog.WarnContext(ctx, "platform service-account deletion is pending", "service_account_id", account.ID, "error", err)
+		return account, false, nil
+	}
+	return account, true, nil
+}
+
+// finishDelete is idempotent: disable the client, remove every RoleBinding of
+// the account user, delete the client, then soft-delete the record. The
+// account user record is kept for audit and past billing (PLAT-PSA-13).
+func (s *service) finishDelete(ctx context.Context, account *PlatformServiceAccount) error {
+	fail := func(step string, err error) error {
+		reason := "delete_pending_" + step
+		account.LastError = &reason
+		if saveErr := s.dao.Update(ctx, account); saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
+		return err
+	}
+	if err := s.provisioner.SetEnabled(ctx, account.KeycloakClientUUID, account.ID, false); err != nil && !errors.Is(err, ErrProvisionerNotFound) {
+		return fail("disable", err)
+	}
+	if account.UserID != nil {
+		if err := s.removeBindings(ctx, *account.UserID); err != nil {
+			return fail("bindings", err)
+		}
+	}
+	if err := s.provisioner.Delete(ctx, account.KeycloakClientUUID, account.ID); err != nil && !errors.Is(err, ErrProvisionerNotFound) {
+		return fail("client", err)
+	}
+	if err := s.dao.SoftDelete(ctx, account); err != nil {
+		return fail("record", err)
+	}
+	return nil
+}
+
+// removeBindings removes every RoleBinding of the account user: its access on
+// each gateway, then the global roles that came from its token.
+func (s *service) removeBindings(ctx context.Context, accountUserID string) error {
+	summaries, err := s.bindings.FindBindingsByUserID(ctx, accountUserID)
+	if err != nil {
+		return fmt.Errorf("list role bindings: %w", err)
+	}
+	revoked := map[string]bool{}
+	for _, summary := range summaries {
+		if summary.GatewayID == nil || revoked[*summary.GatewayID] {
+			continue
+		}
+		revoked[*summary.GatewayID] = true
+		if _, svcErr := s.bindings.RevokeGatewayAccess(ctx, accountUserID, *summary.GatewayID); svcErr != nil {
+			return fmt.Errorf("revoke access on gateway %s: %w", *summary.GatewayID, svcErr)
+		}
+	}
+	if err := s.bindings.SyncJWTRoles(ctx, accountUserID, nil); err != nil {
+		return fmt.Errorf("remove global roles: %w", err)
+	}
+	remaining, err := s.bindings.FindBindingsByUserID(ctx, accountUserID)
+	if err != nil {
+		return fmt.Errorf("verify role bindings: %w", err)
+	}
+	if len(remaining) > 0 {
+		return fmt.Errorf("%d role bindings of the account user could not be removed", len(remaining))
+	}
+	return nil
+}
+
+func (s *service) Owners(ctx context.Context, userID, id string) ([]PlatformServiceAccountOwner, *APIError) {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, problem
+	}
+	owners, err := s.dao.Owners(ctx, id)
+	if err != nil {
+		return nil, internalProblem()
+	}
+	return owners, nil
+}
+
+func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError) {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, problem
+	}
+	if _, svcErr := s.users.Get(ctx, ownerUserID); svcErr != nil {
+		if svcErr.HttpCode == http.StatusNotFound {
+			return nil, validationProblem("The user does not exist")
+		}
+		return nil, internalProblem()
+	}
+	// Owners are humans. A service account that owned accounts could keep
+	// itself or others alive with no person responsible (PLAT-PSA-05).
+	if other, err := s.dao.FindByUserID(ctx, ownerUserID); err != nil {
+		return nil, internalProblem()
+	} else if other != nil {
+		return nil, validationProblem("A service account cannot be an owner")
+	}
+	if err := s.dao.AddOwner(ctx, id, ownerUserID); err != nil {
+		return nil, internalProblem()
+	}
+	owners, err := s.dao.Owners(ctx, id)
+	if err != nil {
+		return nil, internalProblem()
+	}
+	for i := range owners {
+		if owners[i].UserID == ownerUserID {
+			return &owners[i], nil
+		}
+	}
+	return nil, internalProblem()
+}
+
+func (s *service) RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return problem
+	}
+	removed, lastOwner, err := s.dao.RemoveOwner(ctx, id, ownerUserID)
+	if err != nil {
+		return internalProblem()
+	}
+	if lastOwner {
+		return &APIError{Status: http.StatusConflict, Code: "service_account_last_owner", Message: "The service account must keep at least one owner"}
+	}
+	if !removed {
+		return &APIError{Status: http.StatusNotFound, Code: "not_found", Message: "The user is not an owner of this service account"}
+	}
+	return nil
+}
+
+func (s *service) AccountForUser(ctx context.Context, userID string) (*PlatformServiceAccount, error) {
+	return s.dao.FindByUserID(ctx, userID)
+}
+
+func (s *service) ConnectionFor(account *PlatformServiceAccount) Connection {
+	return Connection{
+		Issuer: s.issuer, TokenEndpoint: s.issuer + "/protocol/openid-connect/token",
+		GrantType: "client_credentials", ClientID: account.KeycloakClientID,
+		ManagementScope: ManagementScope, AccessTokenLifetimeSeconds: AccessTokenLifetimeSeconds,
+	}
+}
+
+// ReconcileOnce finishes work that a request could not: pending enable or
+// disable, pending deletes, and creates that were interrupted.
+func (s *service) ReconcileOnce(ctx context.Context) error {
+	if s.provisioner == nil || !s.provisioner.Configured() {
+		return nil
+	}
+	accounts, err := s.dao.ListUnconverged(ctx, s.now().Add(-provisioningReclaimAfter), reconcileScanLimit)
+	if err != nil {
+		return fmt.Errorf("list unconverged platform service accounts: %w", err)
+	}
+	var failures []error
+	for i := range accounts {
+		if err := s.reconcileOne(ctx, accounts[i].ID); err != nil {
+			failures = append(failures, fmt.Errorf("platform service account %s: %w", accounts[i].ID, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *service) reconcileOne(ctx context.Context, id string) error {
+	owner, err := s.lockFactory.NewAdvisoryLock(ctx, id, lockType)
+	if err != nil {
+		return err
+	}
+	defer s.lockFactory.Unlock(ctx, owner)
+	// Re-read under the lock: a request may have finished the work.
+	account, err := s.dao.Get(ctx, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch account.Status {
+	case StatusDegraded:
+		return s.converge(ctx, account)
+	case StatusDeleting:
+		return s.finishDelete(ctx, account)
+	case StatusProvisioning:
+		if account.CreatedAt.After(s.now().Add(-provisioningReclaimAfter)) {
+			return nil
+		}
+		// The secret of an interrupted create was never delivered, so the
+		// client is useless. Remove it and the record.
+		if err := s.provisioner.Delete(ctx, account.KeycloakClientUUID, account.ID); err != nil && !errors.Is(err, ErrProvisionerNotFound) {
+			return err
+		}
+		reason := "create_interrupted"
+		account.Status = StatusError
+		account.LastError = &reason
+		if err := s.dao.Update(ctx, account); err != nil {
+			return err
+		}
+		return s.dao.SoftDelete(ctx, account)
+	}
+	return nil
+}
+
+func validateName(name *string) *APIError {
+	*name = strings.TrimSpace(*name)
+	if *name == "" || len(*name) > 128 {
+		return validationProblem("name must contain 1 to 128 characters")
+	}
+	return nil
+}
+
+// normalizeOptional validates the optional text fields. On create an empty
+// value is stored as absent; on update the caller maps empty to "clear".
+func normalizeOptional(description, costCenter **string) *APIError {
+	if *description != nil && len(**description) > 1024 {
+		return validationProblem("description must not exceed 1024 characters")
+	}
+	if *costCenter != nil && **costCenter != "" && !costCenterPattern.MatchString(**costCenter) {
+		return validationProblem("cost_center must contain 1 to 64 characters and only letters, digits, '.', '_' and '-'")
+	}
+	return nil
+}
+
+func emptyToNil(value *string) *string {
+	if value == nil || *value == "" {
+		return nil
+	}
+	return value
+}
+
+func validationProblem(message string) *APIError {
+	return &APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: message}
+}
+
+func notFoundProblem() *APIError {
+	return &APIError{Status: http.StatusNotFound, Code: "not_found", Message: "The platform service account was not found"}
+}
+
+func forbiddenProblem() *APIError {
+	return &APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "The caller may not perform this operation"}
+}
+
+func nameExistsProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_name_exists", Message: "A platform service account already uses this name"}
+}
+
+func notMutableProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_not_mutable", Message: "The service account is not in a state that allows this operation"}
+}
+
+func internalProblem() *APIError {
+	return &APIError{Status: http.StatusInternalServerError, Code: "internal_error", Message: "The request could not be completed"}
+}

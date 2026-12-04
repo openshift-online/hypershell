@@ -75,8 +75,11 @@ type ListOptions struct {
 
 // GrantInput identifies the target of a grant by directory identity (GTW-ACC-04).
 type GrantInput struct {
-	Username                      string
-	Subject                       string
+	Username string
+	Subject  string
+	// ServiceAccountID names a PlatformServiceAccount as the target, in place
+	// of Username (PLAT-PSA-09).
+	ServiceAccountID              string
 	Role                          string
 	SkipDefaultWorkspaceBootstrap bool
 }
@@ -91,6 +94,9 @@ type GrantItem struct {
 	Role          string
 	GrantedAt     time.Time
 	Workspaces    []string
+	// ServiceAccountID is set when the grant belongs to a
+	// PlatformServiceAccount. It is the service-account marker (PLAT-PSA-09).
+	ServiceAccountID *string
 }
 
 // Capabilities tells the console what the caller may do, so it can gate controls
@@ -295,32 +301,51 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	if tierToRoleName(input.Role) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
 	}
-	if strings.TrimSpace(input.Username) == "" {
-		return GrantItem{}, validationProblem("username is required")
+	serviceAccountID := strings.TrimSpace(input.ServiceAccountID)
+	if serviceAccountID != "" && strings.TrimSpace(input.Username) != "" {
+		return GrantItem{}, validationProblem("give either username or service_account_id, not both")
+	}
+	if serviceAccountID == "" && strings.TrimSpace(input.Username) == "" {
+		return GrantItem{}, validationProblem("username or service_account_id is required")
 	}
 	if aerr := s.authorizeManage(ctx, callerUserID, gatewayID, input.Role, ""); aerr != nil {
 		return GrantItem{}, aerr
 	}
 
-	// Resolve the identity against the Keycloak realm before any write (GTW-ACC-04).
-	// Unknown -> 404, no pre-provision and no binding.
-	dirUser, found, derr := s.directory.Resolve(ctx, input.Username)
-	if derr != nil {
-		if errors.Is(derr, ErrDirectoryUnavailable) {
-			return GrantItem{}, serviceUnavailable("the identity directory is not available")
+	var targetUserID, subject string
+	subjectType := defaultWorkspaceBootstrap.SubjectTypeUser
+	if serviceAccountID != "" {
+		// The account user already exists, and Keycloak holds its identity, so
+		// the realm directory is not asked (PLAT-PSA-09).
+		identity, aerr := resolvePlatformAccount(ctx, serviceAccountID)
+		if aerr != nil {
+			return GrantItem{}, aerr
 		}
-		return GrantItem{}, serviceUnavailable("directory lookup failed")
-	}
-	if !found {
-		return GrantItem{}, notFound(fmt.Sprintf("user %q was not found in the identity directory and cannot be granted access", input.Username))
-	}
+		targetUserID, subject = identity.UserID, identity.Subject
+		subjectType = defaultWorkspaceBootstrap.SubjectTypeServiceAccount
+	} else {
+		// Resolve the identity against the Keycloak realm before any write (GTW-ACC-04).
+		// Unknown -> 404, no pre-provision and no binding.
+		dirUser, found, derr := s.directory.Resolve(ctx, input.Username)
+		if derr != nil {
+			if errors.Is(derr, ErrDirectoryUnavailable) {
+				return GrantItem{}, serviceUnavailable("the identity directory is not available")
+			}
+			return GrantItem{}, serviceUnavailable("directory lookup failed")
+		}
+		if !found {
+			return GrantItem{}, notFound(fmt.Sprintf("user %q was not found in the identity directory and cannot be granted access", input.Username))
+		}
 
-	// Pre-provision the HyperShell User from the directory record (upsert by
-	// username), so the binding references a real user_id and the control plane
-	// can resolve the Keycloak user by username.
-	targetUserID, uerr := s.users.UpsertByUsername(ctx, strings.ToLower(dirUser.Username), optStr(dirUser.Email), optStr(dirUser.Name))
-	if uerr != nil {
-		return GrantItem{}, serverError("unable to provision user record")
+		// Pre-provision the HyperShell User from the directory record (upsert by
+		// username), so the binding references a real user_id and the control plane
+		// can resolve the Keycloak user by username.
+		var uerr error
+		targetUserID, uerr = s.users.UpsertByUsername(ctx, strings.ToLower(dirUser.Username), optStr(dirUser.Email), optStr(dirUser.Name))
+		if uerr != nil {
+			return GrantItem{}, serverError("unable to provision user record")
+		}
+		subject = dirUser.Subject
 	}
 
 	release, aerr := s.lock(ctx, gatewayID)
@@ -346,7 +371,7 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 		return GrantItem{}, aerr
 	}
 	if input.Role == TierUser && current != TierUser && !input.SkipDefaultWorkspaceBootstrap {
-		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, dirUser.Subject); aerr != nil {
+		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, subject, subjectType); aerr != nil {
 			return GrantItem{}, aerr
 		}
 	}
@@ -380,11 +405,11 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 		return GrantItem{}, aerr
 	}
 	if tier == TierUser && current != TierUser {
-		subject, aerr := s.subjectForUser(ctx, targetUserID)
+		subject, subjectType, aerr := s.subjectForUser(ctx, targetUserID)
 		if aerr != nil {
 			return GrantItem{}, aerr
 		}
-		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, subject); aerr != nil {
+		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, subject, subjectType); aerr != nil {
 			return GrantItem{}, aerr
 		}
 	}
@@ -445,19 +470,53 @@ func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, 
 	return out, nil
 }
 
-func (s *service) subjectForUser(ctx context.Context, userID string) (string, *APIError) {
+// resolvePlatformAccount returns the identity of an active
+// PlatformServiceAccount. An unknown or deleted account is 404.
+func resolvePlatformAccount(ctx context.Context, serviceAccountID string) (rbac.PlatformAccountIdentity, *APIError) {
+	accounts := rbac.PlatformAccounts()
+	if accounts == nil {
+		return rbac.PlatformAccountIdentity{}, serviceUnavailable("platform service accounts are not available")
+	}
+	identity, found, err := accounts.ByAccountID(ctx, serviceAccountID)
+	if err != nil {
+		return rbac.PlatformAccountIdentity{}, serverError("unable to resolve the platform service account")
+	}
+	if !found {
+		return rbac.PlatformAccountIdentity{}, notFound(fmt.Sprintf("platform service account %q was not found and cannot be granted access", serviceAccountID))
+	}
+	if !identity.Active {
+		return rbac.PlatformAccountIdentity{}, conflictErr("the platform service account is not ready or is disabled")
+	}
+	return identity, nil
+}
+
+// subjectForUser returns the OIDC subject of a grant target and whether it is
+// a user or a service account. The realm directory holds no service accounts,
+// so an account user is resolved from its PlatformServiceAccount.
+func (s *service) subjectForUser(ctx context.Context, userID string) (string, string, *APIError) {
 	user, svcErr := s.users.Get(ctx, userID)
 	if svcErr != nil {
-		return "", serverError("unable to resolve target user")
+		return "", "", serverError("unable to resolve target user")
+	}
+	if rbac.IsPlatformServiceAccountUsername(user.Username) {
+		accounts := rbac.PlatformAccounts()
+		if accounts == nil {
+			return "", "", serviceUnavailable("platform service accounts are not available")
+		}
+		identity, found, err := accounts.ByUserID(ctx, userID)
+		if err != nil || !found || identity.Subject == "" {
+			return "", "", serviceUnavailable("unable to resolve the service account's OIDC subject")
+		}
+		return identity.Subject, defaultWorkspaceBootstrap.SubjectTypeServiceAccount, nil
 	}
 	dirUser, found, err := s.directory.Resolve(ctx, user.Username)
 	if err != nil || !found || dirUser.Subject == "" {
-		return "", serviceUnavailable("unable to resolve the target user's OIDC subject")
+		return "", "", serviceUnavailable("unable to resolve the target user's OIDC subject")
 	}
-	return dirUser.Subject, nil
+	return dirUser.Subject, defaultWorkspaceBootstrap.SubjectTypeUser, nil
 }
 
-func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subject string) *APIError {
+func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subject, subjectType string) *APIError {
 	if s.bootstrap == nil || s.gateways == nil {
 		return serviceUnavailable("default-workspace bootstrap is unavailable")
 	}
@@ -486,7 +545,7 @@ func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subj
 	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
 		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
-		SubjectType: defaultWorkspaceBootstrap.SubjectTypeUser, Role: "user",
+		SubjectType: subjectType, Role: "user",
 	})
 	return fromBootstrapProblem(problem)
 }
@@ -519,12 +578,27 @@ func (s *service) enrichWorkspaceVisibility(ctx context.Context, gatewayID strin
 	}
 
 	usernames := make([]string, 0)
+	subjectsByUsername := make(map[string]string, len(items))
 	for index := range items {
-		if items[index].Role == TierUser {
-			usernames = append(usernames, items[index].Username)
+		if items[index].Role != TierUser {
+			continue
 		}
+		// A service account is not in the user directory; its subject is
+		// stored with the account (PLAT-PSA-10).
+		if items[index].ServiceAccountID != nil {
+			accounts := rbac.PlatformAccounts()
+			if accounts == nil {
+				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
+			}
+			identity, found, err := accounts.ByAccountID(ctx, *items[index].ServiceAccountID)
+			if err != nil || !found || identity.Subject == "" {
+				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
+			}
+			subjectsByUsername[strings.ToLower(items[index].Username)] = identity.Subject
+			continue
+		}
+		usernames = append(usernames, items[index].Username)
 	}
-	subjectsByUsername := make(map[string]string, len(usernames))
 	if len(usernames) > 0 {
 		users, err := s.directory.ResolveMany(ctx, usernames)
 		if err != nil {
@@ -674,14 +748,15 @@ func (s *service) grantItem(ctx context.Context, gatewayID, userID string) (Gran
 
 func grantItemFromRow(r accessRow) GrantItem {
 	return GrantItem{
-		RoleBindingID: r.RoleBindingID,
-		UserID:        r.UserID,
-		Username:      r.Username,
-		Name:          r.Name,
-		Email:         r.Email,
-		Role:          roleNameToTier(r.RoleName),
-		GrantedAt:     r.GrantedAt,
-		Workspaces:    []string{},
+		RoleBindingID:    r.RoleBindingID,
+		UserID:           r.UserID,
+		Username:         r.Username,
+		Name:             r.Name,
+		Email:            r.Email,
+		Role:             roleNameToTier(r.RoleName),
+		GrantedAt:        r.GrantedAt,
+		Workspaces:       []string{},
+		ServiceAccountID: r.ServiceAccountID,
 	}
 }
 

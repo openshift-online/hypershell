@@ -72,6 +72,7 @@ tab can say what really runs where.
 | Build, Policy check | Check runs on the change's commit, reported by Konflux Pipelines as Code. The Build popup also reads the image check run (`FD_DELIVERY_IMAGE_CHECK`) from the same list, and its annotations when it failed. | `FD_UPSTREAM_TOKEN_FILE` (existing) |
 | Release | Locked bundles: the shared bundle source (release lock and compare windows). Pending bundles only: tag list and `bundle.json` of `FD_DELIVERY_BUNDLE_REPOSITORY` (public registry API). Downloads: the matching application-repository GitHub release. | existing tokens; none for the public registry |
 | Renovate | Pull requests and release-lock history of `FD_GITHUB_REPO` | `FD_GITHUB_TOKEN_FILE` (existing) |
+| Merge queue | Open pull requests of the application repository, and the merge queue check run on each queued pull request's head (FLT-DLV-26) | `FD_UPSTREAM_TOKEN_FILE` (existing) |
 | Environment groups | The existing promotion source (`/api/promotion`): environments, active and proposed releases, gates, analysis | existing BFF service account |
 
 The step between a passed policy check and a published bundle (the Konflux
@@ -589,9 +590,19 @@ ride one bundle; counting each of them would weight one slow bundle many times.
 | --- | --- | --- | --- |
 | Build | one component's build check run, per component | the change's merge | the check run's completion |
 | Policy check | one component's policy check run, per component | that component's build completion on the same commit | the check run's completion |
-| Release | one bundle | the latest policy check completion on the bundle's `manifests.git.revision` commit | the bundle's publication |
+| Release | one bundle that is not a re-cut, and the first bundle published after its start | the latest policy check completion on the bundle's `manifests.git.revision` commit that is not after the bundle's publication | the bundle's publication |
 | Renovate | one bundle | the bundle's publication | the merge of the first release-lock commit for that bundle |
 | Environment | one passed promotion in one environment | the promotion's merge on the environment branch | its gates' pass: the latest, across gates, of each gate's first successful completion |
+
+A Release run measures the Konflux managed release only. A re-cut bundle
+(FLT-DLV-23) SHALL NOT be sampled: it carries the same code as the bundle
+before it, and it is often published hours after that code's policy checks,
+because a later outside-bundle build made it. A bundle SHALL NOT be sampled
+when an earlier bundle was already published at or after its start: that policy
+pass already produced a bundle, and the later one waited for something else.
+Replayed over 24 November to 3 December, the release took 0 to 12 minutes,
+while re-cut and later bundles of the same commit added samples of 1 to 16
+hours.
 
 Only successful runs count. An environment phase ends when its gates pass, not
 when the promotion pull request merges. A promotion whose gate ran more than
@@ -634,6 +645,23 @@ listed change, so the UI needs no per-component lookup.
 - GIVEN 6 changes that all rode bundle B
 - WHEN the BFF samples the Renovate phase
 - THEN bundle B SHALL contribute one run
+
+#### Scenario: FLT-DLV-09.07 -- Re-cut bundle is not a Release run
+
+- GIVEN bundle B1 published 3 minutes after the last policy check on its revision passed
+- AND bundle B2, a re-cut of B1, published 9 hours later from the same revision
+- WHEN the BFF samples the Release phase
+- THEN B1 SHALL contribute a 3 minute run
+- AND B2 SHALL NOT contribute a run
+
+#### Scenario: FLT-DLV-09.08 -- Release run starts before the bundle's publication
+
+- GIVEN bundles B1 and B2 cut from the same revision, published at 10:02 and 10:06
+- AND policy checks on that revision passed at 10:00 and 10:05
+- AND B2 carries a component revision that B1 does not
+- WHEN the BFF samples the Release phase
+- THEN B1 SHALL contribute a 2 minute run from the 10:00 pass
+- AND B2 SHALL contribute a 1 minute run from the 10:05 pass
 
 #### Scenario: FLT-DLV-09.04 -- Slowest rebuilt component decides
 
@@ -790,8 +818,8 @@ payload SHALL carry `generatedAt`, the ordered stage and environment-group
 definitions, the changes with their stage states and per-stage estimates, the
 phase estimates (FLT-DLV-09), the bundle train (FLT-DLV-22), the heads of both
 repositories and each environment's bundle and gate now (FLT-DLV-23), the
-release diagnostics when the Release phase is Overdue (FLT-DLV-20), the omitted-change count, and a per-source `stale` and `error` flag for `upstream`,
-`registry`, `gitops`, `promotion`, and `history`.
+release diagnostics when the Release phase is Overdue (FLT-DLV-20), the omitted-change count, and the merge queue (FLT-DLV-26), and a per-source `stale` and `error` flag for `upstream`,
+`registry`, `gitops`, `promotion`, `history`, and `queue`.
 
 Per refresh, the BFF SHALL make at most one commits-list call, one check-runs
 call per change whose check runs have not settled, one environment-branch
@@ -804,7 +832,9 @@ active promotion whose gate is running, to read the attempt the gate names in
 its check run summary ("Attempt n of m", FLT-DLV-23), the check-runs call for
 the head of the application repository's `main` (FLT-DLV-05, FLT-DLV-23),
 one registry tag-list call, one `bundle.json` read per new pending bundle,
-and one pull-request list call. While a listed change's Release phase is
+and one pull-request list call. The merge queue (FLT-DLV-26) adds one
+pull-request list call on the application repository and one check-runs call
+per queued pull request, at most 10. While a listed change's Release phase is
 Overdue, it MAY add one path-filtered commits call per path in
 `FD_DELIVERY_RELEASE_PATHS` and one releases-list call (FLT-DLV-20). The image
 check run comes from the check-runs call already made. The BFF MAY add one
@@ -826,6 +856,9 @@ immutable. Pending-bundle compare results SHALL use the shared compare cache.
 | `FD_DELIVERY_RELEASE_LOG_URL` | no | none | Link to the Konflux release list or log for the application. When unset, the Release popup omits the link. |
 | `FD_DELIVERY_RELEASE_APP_URL` | no | none | Link to the release GitHub App's installation settings, where pending permission requests show. When unset, the popup omits the link. |
 | `FD_DELIVERY_RELEASE_PATHS` | no | `pipelines/release-bundle/,scripts/release_bundle.py` | Comma-separated application-repository paths of the bundle publisher. The Release popup lists commits since the last good bundle that touch them. |
+| `FD_DELIVERY_QUEUE_LABEL` | no | `agent/review-code-approved` | Label that puts an application pull request in the merge queue (FLT-DLV-26). When empty, the Pipeline now panel has no merge queue section. |
+| `FD_DELIVERY_QUEUE_CHECK` | no | `Mergify Merge Queue` | Name of the check run whose title states a queued pull request's place in the queue (FLT-DLV-26). |
+| `FD_DELIVERY_QUEUE_BRANCH_PREFIX` | no | `mergify/merge-queue/` | Head branch prefix of the draft pull requests the merge queue opens to check queued pull requests (FLT-DLV-26). |
 
 The plane SHALL reuse `FD_UPSTREAM_REPO`, `FD_UPSTREAM_TOKEN_FILE`,
 `FD_GITHUB_REPO`, and `FD_GITHUB_TOKEN_FILE`, and SHALL NOT require any new
@@ -1330,7 +1363,8 @@ revisions it already holds, with no extra source call.
 
 Each environment SHALL appear once, with the bundle it runs now, even when no
 listed change is in flight there. The panel SHALL use only data the payload
-already carries, and SHALL make no extra source call. When a source is
+already carries, and SHALL make no extra source call. The merge queue section
+(FLT-DLV-26) is the one exception: it has its own source. When a source is
 Unknown (FLT-DLV-13), the panel SHALL say which answer it cannot give.
 
 #### Scenario: FLT-DLV-23.01 -- A busy moment
@@ -1432,3 +1466,86 @@ unaffected. The Agent SDLC tab SHALL NOT show the matrix.
 - GIVEN the operator expands bundle B's row in the Shipped section
 - WHEN the operator copies the URL and opens it in a new tab
 - THEN the Delivery tab SHALL open with B's row expanded
+
+### Requirement: FLT-DLV-26 -- Merge queue
+
+The Pipeline now panel SHALL show the pull requests waiting to merge into the
+application repository's `main`, so an operator sees what comes next before it
+is a change on `main`. The section SHALL sit below the heads, in flight, and
+next columns, and above the bundle train.
+
+**Queued pull request.** An open, non-draft pull request on `main` that carries
+`FD_DELIVERY_QUEUE_LABEL`. The section SHALL list at most 10, oldest in the
+queue first within each state. When more are queued, it SHALL say how many it
+omits.
+
+**Source.** Per refresh, the BFF SHALL make one call that lists the open pull
+requests of the application repository, and one check-runs call per queued pull
+request for the check run named `FD_DELIVERY_QUEUE_CHECK` on its head. It SHALL
+use the existing upstream token and no new credential. The merge queue tool's
+own API is not read: it needs a credential the dashboard does not hold.
+
+**State.** Each queued pull request SHALL have one state, decided in this order:
+
+| State | When |
+| --- | --- |
+| Checking | an open draft pull request whose head branch starts with `FD_DELIVERY_QUEUE_BRANCH_PREFIX` names it (`#<n>`) in its title |
+| Dequeued | its queue check run's title starts with "Dequeued", or the run concluded `failure`, `cancelled`, `timed_out`, or `action_required` |
+| Waiting | its queue check run's title starts with "Waiting" |
+| Queued | its queue check run has any other title |
+| Unknown | it has no queue check run |
+
+The row SHALL show the pull request's number (a link), title, and author, its
+state, the queue check run's title as the detail, and the time since the queue
+check run started ("in queue"). The detail is the merge queue tool's own words;
+the BFF SHALL pass it through unchanged.
+
+When `FD_DELIVERY_QUEUE_LABEL` is empty, the payload SHALL carry no merge queue
+and the panel SHALL show no section. When the queue is empty, the section SHALL
+read "No pull requests in the merge queue." When the `queue` source never
+succeeded, the section SHALL read that the merge queue is unknown. When it fails
+after a success, the section SHALL keep the last good list and the tab SHALL
+flag the source as stale (FLT-DLV-13).
+
+The approved mockup (FLT-DLV-16) has no merge queue section. Its states run
+with no merge queue configured, so parity is unchanged.
+
+#### Scenario: FLT-DLV-26.01 -- Queued pull requests and their states
+
+- GIVEN pull requests #10, #11, #12, and #13 are open on `main` with the queue label
+- AND an open draft queue pull request is titled "merge queue: checking #10 on main"
+- AND #11's queue check reads "Dequeued - checks failed"
+- AND #12's queue check reads "Waiting for queue conditions to match"
+- AND #13 has no queue check
+- WHEN the BFF builds the payload
+- THEN the merge queue SHALL list #10 Checking, #12 Waiting, #11 Dequeued, and #13 Unknown, in that order
+- AND #11's detail SHALL be "Dequeued - checks failed"
+
+#### Scenario: FLT-DLV-26.02 -- Drafts and unlabelled pull requests are not queued
+
+- GIVEN an open draft pull request with the queue label
+- AND an open pull request without the queue label
+- WHEN the BFF builds the payload
+- THEN neither SHALL appear in the merge queue
+
+#### Scenario: FLT-DLV-26.03 -- Queue not configured
+
+- GIVEN `FD_DELIVERY_QUEUE_LABEL` is empty
+- WHEN the BFF builds the payload
+- THEN the payload SHALL carry no merge queue and make no merge queue call
+- AND the Pipeline now panel SHALL show no merge queue section
+
+#### Scenario: FLT-DLV-26.04 -- Queue source keeps the last good list
+
+- GIVEN the merge queue was read once with pull request #10 queued
+- AND the next pull-request list call fails
+- WHEN the BFF builds the payload
+- THEN the merge queue SHALL still list #10
+- AND the `queue` source SHALL be stale
+
+#### Scenario: FLT-DLV-26.05 -- Section in the Pipeline now panel
+
+- GIVEN the payload's merge queue lists #10 Checking for 3 minutes
+- WHEN the Pipeline now panel renders
+- THEN a Merge queue table SHALL show "#10" as a link, its title, "Checking", and "3 min"
+- AND an empty merge queue SHALL read "No pull requests in the merge queue."

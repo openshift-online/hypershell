@@ -123,6 +123,24 @@ func (s *sqlRoleBindingService) SyncJWTRoles(ctx context.Context, userID string,
 		}
 	}
 
+	// A PlatformServiceAccount holds gateway:creator and no other global role
+	// (PLAT-PSA-02). A token that carries more, for example after a Keycloak
+	// realm role is added to the account's client by hand, must not turn into a
+	// binding here; any such binding left from an earlier sync is removed below.
+	if s.userDao != nil {
+		user, userErr := s.userDao.Get(ctx, userID)
+		if userErr != nil {
+			return fmt.Errorf("unable to find user %s: %w", userID, userErr)
+		}
+		if rbac.IsPlatformServiceAccountUsername(user.Username) {
+			for roleName := range jwtRoleSet {
+				if roleName != roles.RoleGatewayCreator {
+					delete(jwtRoleSet, roleName)
+				}
+			}
+		}
+	}
+
 	existing, err := s.rbDao.FindByUserID(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("unable to find bindings for user %s: %w", userID, err)
@@ -227,6 +245,9 @@ func (s *sqlRoleBindingService) Create(ctx context.Context, rb *RoleBinding) (*R
 	// user. Role and scope are validated above; gateway existence is enforced by
 	// the owner check in authorizeWrite (a nonexistent gateway has no owner).
 	if err := s.validateTargetUser(ctx, rb); err != nil {
+		return nil, err
+	}
+	if err := s.guardPlatformServiceAccountTarget(ctx, role.Name, rb); err != nil {
 		return nil, err
 	}
 
@@ -629,6 +650,23 @@ func (s *sqlRoleBindingService) validateTargetUser(ctx context.Context, rb *Role
 			return errors.NotFound("target user not found")
 		}
 		return errors.GeneralError("unable to validate target user: %s", err)
+	}
+	return nil
+}
+
+// guardPlatformServiceAccountTarget refuses a global role for the account user
+// of a PlatformServiceAccount. Such an account holds gateway:creator, which
+// comes from its token, and no other global role (PLAT-PSA-02).
+func (s *sqlRoleBindingService) guardPlatformServiceAccountTarget(ctx context.Context, roleName string, rb *RoleBinding) *errors.ServiceError {
+	if rb.Scope != ScopeGlobal || rb.UserID == nil || s.userDao == nil {
+		return nil
+	}
+	user, err := s.userDao.Get(ctx, *rb.UserID)
+	if err != nil {
+		return errors.GeneralError("unable to validate target user: %s", err)
+	}
+	if rbac.IsPlatformServiceAccountUsername(user.Username) {
+		return errors.Forbidden("a platform service account cannot hold the global role %s", roleName)
 	}
 	return nil
 }

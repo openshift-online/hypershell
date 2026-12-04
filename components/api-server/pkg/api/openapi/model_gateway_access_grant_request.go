@@ -19,9 +19,11 @@ import (
 // checks if the GatewayAccessGrantRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &GatewayAccessGrantRequest{}
 
-// GatewayAccessGrantRequest struct for GatewayAccessGrantRequest
+// GatewayAccessGrantRequest Give exactly one of username and service_account_id.
 type GatewayAccessGrantRequest struct {
-	Username string `json:"username"`
+	Username *string `json:"username,omitempty"`
+	// ID of a PlatformServiceAccount to grant the role to, in place of username
+	ServiceAccountId *string `json:"service_account_id,omitempty"`
 	// Optional Keycloak subject reference returned by the directory search
 	Subject *string           `json:"subject,omitempty"`
 	Role    GatewayAccessRole `json:"role"`
@@ -35,9 +37,8 @@ type _GatewayAccessGrantRequest GatewayAccessGrantRequest
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewGatewayAccessGrantRequest(username string, role GatewayAccessRole) *GatewayAccessGrantRequest {
+func NewGatewayAccessGrantRequest(role GatewayAccessRole) *GatewayAccessGrantRequest {
 	this := GatewayAccessGrantRequest{}
-	this.Username = username
 	this.Role = role
 	var skipDefaultWorkspaceBootstrap bool = false
 	this.SkipDefaultWorkspaceBootstrap = &skipDefaultWorkspaceBootstrap
@@ -54,28 +55,68 @@ func NewGatewayAccessGrantRequestWithDefaults() *GatewayAccessGrantRequest {
 	return &this
 }
 
-// GetUsername returns the Username field value
+// GetUsername returns the Username field value if set, zero value otherwise.
 func (o *GatewayAccessGrantRequest) GetUsername() string {
-	if o == nil {
+	if o == nil || IsNil(o.Username) {
 		var ret string
 		return ret
 	}
-
-	return o.Username
+	return *o.Username
 }
 
-// GetUsernameOk returns a tuple with the Username field value
+// GetUsernameOk returns a tuple with the Username field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *GatewayAccessGrantRequest) GetUsernameOk() (*string, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.Username) {
 		return nil, false
 	}
-	return &o.Username, true
+	return o.Username, true
 }
 
-// SetUsername sets field value
+// HasUsername returns a boolean if a field has been set.
+func (o *GatewayAccessGrantRequest) HasUsername() bool {
+	if o != nil && !IsNil(o.Username) {
+		return true
+	}
+
+	return false
+}
+
+// SetUsername gets a reference to the given string and assigns it to the Username field.
 func (o *GatewayAccessGrantRequest) SetUsername(v string) {
-	o.Username = v
+	o.Username = &v
+}
+
+// GetServiceAccountId returns the ServiceAccountId field value if set, zero value otherwise.
+func (o *GatewayAccessGrantRequest) GetServiceAccountId() string {
+	if o == nil || IsNil(o.ServiceAccountId) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceAccountId
+}
+
+// GetServiceAccountIdOk returns a tuple with the ServiceAccountId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessGrantRequest) GetServiceAccountIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceAccountId) {
+		return nil, false
+	}
+	return o.ServiceAccountId, true
+}
+
+// HasServiceAccountId returns a boolean if a field has been set.
+func (o *GatewayAccessGrantRequest) HasServiceAccountId() bool {
+	if o != nil && !IsNil(o.ServiceAccountId) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceAccountId gets a reference to the given string and assigns it to the ServiceAccountId field.
+func (o *GatewayAccessGrantRequest) SetServiceAccountId(v string) {
+	o.ServiceAccountId = &v
 }
 
 // GetSubject returns the Subject field value if set, zero value otherwise.
@@ -176,7 +217,12 @@ func (o GatewayAccessGrantRequest) MarshalJSON() ([]byte, error) {
 
 func (o GatewayAccessGrantRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["username"] = o.Username
+	if !IsNil(o.Username) {
+		toSerialize["username"] = o.Username
+	}
+	if !IsNil(o.ServiceAccountId) {
+		toSerialize["service_account_id"] = o.ServiceAccountId
+	}
 	if !IsNil(o.Subject) {
 		toSerialize["subject"] = o.Subject
 	}
@@ -192,7 +238,6 @@ func (o *GatewayAccessGrantRequest) UnmarshalJSON(data []byte) (err error) {
 	// by unmarshalling the object into a generic map with string keys and checking
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
-		"username",
 		"role",
 	}
 
