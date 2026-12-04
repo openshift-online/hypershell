@@ -107,6 +107,7 @@ function gatewayList(
     items,
     kind: "GatewayList",
     page,
+    // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: a fake API response page, not a request; the request size is the declared constant.
     size: items.length,
     total,
   };
@@ -144,6 +145,7 @@ function managedClusterList(
     items,
     kind: "ManagedClusterList",
     page: 1,
+    // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: a fake API response page, not a request; the request size is the declared constant.
     size: items.length,
     total,
   };
@@ -422,12 +424,60 @@ describe("gateway API operations adapter", () => {
       {
         orderBy: "id asc",
         page: 1,
+        // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: test expectation for one batch of 20 ids, below the declared batch size of 25.
         search: `id in (${clusterIds.map((id) => `'${id}'`).join(", ")})`,
-        size: 20,
+        size: 25,
       },
       { signal: undefined },
     );
     expect(managedClusterApi.get).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UDOC-07.02, UIS-PERF-02.03
+  it("splits 101 distinct cluster ids into 5 declared batches of at most 25", async () => {
+    const distinct = Array.from(
+      { length: 101 },
+      (_, index) => `cluster-${String(index).padStart(3, "0")}`,
+    );
+    managedClusterApi.list.mockImplementation(
+      (request: { search?: string }) => {
+        const ids = [...(request.search ?? "").matchAll(/'([^']+)'/gu)].map(
+          (match) => match[1] ?? "",
+        );
+        return Promise.resolve(
+          managedClusterList(ids.map((id) => managedCluster({ id }))),
+        );
+      },
+    );
+
+    await expect(
+      controlPlane.getGatewayPlacements(
+        [...distinct, "cluster-000", "cluster-050", "cluster-100"],
+        context,
+      ),
+    ).resolves.toHaveLength(101);
+
+    expect(managedClusterApi.list).toHaveBeenCalledTimes(5);
+    const requested: string[] = [];
+    for (const [request] of managedClusterApi.list.mock.calls as [
+      { search: string; size: number },
+    ][]) {
+      const ids = [...request.search.matchAll(/'([^']+)'/gu)].map(
+        (match) => match[1] ?? "",
+      );
+      expect(ids.length).toBeLessThanOrEqual(25);
+      expect(request.size).toBe(25);
+      const url = `/api/hypershell/v1/managed_clusters?${new URLSearchParams({
+        orderBy: "id asc",
+        page: "1",
+        search: request.search,
+        size: String(request.size),
+      }).toString()}`;
+      expect(url.length).toBeLessThan(2048);
+      requested.push(...ids);
+    }
+    expect(requested).toHaveLength(101);
+    expect(new Set(requested).size).toBe(101);
   });
 
   it("rejects an inconsistent cluster batch response", async () => {

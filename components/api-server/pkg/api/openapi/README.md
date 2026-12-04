@@ -128,7 +128,9 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**GetInferenceRoute**](docs/DefaultAPI.md#getinferenceroute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 *DefaultAPI* | [**GetManagedCluster**](docs/DefaultAPI.md#getmanagedcluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 *DefaultAPI* | [**GetMetadata**](docs/DefaultAPI.md#getmetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
+*DefaultAPI* | [**GetPlatformGatewayPoliciesEnforcementImpact**](docs/DefaultAPI.md#getplatformgatewaypoliciesenforcementimpact) | **Get** /api/hypershell/ext/platform_gateway_policies/enforcement_impact | Read the server-computed impact summary of the global enforcement toggle
 *DefaultAPI* | [**GetPlatformGatewayPolicy**](docs/DefaultAPI.md#getplatformgatewaypolicy) | **Get** /api/hypershell/ext/platform_gateway_policies/{id} | Get a platform gateway policy by ID
+*DefaultAPI* | [**GetPlatformGatewayPolicyEnforcementImpact**](docs/DefaultAPI.md#getplatformgatewaypolicyenforcementimpact) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact | Read the server-computed impact summary of one policy&#39;s mode change
 *DefaultAPI* | [**GetPlatformPolicySettings**](docs/DefaultAPI.md#getplatformpolicysettings) | **Get** /api/hypershell/ext/platform_policy_settings | Read the global policy enforcement toggle and the fleet defaults
 *DefaultAPI* | [**GetPlatformServiceAccount**](docs/DefaultAPI.md#getplatformserviceaccount) | **Get** /api/hypershell/v1/platform_service_accounts/{id} | Get a platform service account
 *DefaultAPI* | [**GetProviderBinding**](docs/DefaultAPI.md#getproviderbinding) | **Get** /api/hypershell/ext/provider_bindings/{id} | Get a provider binding by ID
@@ -153,6 +155,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListManagedClusters**](docs/DefaultAPI.md#listmanagedclusters) | **Get** /api/hypershell/v1/managed_clusters | Returns a list of managedClusters
 *DefaultAPI* | [**ListPlatformGatewayPolicies**](docs/DefaultAPI.md#listplatformgatewaypolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 *DefaultAPI* | [**ListPlatformGatewayPolicyFindings**](docs/DefaultAPI.md#listplatformgatewaypolicyfindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
+*DefaultAPI* | [**ListPlatformGatewayPolicyGateways**](docs/DefaultAPI.md#listplatformgatewaypolicygateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
 *DefaultAPI* | [**ListPlatformServiceAccountOwners**](docs/DefaultAPI.md#listplatformserviceaccountowners) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners | List the owners of a platform service account
 *DefaultAPI* | [**ListPlatformServiceAccounts**](docs/DefaultAPI.md#listplatformserviceaccounts) | **Get** /api/hypershell/v1/platform_service_accounts | List platform service accounts
 *DefaultAPI* | [**ListProviderBindings**](docs/DefaultAPI.md#listproviderbindings) | **Get** /api/hypershell/ext/provider_bindings | Returns a list of provider bindings
@@ -260,6 +263,7 @@ Class | Method | HTTP request | Description
  - [PlatformGatewayPolicy](docs/PlatformGatewayPolicy.md)
  - [PlatformGatewayPolicyEvaluation](docs/PlatformGatewayPolicyEvaluation.md)
  - [PlatformGatewayPolicyEvaluationRequest](docs/PlatformGatewayPolicyEvaluationRequest.md)
+ - [PlatformGatewayPolicyGatewayList](docs/PlatformGatewayPolicyGatewayList.md)
  - [PlatformGatewayPolicyGatewayStatus](docs/PlatformGatewayPolicyGatewayStatus.md)
  - [PlatformGatewayPolicyList](docs/PlatformGatewayPolicyList.md)
  - [PlatformGatewayPolicyPatchRequest](docs/PlatformGatewayPolicyPatchRequest.md)
@@ -284,7 +288,9 @@ Class | Method | HTTP request | Description
  - [PolicyAuditFindingList](docs/PolicyAuditFindingList.md)
  - [PolicyBound](docs/PolicyBound.md)
  - [PolicyDiagnostic](docs/PolicyDiagnostic.md)
+ - [PolicyEnforcementImpact](docs/PolicyEnforcementImpact.md)
  - [PolicyFindingCounts](docs/PolicyFindingCounts.md)
+ - [PolicyImpactGateway](docs/PolicyImpactGateway.md)
  - [PolicyRenderedRule](docs/PolicyRenderedRule.md)
  - [PolicySampleRequest](docs/PolicySampleRequest.md)
  - [ProviderBinding](docs/ProviderBinding.md)

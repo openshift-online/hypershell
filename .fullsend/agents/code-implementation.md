@@ -111,6 +111,8 @@ per owning specification identified in Step 3, using its `--spec <path>` mode.
 Do not perform whole-codebase reconciliation or read the full historical
 checkpoint for a PR that changes a small set of specifications.
 
+For any change to web-console adapters, features, or API presenters, satisfy the [Data fetching rules](../../skills/build/full-stack-pipeline/SKILL.md#data-fetching-rules) checklist (UIS-PERF-02 rules 1-5, STD-API-01/02/03) before Step 5.
+
 Apply its [rollout compatibility check](../../skills/build/reconcile/SKILL.md#rollout-compatibility)
 early and again before marking the work ready for review. A coordinated rollout
 requires a human decision when the application would break an existing

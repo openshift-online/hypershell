@@ -1,10 +1,10 @@
-import type {
-  PolicyFinding,
-  PolicyMode,
-} from "@openshift-online/hypershell-gateway-management-ui";
+import type { PolicyMode } from "@openshift-online/hypershell-gateway-management-ui";
 
 import type {
   PlatformPolicy,
+  PlatformPolicyEnforcementImpact,
+  PlatformPolicyFinding,
+  PlatformPolicyGatewaysPage,
   PlatformPolicyGatewayStatus,
   PlatformPolicySettings,
 } from "../../../application/platform-policies/platform-policy-types";
@@ -63,6 +63,7 @@ function gateway(
     effectiveMode: "audit",
     gatewayId,
     gatewayName: gatewayId,
+    nonCompliantSandboxCount: 0,
     wouldReject24h: 0,
     ...values,
   };
@@ -93,26 +94,6 @@ export function baselinePolicy(
     effectiveMode,
     enforcementMode: "audit",
     findingsLast24h: { wouldAddDefaults: 41, wouldReject: 12 },
-    gateways: [
-      gateway("payments-gateway", {
-        effectiveMode,
-        revision: "r7",
-        wouldReject24h: 2,
-      }),
-      gateway("research-gateway", { effectiveMode, revision: "r7" }),
-      gateway("ml-training-gateway", {
-        condition: "pending",
-        effectiveMode,
-        message: "Waiting for the gateway to confirm revision r7.",
-        revision: "r6",
-        wouldReject24h: 10,
-      }),
-      gateway("edge-lab-gateway", {
-        condition: "unsupported",
-        effectiveMode,
-        message: "The VM compute driver ignores per-sandbox CPU and memory.",
-      }),
-    ],
     id: "policy-baseline",
     name: "sandbox-resource-baseline",
     rendered: [
@@ -164,7 +145,7 @@ export function baselinePolicy(
         summary: ["Memory limit: at most 32Gi"],
       },
     ],
-    rollout: { applied: 2, pending: 1, unsupported: 1 },
+    rollout: { applied: 2, pending: 1, total: 4, unsupported: 1 },
     target: { all: true, exclude: [], gatewayIds: [] },
     updatedAt: "2026-11-18T15:00:00Z",
     userMessage:
@@ -179,14 +160,10 @@ export function gpuPolicy(): PlatformPolicy {
     effectiveMode: "enforce",
     enforcementMode: "enforce",
     findingsLast24h: { wouldAddDefaults: 0, wouldReject: 0 },
-    gateways: ["payments-gateway", "research-gateway", ...extraGateways].map(
-      (gatewayId) =>
-        gateway(gatewayId, { effectiveMode: "enforce", revision: "r3" }),
-    ),
     id: "policy-gpu",
     name: "gpu-sandbox-cap",
     rendered: [{ bounds: [], cedar: gpuCedar, recognized: false, summary: [] }],
-    rollout: { applied: 12, pending: 0, unsupported: 0 },
+    rollout: { applied: 12, pending: 0, total: 12, unsupported: 0 },
     target: {
       all: true,
       exclude: ["ml-training-gateway", "edge-lab-gateway"],
@@ -221,9 +198,97 @@ export function platformPolicySettings(
   };
 }
 
-export const baselineFindings: readonly PolicyFinding[] = [
+/** The baseline policy's gateways sub-collection rows (PLAT-PGP-23). */
+export function baselineGateways(
+  globalMode: PolicyMode = "audit",
+): readonly PlatformPolicyGatewayStatus[] {
+  const effectiveMode = globalMode;
+  return [
+    gateway("edge-lab-gateway", {
+      condition: "unsupported",
+      effectiveMode,
+      message: "The VM compute driver ignores per-sandbox CPU and memory.",
+    }),
+    gateway("ml-training-gateway", {
+      condition: "pending",
+      effectiveMode,
+      message: "Waiting for the gateway to confirm revision r7.",
+      revision: "r6",
+      wouldReject24h: 10,
+    }),
+    gateway("payments-gateway", {
+      effectiveMode,
+      revision: "r7",
+      wouldReject24h: 2,
+    }),
+    gateway("research-gateway", { effectiveMode, revision: "r7" }),
+  ];
+}
+
+export function baselineGatewaysPage(
+  globalMode: PolicyMode = "audit",
+): PlatformPolicyGatewaysPage {
+  const items = baselineGateways(globalMode);
+  return { items, page: 1, size: 20, total: items.length };
+}
+
+/** The gpu policy's gateways, used by stories of the Gateways tab. */
+export function gpuGateways(): readonly PlatformPolicyGatewayStatus[] {
+  return ["payments-gateway", "research-gateway", ...extraGateways].map(
+    (gatewayId) =>
+      gateway(gatewayId, { effectiveMode: "enforce", revision: "r3" }),
+  );
+}
+
+/** The global enforcement impact summary of the fixture fleet (PLAT-PGP-24). */
+export function globalEnforcementImpact(): PlatformPolicyEnforcementImpact {
+  return {
+    affectedGateways: 2,
+    gateways: 14,
+    pendingGateways: 1,
+    topGateways: [
+      {
+        condition: "pending",
+        gatewayId: "ml-training-gateway",
+        gatewayName: "ml-training-gateway",
+        wouldReject24h: 10,
+      },
+      {
+        condition: "applied",
+        gatewayId: "payments-gateway",
+        gatewayName: "payments-gateway",
+        wouldReject24h: 2,
+      },
+      {
+        condition: "unsupported",
+        gatewayId: "edge-lab-gateway",
+        gatewayName: "edge-lab-gateway",
+        message: "The VM compute driver ignores per-sandbox CPU and memory.",
+        wouldReject24h: 0,
+      },
+    ],
+    unsupportedGateways: 1,
+    wouldAddDefaults24h: 41,
+    wouldReject24h: 12,
+  };
+}
+
+/** The baseline policy's enforcement impact summary (PLAT-PGP-24). */
+export function baselineEnforcementImpact(): PlatformPolicyEnforcementImpact {
+  return { ...globalEnforcementImpact(), gateways: 4 };
+}
+
+/** A gateway id of the high-volume fixture (UIS-PERF-02, WEB-PADM-12). */
+export function highVolumeGatewayId(index: number): string {
+  return `gw-${String(index).padStart(4, "0")}`;
+}
+
+export const highVolumeGatewayCount = 500;
+
+export const baselineFindings: readonly PlatformPolicyFinding[] = [
   {
     gatewayId: "payments-gateway",
+    gatewayName: "payments-gateway",
     id: "finding-1",
     occurredAt: "2026-11-20T15:12:00Z",
     operation: "CreateSandbox",
@@ -234,6 +299,7 @@ export const baselineFindings: readonly PolicyFinding[] = [
   },
   {
     gatewayId: "payments-gateway",
+    gatewayName: "payments-gateway",
     id: "finding-2",
     occurredAt: "2026-11-20T14:47:00Z",
     operation: "CreateSandbox",
@@ -244,6 +310,7 @@ export const baselineFindings: readonly PolicyFinding[] = [
   },
   {
     gatewayId: "payments-gateway",
+    gatewayName: "payments-gateway",
     id: "finding-3",
     occurredAt: "2026-11-19T22:03:00Z",
     operation: "CreateSandbox",

@@ -136,6 +136,12 @@ paths:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}'
   /api/hypershell/ext/platform_gateway_policies/{id}/findings:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}~1findings'
+  /api/hypershell/ext/platform_gateway_policies/{id}/gateways:
+    $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}~1gateways'
+  /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact:
+    $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1{id}~1enforcement_impact'
+  /api/hypershell/ext/platform_gateway_policies/enforcement_impact:
+    $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_gateway_policies~1enforcement_impact'
   /api/hypershell/ext/platform_policy_settings:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1ext~1platform_policy_settings'
   # AUTO-ADD NEW PATHS

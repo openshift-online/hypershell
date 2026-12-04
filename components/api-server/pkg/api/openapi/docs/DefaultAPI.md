@@ -54,7 +54,9 @@ Method | HTTP request | Description
 [**GetInferenceRoute**](DefaultAPI.md#GetInferenceRoute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 [**GetManagedCluster**](DefaultAPI.md#GetManagedCluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 [**GetMetadata**](DefaultAPI.md#GetMetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
+[**GetPlatformGatewayPoliciesEnforcementImpact**](DefaultAPI.md#GetPlatformGatewayPoliciesEnforcementImpact) | **Get** /api/hypershell/ext/platform_gateway_policies/enforcement_impact | Read the server-computed impact summary of the global enforcement toggle
 [**GetPlatformGatewayPolicy**](DefaultAPI.md#GetPlatformGatewayPolicy) | **Get** /api/hypershell/ext/platform_gateway_policies/{id} | Get a platform gateway policy by ID
+[**GetPlatformGatewayPolicyEnforcementImpact**](DefaultAPI.md#GetPlatformGatewayPolicyEnforcementImpact) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact | Read the server-computed impact summary of one policy&#39;s mode change
 [**GetPlatformPolicySettings**](DefaultAPI.md#GetPlatformPolicySettings) | **Get** /api/hypershell/ext/platform_policy_settings | Read the global policy enforcement toggle and the fleet defaults
 [**GetPlatformServiceAccount**](DefaultAPI.md#GetPlatformServiceAccount) | **Get** /api/hypershell/v1/platform_service_accounts/{id} | Get a platform service account
 [**GetProviderBinding**](DefaultAPI.md#GetProviderBinding) | **Get** /api/hypershell/ext/provider_bindings/{id} | Get a provider binding by ID
@@ -79,6 +81,7 @@ Method | HTTP request | Description
 [**ListManagedClusters**](DefaultAPI.md#ListManagedClusters) | **Get** /api/hypershell/v1/managed_clusters | Returns a list of managedClusters
 [**ListPlatformGatewayPolicies**](DefaultAPI.md#ListPlatformGatewayPolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 [**ListPlatformGatewayPolicyFindings**](DefaultAPI.md#ListPlatformGatewayPolicyFindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
+[**ListPlatformGatewayPolicyGateways**](DefaultAPI.md#ListPlatformGatewayPolicyGateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
 [**ListPlatformServiceAccountOwners**](DefaultAPI.md#ListPlatformServiceAccountOwners) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners | List the owners of a platform service account
 [**ListPlatformServiceAccounts**](DefaultAPI.md#ListPlatformServiceAccounts) | **Get** /api/hypershell/v1/platform_service_accounts | List platform service accounts
 [**ListProviderBindings**](DefaultAPI.md#ListProviderBindings) | **Get** /api/hypershell/ext/provider_bindings | Returns a list of provider bindings
@@ -3429,6 +3432,67 @@ Other parameters are passed through a pointer to a apiGetMetadataRequest struct 
 [[Back to README]](../README.md)
 
 
+## GetPlatformGatewayPoliciesEnforcementImpact
+
+> PolicyEnforcementImpact GetPlatformGatewayPoliciesEnforcementImpact(ctx).Execute()
+
+Read the server-computed impact summary of the global enforcement toggle
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetPlatformGatewayPoliciesEnforcementImpact(context.Background()).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetPlatformGatewayPoliciesEnforcementImpact``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetPlatformGatewayPoliciesEnforcementImpact`: PolicyEnforcementImpact
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetPlatformGatewayPoliciesEnforcementImpact`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+This endpoint does not need any parameter.
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetPlatformGatewayPoliciesEnforcementImpactRequest struct via the builder pattern
+
+
+### Return type
+
+[**PolicyEnforcementImpact**](PolicyEnforcementImpact.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## GetPlatformGatewayPolicy
 
 > PlatformGatewayPolicy GetPlatformGatewayPolicy(ctx, id).Execute()
@@ -3482,6 +3546,76 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**PlatformGatewayPolicy**](PlatformGatewayPolicy.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## GetPlatformGatewayPolicyEnforcementImpact
+
+> PolicyEnforcementImpact GetPlatformGatewayPolicyEnforcementImpact(ctx, id).Execute()
+
+Read the server-computed impact summary of one policy's mode change
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetPlatformGatewayPolicyEnforcementImpact(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetPlatformGatewayPolicyEnforcementImpact``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetPlatformGatewayPolicyEnforcementImpact`: PolicyEnforcementImpact
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetPlatformGatewayPolicyEnforcementImpact`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetPlatformGatewayPolicyEnforcementImpactRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PolicyEnforcementImpact**](PolicyEnforcementImpact.md)
 
 ### Authorization
 
@@ -5116,9 +5250,11 @@ Name | Type | Description  | Notes
 
 ## ListPlatformGatewayPolicyFindings
 
-> PolicyAuditFindingList ListPlatformGatewayPolicyFindings(ctx, id).Page(page).Size(size).GatewayId(gatewayId).Outcome(outcome).Execute()
+> PolicyAuditFindingList ListPlatformGatewayPolicyFindings(ctx, id).Page(page).Size(size).OrderBy(orderBy).GatewayId(gatewayId).Outcome(outcome).Execute()
 
 List the audit findings that name a platform gateway policy
+
+
 
 ### Example
 
@@ -5135,13 +5271,14 @@ import (
 func main() {
 	id := "id_example" // string | The id of record
 	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
-	size := int32(56) // int32 | Maximum number of records to return (optional) (default to 100)
+	size := int32(56) // int32 | Maximum number of records to return (STD-API-02) (optional) (default to 20)
+	orderBy := "orderBy_example" // string | Only occurred_at is sortable; the default is occurred_at desc (optional)
 	gatewayId := "gatewayId_example" // string | Only findings recorded on this gateway (optional)
 	outcome := "outcome_example" // string | Only findings with this outcome (optional)
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
-	resp, r, err := apiClient.DefaultAPI.ListPlatformGatewayPolicyFindings(context.Background(), id).Page(page).Size(size).GatewayId(gatewayId).Outcome(outcome).Execute()
+	resp, r, err := apiClient.DefaultAPI.ListPlatformGatewayPolicyFindings(context.Background(), id).Page(page).Size(size).OrderBy(orderBy).GatewayId(gatewayId).Outcome(outcome).Execute()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformGatewayPolicyFindings``: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
@@ -5168,13 +5305,92 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
 
  **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
- **size** | **int32** | Maximum number of records to return | [default to 100]
+ **size** | **int32** | Maximum number of records to return (STD-API-02) | [default to 20]
+ **orderBy** | **string** | Only occurred_at is sortable; the default is occurred_at desc |
  **gatewayId** | **string** | Only findings recorded on this gateway |
  **outcome** | **string** | Only findings with this outcome |
 
 ### Return type
 
 [**PolicyAuditFindingList**](PolicyAuditFindingList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## ListPlatformGatewayPolicyGateways
+
+> PlatformGatewayPolicyGatewayList ListPlatformGatewayPolicyGateways(ctx, id).Page(page).Size(size).Search(search).OrderBy(orderBy).Execute()
+
+List the per-gateway rollout entries of a platform gateway policy
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
+	size := int32(56) // int32 | Maximum number of records to return (STD-API-02) (optional) (default to 20)
+	search := "search_example" // string | Specifies the search criteria (optional)
+	orderBy := "orderBy_example" // string | Specifies the order by criteria (optional)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListPlatformGatewayPolicyGateways(context.Background(), id).Page(page).Size(size).Search(search).OrderBy(orderBy).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformGatewayPolicyGateways``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListPlatformGatewayPolicyGateways`: PlatformGatewayPolicyGatewayList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListPlatformGatewayPolicyGateways`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListPlatformGatewayPolicyGatewaysRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
+ **size** | **int32** | Maximum number of records to return (STD-API-02) | [default to 20]
+ **search** | **string** | Specifies the search criteria |
+ **orderBy** | **string** | Specifies the order by criteria |
+
+### Return type
+
+[**PlatformGatewayPolicyGatewayList**](PlatformGatewayPolicyGatewayList.md)
 
 ### Authorization
 

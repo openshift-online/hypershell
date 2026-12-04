@@ -470,6 +470,71 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/enforcement_impact:#/schemas/PolicyEnforcementImpact",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PolicyEnforcementImpact",
+      "label": "PolicyEnforcementImpact",
+      "defaultSort": "affected_gateways",
+      "columns": [
+        {
+          "property": "affected_gateways",
+          "label": "AFFECTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "gateways",
+          "label": "GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "pending_gateways",
+          "label": "PENDING GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "unsupported_gateways",
+          "label": "UNSUPPORTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_add_defaults_24h",
+          "label": "WOULD ADD DEFAULTS 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_reject_24h",
+          "label": "WOULD REJECT 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "operationIds": [
+        "getPlatformGatewayPoliciesEnforcementImpact"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getPlatformGatewayPoliciesEnforcementImpact",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/ext/platform_gateway_policies/evaluate:#/schemas/PlatformGatewayPolicyEvaluation",
       "kind": "collection",
       "schemaRef": "#/schemas/PlatformGatewayPolicyEvaluation",
@@ -510,6 +575,74 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact:#/schemas/PolicyEnforcementImpact",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PolicyEnforcementImpact",
+      "label": "PolicyEnforcementImpact",
+      "defaultSort": "affected_gateways",
+      "columns": [
+        {
+          "property": "affected_gateways",
+          "label": "AFFECTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "gateways",
+          "label": "GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "pending_gateways",
+          "label": "PENDING GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "unsupported_gateways",
+          "label": "UNSUPPORTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_add_defaults_24h",
+          "label": "WOULD ADD DEFAULTS 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_reject_24h",
+          "label": "WOULD REJECT 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "getPlatformGatewayPolicyEnforcementImpact"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getPlatformGatewayPolicyEnforcementImpact",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/findings:#/schemas/PolicyAuditFinding",
       "kind": "collection",
       "schemaRef": "#/schemas/PolicyAuditFinding",
@@ -526,6 +659,12 @@
         {
           "property": "gateway_id",
           "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_name",
+          "label": "GATEWAY NAME",
           "priority": 0,
           "type": "string"
         },
@@ -571,6 +710,96 @@
         "list"
       ],
       "listOperationId": "listPlatformGatewayPolicyFindings",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/gateways:#/schemas/PlatformGatewayPolicyGatewayStatus",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformGatewayPolicyGatewayStatus",
+      "label": "PlatformGatewayPolicyGatewayStatus",
+      "defaultSort": "applied_revision",
+      "columns": [
+        {
+          "property": "applied_revision",
+          "label": "APPLIED REVISION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "condition",
+          "label": "CONDITION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "effective_mode",
+          "label": "EFFECTIVE MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_name",
+          "label": "GATEWAY NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "message",
+          "label": "MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "non_compliant_sandbox_count",
+          "label": "NON COMPLIANT SANDBOX COUNT",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "observed_at",
+          "label": "OBSERVED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "revision",
+          "label": "REVISION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "would_reject_24h",
+          "label": "WOULD REJECT 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "listPlatformGatewayPolicyGateways"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "listPlatformGatewayPolicyGateways",
       "source": {}
     },
     {
@@ -8507,6 +8736,44 @@
       "presentation": {}
     },
     {
+      "id": "getPlatformGatewayPoliciesEnforcementImpact",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/enforcement_impact"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Read the server-computed impact summary of the global enforcement toggle",
+      "presentation": {}
+    },
+    {
       "id": "getPlatformGatewayPolicy",
       "method": "GET",
       "pathParts": [
@@ -8556,6 +8823,61 @@
         "get"
       ],
       "summary": "Get a platform gateway policy by ID",
+      "presentation": {}
+    },
+    {
+      "id": "getPlatformGatewayPolicyEnforcementImpact",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/enforcement_impact"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Read the server-computed impact summary of one policy's mode change",
       "presentation": {}
     },
     {
@@ -10284,8 +10606,17 @@
           "style": "form",
           "explode": true,
           "type": "integer",
-          "description": "Maximum number of records to return",
-          "default": 100
+          "description": "Maximum number of records to return (STD-API-02)",
+          "default": 20
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Only occurred_at is sortable; the default is occurred_at desc"
         },
         {
           "name": "gateway_id",
@@ -10339,6 +10670,100 @@
         "list"
       ],
       "summary": "List the audit findings that name a platform gateway policy",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformGatewayPolicyGateways",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/gateways"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Maximum number of records to return (STD-API-02)",
+          "default": 20
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the search criteria"
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the order by criteria"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List the per-gateway rollout entries of a platform gateway policy",
       "presentation": {}
     },
     {
@@ -13351,6 +13776,23 @@
       "targetViewId": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/findings:#/schemas/PolicyAuditFinding",
       "sourceOperationId": "getPlatformGatewayPolicy",
       "targetOperationId": "listPlatformGatewayPolicyFindings",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy-\u003ecollection:/api/hypershell/ext/platform_gateway_policies/{id}/gateways:#/schemas/PlatformGatewayPolicyGatewayStatus:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy",
+      "targetViewId": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/gateways:#/schemas/PlatformGatewayPolicyGatewayStatus",
+      "sourceOperationId": "getPlatformGatewayPolicy",
+      "targetOperationId": "listPlatformGatewayPolicyGateways",
       "provenance": "inferred-path",
       "bindings": [
         {

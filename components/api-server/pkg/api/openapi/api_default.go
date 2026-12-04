@@ -6507,6 +6507,116 @@ func (a *DefaultAPIService) GetMetadataExecute(r ApiGetMetadataRequest) (*Object
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
+type ApiGetPlatformGatewayPoliciesEnforcementImpactRequest struct {
+	ctx        context.Context
+	ApiService *DefaultAPIService
+}
+
+func (r ApiGetPlatformGatewayPoliciesEnforcementImpactRequest) Execute() (*PolicyEnforcementImpact, *http.Response, error) {
+	return r.ApiService.GetPlatformGatewayPoliciesEnforcementImpactExecute(r)
+}
+
+/*
+GetPlatformGatewayPoliciesEnforcementImpact Read the server-computed impact summary of the global enforcement toggle
+
+PLAT-PGP-24. Covers every policy. Counts cover live gateways only; top_gateways holds at most 10 gateways.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiGetPlatformGatewayPoliciesEnforcementImpactRequest
+*/
+func (a *DefaultAPIService) GetPlatformGatewayPoliciesEnforcementImpact(ctx context.Context) ApiGetPlatformGatewayPoliciesEnforcementImpactRequest {
+	return ApiGetPlatformGatewayPoliciesEnforcementImpactRequest{
+		ApiService: a,
+		ctx:        ctx,
+	}
+}
+
+// Execute executes the request
+//
+//	@return PolicyEnforcementImpact
+func (a *DefaultAPIService) GetPlatformGatewayPoliciesEnforcementImpactExecute(r ApiGetPlatformGatewayPoliciesEnforcementImpactRequest) (*PolicyEnforcementImpact, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *PolicyEnforcementImpact
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.GetPlatformGatewayPoliciesEnforcementImpact")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/hypershell/ext/platform_gateway_policies/enforcement_impact"
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
 type ApiGetPlatformGatewayPolicyRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
@@ -6549,6 +6659,131 @@ func (a *DefaultAPIService) GetPlatformGatewayPolicyExecute(r ApiGetPlatformGate
 	}
 
 	localVarPath := localBasePath + "/api/hypershell/ext/platform_gateway_policies/{id}"
+	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiGetPlatformGatewayPolicyEnforcementImpactRequest struct {
+	ctx        context.Context
+	ApiService *DefaultAPIService
+	id         string
+}
+
+func (r ApiGetPlatformGatewayPolicyEnforcementImpactRequest) Execute() (*PolicyEnforcementImpact, *http.Response, error) {
+	return r.ApiService.GetPlatformGatewayPolicyEnforcementImpactExecute(r)
+}
+
+/*
+GetPlatformGatewayPolicyEnforcementImpact Read the server-computed impact summary of one policy's mode change
+
+PLAT-PGP-24. Counts cover live gateways only; top_gateways holds at most 10 gateways.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param id The id of record
+	@return ApiGetPlatformGatewayPolicyEnforcementImpactRequest
+*/
+func (a *DefaultAPIService) GetPlatformGatewayPolicyEnforcementImpact(ctx context.Context, id string) ApiGetPlatformGatewayPolicyEnforcementImpactRequest {
+	return ApiGetPlatformGatewayPolicyEnforcementImpactRequest{
+		ApiService: a,
+		ctx:        ctx,
+		id:         id,
+	}
+}
+
+// Execute executes the request
+//
+//	@return PolicyEnforcementImpact
+func (a *DefaultAPIService) GetPlatformGatewayPolicyEnforcementImpactExecute(r ApiGetPlatformGatewayPolicyEnforcementImpactRequest) (*PolicyEnforcementImpact, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *PolicyEnforcementImpact
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.GetPlatformGatewayPolicyEnforcementImpact")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact"
 	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -10036,6 +10271,7 @@ type ApiListPlatformGatewayPolicyFindingsRequest struct {
 	id         string
 	page       *int32
 	size       *int32
+	orderBy    *string
 	gatewayId  *string
 	outcome    *string
 }
@@ -10046,9 +10282,15 @@ func (r ApiListPlatformGatewayPolicyFindingsRequest) Page(page int32) ApiListPla
 	return r
 }
 
-// Maximum number of records to return
+// Maximum number of records to return (STD-API-02)
 func (r ApiListPlatformGatewayPolicyFindingsRequest) Size(size int32) ApiListPlatformGatewayPolicyFindingsRequest {
 	r.size = &size
+	return r
+}
+
+// Only occurred_at is sortable; the default is occurred_at desc
+func (r ApiListPlatformGatewayPolicyFindingsRequest) OrderBy(orderBy string) ApiListPlatformGatewayPolicyFindingsRequest {
+	r.orderBy = &orderBy
 	return r
 }
 
@@ -10070,6 +10312,8 @@ func (r ApiListPlatformGatewayPolicyFindingsRequest) Execute() (*PolicyAuditFind
 
 /*
 ListPlatformGatewayPolicyFindings List the audit findings that name a platform gateway policy
+
+A paginated sub-collection (STD-API-02, PLAT-PGP-21). Each finding carries the server-joined gateway_name when the caller may read that gateway.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -10113,10 +10357,13 @@ func (a *DefaultAPIService) ListPlatformGatewayPolicyFindingsExecute(r ApiListPl
 		r.page = &defaultValue
 	}
 	if r.size != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "size", r.size, "form", "")
+		parameterAddToHeaderOrQuery(localVarQueryParams, "size", r.size, "", "")
 	} else {
-		var defaultValue int32 = 100
+		var defaultValue int32 = 20
 		r.size = &defaultValue
+	}
+	if r.orderBy != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "orderBy", r.orderBy, "", "")
 	}
 	if r.gatewayId != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "gateway_id", r.gatewayId, "", "")
@@ -10162,6 +10409,188 @@ func (a *DefaultAPIService) ListPlatformGatewayPolicyFindingsExecute(r ApiListPl
 		newErr := &GenericOpenAPIError{
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiListPlatformGatewayPolicyGatewaysRequest struct {
+	ctx        context.Context
+	ApiService *DefaultAPIService
+	id         string
+	page       *int32
+	size       *int32
+	search     *string
+	orderBy    *string
+}
+
+// Page number of record list when record list exceeds specified page size
+func (r ApiListPlatformGatewayPolicyGatewaysRequest) Page(page int32) ApiListPlatformGatewayPolicyGatewaysRequest {
+	r.page = &page
+	return r
+}
+
+// Maximum number of records to return (STD-API-02)
+func (r ApiListPlatformGatewayPolicyGatewaysRequest) Size(size int32) ApiListPlatformGatewayPolicyGatewaysRequest {
+	r.size = &size
+	return r
+}
+
+// Specifies the search criteria
+func (r ApiListPlatformGatewayPolicyGatewaysRequest) Search(search string) ApiListPlatformGatewayPolicyGatewaysRequest {
+	r.search = &search
+	return r
+}
+
+// Specifies the order by criteria
+func (r ApiListPlatformGatewayPolicyGatewaysRequest) OrderBy(orderBy string) ApiListPlatformGatewayPolicyGatewaysRequest {
+	r.orderBy = &orderBy
+	return r
+}
+
+func (r ApiListPlatformGatewayPolicyGatewaysRequest) Execute() (*PlatformGatewayPolicyGatewayList, *http.Response, error) {
+	return r.ApiService.ListPlatformGatewayPolicyGatewaysExecute(r)
+}
+
+/*
+ListPlatformGatewayPolicyGateways List the per-gateway rollout entries of a platform gateway policy
+
+A paginated sub-collection (STD-API-02, PLAT-PGP-23). search accepts gateway_id, gateway_name, and condition. orderBy accepts gateway_name, gateway_id, condition, would_reject_24h, and updated_at; the default is gateway_name asc. gateway_name is joined on the server and omitted for a gateway the caller may not read (SEC-RBAC-30).
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param id The id of record
+	@return ApiListPlatformGatewayPolicyGatewaysRequest
+*/
+func (a *DefaultAPIService) ListPlatformGatewayPolicyGateways(ctx context.Context, id string) ApiListPlatformGatewayPolicyGatewaysRequest {
+	return ApiListPlatformGatewayPolicyGatewaysRequest{
+		ApiService: a,
+		ctx:        ctx,
+		id:         id,
+	}
+}
+
+// Execute executes the request
+//
+//	@return PlatformGatewayPolicyGatewayList
+func (a *DefaultAPIService) ListPlatformGatewayPolicyGatewaysExecute(r ApiListPlatformGatewayPolicyGatewaysRequest) (*PlatformGatewayPolicyGatewayList, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *PlatformGatewayPolicyGatewayList
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.ListPlatformGatewayPolicyGateways")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/hypershell/ext/platform_gateway_policies/{id}/gateways"
+	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	if r.page != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "page", r.page, "form", "")
+	} else {
+		var defaultValue int32 = 1
+		r.page = &defaultValue
+	}
+	if r.size != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "size", r.size, "", "")
+	} else {
+		var defaultValue int32 = 20
+		r.size = &defaultValue
+	}
+	if r.search != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "form", "")
+	}
+	if r.orderBy != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "orderBy", r.orderBy, "form", "")
+	}
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
 			var v Error

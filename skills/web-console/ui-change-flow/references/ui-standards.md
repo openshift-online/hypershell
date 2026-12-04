@@ -37,6 +37,13 @@ Before either mode:
 - Trace changed components into the composed page and complete journey. Inspect enough unchanged code to evaluate state, semantics, responsive behavior, and downstream effects.
 - Trace each changed workflow through presentation or BFF driving adapter, application use case, application-owned ports, infrastructure adapters, and composition root. Keep pure and presentational code outside this boundary.
 - Trace every TanStack query or mutation to its use case and SDK adapter, including `AbortSignal`, cache ownership, invalidation, and the single retry owner.
+- Data fetching rules (UIS-PERF-02 rules 1-5, STD-API-01/02/03). For every changed adapter, feature, or collection view, mark each `FAIL` when:
+  1. a request URL can reach 2 KiB, or a query string or header carries an ID list that grows with the data;
+  2. a page `size` is not a declared constant of at most 100 (red flag: `size: <x>.length`);
+  3. a related-data lookup is not deduplicated and split into declared batches of at most 100 (red flag: `` search: `... in (${...})` ``), or a list page calls a lookup per row for related data the API could join;
+  4. a count or summary is computed by fetching fan-out rows instead of reading a server-computed field;
+  5. a relationship that grows with the fleet is read as an array instead of a server-paged, searched, and sorted sub-collection.
+  Record the cold-load request count, rows transferred, and longest URL for the largest page against the 500-item fixture.
 - For incremental API search, inspect debounce timing, normalized query identity, intermediate request count, cancellation, and literal handling of quotation, wildcard, and escape characters.
 - For every changed server-state data class, inspect explicit or documented freshness, remount/reopen refetch behavior, and whether a reusable package accidentally depends on host query defaults.
 - Type-check reusable presentation mappers so localized fallback labels are required rather than hidden behind English default parameters.

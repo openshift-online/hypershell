@@ -137,6 +137,11 @@ whether each input is text, static, interactive, or an existing UI.
    the work item has no mockup, write the spec from the issue text; ask for
    clarification only when the text leaves a required behavior or layout
    decision open.
+5. State the data source of every count and list the view shows (a
+   server-computed field, or a paginated endpoint) and the page size of every
+   collection (UIS-PERF-02). A relationship that grows with the fleet is a
+   server-paged sub-collection, and a count is a server-computed field, never a
+   client tally of fetched rows (UIS-PERF-02 rules 4-5, STD-API-01, STD-API-03).
 
 ### Fill gaps from established behavior
 

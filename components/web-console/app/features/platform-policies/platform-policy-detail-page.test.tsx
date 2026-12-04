@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { englishMessages } from "../../i18n/catalog";
 import {
+  baselineEnforcementImpact,
   baselineFindings,
+  baselineGateways,
   baselinePolicy,
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
@@ -18,6 +20,11 @@ import {
 function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
   const props: PlatformPolicyDetailPageProps = {
     activeTab: "overview",
+    dialogImpact: {
+      data: baselineEnforcementImpact(),
+      isError: false,
+      isLoading: false,
+    },
     findings: {
       isError: false,
       isLoading: false,
@@ -27,6 +34,20 @@ function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
       total: 12,
     },
     findingsFilter: {},
+    gatewayOptions: { isLoading: false, items: baselineGateways() },
+    gateways: {
+      isError: false,
+      isLoading: false,
+      items: baselineGateways(),
+      total: 4,
+    },
+    gatewaysState: {
+      direction: "asc",
+      page: 1,
+      search: "",
+      size: 20,
+      sortField: "gateway_name",
+    },
     isError: false,
     isLoading: false,
     isNotFound: false,
@@ -42,6 +63,8 @@ function renderPage(overrides: Partial<PlatformPolicyDetailPageProps> = {}) {
     onDismissWriteFailure: vi.fn(),
     onFindingsFilterChange: vi.fn(),
     onFindingsPageChange: vi.fn(),
+    onGatewayOptionsSearchChange: vi.fn(),
+    onGatewaysStateChange: vi.fn(),
     onRetry: vi.fn(),
     onTabChange: vi.fn(),
     policy: baselinePolicy(),
@@ -139,6 +162,71 @@ describe("PlatformPolicyDetailPage", () => {
     expect(pending.getByText("10")).toBeTruthy();
   });
 
+  // Verifies: WEB-PADM-04.02
+  it("pages, searches, filters, and sorts the gateways on the server", async () => {
+    const props = renderPage({
+      activeTab: "gateways",
+      gateways: {
+        isError: false,
+        isLoading: false,
+        items: baselineGateways(),
+        total: 500,
+      },
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Go to next page" }),
+    );
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({ page: 2 });
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Search gateways by name or ID" }),
+      "a",
+    );
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({
+      page: 1,
+      search: "a",
+    });
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Rollout condition" }),
+      "pending",
+    );
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({
+      condition: "pending",
+      page: 1,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Gateway" }));
+    expect(props.onGatewaysStateChange).toHaveBeenCalledWith({
+      direction: "desc",
+      page: 1,
+      sortField: "gateway_name",
+    });
+  });
+
+  // Verifies: WEB-PADM-04.03
+  it("shows the gateway id when the sub-collection omits the name", () => {
+    renderPage({
+      activeTab: "gateways",
+      gateways: {
+        isError: false,
+        isLoading: false,
+        items: [
+          {
+            condition: "applied",
+            effectiveMode: "audit",
+            gatewayId: "gw-unreadable",
+            nonCompliantSandboxCount: 0,
+            wouldReject24h: 0,
+          },
+        ],
+        total: 1,
+      },
+    });
+    const table = screen.getByRole("grid", {
+      name: "Gateways this policy applies to",
+    });
+    expect(within(table).getByText("gw-unreadable")).toBeTruthy();
+    expect(within(table).queryByRole("link")).toBeNull();
+  });
+
   // Verifies: WEB-PADM-04
   it("shows the policy's findings with gateway and outcome filters", async () => {
     const props = renderPage({ activeTab: "findings" });
@@ -156,9 +244,14 @@ describe("PlatformPolicyDetailPage", () => {
     expect(props.onFindingsFilterChange).toHaveBeenCalledWith({
       outcome: "would-reject",
     });
-    await userEvent.selectOptions(
+    expect(within(table).getAllByText("payments-gateway").length).toBe(3);
+    await userEvent.type(
       screen.getByRole("combobox", { name: "Gateway" }),
-      "payments-gateway",
+      "pay",
+    );
+    expect(props.onGatewayOptionsSearchChange).toHaveBeenLastCalledWith("pay");
+    await userEvent.click(
+      await screen.findByRole("option", { name: /payments-gateway/u }),
     );
     expect(props.onFindingsFilterChange).toHaveBeenCalledWith({
       gatewayId: "payments-gateway",

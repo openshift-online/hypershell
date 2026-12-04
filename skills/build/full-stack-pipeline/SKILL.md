@@ -113,6 +113,32 @@ Production is not compared against a mockup by screenshot. If the UI change
 has no corresponding mockup, do not create one; continue the remaining wave
 checks.
 
+When designing a page, feature, or adapter, run "Data fetching rules" below
+before writing the query code, whether or not a mockup exists.
+
+## Data fetching rules
+
+Apply this checklist when designing a web-console page, feature, or adapter, and
+when designing an API representation or presenter. A change that breaks a rule
+is not done.
+
+- [ ] Rule 1 (UIS-PERF-02): every request URL is under 2 KiB; no query string or
+  header carries a list of IDs that grows with the data.
+- [ ] Rule 2 (UIS-PERF-02): page `size` is a declared constant (at most 100),
+  never computed from the data, such as `size: ids.length`.
+- [ ] Rule 3 (UIS-PERF-02): a related-data lookup deduplicates its input and
+  splits it into batches of a declared maximum size (at most 100); prefer data
+  the API joins on the server.
+- [ ] Rule 4 (UIS-PERF-02, STD-API-03): counts and summaries come from
+  server-computed fields over live records; never fetch per-row fan-out data to
+  count it.
+- [ ] Rule 5 (UIS-PERF-02, STD-API-01, STD-API-02): a relationship that grows with
+  the fleet is a paginated sub-collection (`page`, `size` 1-100 default 20,
+  `search`, `orderBy`), not an array in the representation; the view pages,
+  searches, and sorts it on the server.
+- [ ] Cold-load request count for the largest page does not grow with the number
+  of rows; the view has a test fixture with at least 500 related items.
+
 ## User Input
 
 ```text
@@ -200,6 +226,10 @@ Gateway         CLI         partial     get/list implemented, delete missing
 **Wave 2 -- API** (gates everything downstream)
 - Update `openapi/*.yaml` for all new entities and routes
 - Register routes in `routes.go`; add handler stubs
+- Data gate: apply "Data fetching rules" above. No representation field is an
+  array that grows with the fleet (STD-API-01, rule 5); expose it as a paginated
+  sub-collection (STD-API-02) and put server-computed counts on the parent
+  (STD-API-03)
 - Security gate: new routes use `environments.JWTMiddleware` (when auth enabled)
 - Acceptance: `make test`, `make binary`, `make lint` clean
 
@@ -217,6 +247,9 @@ Gateway         CLI         partial     get/list implemented, delete missing
 
 **Wave 4 -- BE + gRPC** (parallel after Wave 3)
 - BE: migrations (raw SQL, never `AutoMigrate`), DAOs, service logic, presenters
+- Presenters: no presenter writes a slice whose length grows with the fleet;
+  counts are computed in the data store over live records ("Data fetching
+  rules", STD-API-01, STD-API-03)
 - gRPC: proto updates, `make proto`, handler/presenter implementation
 - Tests: the mandatory DB-backed integration test (create/get/list/delete over the
   real stack) and authorization test for every Kind in this change

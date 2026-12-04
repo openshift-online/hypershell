@@ -385,6 +385,13 @@ func CanSeePolicyTargets(bindings []BindingSummary) bool {
 	return CanAdministerPlatformPolicies(bindings) || hasFleetReader(bindings)
 }
 
+// CanReadAllGateways reports whether the caller may read every gateway:
+// platform:admin or fleet:reader (SEC-RBAC-29). Policy reads use it to decide
+// whether to join every gateway name (SEC-RBAC-30); it widens no authority.
+func CanReadAllGateways(bindings []BindingSummary) bool {
+	return hasPlatformAdmin(bindings) || hasFleetReader(bindings)
+}
+
 // canReadEffectivePolicies authorizes GET /gateways/{id}/effective_policies:
 // every access level of the gateway plus the policy, fleet, and platform roles
 // (SEC-RBAC-31). Everyone else is masked as 404.
@@ -551,6 +558,11 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 		// The policy editor dry run is a platform_gateway_policies write
 		// (SEC-RBAC-30), not a kind of its own.
 		return "platform_gateway_policies", "evaluate"
+	}
+	if strings.HasSuffix(pathTemplate, "/platform_gateway_policies/enforcement_impact") {
+		// The global enforcement impact summary is a platform_gateway_policies
+		// read (PLAT-PGP-24, SEC-RBAC-30/31), not a kind of its own.
+		return "platform_gateway_policies", "enforcement_impact"
 	}
 	if strings.HasSuffix(pathTemplate, "/gateways/placement-availability") {
 		return "gateway_placement_availability", ""
