@@ -899,6 +899,7 @@ type serviceAccountKeycloak struct {
 	mappers                []map[string]any
 	enabled                bool
 	deleted                bool
+	conflict               bool
 }
 
 func newServiceAccountKeycloak(t *testing.T, wantRoles []string, failGrant bool) *serviceAccountKeycloak {
@@ -927,8 +928,12 @@ func (f *serviceAccountKeycloak) serveHTTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	switch {
+	case r.URL.Path == "/admin/realms/realm/clients" && r.Method == http.MethodGet && f.conflict && strings.HasPrefix(r.URL.Query().Get("clientId"), "hs-sa-"):
+		_ = json.NewEncoder(w).Encode([]kcClient{{ID: f.serviceUUID, ClientID: r.URL.Query().Get("clientId")}})
 	case r.URL.Path == "/admin/realms/realm/clients" && r.Method == http.MethodGet:
 		_ = json.NewEncoder(w).Encode([]kcClient{{ID: f.gatewayUUID, ClientID: "gateway-client"}})
+	case r.URL.Path == "/admin/realms/realm/clients" && r.Method == http.MethodPost && f.conflict:
+		w.WriteHeader(http.StatusConflict)
 	case r.URL.Path == "/admin/realms/realm/clients" && r.Method == http.MethodPost:
 		f.decode(r, &f.created)
 		w.Header().Set("Location", "/admin/realms/realm/clients/"+f.serviceUUID)
