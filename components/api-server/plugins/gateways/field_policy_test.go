@@ -20,7 +20,7 @@ func TestGatewayFieldCensus(t *testing.T) {
 		field := gwType.Field(i)
 		// Embedded framework metadata (api.Meta, TraceMeta) is server-owned wholesale:
 		// ids, timestamps, and trace context are never caller-authored.
-		if field.Anonymous {
+		if field.Anonymous || gatewayServerInternalFields[field.Name] {
 			continue
 		}
 		tag := field.Tag.Get("json")
