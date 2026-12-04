@@ -777,7 +777,7 @@ backup's cluster SHALL then delete the backup's objects from the backup store,
 retrying until they are gone. A failed deletion SHALL be logged with the backup ID,
 not hidden. When the backup's cluster is no longer registered, no controller receives
 the delete; its objects SHALL then be removed by a platform administrator with the
-gateway backup runbook. The API server SHALL refuse the delete while a GatewayRestore of that
+[gateway backup runbook](../../docs/runbooks/gateway-backup-restore.md). The API server SHALL refuse the delete while a GatewayRestore of that
 backup is in a non-terminal phase or has a sandbox in `rebuild_state` `requested` or
 `rebuilding`. Deleting a GatewayRestore SHALL be allowed only in a terminal phase with
 no sandbox `requested` or `rebuilding`, and SHALL soft-delete the record only. The
