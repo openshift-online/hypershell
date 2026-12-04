@@ -436,7 +436,14 @@ def worker(db_path, key, run_id, lock_fd, base, cap):
                PREVIOUS_PHASE=job.get('previous_phase', ''))
     credentials = None
     runtime_dir = None
+    images_dir = None
     try:
+        if job['agent'] not in ('ingest', 'reconcile'):
+            # Private per-worker folder for issue images staged by the lifecycle
+            # pre-script (.fullsend/scripts/lib/issue-images.sh) and mounted into
+            # the sandbox via host_files. Concurrent workers must not share it.
+            images_dir = tempfile.mkdtemp(prefix='fullsend-issue-images-')
+            env['FULLSEND_ISSUE_IMAGES_DIR'] = images_dir
         if job['agent'] in ('ingest', 'reconcile'):
             # Keep Jira secrets out of job payloads, command lines and logs.
             # The sandbox receives only this run's private credential file.
@@ -461,6 +468,8 @@ def worker(db_path, key, run_id, lock_fd, base, cap):
     finally:
         if runtime_dir:
             shutil.rmtree(runtime_dir)
+        if images_dir:
+            shutil.rmtree(images_dir, ignore_errors=True)
         if credentials:
             credentials.close()
     store.finish(key, run_id, rc, base, cap)

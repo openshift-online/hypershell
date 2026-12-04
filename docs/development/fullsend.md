@@ -408,6 +408,26 @@ default; the dashboard's intake interval setting controls that timing. Actual
 Jira/GitHub authentication or synchronization failures remain under **Needs
 attention**, separate from this automatic waiting state.
 
+## Issue images and mockups
+
+Agents can see images attached to an issue, such as UI mockups and
+screenshots. The sandbox has no network route to GitHub's image hosts, so the
+lifecycle pre-script (`.fullsend/scripts/lib/issue-images.sh`) downloads them
+on the host before the sandbox starts:
+
+- It keeps only images posted by the issue author or by users with the
+  `admin`, `maintain` or `write` role on the repository. Anyone can comment on
+  an issue, and text inside an image could carry instructions to the agent.
+- It stages at most 10 PNG, JPEG, GIF or WebP images and skips SVG and video.
+- It writes them with a `manifest.json` to `FULLSEND_ISSUE_IMAGES_DIR`. The
+  dispatcher creates a private folder per worker, and CI uses `RUNNER_TEMP`.
+  The triage, spec, and code harnesses copy the files into
+  `/tmp/issue-images/` with optional `host_files` entries.
+
+The agent reports in its result comment how many images it left out or could
+not read. If `FULLSEND_ISSUE_IMAGES_DIR` is unset (for example, a manual
+`fullsend run`), the agent runs without images.
+
 ## Troubleshooting
 
 | Symptom | Next step |

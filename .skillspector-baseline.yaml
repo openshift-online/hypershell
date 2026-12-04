@@ -269,6 +269,14 @@ rules:
 
 
 # Native hook/recovery integration: reviewed argv-only execution (PR #869).
+# TM1: the issue-image staging pre-script runs on the trusted runner, before
+# the sandbox exists. Its rm -f calls remove only the fixed files it owns
+# (manifest.json and image-1 .. image-10) in the per-run folder that the CI
+# workflow or local dispatcher creates, so a stale manifest cannot point an
+# agent at an earlier run's images. No model or user input reaches the paths.
+- id: "TM1"
+  path: ".fullsend/scripts/lib/issue-images.sh"
+  reason: "Trusted runner pre-script removes only its own fixed files (manifest.json, image-1..image-10) in a per-run folder created by CI or the local dispatcher; no model- or user-controlled path parameters"
 - id: "AST4"
   path: ".fullsend/scripts/refresh-code-state.py"
   reason: "Shared maintenance calls fixed gh/bash executables with argv lists and shell disabled; bash fragments are fixed library invocations with data passed as positional arguments, never model-supplied code."

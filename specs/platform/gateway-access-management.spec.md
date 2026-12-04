@@ -39,7 +39,7 @@ The creator (the auto-provisioned first owner, `security/rbac-enforcement.spec.m
 
 ## Non-Goals
 
-- Identity-provider **group** grants. Access is granted to individual users only. Group-based access remains unresolved (`web-console/user_flows.md`).
+- Identity-provider **group** grants. Access is granted to individual users only. Group-based access remains unresolved.
 - Changing how `platform:admin`, `gateway:creator`, or Keycloak realm roles are assigned. Those remain Keycloak-sourced (`security/rbac-enforcement.spec.md`).
 - Using Keycloak Organizations (the Keycloak feature). "Keycloak organization" in requirements means the configured realm's user directory; tenancy stays RBAC-based.
 

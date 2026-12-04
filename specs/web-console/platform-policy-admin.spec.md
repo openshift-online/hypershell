@@ -4,7 +4,7 @@
 
 **Date:** 2026-11-20
 **Status:** Draft
-**Source mockups:** `specs/web-console/mockups/admin/` (platform-policies list, enforcement-toggle confirmation, policy detail, and the create/edit Cedar editor states), `specs/web-console/mockups/common/policy-rules.tsx` (shared rendered-rule presentation). The admin mockups are `platform-policies.tsx`, `platform-policy-detail.tsx`, and `platform-policy-form.tsx` in that directory, each with `Mockups/Administration/...` design-review stories and `Parity/Administration/...` stories; mockup-to-mockup navigation uses `specs/web-console/mockups/common/story-links.ts`. This spec cites the story states it governs. The mockup Cedar editor uses a monospace text area as a stand-in for the PatternFly code editor required by UIS-PFLY-11.
+**Design reference:** `specs/web-console/mockups/admin/` (`platform-policies.tsx`, `platform-policy-detail.tsx`, and `platform-policy-form.tsx`, with `Mockups/Administration/...` stories) and `specs/web-console/mockups/common/policy-rules.tsx` (shared rendered-rule presentation); design intent, not a contract. The mockup Cedar editor uses a monospace text area as a stand-in for the PatternFly code editor required by UIS-PFLY-11.
 **Related:** [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md) (policy behavior, validation, enforcement mode, defaults, denial text, and the Cedar display renderer PLAT-PGP-01..21), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31), [`gateway-list-detail.spec.md`](./gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/ui/patternfly.spec.md`](../standards/ui/patternfly.spec.md) (code-editor admission UIS-PFLY-11), [`../standards/ui/hexagonal-architecture.spec.md`](../standards/ui/hexagonal-architecture.spec.md), [`../standards/ui/domain-observability.spec.md`](../standards/ui/domain-observability.spec.md), [`../standards/ui/content-localization.spec.md`](../standards/ui/content-localization.spec.md), [`../standards/ui/verification.spec.md`](../standards/ui/verification.spec.md), [`architecture.spec.md`](./architecture.spec.md) (console shell, routing, BFF, SDK boundary), [`user-documentation.spec.md`](./user-documentation.spec.md) (resource limit help page WEB-UDOC-09)
 
 ## Purpose
@@ -252,20 +252,19 @@ concatenated fragments.
 
 ### Requirement: WEB-PADM-12 -- Verification
 
-The admin panel's design-review states SHALL be covered by Storybook stories and
-mockup parity stories under `specs/web-console/mockups/admin/`, and the production
-pages SHALL pass the mandatory web-console completion gate (mockup-to-production
-parity, accessibility, and the non-parity checks). The policies list, the
+The admin panel's production pages SHALL be covered by production Storybook
+stories and SHALL pass the web-console checks, including accessibility. The
+policies list, the
 enforcement-toggle confirmation, the policy detail, and the Cedar editor states
 (default, validation problems, add-a-rule snippet, and test request) SHALL each have
 a governing story state.
 
-#### Scenario: WEB-PADM-12.01 -- Design-Review States Have Stories and Pass the Gate
+#### Scenario: WEB-PADM-12.01 -- Governed States Have Stories and Pass the Checks
 
-- GIVEN the admin panel pages and their mockups
-- WHEN the web-console completion gate runs
+- GIVEN the admin panel production pages
+- WHEN the web-console checks run
 - THEN each governed state (list, toggle confirmation, policy detail, and the editor states) SHALL have a story
-- AND the production pages SHALL pass parity, accessibility, and the non-parity checks
+- AND the production pages SHALL pass the web-console checks, including accessibility
 
 ---
 

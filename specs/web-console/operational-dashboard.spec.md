@@ -6,7 +6,7 @@
 
 ## Purpose
 
-Provide a widgetized operational dashboard in the HyperShell web console where users can assess the health of resources they are authorized to operate. The dashboard composes summary and detail widgets in a customizable grid layout. Live data is loaded through a narrow application port (`DashboardControlPlane`) implemented by the web-console host; a widget whose source is unavailable renders a localized unavailable state rather than disappearing. The approved overview design is represented by the shell-free `Parity/Dashboards/Operational` Storybook story in `specs/web-console/mockups/dashboards/operational-dashboard.parity.stories.tsx`; its approved source visual is GitHub issue #808 and pull request #816.
+Provide a widgetized operational dashboard in the HyperShell web console where users can assess the health of resources they are authorized to operate. The dashboard composes summary and detail widgets in a customizable grid layout. Live data is loaded through a narrow application port (`DashboardControlPlane`) implemented by the web-console host; a widget whose source is unavailable renders a localized unavailable state rather than disappearing. The design reference is the `Mockups/Dashboards/Operational dashboard` Storybook story in `specs/web-console/mockups/dashboards/operational-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 
 This specification covers the reusable `operational-dashboard-ui` package, the host adapter that loads operational metrics from BFF Prometheus proxy routes and HyperShell REST where noted below, access-scoped dashboard data, SPA and BFF route surfaces, layout persistence, and the widget catalog. Platform inventory metrics (managed clusters and managed databases) are defined in `platform/platform-inventory.spec.md`. Prometheus gateway phase counts (`hypershell_gateways_total`, BFF `GET /api/metrics/gateways`) are defined in `platform/gateway-metrics-dashboard.spec.md` and consumed by this dashboard for `provisioned-gateways` and `gateway-status`. Gateway provision duration and provision outcomes are defined in `platform/gateway-provision-time.spec.md` and `platform/gateway-provision-outcomes.spec.md`. Gateway release adoption (`gateway-releases`, REST gateway-list aggregation grouped by observed `gateway_version`) is defined in `platform/gateway-release-distribution.spec.md` (WEB-OPS-25). The embeddable `GatewayMetricsDashboard` component remains a separate surface.
 
@@ -393,7 +393,7 @@ When the signed-in user has `platform:admin`, the widget title SHALL display an 
 
 ### Requirement: WEB-OPS-33 -- Pod and Sandbox Readiness
 
-The operational overview SHALL include the admin-only `pod-and-sandbox-readiness` widget from the approved `Parity/Dashboards/Operational` story. The BFF SHALL expose `GET /api/metrics/resource-readiness` and return independently optional `pod_readiness_percent`, `sandbox_readiness_percent`, and `unready_resources` fields.
+The operational overview SHALL include the admin-only `pod-and-sandbox-readiness` widget. The BFF SHALL expose `GET /api/metrics/resource-readiness` and return independently optional `pod_readiness_percent`, `sandbox_readiness_percent`, and `unready_resources` fields.
 
 Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / count(kube_pod_info)`. Sandbox readiness SHALL use `100 * sum(gateway_sandbox_ready) / sum(gateway_sandbox_total)` after replica deduplication by `hypershell.cluster_id`. A missing source or zero denominator SHALL make only that field unavailable; the BFF and UI SHALL NOT substitute `0` or `100`.
 
@@ -409,7 +409,7 @@ Pod readiness SHALL use `100 * sum(kube_pod_status_ready{condition="true"}) / co
 
 ### Requirement: WEB-OPS-34 -- Certificate Health
 
-The operational overview SHALL include the admin-only `certificate-health` widget from the approved `Parity/Dashboards/Operational` story. The BFF SHALL expose `GET /api/metrics/certificate-health` and return `valid_certificates`, `total_certificates`, `expired_certificates`, `status_unavailable`, and nullable `soonest_days_to_expiry` fields derived from the OBS-CPL-10 certificate gauges.
+The operational overview SHALL include the admin-only `certificate-health` widget. The BFF SHALL expose `GET /api/metrics/certificate-health` and return `valid_certificates`, `total_certificates`, `expired_certificates`, `status_unavailable`, and nullable `soonest_days_to_expiry` fields derived from the OBS-CPL-10 certificate gauges.
 
 The widget SHALL show Valid certificates as `x / y`, Days to expiry (soonest), Expired certificates, and Status unavailable. `total_certificates` SHALL equal valid plus expired plus unavailable certificates. Per OBS-CPL-10, `soonest_days_to_expiry` SHALL be the minimum of the replica-deduplicated per-cluster minimums and SHALL be unavailable when no valid finite sample exists; it SHALL NOT be their sum. This route SHALL require `platform:admin` when OIDC is enabled. If no certificate can be evaluated, the widget SHALL show the localized unavailable state. A missing or unreadable certificate SHALL contribute to status unavailable and SHALL NOT be treated as valid or expired.
 
@@ -612,7 +612,7 @@ The dashboard page SHALL derive partial-failure warnings from the adapter result
 
 The dashboard SHALL use PatternFly's `@patternfly/widgetized-dashboard` (`GridLayout`, `WidgetDrawer`, `AddWidgetsButton`) with a four-column grid on `xl`, `lg`, and `md` breakpoints and a single-column stack on `sm`.
 
-The default overview layout template (`defaultDashboardLayoutTemplate`) SHALL place the compact overview widgets from the approved operational parity story. The overview SHALL NOT include the Provisioning dashboard widgets; those widgets belong on `/dashboard/provisioning`.
+The default overview layout template (`defaultDashboardLayoutTemplate`) SHALL place the compact overview widgets listed below. The overview SHALL NOT include the Provisioning dashboard widgets; those widgets belong on `/dashboard/provisioning`.
 
 | Widget type             | Layout item `i`           | Default position (4-column) |
 | ----------------------- | ------------------------- | --------------------------- |

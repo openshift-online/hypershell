@@ -5,7 +5,7 @@
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
 **Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- service account lifecycle; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
-**Source mockups:** `specs/web-console/mockups/gateways/gateway-list.parity.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.parity.stories.tsx`
+**Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 **Source design:** `specs/web-console/gateway-list-detail-visual-changes.md`, `specs/web-console/gateway-list-detail-behavior-data-changes.md`
 
 ---
@@ -1033,9 +1033,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 
 The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention).
 
-The production pages SHALL preserve the approved mockup's icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment.
-
-The repository UI completion gate SHALL be executed per `skills/build/ui-build-gate/SKILL.md`. When visual comparison is unavailable in the current run, the gate SHALL complete without visual review, skip screenshot capture and comparison, record that capability reason, and continue all non-parity checks.
+The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
 #### Scenario: WEB-GLIS-25.01 -- CI exercises gateway list table state
 
@@ -1063,14 +1061,6 @@ The repository UI completion gate SHALL be executed per `skills/build/ui-build-g
 - WHEN the UI test suite runs
 - THEN it SHALL assert that Delete gateway, Revoke service account, and Delete service account use danger styling with warning icons
 - AND Remove access and Change your own gateway role use primary styling without warning icons
-
-#### Scenario: WEB-GLIS-25.05 -- Visual comparison capability is recorded
-
-- GIVEN the current runtime is prohibited from taking or comparing snapshots
-- WHEN the UI completion gate runs
-- THEN screenshot capture and comparison SHALL be skipped
-- AND the handoff SHALL record that visual review was unavailable
-- AND all non-parity checks SHALL still run
 
 ---
 
@@ -1107,13 +1097,10 @@ follow the detail page's hexagonal boundary and domain probes (WEB-GLIS-22),
 server-state freshness and localization (WEB-GLIS-23), and per-tab polling and refresh
 (WEB-GLIS-21, WEB-GLIS-24). The Connection tab's guided `openshell sandbox create`
 command (WEB-GLIS-11) SHALL use the fleet defaults in place of hard-coded
-`--cpu`/`--memory` values. The tab's design-review states SHALL be covered by the
-mockup `specs/web-console/mockups/gateways/gateway-policies-tab.tsx` and its stories,
-with the shared rendered-rule presentation in
-`specs/web-console/mockups/common/policy-rules.tsx` (stories `PoliciesAuditOnly`,
-`PoliciesEnforced`, and `PolicyDetailsDrawer` of `Mockups/Gateways/Gateway detail`
-and `Parity/Gateways/Gateway detail`), and the production page SHALL pass the
-mandatory web-console completion gate.
+`--cpu`/`--memory` values. The design reference for the tab is the mockup
+`specs/web-console/mockups/gateways/gateway-policies-tab.tsx` (stories
+`PoliciesAuditOnly`, `PoliciesEnforced`, and `PolicyDetailsDrawer` of
+`Mockups/Gateways/Gateway detail`); it is design intent, not a contract.
 
 #### Scenario: WEB-GLIS-26.01 -- Viewer Sees Limits, Rules, and Findings Without Targets
 
