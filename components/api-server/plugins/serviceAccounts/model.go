@@ -36,20 +36,25 @@ const (
 // record. Client credentials and access tokens must never be added to it.
 type OpenShellGatewayServiceAccount struct {
 	api.Meta
-	GatewayID          string     `json:"gateway_id" gorm:"not null;index"`
-	Name               string     `json:"name" gorm:"not null"`
-	Description        *string    `json:"description,omitempty"`
-	CredentialType     string     `json:"credential_type" gorm:"not null"`
-	Role               string     `json:"role" gorm:"not null"`
-	Status             string     `json:"status" gorm:"not null;index"`
-	CreatedByUserID    string     `json:"created_by_user_id" gorm:"not null;index"`
-	KeycloakClientID   string     `json:"client_id" gorm:"not null;uniqueIndex"`
-	KeycloakClientUUID string     `json:"-" gorm:"column:keycloak_client_uuid"`
-	Subject            string     `json:"subject"`
-	Workspaces         []string   `json:"workspaces" gorm:"-"`
-	ExpiresAt          time.Time  `json:"expires_at" gorm:"not null;index"`
-	RevokedAt          *time.Time `json:"revoked_at,omitempty"`
-	LastError          *string    `json:"last_error,omitempty"`
+	GatewayID          string  `json:"gateway_id" gorm:"not null;index"`
+	Name               string  `json:"name" gorm:"not null"`
+	Description        *string `json:"description,omitempty"`
+	CredentialType     string  `json:"credential_type" gorm:"not null"`
+	Role               string  `json:"role" gorm:"not null"`
+	Status             string  `json:"status" gorm:"not null;index"`
+	CreatedByUserID    string  `json:"created_by_user_id" gorm:"not null;index"`
+	KeycloakClientID   string  `json:"client_id" gorm:"not null;uniqueIndex"`
+	KeycloakClientUUID string  `json:"-" gorm:"column:keycloak_client_uuid"`
+	Subject            string  `json:"subject"`
+	// RestoreOldSubject is the backed-up subject of a row a gateway restore
+	// undeleted (GTW-BKP-12). The restore keeps it server-side because
+	// recreating the client replaces Subject, and the grant move must start
+	// from this subject only. Empty outside a restore.
+	RestoreOldSubject string     `json:"-" gorm:"column:restore_old_subject;not null;default:''"`
+	Workspaces        []string   `json:"workspaces" gorm:"-"`
+	ExpiresAt         time.Time  `json:"expires_at" gorm:"not null;index"`
+	RevokedAt         *time.Time `json:"revoked_at,omitempty"`
+	LastError         *string    `json:"last_error,omitempty"`
 }
 
 func (OpenShellGatewayServiceAccount) TableName() string {

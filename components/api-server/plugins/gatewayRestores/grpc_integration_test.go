@@ -139,6 +139,7 @@ func TestReactivateGatewayRestoresTheGatewayInOneTransaction(t *testing.T) {
 	Expect(again.Generation).To(Equal(live.Generation))
 }
 
+// Verifies: GTW-BKP-12.01
 func TestRestoreServiceAccountClientsAndCompletion(t *testing.T) {
 	h, _ := test.RegisterIntegration(t)
 	f := newRestoreFixture(t, true)
@@ -154,6 +155,24 @@ func TestRestoreServiceAccountClientsAndCompletion(t *testing.T) {
 		{ID: f.expiredAccountID, ClientID: "hs-sa-" + f.gatewayID + "-" + f.expiredAccountID, ClientSecret: "restored-secret-2", Subject: "old-subject-2"},
 	}
 	itemsJSON, _ := json.Marshal(items)
+
+	// The reactivation kept each backed-up subject server-side.
+	Expect(accountRow(f.gatewayID, f.accountID).RestoreOldSubject).To(Equal("old-subject-1"))
+
+	// A request that leaves out a restoring account is refused and creates
+	// no client.
+	partial, _ := json.Marshal(items[:1])
+	_, err = rc.RestoreServiceAccountClients(ctx, &pb.RestoreServiceAccountClientsRequest{RestoreId: restore.ID, ServiceAccountsJson: string(partial)})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "partial request: %v", err)
+	Expect(status.Convert(err).Message()).To(ContainSubstring(f.expiredAccountID))
+	Expect(provisioner.callsFor(f.gatewayID)).To(BeEmpty())
+
+	// A request that names another backed-up subject is refused.
+	forged := append([]backupcontract.ServiceAccountItem(nil), items...)
+	forged[0].Subject = "someone-else"
+	forgedJSON, _ := json.Marshal(forged)
+	_, err = rc.RestoreServiceAccountClients(ctx, &pb.RestoreServiceAccountClientsRequest{RestoreId: restore.ID, ServiceAccountsJson: string(forgedJSON)})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "forged backed-up subject: %v", err)
 
 	// A provisioner failure is reported per account and leaves it restoring.
 	provisioner.failFor(items[0].ClientID)
@@ -209,6 +228,12 @@ func TestRestoreServiceAccountClientsAndCompletion(t *testing.T) {
 		{Id: f.accountID, OldSubject: "old-subject-1", NewSubject: "someone-else", Status: serviceAccounts.StatusReady},
 	}})
 	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "forged subject: %v", err)
+	// An old subject other than the backed-up one is refused, so the grant
+	// move cannot be pointed at another subject's memberships.
+	_, err = rc.CompleteRestoredServiceAccounts(ctx, &pb.CompleteRestoredServiceAccountsRequest{RestoreId: restore.ID, ServiceAccounts: []*pb.RestoredServiceAccount{
+		{Id: f.accountID, OldSubject: "victim-subject", NewSubject: live.GetNewSubject(), Status: serviceAccounts.StatusReady},
+	}})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "forged old subject: %v", err)
 
 	_, err = rc.CompleteRestoredServiceAccounts(ctx, &pb.CompleteRestoredServiceAccountsRequest{RestoreId: restore.ID, ServiceAccounts: []*pb.RestoredServiceAccount{
 		{Id: f.accountID, OldSubject: "old-subject-1", NewSubject: live.GetNewSubject(), Status: serviceAccounts.StatusReady},
@@ -216,6 +241,7 @@ func TestRestoreServiceAccountClientsAndCompletion(t *testing.T) {
 	}})
 	Expect(err).NotTo(HaveOccurred())
 	Expect(accountRow(f.gatewayID, f.accountID).Status).To(Equal(serviceAccounts.StatusReady))
+	Expect(accountRow(f.gatewayID, f.accountID).RestoreOldSubject).To(BeEmpty(), "cleared once the restore of the account is final")
 
 	var membership workspaceMemberships.WorkspaceMembership
 	Expect(session().Take(&membership, "id = ?", f.membershipID).Error).NotTo(HaveOccurred())
