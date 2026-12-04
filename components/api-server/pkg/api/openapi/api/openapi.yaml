@@ -5643,8 +5643,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-          description: "The request conflicts with the current state (GTW-BKP-08,\
-            \ GTW-BKP-12)"
+          description: The request conflicts with the current state (GTW-BKP-15)
         "500":
           content:
             application/json:
@@ -5815,7 +5814,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-          description: GatewayRestore already exists
+          description: "A restore precondition failed - the backup is not Succeeded,\
+            \ its gateway still exists or its deletion is not finalized, or another\
+            \ restore of the gateway is running (GTW-BKP-09)"
         "500":
           content:
             application/json:
@@ -5863,8 +5864,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-          description: "The request conflicts with the current state (GTW-BKP-08,\
-            \ GTW-BKP-12)"
+          description: "The request conflicts with the current state (GTW-BKP-09,\
+            \ GTW-BKP-13, GTW-BKP-15)"
         "500":
           content:
             application/json:
@@ -5974,7 +5975,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-          description: The restore is not Succeeded
+          description: "The restore is not Succeeded, or a named sandbox is not pending\
+            \ or failed, or no sandbox is selectable (GTW-BKP-13)"
         "500":
           content:
             application/json:
@@ -9474,7 +9476,7 @@ components:
             type: string
           target_cluster:
             description: "Name of the ManagedCluster to restore onto. Omitted, the\
-              \ API server resolves a target from the backup's placement (GTW-BKP-08)"
+              \ API server resolves a target from the backup's placement (GTW-BKP-09)"
             type: string
           cluster_id:
             description: The resolved destination ManagedCluster; selects the controller
@@ -9506,7 +9508,7 @@ components:
             readOnly: true
             type: string
           checks:
-            description: Result of each check after restore (GTW-BKP-11)
+            description: Result of each check after restore (GTW-BKP-14)
             items:
               $ref: "#/components/schemas/GatewayRestoreCheck"
             readOnly: true
@@ -9684,6 +9686,7 @@ components:
         rebuild_state:
           enum:
           - pending
+          - requested
           - rebuilding
           - rebuilt
           - failed

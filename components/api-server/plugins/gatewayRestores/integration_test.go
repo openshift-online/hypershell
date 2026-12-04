@@ -2,164 +2,268 @@ package gatewayRestores_test
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	. "github.com/onsi/gomega"
-	"gopkg.in/resty.v1"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayRestores"
 	"github.com/openshift-online/hypershell/components/api-server/test"
 )
 
-func TestGatewayRestoreGet(t *testing.T) {
+// Verifies: GTW-BKP-02.01
+func TestGatewayRestoreCRUD(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, true)
 
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
+	// The backup outlives its gateway.
+	backup, resp, err := client.DefaultAPI.GetGatewayBackup(ctx, f.backupID).Execute()
+	Expect(err).NotTo(HaveOccurred(), "HTTP %d", statusOf(resp))
+	Expect(backup.GetPhase()).To(Equal("Succeeded"))
 
-	_, _, err := client.DefaultAPI.GetGatewayRestore(context.Background(), "foo").Execute()
-	Expect(err).To(HaveOccurred(), "Expected 401 but got nil error")
-
-	_, resp, err := client.DefaultAPI.GetGatewayRestore(ctx, "foo").Execute()
-	Expect(err).To(HaveOccurred(), "Expected 404")
-	Expect(resp.StatusCode).To(Equal(http.StatusNotFound))
-
-	gatewayRestoreModel, err := newGatewayRestore(h.NewID())
-	Expect(err).NotTo(HaveOccurred())
-
-	gatewayRestoreOutput, resp, err := client.DefaultAPI.GetGatewayRestore(ctx, gatewayRestoreModel.ID).Execute()
-	Expect(err).NotTo(HaveOccurred())
-	Expect(resp.StatusCode).To(Equal(http.StatusOK))
-
-	Expect(*gatewayRestoreOutput.Id).To(Equal(gatewayRestoreModel.ID), "found object does not match test object")
-	Expect(*gatewayRestoreOutput.Kind).To(Equal("GatewayRestore"))
-	Expect(*gatewayRestoreOutput.Href).To(Equal(fmt.Sprintf("/api/hypershell/v1/gateway_restores/%s", gatewayRestoreModel.ID)))
-	Expect(*gatewayRestoreOutput.CreatedAt).To(BeTemporally("~", gatewayRestoreModel.CreatedAt))
-	Expect(*gatewayRestoreOutput.UpdatedAt).To(BeTemporally("~", gatewayRestoreModel.UpdatedAt))
-}
-
-func TestGatewayRestorePost(t *testing.T) {
-	h, client := test.RegisterIntegration(t)
-
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
-
-	gatewayRestoreInput := openapi.GatewayRestore{
-		BackupId:                "test-backup_id",
-		TargetCluster:           openapi.PtrString("test-target_cluster"),
-		ClusterId:               "test-cluster_id",
-		GatewayId:               "test-gateway_id",
-		CreatedBy:               "test-created_by",
-		Phase:                   "test-phase",
-		Message:                 "test-message",
-		Checks:                  "test-checks",
-		ProviderSecretsRestored: true,
-		StartedAt:               openapi.PtrTime(time.Now()),
-		CompletedAt:             openapi.PtrTime(time.Now()),
-	}
-
-	gatewayRestoreOutput, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).GatewayRestore(gatewayRestoreInput).Execute()
-	Expect(err).NotTo(HaveOccurred(), "Error posting object:  %v", err)
+	created, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).
+		GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr(f.b.name)}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "create: HTTP %d %s", statusOf(resp), test.APIErrorReason(err))
 	Expect(resp.StatusCode).To(Equal(http.StatusCreated))
-	Expect(*gatewayRestoreOutput.Id).NotTo(BeEmpty(), "Expected ID assigned on creation")
-	Expect(*gatewayRestoreOutput.Kind).To(Equal("GatewayRestore"))
-	Expect(*gatewayRestoreOutput.Href).To(Equal(fmt.Sprintf("/api/hypershell/v1/gateway_restores/%s", *gatewayRestoreOutput.Id)))
+	Expect(created.GetPhase()).To(Equal(gatewayRestores.PhasePending))
+	Expect(created.GetClusterId()).To(Equal(f.b.id))
+	Expect(created.GetGatewayId()).To(Equal(f.gatewayID))
+	Expect(created.GetTargetCluster()).To(Equal(f.b.name))
+	Expect(created.GetRebuildSandboxes()).To(Equal(gatewayRestores.RebuildNone))
+	Expect(created.GetKind()).To(Equal("GatewayRestore"))
+	Expect(created.GetHref()).To(Equal("/api/hypershell/v1/gateway_restores/" + created.GetId()))
 
-	jwtToken := ctx.Value(openapi.ContextAccessToken)
-	restyResp, err := resty.R().
-		SetHeader("Content-Type", "application/json").
-		SetHeader("Authorization", fmt.Sprintf("Bearer %s", jwtToken)).
-		SetBody(`{ this is invalid }`).
-		Post(h.RestURL("/gateway_restores"))
+	got, resp, err := client.DefaultAPI.GetGatewayRestore(ctx, created.GetId()).Execute()
+	Expect(err).NotTo(HaveOccurred(), "get: HTTP %d", statusOf(resp))
+	Expect(got.GetBackupId()).To(Equal(f.backupID))
 
-	Expect(restyResp.StatusCode()).To(Equal(http.StatusBadRequest))
-}
+	list, resp, err := client.DefaultAPI.ListGatewayRestores(ctx).Search("cluster_id = '" + f.b.id + "'").Execute()
+	Expect(err).NotTo(HaveOccurred(), "list: HTTP %d", statusOf(resp))
+	Expect(list.Items).To(HaveLen(1))
+	Expect(list.Items[0].GetId()).To(Equal(created.GetId()))
 
-func TestGatewayRestorePatch(t *testing.T) {
-	h, client := test.RegisterIntegration(t)
+	// A non-terminal restore cannot be deleted, and neither can its backup.
+	resp, err = client.DefaultAPI.DeleteGatewayRestore(ctx, created.GetId()).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusConflict), "delete pending restore: %v", err)
+	resp, err = client.DefaultAPI.DeleteGatewayBackup(ctx, f.backupID).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusConflict), "delete backup in use: %v", err)
 
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
-
-	gatewayRestoreModel, err := newGatewayRestore(h.NewID())
+	rc := restoreClient(t, h)
+	setPhase(rc, created.GetId(), gatewayRestores.PhaseFailed)
+	resp, err = client.DefaultAPI.DeleteGatewayRestore(ctx, created.GetId()).Execute()
 	Expect(err).NotTo(HaveOccurred())
-
-	gatewayRestoreOutput, resp, err := client.DefaultAPI.UpdateGatewayRestore(ctx, gatewayRestoreModel.ID).GatewayRestorePatchRequest(openapi.GatewayRestorePatchRequest{}).Execute()
-	Expect(err).NotTo(HaveOccurred(), "Error posting object:  %v", err)
-	Expect(resp.StatusCode).To(Equal(http.StatusOK))
-	Expect(*gatewayRestoreOutput.Id).To(Equal(gatewayRestoreModel.ID))
-	Expect(*gatewayRestoreOutput.CreatedAt).To(BeTemporally("~", gatewayRestoreModel.CreatedAt))
-	Expect(*gatewayRestoreOutput.Kind).To(Equal("GatewayRestore"))
-	Expect(*gatewayRestoreOutput.Href).To(Equal(fmt.Sprintf("/api/hypershell/v1/gateway_restores/%s", *gatewayRestoreOutput.Id)))
-
-	jwtToken := ctx.Value(openapi.ContextAccessToken)
-	restyResp, err := resty.R().
-		SetHeader("Content-Type", "application/json").
-		SetHeader("Authorization", fmt.Sprintf("Bearer %s", jwtToken)).
-		SetBody(`{ this is invalid }`).
-		Patch(h.RestURL("/gateway_restores/foo"))
-
-	Expect(restyResp.StatusCode()).To(Equal(http.StatusBadRequest))
-}
-
-func TestGatewayRestoreDelete(t *testing.T) {
-	h, client := test.RegisterIntegration(t)
-
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
-
-	gatewayRestoreModel, err := newGatewayRestore(h.NewID())
-	Expect(err).NotTo(HaveOccurred())
-
-	resp, err := client.DefaultAPI.DeleteGatewayRestore(ctx, gatewayRestoreModel.ID).Execute()
-	Expect(err).NotTo(HaveOccurred(), "Error deleting object: %v", err)
 	Expect(resp.StatusCode).To(Equal(http.StatusNoContent))
-
-	_, resp, err = client.DefaultAPI.GetGatewayRestore(ctx, gatewayRestoreModel.ID).Execute()
-	Expect(err).To(HaveOccurred(), "Expected deleted object to be absent")
-	Expect(resp.StatusCode).To(Equal(http.StatusNotFound))
+	_, resp, _ = client.DefaultAPI.GetGatewayRestore(ctx, created.GetId()).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusNotFound))
 }
 
-func TestGatewayRestorePaging(t *testing.T) {
+// Verifies: GTW-BKP-15.01
+func TestGatewayBackupInUseByRestoringRestoreCannotBeDeleted(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, true)
+	created, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).
+		GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr(f.a.name)}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "create: HTTP %d %s", statusOf(resp), test.APIErrorReason(err))
+	setPhase(restoreClient(t, h), created.GetId(), gatewayRestores.PhaseRestoring)
 
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
+	resp, err = client.DefaultAPI.DeleteGatewayBackup(ctx, f.backupID).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusConflict), "delete backup in use: %v", err)
+}
 
-	_, err := newGatewayRestoreList("Bronto", 20)
-	Expect(err).NotTo(HaveOccurred())
+// Verifies: GTW-BKP-09.01
+func TestGatewayRestoreOfLiveGatewayIsRejected(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, false)
+
+	_, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).
+		GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID}).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusConflict))
+	Expect(test.APIErrorReason(err)).To(ContainSubstring("still exists"))
+
+	// Deleted but not finalized is also a conflict.
+	f.deleteGateway(false)
+	_, resp, err = client.DefaultAPI.CreateGatewayRestore(ctx).
+		GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID}).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusConflict))
+	Expect(test.APIErrorReason(err)).To(ContainSubstring("not finalized"))
 
 	list, _, err := client.DefaultAPI.ListGatewayRestores(ctx).Execute()
-	Expect(err).NotTo(HaveOccurred(), "Error getting gatewayRestore list: %v", err)
-	Expect(len(list.Items)).To(Equal(20))
-	Expect(list.Size).To(Equal(int32(20)))
-	Expect(list.Total).To(Equal(int32(20)))
-	Expect(list.Page).To(Equal(int32(1)))
-
-	list, _, err = client.DefaultAPI.ListGatewayRestores(ctx).Page(2).Size(5).Execute()
-	Expect(err).NotTo(HaveOccurred(), "Error getting gatewayRestore list: %v", err)
-	Expect(len(list.Items)).To(Equal(5))
-	Expect(list.Size).To(Equal(int32(5)))
-	Expect(list.Total).To(Equal(int32(20)))
-	Expect(list.Page).To(Equal(int32(2)))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(list.Items).To(BeEmpty())
 }
 
-func TestGatewayRestoreListSearch(t *testing.T) {
+func TestGatewayRestorePreconditions(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, true)
+	create := func(body openapi.GatewayRestore) (*openapi.GatewayRestore, int, string) {
+		created, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).GatewayRestore(body).Execute()
+		return created, statusOf(resp), test.APIErrorReason(err)
+	}
 
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
+	_, code, reason := create(openapi.GatewayRestore{BackupId: "no-such-backup"})
+	Expect(code).To(Equal(http.StatusConflict), reason)
 
-	gatewayRestores, err := newGatewayRestoreList("bronto", 20)
+	_, code, reason = create(openapi.GatewayRestore{BackupId: f.backupID, RebuildSandboxes: strPtr("some")})
+	Expect(code).To(Equal(http.StatusBadRequest), reason)
+
+	first, code, reason := create(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr(f.a.name), RebuildSandboxes: strPtr("all")})
+	Expect(code).To(Equal(http.StatusCreated), reason)
+	Expect(first.GetRebuildSandboxes()).To(Equal(gatewayRestores.RebuildAll))
+
+	// A second restore of the same gateway waits for the first to finish.
+	_, code, reason = create(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr(f.b.name)})
+	Expect(code).To(Equal(http.StatusConflict), reason)
+	Expect(reason).To(ContainSubstring("in progress"))
+
+	setPhase(restoreClient(t, h), first.GetId(), gatewayRestores.PhaseFailed)
+	_, code, reason = create(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr(f.b.name)})
+	Expect(code).To(Equal(http.StatusCreated), reason)
+}
+
+// Verifies: GTW-BKP-09.02
+func TestGatewayRestoreResolvesTargetFromStoredPlacement(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, true)
+	kata := registerCluster(append([]string{"runtime/kata"}, backupCapabilities...)...)
+	// A matching cluster without a backup store is never eligible.
+	noStore := registerCluster("network/public", "provider/ibm")
+
+	seen := map[string]bool{}
+	rc := restoreClient(t, h)
+	for i := 0; i < 8; i++ {
+		created, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).
+			GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID}).Execute()
+		Expect(err).NotTo(HaveOccurred(), "create: HTTP %d %s", statusOf(resp), test.APIErrorReason(err))
+		Expect(created.GetClusterId()).To(BeElementOf(f.a.id, f.b.id))
+		Expect(created.GetClusterId()).NotTo(Equal(kata.id))
+		Expect(created.GetClusterId()).NotTo(Equal(noStore.id))
+		seen[created.GetClusterId()] = true
+		setPhase(rc, created.GetId(), gatewayRestores.PhaseFailed)
+	}
+	Expect(len(seen)).To(BeNumerically(">=", 1))
+}
+
+// Verifies: GTW-BKP-09.03
+func TestGatewayRestoreOntoClusterWithoutBackupStoreIsRejected(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, true)
+	spoke0 := registerCluster("network/public", "provider/ibm")
+
+	_, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).
+		GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr(spoke0.name)}).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusBadRequest))
+	reason := test.APIErrorReason(err)
+	Expect(reason).To(ContainSubstring("managed-cluster/" + spoke0.name))
+	Expect(reason).To(ContainSubstring(backupcontract.CapabilityGatewayBackup))
+
+	_, resp, _ = client.DefaultAPI.CreateGatewayRestore(ctx).
+		GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr("no-such-cluster")}).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusBadRequest))
+
+	list, _, err := client.DefaultAPI.ListGatewayRestores(ctx).Execute()
 	Expect(err).NotTo(HaveOccurred())
+	Expect(list.Items).To(BeEmpty())
+}
 
-	search := fmt.Sprintf("id in ('%s')", gatewayRestores[0].ID)
-	list, _, err := client.DefaultAPI.ListGatewayRestores(ctx).Search(search).Execute()
-	Expect(err).NotTo(HaveOccurred(), "Error getting gatewayRestore list: %v", err)
-	Expect(len(list.Items)).To(Equal(1))
-	Expect(list.Total).To(Equal(int32(1)))
-	Expect(*list.Items[0].Id).To(Equal(gatewayRestores[0].ID))
+func TestGatewayRestoreRebuildSandboxes(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, true)
+	created, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).
+		GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID, TargetCluster: strPtr(f.a.name)}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "create: HTTP %d %s", statusOf(resp), test.APIErrorReason(err))
+	id := created.GetId()
+	rc := restoreClient(t, h)
+	rebuild := func(req openapi.GatewayRebuildSandboxesRequest) (*openapi.GatewayRestore, int, string) {
+		out, resp, err := client.DefaultAPI.RebuildGatewayRestoreSandboxes(ctx, id).GatewayRebuildSandboxesRequest(req).Execute()
+		return out, statusOf(resp), test.APIErrorReason(err)
+	}
+
+	// Not yet Succeeded: refused.
+	_, code, reason := rebuild(openapi.GatewayRebuildSandboxesRequest{Sandboxes: []string{"dev/agent-1"}})
+	Expect(code).To(Equal(http.StatusConflict), reason)
+
+	sandboxes := sandboxesJSON("dev/agent-1:pending", "dev/agent-2:pending", "ci/runner:rebuilt")
+	_, err = rc.UpdateGatewayRestoreStatus(context.Background(), &pb.UpdateGatewayRestoreStatusRequest{
+		Id: id, Phase: gatewayRestores.PhaseSucceeded, SandboxesJson: &sandboxes,
+	})
+	Expect(err).NotTo(HaveOccurred())
+	listed, _, err := client.DefaultAPI.GetGatewayRestore(ctx, id).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(listed.Sandboxes).To(HaveLen(3))
+	Expect(listed.Sandboxes[0].GetRebuildState()).To(Equal(backupcontract.RebuildPending))
+
+	// Malformed names are validation errors; unknown and non-selectable names
+	// are conflicts naming them.
+	_, code, _ = rebuild(openapi.GatewayRebuildSandboxesRequest{Sandboxes: []string{"agent-1"}})
+	Expect(code).To(Equal(http.StatusBadRequest))
+	_, code, reason = rebuild(openapi.GatewayRebuildSandboxesRequest{Sandboxes: []string{"dev/nope"}})
+	Expect(code).To(Equal(http.StatusConflict))
+	Expect(reason).To(ContainSubstring("dev/nope"))
+	_, code, reason = rebuild(openapi.GatewayRebuildSandboxesRequest{Sandboxes: []string{"ci/runner"}})
+	Expect(code).To(Equal(http.StatusConflict))
+	Expect(reason).To(ContainSubstring("ci/runner"))
+	_, code, _ = rebuild(openapi.GatewayRebuildSandboxesRequest{})
+	Expect(code).To(Equal(http.StatusBadRequest))
+
+	out, code, reason := rebuild(openapi.GatewayRebuildSandboxesRequest{Sandboxes: []string{"dev/agent-1"}})
+	Expect(code).To(Equal(http.StatusAccepted), reason)
+	states := map[string]string{}
+	for _, s := range out.Sandboxes {
+		states[s.GetWorkspace()+"/"+s.GetName()] = s.GetRebuildState()
+	}
+	Expect(states).To(Equal(map[string]string{
+		"dev/agent-1": backupcontract.RebuildRequested, "dev/agent-2": backupcontract.RebuildPending, "ci/runner": backupcontract.RebuildRebuilt,
+	}))
+
+	// Requested again: conflict. A stale control-plane list keeps the request.
+	_, code, _ = rebuild(openapi.GatewayRebuildSandboxesRequest{Sandboxes: []string{"dev/agent-1"}})
+	Expect(code).To(Equal(http.StatusConflict))
+	_, err = rc.UpdateGatewayRestoreStatus(context.Background(), &pb.UpdateGatewayRestoreStatusRequest{
+		Id: id, Phase: gatewayRestores.PhaseSucceeded, SandboxesJson: &sandboxes,
+	})
+	Expect(err).NotTo(HaveOccurred())
+	kept, _, err := client.DefaultAPI.GetGatewayRestore(ctx, id).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(kept.Sandboxes[0].GetRebuildState()).To(Equal(backupcontract.RebuildRequested), "a stale list keeps the request")
+
+	// A restore with an open rebuild cannot be deleted.
+	resp, err = client.DefaultAPI.DeleteGatewayRestore(ctx, id).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusConflict), "delete with open rebuild: %v", err)
+
+	// all selects the remaining pending entry; with none left it is a conflict.
+	out, code, reason = rebuild(openapi.GatewayRebuildSandboxesRequest{All: openapi.PtrBool(true)})
+	Expect(code).To(Equal(http.StatusAccepted), reason)
+	for _, s := range out.Sandboxes {
+		if s.GetWorkspace()+"/"+s.GetName() == "ci/runner" {
+			Expect(s.GetRebuildState()).To(Equal(backupcontract.RebuildRebuilt))
+		} else {
+			Expect(s.GetRebuildState()).To(Equal(backupcontract.RebuildRequested))
+		}
+	}
+	_, code, reason = rebuild(openapi.GatewayRebuildSandboxesRequest{All: openapi.PtrBool(true)})
+	Expect(code).To(Equal(http.StatusConflict), reason)
+
+	// The control plane moves requested entries to rebuilding and then to rebuilt
+	// or failed; a failed rebuild is selectable again by all.
+	for _, list := range []string{
+		sandboxesJSON("dev/agent-1:rebuilding", "dev/agent-2:rebuilding", "ci/runner:rebuilt"),
+		sandboxesJSON("dev/agent-1:failed", "dev/agent-2:rebuilt", "ci/runner:rebuilt"),
+	} {
+		_, err = rc.UpdateGatewayRestoreStatus(context.Background(), &pb.UpdateGatewayRestoreStatusRequest{
+			Id: id, Phase: gatewayRestores.PhaseSucceeded, SandboxesJson: &list,
+		})
+		Expect(err).NotTo(HaveOccurred())
+	}
+	_, code, reason = rebuild(openapi.GatewayRebuildSandboxesRequest{All: openapi.PtrBool(true)})
+	Expect(code).To(Equal(http.StatusAccepted), reason)
 }

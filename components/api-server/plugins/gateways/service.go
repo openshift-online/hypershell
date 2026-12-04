@@ -32,6 +32,11 @@ type GatewayService interface {
 	// no-op when no open delete window remains.
 	FinalizeDeletion(ctx context.Context, id string) *errors.ServiceError
 
+	// Reactivate makes a deleted, finalized gateway live again for a restore
+	// (reactivation.go, GTW-BKP-11). Idempotent for a gateway already live on
+	// the input's cluster.
+	Reactivate(ctx context.Context, id string, input ReactivationInput) (*Gateway, *errors.ServiceError)
+
 	All(ctx context.Context) (GatewayList, *errors.ServiceError)
 
 	// AdjustActiveSandboxCount applies a relative delta to the

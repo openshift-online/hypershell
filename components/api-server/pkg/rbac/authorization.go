@@ -694,6 +694,13 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		return hasUsersInventoryAccess(bindings, jwtRoles)
 	}
 
+	if !extSurface && (resource == "gateway_backups" || resource == "gateway_restores") {
+		// Gateway backup and restore records, including the rebuild_sandboxes
+		// action on a restore, are platform:admin only for every method; every
+		// gateway role, gateway:creator, and fleet:reader is denied (SEC-RBAC-37).
+		return hasPlatformAdmin(bindings)
+	}
+
 	if resource == "gateway_placement_availability" {
 		return method == http.MethodPost && hasGatewayCreator(bindings)
 	}

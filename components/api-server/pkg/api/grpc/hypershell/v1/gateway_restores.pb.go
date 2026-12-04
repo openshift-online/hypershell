@@ -37,7 +37,7 @@ type GatewayRestore struct {
 	CreatedBy     string                 `protobuf:"bytes,6,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	Phase         string                 `protobuf:"bytes,7,opt,name=phase,proto3" json:"phase,omitempty"`
 	Message       string                 `protobuf:"bytes,8,opt,name=message,proto3" json:"message,omitempty"`
-	// checks_json is the list of checks after restore (GTW-BKP-11), JSON encoded.
+	// checks_json is the list of checks after restore (GTW-BKP-14), JSON encoded.
 	ChecksJson              string                 `protobuf:"bytes,9,opt,name=checks_json,json=checksJson,proto3" json:"checks_json,omitempty"`
 	ProviderSecretsRestored bool                   `protobuf:"varint,10,opt,name=provider_secrets_restored,json=providerSecretsRestored,proto3" json:"provider_secrets_restored,omitempty"`
 	StartedAt               *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
@@ -45,7 +45,7 @@ type GatewayRestore struct {
 	// rebuild_sandboxes is "none" or "all" (GTW-BKP-13).
 	RebuildSandboxes string `protobuf:"bytes,13,opt,name=rebuild_sandboxes,json=rebuildSandboxes,proto3" json:"rebuild_sandboxes,omitempty"`
 	// sandboxes_json lists the backed-up sandboxes and their rebuild_state
-	// (GTW-BKP-13), JSON encoded. Entries in rebuild_state "rebuilding" are
+	// (GTW-BKP-13), JSON encoded. Entries in rebuild_state "requested" are
 	// waiting for the destination controller.
 	SandboxesJson string `protobuf:"bytes,14,opt,name=sandboxes_json,json=sandboxesJson,proto3" json:"sandboxes_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -635,7 +635,7 @@ func (x *UpdateGatewayRestoreStatusResponse) GetGatewayRestore() *GatewayRestore
 }
 
 // ReactivateGatewayRequest makes the restore's deleted gateway live again under
-// its original ID on the restore's cluster (GTW-BKP-10). The snapshots are the
+// its original ID on the restore's cluster (GTW-BKP-11). The snapshots are the
 // API-owned items read from the verified backup.
 type ReactivateGatewayRequest struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`

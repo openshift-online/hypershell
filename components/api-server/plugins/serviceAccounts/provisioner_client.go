@@ -46,7 +46,9 @@ func (p *controlPlaneProvisioner) Configured() bool {
 func (p *controlPlaneProvisioner) ProvisionServiceAccount(ctx context.Context, spec ProvisioningSpec) (*ProvisionedServiceAccount, error) {
 	callCtx, cancel := provisionerCallContext(ctx)
 	defer cancel()
-	response, err := p.client.Provision(callCtx, &pb.ProvisionRequest{Spec: provisioningSpecToProto(spec)})
+	response, err := p.client.Provision(callCtx, &pb.ProvisionRequest{
+		Spec: provisioningSpecToProto(spec), ClientSecret: spec.ClientSecret, Disabled: spec.Disabled,
+	})
 	if err != nil {
 		return nil, mapProvisionerError(err)
 	}

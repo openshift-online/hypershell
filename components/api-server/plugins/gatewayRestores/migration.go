@@ -1,34 +1,19 @@
 package gatewayRestores
 
 import (
-	"time"
-
 	"gorm.io/gorm"
 
 	"github.com/go-gormigrate/gormigrate/v2"
-	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/dbmigrate"
 )
 
+// migration creates gateway_restores with raw SQL rendered from the model
+// (SDLC-CONF-02); AutoMigrate is forbidden.
 func migration() *gormigrate.Migration {
-	type GatewayRestore struct {
-		db.Model
-		BackupId                string
-		TargetCluster           *string
-		ClusterId               string
-		GatewayId               string
-		CreatedBy               string
-		Phase                   string
-		Message                 string
-		Checks                  string
-		ProviderSecretsRestored bool
-		StartedAt               *time.Time
-		CompletedAt             *time.Time
-	}
-
 	return &gormigrate.Migration{
-		ID: "2026120310433958",
+		ID: "2026120300000002",
 		Migrate: func(tx *gorm.DB) error {
-			return tx.AutoMigrate(&GatewayRestore{})
+			return dbmigrate.CreateTable(tx, &GatewayRestore{})
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Migrator().DropTable(&GatewayRestore{})

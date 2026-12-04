@@ -2,236 +2,289 @@ package gatewayRestores_test
 
 import (
 	"context"
-	"fmt"
-	"io"
-	"sync"
+	"encoding/json"
 	"testing"
 	"time"
 
 	. "github.com/onsi/gomega"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
-	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayRestores"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/serviceAccounts"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/workspaceMemberships"
 	"github.com/openshift-online/hypershell/components/api-server/test"
 )
 
-type bearerToken struct {
-	token string
-}
-
-func (b *bearerToken) GetRequestMetadata(ctx context.Context, uri ...string) (map[string]string, error) {
-	return map[string]string{
-		"authorization": "Bearer " + b.token,
-	}, nil
-}
-
-func (b *bearerToken) RequireTransportSecurity() bool {
-	return false
-}
-
-func TestGRPCGatewayRestoreCRUD(t *testing.T) {
-	h, _ := test.RegisterIntegration(t)
-	h.StartControllersServer()
-
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
-	jwtToken := h.CreateJWTString(account)
-
-	conn, err := grpc.NewClient(
-		h.GRPCAddress(),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithPerRPCCredentials(&bearerToken{token: jwtToken}),
-	)
-	Expect(err).NotTo(HaveOccurred())
-	defer conn.Close()
-
-	grpcClient := pb.NewGatewayRestoreServiceClient(conn)
-
-	createReq := &pb.CreateGatewayRestoreRequest{
-		BackupId:                "TestBackupId",
-		TargetCluster:           func() *string { s := "TestTargetCluster"; return &s }(),
-		ClusterId:               "TestClusterId",
-		GatewayId:               "TestGatewayId",
-		CreatedBy:               "TestCreatedBy",
-		Phase:                   "TestPhase",
-		Message:                 "TestMessage",
-		Checks:                  "TestChecks",
-		ProviderSecretsRestored: true,
-	}
-	created, err := grpcClient.CreateGatewayRestore(ctx, createReq)
-	Expect(err).NotTo(HaveOccurred())
-	Expect(created.Metadata.Id).NotTo(BeEmpty())
-
-	gatewayRestoreID := created.Metadata.Id
-
-	getReq := &pb.GetGatewayRestoreRequest{Id: gatewayRestoreID}
-	retrieved, err := grpcClient.GetGatewayRestore(ctx, getReq)
-	Expect(err).NotTo(HaveOccurred())
-	Expect(retrieved.Metadata.Id).To(Equal(gatewayRestoreID))
-
-	updateReq := &pb.UpdateGatewayRestoreRequest{
-		Id:                      gatewayRestoreID,
-		BackupId:                func() *string { s := "UpdatedBackupId"; return &s }(),
-		TargetCluster:           func() *string { s := "UpdatedTargetCluster"; return &s }(),
-		ClusterId:               func() *string { s := "UpdatedClusterId"; return &s }(),
-		GatewayId:               func() *string { s := "UpdatedGatewayId"; return &s }(),
-		CreatedBy:               func() *string { s := "UpdatedCreatedBy"; return &s }(),
-		Phase:                   func() *string { s := "UpdatedPhase"; return &s }(),
-		Message:                 func() *string { s := "UpdatedMessage"; return &s }(),
-		Checks:                  func() *string { s := "UpdatedChecks"; return &s }(),
-		ProviderSecretsRestored: func() *bool { v := false; return &v }(),
-	}
-	updated, err := grpcClient.UpdateGatewayRestore(ctx, updateReq)
-	Expect(err).NotTo(HaveOccurred())
-	Expect(updated.Metadata.Id).To(Equal(gatewayRestoreID))
-
-	listReq := &pb.ListGatewayRestoresRequest{
-		Page: 1,
-		Size: 10,
-	}
-	listResp, err := grpcClient.ListGatewayRestores(ctx, listReq)
-	Expect(err).NotTo(HaveOccurred())
-	Expect(listResp.Metadata.Total).To(BeNumerically(">=", 1))
-
-	deleteReq := &pb.DeleteGatewayRestoreRequest{Id: gatewayRestoreID}
-	_, err = grpcClient.DeleteGatewayRestore(ctx, deleteReq)
-	Expect(err).NotTo(HaveOccurred())
-
-	_, err = grpcClient.GetGatewayRestore(ctx, getReq)
-	Expect(err).To(HaveOccurred())
-}
-
-func TestGRPCWatchGatewayRestores(t *testing.T) {
-	h, client := test.RegisterIntegration(t)
-	h.StartControllersServer()
-
-	account := h.NewRandAccount()
-	ctx := h.NewAuthenticatedContext(account)
-	jwtToken := h.CreateJWTString(account)
-
-	const totalItems = 25
-
-	conn, err := grpc.NewClient(
-		h.GRPCAddress(),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithPerRPCCredentials(&bearerToken{token: jwtToken}),
-	)
-	Expect(err).NotTo(HaveOccurred())
-	defer conn.Close()
-
-	grpcClient := pb.NewGatewayRestoreServiceClient(conn)
-
-	itemNames := make(map[string]bool, totalItems)
-	for i := 0; i < totalItems; i++ {
-		itemNames[fmt.Sprintf("watch_test_%d", i)] = true
-	}
-
-	var sourceErr error
-	var sinkErr error
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	sinkReady := make(chan struct{})
-
-	go func() {
-		defer wg.Done()
-		<-sinkReady
-		time.Sleep(100 * time.Millisecond)
-
-		for name := range itemNames {
-			gatewayRestoreInput := openapi.GatewayRestore{}
-			_, resp, postErr := client.DefaultAPI.CreateGatewayRestore(ctx).GatewayRestore(gatewayRestoreInput).Execute()
-			if postErr != nil {
-				sourceErr = fmt.Errorf("REST POST failed for %s: %v", name, postErr)
-				return
-			}
-			if resp.StatusCode != 201 {
-				sourceErr = fmt.Errorf("REST POST unexpected status %d for %s", resp.StatusCode, name)
-				return
-			}
-		}
-	}()
-
-	go func() {
-		defer wg.Done()
-
-		watchCtx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-		defer cancel()
-
-		stream, streamErr := grpcClient.WatchGatewayRestores(watchCtx, &pb.WatchGatewayRestoresRequest{})
-		if streamErr != nil {
-			sinkErr = fmt.Errorf("WatchGatewayRestores failed: %v", streamErr)
-			close(sinkReady)
-			return
-		}
-
-		close(sinkReady)
-
-		seen := make(map[string]bool)
-		for {
-			evt, recvErr := stream.Recv()
-			if recvErr == io.EOF {
-				break
-			}
-			if recvErr != nil {
-				if watchCtx.Err() != nil {
-					sinkErr = fmt.Errorf("sink timed out: saw %d/%d items", len(seen), totalItems)
-				} else {
-					sinkErr = fmt.Errorf("stream recv error: %v", recvErr)
-				}
-				return
-			}
-
-			if evt.Type != pb.EventType_EVENT_TYPE_CREATED {
-				continue
-			}
-
-			if evt.ResourceId != "" {
-				seen[evt.ResourceId] = true
-			}
-
-			if len(seen) == totalItems {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
-
-	Expect(sourceErr).NotTo(HaveOccurred(), "source goroutine error")
-	Expect(sinkErr).NotTo(HaveOccurred(), "sink goroutine error")
-
-	listResp, listErr := grpcClient.ListGatewayRestores(context.Background(), &pb.ListGatewayRestoresRequest{
-		Page: 1,
-		Size: 100,
+// createRestore records a restore of the fixture's backup onto cluster target.
+func createRestore(f *restoreFixture, target cluster) *gatewayRestores.GatewayRestore {
+	name := target.name
+	restore, svcErr := gatewayRestores.Service(envServices()).Create(context.Background(), gatewayRestores.CreateInput{
+		BackupID: f.backupID, TargetCluster: &name,
 	})
-	Expect(listErr).NotTo(HaveOccurred())
-	Expect(int(listResp.Metadata.Total)).To(BeNumerically(">=", totalItems))
+	Expect(svcErr).To(BeNil())
+	return restore
 }
 
-func TestGRPCGatewayRestoreErrorHandling(t *testing.T) {
+func reactivateRequest(f *restoreFixture, restoreID string) *pb.ReactivateGatewayRequest {
+	return &pb.ReactivateGatewayRequest{
+		RestoreId:           restoreID,
+		RecordJson:          f.snapshot.Record,
+		RoleBindingsJson:    f.snapshot.RoleBindings,
+		ServiceAccountsJson: f.snapshot.ServiceAccounts,
+	}
+}
+
+func accountRow(gatewayID, id string) *serviceAccounts.OpenShellGatewayServiceAccount {
+	var account serviceAccounts.OpenShellGatewayServiceAccount
+	Expect(session().Where("gateway_id = ? AND id = ?", gatewayID, id).Take(&account).Error).NotTo(HaveOccurred())
+	return &account
+}
+
+func eventCount(source, sourceID, eventType string) int64 {
+	var n int64
+	Expect(session().Table("events").Where("source = ? AND source_id = ? AND event_type = ?", source, sourceID, eventType).
+		Count(&n).Error).NotTo(HaveOccurred())
+	return n
+}
+
+func TestReactivateGatewayRestoresTheGatewayInOneTransaction(t *testing.T) {
+	h, _ := test.RegisterIntegration(t)
+	f := newRestoreFixture(t, true)
+	restore := createRestore(f, f.b)
+	rc := restoreClient(t, h)
+	ctx := context.Background()
+	before, svcErr := gateways.Service(envServices()).GetUnscoped(ctx, f.gatewayID)
+	Expect(svcErr).To(BeNil())
+	Expect(before.DeletedAt.Valid).To(BeTrue())
+	Expect(before.DeletionFinalizedAt).NotTo(BeNil())
+
+	// Only a Restoring restore reactivates.
+	_, err := rc.ReactivateGateway(ctx, reactivateRequest(f, restore.ID))
+	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition), "pending restore: %v", err)
+	setPhase(rc, restore.ID, gatewayRestores.PhaseRestoring)
+
+	// A record set that names another gateway's binding or client is rejected
+	// and changes nothing.
+	var bindings []map[string]any
+	Expect(json.Unmarshal([]byte(f.snapshot.RoleBindings), &bindings)).To(Succeed())
+	Expect(bindings).To(HaveLen(1))
+	bindings[0]["gateway_id"] = "gw-somebody-else"
+	tampered, _ := json.Marshal(bindings)
+	bad := reactivateRequest(f, restore.ID)
+	bad.RoleBindingsJson = string(tampered)
+	_, err = rc.ReactivateGateway(ctx, bad)
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "tampered bindings: %v", err)
+	var accounts []map[string]any
+	Expect(json.Unmarshal([]byte(f.snapshot.ServiceAccounts), &accounts)).To(Succeed())
+	Expect(accounts).To(HaveLen(2))
+	accounts[0]["keycloak_client_id"] = "hs-sa-another-gateway-x"
+	tampered, _ = json.Marshal(accounts)
+	bad = reactivateRequest(f, restore.ID)
+	bad.ServiceAccountsJson = string(tampered)
+	_, err = rc.ReactivateGateway(ctx, bad)
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "tampered accounts: %v", err)
+	still, _ := gateways.Service(envServices()).GetUnscoped(ctx, f.gatewayID)
+	Expect(still.DeletedAt.Valid).To(BeTrue())
+
+	resp, err := rc.ReactivateGateway(ctx, reactivateRequest(f, restore.ID))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(resp.GetGatewayId()).To(Equal(f.gatewayID))
+
+	live, svcErr := gateways.Service(envServices()).Get(ctx, f.gatewayID)
+	Expect(svcErr).To(BeNil(), "the gateway is live again")
+	Expect(live.ID).To(Equal(f.gatewayID))
+	Expect(live.Namespace).To(Equal(f.namespace))
+	Expect(live.ClusterId).To(Equal(f.b.id))
+	Expect(live.Name).To(Equal(before.Name))
+	Expect(live.DeletionFinalizedAt).To(BeNil())
+	Expect(live.Generation).To(Equal(before.Generation + 1))
+	Expect(live.ObservedGeneration).To(BeNumerically("<", live.Generation))
+	Expect(*live.Phase).To(Equal("Pending"))
+	Expect(live.Status).To(BeNil())
+	Expect(live.Image).To(BeNil())
+	Expect(*live.TargetBundle).To(Equal("bundle-1"))
+	Expect(*live.WorkspaceMode).To(Equal("managed"))
+	Expect(*live.Placement).To(MatchJSON(*before.Placement))
+	Expect(*live.Oidc).To(MatchJSON(*before.Oidc))
+
+	binding, svcErr := roleBindings.Service(envServices()).Get(ctx, f.bindingID)
+	Expect(svcErr).To(BeNil(), "the owner binding is undeleted")
+	Expect(*binding.UserID).To(Equal(f.ownerUserID))
+
+	for _, id := range []string{f.accountID, f.expiredAccountID} {
+		row := accountRow(f.gatewayID, id)
+		Expect(row.Status).To(Equal(serviceAccounts.StatusRestoring))
+		Expect(row.KeycloakClientUUID).To(BeEmpty())
+		Expect(row.KeycloakClientID).To(Equal("hs-sa-" + f.gatewayID + "-" + id))
+	}
+
+	// The reactivation is a create event that supersedes the delete tombstone,
+	// and a create convergence window is open.
+	Expect(eventCount("Gateways", f.gatewayID, "Create")).To(BeNumerically(">=", 1))
+	Expect(eventCount("RoleBindings", f.bindingID, "Create")).To(BeNumerically(">=", 1))
+	var openChange string
+	Expect(session().Raw(`SELECT COALESCE(open_change_type, '') FROM gateway_convergence WHERE gateway_id = ?`, f.gatewayID).
+		Scan(&openChange).Error).NotTo(HaveOccurred())
+	Expect(openChange).To(Equal("create"))
+
+	// Idempotent for the same restore.
+	_, err = rc.ReactivateGateway(ctx, reactivateRequest(f, restore.ID))
+	Expect(err).NotTo(HaveOccurred())
+	again, _ := gateways.Service(envServices()).Get(ctx, f.gatewayID)
+	Expect(again.Generation).To(Equal(live.Generation))
+}
+
+func TestRestoreServiceAccountClientsAndCompletion(t *testing.T) {
+	h, _ := test.RegisterIntegration(t)
+	f := newRestoreFixture(t, true)
+	restore := createRestore(f, f.a)
+	rc := restoreClient(t, h)
+	ctx := context.Background()
+	setPhase(rc, restore.ID, gatewayRestores.PhaseRestoring)
+	_, err := rc.ReactivateGateway(ctx, reactivateRequest(f, restore.ID))
+	Expect(err).NotTo(HaveOccurred())
+
+	items := []backupcontract.ServiceAccountItem{
+		{ID: f.accountID, ClientID: "hs-sa-" + f.gatewayID + "-" + f.accountID, ClientSecret: "restored-secret-1", Subject: "old-subject-1"},
+		{ID: f.expiredAccountID, ClientID: "hs-sa-" + f.gatewayID + "-" + f.expiredAccountID, ClientSecret: "restored-secret-2", Subject: "old-subject-2"},
+	}
+	itemsJSON, _ := json.Marshal(items)
+
+	// A provisioner failure is reported per account and leaves it restoring.
+	provisioner.failFor(items[0].ClientID)
+	first, err := rc.RestoreServiceAccountClients(ctx, &pb.RestoreServiceAccountClientsRequest{RestoreId: restore.ID, ServiceAccountsJson: string(itemsJSON)})
+	Expect(err).NotTo(HaveOccurred())
+	byID := map[string]*pb.RestoredServiceAccount{}
+	for _, a := range first.GetServiceAccounts() {
+		byID[a.GetId()] = a
+	}
+	Expect(byID[f.accountID].GetStatus()).To(Equal(serviceAccounts.StatusError))
+	Expect(accountRow(f.gatewayID, f.accountID).Status).To(Equal(serviceAccounts.StatusRestoring))
+	Expect(byID[f.expiredAccountID].GetStatus()).To(Equal(serviceAccounts.StatusExpired))
+
+	second, err := rc.RestoreServiceAccountClients(ctx, &pb.RestoreServiceAccountClientsRequest{RestoreId: restore.ID, ServiceAccountsJson: string(itemsJSON)})
+	Expect(err).NotTo(HaveOccurred())
+	for _, a := range second.GetServiceAccounts() {
+		byID[a.GetId()] = a
+	}
+	live := byID[f.accountID]
+	Expect(live.GetStatus()).To(Equal(serviceAccounts.StatusRestoring))
+	Expect(live.GetOldSubject()).To(Equal("old-subject-1"))
+	Expect(live.GetNewSubject()).To(Equal("new-subject-" + f.accountID))
+	row := accountRow(f.gatewayID, f.accountID)
+	Expect(row.KeycloakClientUUID).To(Equal("uuid-" + f.accountID))
+	Expect(row.Subject).To(Equal("new-subject-" + f.accountID))
+	expired := accountRow(f.gatewayID, f.expiredAccountID)
+	Expect(expired.Status).To(Equal(serviceAccounts.StatusExpired))
+
+	// The provisioner got each backed-up client ID and secret once; the expired
+	// account's client was created disabled.
+	calls := provisioner.callsFor(f.gatewayID)
+	Expect(calls).To(HaveLen(2))
+	for _, c := range calls {
+		switch c.ClientID {
+		case items[0].ClientID:
+			Expect(c.ClientSecret).To(Equal("restored-secret-1"))
+			Expect(c.Disabled).To(BeFalse())
+		case items[1].ClientID:
+			Expect(c.ClientSecret).To(Equal("restored-secret-2"))
+			Expect(c.Disabled).To(BeTrue())
+		default:
+			t.Fatalf("unexpected provision call %+v", c)
+		}
+	}
+	// The secrets are not stored anywhere in the API database row.
+	var raw string
+	Expect(session().Raw(`SELECT row_to_json(a)::text FROM open_shell_gateway_service_accounts AS a WHERE id = ?`, f.accountID).
+		Scan(&raw).Error).NotTo(HaveOccurred())
+	Expect(raw).NotTo(ContainSubstring("restored-secret-1"))
+
+	// A new subject other than the recreated client's is refused.
+	_, err = rc.CompleteRestoredServiceAccounts(ctx, &pb.CompleteRestoredServiceAccountsRequest{RestoreId: restore.ID, ServiceAccounts: []*pb.RestoredServiceAccount{
+		{Id: f.accountID, OldSubject: "old-subject-1", NewSubject: "someone-else", Status: serviceAccounts.StatusReady},
+	}})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "forged subject: %v", err)
+
+	_, err = rc.CompleteRestoredServiceAccounts(ctx, &pb.CompleteRestoredServiceAccountsRequest{RestoreId: restore.ID, ServiceAccounts: []*pb.RestoredServiceAccount{
+		{Id: f.accountID, OldSubject: "old-subject-1", NewSubject: live.GetNewSubject(), Status: serviceAccounts.StatusReady},
+		{Id: f.expiredAccountID, OldSubject: "old-subject-2", NewSubject: "new-subject-" + f.expiredAccountID, Status: serviceAccounts.StatusExpired},
+	}})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(accountRow(f.gatewayID, f.accountID).Status).To(Equal(serviceAccounts.StatusReady))
+
+	var membership workspaceMemberships.WorkspaceMembership
+	Expect(session().Take(&membership, "id = ?", f.membershipID).Error).NotTo(HaveOccurred())
+	Expect(membership.Subject).To(Equal(live.GetNewSubject()))
+	Expect(membership.Name).To(Equal(workspaceMemberships.DeriveName(f.workspaceID, live.GetNewSubject())))
+	Expect(eventCount("WorkspaceMemberships", f.membershipID, "Update")).To(BeNumerically(">=", 1))
+	var other workspaceMemberships.WorkspaceMembership
+	Expect(session().Take(&other, "id = ?", f.otherMembership).Error).NotTo(HaveOccurred())
+	Expect(other.Subject).To(Equal("old-subject-1"), "another gateway's membership is untouched")
+
+	// Completing again is a no-op.
+	_, err = rc.CompleteRestoredServiceAccounts(ctx, &pb.CompleteRestoredServiceAccountsRequest{RestoreId: restore.ID, ServiceAccounts: []*pb.RestoredServiceAccount{
+		{Id: f.accountID, OldSubject: "old-subject-1", NewSubject: live.GetNewSubject(), Status: serviceAccounts.StatusReady},
+	}})
+	Expect(err).NotTo(HaveOccurred())
+}
+
+func TestFailedRestoreMovesRestoringAccountsToError(t *testing.T) {
+	h, _ := test.RegisterIntegration(t)
+	f := newRestoreFixture(t, true)
+	restore := createRestore(f, f.a)
+	rc := restoreClient(t, h)
+	ctx := context.Background()
+	setPhase(rc, restore.ID, gatewayRestores.PhaseRestoring)
+	_, err := rc.ReactivateGateway(ctx, reactivateRequest(f, restore.ID))
+	Expect(err).NotTo(HaveOccurred())
+
+	message := "restore step 3 (database) failed"
+	_, err = rc.UpdateGatewayRestoreStatus(ctx, &pb.UpdateGatewayRestoreStatusRequest{Id: restore.ID, Phase: gatewayRestores.PhaseFailed, Message: message})
+	Expect(err).NotTo(HaveOccurred())
+	row := accountRow(f.gatewayID, f.accountID)
+	Expect(row.Status).To(Equal(serviceAccounts.StatusError))
+	Expect(*row.LastError).To(Equal("restore_failed"))
+
+	got, err := rc.GetGatewayRestore(ctx, &pb.GetGatewayRestoreRequest{Id: restore.ID})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(got.GetGatewayRestore().GetPhase()).To(Equal(gatewayRestores.PhaseFailed))
+	Expect(got.GetGatewayRestore().GetMessage()).To(Equal(message))
+
+	// Writes that need a Restoring restore are refused after it failed.
+	_, err = rc.RestoreServiceAccountClients(ctx, &pb.RestoreServiceAccountClientsRequest{RestoreId: restore.ID})
+	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition))
+}
+
+func TestGRPCListAndWatchAreFilteredByCluster(t *testing.T) {
 	h, _ := test.RegisterIntegration(t)
 	h.StartControllersServer()
+	fa := newRestoreFixture(t, true)
+	fb := newRestoreFixture(t, true)
+	onA := createRestore(fa, fa.a)
+	onB := createRestore(fb, fb.b)
+	rc := restoreClient(t, h)
 
-	account := h.NewRandAccount()
-	jwtToken := h.CreateJWTString(account)
-
-	conn, err := grpc.NewClient(
-		h.GRPCAddress(),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithPerRPCCredentials(&bearerToken{token: jwtToken}),
-	)
+	list, err := rc.ListGatewayRestores(context.Background(), &pb.ListGatewayRestoresRequest{ClusterId: &fa.a.id})
 	Expect(err).NotTo(HaveOccurred())
-	defer conn.Close()
+	Expect(list.GetItems()).To(HaveLen(1))
+	Expect(list.GetItems()[0].GetMetadata().GetId()).To(Equal(onA.ID))
 
-	grpcClient := pb.NewGatewayRestoreServiceClient(conn)
+	watchCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	stream, err := rc.WatchGatewayRestores(watchCtx, &pb.WatchGatewayRestoresRequest{ClusterId: &fa.a.id})
+	Expect(err).NotTo(HaveOccurred())
+	_, err = stream.Header()
+	Expect(err).NotTo(HaveOccurred())
 
-	getReq := &pb.GetGatewayRestoreRequest{Id: "nonexistent"}
-	_, err = grpcClient.GetGatewayRestore(context.Background(), getReq)
-	Expect(err).To(HaveOccurred())
-
-	deleteReq := &pb.DeleteGatewayRestoreRequest{Id: "nonexistent"}
-	_, err = grpcClient.DeleteGatewayRestore(context.Background(), deleteReq)
+	setPhase(rc, onB.ID, gatewayRestores.PhaseVerifying)
+	setPhase(rc, onA.ID, gatewayRestores.PhaseVerifying)
+	event, err := stream.Recv()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(event.GetResourceId()).To(Equal(onA.ID), "the watch for cluster A skips cluster B's restore")
+	Expect(event.GetGatewayRestore().GetPhase()).To(Equal(gatewayRestores.PhaseVerifying))
 }

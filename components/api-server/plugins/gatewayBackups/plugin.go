@@ -60,7 +60,7 @@ func init() {
 			return nil
 		}
 		pb.RegisterGatewayBackupServiceServer(grpcServer, NewGatewayBackupGRPCHandler(Service(envServices), extsearch.Service(envServices), brokerFunc))
-	}, authz.CRUDResources(pb.GatewayBackupService_ServiceDesc.ServiceName, "gateway_backups", "GatewayBackup", "GatewayBackups"))
+	}, gatewayBackupGRPCResources())
 
 	presenters.RegisterPath(GatewayBackup{}, "gateway_backups")
 	presenters.RegisterPath(&GatewayBackup{}, "gateway_backups")
@@ -68,4 +68,17 @@ func init() {
 	presenters.RegisterKind(&GatewayBackup{}, "GatewayBackup")
 
 	db.RegisterMigration(migration())
+}
+
+// gatewayBackupGRPCResources declares every GatewayBackupService method for
+// authorization. The interceptor denies a method with no declared resource
+// before HyperShell's authorizer runs, so the control plane's status write-back
+// and snapshot read must be declared here (SEC-RBAC-37).
+func gatewayBackupGRPCResources() authz.GRPCResources {
+	service := pb.GatewayBackupService_ServiceDesc.ServiceName
+	resources := authz.CRUDResources(service, "gateway_backups", "GatewayBackup", "GatewayBackups")
+	method := func(name string) string { return "/" + service + "/" + name }
+	resources[method("UpdateGatewayBackupStatus")] = authz.GRPCResource{Kind: "gateway_backups", Action: authz.ActionUpdate}
+	resources[method("GetGatewayBackupSnapshot")] = authz.GRPCResource{Kind: "gateway_backups", Action: authz.ActionGet}
+	return resources
 }

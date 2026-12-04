@@ -76,7 +76,7 @@ paths:
               schema:
                 $ref: 'openapi.yaml#/components/schemas/Error'
         '409':
-          description: GatewayRestore already exists
+          description: A restore precondition failed - the backup is not Succeeded, its gateway still exists or its deletion is not finalized, or another restore of the gateway is running (GTW-BKP-09)
           content:
             application/json:
               schema:
@@ -153,7 +153,7 @@ paths:
               schema:
                 $ref: 'openapi.yaml#/components/schemas/Error'
         '409':
-          description: The request conflicts with the current state (GTW-BKP-08, GTW-BKP-12)
+          description: The request conflicts with the current state (GTW-BKP-09, GTW-BKP-13, GTW-BKP-15)
           content:
             application/json:
               schema:
@@ -211,7 +211,7 @@ paths:
               schema:
                 $ref: 'openapi.yaml#/components/schemas/Error'
         '409':
-          description: The restore is not Succeeded
+          description: The restore is not Succeeded, or a named sandbox is not pending or failed, or no sandbox is selectable (GTW-BKP-13)
           content:
             application/json:
               schema:
@@ -240,7 +240,7 @@ components:
               description: The GatewayBackup to restore. Immutable (GTW-BKP-02)
             target_cluster:
               type: string
-              description: Name of the ManagedCluster to restore onto. Omitted, the API server resolves a target from the backup's placement (GTW-BKP-08)
+              description: Name of the ManagedCluster to restore onto. Omitted, the API server resolves a target from the backup's placement (GTW-BKP-09)
             cluster_id:
               type: string
               readOnly: true
@@ -265,7 +265,7 @@ components:
             checks:
               type: array
               readOnly: true
-              description: Result of each check after restore (GTW-BKP-11)
+              description: Result of each check after restore (GTW-BKP-14)
               items:
                 $ref: '#/components/schemas/GatewayRestoreCheck'
             provider_secrets_restored:
@@ -313,7 +313,7 @@ components:
           type: string
         rebuild_state:
           type: string
-          enum: [pending, rebuilding, rebuilt, failed]
+          enum: [pending, requested, rebuilding, rebuilt, failed]
         message:
           type: string
     # NEW SCHEMA START

@@ -7,47 +7,71 @@ import (
 	"gorm.io/gorm"
 )
 
+// Restore phases (gateway-backup-restore.spec.md GTW-BKP-02). The control plane
+// writes every phase after Pending.
+const (
+	PhasePending   = "Pending"
+	PhaseVerifying = "Verifying"
+	PhaseRestoring = "Restoring"
+	PhaseChecking  = "Checking"
+	PhaseSucceeded = "Succeeded"
+	PhaseFailed    = "Failed"
+)
+
+// Values of rebuild_sandboxes (GTW-BKP-13).
+const (
+	RebuildNone = "none"
+	RebuildAll  = "all"
+)
+
+// IsRestorePhase reports whether phase is in the restore phase vocabulary.
+func IsRestorePhase(phase string) bool {
+	switch phase {
+	case PhasePending, PhaseVerifying, PhaseRestoring, PhaseChecking, PhaseSucceeded, PhaseFailed:
+		return true
+	}
+	return false
+}
+
+// IsTerminalPhase reports whether a restore in phase has finished.
+func IsTerminalPhase(phase string) bool {
+	return phase == PhaseSucceeded || phase == PhaseFailed
+}
+
+// GatewayRestore records one platform-admin request to restore one
+// GatewayBackup and the outcome the destination control plane reports
+// (GTW-BKP-02). Only the status fields change after create; the control plane
+// writes them, and the rebuild action moves sandbox entries to requested.
 type GatewayRestore struct {
 	api.Meta
-	BackupId                string     `json:"backup_id"`
-	TargetCluster           *string    `json:"target_cluster"`
-	ClusterId               string     `json:"cluster_id"`
-	GatewayId               string     `json:"gateway_id"`
-	CreatedBy               string     `json:"created_by"`
-	Phase                   string     `json:"phase"`
-	Message                 string     `json:"message"`
-	Checks                  string     `json:"checks"`
-	ProviderSecretsRestored bool       `json:"provider_secrets_restored"`
-	StartedAt               *time.Time `json:"started_at"`
-	CompletedAt             *time.Time `json:"completed_at"`
+	BackupID         string  `json:"backup_id" gorm:"column:backup_id;not null;index"`
+	TargetCluster    *string `json:"target_cluster" gorm:"column:target_cluster"`
+	ClusterID        string  `json:"cluster_id" gorm:"column:cluster_id;not null;index"`
+	GatewayID        string  `json:"gateway_id" gorm:"column:gateway_id;not null;index"`
+	CreatedBy        string  `json:"created_by" gorm:"column:created_by;not null"`
+	Phase            string  `json:"phase" gorm:"column:phase;not null"`
+	Message          string  `json:"message" gorm:"column:message;not null;default:''"`
+	RebuildSandboxes string  `json:"rebuild_sandboxes" gorm:"column:rebuild_sandboxes;not null;default:'none'"`
+	// Checks is the JSON-encoded list of checks after restore (GTW-BKP-14);
+	// NULL until the control plane reports them.
+	Checks                  *string `json:"checks" gorm:"column:checks;type:jsonb"`
+	ProviderSecretsRestored bool    `json:"provider_secrets_restored" gorm:"column:provider_secrets_restored;not null;default:false"`
+	// Sandboxes is the JSON-encoded list of backed-up sandboxes and their
+	// rebuild_state (GTW-BKP-13); NULL until the control plane lists them. It
+	// holds only workspace, name, state, and message, never a definition.
+	Sandboxes   *string    `json:"sandboxes" gorm:"column:sandboxes;type:jsonb"`
+	StartedAt   *time.Time `json:"started_at" gorm:"column:started_at"`
+	CompletedAt *time.Time `json:"completed_at" gorm:"column:completed_at"`
 }
+
+// TableName pins the clean snake_case table name.
+func (GatewayRestore) TableName() string { return "gateway_restores" }
 
 type GatewayRestoreList []*GatewayRestore
-type GatewayRestoreIndex map[string]*GatewayRestore
-
-func (l GatewayRestoreList) Index() GatewayRestoreIndex {
-	index := GatewayRestoreIndex{}
-	for _, o := range l {
-		index[o.ID] = o
-	}
-	return index
-}
 
 func (d *GatewayRestore) BeforeCreate(tx *gorm.DB) error {
-	d.ID = api.NewID()
+	if d.ID == "" {
+		d.ID = api.NewID()
+	}
 	return nil
-}
-
-type GatewayRestorePatchRequest struct {
-	BackupId                *string    `json:"backup_id,omitempty"`
-	TargetCluster           *string    `json:"target_cluster,omitempty"`
-	ClusterId               *string    `json:"cluster_id,omitempty"`
-	GatewayId               *string    `json:"gateway_id,omitempty"`
-	CreatedBy               *string    `json:"created_by,omitempty"`
-	Phase                   *string    `json:"phase,omitempty"`
-	Message                 *string    `json:"message,omitempty"`
-	Checks                  *string    `json:"checks,omitempty"`
-	ProviderSecretsRestored *bool      `json:"provider_secrets_restored,omitempty"`
-	StartedAt               *time.Time `json:"started_at,omitempty"`
-	CompletedAt             *time.Time `json:"completed_at,omitempty"`
 }

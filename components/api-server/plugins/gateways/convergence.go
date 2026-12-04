@@ -187,6 +187,31 @@ func (s *convergenceStore) onDeleteFinalized(ctx context.Context, gatewayID stri
 	return err
 }
 
+// onReactivate opens a create convergence window for a gateway a restore made
+// live again (GTW-BKP-11): a new lifecycle under the same ID, clocked from the
+// reactivation. The deleted lifecycle's window is already resolved, because a
+// restore requires a finalized deletion; any leftover open window is replaced.
+func (s *convergenceStore) onReactivate(ctx context.Context, gatewayID string, createdAt time.Time, generation int64) error {
+	now := s.now()
+	if createdAt.IsZero() {
+		createdAt = now
+	}
+	return s.g(ctx).Exec(`
+		INSERT INTO gateway_convergence
+			(gateway_id, gateway_created_at, open_change_type, open_generation, clock_start, last_phase, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, '', ?, ?)
+		ON CONFLICT (gateway_id) DO UPDATE SET
+			open_change_type = EXCLUDED.open_change_type,
+			open_generation = EXCLUDED.open_generation,
+			clock_start = EXCLUDED.clock_start,
+			last_phase = '',
+			resolved_outcome = NULL,
+			resolved_at = NULL,
+			deletion_requested_at = NULL,
+			updated_at = EXCLUDED.updated_at`,
+		gatewayID, createdAt, changeTypeCreate, generation, now, now, now).Error
+}
+
 // openOrAdvanceWindow opens a new convergence window for a gateway that was
 // converged, or, when a window is already open, advances only the judged
 // generation while preserving the original change type and clock start, so an

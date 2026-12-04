@@ -16,6 +16,10 @@ type GatewayDao interface {
 	// MarkDeletionFinalized records the finalization time on a soft-deleted
 	// gateway, keeping the first time (GTW-DEL-10, GTW-BKP-09).
 	MarkDeletionFinalized(ctx context.Context, id string) error
+	// Reactivate writes a restore's reactivation in the caller's transaction:
+	// the undeleted gateway row, its RoleBindings, and its service-account rows
+	// (GTW-BKP-11).
+	Reactivate(ctx context.Context, gateway *Gateway, bindings []ReactivatedRoleBinding, accounts []ReactivatedServiceAccount) error
 	GetUnscoped(ctx context.Context, id string) (*Gateway, error)
 	Create(ctx context.Context, gateway *Gateway) (*Gateway, error)
 	Replace(ctx context.Context, gateway *Gateway) (*Gateway, error)
@@ -416,4 +420,22 @@ func (d *sqlGatewayDao) MarkDeletionFinalized(ctx context.Context, id string) er
 	g2 := (*d.sessionFactory).New(ctx)
 	return g2.Exec(`UPDATE gateways SET deletion_finalized_at = now()
 		WHERE id = ? AND deleted_at IS NOT NULL AND deletion_finalized_at IS NULL`, id).Error
+}
+
+func (d *sqlGatewayDao) Reactivate(ctx context.Context, gateway *Gateway, bindings []ReactivatedRoleBinding, accounts []ReactivatedServiceAccount) error {
+	g2 := (*d.sessionFactory).New(ctx)
+	if err := reactivateGatewayRow(g2, gateway); err != nil {
+		return err
+	}
+	for _, b := range bindings {
+		if err := restoreRoleBinding(g2, gateway.ID, b); err != nil {
+			return err
+		}
+	}
+	for _, a := range accounts {
+		if err := restoreServiceAccount(g2, gateway.ID, a); err != nil {
+			return err
+		}
+	}
+	return nil
 }

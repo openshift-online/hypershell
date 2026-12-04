@@ -2,7 +2,6 @@ package gatewayBackups
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"gorm.io/gorm"
@@ -30,7 +29,7 @@ type GatewayBackupDao interface {
 	// false when there is none.
 	LiveGateway(ctx context.Context, gatewayID string) (gateway *LiveGateway, found bool, err error)
 	// HasActiveRestore reports whether a GatewayRestore of this backup is in a
-	// non-terminal phase (GTW-BKP-12).
+	// non-terminal phase or has a sandbox rebuild open (GTW-BKP-15).
 	HasActiveRestore(ctx context.Context, backupID string) (bool, error)
 	// Snapshot reads the API-owned items of a live gateway (GTW-BKP-05); found is
 	// false when the gateway is no longer live.
@@ -129,40 +128,30 @@ func (d *sqlGatewayBackupDao) HasActiveRestore(ctx context.Context, backupID str
 	return count > 0, nil
 }
 
+// Snapshot reads the gateway row, its live RoleBindings, and its service-account
+// rows that are not revoked or being deleted, each rendered by PostgreSQL as
+// JSON keyed by column. jsonb columns appear as nested JSON, so the documents
+// are the same under every database driver.
 func (d *sqlGatewayBackupDao) Snapshot(ctx context.Context, gatewayID string) (*Snapshot, bool, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	var record []map[string]interface{}
-	if err := g2.Table("gateways").Where("id = ? AND deleted_at IS NULL", gatewayID).Find(&record).Error; err != nil {
+	var record []string
+	if err := g2.Raw(`SELECT row_to_json(g)::text FROM gateways AS g WHERE g.id = ? AND g.deleted_at IS NULL`, gatewayID).
+		Scan(&record).Error; err != nil {
 		return nil, false, err
 	}
 	if len(record) == 0 {
 		return nil, false, nil
 	}
-	var bindings []map[string]interface{}
-	if err := g2.Table("role_bindings").Where("gateway_id = ? AND deleted_at IS NULL", gatewayID).Find(&bindings).Error; err != nil {
+	var bindings string
+	if err := g2.Raw(`SELECT COALESCE(json_agg(r ORDER BY r.id), '[]'::json)::text FROM role_bindings AS r
+		WHERE r.gateway_id = ? AND r.deleted_at IS NULL`, gatewayID).Scan(&bindings).Error; err != nil {
 		return nil, false, err
 	}
-	var accounts []map[string]interface{}
-	if err := g2.Table("open_shell_gateway_service_accounts").
-		Where("gateway_id = ? AND deleted_at IS NULL AND status NOT IN ('revoking', 'revoked', 'deleting')", gatewayID).
-		Find(&accounts).Error; err != nil {
+	var accounts string
+	if err := g2.Raw(`SELECT COALESCE(json_agg(a ORDER BY a.id), '[]'::json)::text FROM open_shell_gateway_service_accounts AS a
+		WHERE a.gateway_id = ? AND a.deleted_at IS NULL AND a.status NOT IN ('revoking', 'revoked', 'deleting')`, gatewayID).
+		Scan(&accounts).Error; err != nil {
 		return nil, false, err
 	}
-	encode := func(v interface{}) (string, error) {
-		raw, err := json.Marshal(v)
-		return string(raw), err
-	}
-	recordJSON, err := encode(record[0])
-	if err != nil {
-		return nil, false, err
-	}
-	bindingsJSON, err := encode(bindings)
-	if err != nil {
-		return nil, false, err
-	}
-	accountsJSON, err := encode(accounts)
-	if err != nil {
-		return nil, false, err
-	}
-	return &Snapshot{Record: recordJSON, RoleBindings: bindingsJSON, ServiceAccounts: accountsJSON}, true, nil
+	return &Snapshot{Record: record[0], RoleBindings: bindings, ServiceAccounts: accounts}, true, nil
 }

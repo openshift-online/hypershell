@@ -1,62 +1,58 @@
 package gatewayRestores
 
 import (
-	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/serviceAccounts"
 )
 
-func gatewayRestoreToProto(d *GatewayRestore) *pb.GatewayRestore {
-	return &pb.GatewayRestore{
+func gatewayRestoreToProto(r *GatewayRestore) *pb.GatewayRestore {
+	out := &pb.GatewayRestore{
 		Metadata: &pb.ObjectReference{
-			Id:        d.ID,
-			CreatedAt: timestamppb.New(d.CreatedAt),
-			UpdatedAt: timestamppb.New(d.UpdatedAt),
+			Id:        r.ID,
+			CreatedAt: timestamppb.New(r.CreatedAt),
+			UpdatedAt: timestamppb.New(r.UpdatedAt),
 			Kind:      "GatewayRestore",
-			Href:      "/api/hypershell/v1/gateway_restores/" + d.ID,
+			Href:      "/api/hypershell/v1/gateway_restores/" + r.ID,
 		},
-		BackupId:                d.BackupId,
-		TargetCluster:           d.TargetCluster,
-		ClusterId:               d.ClusterId,
-		GatewayId:               d.GatewayId,
-		CreatedBy:               d.CreatedBy,
-		Phase:                   d.Phase,
-		Message:                 d.Message,
-		Checks:                  d.Checks,
-		ProviderSecretsRestored: d.ProviderSecretsRestored,
-		StartedAt: func() *timestamppb.Timestamp {
-			if d.StartedAt != nil {
-				return timestamppb.New(*d.StartedAt)
-			}
-			return nil
-		}(),
-		CompletedAt: func() *timestamppb.Timestamp {
-			if d.CompletedAt != nil {
-				return timestamppb.New(*d.CompletedAt)
-			}
-			return nil
-		}(),
+		BackupId:                r.BackupID,
+		TargetCluster:           r.TargetCluster,
+		ClusterId:               r.ClusterID,
+		GatewayId:               r.GatewayID,
+		CreatedBy:               r.CreatedBy,
+		Phase:                   r.Phase,
+		Message:                 r.Message,
+		ProviderSecretsRestored: r.ProviderSecretsRestored,
+		RebuildSandboxes:        r.RebuildSandboxes,
 	}
+	if r.Checks != nil {
+		out.ChecksJson = *r.Checks
+	}
+	if r.Sandboxes != nil {
+		out.SandboxesJson = *r.Sandboxes
+	}
+	if r.StartedAt != nil {
+		out.StartedAt = timestamppb.New(*r.StartedAt)
+	}
+	if r.CompletedAt != nil {
+		out.CompletedAt = timestamppb.New(*r.CompletedAt)
+	}
+	return out
 }
 
-// gatewayRestorePatchFromProto turns a gRPC update request into the model patch the service applies.
-func gatewayRestorePatchFromProto(req *pb.UpdateGatewayRestoreRequest) *GatewayRestorePatchRequest {
-	patch := &GatewayRestorePatchRequest{}
-	patch.BackupId = req.BackupId
-	patch.TargetCluster = req.TargetCluster
-	patch.ClusterId = req.ClusterId
-	patch.GatewayId = req.GatewayId
-	patch.CreatedBy = req.CreatedBy
-	patch.Phase = req.Phase
-	patch.Message = req.Message
-	patch.Checks = req.Checks
-	patch.ProviderSecretsRestored = req.ProviderSecretsRestored
-	if req.StartedAt != nil {
-		v := req.StartedAt.AsTime()
-		patch.StartedAt = &v
+func restoredClientsToProto(clients []serviceAccounts.RestoredClient) []*pb.RestoredServiceAccount {
+	out := make([]*pb.RestoredServiceAccount, len(clients))
+	for i, c := range clients {
+		out[i] = &pb.RestoredServiceAccount{Id: c.ID, OldSubject: c.OldSubject, NewSubject: c.NewSubject, Status: c.Status}
 	}
-	if req.CompletedAt != nil {
-		v := req.CompletedAt.AsTime()
-		patch.CompletedAt = &v
+	return out
+}
+
+func restoreOutcomesFromProto(accounts []*pb.RestoredServiceAccount) []serviceAccounts.RestoreOutcome {
+	out := make([]serviceAccounts.RestoreOutcome, len(accounts))
+	for i, a := range accounts {
+		out[i] = serviceAccounts.RestoreOutcome{ID: a.GetId(), OldSubject: a.GetOldSubject(), NewSubject: a.GetNewSubject(), Status: a.GetStatus()}
 	}
-	return patch
+	return out
 }
