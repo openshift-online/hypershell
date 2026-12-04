@@ -103,8 +103,8 @@ func (e *RestoreEngine) Handle(ctx context.Context, ev watcher.Event[*pb.Gateway
 		if err != nil {
 			return e.failAfterReactivation(ctx, &restoreRun{r: r}, "reading the backup", err)
 		}
-		if run.accounts, err = e.restoreAccounts(ctx, run); err != nil {
-			return e.failAfterReactivation(ctx, run, "service accounts", err)
+		if run.accounts, err = e.accountOutcomes(ctx, run); err != nil {
+			return err
 		}
 		return e.check(ctx, run)
 	}
@@ -313,15 +313,11 @@ func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) e
 	if err := e.reactivateInQueue(ctx, gatewayID); err != nil {
 		return err
 	}
-	if run.accounts == nil {
-		// A resume after step 5 asks again; the call is idempotent per
-		// restore (GTW-BKP-11).
-		if run.accounts, err = e.restoreAccounts(ctx, run); err != nil {
-			return e.failAfterReactivation(ctx, run, stepNames[totalRestoreSteps], err)
-		}
-	}
 	if err := e.waitReady(ctx, gatewayID); err != nil {
 		return e.failAfterReactivation(ctx, run, "waiting for the gateway to become ready", err)
+	}
+	if run.accounts, err = e.accountOutcomes(ctx, run); err != nil {
+		return err
 	}
 	if err := e.moveGrants(ctx, run); err != nil {
 		return e.failAfterReactivation(ctx, run, "service-account workspace grants", err)
@@ -439,13 +435,59 @@ func (e *RestoreEngine) stepKeycloak(ctx context.Context, run *restoreRun, gw *p
 
 // stepServiceAccounts is step 5: the API server recreates each restored
 // service account's client with its backed-up client ID and secret.
+// An account the API server could not recreate comes back in status error
+// and stays restoring, so the call is retried a few times; recreated
+// accounts are skipped on a retry.
 func (e *RestoreEngine) stepServiceAccounts(ctx context.Context, run *restoreRun, _ *pb.Gateway) error {
-	accounts, err := e.restoreAccounts(ctx, run)
-	if err != nil {
-		return err
+	var failed []string
+	for attempt := 0; attempt < serviceAccountAttempts; attempt++ {
+		if attempt > 0 {
+			if err := sleep(ctx, e.Settings.pollInterval()); err != nil {
+				return err
+			}
+		}
+		accounts, err := e.restoreAccounts(ctx, run)
+		if err != nil {
+			return err
+		}
+		failed = failed[:0]
+		for _, a := range accounts {
+			if a.GetStatus() == accountError {
+				failed = append(failed, a.GetId())
+			}
+		}
+		if len(failed) == 0 {
+			return nil
+		}
 	}
-	run.accounts = accounts
-	return nil
+	return fmt.Errorf("the API server could not recreate the clients of service accounts %s", strings.Join(failed, ", "))
+}
+
+// serviceAccountAttempts bounds RestoreServiceAccountClients retries.
+const serviceAccountAttempts = 5
+
+// accountOutcomes derives each restored account's new subject from the
+// client Keycloak now holds, so a restart after step 5 needs no API call
+// (the API server answers restore calls only in Restoring). An account whose
+// expires_at has passed is expired; one without a client is in error.
+func (e *RestoreEngine) accountOutcomes(ctx context.Context, run *restoreRun) ([]*pb.RestoredServiceAccount, error) {
+	out := make([]*pb.RestoredServiceAccount, 0, len(run.lb.serviceAccounts.Accounts))
+	now := e.Settings.now()
+	for _, a := range run.lb.serviceAccounts.Accounts {
+		subject, found, err := e.Keycloak.ServiceAccountSubject(ctx, a.ClientID)
+		if err != nil {
+			return nil, err
+		}
+		st := accountReady
+		switch {
+		case !found:
+			st = accountError
+		case !a.ExpiresAt.IsZero() && a.ExpiresAt.Before(now):
+			st = accountExpired
+		}
+		out = append(out, &pb.RestoredServiceAccount{Id: a.ID, OldSubject: a.Subject, NewSubject: subject, Status: st})
+	}
+	return out, nil
 }
 
 func (e *RestoreEngine) restoreAccounts(ctx context.Context, run *restoreRun) ([]*pb.RestoredServiceAccount, error) {
@@ -501,6 +543,11 @@ func (e *RestoreEngine) adminSpec(ctx context.Context, run *restoreRun) (default
 // backed-up subject to the subject Keycloak assigned, then records the
 // outcome with the API server (GTW-BKP-12). Adds and removes are idempotent.
 func (e *RestoreEngine) moveGrants(ctx context.Context, run *restoreRun) error {
+	for _, a := range run.accounts {
+		if a.GetStatus() == accountError {
+			return fmt.Errorf("the client of service account %s does not exist", a.GetId())
+		}
+	}
 	moves := grantMoves(run.accounts)
 	if len(moves) > 0 {
 		spec, err := e.adminSpec(ctx, run)

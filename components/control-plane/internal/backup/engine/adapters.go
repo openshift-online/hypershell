@@ -58,7 +58,7 @@ func (c *KubeCluster) ReadJWTKey(ctx context.Context, namespace string) (*backup
 		SigningPEM: secret.Data[jwtSigningKey], PublicPEM: secret.Data[jwtPublicKey], KID: string(secret.Data[jwtKIDKey]),
 	}
 	if len(key.SigningPEM) == 0 || len(key.PublicPEM) == 0 || key.KID == "" {
-		return nil, fmt.Errorf("Secret %s/%s lacks %s, %s, or %s", namespace, JWTSecretName, jwtSigningKey, jwtPublicKey, jwtKIDKey)
+		return nil, fmt.Errorf("secret %s/%s lacks %s, %s, or %s", namespace, JWTSecretName, jwtSigningKey, jwtPublicKey, jwtKIDKey)
 	}
 	return key, nil
 }
@@ -97,7 +97,7 @@ func (c *KubeCluster) WriteJWTKey(ctx context.Context, namespace string, key *ba
 		}
 		return nil
 	}
-	return fmt.Errorf("Secret %s/%s kept changing; retry", namespace, JWTSecretName)
+	return fmt.Errorf("secret %s/%s kept changing; retry", namespace, JWTSecretName)
 }
 
 // KeycloakClients is the production Keycloak port.
@@ -166,6 +166,21 @@ func (k *KeycloakClients) EnsureConsoleClient(ctx context.Context, consoleClient
 		return fmt.Errorf("create console client %s: %w", consoleClientID, err)
 	}
 	return nil
+}
+
+func (k *KeycloakClients) ServiceAccountSubject(ctx context.Context, clientID string) (string, bool, error) {
+	uuid, err := k.ServiceAccounts.LookupClientUUID(ctx, clientID)
+	if err != nil {
+		return "", false, fmt.Errorf("look up service-account client %s: %w", clientID, err)
+	}
+	if uuid == "" {
+		return "", false, nil
+	}
+	subject, err := k.ServiceAccounts.ServiceAccountSubject(ctx, uuid)
+	if err != nil {
+		return "", false, fmt.Errorf("read service-account client %s subject: %w", clientID, err)
+	}
+	return subject, true, nil
 }
 
 // GatewayDatabases is the production Database port over the mounted gateway

@@ -238,6 +238,7 @@ func (c *fakeCluster) WriteJWTKey(_ context.Context, ns string, key *backupcontr
 type fakeKeycloak struct {
 	mu        sync.Mutex
 	clients   map[string]string // clientID -> secret
+	subjects  map[string]string
 	created   []string
 	consoleRU string
 }
@@ -287,6 +288,18 @@ func (k *fakeKeycloak) EnsureConsoleClient(_ context.Context, id, _, redirect, _
 		k.consoleRU = redirect
 	}
 	return nil
+}
+
+func (k *fakeKeycloak) ServiceAccountSubject(_ context.Context, id string) (string, bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if _, ok := k.clients[id]; !ok {
+		return "", false, nil
+	}
+	if s, ok := k.subjects[id]; ok {
+		return s, true, nil
+	}
+	return "new-subject", true, nil
 }
 
 type fakeDatabase struct {

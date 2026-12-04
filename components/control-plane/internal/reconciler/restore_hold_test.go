@@ -54,3 +54,14 @@ func TestGatewayHandleRetriesWhenHoldStateUnknown(t *testing.T) {
 		t.Fatal("an unknown hold state must be retried, not provisioned")
 	}
 }
+
+// A held gateway has no workload, and a failed restore's gateway keeps the
+// status naming it, so the health sweep skips it (GTW-BKP-11). The sweep has
+// no clients here, so touching the gateway would fail the test.
+func TestHealthSweepSkipsHeldGateways(t *testing.T) {
+	hold := restorehold.New(nil)
+	hold.Hold("gw-1", "restore-1")
+	h := &GatewayHealthReconciler{}
+	h.SetRestoreHold(hold)
+	h.reconcileGateways(t.Context(), nil, []*pb.Gateway{{Metadata: &pb.ObjectReference{Id: "gw-1"}}})
+}

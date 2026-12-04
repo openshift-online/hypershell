@@ -432,3 +432,30 @@ func TestHoldsFromRestores(t *testing.T) {
 		t.Fatal("checking start must parse back")
 	}
 }
+
+// RestoreServiceAccountClients reports an account it could not recreate as
+// error and keeps it restoring, so step 5 retries the call.
+func TestRestoreRetriesServiceAccountClients(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	calls := 0
+	created := h.restores.onRestore
+	h.restores.onRestore = func() {
+		calls++
+		if calls == 1 {
+			h.restores.accounts = []*pb.RestoredServiceAccount{{Id: "sa-1", OldSubject: "old-subject", Status: "error"}}
+			return
+		}
+		h.restores.accounts = []*pb.RestoredServiceAccount{{Id: "sa-1", OldSubject: "old-subject", NewSubject: "new-subject", Status: "restoring"}}
+		created()
+	}
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("RestoreServiceAccountClients called %d times, want 2", calls)
+	}
+	if r := h.restores.last(); r.GetPhase() != RestorePhaseSucceeded {
+		t.Fatalf("restore = %s %q", r.GetPhase(), r.GetMessage())
+	}
+}

@@ -44,6 +44,9 @@ type Keycloak interface {
 	// EnsureConsoleClient creates the console client with its backed-up
 	// secret unless it exists.
 	EnsureConsoleClient(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret string) error
+	// ServiceAccountSubject returns the subject Keycloak assigned to a
+	// service-account client, or found=false when the client is missing.
+	ServiceAccountSubject(ctx context.Context, clientID string) (subject string, found bool, err error)
 }
 
 // Database reads and restores database gw_<gatewayID>.
