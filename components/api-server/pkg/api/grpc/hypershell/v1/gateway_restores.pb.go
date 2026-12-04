@@ -48,6 +48,16 @@ type GatewayRestore struct {
 	// (GTW-BKP-13), JSON encoded. Entries in rebuild_state "requested" are
 	// waiting for the destination controller.
 	SandboxesJson string `protobuf:"bytes,14,opt,name=sandboxes_json,json=sandboxesJson,proto3" json:"sandboxes_json,omitempty"`
+	// completed_steps is how many of the restore steps 1 to 5 (GTW-BKP-11) are
+	// complete; a restarted controller resumes from the next one.
+	CompletedSteps int32 `protobuf:"varint,15,opt,name=completed_steps,json=completedSteps,proto3" json:"completed_steps,omitempty"`
+	// checking_started_at is when the restore entered Checking; the checks time
+	// out 15 minutes after it (GTW-BKP-14).
+	CheckingStartedAt *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=checking_started_at,json=checkingStartedAt,proto3" json:"checking_started_at,omitempty"`
+	// holds_gateway is true when the restore failed after its gateway was
+	// reactivated: the gateway's provisioning stays held until the gateway is
+	// deleted (GTW-BKP-11).
+	HoldsGateway  bool `protobuf:"varint,17,opt,name=holds_gateway,json=holdsGateway,proto3" json:"holds_gateway,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -178,6 +188,27 @@ func (x *GatewayRestore) GetSandboxesJson() string {
 		return x.SandboxesJson
 	}
 	return ""
+}
+
+func (x *GatewayRestore) GetCompletedSteps() int32 {
+	if x != nil {
+		return x.CompletedSteps
+	}
+	return 0
+}
+
+func (x *GatewayRestore) GetCheckingStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckingStartedAt
+	}
+	return nil
+}
+
+func (x *GatewayRestore) GetHoldsGateway() bool {
+	if x != nil {
+		return x.HoldsGateway
+	}
+	return false
 }
 
 type GetGatewayRestoreRequest struct {
@@ -500,6 +531,9 @@ type UpdateGatewayRestoreStatusRequest struct {
 	StartedAt               *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
 	CompletedAt             *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
 	SandboxesJson           *string                `protobuf:"bytes,8,opt,name=sandboxes_json,json=sandboxesJson,proto3,oneof" json:"sandboxes_json,omitempty"`
+	CompletedSteps          *int32                 `protobuf:"varint,9,opt,name=completed_steps,json=completedSteps,proto3,oneof" json:"completed_steps,omitempty"`
+	CheckingStartedAt       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=checking_started_at,json=checkingStartedAt,proto3" json:"checking_started_at,omitempty"`
+	HoldsGateway            *bool                  `protobuf:"varint,11,opt,name=holds_gateway,json=holdsGateway,proto3,oneof" json:"holds_gateway,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -588,6 +622,27 @@ func (x *UpdateGatewayRestoreStatusRequest) GetSandboxesJson() string {
 		return *x.SandboxesJson
 	}
 	return ""
+}
+
+func (x *UpdateGatewayRestoreStatusRequest) GetCompletedSteps() int32 {
+	if x != nil && x.CompletedSteps != nil {
+		return *x.CompletedSteps
+	}
+	return 0
+}
+
+func (x *UpdateGatewayRestoreStatusRequest) GetCheckingStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckingStartedAt
+	}
+	return nil
+}
+
+func (x *UpdateGatewayRestoreStatusRequest) GetHoldsGateway() bool {
+	if x != nil && x.HoldsGateway != nil {
+		return *x.HoldsGateway
+	}
+	return false
 }
 
 type UpdateGatewayRestoreStatusResponse struct {
@@ -1013,7 +1068,7 @@ var File_hypershell_v1_gateway_restores_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_gateway_restores_proto_rawDesc = "" +
 	"\n" +
-	"$hypershell/v1/gateway_restores.proto\x12\rhypershell.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1ahypershell/v1/common.proto\"\xe0\x04\n" +
+	"$hypershell/v1/gateway_restores.proto\x12\rhypershell.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1ahypershell/v1/common.proto\"\xfa\x05\n" +
 	"\x0eGatewayRestore\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x1b\n" +
 	"\tbackup_id\x18\x02 \x01(\tR\bbackupId\x12*\n" +
@@ -1034,7 +1089,10 @@ const file_hypershell_v1_gateway_restores_proto_rawDesc = "" +
 	"started_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12=\n" +
 	"\fcompleted_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12+\n" +
 	"\x11rebuild_sandboxes\x18\r \x01(\tR\x10rebuildSandboxes\x12%\n" +
-	"\x0esandboxes_json\x18\x0e \x01(\tR\rsandboxesJsonB\x11\n" +
+	"\x0esandboxes_json\x18\x0e \x01(\tR\rsandboxesJson\x12'\n" +
+	"\x0fcompleted_steps\x18\x0f \x01(\x05R\x0ecompletedSteps\x12J\n" +
+	"\x13checking_started_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\x11checkingStartedAt\x12#\n" +
+	"\rholds_gateway\x18\x11 \x01(\bR\fholdsGatewayB\x11\n" +
 	"\x0f_target_cluster\"*\n" +
 	"\x18GetGatewayRestoreRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"c\n" +
@@ -1057,7 +1115,7 @@ const file_hypershell_v1_gateway_restores_proto_rawDesc = "" +
 	"\x04type\x18\x01 \x01(\x0e2\x18.hypershell.v1.EventTypeR\x04type\x12F\n" +
 	"\x0fgateway_restore\x18\x02 \x01(\v2\x1d.hypershell.v1.GatewayRestoreR\x0egatewayRestore\x12\x1f\n" +
 	"\vresource_id\x18\x03 \x01(\tR\n" +
-	"resourceId\"\xb1\x03\n" +
+	"resourceId\"\xfb\x04\n" +
 	"!UpdateGatewayRestoreStatusRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05phase\x18\x02 \x01(\tR\x05phase\x12\x18\n" +
@@ -1068,10 +1126,16 @@ const file_hypershell_v1_gateway_restores_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12=\n" +
 	"\fcompleted_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12*\n" +
-	"\x0esandboxes_json\x18\b \x01(\tH\x02R\rsandboxesJson\x88\x01\x01B\x0e\n" +
+	"\x0esandboxes_json\x18\b \x01(\tH\x02R\rsandboxesJson\x88\x01\x01\x12,\n" +
+	"\x0fcompleted_steps\x18\t \x01(\x05H\x03R\x0ecompletedSteps\x88\x01\x01\x12J\n" +
+	"\x13checking_started_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\x11checkingStartedAt\x12(\n" +
+	"\rholds_gateway\x18\v \x01(\bH\x04R\fholdsGateway\x88\x01\x01B\x0e\n" +
 	"\f_checks_jsonB\x1c\n" +
 	"\x1a_provider_secrets_restoredB\x11\n" +
-	"\x0f_sandboxes_json\"l\n" +
+	"\x0f_sandboxes_jsonB\x12\n" +
+	"\x10_completed_stepsB\x10\n" +
+	"\x0e_holds_gateway\"l\n" +
 	"\"UpdateGatewayRestoreStatusResponse\x12F\n" +
 	"\x0fgateway_restore\x18\x01 \x01(\v2\x1d.hypershell.v1.GatewayRestoreR\x0egatewayRestore\"\xbc\x01\n" +
 	"\x18ReactivateGatewayRequest\x12\x1d\n" +
@@ -1150,35 +1214,37 @@ var file_hypershell_v1_gateway_restores_proto_depIdxs = []int32{
 	16, // 0: hypershell.v1.GatewayRestore.metadata:type_name -> hypershell.v1.ObjectReference
 	17, // 1: hypershell.v1.GatewayRestore.started_at:type_name -> google.protobuf.Timestamp
 	17, // 2: hypershell.v1.GatewayRestore.completed_at:type_name -> google.protobuf.Timestamp
-	0,  // 3: hypershell.v1.GetGatewayRestoreResponse.gateway_restore:type_name -> hypershell.v1.GatewayRestore
-	0,  // 4: hypershell.v1.ListGatewayRestoresResponse.items:type_name -> hypershell.v1.GatewayRestore
-	18, // 5: hypershell.v1.ListGatewayRestoresResponse.metadata:type_name -> hypershell.v1.ListMeta
-	19, // 6: hypershell.v1.WatchGatewayRestoresResponse.type:type_name -> hypershell.v1.EventType
-	0,  // 7: hypershell.v1.WatchGatewayRestoresResponse.gateway_restore:type_name -> hypershell.v1.GatewayRestore
-	17, // 8: hypershell.v1.UpdateGatewayRestoreStatusRequest.started_at:type_name -> google.protobuf.Timestamp
-	17, // 9: hypershell.v1.UpdateGatewayRestoreStatusRequest.completed_at:type_name -> google.protobuf.Timestamp
-	0,  // 10: hypershell.v1.UpdateGatewayRestoreStatusResponse.gateway_restore:type_name -> hypershell.v1.GatewayRestore
-	12, // 11: hypershell.v1.RestoreServiceAccountClientsResponse.service_accounts:type_name -> hypershell.v1.RestoredServiceAccount
-	12, // 12: hypershell.v1.CompleteRestoredServiceAccountsRequest.service_accounts:type_name -> hypershell.v1.RestoredServiceAccount
-	1,  // 13: hypershell.v1.GatewayRestoreService.GetGatewayRestore:input_type -> hypershell.v1.GetGatewayRestoreRequest
-	3,  // 14: hypershell.v1.GatewayRestoreService.ListGatewayRestores:input_type -> hypershell.v1.ListGatewayRestoresRequest
-	5,  // 15: hypershell.v1.GatewayRestoreService.WatchGatewayRestores:input_type -> hypershell.v1.WatchGatewayRestoresRequest
-	7,  // 16: hypershell.v1.GatewayRestoreService.UpdateGatewayRestoreStatus:input_type -> hypershell.v1.UpdateGatewayRestoreStatusRequest
-	9,  // 17: hypershell.v1.GatewayRestoreService.ReactivateGateway:input_type -> hypershell.v1.ReactivateGatewayRequest
-	11, // 18: hypershell.v1.GatewayRestoreService.RestoreServiceAccountClients:input_type -> hypershell.v1.RestoreServiceAccountClientsRequest
-	14, // 19: hypershell.v1.GatewayRestoreService.CompleteRestoredServiceAccounts:input_type -> hypershell.v1.CompleteRestoredServiceAccountsRequest
-	2,  // 20: hypershell.v1.GatewayRestoreService.GetGatewayRestore:output_type -> hypershell.v1.GetGatewayRestoreResponse
-	4,  // 21: hypershell.v1.GatewayRestoreService.ListGatewayRestores:output_type -> hypershell.v1.ListGatewayRestoresResponse
-	6,  // 22: hypershell.v1.GatewayRestoreService.WatchGatewayRestores:output_type -> hypershell.v1.WatchGatewayRestoresResponse
-	8,  // 23: hypershell.v1.GatewayRestoreService.UpdateGatewayRestoreStatus:output_type -> hypershell.v1.UpdateGatewayRestoreStatusResponse
-	10, // 24: hypershell.v1.GatewayRestoreService.ReactivateGateway:output_type -> hypershell.v1.ReactivateGatewayResponse
-	13, // 25: hypershell.v1.GatewayRestoreService.RestoreServiceAccountClients:output_type -> hypershell.v1.RestoreServiceAccountClientsResponse
-	15, // 26: hypershell.v1.GatewayRestoreService.CompleteRestoredServiceAccounts:output_type -> hypershell.v1.CompleteRestoredServiceAccountsResponse
-	20, // [20:27] is the sub-list for method output_type
-	13, // [13:20] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	17, // 3: hypershell.v1.GatewayRestore.checking_started_at:type_name -> google.protobuf.Timestamp
+	0,  // 4: hypershell.v1.GetGatewayRestoreResponse.gateway_restore:type_name -> hypershell.v1.GatewayRestore
+	0,  // 5: hypershell.v1.ListGatewayRestoresResponse.items:type_name -> hypershell.v1.GatewayRestore
+	18, // 6: hypershell.v1.ListGatewayRestoresResponse.metadata:type_name -> hypershell.v1.ListMeta
+	19, // 7: hypershell.v1.WatchGatewayRestoresResponse.type:type_name -> hypershell.v1.EventType
+	0,  // 8: hypershell.v1.WatchGatewayRestoresResponse.gateway_restore:type_name -> hypershell.v1.GatewayRestore
+	17, // 9: hypershell.v1.UpdateGatewayRestoreStatusRequest.started_at:type_name -> google.protobuf.Timestamp
+	17, // 10: hypershell.v1.UpdateGatewayRestoreStatusRequest.completed_at:type_name -> google.protobuf.Timestamp
+	17, // 11: hypershell.v1.UpdateGatewayRestoreStatusRequest.checking_started_at:type_name -> google.protobuf.Timestamp
+	0,  // 12: hypershell.v1.UpdateGatewayRestoreStatusResponse.gateway_restore:type_name -> hypershell.v1.GatewayRestore
+	12, // 13: hypershell.v1.RestoreServiceAccountClientsResponse.service_accounts:type_name -> hypershell.v1.RestoredServiceAccount
+	12, // 14: hypershell.v1.CompleteRestoredServiceAccountsRequest.service_accounts:type_name -> hypershell.v1.RestoredServiceAccount
+	1,  // 15: hypershell.v1.GatewayRestoreService.GetGatewayRestore:input_type -> hypershell.v1.GetGatewayRestoreRequest
+	3,  // 16: hypershell.v1.GatewayRestoreService.ListGatewayRestores:input_type -> hypershell.v1.ListGatewayRestoresRequest
+	5,  // 17: hypershell.v1.GatewayRestoreService.WatchGatewayRestores:input_type -> hypershell.v1.WatchGatewayRestoresRequest
+	7,  // 18: hypershell.v1.GatewayRestoreService.UpdateGatewayRestoreStatus:input_type -> hypershell.v1.UpdateGatewayRestoreStatusRequest
+	9,  // 19: hypershell.v1.GatewayRestoreService.ReactivateGateway:input_type -> hypershell.v1.ReactivateGatewayRequest
+	11, // 20: hypershell.v1.GatewayRestoreService.RestoreServiceAccountClients:input_type -> hypershell.v1.RestoreServiceAccountClientsRequest
+	14, // 21: hypershell.v1.GatewayRestoreService.CompleteRestoredServiceAccounts:input_type -> hypershell.v1.CompleteRestoredServiceAccountsRequest
+	2,  // 22: hypershell.v1.GatewayRestoreService.GetGatewayRestore:output_type -> hypershell.v1.GetGatewayRestoreResponse
+	4,  // 23: hypershell.v1.GatewayRestoreService.ListGatewayRestores:output_type -> hypershell.v1.ListGatewayRestoresResponse
+	6,  // 24: hypershell.v1.GatewayRestoreService.WatchGatewayRestores:output_type -> hypershell.v1.WatchGatewayRestoresResponse
+	8,  // 25: hypershell.v1.GatewayRestoreService.UpdateGatewayRestoreStatus:output_type -> hypershell.v1.UpdateGatewayRestoreStatusResponse
+	10, // 26: hypershell.v1.GatewayRestoreService.ReactivateGateway:output_type -> hypershell.v1.ReactivateGatewayResponse
+	13, // 27: hypershell.v1.GatewayRestoreService.RestoreServiceAccountClients:output_type -> hypershell.v1.RestoreServiceAccountClientsResponse
+	15, // 28: hypershell.v1.GatewayRestoreService.CompleteRestoredServiceAccounts:output_type -> hypershell.v1.CompleteRestoredServiceAccountsResponse
+	22, // [22:29] is the sub-list for method output_type
+	15, // [15:22] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_hypershell_v1_gateway_restores_proto_init() }

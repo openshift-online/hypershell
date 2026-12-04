@@ -97,7 +97,7 @@ func (e *RestoreEngine) Handle(ctx context.Context, ev watcher.Event[*pb.Gateway
 		if err != nil {
 			return e.failAfterReactivation(ctx, &restoreRun{r: r}, "reading the backup", err)
 		}
-		return e.resume(ctx, run, completedStep(r.GetMessage()))
+		return e.resume(ctx, run, completedSteps(r))
 	case RestorePhaseChecking:
 		run, err := e.reload(ctx, r)
 		if err != nil {
@@ -157,6 +157,15 @@ func (e *RestoreEngine) update(ctx context.Context, r *pb.GatewayRestore, req *p
 		}
 		if req.ProviderSecretsRestored != nil {
 			r.ProviderSecretsRestored = *req.ProviderSecretsRestored
+		}
+		if req.CompletedSteps != nil {
+			r.CompletedSteps = *req.CompletedSteps
+		}
+		if req.CheckingStartedAt != nil {
+			r.CheckingStartedAt = req.CheckingStartedAt
+		}
+		if req.HoldsGateway != nil {
+			r.HoldsGateway = *req.HoldsGateway
 		}
 	}
 	if phaseChanged {
@@ -310,7 +319,10 @@ func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) e
 			// reads step 5 never finds the gateway still held in process.
 			e.Hold.Release(gatewayID, restoreID)
 		}
-		if err := e.setMessage(ctx, r, stepMessage(n, run.note)); err != nil {
+		steps := int32(n)
+		if err := e.update(ctx, r, &pb.UpdateGatewayRestoreStatusRequest{
+			Phase: r.GetPhase(), Message: stepMessage(n, run.note), CompletedSteps: &steps,
+		}); err != nil {
 			return err
 		}
 	}
@@ -333,7 +345,8 @@ func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) e
 		return e.failAfterReactivation(ctx, run, "listing sandboxes", err)
 	}
 	if err := e.update(ctx, r, &pb.UpdateGatewayRestoreStatusRequest{
-		Phase: RestorePhaseChecking, Message: checkingMessage(e.Settings.now(), run.note), SandboxesJson: &sandboxes,
+		Phase: RestorePhaseChecking, Message: withNote("Checking the restored gateway", run.note), SandboxesJson: &sandboxes,
+		CheckingStartedAt: timestamppb.New(e.Settings.now()),
 	}); err != nil {
 		return err
 	}
@@ -663,7 +676,7 @@ func (e *RestoreEngine) failAfterReactivation(ctx context.Context, run *restoreR
 	r := run.r
 	restoreID, gatewayID := r.GetMetadata().GetId(), r.GetGatewayId()
 	e.Hold.Hold(gatewayID, restoreID)
-	message := fmt.Sprintf("restore failed at %s: %v; %s", step, cause, heldMarker)
+	message := fmt.Sprintf("restore failed at %s: %v; %s", step, cause, heldNote)
 	var errs []error
 	gatewayStatus := fmt.Sprintf("Restore %s failed at %s", restoreID, step)
 	if _, err := e.Gateways.UpdateGateway(ctx, &pb.UpdateGatewayRequest{Id: gatewayID, Status: &gatewayStatus}); err != nil && status.Code(err) != codes.NotFound {
@@ -680,8 +693,9 @@ func (e *RestoreEngine) failAfterReactivation(ctx context.Context, run *restoreR
 		slog.ErrorContext(ctx, "Recording a failed restore was incomplete", "restore_id", restoreID, "gateway_id", gatewayID, "error", errors.Join(errs...))
 		message += fmt.Sprintf(" (recording the failure was incomplete: %v)", errors.Join(errs...))
 	}
+	holds := true
 	if err := e.update(ctx, r, &pb.UpdateGatewayRestoreStatusRequest{
-		Phase: RestorePhaseFailed, Message: message, CompletedAt: timestamppb.New(e.Settings.now()),
+		Phase: RestorePhaseFailed, Message: message, CompletedAt: timestamppb.New(e.Settings.now()), HoldsGateway: &holds,
 	}); err != nil {
 		return err
 	}

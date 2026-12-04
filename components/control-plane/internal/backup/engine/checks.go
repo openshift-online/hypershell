@@ -23,9 +23,9 @@ const RebuildSandboxesAll = "all"
 // since the restore entered Checking, then sets Succeeded or Failed.
 func (e *RestoreEngine) check(ctx context.Context, run *restoreRun) error {
 	r := run.r
-	started, ok := checkingStarted(r.GetMessage())
-	if !ok {
-		started = e.Settings.now()
+	started := e.Settings.now()
+	if r.GetCheckingStartedAt() != nil {
+		started = r.GetCheckingStartedAt().AsTime()
 	}
 	deadline := started.Add(e.Settings.checksTimeout())
 	for {

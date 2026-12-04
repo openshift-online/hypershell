@@ -93,7 +93,18 @@ type GatewayRestore struct {
 	Sandboxes   *string    `json:"sandboxes" gorm:"column:sandboxes;type:jsonb"`
 	StartedAt   *time.Time `json:"started_at" gorm:"column:started_at"`
 	CompletedAt *time.Time `json:"completed_at" gorm:"column:completed_at"`
+	// CompletedSteps is how many of the restore steps 1 to 5 are complete
+	// (GTW-BKP-11); the controller resumes from the next one after a restart.
+	CompletedSteps int32 `json:"completed_steps" gorm:"column:completed_steps;not null;default:0"`
+	// CheckingStartedAt is when the restore entered Checking (GTW-BKP-14).
+	CheckingStartedAt *time.Time `json:"checking_started_at" gorm:"column:checking_started_at"`
+	// HoldsGateway is true when the restore failed after its gateway was
+	// reactivated; the gateway stays held until it is deleted (GTW-BKP-11).
+	HoldsGateway bool `json:"holds_gateway" gorm:"column:holds_gateway;not null;default:false"`
 }
+
+// MaxCompletedSteps is the number of restore steps of GTW-BKP-11.
+const MaxCompletedSteps = 5
 
 // TableName pins the clean snake_case table name.
 func (GatewayRestore) TableName() string { return "gateway_restores" }

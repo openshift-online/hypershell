@@ -152,6 +152,15 @@ func (f *fakeRestores) UpdateGatewayRestoreStatus(_ context.Context, in *pb.Upda
 	if in.ProviderSecretsRestored != nil {
 		r.ProviderSecretsRestored = in.GetProviderSecretsRestored()
 	}
+	if in.CompletedSteps != nil {
+		r.CompletedSteps = in.GetCompletedSteps()
+	}
+	if in.CheckingStartedAt != nil {
+		r.CheckingStartedAt = in.GetCheckingStartedAt()
+	}
+	if in.HoldsGateway != nil {
+		r.HoldsGateway = in.GetHoldsGateway()
+	}
 	return &pb.UpdateGatewayRestoreStatusResponse{GatewayRestore: proto.Clone(r).(*pb.GatewayRestore)}, nil
 }
 

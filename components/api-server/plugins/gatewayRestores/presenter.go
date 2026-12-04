@@ -29,6 +29,9 @@ func PresentGatewayRestore(r *GatewayRestore) openapi.GatewayRestore {
 		Sandboxes:               []openapi.GatewayRestoreSandbox{},
 		StartedAt:               r.StartedAt,
 		CompletedAt:             r.CompletedAt,
+		CompletedSteps:          openapi.PtrInt32(r.CompletedSteps),
+		CheckingStartedAt:       r.CheckingStartedAt,
+		HoldsGateway:            openapi.PtrBool(r.HoldsGateway),
 	}
 	if r.Checks != nil && *r.Checks != "" {
 		var checks []openapi.GatewayRestoreCheck

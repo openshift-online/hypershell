@@ -93,6 +93,12 @@ func (h *gatewayRestoreGRPCHandler) UpdateGatewayRestoreStatus(ctx context.Conte
 		Checks:                  req.ChecksJson,
 		ProviderSecretsRestored: req.ProviderSecretsRestored,
 		Sandboxes:               req.SandboxesJson,
+		CompletedSteps:          req.CompletedSteps,
+		HoldsGateway:            req.HoldsGateway,
+	}
+	if req.CheckingStartedAt != nil {
+		t := req.CheckingStartedAt.AsTime()
+		update.CheckingStartedAt = &t
 	}
 	if req.StartedAt != nil {
 		t := req.StartedAt.AsTime()

@@ -1481,6 +1481,13 @@
           "type": "string"
         },
         {
+          "property": "checking_started_at",
+          "label": "CHECKING STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "cluster_id",
           "label": "CLUSTER ID",
           "priority": 0,
@@ -1492,6 +1499,13 @@
           "priority": 0,
           "type": "string",
           "format": "date-time"
+        },
+        {
+          "property": "completed_steps",
+          "label": "COMPLETED STEPS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
         },
         {
           "property": "created_at",
@@ -1511,6 +1525,12 @@
           "label": "GATEWAY ID",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "holds_gateway",
+          "label": "HOLDS GATEWAY",
+          "priority": 0,
+          "type": "boolean"
         },
         {
           "property": "href",
@@ -1601,6 +1621,13 @@
           "type": "string"
         },
         {
+          "property": "checking_started_at",
+          "label": "CHECKING STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "cluster_id",
           "label": "CLUSTER ID",
           "priority": 0,
@@ -1612,6 +1639,13 @@
           "priority": 0,
           "type": "string",
           "format": "date-time"
+        },
+        {
+          "property": "completed_steps",
+          "label": "COMPLETED STEPS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
         },
         {
           "property": "created_at",
@@ -1631,6 +1665,12 @@
           "label": "GATEWAY ID",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "holds_gateway",
+          "label": "HOLDS GATEWAY",
+          "priority": 0,
+          "type": "boolean"
         },
         {
           "property": "href",
@@ -4068,6 +4108,13 @@
           "type": "string"
         },
         {
+          "property": "checking_started_at",
+          "label": "CHECKING STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "cluster_id",
           "label": "CLUSTER ID",
           "priority": 0,
@@ -4079,6 +4126,13 @@
           "priority": 0,
           "type": "string",
           "format": "date-time"
+        },
+        {
+          "property": "completed_steps",
+          "label": "COMPLETED STEPS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
         },
         {
           "property": "created_at",
@@ -4098,6 +4152,12 @@
           "label": "GATEWAY ID",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "holds_gateway",
+          "label": "HOLDS GATEWAY",
+          "priority": 0,
+          "type": "boolean"
         },
         {
           "property": "href",

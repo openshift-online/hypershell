@@ -3,10 +3,12 @@ package gatewayRestores_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	. "github.com/onsi/gomega"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayBackups"
@@ -104,4 +106,49 @@ func TestGatewayRestoreStatusRejectsDisallowedTransitions(t *testing.T) {
 	Expect(err).NotTo(HaveOccurred())
 	_, err = rc.UpdateGatewayRestoreStatus(ctx, &pb.UpdateGatewayRestoreStatusRequest{Id: failedRestore.ID, Phase: gatewayRestores.PhaseFailed})
 	expectRejected(err, gatewayRestores.PhaseFailed, gatewayRestores.PhaseFailed)
+}
+
+// The structured restore progress round-trips through gRPC and REST, and the
+// API server keeps it consistent: completed_steps stays in 0..5 and never goes
+// back, and only a Failed restore can hold its gateway.
+func TestGatewayRestoreProgressFields(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	f := newRestoreFixture(t, true)
+	restore := createRestore(f, f.a)
+	rc := restoreClient(t, h)
+	ctx := context.Background()
+	setPhase(rc, restore.ID, gatewayRestores.PhaseRestoring)
+	steps := func(n int32) *int32 { return &n }
+	update := func(req *pb.UpdateGatewayRestoreStatusRequest) (*pb.GatewayRestore, error) {
+		req.Id = restore.ID
+		resp, err := rc.UpdateGatewayRestoreStatus(ctx, req)
+		return resp.GetGatewayRestore(), err
+	}
+
+	got, err := update(&pb.UpdateGatewayRestoreStatusRequest{Phase: gatewayRestores.PhaseRestoring, CompletedSteps: steps(3)})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(got.GetCompletedSteps()).To(Equal(int32(3)))
+	_, err = update(&pb.UpdateGatewayRestoreStatusRequest{Phase: gatewayRestores.PhaseRestoring, CompletedSteps: steps(2)})
+	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition), "completed_steps went back: %v", err)
+	_, err = update(&pb.UpdateGatewayRestoreStatusRequest{Phase: gatewayRestores.PhaseRestoring, CompletedSteps: steps(6)})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "completed_steps out of range: %v", err)
+	holds := true
+	_, err = update(&pb.UpdateGatewayRestoreStatusRequest{Phase: gatewayRestores.PhaseRestoring, HoldsGateway: &holds})
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "a Restoring restore cannot hold its gateway: %v", err)
+
+	started := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	got, err = update(&pb.UpdateGatewayRestoreStatusRequest{Phase: gatewayRestores.PhaseChecking, CompletedSteps: steps(5), CheckingStartedAt: timestamppb.New(started)})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(got.GetCheckingStartedAt().AsTime()).To(BeTemporally("==", started))
+	got, err = update(&pb.UpdateGatewayRestoreStatusRequest{Phase: gatewayRestores.PhaseFailed, HoldsGateway: &holds})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(got.GetHoldsGateway()).To(BeTrue())
+	Expect(got.GetCompletedSteps()).To(Equal(int32(5)), "an update without completed_steps keeps it")
+
+	rest := h.NewAuthenticatedContext(h.NewRandAccount())
+	presented, _, err := client.DefaultAPI.GetGatewayRestore(rest, restore.ID).Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(presented.GetCompletedSteps()).To(Equal(int32(5)))
+	Expect(presented.GetCheckingStartedAt()).To(BeTemporally("==", started))
+	Expect(presented.GetHoldsGateway()).To(BeTrue())
 }

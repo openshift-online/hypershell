@@ -51,6 +51,11 @@ type StatusUpdate struct {
 	Sandboxes               *string
 	StartedAt               *time.Time
 	CompletedAt             *time.Time
+	// CompletedSteps, CheckingStartedAt, and HoldsGateway are the structured
+	// restore progress (GTW-BKP-11, GTW-BKP-14); nil keeps the stored value.
+	CompletedSteps    *int32
+	CheckingStartedAt *time.Time
+	HoldsGateway      *bool
 }
 
 // Dependencies are the services a restore uses, resolved per call so they
@@ -315,6 +320,9 @@ func (s *sqlGatewayRestoreService) UpdateStatus(ctx context.Context, id string, 
 		}
 		found.Sandboxes = merged
 	}
+	if svcErr := applyProgress(found, update); svcErr != nil {
+		return nil, svcErr
+	}
 	becameFailed := update.Phase == PhaseFailed && found.Phase != PhaseFailed
 	found.Phase = update.Phase
 	found.Message = update.Message
@@ -346,6 +354,32 @@ func (s *sqlGatewayRestoreService) UpdateStatus(ctx context.Context, id string, 
 		return nil, svcErr
 	}
 	return updated, nil
+}
+
+// applyProgress validates and applies the structured restore progress:
+// completed_steps stays between 0 and 5 and never goes back, and only a
+// Failed restore holds its gateway.
+func applyProgress(found *GatewayRestore, update StatusUpdate) *errors.ServiceError {
+	if update.CompletedSteps != nil {
+		steps := *update.CompletedSteps
+		if steps < 0 || steps > MaxCompletedSteps {
+			return errors.Validation("completed_steps must be between 0 and %d", MaxCompletedSteps)
+		}
+		if steps < found.CompletedSteps {
+			return errors.Conflict("restore %s has completed %d steps; completed_steps cannot go back to %d", found.ID, found.CompletedSteps, steps)
+		}
+		found.CompletedSteps = steps
+	}
+	if update.CheckingStartedAt != nil {
+		found.CheckingStartedAt = update.CheckingStartedAt
+	}
+	if update.HoldsGateway != nil {
+		if *update.HoldsGateway && update.Phase != PhaseFailed {
+			return errors.Validation("only a %s restore can hold its gateway", PhaseFailed)
+		}
+		found.HoldsGateway = *update.HoldsGateway
+	}
+	return nil
 }
 
 // updateSucceededSandboxes applies a status write-back to a Succeeded restore:
@@ -447,10 +481,10 @@ func (s *sqlGatewayRestoreService) RequestRebuild(ctx context.Context, id string
 }
 
 // Delete soft-deletes a restore in a terminal phase with no sandbox rebuild
-// open (GTW-BKP-15). It refuses the newest Failed restore of a gateway that is
-// live: that restore failed after reactivation and is what holds the gateway's
-// provisioning across a controller restart (GTW-BKP-11), so it can be deleted
-// only after the gateway is.
+// open (GTW-BKP-15). It refuses a Failed restore that holds its gateway
+// (holds_gateway) while the gateway is live and no newer restore of it exists:
+// that restore is what holds the gateway's provisioning across a controller
+// restart (GTW-BKP-11), so it can be deleted only after the gateway is.
 func (s *sqlGatewayRestoreService) Delete(ctx context.Context, id string) *errors.ServiceError {
 	restore, svcErr := s.Get(ctx, id)
 	if svcErr != nil {
@@ -459,7 +493,7 @@ func (s *sqlGatewayRestoreService) Delete(ctx context.Context, id string) *error
 	if !IsTerminalPhase(restore.Phase) {
 		return errors.Conflict("restore %s is %s; it can be deleted only when it is %s or %s", id, restore.Phase, PhaseSucceeded, PhaseFailed)
 	}
-	if restore.Phase == PhaseFailed {
+	if restore.Phase == PhaseFailed && restore.HoldsGateway {
 		if svcErr := s.requireHoldReleased(ctx, restore); svcErr != nil {
 			return svcErr
 		}
