@@ -55,7 +55,13 @@ func (s *Server) Provision(ctx context.Context, request *pb.ProvisionRequest) (*
 	if request.GetSpec() == nil {
 		return nil, status.Error(codes.InvalidArgument, "service-account specification is required")
 	}
-	provisioned, err := s.provider.ProvisionServiceAccount(ctx, specFromProto(request.GetSpec()))
+	spec := specFromProto(request.GetSpec())
+	// A gateway restore recreates a service account's client with its
+	// backed-up secret, and an expired one disabled without a token check
+	// (GTW-BKP-11 step 5). The secret is never logged.
+	spec.ClientSecret = request.GetClientSecret()
+	spec.Disabled = request.GetDisabled()
+	provisioned, err := s.provider.ProvisionServiceAccount(ctx, spec)
 	if err != nil {
 		return nil, providerError(err)
 	}
