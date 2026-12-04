@@ -103,11 +103,17 @@ func phaseSamples(in deliveryInput, pl placement, groups []envGroup) map[string]
 	}
 
 	// Release and GitOps update: one run per bundle. A group: one run per
-	// bundle's promotion through it.
+	// bundle's promotion through it. in.bundles is oldest first.
+	var prev *Release
+	var lastPublished time.Time
 	for _, b := range in.bundles {
 		published := bundlePublished(in, b)
-		if releaseStart := policiesDone(in, b.ManifestsRev); !releaseStart.IsZero() {
+		if releaseStart := releaseStart(in, b, prev, lastPublished, published); !releaseStart.IsZero() {
 			add(stageRelease, releaseStart, published)
+		}
+		prev = b
+		if published.After(lastPublished) {
+			lastPublished = published
 		}
 		var locked time.Time
 		for i := len(in.lockCommits) - 1; i >= 0; i-- {
@@ -223,16 +229,32 @@ func bundlePublished(in deliveryInput, b *Release) time.Time {
 	return t
 }
 
-// policiesDone is when the release of a bundle could start: the latest passed
-// policy check on the bundle's manifests revision commit, or zero when unknown.
-func policiesDone(in deliveryInput, rev string) time.Time {
+// releaseStart is when the Konflux managed release that published bundle b
+// started, or zero when b is not a Release run (FLT-DLV-09): a re-cut of prev,
+// a bundle whose start is unknown, or one whose start an earlier bundle,
+// published at lastPublished, already answered.
+func releaseStart(in deliveryInput, b, prev *Release, lastPublished, published time.Time) time.Time {
+	if prev != nil && sameComponents(prev.Components, b.Components) {
+		return time.Time{}
+	}
+	start := policiesDone(in, b.ManifestsRev, published)
+	if start.IsZero() || !lastPublished.Before(start) {
+		return time.Time{}
+	}
+	return start
+}
+
+// policiesDone is when the release of a bundle published at by could start:
+// the latest passed policy check on the bundle's manifests revision commit
+// that completed by then, or zero when unknown.
+func policiesDone(in deliveryInput, rev string, by time.Time) time.Time {
 	var latest time.Time
 	_, policies := classifyChecks(in.checks[rev])
 	for _, p := range policies {
 		if checkState(p.run) != StagePassed {
 			continue
 		}
-		if t, ok := parseTime(p.run.CompletedAt); ok && t.After(latest) {
+		if t, ok := parseTime(p.run.CompletedAt); ok && !t.After(by) && t.After(latest) {
 			latest = t
 		}
 	}

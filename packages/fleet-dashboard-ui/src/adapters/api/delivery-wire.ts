@@ -13,6 +13,8 @@ import {
   type DeliveryImageCheck,
   type DeliveryNow,
   type DeliveryNextEvent,
+  type DeliveryQueue,
+  type DeliveryQueueState,
   type DeliveryPartly,
   type DeliveryRestart,
   type DeliveryTrainBundle,
@@ -267,6 +269,54 @@ interface WireNow {
         readonly at?: string;
       }[]
     | null;
+  readonly queue?: {
+    readonly entries?:
+      | readonly {
+          readonly number?: number;
+          readonly title?: string;
+          readonly url?: string;
+          readonly author?: string;
+          readonly state?: string;
+          readonly detail?: string;
+          readonly since?: string;
+        }[]
+      | null;
+    readonly omitted?: number;
+  } | null;
+}
+
+const QUEUE_STATES: readonly DeliveryQueueState[] = [
+  "checking",
+  "queued",
+  "waiting",
+  "dequeued",
+  "unknown",
+];
+
+function mapQueue(raw: WireNow["queue"]): DeliveryQueue | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  return {
+    entries: (raw.entries ?? []).flatMap((e) =>
+      e.number
+        ? [
+            {
+              number: e.number,
+              title: e.title ?? "",
+              url: str(e.url),
+              author: str(e.author),
+              state: (QUEUE_STATES as readonly string[]).includes(e.state ?? "")
+                ? (e.state as DeliveryQueueState)
+                : "unknown",
+              detail: str(e.detail),
+              since: str(e.since),
+            },
+          ]
+        : [],
+    ),
+    omitted: Math.max(0, raw.omitted ?? 0),
+  };
 }
 
 interface WireDelivery {
@@ -510,6 +560,7 @@ function mapNow(raw: WireNow | null | undefined): DeliveryNow {
           ]
         : [],
     ),
+    queue: mapQueue(raw?.queue),
   };
 }
 

@@ -155,6 +155,58 @@ func TestPhaseSamplesOncePerBundle(t *testing.T) {
 	}
 }
 
+// policyPass is a passed policy check run of component that completed at hm.
+func policyPass(component, hm string) CheckRun {
+	return CheckRun{Name: "Konflux / demo-main-enterprise-contract / " + component, App: "konflux",
+		Status: "completed", Conclusion: "neutral", CompletedAt: "2026-11-01T" + hm + ":00Z"}
+}
+
+func releaseMinutes(runs []phaseRun) []int {
+	out := make([]int, len(runs))
+	for i, r := range runs {
+		out[i] = int(r.dur.Minutes())
+	}
+	return out
+}
+
+func TestReleaseSamplesSkipRecut(t *testing.T) {
+	// Verifies: FLT-DLV-09.07
+	comps := map[string]string{"demo-api-main": "c1", "demo-web-main": "c1"}
+	in := deliveryInput{
+		bundles: []*Release{
+			{Tag: "b1", Digest: "sha256:b1", Date: "2026-11-01T10:01:00Z", ManifestsRev: "c1", Components: comps},
+			{Tag: "b2", Digest: "sha256:b2", Date: "2026-11-01T19:01:00Z", ManifestsRev: "c1", Components: comps},
+		},
+		published: map[string]time.Time{"b1": at("10:03"), "b2": at("19:03")},
+		checks:    map[string][]CheckRun{"c1": {policyPass("demo-api-main", "09:58"), policyPass("demo-web-main", "10:00")}},
+	}
+	got := releaseMinutes(phaseSamples(in, placement{}, nil)[stageRelease])
+	if !slices.Equal(got, []int{3}) {
+		t.Errorf("Release runs = %v min, want only B1's 3 min run: B2 is a re-cut", got)
+	}
+}
+
+func TestReleaseSamplesStartBeforePublication(t *testing.T) {
+	// Verifies: FLT-DLV-09.08
+	in := deliveryInput{
+		bundles: []*Release{
+			{Tag: "b1", Digest: "sha256:b1", Date: "2026-11-01T10:01:00Z", ManifestsRev: "c1",
+				Components: map[string]string{"demo-api-main": "c1", "demo-web-main": "c0"}},
+			{Tag: "b2", Digest: "sha256:b2", Date: "2026-11-01T10:05:00Z", ManifestsRev: "c1",
+				Components: map[string]string{"demo-api-main": "c1", "demo-web-main": "c1"}},
+			// B3 adds no policy pass of its own: the 10:05 pass already made B2.
+			{Tag: "b3", Digest: "sha256:b3", Date: "2026-11-01T12:00:00Z", ManifestsRev: "c1",
+				Components: map[string]string{"demo-api-main": "c1", "demo-web-main": "c1", "demo-cli-main": "c0"}},
+		},
+		published: map[string]time.Time{"b1": at("10:02"), "b2": at("10:06"), "b3": at("12:02")},
+		checks:    map[string][]CheckRun{"c1": {policyPass("demo-api-main", "10:00"), policyPass("demo-web-main", "10:05")}},
+	}
+	got := releaseMinutes(phaseSamples(in, placement{}, nil)[stageRelease])
+	if !slices.Equal(got, []int{2, 1}) {
+		t.Errorf("Release runs = %v min, want [2 1]: each from the latest pass before its own publication, and none for B3", got)
+	}
+}
+
 func TestStageOverdue(t *testing.T) {
 	// Verifies: FLT-DLV-04.01, FLT-DLV-04.02
 	slowest := int64(14 * 60)
