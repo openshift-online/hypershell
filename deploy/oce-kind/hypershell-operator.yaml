@@ -15,6 +15,16 @@ spec:
               value: hypershell.io/gateway
             - name: GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS
               value: openshell-sandbox
+            # The same list the operator JSON above carries, set
+            # deployment-wide as well, so a `managed` gateway on this
+            # environment (OCE's `service` integration mode) renders
+            # `allowed_pod_labels` without a hand patch (OSG-CORE-21). OCE's
+            # required list; keep it equal to
+            # deploy/components/oce-sandbox-pod-labels/controller.yaml, which
+            # render_test.sh checks. An operator gateway unions the two, so this
+            # adds nothing to the operator gateway above.
+            - name: GATEWAY_ALLOWED_POD_LABELS
+              value: "openclaw.dev/*,app.kubernetes.io/name,app.kubernetes.io/managed-by"
 ---
 apiVersion: apps/v1
 kind: Deployment
