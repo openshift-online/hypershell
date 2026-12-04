@@ -2385,9 +2385,9 @@ SHALL be authorized as follows:
   `started_at`, `completed_at`). It SHALL NOT create or delete them, nor change
   their `cluster_id`, `gateway_id`, `backup_id`, or `target_cluster`.
 - The control-plane identity SHALL be authorized to reactivate a deleted gateway
-  (GTW-BKP-11), and to record restored service accounts' new subjects
-  (GTW-BKP-12), only for a GatewayRestore in phase `Restoring` or `Checking` whose
-  `cluster_id` is its own cluster, and only for that restore's `gateway_id`.
+  (GTW-BKP-11), and to record restored service accounts' new client UUIDs and
+  subjects (GTW-BKP-11, GTW-BKP-12), only for a GatewayRestore in phase `Restoring`
+  whose `cluster_id` is its own cluster, and only for that restore's `gateway_id`.
 - To run a backup the control-plane identity SHALL read the API-owned items of a
   GatewayBackup in phase `Running` whose `cluster_id` is its own cluster (the
   gateway record, its RoleBindings, and its service accounts).

@@ -1050,7 +1050,7 @@ The service-account create request MAY set `skip_default_workspace_bootstrap` to
 
 HyperShell SHALL return the non-secret subject. UI and CLI output SHALL label it as the service-account subject and state whether automatic `default` workspace membership was added. The UI SHALL keep the subject available with a copy action after the one-time client-secret view closes.
 
-Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap. The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
+Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap, with one exception: a gateway restore moves a restored service account's workspace memberships from its old subject to its new subject (`gateway-backup-restore.spec.md` GTW-BKP-12). The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
 
 #### Scenario: OSG-SACC-13.01 -- openshell-user OpenShellGatewayServiceAccount receives default-workspace membership
 
