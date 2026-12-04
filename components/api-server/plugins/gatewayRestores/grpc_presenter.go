@@ -25,6 +25,11 @@ func gatewayRestoreToProto(r *GatewayRestore) *pb.GatewayRestore {
 		Message:                 r.Message,
 		ProviderSecretsRestored: r.ProviderSecretsRestored,
 		RebuildSandboxes:        r.RebuildSandboxes,
+		CompletedSteps:          r.CompletedSteps,
+		HoldsGateway:            r.HoldsGateway,
+	}
+	if r.CheckingStartedAt != nil {
+		out.CheckingStartedAt = timestamppb.New(*r.CheckingStartedAt)
 	}
 	if r.Checks != nil {
 		out.ChecksJson = *r.Checks

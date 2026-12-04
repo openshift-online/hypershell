@@ -20,3 +20,25 @@ func migration() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddProgress adds the structured restore progress: completed_steps,
+// checking_started_at, and holds_gateway (GTW-BKP-02, GTW-BKP-11, GTW-BKP-14).
+// It runs after the create migration, which renders the current model, so
+// each column is added only if missing.
+func migrationAddProgress() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026120400000004",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`ALTER TABLE gateway_restores
+				ADD COLUMN IF NOT EXISTS completed_steps INTEGER NOT NULL DEFAULT 0,
+				ADD COLUMN IF NOT EXISTS checking_started_at TIMESTAMP WITH TIME ZONE,
+				ADD COLUMN IF NOT EXISTS holds_gateway BOOLEAN NOT NULL DEFAULT false`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`ALTER TABLE gateway_restores
+				DROP COLUMN IF EXISTS completed_steps,
+				DROP COLUMN IF EXISTS checking_started_at,
+				DROP COLUMN IF EXISTS holds_gateway`).Error
+		},
+	}
+}

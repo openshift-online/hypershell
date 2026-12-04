@@ -22,6 +22,9 @@ Name | Type | Description | Notes
 **Sandboxes** | Pointer to [**[]GatewayRestoreSandbox**](GatewayRestoreSandbox.md) | One entry per sandbox in the backup (GTW-BKP-13) | [optional] [readonly]
 **StartedAt** | Pointer to **time.Time** |  | [optional] [readonly]
 **CompletedAt** | Pointer to **time.Time** |  | [optional] [readonly]
+**CompletedSteps** | Pointer to **int32** | How many of the restore steps 1 to 5 are complete; a restarted controller resumes from the next one (GTW-BKP-11) | [optional] [readonly]
+**CheckingStartedAt** | Pointer to **time.Time** | When the restore entered Checking; the checks time out 15 minutes after it (GTW-BKP-14) | [optional] [readonly]
+**HoldsGateway** | Pointer to **bool** | True when the restore failed after its gateway was reactivated; the gateway&#39;s provisioning stays held until the gateway is deleted (GTW-BKP-11) | [optional] [readonly]
 
 ## Methods
 
@@ -486,6 +489,81 @@ SetCompletedAt sets CompletedAt field to given value.
 `func (o *GatewayRestore) HasCompletedAt() bool`
 
 HasCompletedAt returns a boolean if a field has been set.
+
+### GetCompletedSteps
+
+`func (o *GatewayRestore) GetCompletedSteps() int32`
+
+GetCompletedSteps returns the CompletedSteps field if non-nil, zero value otherwise.
+
+### GetCompletedStepsOk
+
+`func (o *GatewayRestore) GetCompletedStepsOk() (*int32, bool)`
+
+GetCompletedStepsOk returns a tuple with the CompletedSteps field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetCompletedSteps
+
+`func (o *GatewayRestore) SetCompletedSteps(v int32)`
+
+SetCompletedSteps sets CompletedSteps field to given value.
+
+### HasCompletedSteps
+
+`func (o *GatewayRestore) HasCompletedSteps() bool`
+
+HasCompletedSteps returns a boolean if a field has been set.
+
+### GetCheckingStartedAt
+
+`func (o *GatewayRestore) GetCheckingStartedAt() time.Time`
+
+GetCheckingStartedAt returns the CheckingStartedAt field if non-nil, zero value otherwise.
+
+### GetCheckingStartedAtOk
+
+`func (o *GatewayRestore) GetCheckingStartedAtOk() (*time.Time, bool)`
+
+GetCheckingStartedAtOk returns a tuple with the CheckingStartedAt field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetCheckingStartedAt
+
+`func (o *GatewayRestore) SetCheckingStartedAt(v time.Time)`
+
+SetCheckingStartedAt sets CheckingStartedAt field to given value.
+
+### HasCheckingStartedAt
+
+`func (o *GatewayRestore) HasCheckingStartedAt() bool`
+
+HasCheckingStartedAt returns a boolean if a field has been set.
+
+### GetHoldsGateway
+
+`func (o *GatewayRestore) GetHoldsGateway() bool`
+
+GetHoldsGateway returns the HoldsGateway field if non-nil, zero value otherwise.
+
+### GetHoldsGatewayOk
+
+`func (o *GatewayRestore) GetHoldsGatewayOk() (*bool, bool)`
+
+GetHoldsGatewayOk returns a tuple with the HoldsGateway field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetHoldsGateway
+
+`func (o *GatewayRestore) SetHoldsGateway(v bool)`
+
+SetHoldsGateway sets HoldsGateway field to given value.
+
+### HasHoldsGateway
+
+`func (o *GatewayRestore) HasHoldsGateway() bool`
+
+HasHoldsGateway returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

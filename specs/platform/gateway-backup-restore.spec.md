@@ -128,6 +128,9 @@ restore one backup and its outcome. It SHALL meet the Kind Completeness Manifest
 | `rebuild_sandboxes` | string | creator, optional | `none` (default) or `all`. With `all`, the controller rebuilds every backed-up sandbox when the restore succeeds (GTW-BKP-13). Immutable |
 | `sandboxes` | array | control plane; rebuild action | One entry per sandbox in the backup: workspace, name, and `rebuild_state` (`pending`, `requested`, `rebuilding`, `rebuilt`, or `failed`, with a message) |
 | `started_at`, `completed_at` | timestamp | control plane | Phase timestamps |
+| `completed_steps` | integer | control plane | How many of the restore steps 1 to 5 (GTW-BKP-11) are complete, 0 to 5; never decreases. A restarted controller resumes from the next step |
+| `checking_started_at` | timestamp | control plane | When the restore entered `Checking`; the checks time out 15 minutes after it (GTW-BKP-14) |
+| `holds_gateway` | bool | control plane | `true` when the restore failed after its gateway was reactivated, so the gateway's provisioning stays held until the gateway is deleted (GTW-BKP-11). Only a `Failed` restore sets it |
 
 A new record SHALL start in phase `Pending`. Fields other than the status fields
 SHALL be immutable after create. The API server SHALL accept only these phase changes,
@@ -778,9 +781,9 @@ gateway backup runbook. The API server SHALL refuse the delete while a GatewayRe
 backup is in a non-terminal phase or has a sandbox in `rebuild_state` `requested` or
 `rebuilding`. Deleting a GatewayRestore SHALL be allowed only in a terminal phase with
 no sandbox `requested` or `rebuilding`, and SHALL soft-delete the record only. The
-API server SHALL refuse with `409 Conflict` to delete a `Failed` restore that is the
-newest restore of a live gateway: it failed after reactivation and holds the gateway
-(GTW-BKP-11), so it can be deleted only after the gateway is.
+API server SHALL refuse with `409 Conflict` to delete a `Failed` restore with
+`holds_gateway` `true` that is the newest restore of a live gateway: it holds the
+gateway (GTW-BKP-11), so it can be deleted only after the gateway is.
 
 #### Scenario: GTW-BKP-15.01 -- Backup in use by a restore cannot be deleted
 

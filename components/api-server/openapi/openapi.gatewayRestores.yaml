@@ -291,6 +291,20 @@ components:
               type: string
               format: date-time
               readOnly: true
+            completed_steps:
+              type: integer
+              format: int32
+              readOnly: true
+              description: How many of the restore steps 1 to 5 are complete; a restarted controller resumes from the next one (GTW-BKP-11)
+            checking_started_at:
+              type: string
+              format: date-time
+              readOnly: true
+              description: When the restore entered Checking; the checks time out 15 minutes after it (GTW-BKP-14)
+            holds_gateway:
+              type: boolean
+              readOnly: true
+              description: True when the restore failed after its gateway was reactivated; the gateway's provisioning stays held until the gateway is deleted (GTW-BKP-11)
     # NEW SCHEMA START
     GatewayRestoreCheck:
     # NEW SCHEMA END

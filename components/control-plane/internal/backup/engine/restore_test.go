@@ -388,6 +388,7 @@ func TestRestoreResumesAtFirstIncompleteStep(t *testing.T) {
 	e := h.restoreEngine(testClusterA)
 	h.restores.record.Phase = RestorePhaseRestoring
 	h.restores.record.Message = stepMessage(2, "")
+	h.restores.record.CompletedSteps = 2
 	h.gateways.gw = testGateway("Pending")
 	// Steps 1 and 2 ran before the restart.
 	h.cluster.namespaces[testNamespace] = true
@@ -428,7 +429,7 @@ func TestFailureAfterReactivationKeepsHoldAndErrorsAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := h.restores.last()
-	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "database") || !strings.Contains(r.GetMessage(), heldMarker) {
+	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "database") || !strings.Contains(r.GetMessage(), heldNote) || !r.GetHoldsGateway() {
 		t.Fatalf("restore = %s %q", r.GetPhase(), r.GetMessage())
 	}
 	if _, held, _ := h.hold.Held(t.Context(), testGatewayID); !held {
@@ -524,14 +525,15 @@ func TestHoldsFromRestores(t *testing.T) {
 		return &pb.ObjectReference{Id: fmt.Sprintf("r-%d", sec), CreatedAt: timestamppb.New(base.Add(time.Duration(sec) * time.Second))}
 	}
 	restores := []*pb.GatewayRestore{
-		{Metadata: at(1), GatewayId: "gw-a", Phase: RestorePhaseRestoring, Message: stepMessage(4, "")},
-		{Metadata: at(2), GatewayId: "gw-b", Phase: RestorePhaseRestoring, Message: stepMessage(5, "")},
-		{Metadata: at(3), GatewayId: "gw-c", Phase: RestorePhaseFailed, Message: "restore failed at database: x; " + heldMarker},
-		{Metadata: at(4), GatewayId: "gw-d", Phase: RestorePhaseFailed, Message: "verification failed: leftover"},
+		{Metadata: at(1), GatewayId: "gw-a", Phase: RestorePhaseRestoring, CompletedSteps: 4},
+		{Metadata: at(2), GatewayId: "gw-b", Phase: RestorePhaseRestoring, CompletedSteps: 5},
+		{Metadata: at(3), GatewayId: "gw-c", Phase: RestorePhaseFailed, HoldsGateway: true},
+		// The progress is read from the structured fields, never the message.
+		{Metadata: at(4), GatewayId: "gw-d", Phase: RestorePhaseFailed, Message: "restore failed at database: x; " + heldNote},
 		{Metadata: at(5), GatewayId: "gw-e", Phase: RestorePhaseRestoring, Message: "Restoring: reactivating the gateway"},
 		// A newer succeeded restore of gw-f supersedes an older failed one.
 		{Metadata: at(7), GatewayId: "gw-f", Phase: RestorePhaseSucceeded, Message: "Restore succeeded"},
-		{Metadata: at(6), GatewayId: "gw-f", Phase: RestorePhaseFailed, Message: "restore failed at database: x; " + heldMarker},
+		{Metadata: at(6), GatewayId: "gw-f", Phase: RestorePhaseFailed, HoldsGateway: true},
 	}
 	holds := HoldsFromRestores(restores)
 	for gw, want := range map[string]bool{"gw-a": true, "gw-b": false, "gw-c": true, "gw-d": false, "gw-e": true, "gw-f": false} {
@@ -539,12 +541,36 @@ func TestHoldsFromRestores(t *testing.T) {
 			t.Errorf("%s held = %v, want %v", gw, got, want)
 		}
 	}
-	if completedStep(stepMessage(3, "note; with semicolon")) != 3 {
-		t.Fatal("step marker must parse back")
+}
+
+// The 15-minute check timeout counts from checking_started_at, so a restore
+// that entered Checking long ago fails its checks at once after a restart.
+func TestChecksTimeOutFromCheckingStartedAt(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
 	}
-	started := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-	if got, ok := checkingStarted(checkingMessage(started, "a note")); !ok || !got.Equal(started) {
-		t.Fatal("checking start must parse back")
+	r := h.restores.last()
+	if r.GetCheckingStartedAt() == nil || r.GetCompletedSteps() != totalRestoreSteps {
+		t.Fatalf("progress = steps %d, checking_started_at %v; want 5 and set", r.GetCompletedSteps(), r.GetCheckingStartedAt())
+	}
+
+	h2 := backedUpAndDeleted(t)
+	e2 := h2.restoreEngine(testClusterA)
+	h2.restores.record.Phase = RestorePhaseChecking
+	h2.restores.record.CompletedSteps = totalRestoreSteps
+	h2.restores.record.CheckingStartedAt = timestamppb.New(h2.now.Add(-time.Hour))
+	h2.gateways.gw = testGateway("Running")
+	// A check that cannot pass: the JWT key Secret is missing.
+	if err := e2.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if got := h2.restores.last(); got.GetPhase() != RestorePhaseFailed || !strings.Contains(got.GetMessage(), "restore checks failed") {
+		t.Fatalf("restore = %s %q, want Failed by the check timeout", got.GetPhase(), got.GetMessage())
+	}
+	if len(h2.restores.updates) != 1 {
+		t.Fatalf("updates = %d, want one: the timeout had already passed", len(h2.restores.updates))
 	}
 }
 

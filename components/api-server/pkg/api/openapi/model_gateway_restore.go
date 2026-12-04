@@ -51,6 +51,12 @@ type GatewayRestore struct {
 	Sandboxes   []GatewayRestoreSandbox `json:"sandboxes,omitempty"`
 	StartedAt   *time.Time              `json:"started_at,omitempty"`
 	CompletedAt *time.Time              `json:"completed_at,omitempty"`
+	// How many of the restore steps 1 to 5 are complete; a restarted controller resumes from the next one (GTW-BKP-11)
+	CompletedSteps *int32 `json:"completed_steps,omitempty"`
+	// When the restore entered Checking; the checks time out 15 minutes after it (GTW-BKP-14)
+	CheckingStartedAt *time.Time `json:"checking_started_at,omitempty"`
+	// True when the restore failed after its gateway was reactivated; the gateway's provisioning stays held until the gateway is deleted (GTW-BKP-11)
+	HoldsGateway *bool `json:"holds_gateway,omitempty"`
 }
 
 type _GatewayRestore GatewayRestore
@@ -645,6 +651,102 @@ func (o *GatewayRestore) SetCompletedAt(v time.Time) {
 	o.CompletedAt = &v
 }
 
+// GetCompletedSteps returns the CompletedSteps field value if set, zero value otherwise.
+func (o *GatewayRestore) GetCompletedSteps() int32 {
+	if o == nil || IsNil(o.CompletedSteps) {
+		var ret int32
+		return ret
+	}
+	return *o.CompletedSteps
+}
+
+// GetCompletedStepsOk returns a tuple with the CompletedSteps field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayRestore) GetCompletedStepsOk() (*int32, bool) {
+	if o == nil || IsNil(o.CompletedSteps) {
+		return nil, false
+	}
+	return o.CompletedSteps, true
+}
+
+// HasCompletedSteps returns a boolean if a field has been set.
+func (o *GatewayRestore) HasCompletedSteps() bool {
+	if o != nil && !IsNil(o.CompletedSteps) {
+		return true
+	}
+
+	return false
+}
+
+// SetCompletedSteps gets a reference to the given int32 and assigns it to the CompletedSteps field.
+func (o *GatewayRestore) SetCompletedSteps(v int32) {
+	o.CompletedSteps = &v
+}
+
+// GetCheckingStartedAt returns the CheckingStartedAt field value if set, zero value otherwise.
+func (o *GatewayRestore) GetCheckingStartedAt() time.Time {
+	if o == nil || IsNil(o.CheckingStartedAt) {
+		var ret time.Time
+		return ret
+	}
+	return *o.CheckingStartedAt
+}
+
+// GetCheckingStartedAtOk returns a tuple with the CheckingStartedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayRestore) GetCheckingStartedAtOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.CheckingStartedAt) {
+		return nil, false
+	}
+	return o.CheckingStartedAt, true
+}
+
+// HasCheckingStartedAt returns a boolean if a field has been set.
+func (o *GatewayRestore) HasCheckingStartedAt() bool {
+	if o != nil && !IsNil(o.CheckingStartedAt) {
+		return true
+	}
+
+	return false
+}
+
+// SetCheckingStartedAt gets a reference to the given time.Time and assigns it to the CheckingStartedAt field.
+func (o *GatewayRestore) SetCheckingStartedAt(v time.Time) {
+	o.CheckingStartedAt = &v
+}
+
+// GetHoldsGateway returns the HoldsGateway field value if set, zero value otherwise.
+func (o *GatewayRestore) GetHoldsGateway() bool {
+	if o == nil || IsNil(o.HoldsGateway) {
+		var ret bool
+		return ret
+	}
+	return *o.HoldsGateway
+}
+
+// GetHoldsGatewayOk returns a tuple with the HoldsGateway field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayRestore) GetHoldsGatewayOk() (*bool, bool) {
+	if o == nil || IsNil(o.HoldsGateway) {
+		return nil, false
+	}
+	return o.HoldsGateway, true
+}
+
+// HasHoldsGateway returns a boolean if a field has been set.
+func (o *GatewayRestore) HasHoldsGateway() bool {
+	if o != nil && !IsNil(o.HoldsGateway) {
+		return true
+	}
+
+	return false
+}
+
+// SetHoldsGateway gets a reference to the given bool and assigns it to the HoldsGateway field.
+func (o *GatewayRestore) SetHoldsGateway(v bool) {
+	o.HoldsGateway = &v
+}
+
 func (o GatewayRestore) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -706,6 +808,15 @@ func (o GatewayRestore) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.CompletedAt) {
 		toSerialize["completed_at"] = o.CompletedAt
+	}
+	if !IsNil(o.CompletedSteps) {
+		toSerialize["completed_steps"] = o.CompletedSteps
+	}
+	if !IsNil(o.CheckingStartedAt) {
+		toSerialize["checking_started_at"] = o.CheckingStartedAt
+	}
+	if !IsNil(o.HoldsGateway) {
+		toSerialize["holds_gateway"] = o.HoldsGateway
 	}
 	return toSerialize, nil
 }

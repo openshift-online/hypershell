@@ -81,6 +81,7 @@ func init() {
 	presenters.RegisterKind(&GatewayRestore{}, "GatewayRestore")
 
 	db.RegisterMigration(migration())
+	db.RegisterMigration(migrationAddProgress())
 }
 
 // gatewayRestoreGRPCResources declares every GatewayRestoreService method for

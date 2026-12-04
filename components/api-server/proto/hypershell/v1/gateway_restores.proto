@@ -32,6 +32,16 @@ message GatewayRestore {
   // (GTW-BKP-13), JSON encoded. Entries in rebuild_state "requested" are
   // waiting for the destination controller.
   string sandboxes_json = 14;
+  // completed_steps is how many of the restore steps 1 to 5 (GTW-BKP-11) are
+  // complete; a restarted controller resumes from the next one.
+  int32 completed_steps = 15;
+  // checking_started_at is when the restore entered Checking; the checks time
+  // out 15 minutes after it (GTW-BKP-14).
+  google.protobuf.Timestamp checking_started_at = 16;
+  // holds_gateway is true when the restore failed after its gateway was
+  // reactivated: the gateway's provisioning stays held until the gateway is
+  // deleted (GTW-BKP-11).
+  bool holds_gateway = 17;
 }
 
 message GetGatewayRestoreRequest {
@@ -78,6 +88,9 @@ message UpdateGatewayRestoreStatusRequest {
   google.protobuf.Timestamp started_at = 6;
   google.protobuf.Timestamp completed_at = 7;
   optional string sandboxes_json = 8;
+  optional int32 completed_steps = 9;
+  google.protobuf.Timestamp checking_started_at = 10;
+  optional bool holds_gateway = 11;
 }
 
 message UpdateGatewayRestoreStatusResponse {

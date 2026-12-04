@@ -334,7 +334,9 @@ func TestFailedRestoreHoldingALiveGatewayCannotBeDeleted(t *testing.T) {
 	setPhase(rc, restore.ID, gatewayRestores.PhaseRestoring)
 	_, err := rc.ReactivateGateway(ctx, reactivateRequest(f, restore.ID))
 	Expect(err).NotTo(HaveOccurred())
-	setPhase(rc, restore.ID, gatewayRestores.PhaseFailed)
+	holds := true
+	_, err = rc.UpdateGatewayRestoreStatus(ctx, &pb.UpdateGatewayRestoreStatusRequest{Id: restore.ID, Phase: gatewayRestores.PhaseFailed, HoldsGateway: &holds})
+	Expect(err).NotTo(HaveOccurred())
 
 	rest := h.NewAuthenticatedContext(h.NewRandAccount())
 	resp, err := client.DefaultAPI.DeleteGatewayRestore(rest, restore.ID).Execute()

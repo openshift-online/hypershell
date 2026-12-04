@@ -9540,6 +9540,23 @@ components:
             format: date-time
             readOnly: true
             type: string
+          completed_steps:
+            description: How many of the restore steps 1 to 5 are complete; a restarted
+              controller resumes from the next one (GTW-BKP-11)
+            format: int32
+            readOnly: true
+            type: integer
+          checking_started_at:
+            description: When the restore entered Checking; the checks time out 15
+              minutes after it (GTW-BKP-14)
+            format: date-time
+            readOnly: true
+            type: string
+          holds_gateway:
+            description: True when the restore failed after its gateway was reactivated;
+              the gateway's provisioning stays held until the gateway is deleted (GTW-BKP-11)
+            readOnly: true
+            type: boolean
         required:
         - backup_id
         type: object
@@ -9551,6 +9568,7 @@ components:
         created_at: 2000-01-23T04:56:07.000+00:00
         message: message
         created_by: created_by
+        holds_gateway: true
         gateway_id: gateway_id
         sandboxes:
         - workspace: workspace
@@ -9572,7 +9590,9 @@ components:
           passed: true
           detail: detail
         updated_at: 2000-01-23T04:56:07.000+00:00
+        completed_steps: 5
         started_at: 2000-01-23T04:56:07.000+00:00
+        checking_started_at: 2000-01-23T04:56:07.000+00:00
         id: id
         href: href
         rebuild_sandboxes: none
@@ -9602,6 +9622,7 @@ components:
           created_at: 2000-01-23T04:56:07.000+00:00
           message: message
           created_by: created_by
+          holds_gateway: true
           gateway_id: gateway_id
           sandboxes:
           - workspace: workspace
@@ -9623,7 +9644,9 @@ components:
             passed: true
             detail: detail
           updated_at: 2000-01-23T04:56:07.000+00:00
+          completed_steps: 5
           started_at: 2000-01-23T04:56:07.000+00:00
+          checking_started_at: 2000-01-23T04:56:07.000+00:00
           id: id
           href: href
           rebuild_sandboxes: none
@@ -9634,6 +9657,7 @@ components:
           created_at: 2000-01-23T04:56:07.000+00:00
           message: message
           created_by: created_by
+          holds_gateway: true
           gateway_id: gateway_id
           sandboxes:
           - workspace: workspace
@@ -9655,7 +9679,9 @@ components:
             passed: true
             detail: detail
           updated_at: 2000-01-23T04:56:07.000+00:00
+          completed_steps: 5
           started_at: 2000-01-23T04:56:07.000+00:00
+          checking_started_at: 2000-01-23T04:56:07.000+00:00
           id: id
           href: href
           rebuild_sandboxes: none
