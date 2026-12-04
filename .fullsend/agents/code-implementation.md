@@ -128,8 +128,9 @@ Only return `completed` for a change that passes the compatibility check.
 
 If the change affects web-console UI, execute
 [ui-change-flow](../../skills/web-console/ui-change-flow/SKILL.md) during
-implementation. Its applicability table, validation loop, PR evidence, and
-human-review decision are required before this phase can emit `completed`. Use
+implementation. Its applicability table, validation loop, PR evidence, "How to
+view this change" PR comment, and human-review decision are required before
+this phase can emit `completed`. Use
 the Tier 0 copy-only fast path only when every eligibility condition in that
 flow is met.
 

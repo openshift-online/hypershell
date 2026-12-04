@@ -32,6 +32,26 @@ not write mockup code until the developer approves the plan in section 3.
 Depart from an approved pattern only when the developer explicitly decides to,
 and record each departure in the plan and in the final summary.
 
+## 0. Tell the developer how this works
+
+Before anything else, when a developer asks for a mockup, reply with this
+(adapt the wording, keep every point):
+
+- You will build an interactive mockup in Storybook.
+- To view it, start the mockup Storybook:
+
+  ```bash
+  cd components/web-console && pnpm run storybook:mockups
+  ```
+
+  then open <http://127.0.0.1:6007/> in a browser.
+- When the mockup is finished, they can share it in either of two ways:
+  - save the mockup files, commit them on a branch, and reference that branch
+    in the issue (section 8); or
+  - save a screenshot and attach the image file to the issue (section 9).
+
+Then continue with section 1.
+
 ## 1. Understand the request
 
 Ask only for what you cannot find or infer. Usually:
@@ -201,7 +221,9 @@ developer's decision.
 
 ## 8. Finish
 
-When the developer is satisfied:
+When the developer is satisfied, remind them of the two ways to share the
+mockup (section 0): commit the files and reference the branch (steps below), or
+export a screenshot and attach it (section 9). Both can go in one issue.
 
 1. Ask before committing. Commit only the mockup files, on a branch.
 2. Print the mockup reference for the issue:

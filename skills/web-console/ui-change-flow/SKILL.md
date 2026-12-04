@@ -369,6 +369,48 @@ The PR description must contain an implementation record with:
 Do not report UI work as complete while evidence is missing, a check is pending,
 or a known visual mismatch remains.
 
+### Post a "How to view this change" PR comment
+
+After pushing, post one comment on the PR that tells a reviewer how to see the
+change two ways: in the running console and in the production Storybook. Fill
+in the real navigation path and the real story titles and story names for this
+change; do not leave placeholders. List every changed page and every new or
+changed story.
+
+Use this template:
+
+```markdown
+<!-- hypershell-ui-view-instructions -->
+## How to view this change
+
+### In the browser
+
+1. Start the API: `cd components/api-server && make run-no-auth`
+2. In another terminal, from the repository root: `pnpm dev`
+3. Open http://127.0.0.1:5173 and go to **<navigation path, for example
+   Gateways>**. <What to look for, for example "the new Region column in the
+   gateway table">.
+
+### In the production Storybook
+
+1. Start Storybook: `cd components/web-console && pnpm run storybook`
+2. Open http://127.0.0.1:6006
+3. In the sidebar, open **<story title path, for example Production >
+   Gateways > Gateway list>** and select **<story names, for example Default,
+   Empty>**.
+```
+
+Rules:
+
+- The first line is the marker `<!-- hypershell-ui-view-instructions -->`.
+  When a comment with that marker already exists on the PR (a later run of
+  this phase), edit it instead of posting another.
+- For a Tier 0 copy-only change, still post the comment; name the page and the
+  story where the new text appears.
+- When the change has no route of its own (for example a dialog or a shared
+  component), give the clicks that open it from a page.
+- In a dry run, print the comment instead of posting it.
+
 ## 9. Emit the Fullsend result
 
 When implementation and PR evidence are complete, emit the code-implementation
