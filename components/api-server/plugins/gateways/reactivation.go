@@ -190,7 +190,8 @@ func parseReactivationRecord(gatewayID, raw string) (*reactivationRecord, *error
 	}
 	var record reactivationRecord
 	if err := json.Unmarshal([]byte(raw), &record); err != nil {
-		return nil, errors.Validation("record_json is not a gateway record: %s", err)
+		// The decoder error can quote the input; do not echo it.
+		return nil, errors.Validation("record_json is not a gateway record")
 	}
 	if record.ID != "" && record.ID != gatewayID {
 		return nil, errors.Validation("record_json describes gateway %s, not %s", record.ID, gatewayID)
@@ -262,7 +263,7 @@ func parseReactivatedRoleBindings(gatewayID, raw string) ([]ReactivatedRoleBindi
 	var bindings []ReactivatedRoleBinding
 	if strings.TrimSpace(raw) != "" {
 		if err := json.Unmarshal([]byte(raw), &bindings); err != nil {
-			return nil, errors.Validation("role_bindings_json is not a list of role bindings: %s", err)
+			return nil, errors.Validation("role_bindings_json is not a list of role bindings")
 		}
 	}
 	for i, b := range bindings {
@@ -280,7 +281,7 @@ func parseReactivatedServiceAccounts(gatewayID, raw string) ([]ReactivatedServic
 	var accounts []ReactivatedServiceAccount
 	if strings.TrimSpace(raw) != "" {
 		if err := json.Unmarshal([]byte(raw), &accounts); err != nil {
-			return nil, errors.Validation("service_accounts_json is not a list of service accounts: %s", err)
+			return nil, errors.Validation("service_accounts_json is not a list of service accounts")
 		}
 	}
 	for i, a := range accounts {
