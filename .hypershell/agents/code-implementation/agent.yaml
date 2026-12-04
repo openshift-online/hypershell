@@ -10,12 +10,10 @@ metadata:
   name: code-implementation
   description: SDLC automation agent (code-implementation)
 spec:
-  # Stays on agent-runtime-slim until the agent-runtime template is repinned to a
-  # published hypershell-agent-runtime-main image that contains the container-free
-  # toolchain (agent-runtime-images.spec.md, ARI-05 Rollout). That follow-up change
-  # switches this to `sandbox_template_id: agent-runtime`. The coordinator needs
-  # only gh/fullsend, so it keeps the slim image either way.
-  sandbox_template_id: agent-runtime-slim
+  # Runs in the full agent-runtime image with the container-free generation and
+  # test toolchain (agent-runtime-images.spec.md, ARI-05). The coordinator needs
+  # only gh/fullsend, so it keeps the slim image.
+  sandbox_template_id: agent-runtime
   gateway_id: agents-gateway
   repository_id: openshift-online/hypershell
   cron: "*/5 * * * *"

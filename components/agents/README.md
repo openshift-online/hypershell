@@ -51,11 +51,9 @@ cluster tooling and credentials from their harness or a dedicated future variant
 
 The full `agent-runtime` sandbox template
 (`.hypershell/base/platform/sandbox-template.yaml`, `agent-runtime`; ARI-05) is the
-target sandbox for the `code-implementation` agent. Its pinned image digest predates
-the toolchain above, so `code-implementation` stays on `agent-runtime-slim` until a
-follow-up change repins the template to the first published
-`hypershell-agent-runtime-main` image that contains it and switches the agent in the
-same change (ARI-05 Rollout). That template keeps the inference and GitHub egress
+sandbox for the `code-implementation` agent. Its image digest is pinned to the first
+published `hypershell-agent-runtime-main` image that contains the toolchain above
+(ARI-05 Rollout). That template keeps the inference and GitHub egress
 groups and adds three narrow, binary-scoped groups: Go modules (`proxy.golang.org`,
 `sum.golang.org` for `go`), npm packages (`registry.npmjs.org` for `node`/`pnpm`),
 and buf remote plugins (`buf.build`, `api.buf.build` for `buf`). No general internet

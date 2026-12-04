@@ -53,18 +53,17 @@ spec:
 # The image digest is pinned by hand and updated by the same release-bundle flow
 # that pins the agent-runtime-slim template above.
 #
-# Rollout (ARI-05): the digest below predates the container-free toolchain, so no
-# agent is assigned this template yet. After the toolchain change merges, repin
-# this digest to the first hypershell-agent-runtime-main image the main push
-# pipeline publishes with it, and switch code-implementation to this template in
-# the same change.
+# Rollout (ARI-05): the digest below is the first hypershell-agent-runtime-main
+# image the main push pipeline published with the container-free toolchain
+# (built from 5cc4951e, #1163; multi-arch index for linux/amd64 and linux/arm64).
+# code-implementation uses this template.
 apiVersion: hypershell.redhat.io/v1
 kind: SandboxTemplate
 metadata:
   name: agent-runtime
   description: Full agent sandbox for code-implementation with the container-free generation and test toolchain
 spec:
-  image: quay.io/redhat-services-prod/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:0d7f71e4c078f5e637e6ea03e5f53b317dc65d6c9765c7810f27dd111cca6b64
+  image: quay.io/redhat-services-prod/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:08cbb3feeed958e605623287ccb7a83b8b922244d00cfc210caba6b0dbeb50ac
   name_prefix: hypershell-agent-
   policy: |
     {
