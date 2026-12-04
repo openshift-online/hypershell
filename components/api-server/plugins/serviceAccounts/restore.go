@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -69,6 +70,25 @@ func (s *service) RestoreClients(ctx context.Context, gatewayID string, items []
 	if problem != nil {
 		return nil, problem
 	}
+	// Every account the reactivation left restoring must be in the request:
+	// a partial request would leave the rest restoring with no client.
+	restoring, err := s.dao.ListRestoring(ctx, gatewayID)
+	if err != nil {
+		return nil, internalProblem()
+	}
+	named := make(map[string]bool, len(items))
+	for i := range items {
+		named[items[i].ID] = true
+	}
+	var missing []string
+	for _, id := range restoring {
+		if !named[id] {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, validationProblem(fmt.Sprintf("the request is missing restoring service accounts %s", strings.Join(missing, ", ")))
+	}
 	now := s.now().UTC()
 	results := make([]RestoredClient, 0, len(items))
 	for i := range items {
@@ -80,9 +100,11 @@ func (s *service) RestoreClients(ctx context.Context, gatewayID string, items []
 		if item.ClientID != account.KeycloakClientID {
 			return nil, validationProblem(fmt.Sprintf("service account %s: client_id does not match the restored record", item.ID))
 		}
-		oldSubject := item.Subject
-		if oldSubject == "" {
-			oldSubject = account.Subject
+		// The backed-up subject is the one the reactivation stored; the
+		// request cannot name another.
+		oldSubject := account.RestoreOldSubject
+		if item.Subject != "" && account.Status == StatusRestoring && item.Subject != oldSubject {
+			return nil, validationProblem(fmt.Sprintf("service account %s: subject does not match the backed-up subject", item.ID))
 		}
 		if account.Status != StatusRestoring || account.KeycloakClientUUID != "" {
 			// Already recreated by an earlier call for this restore.
@@ -157,8 +179,13 @@ func (s *service) CompleteRestore(ctx context.Context, gatewayID string, outcome
 		if outcome.Status != StatusError && outcome.NewSubject != account.Subject {
 			return nil, validationProblem(fmt.Sprintf("service account %s: new_subject does not match the recreated client", account.ID))
 		}
-		if outcome.Status != StatusError && outcome.OldSubject != "" && outcome.NewSubject != "" && outcome.OldSubject != outcome.NewSubject {
-			ids, err := s.dao.ReplaceWorkspaceSubject(ctx, gatewayID, outcome.OldSubject, outcome.NewSubject)
+		// The grant move starts only from the backed-up subject the
+		// reactivation stored server-side.
+		if outcome.Status != StatusError && outcome.OldSubject != account.RestoreOldSubject {
+			return nil, validationProblem(fmt.Sprintf("service account %s: old_subject does not match the backed-up subject", account.ID))
+		}
+		if outcome.Status != StatusError && account.RestoreOldSubject != "" && outcome.NewSubject != "" && account.RestoreOldSubject != outcome.NewSubject {
+			ids, err := s.dao.ReplaceWorkspaceSubject(ctx, gatewayID, account.RestoreOldSubject, outcome.NewSubject)
 			if err != nil {
 				return nil, internalProblem()
 			}
@@ -177,6 +204,7 @@ func (s *service) CompleteRestore(ctx context.Context, gatewayID string, outcome
 			reason := restoreFailedReason
 			account.LastError = &reason
 		}
+		account.RestoreOldSubject = ""
 		if updated, err := s.dao.ConditionalUpdate(ctx, account, StatusRestoring); err != nil || !updated {
 			return nil, internalProblem()
 		}

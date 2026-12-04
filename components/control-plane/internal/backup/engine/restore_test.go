@@ -115,6 +115,21 @@ func TestRestoreOntoAnotherClusterOfTheHub(t *testing.T) {
 	}
 }
 
+// A control plane without the gateway bootstrap admin cannot move grants: the
+// restore fails naming the step instead of dereferencing a missing port.
+func TestRestoreWithoutWorkspacesFailsAtTheGrantMove(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	e.Workspaces = nil
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "service-account workspace grants") || !strings.Contains(r.GetMessage(), "bootstrap admin") {
+		t.Fatalf("restore = %s %q, want Failed at the grant move", r.GetPhase(), r.GetMessage())
+	}
+}
+
 // Verifies: GTW-BKP-12.01
 func TestRestoreMovesServiceAccountGrants(t *testing.T) {
 	h := backedUpAndDeleted(t)

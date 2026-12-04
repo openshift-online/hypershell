@@ -554,6 +554,9 @@ func (e *RestoreEngine) moveGrants(ctx context.Context, run *restoreRun) error {
 	}
 	moves := grantMoves(run.accounts)
 	if len(moves) > 0 {
+		if e.Workspaces == nil {
+			return errors.New("the gateway bootstrap admin is not configured on this control plane, so the workspace grants cannot be moved")
+		}
 		spec, err := e.adminSpec(ctx, run)
 		if err != nil {
 			return err

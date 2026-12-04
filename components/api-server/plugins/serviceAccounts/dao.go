@@ -39,6 +39,9 @@ type ServiceAccountDao interface {
 	// FailRestoring moves every restoring account of a gateway to error with the
 	// given reason and returns the number moved (GTW-BKP-11).
 	FailRestoring(ctx context.Context, gatewayID, reason string) (int64, error)
+	// ListRestoring returns the IDs of the live restoring accounts of a gateway
+	// (GTW-BKP-11 step 5).
+	ListRestoring(ctx context.Context, gatewayID string) ([]string, error)
 }
 
 type sqlServiceAccountDao struct{ sessionFactory *db.SessionFactory }
@@ -90,6 +93,7 @@ func (d *sqlServiceAccountDao) ConditionalUpdate(ctx context.Context, account *O
 			"keycloak_client_uuid": account.KeycloakClientUUID,
 			"revoked_at":           account.RevokedAt,
 			"last_error":           account.LastError,
+			"restore_old_subject":  account.RestoreOldSubject,
 		})
 	if result.Error != nil {
 		db.MarkForRollback(ctx, result.Error)
@@ -271,4 +275,14 @@ func (d *sqlServiceAccountDao) FailRestoring(ctx context.Context, gatewayID, rea
 		return 0, result.Error
 	}
 	return result.RowsAffected, nil
+}
+
+func (d *sqlServiceAccountDao) ListRestoring(ctx context.Context, gatewayID string) ([]string, error) {
+	var ids []string
+	if err := d.session(ctx).Model(&OpenShellGatewayServiceAccount{}).
+		Where("gateway_id = ? AND status = ?", gatewayID, StatusRestoring).
+		Order("id").Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	return ids, nil
 }

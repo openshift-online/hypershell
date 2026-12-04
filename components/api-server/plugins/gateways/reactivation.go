@@ -365,10 +365,13 @@ func restoreRoleBinding(g2 *gorm.DB, gatewayID string, b ReactivatedRoleBinding)
 }
 
 func restoreServiceAccount(g2 *gorm.DB, gatewayID string, a ReactivatedServiceAccount) error {
+	// restore_old_subject keeps the backed-up subject server-side: recreating
+	// the client replaces subject, and the grant move must start from the
+	// backed-up one (GTW-BKP-12).
 	result := g2.Exec(`UPDATE open_shell_gateway_service_accounts
 		SET deleted_at = NULL, status = 'restoring', keycloak_client_uuid = '', last_error = NULL,
-			revoked_at = NULL, updated_at = now()
-		WHERE id = ? AND gateway_id = ?`, a.ID, gatewayID)
+			revoked_at = NULL, subject = ?, restore_old_subject = ?, updated_at = now()
+		WHERE id = ? AND gateway_id = ?`, a.Subject, a.Subject, a.ID, gatewayID)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -384,8 +387,8 @@ func restoreServiceAccount(g2 *gorm.DB, gatewayID string, a ReactivatedServiceAc
 	}
 	return g2.Exec(`INSERT INTO open_shell_gateway_service_accounts
 		(id, created_at, updated_at, gateway_id, name, description, credential_type, role, status,
-		 created_by_user_id, keycloak_client_id, keycloak_client_uuid, subject, expires_at)
-		VALUES (?, now(), now(), ?, ?, ?, ?, ?, 'restoring', ?, ?, '', ?, ?)`,
+		 created_by_user_id, keycloak_client_id, keycloak_client_uuid, subject, restore_old_subject, expires_at)
+		VALUES (?, now(), now(), ?, ?, ?, ?, ?, 'restoring', ?, ?, '', ?, ?, ?)`,
 		a.ID, gatewayID, a.Name, a.Description, a.CredentialType, a.Role,
-		a.CreatedByUserID, a.KeycloakClientID, a.Subject, a.ExpiresAt).Error
+		a.CreatedByUserID, a.KeycloakClientID, a.Subject, a.Subject, a.ExpiresAt).Error
 }
