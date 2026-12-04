@@ -81,7 +81,11 @@ RUN cover_flags=""; \
   CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod ${cover_flags} -ldflags="-s -w \
     -X github.com/openshift-online/hypershell/components/control-plane/pkg/version.Version=${GIT_VERSION} \
     -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
-    -o /workspace/hypershell-policy-interceptor ./cmd/hypershell-policy-interceptor
+    -o /workspace/hypershell-policy-interceptor ./cmd/hypershell-policy-interceptor && \
+  CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod ${cover_flags} -ldflags="-s -w \
+    -X github.com/openshift-online/hypershell/components/control-plane/pkg/version.Version=${GIT_VERSION} \
+    -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
+    -o /workspace/hypershell-backup-agent ./cmd/hypershell-backup-agent
 
 # Package Helm chart from the vendored source tree in charts/openshell.
 # The chart source is committed to the repository (no network access needed),
@@ -110,6 +114,9 @@ COPY --from=builder --chown=1001:0 /workspace/hypershell-controller /usr/local/b
 # The policy interceptor sidecar (PLAT-PGP-09) ships in this image as a second
 # binary; the controller runs it in each gateway pod at its own image digest.
 COPY --from=builder --chown=1001:0 /workspace/hypershell-policy-interceptor /usr/local/bin/
+# The gateway backup agent (GTW-BKP-06) ships in this image as a third binary;
+# the controller runs it as a Job in a gateway's namespace at its own image.
+COPY --from=builder --chown=1001:0 /workspace/hypershell-backup-agent /usr/local/bin/
 COPY --from=builder --chown=1001:0 /workspace/charts/ /charts/
 COPY --from=builder --chown=1001:0 /workspace/helm-runtime /usr/local/bin/helm
 
