@@ -394,8 +394,8 @@ func (a *fakeAgent) Run(ctx context.Context, req agentjob.Request) (*backup.Agen
 	if req.Mode == backup.AgentModeBackup {
 		plain, _ := json.Marshal(a.entries)
 		dk, _ := backup.NewDataKey()
-		sealed, _ := backup.Seal(dk, plain)
-		wrapped, err := a.kek.Wrap(ctx, dk)
+		sealed, _ := backup.Seal(dk, plain, req.Binding.AAD())
+		wrapped, err := a.kek.Wrap(ctx, dk, req.Binding.AAD())
 		if err != nil {
 			return nil, err
 		}
@@ -413,11 +413,11 @@ func (a *fakeAgent) Run(ctx context.Context, req agentjob.Request) (*backup.Agen
 	if err := backup.VerifyDigest("ciphertext", data, exp.CiphertextSize, exp.CiphertextSHA256); err != nil {
 		return &backup.AgentReport{FailedCheck: "ciphertext sha256"}, err
 	}
-	dk, err := a.kek.Unwrap(ctx, exp.WrappedKey)
+	dk, err := a.kek.Unwrap(ctx, exp.WrappedKey, req.Binding.AAD())
 	if err != nil {
 		return nil, err
 	}
-	plain, err := backup.Open(dk, data)
+	plain, err := backup.Open(dk, data, req.Binding.AAD())
 	if err != nil {
 		return nil, err
 	}

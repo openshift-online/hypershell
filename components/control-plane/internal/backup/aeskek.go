@@ -55,22 +55,23 @@ func ReadKEKFile(path string) ([]byte, error) {
 	return key, nil
 }
 
-// Wrap seals dataKey under the root key and returns it base64 encoded.
-func (k *AESKEK) Wrap(_ context.Context, dataKey []byte) (string, error) {
+// Wrap seals dataKey under the root key, bound to aad, and returns it base64
+// encoded.
+func (k *AESKEK) Wrap(_ context.Context, dataKey, aad []byte) (string, error) {
 	root, err := k.load()
 	if err != nil {
 		return "", err
 	}
 	defer Zero(root)
-	sealed, err := Seal(root, dataKey)
+	sealed, err := Seal(root, dataKey, aad)
 	if err != nil {
 		return "", fmt.Errorf("wrap data key: %w", err)
 	}
 	return base64.StdEncoding.EncodeToString(sealed.Ciphertext), nil
 }
 
-// Unwrap opens a key produced by Wrap.
-func (k *AESKEK) Unwrap(_ context.Context, wrapped string) ([]byte, error) {
+// Unwrap opens a key produced by Wrap with the same aad.
+func (k *AESKEK) Unwrap(_ context.Context, wrapped string, aad []byte) ([]byte, error) {
 	root, err := k.load()
 	if err != nil {
 		return nil, err
@@ -80,7 +81,7 @@ func (k *AESKEK) Unwrap(_ context.Context, wrapped string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("wrapped data key is not valid base64")
 	}
-	key, err := Open(root, raw)
+	key, err := Open(root, raw, aad)
 	if err != nil {
 		return nil, fmt.Errorf("unwrap data key: %w", err)
 	}

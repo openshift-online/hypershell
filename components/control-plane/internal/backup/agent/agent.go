@@ -93,9 +93,14 @@ func collect(ctx context.Context, v Vault) ([]backupcontract.ProviderSecretEntry
 }
 
 // Backup reads every provider secret, seals the list under a fresh data key
-// wrapped by the agent root key, and uploads the ciphertext (GTW-BKP-06 step 2).
-func Backup(ctx context.Context, v Vault, t Transfer, kek backup.KEK, objectURL string) (backup.AgentReport, error) {
+// wrapped by the agent root key, both bound to binding's AAD, and uploads the
+// ciphertext (GTW-BKP-06 step 2, GTW-BKP-07).
+func Backup(ctx context.Context, v Vault, t Transfer, kek backup.KEK, objectURL string, binding backup.ItemBinding) (backup.AgentReport, error) {
 	report := backup.AgentReport{Mode: backup.AgentModeBackup}
+	if err := binding.Validate(); err != nil {
+		return fail(report, CheckConfig, err)
+	}
+	aad := binding.AAD()
 	entries, err := collect(ctx, v)
 	if err != nil {
 		return fail(report, CheckVaultRead, err)
@@ -113,11 +118,11 @@ func Backup(ctx context.Context, v Vault, t Transfer, kek backup.KEK, objectURL 
 		return fail(report, CheckWrap, err)
 	}
 	defer backup.Zero(dataKey)
-	sealed, err := backup.Seal(dataKey, plaintext)
+	sealed, err := backup.Seal(dataKey, plaintext, aad)
 	if err != nil {
 		return fail(report, CheckWrap, err)
 	}
-	wrapped, err := kek.Wrap(ctx, dataKey)
+	wrapped, err := kek.Wrap(ctx, dataKey, aad)
 	if err != nil {
 		return fail(report, CheckWrap, err)
 	}
@@ -134,9 +139,15 @@ func Backup(ctx context.Context, v Vault, t Transfer, kek backup.KEK, objectURL 
 }
 
 // Restore downloads and verifies the sealed object completely before it writes
-// any entry (GTW-BKP-06 step 3). Any mismatch writes nothing.
-func Restore(ctx context.Context, v Vault, t Transfer, kek backup.KEK, objectURL string, exp backup.AgentExpectation) (backup.AgentReport, error) {
+// any entry (GTW-BKP-06 step 3). The data key and the ciphertext open only
+// under binding's AAD, so an object of another gateway, backup, or item fails
+// the unwrap or the GCM tag. Any mismatch writes nothing.
+func Restore(ctx context.Context, v Vault, t Transfer, kek backup.KEK, objectURL string, binding backup.ItemBinding, exp backup.AgentExpectation) (backup.AgentReport, error) {
 	report := backup.AgentReport{Mode: backup.AgentModeRestore}
+	if err := binding.Validate(); err != nil {
+		return fail(report, CheckConfig, err)
+	}
+	aad := binding.AAD()
 	ciphertext, err := t.Get(ctx, objectURL)
 	if err != nil {
 		return fail(report, CheckDownload, err)
@@ -147,12 +158,12 @@ func Restore(ctx context.Context, v Vault, t Transfer, kek backup.KEK, objectURL
 	if backup.SHA256Hex(ciphertext) != exp.CiphertextSHA256 {
 		return fail(report, CheckCiphertextSHA256, fmt.Errorf("%w: ciphertext sha256 does not match the manifest", backup.ErrIntegrity))
 	}
-	dataKey, err := kek.Unwrap(ctx, exp.WrappedKey)
+	dataKey, err := kek.Unwrap(ctx, exp.WrappedKey, aad)
 	if err != nil {
 		return fail(report, CheckUnwrap, err)
 	}
 	defer backup.Zero(dataKey)
-	plaintext, err := backup.Open(dataKey, ciphertext)
+	plaintext, err := backup.Open(dataKey, ciphertext, aad)
 	if err != nil {
 		return fail(report, CheckGCMTag, err)
 	}
@@ -218,7 +229,7 @@ func Run(ctx context.Context, cfg Config) (backup.AgentReport, error) {
 	}()
 	transfer := NewHTTPTransfer(2 * time.Minute)
 	if cfg.Mode == backup.AgentModeRestore {
-		return Restore(ctx, vault, transfer, kek, objectURL, cfg.Expect)
+		return Restore(ctx, vault, transfer, kek, objectURL, cfg.Binding, cfg.Expect)
 	}
-	return Backup(ctx, vault, transfer, kek, objectURL)
+	return Backup(ctx, vault, transfer, kek, objectURL, cfg.Binding)
 }

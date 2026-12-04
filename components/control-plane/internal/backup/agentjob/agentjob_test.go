@@ -48,7 +48,8 @@ func runner(t *testing.T, provider string) (*Runner, *fake.Clientset) {
 
 func request() Request {
 	return Request{Mode: backup.AgentModeBackup, Namespace: ns, GatewayID: "gw1", RecordID: "b1", ClusterID: "c1",
-		ObjectURL: "https://store/gateways/gw1/b1/items/provider-secrets.enc?X-Amz-Signature=sig"}
+		ObjectURL: "https://store/gateways/gw1/b1/items/provider-secrets.enc?X-Amz-Signature=sig",
+		Binding:   backup.NewItemBinding("gw1", "b1", "provider-secrets")}
 }
 
 func envMap(c corev1.Container) map[string]string {
@@ -111,6 +112,9 @@ func TestBuildJobRestrictedAndScoped(t *testing.T) {
 			}
 			if cfg.Mode != backup.AgentModeBackup || cfg.Namespace != ns {
 				t.Fatal("env round trip")
+			}
+			if cfg.Binding != request().Binding {
+				t.Fatalf("binding round trip = %+v, want %+v", cfg.Binding, request().Binding)
 			}
 		})
 	}

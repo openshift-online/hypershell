@@ -230,23 +230,26 @@ func loadBackup(ctx context.Context, store backup.ObjectStore, kek backup.KEK, g
 	}
 	items := map[string]backupcontract.ManifestItem{}
 	for _, item := range lb.manifest.Items {
+		if _, dup := items[item.Name]; dup {
+			return nil, &verifyError{check: "manifest", item: item.Name, err: errors.New("item is listed more than once")}
+		}
 		items[item.Name] = item
 	}
-	keys := map[string][]byte{}
-	defer func() {
-		for _, k := range keys {
-			backup.Zero(k)
-		}
-	}()
-	plain := map[string][]byte{}
-	for _, name := range controllerItems {
+	// Every storage key must be the one this gateway, backup, and item name
+	// derive, before any object is read or pre-signed (GTW-BKP-07): a manifest
+	// cannot point the restore at another backup's objects.
+	for _, name := range append(append([]string(nil), controllerItems...), backupcontract.ItemProviderSecrets) {
 		item, ok := items[name]
 		if !ok {
 			return nil, &verifyError{check: "manifest", item: name, err: errors.New("item is missing from the manifest")}
 		}
 		if item.StorageKey != backupcontract.ItemKey(gatewayID, backupID, name) {
-			return nil, &verifyError{check: "storage key", item: name, err: errors.New("unexpected storage key")}
+			return nil, &verifyError{check: "storage key", item: name, err: errors.New("the storage key belongs to another gateway, backup, or item")}
 		}
+	}
+	plain := map[string][]byte{}
+	for _, name := range controllerItems {
+		item := items[name]
 		ciphertext, err := store.Get(ctx, item.StorageKey)
 		if errors.Is(err, backup.ErrObjectNotFound) {
 			return nil, &verifyError{check: "object", item: name, err: errors.New("object does not exist")}
@@ -257,15 +260,15 @@ func loadBackup(ctx context.Context, store backup.ObjectStore, kek backup.KEK, g
 		if err := backup.VerifyDigest("ciphertext", ciphertext, item.CiphertextSize, item.CiphertextSHA256); err != nil {
 			return nil, &verifyError{check: "ciphertext", item: name, err: err}
 		}
-		key, ok := keys[item.WrappedKey]
-		if !ok {
-			key, err = kek.Unwrap(ctx, item.WrappedKey)
-			if err != nil {
-				return nil, &verifyError{check: "unwrap data key", item: name, err: err}
-			}
-			keys[item.WrappedKey] = key
+		// The item's AAD binds its ciphertext and its wrapped data key to this
+		// gateway, backup, and item name (GTW-BKP-07).
+		aad := backup.ItemBinding{FormatVersion: lb.manifest.FormatVersion, GatewayID: gatewayID, BackupID: backupID, Item: name}.AAD()
+		key, err := kek.Unwrap(ctx, item.WrappedKey, aad)
+		if err != nil {
+			return nil, &verifyError{check: "unwrap data key", item: name, err: err}
 		}
-		p, err := backup.Open(key, ciphertext)
+		p, err := backup.Open(key, ciphertext, aad)
+		backup.Zero(key)
 		if err != nil {
 			return nil, &verifyError{check: "decrypt", item: name, err: err}
 		}
@@ -274,10 +277,7 @@ func loadBackup(ctx context.Context, store backup.ObjectStore, kek backup.KEK, g
 		}
 		plain[name] = p
 	}
-	ps, ok := items[backupcontract.ItemProviderSecrets]
-	if !ok {
-		return nil, &verifyError{check: "manifest", item: backupcontract.ItemProviderSecrets, err: errors.New("item is missing from the manifest")}
-	}
+	ps := items[backupcontract.ItemProviderSecrets]
 	psData, err := store.Get(ctx, ps.StorageKey)
 	if errors.Is(err, backup.ErrObjectNotFound) {
 		return nil, &verifyError{check: "object", item: ps.Name, err: errors.New("object does not exist")}

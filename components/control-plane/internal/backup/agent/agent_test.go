@@ -86,6 +86,9 @@ func threeSecrets() map[string]map[string]any {
 	}
 }
 
+// testBinding is the context the agent tests seal provider-secrets in.
+var testBinding = backup.NewItemBinding("gw-1", "bk-1", backupcontract.ItemProviderSecrets)
+
 func expectationOf(r backup.AgentReport) backup.AgentExpectation {
 	return backup.AgentExpectation{CiphertextSize: r.CiphertextSize, CiphertextSHA256: r.CiphertextSHA256, SHA256: r.SHA256, EntryCount: r.EntryCount, WrappedKey: r.WrappedKey}
 }
@@ -96,7 +99,7 @@ func TestBackupSealsThreeEntries(t *testing.T) {
 	v := newFakeVault(threeSecrets())
 	tr := &fakeTransfer{objects: map[string][]byte{}}
 	kek := backupfake.KEK(7)
-	report, err := Backup(ctx, v, tr, kek, "u")
+	report, err := Backup(ctx, v, tr, kek, "u", testBinding)
 	if err != nil {
 		t.Fatalf("backup: %v", err)
 	}
@@ -116,11 +119,11 @@ func TestBackupSealsThreeEntries(t *testing.T) {
 	if bytes.Contains(raw, []byte("SECRET")) {
 		t.Fatal("report contains secret material")
 	}
-	key, err := kek.Unwrap(ctx, report.WrappedKey)
+	key, err := kek.Unwrap(ctx, report.WrappedKey, testBinding.AAD())
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := backup.Open(key, obj)
+	plain, err := backup.Open(key, obj, testBinding.AAD())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,12 +140,12 @@ func TestRestoreRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	tr := &fakeTransfer{objects: map[string][]byte{}}
 	kek := backupfake.KEK(7)
-	report, err := Backup(ctx, newFakeVault(threeSecrets()), tr, kek, "u")
+	report, err := Backup(ctx, newFakeVault(threeSecrets()), tr, kek, "u", testBinding)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dst := newFakeVault(nil)
-	got, err := Restore(ctx, dst, tr, kek, "u", expectationOf(report))
+	got, err := Restore(ctx, dst, tr, kek, "u", testBinding, expectationOf(report))
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
@@ -188,14 +191,14 @@ func TestRestoreVerifiesBeforeAnyWrite(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tr := &fakeTransfer{objects: map[string][]byte{}}
-			report, err := Backup(ctx, newFakeVault(threeSecrets()), tr, kek, "u")
+			report, err := Backup(ctx, newFakeVault(threeSecrets()), tr, kek, "u", testBinding)
 			if err != nil {
 				t.Fatal(err)
 			}
 			exp := expectationOf(report)
 			k := tc.mutate(tr, &exp)
 			dst := newFakeVault(nil)
-			got, err := Restore(ctx, dst, tr, k, "u", exp)
+			got, err := Restore(ctx, dst, tr, k, "u", testBinding, exp)
 			if err == nil {
 				t.Fatal("restore succeeded on a failed check")
 			}
@@ -209,14 +212,42 @@ func TestRestoreVerifiesBeforeAnyWrite(t *testing.T) {
 	}
 }
 
+// Verifies: GTW-BKP-06.03
+// A provider-secrets object (with its wrapped key and digests) taken from
+// another gateway, another backup, or another item name does not open: the
+// unwrap fails under the restore's own AAD and nothing is written.
+func TestRestoreRejectsAnObjectFromAnotherContext(t *testing.T) {
+	ctx := context.Background()
+	kek := backupfake.KEK(7)
+	tr := &fakeTransfer{objects: map[string][]byte{}}
+	report, err := Backup(ctx, newFakeVault(threeSecrets()), tr, kek, "u", testBinding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, other := range map[string]backup.ItemBinding{
+		"other gateway": backup.NewItemBinding("gw-2", "bk-1", backupcontract.ItemProviderSecrets),
+		"other backup":  backup.NewItemBinding("gw-1", "bk-2", backupcontract.ItemProviderSecrets),
+		"other item":    backup.NewItemBinding("gw-1", "bk-1", backupcontract.ItemDatabase),
+	} {
+		dst := newFakeVault(nil)
+		got, err := Restore(ctx, dst, tr, kek, "u", other, expectationOf(report))
+		if err == nil || (got.FailedCheck != CheckUnwrap && got.FailedCheck != CheckGCMTag) {
+			t.Fatalf("%s: restore = %+v, %v; want a failed unwrap or GCM tag", name, got, err)
+		}
+		if len(dst.written) != 0 {
+			t.Fatalf("%s: restore wrote %d entries", name, len(dst.written))
+		}
+	}
+}
+
 func TestRestoreReportsPartialWrite(t *testing.T) {
 	ctx := context.Background()
 	kek := backupfake.KEK(7)
 	tr := &fakeTransfer{objects: map[string][]byte{}}
-	report, _ := Backup(ctx, newFakeVault(threeSecrets()), tr, kek, "u")
+	report, _ := Backup(ctx, newFakeVault(threeSecrets()), tr, kek, "u", testBinding)
 	dst := newFakeVault(nil)
 	dst.failAt = "openshell/provider-credentials/team/a/anthropic"
-	got, err := Restore(ctx, dst, tr, kek, "u", expectationOf(report))
+	got, err := Restore(ctx, dst, tr, kek, "u", testBinding, expectationOf(report))
 	if err == nil || got.FailedCheck != CheckVaultWrite || got.EntriesWritten != 1 {
 		t.Fatalf("unexpected %+v %v", got, err)
 	}
@@ -227,7 +258,7 @@ func TestRestoreReportsPartialWrite(t *testing.T) {
 
 func TestBackupRejectsNonStringValue(t *testing.T) {
 	v := newFakeVault(map[string]map[string]any{"openshell/provider-credentials/x": {"n": 3.0, "s": "SECRET"}})
-	got, err := Backup(context.Background(), v, &fakeTransfer{objects: map[string][]byte{}}, backupfake.KEK(1), "u")
+	got, err := Backup(context.Background(), v, &fakeTransfer{objects: map[string][]byte{}}, backupfake.KEK(1), "u", testBinding)
 	if err == nil || got.FailedCheck != CheckVaultRead || !strings.Contains(got.Error, "openshell/provider-credentials/x") || strings.Contains(got.Error, "SECRET") {
 		t.Fatalf("unexpected %+v %v", got, err)
 	}
@@ -310,6 +341,7 @@ func TestVaultClientHTTP(t *testing.T) {
 func TestConfigFromEnv(t *testing.T) {
 	env := map[string]string{
 		EnvMode: "restore", EnvNamespace: "openshell-a", EnvVaultAddress: "https://v", EnvVaultTokenFile: "/t",
+		EnvGatewayID: "gw-1", EnvBackupID: "bk-1", EnvItem: "provider-secrets", EnvFormatVersion: "1",
 		EnvObjectURLFile: "/u", EnvKEKProvider: "secret", EnvKEKFile: "/k",
 		EnvExpectCiphertextSize: "10", EnvExpectCiphertextSHA256: "aa", EnvExpectSHA256: "bb", EnvExpectEntryCount: "3", EnvWrappedKey: "w",
 	}
@@ -320,10 +352,14 @@ func TestConfigFromEnv(t *testing.T) {
 	if cfg.VaultRole != DefaultVaultRole || cfg.VaultAuthMount != "kubernetes" || cfg.Expect.EntryCount != 3 || cfg.Expect.CiphertextSize != 10 {
 		t.Fatalf("cfg %+v", cfg)
 	}
+	if cfg.Binding != testBinding {
+		t.Fatalf("binding = %+v, want %+v", cfg.Binding, testBinding)
+	}
 	env[EnvKEKProvider] = "keyprotect"
 	delete(env, EnvExpectEntryCount)
+	delete(env, EnvBackupID)
 	_, err = ConfigFromEnv(func(k string) string { return env[k] })
-	for _, name := range []string{EnvKeyProtectKeyID, EnvProfileID, EnvExpectEntryCount} {
+	for _, name := range []string{EnvKeyProtectKeyID, EnvProfileID, EnvExpectEntryCount, EnvBackupID} {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("missing %s not reported: %v", name, err)
 		}

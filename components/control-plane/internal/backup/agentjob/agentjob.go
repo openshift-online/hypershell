@@ -80,6 +80,9 @@ type Request struct {
 	ClusterID string
 	// ObjectURL is the pre-signed URL for exactly one key and method.
 	ObjectURL string
+	// Binding is the provider-secrets item's context; its AAD binds the
+	// ciphertext and the wrapped data key (GTW-BKP-07).
+	Binding backup.ItemBinding
 	// Expect is required in restore mode.
 	Expect *backup.AgentExpectation
 }
@@ -101,6 +104,11 @@ func (r *Runner) validate(req Request) error {
 	}
 	if req.Namespace == "" || req.ObjectURL == "" {
 		errs = append(errs, errors.New("namespace and object URL are required"))
+	}
+	if err := req.Binding.Validate(); err != nil {
+		errs = append(errs, err)
+	} else if req.Binding.GatewayID != req.GatewayID {
+		errs = append(errs, errors.New("the item binding names another gateway"))
 	}
 	if req.Mode == backup.AgentModeRestore && req.Expect == nil {
 		errs = append(errs, errors.New("restore mode needs the manifest expectation"))
@@ -198,6 +206,9 @@ func BuildJob(req Request, r *Runner) *batchv1.Job {
 		{Name: agent.EnvGatewayID, Value: req.GatewayID},
 		{Name: agent.EnvRecordID, Value: req.RecordID},
 		{Name: agent.EnvClusterID, Value: req.ClusterID},
+		{Name: agent.EnvFormatVersion, Value: strconv.Itoa(req.Binding.FormatVersion)},
+		{Name: agent.EnvBackupID, Value: req.Binding.BackupID},
+		{Name: agent.EnvItem, Value: req.Binding.Item},
 		{Name: agent.EnvVaultAddress, Value: r.VaultAddress},
 		{Name: agent.EnvVaultCAFile, Value: filepath.Join(VaultCADir, caKey)},
 		{Name: agent.EnvVaultAuthMount, Value: authMount},

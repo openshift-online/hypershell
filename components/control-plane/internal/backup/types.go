@@ -43,10 +43,12 @@ type ObjectStore interface {
 
 // KEK wraps and unwraps data keys with a root key (GTW-BKP-07): Key Protect
 // wrap/unwrap for "keyprotect", AES-256-GCM with the mounted key for "secret".
-// The wrapped form is an opaque string stored in the manifest.
+// The wrapped form is an opaque string stored in the manifest. aad is the
+// item's additional authenticated data (ItemBinding.AAD); Unwrap must be given
+// the aad Wrap was given, so a wrapped key moved to another item fails.
 type KEK interface {
-	Wrap(ctx context.Context, dataKey []byte) (string, error)
-	Unwrap(ctx context.Context, wrapped string) ([]byte, error)
+	Wrap(ctx context.Context, dataKey, aad []byte) (string, error)
+	Unwrap(ctx context.Context, wrapped string, aad []byte) ([]byte, error)
 }
 
 // MaxPresignTTL is the longest a pre-signed URL handed to the backup agent may

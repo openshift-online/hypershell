@@ -51,12 +51,29 @@ func NewKeyProtectKEK(cfg KeyProtectConfig) *KeyProtectKEK {
 	}
 }
 
-// Wrap wraps dataKey with the root key and returns Key Protect's ciphertext.
-func (k *KeyProtectKEK) Wrap(ctx context.Context, dataKey []byte) (string, error) {
+// wrapRequest is the body of the Key Protect v2 wrap and unwrap actions. AAD
+// is Key Protect's "aad" field: additional authentication data that must be
+// given again, unchanged, to unwrap.
+type wrapRequest struct {
+	Plaintext  string   `json:"plaintext,omitempty"`
+	Ciphertext string   `json:"ciphertext,omitempty"`
+	AAD        []string `json:"aad,omitempty"`
+}
+
+func aadList(aad []byte) []string {
+	if len(aad) == 0 {
+		return nil
+	}
+	return []string{string(aad)}
+}
+
+// Wrap wraps dataKey with the root key, bound to aad, and returns Key
+// Protect's ciphertext.
+func (k *KeyProtectKEK) Wrap(ctx context.Context, dataKey, aad []byte) (string, error) {
 	var out struct {
 		Ciphertext string `json:"ciphertext"`
 	}
-	if err := k.action(ctx, "wrap", map[string]string{"plaintext": base64.StdEncoding.EncodeToString(dataKey)}, &out); err != nil {
+	if err := k.action(ctx, "wrap", wrapRequest{Plaintext: base64.StdEncoding.EncodeToString(dataKey), AAD: aadList(aad)}, &out); err != nil {
 		return "", err
 	}
 	if out.Ciphertext == "" {
@@ -65,12 +82,13 @@ func (k *KeyProtectKEK) Wrap(ctx context.Context, dataKey []byte) (string, error
 	return out.Ciphertext, nil
 }
 
-// Unwrap returns the data key wrapped in wrapped.
-func (k *KeyProtectKEK) Unwrap(ctx context.Context, wrapped string) ([]byte, error) {
+// Unwrap returns the data key wrapped in wrapped. aad must be the aad the key
+// was wrapped with.
+func (k *KeyProtectKEK) Unwrap(ctx context.Context, wrapped string, aad []byte) ([]byte, error) {
 	var out struct {
 		Plaintext string `json:"plaintext"`
 	}
-	if err := k.action(ctx, "unwrap", map[string]string{"ciphertext": wrapped}, &out); err != nil {
+	if err := k.action(ctx, "unwrap", wrapRequest{Ciphertext: wrapped, AAD: aadList(aad)}, &out); err != nil {
 		return nil, err
 	}
 	key, err := base64.StdEncoding.DecodeString(out.Plaintext)
@@ -85,7 +103,7 @@ func (k *KeyProtectKEK) Unwrap(ctx context.Context, wrapped string) ([]byte, err
 	return key, nil
 }
 
-func (k *KeyProtectKEK) action(ctx context.Context, action string, body map[string]string, out any) error {
+func (k *KeyProtectKEK) action(ctx context.Context, action string, body wrapRequest, out any) error {
 	token, err := k.tokens.Token(ctx)
 	if err != nil {
 		return fmt.Errorf("key protect %s: %w", action, err)
