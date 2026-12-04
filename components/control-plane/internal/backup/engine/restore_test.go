@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -421,7 +422,7 @@ func TestRestoreResumesAtFirstIncompleteStep(t *testing.T) {
 
 func TestFailureAfterReactivationKeepsHoldAndErrorsAccounts(t *testing.T) {
 	h := backedUpAndDeleted(t)
-	h.db.loadErr = context.DeadlineExceeded
+	h.db.loadErr = errors.New("load the schema: permission denied")
 	e := h.restoreEngine(testClusterA)
 	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
 		t.Fatal(err)
