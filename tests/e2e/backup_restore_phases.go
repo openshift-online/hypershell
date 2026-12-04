@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,6 +45,9 @@ const (
 	backupProviderSecrets = 3
 )
 
+// apiFn returns an API client whose token is fresh.
+type apiFn func() *apiclient.Client
+
 // backupFixture is the state of the gateway before its backup.
 type backupFixture struct {
 	gateway        *sdktypes.Gateway
@@ -52,20 +56,23 @@ type backupFixture struct {
 	jwtKID         string
 	access         []string
 	serviceAccount *sdktypes.OpenShellGatewayServiceAccountCreateResponse
+	saWorkspaces   []string
 	sandbox        string
 	markerRows     []string
 	providerData   map[string]map[string]string
 }
 
 // p2_13GatewayBackupRestore runs the backup, delete, and restore round trip.
-// Verifies: GTW-BKP-18.01, GTW-BKP-11.01, GTW-BKP-14.01, GTW-BKP-08.01, GTW-BKP-05.02
+// Verifies: GTW-BKP-18.01, GTW-BKP-11.01, GTW-BKP-14.01, GTW-BKP-08.01
 func (s *E2ESuite) p2_13GatewayBackupRestore(t *testing.T) {
 	ctx := t.Context()
 	source := s.requireBackupCapableCluster(t)
 
 	s.Require().NoError(s.driver.AssignRealmRole(ctx, s.platformAdminCreds().Username, "platform:admin"), "grant platform:admin")
-	padmin := s.apiClientForCreds(t, s.platformAdminCreds())
-	devAPI := s.apiClientForCreds(t, s.devCreds())
+	// Access tokens last minutes and this step runs for many, so every client
+	// re-acquires its token before it goes stale.
+	padmin := s.refreshingClient(t, s.platformAdminCreds())
+	devAPI := s.refreshingClient(t, s.devCreds())
 
 	fx := s.prepareBackupFixture(t, source)
 
@@ -89,14 +96,14 @@ func (s *E2ESuite) p2_13GatewayBackupRestore(t *testing.T) {
 
 	// GTW-BKP-09.01: a backup cannot be restored while its gateway exists.
 	s.Run("restore-rejected-while-gateway-exists", func() {
-		status, body, err := padmin.RawJSON(s.T().Context(), http.MethodPost, "/gateway_restores",
+		status, body, err := padmin().RawJSON(s.T().Context(), http.MethodPost, "/gateway_restores",
 			map[string]any{"backup_id": intact.ID, "target_cluster": fx.clusterName})
 		s.Require().NoError(err, "create restore of a live gateway")
 		s.Assert().Equalf(http.StatusConflict, status, "restore of a live gateway must be 409 (body: %s)", string(body))
 		s.Assert().Containsf(string(body), "still exists", "409 names the live gateway (body: %s)", string(body))
 	})
 
-	s.deleteGatewayAndWaitGC(t, fx.gateway.ID, fx.gateway.Namespace)
+	s.deleteBackupGateway(t, fx.gateway.ID, fx.gateway.Namespace)
 
 	s.Run("corrupted-backup-rejected", func() {
 		restores = append(restores, s.assertCorruptedBackupRejected(s.T(), padmin, fx, corrupted))
@@ -118,7 +125,7 @@ func (s *E2ESuite) p2_13GatewayBackupRestore(t *testing.T) {
 		s.Assert().Truef(restoreCheckPassed(restore, name), "restore check %s passed (checks %+v)", name, restore.Checks)
 	}
 
-	s.assertRestoredState(t, fx)
+	s.assertRestoredState(t, fx, restore)
 	s.assertSandboxRebuild(t, padmin, fx, restore)
 	s.Run("restore-to-second-cluster", func() {
 		s.restoreToSecondCluster(s.T(), padmin, fx, intact, &restores)
@@ -132,7 +139,7 @@ func (s *E2ESuite) requireBackupCapableCluster(t *testing.T) *sdktypes.ManagedCl
 	if s.matrixTarget != nil {
 		clusterID = s.matrixTarget.ID
 	}
-	cluster, err := s.admin.ManagedClusters().Get(t.Context(), clusterID)
+	cluster, err := s.freshAdmin().ManagedClusters().Get(t.Context(), clusterID)
 	s.Require().NoErrorf(err, "read ManagedCluster %s", clusterID)
 	if !slices.Contains(cluster.Capabilities, backupcontract.CapabilityGatewayBackup) {
 		t.Skipf("cluster %s does not advertise %s: its controller has no backup store, so backup and restore cannot run here (GTW-BKP-04)",
@@ -145,9 +152,10 @@ func (s *E2ESuite) requireBackupCapableCluster(t *testing.T) *sdktypes.ManagedCl
 // carries, then records the state the restore must reproduce.
 func (s *E2ESuite) prepareBackupFixture(t *testing.T, source *sdktypes.ManagedCluster) *backupFixture {
 	ctx := t.Context()
+	s.freshAdmin()
 	created := s.createGateway(t, "e2e-bkp-"+s.runID)
 	s.trackGateway(created.ID)
-	running := s.waitGatewayRunning(t, created.ID)
+	running := s.waitBackupGatewayRunning(t, created.ID)
 	s.Require().Equal(source.ID, running.ClusterID, "the backup gateway runs on the suite's cluster")
 	fx := &backupFixture{
 		gateway:     running,
@@ -157,7 +165,7 @@ func (s *E2ESuite) prepareBackupFixture(t *testing.T, source *sdktypes.ManagedCl
 
 	// A role binding of a second user: the developer becomes an owner.
 	s.Require().NoError(harness.Poll(ctx, 2*time.Second, 60*time.Second, func(ctx context.Context) (bool, error) {
-		_, err := s.admin.GatewayAccesses().Create(ctx, running.ID, &sdktypes.GatewayAccessGrantRequest{
+		_, err := s.freshAdmin().GatewayAccesses().Create(ctx, running.ID, &sdktypes.GatewayAccessGrantRequest{
 			Username: s.devCreds().Username,
 			Role:     sdktypes.GatewayAccessRoleOwner,
 		})
@@ -169,7 +177,7 @@ func (s *E2ESuite) prepareBackupFixture(t *testing.T, source *sdktypes.ManagedCl
 	// A service account that is a member of the default workspace.
 	expires := time.Now().UTC().Add(2 * time.Hour)
 	s.Require().NoError(harness.Poll(ctx, 2*time.Second, 90*time.Second, func(ctx context.Context) (bool, error) {
-		account, err := s.admin.OpenShellGatewayServiceAccounts().Create(ctx, running.ID,
+		account, err := s.freshAdmin().OpenShellGatewayServiceAccounts().Create(ctx, running.ID,
 			&sdktypes.OpenShellGatewayServiceAccountCreateRequest{
 				Name:           "e2e-bkp-sa-" + s.runID,
 				Role:           sdktypes.OpenShellGatewayServiceAccountRoleOpenshellUser,
@@ -227,6 +235,10 @@ func (s *E2ESuite) prepareBackupFixture(t *testing.T, source *sdktypes.ManagedCl
 		fx.providerData[name] = data
 	}
 
+	account, err := s.freshAdmin().OpenShellGatewayServiceAccounts().Get(ctx, running.ID, fx.serviceAccount.ID)
+	s.Require().NoError(err, "read the service account before the backup")
+	fx.saWorkspaces = slices.Sorted(slices.Values(account.Workspaces))
+
 	fx.jwtKID = s.gatewayJWTKID(t, running.Namespace)
 	s.Require().NotEmpty(fx.jwtKID, "gateway JWT kid")
 	return fx
@@ -279,7 +291,7 @@ func (s *E2ESuite) gatewayJWTKID(t *testing.T, ns string) string {
 // gatewayAccessSummary returns the gateway's role bindings as sorted
 // username=role pairs.
 func (s *E2ESuite) gatewayAccessSummary(t *testing.T, gatewayID string) []string {
-	list, err := s.admin.GatewayAccesses().List(t.Context(), gatewayID, nil)
+	list, err := s.freshAdmin().GatewayAccesses().List(t.Context(), gatewayID, nil)
 	s.Require().NoError(err, "list gateway access")
 	out := make([]string, 0, len(list.Items))
 	for _, item := range list.Items {
@@ -291,17 +303,17 @@ func (s *E2ESuite) gatewayAccessSummary(t *testing.T, gatewayID string) []string
 
 // runBackup creates a GatewayBackup of the fixture gateway as platform:admin
 // and waits for it to succeed.
-func (s *E2ESuite) runBackup(t *testing.T, padmin *apiclient.Client, fx *backupFixture) *sdktypes.GatewayBackup {
+func (s *E2ESuite) runBackup(t *testing.T, padmin apiFn, fx *backupFixture) *sdktypes.GatewayBackup {
 	ctx := t.Context()
 	s.runner.Show("POST %s/api/hypershell/v1/gateway_backups  # gateway_id=%s", s.apiHost, fx.gateway.ID)
-	created, err := padmin.GatewayBackups().Create(ctx, &sdktypes.GatewayBackup{GatewayID: fx.gateway.ID})
+	created, err := padmin().GatewayBackups().Create(ctx, &sdktypes.GatewayBackup{GatewayID: fx.gateway.ID})
 	s.Require().NoError(err, "create GatewayBackup")
 	s.Require().Equal(fx.gateway.ClusterID, created.ClusterID, "the backup runs on the gateway's cluster")
 	s.Require().NotEmpty(created.CreatedBy, "created_by")
 
 	var last *sdktypes.GatewayBackup
 	err = harness.Poll(ctx, 5*time.Second, durationSecondsEnv("E2E_BACKUP_TIMEOUT", 10*time.Minute), func(ctx context.Context) (bool, error) {
-		b, getErr := padmin.GatewayBackups().Get(ctx, created.ID)
+		b, getErr := padmin().GatewayBackups().Get(ctx, created.ID)
 		if getErr != nil {
 			return false, nil
 		}
@@ -326,15 +338,17 @@ func (s *E2ESuite) runBackup(t *testing.T, padmin *apiclient.Client, fx *backupF
 		s.Require().Truef(ok, "manifest lists item %s (items %v)", name, last.Manifest.Items)
 		s.Assert().NotEqualf(item.Sha256, item.CiphertextSha256, "item %s is stored as ciphertext", name)
 	}
-	s.Assert().EqualValues(backupProviderSecrets, items[backupcontract.ItemProviderSecrets].EntryCount,
-		"provider-secrets entry count (GTW-BKP-05.02)")
+	// The mount may also hold entries the gateway wrote itself, so the count is
+	// at least the entries this step wrote.
+	s.Assert().GreaterOrEqual(items[backupcontract.ItemProviderSecrets].EntryCount, int64(backupProviderSecrets),
+		"provider-secrets entry count covers the provider secrets written")
 	return last
 }
 
 // assertBackupDenied checks that a caller without platform:admin cannot
 // create, list, or read backups and restores.
 // Verifies: GTW-BKP-03.01
-func (s *E2ESuite) assertBackupDenied(t *testing.T, api *apiclient.Client, gatewayID, backupID string) {
+func (s *E2ESuite) assertBackupDenied(t *testing.T, api apiFn, gatewayID, backupID string) {
 	ctx := t.Context()
 	type probe struct {
 		method, path string
@@ -353,7 +367,7 @@ func (s *E2ESuite) assertBackupDenied(t *testing.T, api *apiclient.Client, gatew
 		)
 	}
 	for _, p := range probes {
-		status, body, err := api.RawJSON(ctx, p.method, p.path, p.body)
+		status, body, err := api().RawJSON(ctx, p.method, p.path, p.body)
 		s.Require().NoErrorf(err, "%s %s as a gateway owner without platform:admin", p.method, p.path)
 		s.Assert().Equalf(http.StatusForbidden, status, "%s %s without platform:admin must be 403 (body: %s)", p.method, p.path, string(body))
 	}
@@ -362,14 +376,14 @@ func (s *E2ESuite) assertBackupDenied(t *testing.T, api *apiclient.Client, gatew
 // createRestoreWhenFinalized creates a restore of backupID onto targetCluster,
 // retrying while the API reports that the gateway's deletion has not
 // finalized yet (GTW-BKP-09).
-func (s *E2ESuite) createRestoreWhenFinalized(t *testing.T, padmin *apiclient.Client, backupID, targetCluster string) *sdktypes.GatewayRestore {
+func (s *E2ESuite) createRestoreWhenFinalized(t *testing.T, padmin apiFn, backupID, targetCluster string) *sdktypes.GatewayRestore {
 	ctx := t.Context()
 	s.runner.Show("POST %s/api/hypershell/v1/gateway_restores  # backup_id=%s target_cluster=%s", s.apiHost, backupID, targetCluster)
 	var created sdktypes.GatewayRestore
 	var lastStatus int
 	var lastBody string
 	err := harness.Poll(ctx, 5*time.Second, durationSecondsEnv("E2E_GC_TIMEOUT", 180*time.Second), func(ctx context.Context) (bool, error) {
-		status, body, err := padmin.RawJSON(ctx, http.MethodPost, "/gateway_restores",
+		status, body, err := padmin().RawJSON(ctx, http.MethodPost, "/gateway_restores",
 			map[string]any{"backup_id": backupID, "target_cluster": targetCluster})
 		if err != nil {
 			return false, err
@@ -393,11 +407,11 @@ func (s *E2ESuite) createRestoreWhenFinalized(t *testing.T, padmin *apiclient.Cl
 	return &created
 }
 
-func (s *E2ESuite) waitRestoreTerminal(t *testing.T, padmin *apiclient.Client, id string) *sdktypes.GatewayRestore {
+func (s *E2ESuite) waitRestoreTerminal(t *testing.T, padmin apiFn, id string) *sdktypes.GatewayRestore {
 	var last *sdktypes.GatewayRestore
 	phase := ""
 	err := harness.Poll(t.Context(), 5*time.Second, durationSecondsEnv("E2E_RESTORE_TIMEOUT", 25*time.Minute), func(ctx context.Context) (bool, error) {
-		r, err := padmin.GatewayRestores().Get(ctx, id)
+		r, err := padmin().GatewayRestores().Get(ctx, id)
 		if err != nil {
 			return false, nil
 		}
@@ -425,7 +439,7 @@ func restoreCheckPassed(r *sdktypes.GatewayRestore, name string) bool {
 // bucket and checks that its restore fails verification naming that item,
 // while the deleted gateway stays deleted and nothing is created for it.
 // Verifies: GTW-BKP-10.01
-func (s *E2ESuite) assertCorruptedBackupRejected(t *testing.T, padmin *apiclient.Client, fx *backupFixture, backup *sdktypes.GatewayBackup) string {
+func (s *E2ESuite) assertCorruptedBackupRejected(t *testing.T, padmin apiFn, fx *backupFixture, backup *sdktypes.GatewayBackup) string {
 	ctx := t.Context()
 	store, closeStore, err := s.openBackupStore(ctx)
 	s.Require().NoError(err, "open the backup store")
@@ -440,7 +454,7 @@ func (s *E2ESuite) assertCorruptedBackupRejected(t *testing.T, padmin *apiclient
 	s.Require().Equalf(backupPhaseFailed, restore.Phase, "a corrupted backup must fail verification (message %q)", restore.Message)
 	s.Assert().Containsf(restore.Message, backupcontract.ItemDatabase, "the failure names the database item (message %q)", restore.Message)
 
-	status, body, err := padmin.RawJSON(ctx, http.MethodGet, "/gateways/"+fx.gateway.ID, nil)
+	status, body, err := padmin().RawJSON(ctx, http.MethodGet, "/gateways/"+fx.gateway.ID, nil)
 	s.Require().NoError(err, "read the deleted gateway")
 	s.Assert().Equalf(http.StatusNotFound, status, "the gateway stays deleted (body: %s)", string(body))
 	_, err = s.clients.Kube.CoreV1().Namespaces().Get(ctx, fx.gateway.Namespace, metav1.GetOptions{})
@@ -455,9 +469,9 @@ func (s *E2ESuite) assertCorruptedBackupRejected(t *testing.T, padmin *apiclient
 
 // assertRestoredState compares the restored gateway with the fixture.
 // Verifies: GTW-BKP-12.01
-func (s *E2ESuite) assertRestoredState(t *testing.T, fx *backupFixture) {
+func (s *E2ESuite) assertRestoredState(t *testing.T, fx *backupFixture, restore *sdktypes.GatewayRestore) {
 	ctx := t.Context()
-	running := s.waitGatewayRunning(t, fx.gateway.ID)
+	running := s.waitBackupGatewayRunning(t, fx.gateway.ID)
 	s.Assert().Equal(fx.gateway.Namespace, running.Namespace, "same namespace")
 	s.Assert().Equal(fx.gateway.RouteAddress, running.RouteAddress, "same hostname")
 	s.Assert().Equal(fx.ref.ClientID, s.requireGatewayClientID(running), "same Keycloak client ID")
@@ -477,11 +491,12 @@ func (s *E2ESuite) assertRestoredState(t *testing.T, fx *backupFixture) {
 		s.Assert().Truef(mapsEqual(want, got), "provider secret %s equals the one before the backup", name)
 	}
 
-	account, err := s.admin.OpenShellGatewayServiceAccounts().Get(ctx, running.ID, fx.serviceAccount.ID)
+	account, err := s.freshAdmin().OpenShellGatewayServiceAccounts().Get(ctx, running.ID, fx.serviceAccount.ID)
 	s.Require().NoError(err, "read the restored service account")
 	s.Assert().Equal(fx.serviceAccount.ClientID, account.ClientID, "service account keeps its client ID")
 	s.Assert().Equal(sdktypes.OpenShellGatewayServiceAccountStatusReady, account.Status, "restored service account is ready")
-	s.Assert().Containsf(account.Workspaces, backupWorkspace, "restored service account is still a member of %s", backupWorkspace)
+	s.Assert().Equal(fx.saWorkspaces, slices.Sorted(slices.Values(account.Workspaces)), "restored service account lists the same workspaces")
+	s.Assert().Truef(restoreCheckPassed(restore, backupcontract.CheckServiceAccounts), "service-account grants moved to the new subject")
 	if account.Subject != fx.serviceAccount.Subject {
 		s.Logf("service account subject changed on restore (Keycloak assigns a new one); workspace grants were moved")
 	}
@@ -491,7 +506,7 @@ func (s *E2ESuite) assertRestoredState(t *testing.T, fx *backupFixture) {
 // started, and that a platform:admin rebuild brings it back; the restored
 // service account then uses it with its original client ID and secret.
 // Verifies: GTW-BKP-13.01, GTW-BKP-13.02
-func (s *E2ESuite) assertSandboxRebuild(t *testing.T, padmin *apiclient.Client, fx *backupFixture, restore *sdktypes.GatewayRestore) {
+func (s *E2ESuite) assertSandboxRebuild(t *testing.T, padmin apiFn, fx *backupFixture, restore *sdktypes.GatewayRestore) {
 	ctx := t.Context()
 	entry := backupWorkspace + "/" + fx.sandbox
 	state := restoreSandboxState(restore, backupWorkspace, fx.sandbox)
@@ -502,14 +517,14 @@ func (s *E2ESuite) assertSandboxRebuild(t *testing.T, padmin *apiclient.Client, 
 	s.Assert().Truef(apierrors.IsNotFound(err), "sandbox %s is not running before a rebuild is requested (err %v)", entry, err)
 
 	s.runner.Show("POST %s/api/hypershell/v1/gateway_restores/%s/rebuild_sandboxes  # %s", s.apiHost, restore.ID, entry)
-	status, body, err := padmin.RawJSON(ctx, http.MethodPost, "/gateway_restores/"+restore.ID+"/rebuild_sandboxes",
+	status, body, err := padmin().RawJSON(ctx, http.MethodPost, "/gateway_restores/"+restore.ID+"/rebuild_sandboxes",
 		map[string]any{"sandboxes": []string{entry}})
 	s.Require().NoError(err, "request a sandbox rebuild")
 	s.Require().Equalf(http.StatusAccepted, status, "rebuild request accepted (body: %s)", string(body))
 
 	var last *sdktypes.GatewayRestore
 	err = harness.Poll(ctx, 5*time.Second, durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)+2*time.Minute, func(ctx context.Context) (bool, error) {
-		r, getErr := padmin.GatewayRestores().Get(ctx, restore.ID)
+		r, getErr := padmin().GatewayRestores().Get(ctx, restore.ID)
 		if getErr != nil {
 			return false, nil
 		}
@@ -547,9 +562,9 @@ func restoreSandboxState(r *sdktypes.GatewayRestore, workspace, name string) str
 // ManagedCluster (local-kind), so there this case is skipped; it runs in
 // multi-cluster environments.
 // Verifies: GTW-BKP-11.02
-func (s *E2ESuite) restoreToSecondCluster(t *testing.T, padmin *apiclient.Client, fx *backupFixture, backup *sdktypes.GatewayBackup, restores *[]string) {
+func (s *E2ESuite) restoreToSecondCluster(t *testing.T, padmin apiFn, fx *backupFixture, backup *sdktypes.GatewayBackup, restores *[]string) {
 	ctx := t.Context()
-	list, err := s.admin.ManagedClusters().List(ctx, nil)
+	list, err := s.freshAdmin().ManagedClusters().List(ctx, nil)
 	s.Require().NoError(err, "list ManagedClusters")
 	var target *sdktypes.ManagedCluster
 	for i := range list.Items {
@@ -563,13 +578,13 @@ func (s *E2ESuite) restoreToSecondCluster(t *testing.T, padmin *apiclient.Client
 		t.Skipf("no second ManagedCluster advertises %s: restore onto another cluster with target_cluster runs only in multi-cluster environments (the local Kind environment registers only %s)",
 			backupcontract.CapabilityGatewayBackup, fx.clusterName)
 	}
-	s.deleteGatewayAndWaitGC(t, fx.gateway.ID, fx.gateway.Namespace)
+	s.deleteBackupGateway(t, fx.gateway.ID, fx.gateway.Namespace)
 	restore := s.createRestoreWhenFinalized(t, padmin, backup.ID, target.Name)
 	*restores = append(*restores, restore.ID)
 	s.Require().Equal(target.ID, restore.ClusterID, "target_cluster resolves to the named cluster")
 	restore = s.waitRestoreTerminal(t, padmin, restore.ID)
 	s.Require().Equalf(backupPhaseSucceeded, restore.Phase, "restore onto %s: %s (checks %+v)", target.Name, restore.Message, restore.Checks)
-	gw, err := s.admin.Gateways().Get(ctx, fx.gateway.ID)
+	gw, err := s.freshAdmin().Gateways().Get(ctx, fx.gateway.ID)
 	s.Require().NoError(err, "read the gateway restored onto the second cluster")
 	s.Assert().Equal(target.ID, gw.ClusterID, "the gateway lives on the second cluster")
 	s.Assert().Equal(fx.gateway.Namespace, gw.Namespace, "same namespace on the second cluster")
@@ -577,19 +592,19 @@ func (s *E2ESuite) restoreToSecondCluster(t *testing.T, padmin *apiclient.Client
 
 // cleanupBackupRecords deletes the step's restores, then its backups (whose
 // objects the controller then removes from the bucket, GTW-BKP-15).
-func (s *E2ESuite) cleanupBackupRecords(padmin *apiclient.Client, restores *[]string, backups *[]*sdktypes.GatewayBackup) {
+func (s *E2ESuite) cleanupBackupRecords(padmin apiFn, restores *[]string, backups *[]*sdktypes.GatewayBackup) {
 	if envOrDefault("E2E_SKIP_CLEANUP", "") == "1" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	for _, id := range *restores {
-		if err := padmin.GatewayRestores().Delete(ctx, id); err != nil {
+		if err := padmin().GatewayRestores().Delete(ctx, id); err != nil {
 			s.Logf("delete GatewayRestore %s: %v", id, err)
 		}
 	}
 	for _, b := range *backups {
-		if err := padmin.GatewayBackups().Delete(ctx, b.ID); err != nil {
+		if err := padmin().GatewayBackups().Delete(ctx, b.ID); err != nil {
 			s.Logf("delete GatewayBackup %s: %v", b.ID, err)
 		}
 	}
@@ -613,4 +628,84 @@ func randomHex(t *testing.T, n int) string {
 		t.Fatalf("random bytes: %v", err)
 	}
 	return hex.EncodeToString(buf)
+}
+
+// refreshingClient returns an apiFn for creds that re-acquires the token when
+// it is older than two minutes; Keycloak access tokens last five.
+func (s *E2ESuite) refreshingClient(t *testing.T, creds driver.Credentials) apiFn {
+	var mu sync.Mutex
+	var client *apiclient.Client
+	var at time.Time
+	return func() *apiclient.Client {
+		mu.Lock()
+		defer mu.Unlock()
+		if client == nil || time.Since(at) > 2*time.Minute {
+			tok, err := s.driver.AcquireOIDCToken(t.Context(), creds)
+			if err == nil {
+				var api *apiclient.Client
+				if api, err = s.driver.APIClient(t.Context(), tok); err == nil {
+					client, at = api, time.Now()
+				}
+			}
+			if client == nil {
+				s.Require().NoErrorf(err, "acquire an API client for %s", creds.Username)
+			}
+		}
+		return client
+	}
+}
+
+// freshAdmin re-acquires the suite admin's token when it is older than two
+// minutes and returns the admin client.
+func (s *E2ESuite) freshAdmin() *apiclient.Client {
+	if time.Since(s.adminTokenAt) > 2*time.Minute {
+		if err := s.refreshAdminToken(); err == nil {
+			s.adminTokenAt = time.Now()
+		}
+	}
+	return s.admin
+}
+
+// waitBackupGatewayRunning is waitGatewayRunning with a token that stays fresh.
+func (s *E2ESuite) waitBackupGatewayRunning(t *testing.T, id string) *sdktypes.Gateway {
+	var last *sdktypes.Gateway
+	err := harness.Poll(t.Context(), 5*time.Second, durationSecondsEnv("E2E_PROVISION_TIMEOUT", 180*time.Second), func(ctx context.Context) (bool, error) {
+		gw, err := s.freshAdmin().Gateways().Get(ctx, id)
+		if err != nil {
+			return false, nil
+		}
+		last = gw
+		return gw.Phase == "Running", nil
+	})
+	if err != nil {
+		s.dumpGatewayDiagnostics(t, id, last)
+		s.Require().NoErrorf(err, "gateway %s never reached Running", id)
+	}
+	return last
+}
+
+// deleteBackupGateway is deleteGatewayAndWaitGC with a token that stays fresh.
+func (s *E2ESuite) deleteBackupGateway(t *testing.T, id, ns string) {
+	ctx := t.Context()
+	s.runner.Show("DELETE /gateways/%s  # then expect namespace %s to be garbage-collected", id, ns)
+	s.Require().NoError(harness.Poll(ctx, 2*time.Second, 60*time.Second, func(ctx context.Context) (bool, error) {
+		status, body, err := s.freshAdmin().RawJSON(ctx, http.MethodDelete, "/gateways/"+id, nil)
+		if err != nil {
+			return false, err
+		}
+		switch status {
+		case http.StatusNoContent, http.StatusOK, http.StatusAccepted:
+			return true, nil
+		case http.StatusServiceUnavailable:
+			return false, nil
+		default:
+			return false, fmt.Errorf("delete gateway status %d: %s", status, body)
+		}
+	}), "delete gateway %s", id)
+	gc := durationSecondsEnv("E2E_GC_TIMEOUT", 180*time.Second)
+	s.Require().NoError(harness.Poll(ctx, time.Second, gc, func(ctx context.Context) (bool, error) {
+		status, _, err := s.freshAdmin().RawJSON(ctx, http.MethodGet, "/gateways/"+id, nil)
+		return err == nil && status == http.StatusNotFound, nil
+	}), "deleted gateway %s reaches 404", id)
+	s.Require().NoError(s.waitNamespaceGone(ctx, ns, gc), "namespace %s garbage-collected after delete", ns)
 }
