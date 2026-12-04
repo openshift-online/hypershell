@@ -296,7 +296,13 @@ func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) e
 		if namespace == "" {
 			return e.failAfterReactivation(ctx, run, stepNames[n], errors.New("the reactivated gateway has no namespace"))
 		}
-		if err := steps[n-1](ctx, run, gw); err != nil {
+		step := steps[n-1]
+		if err := e.retryStep(ctx, stepNames[n], func() error { return step(ctx, run, gw) }); err != nil {
+			if ctx.Err() != nil {
+				// Shutting down: the restore resumes from this step after a
+				// restart (GTW-BKP-11 "Restart").
+				return err
+			}
 			return e.failAfterReactivation(ctx, run, stepNames[n], err)
 		}
 		if n == totalRestoreSteps {

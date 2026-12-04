@@ -310,6 +310,9 @@ type fakeDatabase struct {
 	provisioned []string
 	loaded      *gatewaydb.Dump
 	loadErr     error
+	// loadErrs fail the next Load calls in order before loadErr applies.
+	loadErrs    []error
+	loadCalls   int
 	dumpCalls   int
 	onProvision func()
 }
@@ -344,6 +347,12 @@ func (d *fakeDatabase) Provision(_ context.Context, _, id string) error {
 func (d *fakeDatabase) Load(_ context.Context, _ string, dump *gatewaydb.Dump) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.loadCalls++
+	if len(d.loadErrs) > 0 {
+		err := d.loadErrs[0]
+		d.loadErrs = d.loadErrs[1:]
+		return err
+	}
 	if d.loadErr != nil {
 		return d.loadErr
 	}
@@ -643,7 +652,7 @@ func newHarness() *harness {
 	h.settings = Settings{
 		ClusterID: testClusterA, ClusterName: "hyp0-spoke1", DeployedBundle: "bundle-1", PinnedMigration: 10,
 		Store: h.store, KEK: h.kek, PollInterval: time.Millisecond, ReadyTimeout: time.Second, ChecksTimeout: time.Second,
-		SandboxTimeout: time.Second, Now: func() time.Time { h.now = h.now.Add(10 * time.Millisecond); return h.now },
+		SandboxTimeout: time.Second, StepTimeout: 100 * time.Millisecond, Now: func() time.Time { h.now = h.now.Add(10 * time.Millisecond); return h.now },
 	}
 	h.backupEng = &BackupEngine{Settings: h.settings, Backups: h.backups, Gateways: h.gateways, Cluster: h.cluster, Keycloak: h.keycloak, Database: h.db, Agent: h.agent}
 	return h

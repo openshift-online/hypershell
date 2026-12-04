@@ -124,7 +124,9 @@ type Settings struct {
 	ChecksTimeout  time.Duration
 	PollInterval   time.Duration
 	SandboxTimeout time.Duration
-	Now            func() time.Time
+	// StepTimeout bounds the retries of one restore step on transient errors.
+	StepTimeout time.Duration
+	Now         func() time.Time
 }
 
 const (
@@ -161,6 +163,13 @@ func (s Settings) pollInterval() time.Duration {
 		return s.PollInterval
 	}
 	return defaultPollInterval
+}
+
+func (s Settings) stepTimeout() time.Duration {
+	if s.StepTimeout > 0 {
+		return s.StepTimeout
+	}
+	return defaultStepTimeout
 }
 
 func (s Settings) sandboxTimeout() time.Duration {

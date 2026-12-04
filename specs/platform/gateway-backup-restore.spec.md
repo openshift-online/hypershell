@@ -593,7 +593,10 @@ created above rather than creating new ones. After the gateway is ready, the
 controller SHALL apply GTW-BKP-12 and GTW-BKP-13.
 
 **Restart.** A controller that restarts during a restore SHALL resume it from the
-first incomplete step; every step SHALL be idempotent. A step that fails SHALL set
+first incomplete step; every step SHALL be idempotent. A step that fails with a
+transient error (a network error, an HTTP 5xx, an unavailable API) SHALL be retried
+with backoff for up to 5 minutes; an integrity or other permanent error SHALL fail the
+step at once. A step that fails SHALL set
 the restore `Failed` with a message naming the step, keep the provisioning hold, set
 the gateway's status to name the failed restore, and move the restored service
 accounts to `error` so normal cleanup reclaims their clients. The gateway stays held
