@@ -486,9 +486,11 @@ func (s *sqlGatewayRestoreService) RequestRebuild(ctx context.Context, id string
 // that restore is what holds the gateway's provisioning across a controller
 // restart (GTW-BKP-11), so it can be deleted only after the gateway is.
 func (s *sqlGatewayRestoreService) Delete(ctx context.Context, id string) *errors.ServiceError {
-	restore, svcErr := s.Get(ctx, id)
-	if svcErr != nil {
-		return svcErr
+	// The row lock serializes the delete with RequestRebuild and status
+	// writes, so a rebuild requested concurrently is never deleted with it.
+	restore, err := s.dao.GetForUpdate(ctx, id)
+	if err != nil {
+		return services.HandleGetError("GatewayRestore", "id", id, err)
 	}
 	if !IsTerminalPhase(restore.Phase) {
 		return errors.Conflict("restore %s is %s; it can be deleted only when it is %s or %s", id, restore.Phase, PhaseSucceeded, PhaseFailed)
