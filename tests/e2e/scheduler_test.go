@@ -28,6 +28,7 @@ func TestP2ParallelStepsIncludeManagedClusterLifecycle(t *testing.T) {
 		"P2.11-cli-ui-parity",
 		"P2.12-platform-gateway-policies",
 		"P2.13-platform-service-accounts",
+		"P2.14-gateway-backup-restore",
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("parallel P2 schedule = %v, want %v", names, want)
