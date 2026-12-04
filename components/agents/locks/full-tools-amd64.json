@@ -5,5 +5,19 @@
     "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.15.1.tgz",
     "sha256": "27460629b10111604e7f98882753b53398986820c20e0a065f3a4a5e9e7db71f",
     "directory": "pnpm"
+  },
+  {
+    "name": "openapi-generator-cli.jar",
+    "version": "7.16.0",
+    "url": "https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/7.16.0/openapi-generator-cli-7.16.0.jar",
+    "sha256": "6999b18cece5b58f5d5b246fef5a43bdf61239491c4f0ed6513214e0f6e8464b",
+    "data": true
+  },
+  {
+    "name": "chromium-headless-shell",
+    "version": "149.0.7827.55 (Playwright 1.61.1, revision 1228)",
+    "url": "https://cdn.playwright.dev/builds/cft/149.0.7827.55/linux64/chrome-headless-shell-linux64.zip",
+    "sha256": "410c9407d5de3fea80d9398666be06f2aa09154a3fa7b327dc254e336bb4c4b7",
+    "directory": "chromium_headless_shell-1228"
   }
 ]

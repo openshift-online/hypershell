@@ -49,9 +49,13 @@ cluster tooling and credentials from their harness or a dedicated future variant
 
 ## Container-free generation and the code-implementation sandbox
 
-The `code-implementation` agent runs in the full `agent-runtime` sandbox template
-(`.hypershell/base/platform/sandbox-template.yaml`, `agent-runtime`; ARI-05) rather
-than `agent-runtime-slim`. That template keeps the inference and GitHub egress
+The full `agent-runtime` sandbox template
+(`.hypershell/base/platform/sandbox-template.yaml`, `agent-runtime`; ARI-05) is the
+target sandbox for the `code-implementation` agent. Its pinned image digest predates
+the toolchain above, so `code-implementation` stays on `agent-runtime-slim` until a
+follow-up change repins the template to the first published
+`hypershell-agent-runtime-main` image that contains it and switches the agent in the
+same change (ARI-05 Rollout). That template keeps the inference and GitHub egress
 groups and adds three narrow, binary-scoped groups: Go modules (`proxy.golang.org`,
 `sum.golang.org` for `go`), npm packages (`registry.npmjs.org` for `node`/`pnpm`),
 and buf remote plugins (`buf.build`, `api.buf.build` for `buf`). No general internet
@@ -124,7 +128,25 @@ remain available for Konflux scans; dnf is confined to the assembler stage.
 `update-rpm-locks.py` regenerates the RPM locks for review using the pinned
 assembler. Review and commit the resulting changes; regeneration is explicit.
 
-`locks/full-tools-*.json` pins the pnpm npm tarball (verified against npm integrity).
+The full variant's lock also resolves from the Red Hat UBI 10 BaseOS and
+AppStream repositories at a lower priority than Hummingbird, for the Chromium
+runtime libraries Hummingbird does not ship (ATK/AT-SPI, `libXdamage`,
+`libXfixes`, `libXrandr`, `mesa-libgbm` and their dependencies). They are Red Hat
+signed and verified against the Red Hat keys already in the base image's RPM
+database. Regenerate one variant with `update-rpm-locks.py full` (or `slim`);
+with no argument it regenerates both.
+
+`locks/full-tools-*.json` pins the pnpm npm tarball (verified against npm
+integrity), the `openapi-generator-cli` 7.16.0 JAR from Maven Central (its SHA-1
+matches the published `.jar.sha1`; the SHA-256 is recorded in the lock), and the
+Playwright 1.61.1 Chromium headless shell (revision 1228, Chrome 149.0.7827.55):
+the amd64 Chrome for Testing archive and the arm64 Playwright build, each hashed
+identically from two independent mirrors (`cdn.playwright.dev` and
+`storage.googleapis.com` for amd64; `cdn.playwright.dev` and
+`playwright.download.prss.microsoft.com` for arm64). When the repository's
+Playwright version changes, update the Chromium entries from that version's
+`browsers.json` and the directory name in `Containerfile.agent-runtime`. `buf`
+v1.75.0 is built from source from the `tools/buf` tool module, like `gh`.
 `locks/tools-*.json` pins native Claude Code, gh, acli, and ripgrep archives or
 executables. Checksums come from vendor release manifests: [Claude installer](https://claude.ai/install.sh),
 [GitHub CLI releases](https://github.com/cli/cli/releases),
