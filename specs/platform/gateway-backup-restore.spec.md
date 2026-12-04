@@ -246,6 +246,13 @@ versioned content of manifest `format_version` `1`.
 | `database` | controller | The schema of database `gw_<gatewayID>` (tables, columns, defaults, constraints, indexes, and sequences) as DDL, every row of every table including the OpenShell migration history table, and the current value of every sequence, all read in one `REPEATABLE READ READ ONLY` transaction so the copy is consistent at one point in time |
 | `provider-secrets` | backup agent | Every entry under `openshell/provider-credentials/` in the gateway's Vault mount `openshell-gw/<namespace>`: its path and the data of its latest version |
 
+The `database` item copies ordinary tables and sequences of schema `public` only. When
+that schema holds any other object (an enum, domain, range, or composite type, a view,
+a function or procedure, a trigger, a rule, row security, a partitioned, partition, or
+inherited table, an extension, or a column with a non-default collation), the backup
+SHALL fail at the `database` step with a message naming each such object, rather than
+store a copy that would restore incompletely.
+
 These are not items, because provisioning recreates them:
 
 - users' client-role assignments on the gateway's Keycloak clients, derived from the

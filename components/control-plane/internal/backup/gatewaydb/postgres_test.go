@@ -3,24 +3,114 @@ package gatewaydb
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	_ "github.com/lib/pq"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// postgresDSN returns the admin DSN of a throwaway PostgreSQL server, or skips.
+// defaultPostgresImage matches the API server's test database image.
+const defaultPostgresImage = "postgres:18"
+
+// testServer is the PostgreSQL server the tests of this package share: the
+// one HYPERSHELL_TEST_POSTGRES_DSN names, or a container started on first use
+// and removed by TestMain.
+var testServer struct {
+	once      sync.Once
+	dsn       string
+	skip      string
+	err       error
+	container *postgres.PostgresContainer
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if c := testServer.container; c != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		if err := c.Terminate(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "terminate the PostgreSQL test container: %v\n", err)
+		}
+		cancel()
+	}
+	os.Exit(code)
+}
+
+// postgresDSN returns the admin DSN of a throwaway PostgreSQL server. It uses
+// HYPERSHELL_TEST_POSTGRES_DSN when set, and otherwise starts a PostgreSQL
+// container through testcontainers (POSTGRES_IMAGE overrides the image). It
+// skips only when no container runtime is available.
 func postgresDSN(t *testing.T) string {
 	t.Helper()
-	dsn := os.Getenv("HYPERSHELL_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		t.Skip("HYPERSHELL_TEST_POSTGRES_DSN is not set; skipping the PostgreSQL round-trip test")
+	testServer.once.Do(startTestServer)
+	if testServer.skip != "" {
+		t.Skip(testServer.skip)
 	}
-	return dsn
+	if testServer.err != nil {
+		t.Fatalf("start the PostgreSQL test server: %v", testServer.err)
+	}
+	return testServer.dsn
+}
+
+func startTestServer() {
+	if dsn := os.Getenv("HYPERSHELL_TEST_POSTGRES_DSN"); dsn != "" {
+		testServer.dsn = dsn
+		return
+	}
+	// Ryuk needs Docker's bridge network, which Podman does not have.
+	if os.Getenv("TESTCONTAINERS_RYUK_DISABLED") == "" && strings.Contains(os.Getenv("DOCKER_HOST"), "podman") {
+		_ = os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if !containerRuntimeAvailable(ctx) {
+		testServer.skip = "no container runtime is available and HYPERSHELL_TEST_POSTGRES_DSN is not set; " +
+			"skipping the PostgreSQL tests (start Docker or Podman, or set the DSN of a throwaway server)"
+		return
+	}
+	image := os.Getenv("POSTGRES_IMAGE")
+	if image == "" {
+		image = defaultPostgresImage
+	}
+	c, err := postgres.Run(ctx, image,
+		postgres.WithDatabase("postgres"), postgres.WithUsername("postgres"), postgres.WithPassword("postgres"),
+		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
+			WithOccurrence(2).WithStartupTimeout(2*time.Minute)),
+	)
+	if c != nil {
+		testServer.container = c
+	}
+	if err != nil {
+		testServer.err = err
+		return
+	}
+	testServer.dsn, testServer.err = c.ConnectionString(ctx, "sslmode=disable")
+}
+
+// containerRuntimeAvailable reports whether testcontainers can reach a Docker
+// or Podman daemon.
+func containerRuntimeAvailable(ctx context.Context) (ok bool) {
+	defer func() {
+		// testcontainers panics in some versions when no daemon is found.
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	provider, err := testcontainers.NewDockerProvider()
+	if err != nil {
+		return false
+	}
+	defer func() { _ = provider.Close() }()
+	return provider.Health(ctx) == nil
 }
 
 func dsnFor(t *testing.T, dsn, database string) string {
@@ -231,4 +321,50 @@ func deref(s *string) string {
 		return "<NULL>"
 	}
 	return *s
+}
+
+// The dump copies only ordinary tables and sequences; any other object in
+// schema public fails the read with a named reason instead of producing a
+// backup that would restore incompletely.
+func TestReadRejectsUnsupportedObjects(t *testing.T) {
+	admin := postgresDSN(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	role, name := "gw_unsup"+suffix, "gwunsup"+suffix
+	adminDB := mustOpen(t, admin)
+	mustExec(t, adminDB,
+		fmt.Sprintf(`CREATE ROLE %s NOLOGIN`, quoteIdent(role)),
+		fmt.Sprintf(`CREATE DATABASE %s OWNER %s TEMPLATE template0`, quoteIdent(name), quoteIdent(role)),
+	)
+	t.Cleanup(func() {
+		_, _ = adminDB.Exec(fmt.Sprintf(`DROP DATABASE IF EXISTS %s WITH (FORCE)`, quoteIdent(name)))
+		_, _ = adminDB.Exec(fmt.Sprintf(`DROP ROLE IF EXISTS %s`, quoteIdent(role)))
+	})
+	db := mustOpen(t, dsnFor(t, admin, name))
+	mustExec(t, db, "SET ROLE "+quoteIdent(role),
+		`CREATE TABLE objects (id TEXT PRIMARY KEY, name TEXT COLLATE "C")`,
+		`CREATE TYPE mood AS ENUM ('ok', 'sad')`,
+		`CREATE DOMAIN positive AS INTEGER CHECK (VALUE > 0)`,
+		`CREATE TYPE pair AS (a INTEGER, b INTEGER)`,
+		`CREATE VIEW named_objects AS SELECT id, name FROM objects WHERE name IS NOT NULL`,
+		`CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$`,
+		`CREATE TRIGGER objects_touch BEFORE UPDATE ON objects FOR EACH ROW EXECUTE FUNCTION touch()`,
+		`CREATE TABLE events (seq BIGINT, at DATE) PARTITION BY RANGE (at)`,
+		`CREATE TABLE events_2026 PARTITION OF events FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')`,
+		"RESET ROLE",
+	)
+	_, err := Read(ctx, db, role)
+	if !errors.Is(err, ErrUnsupportedSchema) {
+		t.Fatalf("Read error = %v, want ErrUnsupportedSchema", err)
+	}
+	for _, want := range []string{
+		"enum type mood", "domain positive", "composite type pair", "view named_objects", "function touch",
+		"trigger objects_touch on table objects", "partitioned table events", "partition events_2026",
+		"non-default collation C on column objects.name",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Read error does not name %q: %v", want, err)
+		}
+	}
 }

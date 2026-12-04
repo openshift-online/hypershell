@@ -175,7 +175,7 @@ func listTables(ctx context.Context, q queryer) ([]tableRef, error) {
 	rows, err := q.QueryContext(ctx, `
 SELECT c.oid, c.relname
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+WHERE n.nspname = $1 AND c.relkind = 'r' AND NOT c.relispartition
 ORDER BY c.relname`, Schema)
 	if err != nil {
 		return nil, sqlError("list tables", err)
@@ -205,6 +205,9 @@ func Read(ctx context.Context, db *sql.DB, role string) (*Dump, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := checkSupported(ctx, tx); err != nil {
+		return nil, err
+	}
 	refs, err := listTables(ctx, tx)
 	if err != nil {
 		return nil, err
