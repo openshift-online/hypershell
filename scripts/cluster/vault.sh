@@ -332,6 +332,20 @@ provider_policy() {
     '}'
 }
 
+# backup_policy prints the templated gateway backup agent policy for the kubernetes auth
+# accessor $1, exactly as hypershell-gitops specs/openshell-gateway-vault.spec.md section 5.5
+# defines it. Vault appends a trailing / to a LIST path, so the metadata glob covers listing
+# the folder; the agent reads entries through data/, so it needs no read on metadata/.
+backup_policy() {
+  printf '%s\n' \
+    "path \"openshell-gw/{{identity.entity.aliases.$1.metadata.service_account_namespace}}/data/openshell/provider-credentials/*\" {" \
+    '  capabilities = ["create", "read", "update"]' \
+    '}' \
+    "path \"openshell-gw/{{identity.entity.aliases.$1.metadata.service_account_namespace}}/metadata/openshell/provider-credentials/*\" {" \
+    '  capabilities = ["list"]' \
+    '}'
+}
+
 # kube_auth_accessor prints the kubernetes auth accessor (it starts with auth_kubernetes_, so
 # grep -o extracts it without jq). $1 = root token.
 kube_auth_accessor() {
@@ -379,6 +393,24 @@ apply_config() {
     audience=vault \
     token_policies="openshell-gateway-provider" \
     token_ttl=3600 >/dev/null
+
+  # Gateway backup agent policy + role (hypershell-gitops specs/openshell-gateway-vault.spec.md
+  # section 5.5; gateway-backup-restore.spec.md GTW-BKP-06). The control plane runs the
+  # backup agent as ServiceAccount openshell-gateway-backup in the gateway's own namespace
+  # for one backup or restore. The policy is templated on the token's own namespace like the
+  # provider policy, adds list on the metadata glob (a backup must find every entry), and
+  # grants no delete, no sys/ access and no policy or role write. The admission policy
+  # hypershell-gateway-backup-agent (deploy/kind/gateway-backup) keeps that ServiceAccount
+  # to the control plane.
+  backup_policy "${accessor}" | vxti "$rt" vault policy write openshell-gateway-backup -
+  vxt "$rt" vault write "auth/kubernetes/role/openshell-gateway-backup" \
+    bound_service_account_names="openshell-gateway-backup" \
+    bound_service_account_namespaces="" \
+    bound_service_account_namespace_selector='{"matchLabels":{"hypershell.redhat.io/managed":"true"}}' \
+    audience=vault \
+    token_policies="openshell-gateway-backup" \
+    token_ttl=600 \
+    token_max_ttl=900 >/dev/null
 
   # Control-plane provisioner policy + role: mount management under openshell-gw/* ONLY - no
   # secret (data/metadata) capability, no policy or role write - so it can neither read a
