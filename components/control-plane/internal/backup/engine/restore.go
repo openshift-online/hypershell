@@ -174,11 +174,6 @@ func (e *RestoreEngine) update(ctx context.Context, r *pb.GatewayRestore, req *p
 	return nil
 }
 
-// setMessage records progress without changing the phase.
-func (e *RestoreEngine) setMessage(ctx context.Context, r *pb.GatewayRestore, message string) error {
-	return e.update(ctx, r, &pb.UpdateGatewayRestoreStatusRequest{Phase: r.GetPhase(), Message: message})
-}
-
 // setFailed fails a restore that has changed nothing (GTW-BKP-10).
 func (e *RestoreEngine) setFailed(ctx context.Context, r *pb.GatewayRestore, message string) error {
 	return e.update(ctx, r, &pb.UpdateGatewayRestoreStatusRequest{
