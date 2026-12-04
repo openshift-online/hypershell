@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -120,7 +122,7 @@ func (k *KeyProtectKEK) action(ctx context.Context, action string, body wrapRequ
 	req.Header.Set("Accept", "application/json")
 	resp, err := k.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("key protect %s: request failed", action)
+		return transportError("key protect "+action, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
@@ -135,4 +137,46 @@ func (k *KeyProtectKEK) action(ctx context.Context, action string, body wrapRequ
 		return fmt.Errorf("key protect %s: unparseable response", action)
 	}
 	return nil
+}
+
+// networkError is a transport failure with its URL and any response detail
+// removed. It is a net.Error, so a caller's retry logic still recognizes a
+// network blip with errors.As (GTW-BKP-11 "Restart").
+type networkError struct {
+	msg     string
+	timeout bool
+}
+
+func (e *networkError) Error() string   { return e.msg }
+func (e *networkError) Timeout() bool   { return e.timeout }
+func (e *networkError) Temporary() bool { return true }
+
+// transportError reports an http.Client.Do failure of what without the
+// request URL, which can carry the key ID and instance. A cancelled or
+// expired context stays matchable with errors.Is; a network failure becomes a
+// networkError; anything else, such as a certificate error, is a plain error.
+func transportError(what string, err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("%s: request failed: %w", what, context.Canceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%s: request failed: %w", what, context.DeadlineExceeded)
+	}
+	inner := err
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		inner = ue.Err
+	}
+	var ne net.Error
+	if errors.As(inner, &ne) {
+		if ne.Timeout() {
+			return &networkError{msg: what + ": request timed out", timeout: true}
+		}
+		return &networkError{msg: what + ": network error"}
+	}
+	if errors.Is(inner, io.ErrUnexpectedEOF) || errors.Is(inner, io.EOF) ||
+		errors.Is(inner, syscall.ECONNREFUSED) || errors.Is(inner, syscall.ECONNRESET) {
+		return &networkError{msg: what + ": network error"}
+	}
+	return fmt.Errorf("%s: request failed", what)
 }

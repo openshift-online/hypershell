@@ -64,7 +64,7 @@ func (s *IAMTokenSource) Token(ctx context.Context) (string, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", errors.New("call IAM token endpoint")
+		return "", transportError("call IAM token endpoint", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {

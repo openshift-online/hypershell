@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -95,5 +97,28 @@ func TestRestoreStepFailsWhenTransientErrorsOutlastTheDeadline(t *testing.T) {
 	}
 	if h.db.loadCalls < 2 {
 		t.Fatalf("Load calls = %d, want retries", h.db.loadCalls)
+	}
+}
+
+// A Key Protect network blip is retried: the sanitized error is still a
+// net.Error (GTW-BKP-11 "Restart"). Nothing listens on port 1, so the token
+// exchange is refused.
+func TestIsTransientKeyProtectNetworkError(t *testing.T) {
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("projected-sa-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kek := backup.NewKeyProtectKEK(backup.KeyProtectConfig{
+		URL: "http://127.0.0.1:1", InstanceID: "inst", KeyID: "k1", IAMTokenURL: "http://127.0.0.1:1/identity/token", ProfileID: "p", TokenFile: tokenFile,
+	})
+	_, err := kek.Unwrap(context.Background(), "wrapped", nil)
+	if err == nil {
+		t.Fatal("unwrap must fail")
+	}
+	if !isTransient(err) {
+		t.Fatalf("a Key Protect network error must be transient: %v", err)
+	}
+	if strings.Contains(err.Error(), "127.0.0.1") {
+		t.Fatalf("error leaks the endpoint: %v", err)
 	}
 }
