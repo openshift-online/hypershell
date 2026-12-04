@@ -779,7 +779,9 @@ otherwise. A check that does not pass within 15 minutes of the restore entering
 Deleting a GatewayBackup SHALL soft-delete the record, and the controller of the
 backup's cluster SHALL then delete the backup's objects from the backup store,
 retrying until they are gone. It SHALL delete the manifest first and the other objects
-only after the manifest is gone. A failed deletion SHALL be logged with the backup ID,
+only after the manifest is gone. After a restart the controller SHALL list its cluster's
+deleted backups (gRPC `ListGatewayBackups` with `deleted_only`) and delete their
+objects, so a backup deleted while it was down does not leave objects behind. A failed deletion SHALL be logged with the backup ID,
 not hidden. When the backup's cluster is no longer registered, no controller receives
 the delete; its objects SHALL then be removed by a platform administrator with the
 [gateway backup runbook](../../docs/runbooks/gateway-backup-restore.md). The API server SHALL refuse the delete while a GatewayRestore of that
@@ -795,6 +797,12 @@ gateway (GTW-BKP-11), so it can be deleted only after the gateway is.
 - GIVEN a GatewayRestore of backup X in phase `Restoring`
 - WHEN a `platform:admin` deletes X
 - THEN the API server SHALL refuse with 409
+
+#### Scenario: GTW-BKP-15.02 -- A backup deleted while its controller was down is cleaned up
+
+- GIVEN a `Succeeded` GatewayBackup of cluster A whose record is deleted while A's controller is stopped
+- WHEN A's controller starts
+- THEN it SHALL delete the backup's objects from the backup store
 
 ---
 

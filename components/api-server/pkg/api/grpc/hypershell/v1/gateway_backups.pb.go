@@ -238,7 +238,11 @@ type ListGatewayBackupsRequest struct {
 	Size  int32                  `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
 	// cluster_id restricts results to backups run by that cluster's control
 	// plane. A control plane may only request its own cluster.
-	ClusterId     *string `protobuf:"bytes,3,opt,name=cluster_id,json=clusterId,proto3,oneof" json:"cluster_id,omitempty"`
+	ClusterId *string `protobuf:"bytes,3,opt,name=cluster_id,json=clusterId,proto3,oneof" json:"cluster_id,omitempty"`
+	// deleted_only lists soft-deleted backups instead of live ones. A control
+	// plane lists its own cluster's deleted backups after a restart, so it still
+	// deletes the objects of a backup deleted while it was down (GTW-BKP-15).
+	DeletedOnly   bool `protobuf:"varint,4,opt,name=deleted_only,json=deletedOnly,proto3" json:"deleted_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -292,6 +296,13 @@ func (x *ListGatewayBackupsRequest) GetClusterId() string {
 		return *x.ClusterId
 	}
 	return ""
+}
+
+func (x *ListGatewayBackupsRequest) GetDeletedOnly() bool {
+	if x != nil {
+		return x.DeletedOnly
+	}
+	return false
 }
 
 type ListGatewayBackupsResponse struct {
@@ -713,12 +724,13 @@ const file_hypershell_v1_gateway_backups_proto_rawDesc = "" +
 	"\x17GetGatewayBackupRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"_\n" +
 	"\x18GetGatewayBackupResponse\x12C\n" +
-	"\x0egateway_backup\x18\x01 \x01(\v2\x1c.hypershell.v1.GatewayBackupR\rgatewayBackup\"v\n" +
+	"\x0egateway_backup\x18\x01 \x01(\v2\x1c.hypershell.v1.GatewayBackupR\rgatewayBackup\"\x99\x01\n" +
 	"\x19ListGatewayBackupsRequest\x12\x12\n" +
 	"\x04page\x18\x01 \x01(\x05R\x04page\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x05R\x04size\x12\"\n" +
 	"\n" +
-	"cluster_id\x18\x03 \x01(\tH\x00R\tclusterId\x88\x01\x01B\r\n" +
+	"cluster_id\x18\x03 \x01(\tH\x00R\tclusterId\x88\x01\x01\x12!\n" +
+	"\fdeleted_only\x18\x04 \x01(\bR\vdeletedOnlyB\r\n" +
 	"\v_cluster_id\"\x85\x01\n" +
 	"\x1aListGatewayBackupsResponse\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.hypershell.v1.GatewayBackupR\x05items\x123\n" +

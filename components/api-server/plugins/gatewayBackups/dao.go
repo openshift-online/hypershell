@@ -31,6 +31,9 @@ type GatewayBackupDao interface {
 	Replace(ctx context.Context, backup *GatewayBackup) (*GatewayBackup, error)
 	Delete(ctx context.Context, id string) error
 	All(ctx context.Context) (GatewayBackupList, error)
+	// ListDeleted returns one page (1-based) of the soft-deleted backups, of one
+	// cluster when clusterID is set, ordered by ID, and their total count.
+	ListDeleted(ctx context.Context, clusterID string, page, size int) (GatewayBackupList, int64, error)
 	// BackupGateway returns the gateway with this id, deleted or not; found is
 	// false when no such gateway was ever stored.
 	BackupGateway(ctx context.Context, gatewayID string) (gateway *BackupGateway, found bool, err error)
@@ -113,6 +116,26 @@ func (d *sqlGatewayBackupDao) All(ctx context.Context) (GatewayBackupList, error
 		return nil, err
 	}
 	return items, nil
+}
+
+func (d *sqlGatewayBackupDao) ListDeleted(ctx context.Context, clusterID string, page, size int) (GatewayBackupList, int64, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	query := g2.Unscoped().Model(&GatewayBackup{}).Where("deleted_at IS NOT NULL")
+	if clusterID != "" {
+		query = query.Where("cluster_id = ?", clusterID)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if page < 1 {
+		page = 1
+	}
+	items := GatewayBackupList{}
+	if err := query.Order("id").Offset((page - 1) * size).Limit(size).Find(&items).Error; err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
 }
 
 func (d *sqlGatewayBackupDao) BackupGateway(ctx context.Context, gatewayID string) (*BackupGateway, bool, error) {
