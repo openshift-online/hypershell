@@ -26,27 +26,9 @@ func migrationRolloutTable() *gormigrate.Migration {
 	}
 }
 
-// MigrateRolloutTable is the body of migrationRolloutTable. It is exported so
-// the integration tests can re-run it against seeded legacy status documents.
-func MigrateRolloutTable(tx *gorm.DB) error {
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS platform_gateway_policy_gateway_status (
-			policy_id TEXT NOT NULL REFERENCES platform_gateway_policies (id) ON DELETE CASCADE,
-			gateway_id TEXT NOT NULL REFERENCES gateways (id) ON DELETE CASCADE,
-			condition TEXT NOT NULL,
-			revision TEXT NOT NULL DEFAULT '',
-			applied_revision TEXT NOT NULL DEFAULT '',
-			effective_mode TEXT NOT NULL DEFAULT '',
-			message TEXT NOT NULL DEFAULT '',
-			non_compliant_sandbox_count INTEGER NOT NULL DEFAULT 0,
-			non_compliant_sandboxes TEXT[] NOT NULL DEFAULT '{}',
-			observed_at TIMESTAMPTZ NULL,
-			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-			PRIMARY KEY (policy_id, gateway_id)
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_platform_gateway_policy_gateway_status_gateway_id
-			ON platform_gateway_policy_gateway_status (gateway_id)`,
-		`INSERT INTO platform_gateway_policy_gateway_status
+// copyStmt moves each per-gateway entry of a live policy's status document
+// into the rollout table when the gateway is live.
+const copyStmt = `INSERT INTO platform_gateway_policy_gateway_status
 			(policy_id, gateway_id, condition, revision, applied_revision, effective_mode, message,
 			 non_compliant_sandbox_count, non_compliant_sandboxes, observed_at, updated_at)
 		SELECT p.id, g.id, e.value->>'condition',
@@ -70,11 +52,49 @@ func MigrateRolloutTable(tx *gorm.DB) error {
 		JOIN gateways g ON g.id = e.key AND g.deleted_at IS NULL
 		WHERE p.deleted_at IS NULL
 			AND e.value->>'condition' IN ('Applied', 'Pending', 'Unsupported')
-		ON CONFLICT (policy_id, gateway_id) DO NOTHING`,
-		`UPDATE platform_gateway_policies
-			SET status = status::jsonb - 'gateways'
-			WHERE status::jsonb->'gateways' IS NOT NULL`,
+		ON CONFLICT (policy_id, gateway_id) DO NOTHING`
+
+// MigrateRolloutTable is the body of migrationRolloutTable. It is exported so
+// the integration tests can re-run it against seeded legacy status documents.
+func MigrateRolloutTable(tx *gorm.DB) error {
+	// The gateways table belongs to the gateways plugin. The server registers
+	// every plugin, and migrations run in id order, so the table exists here.
+	// A test binary that links this plugin without the gateways plugin has no
+	// gateways table: there the rollout table is created without the gateway
+	// foreign key and there is nothing to copy, instead of failing every
+	// migration of that binary.
+	var hasGateways bool
+	if err := tx.Raw(`SELECT to_regclass('gateways') IS NOT NULL`).Scan(&hasGateways).Error; err != nil {
+		return fmt.Errorf("migrate policy rollout entries: look up the gateways table: %w", err)
 	}
+	gatewayFK := ""
+	if hasGateways {
+		gatewayFK = " REFERENCES gateways (id) ON DELETE CASCADE"
+	}
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS platform_gateway_policy_gateway_status (
+			policy_id TEXT NOT NULL REFERENCES platform_gateway_policies (id) ON DELETE CASCADE,
+			gateway_id TEXT NOT NULL` + gatewayFK + `,
+			condition TEXT NOT NULL,
+			revision TEXT NOT NULL DEFAULT '',
+			applied_revision TEXT NOT NULL DEFAULT '',
+			effective_mode TEXT NOT NULL DEFAULT '',
+			message TEXT NOT NULL DEFAULT '',
+			non_compliant_sandbox_count INTEGER NOT NULL DEFAULT 0,
+			non_compliant_sandboxes TEXT[] NOT NULL DEFAULT '{}',
+			observed_at TIMESTAMPTZ NULL,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			PRIMARY KEY (policy_id, gateway_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_platform_gateway_policy_gateway_status_gateway_id
+			ON platform_gateway_policy_gateway_status (gateway_id)`,
+	}
+	if hasGateways {
+		stmts = append(stmts, copyStmt)
+	}
+	stmts = append(stmts, `UPDATE platform_gateway_policies
+			SET status = status::jsonb - 'gateways'
+			WHERE status::jsonb->'gateways' IS NOT NULL`)
 	for _, s := range stmts {
 		if err := tx.Exec(s).Error; err != nil {
 			return fmt.Errorf("migrate policy rollout entries: %w", err)
