@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,5 +148,53 @@ func TestIAMTokenErrorCarriesNoBody(t *testing.T) {
 	_, err := s.Token(context.Background())
 	if err == nil || strings.Contains(err.Error(), "secret-detail") || strings.Contains(err.Error(), "projected-sa-token") {
 		t.Fatalf("unexpected error %v", err)
+	}
+}
+
+// A network failure reaching Key Protect or IAM stays a net.Error, so the
+// restore retries it as transient, and its message carries neither the URL
+// (which holds the key ID) nor the instance (GTW-BKP-11 "Restart").
+func TestKeyProtectNetworkErrorIsSanitizedAndMatchable(t *testing.T) {
+	var iamCalls int32
+	iam := newIAMServer(t, &iamCalls)
+	defer iam.Close()
+	kp := newKeyProtectServer(t, "controller-key-secret-id")
+	kpURL := kp.URL
+	kp.Close()
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("projected-sa-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kek := NewKeyProtectKEK(KeyProtectConfig{URL: kpURL, InstanceID: "inst-1", KeyID: "controller-key-secret-id", IAMTokenURL: iam.URL, ProfileID: "Profile-1", TokenFile: tokenFile})
+	key, _ := NewDataKey()
+	_, err := kek.Wrap(context.Background(), key, NewItemBinding("gw-1", "bk-1", "record").AAD())
+	if err == nil {
+		t.Fatal("wrap against a closed server must fail")
+	}
+	var ne net.Error
+	if !errors.As(err, &ne) {
+		t.Fatalf("error %q is not a net.Error", err)
+	}
+	for _, leak := range []string{kpURL, strings.TrimPrefix(kpURL, "http://"), "controller-key-secret-id", "inst-1", "iam-token"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Fatalf("error %q leaks %q", err, leak)
+		}
+	}
+
+	iam.Close()
+	tokens := &IAMTokenSource{URL: iam.URL, ProfileID: "p", TokenFile: tokenFile}
+	_, err = tokens.Token(context.Background())
+	if !errors.As(err, &ne) || strings.Contains(err.Error(), strings.TrimPrefix(iam.URL, "http://")) {
+		t.Fatalf("IAM error %q: want a sanitized net.Error", err)
+	}
+}
+
+// A cancelled request stays matchable as context.Canceled, so it is not
+// retried as a network blip.
+func TestTransportErrorKeepsContextCancellation(t *testing.T) {
+	err := transportError("key protect wrap", &url.Error{Op: "Post", URL: "https://kp.example/api/v2/keys/k1/actions/wrap", Err: context.Canceled})
+	var ne net.Error
+	if !errors.Is(err, context.Canceled) || errors.As(err, &ne) || strings.Contains(err.Error(), "kp.example") {
+		t.Fatalf("error %q", err)
 	}
 }
