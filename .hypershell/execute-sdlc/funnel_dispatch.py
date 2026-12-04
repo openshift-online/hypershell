@@ -180,6 +180,9 @@ class Store:
 
 
 class GitHub:
+    # Identifies the scheduler in synthetic dispatch events (SDLC-HOST-03).
+    actor_id = 'local-dispatch'
+
     def __init__(self, repo, scope, fullsend_dir):
         self.repo, self.scope, self.fullsend_dir = repo, scope, fullsend_dir
         self.code_states = {}
@@ -215,7 +218,7 @@ class GitHub:
                          entity=dict(kind='work_item', id=item['number'], url=item['html_url']),
                          source=dict(system='github', raw_type='issues', raw_action='labeled'),
                          transition=dict(kind='label_changed', label=dict(name=label, action='added')),
-                         actor=dict(id='local-dispatch', kind='human', role='write', is_entity_author=False),
+                         actor=dict(id=self.actor_id, kind='human', role='write', is_entity_author=False),
                          state=dict(labels=labels))
             result = json_command(['fullsend', 'dispatch', '--config-dir', self.fullsend_dir,
                                    '--input-driver', 'json', '--output-driver', 'json'], data=json.dumps(event))
