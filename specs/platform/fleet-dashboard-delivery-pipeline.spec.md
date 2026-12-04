@@ -589,11 +589,21 @@ ride one bundle; counting each of them would weight one slow bundle many times.
 | --- | --- | --- | --- |
 | Build | one component's build check run, per component | the change's merge | the check run's completion |
 | Policy check | one component's policy check run, per component | that component's build completion on the same commit | the check run's completion |
-| Release | one bundle | the latest policy check completion on the bundle's `manifests.git.revision` commit | the bundle's publication |
+| Release | one bundle that is not a re-cut, and the first bundle published after its start | the latest policy check completion on the bundle's `manifests.git.revision` commit that is not after the bundle's publication | the bundle's publication |
 | Renovate | one bundle | the bundle's publication | the merge of the first release-lock commit for that bundle |
 | Environment | one passed promotion in one environment | the promotion's merge on the environment branch | its gates' pass: the latest, across gates, of each gate's first successful completion |
 
 Only successful runs count. An environment phase ends when its gates pass, not
+A Release run measures the Konflux managed release only. A re-cut bundle
+(FLT-DLV-23) SHALL NOT be sampled: it carries the same code as the bundle
+before it, and it is often published hours after that code's policy checks,
+because a later outside-bundle build made it. A bundle SHALL NOT be sampled
+when an earlier bundle was already published at or after its start: that policy
+pass already produced a bundle, and the later one waited for something else.
+Replayed over 24 November to 3 December, the release took 0 to 12 minutes,
+while re-cut and later bundles of the same commit added samples of 1 to 16
+hours.
+
 when the promotion pull request merges. A promotion whose gate ran more than
 once before its first pass (a failed attempt that was retried) SHALL NOT be
 sampled, because its duration includes the retry. Runs after the first pass
@@ -636,6 +646,23 @@ listed change, so the UI needs no per-component lookup.
 - THEN bundle B SHALL contribute one run
 
 #### Scenario: FLT-DLV-09.04 -- Slowest rebuilt component decides
+#### Scenario: FLT-DLV-09.07 -- Re-cut bundle is not a Release run
+
+- GIVEN bundle B1 published 3 minutes after the last policy check on its revision passed
+- AND bundle B2, a re-cut of B1, published 9 hours later from the same revision
+- WHEN the BFF samples the Release phase
+- THEN B1 SHALL contribute a 3 minute run
+- AND B2 SHALL NOT contribute a run
+
+#### Scenario: FLT-DLV-09.08 -- Release run starts before the bundle's publication
+
+- GIVEN bundles B1 and B2 cut from the same revision, published at 10:02 and 10:06
+- AND policy checks on that revision passed at 10:00 and 10:05
+- AND B2 carries a component revision that B1 does not
+- WHEN the BFF samples the Release phase
+- THEN B1 SHALL contribute a 2 minute run from the 10:00 pass
+- AND B2 SHALL contribute a 1 minute run from the 10:05 pass
+
 
 - GIVEN change C rebuilt components A and B
 - AND A's Build estimate is 8 minutes and B's is 14 minutes
