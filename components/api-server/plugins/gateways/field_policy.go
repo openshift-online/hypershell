@@ -84,6 +84,15 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"repository_id": fieldServerOwned,
 }
 
+// gatewayServerInternalFields are Gateway model fields that are not in the
+// client contract at all (json "-"): server bookkeeping no caller reads or
+// writes. The field-census test accepts them by Go field name.
+var gatewayServerInternalFields = map[string]bool{
+	// When the control plane reported the deletion finalized (GTW-DEL-10); a
+	// restore requires it (GTW-BKP-09).
+	"DeletionFinalizedAt": true,
+}
+
 // createWorkloadFields are the platform-managed workload fields that are never set by
 // the API server during create. Any value present at create therefore came from the
 // caller, so for a user/import create the presence of one is a policy violation. Observed
