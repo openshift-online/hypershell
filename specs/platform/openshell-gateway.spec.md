@@ -975,9 +975,14 @@ Pod labels. The setting SHALL NOT grant any other driver permission, and it
 does not change which Pods the gateway discovers or where it places them.
 
 The value is resolved from control-plane configuration on every provisioning
-pass and is not persisted per gateway; this requirement adds no rollout trigger
-of its own, so applying a change to a Gateway that has already converged needs
-that Gateway to be re-rendered by another change.
+pass and is not persisted per gateway. Changing it SHALL re-render an already
+converged gateway on its next reconcile, so the change reaches existing
+gateways rather than only new ones. That re-render SHALL preserve the gateway's
+deployed images: administrator settings and container images are separate
+concerns, and a settings change SHALL NOT adopt a newer deployment-wide image,
+which would roll a fleet onto a release nobody chose to deploy. A Gateway
+change or a bundle rollout continues to apply the deployment's current images
+(OSG-CORE-07, PLAT-DATA-33).
 
 #### Scenario: OSG-CORE-21.01 -- A managed gateway renders the administrator's allowed Pod labels
 
@@ -1006,6 +1011,15 @@ that Gateway to be re-rendered by another change.
 - WHEN the control plane provisions that gateway
 - THEN the rendered `allowed_pod_labels` SHALL contain both patterns
 - AND neither setting SHALL narrow the other
+
+#### Scenario: OSG-CORE-21.05 -- A settings change keeps the deployed images
+
+- GIVEN a gateway rendered from `GATEWAY_ALLOWED_POD_LABELS=openclaw.dev/*` while the control plane ran OpenShell `v0.1.8-rhaiv.0`
+- AND the control plane now runs `v0.1.10-rhaiv.0` without that gateway having been re-rendered
+- WHEN `GATEWAY_ALLOWED_POD_LABELS` changes and the gateway re-renders
+- THEN the rendered `gateway.toml` SHALL carry the new allowlist
+- AND the gateway, supervisor, and sandbox runtime images SHALL stay the `v0.1.8-rhaiv.0` images the gateway was already running
+- AND a Gateway change or bundle rollout SHALL still apply the deployment's current images
 
 
 ### Requirement: OSG-CORE-20 -- Fleet-Wide Mutation Admission Limit
@@ -1094,7 +1108,7 @@ upgrade: a new gateway, or an existing one redeployed through its target bundle
 | `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.10-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
 | `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.10-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
-| `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, the union of the two apply. Omitted from chart values when unset, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |
+| `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, the union of the two apply. Omitted from chart values when unset, leaving the OpenShell driver default. An invalid entry fails controller startup. A change re-renders an already-converged gateway on its next reconcile, keeping the gateway's deployed images so settings and image upgrades stay independent (OSG-CORE-21, OSG-CORE-21.05). |
 | `GATEWAY_RESOURCES` | *(unset - requests `cpu: 100m`, `memory: 512Mi`; limits `cpu: 500m`, `memory: 1Gi`)* | Gateway container requests and limits as a JSON Kubernetes `ResourceRequirements` object, e.g. `{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"1Gi"}}`. Replaces the defaults entirely (not merged). MUST set `limits.memory`; no request may exceed its limit; `claims` is not supported. An invalid value fails controller startup. Applied to every gateway on the cluster on its next reconcile (Helm upgrade, which restarts the gateway pod). The Kind overlay (`deploy/kind`) sets lower requests (`cpu: 50m`, `memory: 128Mi`) with the default limits, so more gateways fit on the single Kind node. |
 | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` | `50000` | Durable mutation admission records one caller can hold on each gateway, 1 through 1000000. Passed to the chart as `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` on every gateway; `1000` restores OpenShell's default. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade (OSG-CORE-20). |
 | `GATEWAY_ADDITIONAL_CA_CONFIGMAP_NAME` | *(unset)* | Operator-owned public destination CA ConfigMap in the controller namespace, with `ca.crt` or `ca-bundle.crt`. Passed to sandbox supervisor trust independently of gateway mTLS, OIDC, and Vault (OSG-TLS-07). |

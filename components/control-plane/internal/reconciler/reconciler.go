@@ -616,6 +616,12 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	// gated. In particular, controller startup seeds existing converged gateways;
 	// reconciling before the return below lets newly introduced client settings
 	// converge without forcing a full gateway rollout.
+	// preserveDeployedImages is set when this pass runs only because an
+	// administrator settings value changed: settings and images stay separate
+	// concerns, so such a pass re-renders the settings against the images the
+	// gateway already runs instead of the deployment's current defaults
+	// (OSG-CORE-21.05).
+	preserveDeployedImages := false
 	if gw.ObservedGeneration != nil && *gw.ObservedGeneration == gw.Generation {
 		if err := r.reconcileExistingGatewayKeycloakClient(ctx, event.ResourceID, gw); err != nil {
 			var identityErr *gatewayKeycloakClientIdentityError
@@ -725,6 +731,10 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		if lastPassFailed {
 			slog.InfoContext(ctx, "Last provisioning pass failed; re-provisioning converged gateway", "gateway_id", event.ResourceID, "phase", gw.GetPhase())
 		}
+		// Only a settings-only re-render keeps the deployed images: trust and
+		// fleet-defaults changes are not what an image bump is coupled to, and a
+		// failed pass or a desired-state change re-applies the whole render.
+		preserveDeployedImages = settingsOnlyReRender(needsTrustUpdate, needsDefaultsUpdate, needsSettingsUpdate, lastPassFailed)
 	}
 
 	// A target_bundle for another bundle is applied only by a controller that
@@ -793,21 +803,16 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		WorkspaceMode:  gw.GetWorkspaceMode(),
 	}
 
-	// Select the direct image or platform default before Helm values are built.
-	image, err := r.selectGatewayImage(gw)
+	// Select the direct image or platform default before Helm values are built,
+	// unless this pass only re-applies administrator settings.
+	images, err := r.resolvePassImages(ctx, gw, namespace, preserveDeployedImages)
 	if err != nil {
-		reconcileErr = fmt.Errorf("select image for gateway %s: %w", gw.Name, err)
+		reconcileErr = err
 		return reconcileErr
 	}
-	gwConfig.Image = image
-
-	supervisorImage := selectSupervisorImage(gw)
-	if supervisorImage == "" {
-		reconcileErr = fmt.Errorf("supervisor image is not configured for gateway %s; set GATEWAY_SUPERVISOR_IMAGE or specify a supervisor_image", gw.Name)
-		return reconcileErr
-	}
-	gwConfig.SupervisorImage = supervisorImage
-	gwConfig.SandboxRuntimeImage = (gateway.StaticImageDefaults{}).DefaultSandboxRuntimeImage()
+	gwConfig.Image = images.Gateway
+	gwConfig.SupervisorImage = images.Supervisor
+	gwConfig.SandboxRuntimeImage = images.SandboxRuntime
 
 	if gw.Oidc != nil && *gw.Oidc != "" {
 		var oidcConfig gateway.OIDCConfig
