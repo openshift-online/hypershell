@@ -12,15 +12,18 @@ package openapi
 
 import (
 	"encoding/json"
+	"time"
 )
 
 // checks if the PlatformGatewayPolicyGatewayStatus type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &PlatformGatewayPolicyGatewayStatus{}
 
-// PlatformGatewayPolicyGatewayStatus struct for PlatformGatewayPolicyGatewayStatus
+// PlatformGatewayPolicyGatewayStatus One gateway's rollout entry for a policy (PLAT-PGP-22), a row of the policy gateways sub-collection (PLAT-PGP-23).
 type PlatformGatewayPolicyGatewayStatus struct {
 	GatewayId *string `json:"gateway_id,omitempty"`
-	Condition *string `json:"condition,omitempty"`
+	// Joined on the server; omitted when the caller may not read the gateway (SEC-RBAC-30)
+	GatewayName *string `json:"gateway_name,omitempty"`
+	Condition   *string `json:"condition,omitempty"`
 	// The bundle revision the control plane wrote for the gateway
 	Revision *string `json:"revision,omitempty"`
 	// The bundle revision the gateway's interceptor last reported as applied
@@ -28,10 +31,14 @@ type PlatformGatewayPolicyGatewayStatus struct {
 	EffectiveMode   *string `json:"effective_mode,omitempty"`
 	Message         *string `json:"message,omitempty"`
 	// Running sandboxes on the gateway that an enforced policy would reject (PLAT-PGP-16)
+	NonCompliantSandboxCount *int32 `json:"non_compliant_sandbox_count,omitempty"`
+	// At most 20 of the non-compliant sandbox names
 	NonCompliantSandboxes []string `json:"non_compliant_sandboxes,omitempty"`
-	// RFC 3339 time the control plane last observed this rollout entry
-	ObservedAt     *string `json:"observed_at,omitempty"`
-	WouldReject24h *int32  `json:"would_reject_24h,omitempty"`
+	WouldReject24h        *int32   `json:"would_reject_24h,omitempty"`
+	// When the control plane last observed this rollout entry
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
+	// When the api-server last changed this rollout entry
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 // NewPlatformGatewayPolicyGatewayStatus instantiates a new PlatformGatewayPolicyGatewayStatus object
@@ -81,6 +88,38 @@ func (o *PlatformGatewayPolicyGatewayStatus) HasGatewayId() bool {
 // SetGatewayId gets a reference to the given string and assigns it to the GatewayId field.
 func (o *PlatformGatewayPolicyGatewayStatus) SetGatewayId(v string) {
 	o.GatewayId = &v
+}
+
+// GetGatewayName returns the GatewayName field value if set, zero value otherwise.
+func (o *PlatformGatewayPolicyGatewayStatus) GetGatewayName() string {
+	if o == nil || IsNil(o.GatewayName) {
+		var ret string
+		return ret
+	}
+	return *o.GatewayName
+}
+
+// GetGatewayNameOk returns a tuple with the GatewayName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) GetGatewayNameOk() (*string, bool) {
+	if o == nil || IsNil(o.GatewayName) {
+		return nil, false
+	}
+	return o.GatewayName, true
+}
+
+// HasGatewayName returns a boolean if a field has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) HasGatewayName() bool {
+	if o != nil && !IsNil(o.GatewayName) {
+		return true
+	}
+
+	return false
+}
+
+// SetGatewayName gets a reference to the given string and assigns it to the GatewayName field.
+func (o *PlatformGatewayPolicyGatewayStatus) SetGatewayName(v string) {
+	o.GatewayName = &v
 }
 
 // GetCondition returns the Condition field value if set, zero value otherwise.
@@ -243,6 +282,38 @@ func (o *PlatformGatewayPolicyGatewayStatus) SetMessage(v string) {
 	o.Message = &v
 }
 
+// GetNonCompliantSandboxCount returns the NonCompliantSandboxCount field value if set, zero value otherwise.
+func (o *PlatformGatewayPolicyGatewayStatus) GetNonCompliantSandboxCount() int32 {
+	if o == nil || IsNil(o.NonCompliantSandboxCount) {
+		var ret int32
+		return ret
+	}
+	return *o.NonCompliantSandboxCount
+}
+
+// GetNonCompliantSandboxCountOk returns a tuple with the NonCompliantSandboxCount field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) GetNonCompliantSandboxCountOk() (*int32, bool) {
+	if o == nil || IsNil(o.NonCompliantSandboxCount) {
+		return nil, false
+	}
+	return o.NonCompliantSandboxCount, true
+}
+
+// HasNonCompliantSandboxCount returns a boolean if a field has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) HasNonCompliantSandboxCount() bool {
+	if o != nil && !IsNil(o.NonCompliantSandboxCount) {
+		return true
+	}
+
+	return false
+}
+
+// SetNonCompliantSandboxCount gets a reference to the given int32 and assigns it to the NonCompliantSandboxCount field.
+func (o *PlatformGatewayPolicyGatewayStatus) SetNonCompliantSandboxCount(v int32) {
+	o.NonCompliantSandboxCount = &v
+}
+
 // GetNonCompliantSandboxes returns the NonCompliantSandboxes field value if set, zero value otherwise.
 func (o *PlatformGatewayPolicyGatewayStatus) GetNonCompliantSandboxes() []string {
 	if o == nil || IsNil(o.NonCompliantSandboxes) {
@@ -273,38 +344,6 @@ func (o *PlatformGatewayPolicyGatewayStatus) HasNonCompliantSandboxes() bool {
 // SetNonCompliantSandboxes gets a reference to the given []string and assigns it to the NonCompliantSandboxes field.
 func (o *PlatformGatewayPolicyGatewayStatus) SetNonCompliantSandboxes(v []string) {
 	o.NonCompliantSandboxes = v
-}
-
-// GetObservedAt returns the ObservedAt field value if set, zero value otherwise.
-func (o *PlatformGatewayPolicyGatewayStatus) GetObservedAt() string {
-	if o == nil || IsNil(o.ObservedAt) {
-		var ret string
-		return ret
-	}
-	return *o.ObservedAt
-}
-
-// GetObservedAtOk returns a tuple with the ObservedAt field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *PlatformGatewayPolicyGatewayStatus) GetObservedAtOk() (*string, bool) {
-	if o == nil || IsNil(o.ObservedAt) {
-		return nil, false
-	}
-	return o.ObservedAt, true
-}
-
-// HasObservedAt returns a boolean if a field has been set.
-func (o *PlatformGatewayPolicyGatewayStatus) HasObservedAt() bool {
-	if o != nil && !IsNil(o.ObservedAt) {
-		return true
-	}
-
-	return false
-}
-
-// SetObservedAt gets a reference to the given string and assigns it to the ObservedAt field.
-func (o *PlatformGatewayPolicyGatewayStatus) SetObservedAt(v string) {
-	o.ObservedAt = &v
 }
 
 // GetWouldReject24h returns the WouldReject24h field value if set, zero value otherwise.
@@ -339,6 +378,70 @@ func (o *PlatformGatewayPolicyGatewayStatus) SetWouldReject24h(v int32) {
 	o.WouldReject24h = &v
 }
 
+// GetObservedAt returns the ObservedAt field value if set, zero value otherwise.
+func (o *PlatformGatewayPolicyGatewayStatus) GetObservedAt() time.Time {
+	if o == nil || IsNil(o.ObservedAt) {
+		var ret time.Time
+		return ret
+	}
+	return *o.ObservedAt
+}
+
+// GetObservedAtOk returns a tuple with the ObservedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) GetObservedAtOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.ObservedAt) {
+		return nil, false
+	}
+	return o.ObservedAt, true
+}
+
+// HasObservedAt returns a boolean if a field has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) HasObservedAt() bool {
+	if o != nil && !IsNil(o.ObservedAt) {
+		return true
+	}
+
+	return false
+}
+
+// SetObservedAt gets a reference to the given time.Time and assigns it to the ObservedAt field.
+func (o *PlatformGatewayPolicyGatewayStatus) SetObservedAt(v time.Time) {
+	o.ObservedAt = &v
+}
+
+// GetUpdatedAt returns the UpdatedAt field value if set, zero value otherwise.
+func (o *PlatformGatewayPolicyGatewayStatus) GetUpdatedAt() time.Time {
+	if o == nil || IsNil(o.UpdatedAt) {
+		var ret time.Time
+		return ret
+	}
+	return *o.UpdatedAt
+}
+
+// GetUpdatedAtOk returns a tuple with the UpdatedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) GetUpdatedAtOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.UpdatedAt) {
+		return nil, false
+	}
+	return o.UpdatedAt, true
+}
+
+// HasUpdatedAt returns a boolean if a field has been set.
+func (o *PlatformGatewayPolicyGatewayStatus) HasUpdatedAt() bool {
+	if o != nil && !IsNil(o.UpdatedAt) {
+		return true
+	}
+
+	return false
+}
+
+// SetUpdatedAt gets a reference to the given time.Time and assigns it to the UpdatedAt field.
+func (o *PlatformGatewayPolicyGatewayStatus) SetUpdatedAt(v time.Time) {
+	o.UpdatedAt = &v
+}
+
 func (o PlatformGatewayPolicyGatewayStatus) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -351,6 +454,9 @@ func (o PlatformGatewayPolicyGatewayStatus) ToMap() (map[string]interface{}, err
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.GatewayId) {
 		toSerialize["gateway_id"] = o.GatewayId
+	}
+	if !IsNil(o.GatewayName) {
+		toSerialize["gateway_name"] = o.GatewayName
 	}
 	if !IsNil(o.Condition) {
 		toSerialize["condition"] = o.Condition
@@ -367,14 +473,20 @@ func (o PlatformGatewayPolicyGatewayStatus) ToMap() (map[string]interface{}, err
 	if !IsNil(o.Message) {
 		toSerialize["message"] = o.Message
 	}
+	if !IsNil(o.NonCompliantSandboxCount) {
+		toSerialize["non_compliant_sandbox_count"] = o.NonCompliantSandboxCount
+	}
 	if !IsNil(o.NonCompliantSandboxes) {
 		toSerialize["non_compliant_sandboxes"] = o.NonCompliantSandboxes
+	}
+	if !IsNil(o.WouldReject24h) {
+		toSerialize["would_reject_24h"] = o.WouldReject24h
 	}
 	if !IsNil(o.ObservedAt) {
 		toSerialize["observed_at"] = o.ObservedAt
 	}
-	if !IsNil(o.WouldReject24h) {
-		toSerialize["would_reject_24h"] = o.WouldReject24h
+	if !IsNil(o.UpdatedAt) {
+		toSerialize["updated_at"] = o.UpdatedAt
 	}
 	return toSerialize, nil
 }

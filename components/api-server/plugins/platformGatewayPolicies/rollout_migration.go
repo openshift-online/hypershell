@@ -1,0 +1,82 @@
+package platformGatewayPolicies
+
+import (
+	"fmt"
+
+	"github.com/go-gormigrate/gormigrate/v2"
+	"gorm.io/gorm"
+)
+
+// rolloutTable is the per-gateway rollout entries table (PLAT-DATA-35).
+const rolloutTable = "platform_gateway_policy_gateway_status"
+
+// migrationRolloutTable creates platform_gateway_policy_gateway_status
+// (PLAT-DATA-35), moves each per-gateway entry of the policy status column into
+// it when both the policy and the gateway are live, drops every other entry,
+// and removes the per-gateway map from the status column. Raw SQL
+// (SDLC-CONF-02) and idempotent: the table and index use IF NOT EXISTS, the copy
+// skips existing rows, and a second run finds no map to move.
+func migrationRolloutTable() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID:      "2026120310000001",
+		Migrate: MigrateRolloutTable,
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`DROP TABLE IF EXISTS ` + rolloutTable).Error
+		},
+	}
+}
+
+// MigrateRolloutTable is the body of migrationRolloutTable. It is exported so
+// the integration tests can re-run it against seeded legacy status documents.
+func MigrateRolloutTable(tx *gorm.DB) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS platform_gateway_policy_gateway_status (
+			policy_id TEXT NOT NULL REFERENCES platform_gateway_policies (id) ON DELETE CASCADE,
+			gateway_id TEXT NOT NULL REFERENCES gateways (id) ON DELETE CASCADE,
+			condition TEXT NOT NULL,
+			revision TEXT NOT NULL DEFAULT '',
+			applied_revision TEXT NOT NULL DEFAULT '',
+			effective_mode TEXT NOT NULL DEFAULT '',
+			message TEXT NOT NULL DEFAULT '',
+			non_compliant_sandbox_count INTEGER NOT NULL DEFAULT 0,
+			non_compliant_sandboxes TEXT[] NOT NULL DEFAULT '{}',
+			observed_at TIMESTAMPTZ NULL,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			PRIMARY KEY (policy_id, gateway_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_platform_gateway_policy_gateway_status_gateway_id
+			ON platform_gateway_policy_gateway_status (gateway_id)`,
+		`INSERT INTO platform_gateway_policy_gateway_status
+			(policy_id, gateway_id, condition, revision, applied_revision, effective_mode, message,
+			 non_compliant_sandbox_count, non_compliant_sandboxes, observed_at, updated_at)
+		SELECT p.id, g.id, e.value->>'condition',
+			COALESCE(e.value->>'revision', ''),
+			COALESCE(e.value->>'applied_revision', ''),
+			COALESCE(e.value->>'effective_mode', ''),
+			COALESCE(e.value->>'message', ''),
+			CASE WHEN jsonb_typeof(e.value->'non_compliant_sandboxes') = 'array'
+				THEN jsonb_array_length(e.value->'non_compliant_sandboxes') ELSE 0 END,
+			CASE WHEN jsonb_typeof(e.value->'non_compliant_sandboxes') = 'array'
+				THEN ARRAY(SELECT jsonb_array_elements_text(e.value->'non_compliant_sandboxes') LIMIT 20)
+				ELSE '{}'::text[] END,
+			NULLIF(e.value->>'observed_at', '')::timestamptz,
+			now()
+		FROM platform_gateway_policies p
+		CROSS JOIN LATERAL jsonb_each(
+			CASE WHEN jsonb_typeof(p.status::jsonb->'gateways') = 'object'
+				THEN p.status::jsonb->'gateways' ELSE '{}'::jsonb END) AS e
+		JOIN gateways g ON g.id = e.key AND g.deleted_at IS NULL
+		WHERE p.deleted_at IS NULL
+			AND e.value->>'condition' IN ('Applied', 'Pending', 'Unsupported')
+		ON CONFLICT (policy_id, gateway_id) DO NOTHING`,
+		`UPDATE platform_gateway_policies
+			SET status = status::jsonb - 'gateways'
+			WHERE status::jsonb->'gateways' IS NOT NULL`,
+	}
+	for _, s := range stmts {
+		if err := tx.Exec(s).Error; err != nil {
+			return fmt.Errorf("migrate policy rollout entries: %w", err)
+		}
+	}
+	return nil
+}

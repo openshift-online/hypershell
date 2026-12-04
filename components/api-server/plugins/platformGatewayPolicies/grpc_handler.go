@@ -119,16 +119,23 @@ func (h *policyGRPCHandler) UpdatePlatformGatewayPolicyStatus(ctx context.Contex
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
 	}
+	if len(req.GatewayStatuses) > maxRolloutEntriesPerWrite {
+		return nil, status.Errorf(codes.InvalidArgument, "at most %d gateway status entries per write", maxRolloutEntriesPerWrite)
+	}
 	entries := make([]GatewayStatus, 0, len(req.GatewayStatuses))
 	for _, g := range req.GatewayStatuses {
+		// The message carries every non-compliant sandbox name the control
+		// plane found; the api-server keeps the count and at most 20 names
+		// (PLAT-PGP-16, PLAT-DATA-35).
 		entry := GatewayStatus{
-			GatewayID:             g.GatewayId,
-			Condition:             g.Condition,
-			Revision:              g.Revision,
-			AppliedRevision:       g.AppliedRevision,
-			EffectiveMode:         g.EffectiveMode,
-			Message:               g.Message,
-			NonCompliantSandboxes: g.NonCompliantSandboxes,
+			GatewayID:                g.GatewayId,
+			Condition:                g.Condition,
+			Revision:                 g.Revision,
+			AppliedRevision:          g.AppliedRevision,
+			EffectiveMode:            g.EffectiveMode,
+			Message:                  g.Message,
+			NonCompliantSandboxCount: int32(len(g.NonCompliantSandboxes)),
+			NonCompliantSandboxes:    g.NonCompliantSandboxes,
 		}
 		if g.ObservedAt != nil {
 			t := g.ObservedAt.AsTime()

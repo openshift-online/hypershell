@@ -76,6 +76,7 @@ docs/OpenShellGatewayServiceAccountWorkspaceVisibility.md
 docs/PlatformGatewayPolicy.md
 docs/PlatformGatewayPolicyEvaluation.md
 docs/PlatformGatewayPolicyEvaluationRequest.md
+docs/PlatformGatewayPolicyGatewayList.md
 docs/PlatformGatewayPolicyGatewayStatus.md
 docs/PlatformGatewayPolicyList.md
 docs/PlatformGatewayPolicyPatchRequest.md
@@ -90,7 +91,9 @@ docs/PolicyAuditFinding.md
 docs/PolicyAuditFindingList.md
 docs/PolicyBound.md
 docs/PolicyDiagnostic.md
+docs/PolicyEnforcementImpact.md
 docs/PolicyFindingCounts.md
+docs/PolicyImpactGateway.md
 docs/PolicyRenderedRule.md
 docs/PolicySampleRequest.md
 docs/ProviderBinding.md
@@ -190,6 +193,7 @@ model_open_shell_gateway_service_account_workspace_visibility.go
 model_platform_gateway_policy.go
 model_platform_gateway_policy_evaluation.go
 model_platform_gateway_policy_evaluation_request.go
+model_platform_gateway_policy_gateway_list.go
 model_platform_gateway_policy_gateway_status.go
 model_platform_gateway_policy_list.go
 model_platform_gateway_policy_patch_request.go
@@ -204,7 +208,9 @@ model_policy_audit_finding.go
 model_policy_audit_finding_list.go
 model_policy_bound.go
 model_policy_diagnostic.go
+model_policy_enforcement_impact.go
 model_policy_finding_counts.go
+model_policy_impact_gateway.go
 model_policy_rendered_rule.go
 model_policy_sample_request.go
 model_provider_binding.go
