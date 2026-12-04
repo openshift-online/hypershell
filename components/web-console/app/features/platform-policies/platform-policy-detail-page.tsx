@@ -362,7 +362,8 @@ function GatewaysTab({
     wouldReject: intl.formatMessage(messages.columnWouldReject),
   };
   const notApplicable = intl.formatMessage(messages.notApplicable);
-  const isFiltered = state.search.trim() !== "" || state.condition !== undefined;
+  const isFiltered =
+    state.search.trim() !== "" || state.condition !== undefined;
   const reason = (gateway: PlatformPolicyGatewayStatus) => {
     if (gateway.condition === "unsupported") {
       return intl.formatMessage(policyMessages.reasonCannotEnforce);
@@ -669,6 +670,7 @@ function FindingsGatewayFilter({
         setIsOpen(false);
       }}
       selected={gatewayId}
+      shouldFocusFirstItemOnOpen={false}
       toggle={toggle}
       variant="typeahead"
     >

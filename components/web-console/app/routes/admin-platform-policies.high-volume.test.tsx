@@ -111,7 +111,10 @@ function respond(path: string): { body: unknown; rows: number } {
     return { body: impact, rows: impact.top_gateways.length };
   }
   if (url.pathname === "/api/hypershell/ext/platform_policy_settings") {
-    return { body: { defaults: {}, mode: "audit", schema_version: "v1" }, rows: 1 };
+    return {
+      body: { defaults: {}, mode: "audit", schema_version: "v1" },
+      rows: 1,
+    };
   }
   if (url.pathname === `${policyPath}/policy-all`) {
     return { body: apiPolicy, rows: 1 };
@@ -194,7 +197,9 @@ describe("platform policy admin on a 500-gateway fleet", () => {
   it("loads the list cold without any gateway or rollout request", async () => {
     renderRoute("/admin/platform-policies");
 
-    expect(await screen.findByText("Applied on 490 of 500 gateways")).toBeTruthy();
+    expect(
+      await screen.findByText("Applied on 490 of 500 gateways"),
+    ).toBeTruthy();
     expect(await screen.findByText("37 of 500")).toBeTruthy();
     // Declared cold-load bound: the access check (a settings read), the
     // settings read, the policy list page, and the global impact summary.
@@ -217,9 +222,13 @@ describe("platform policy admin on a 500-gateway fleet", () => {
     );
     const dialog = screen.getByRole("dialog");
     expect(
-      within(dialog).getByText("Enforce every policy on all 500 gateways?"),
+      await within(dialog).findByText(
+        "Enforce every policy on all 500 gateways?",
+      ),
     ).toBeTruthy();
-    const table = within(dialog).getByRole("grid", { name: "Impact by gateway" });
+    const table = within(dialog).getByRole("grid", {
+      name: "Impact by gateway",
+    });
     // At most 10 gateways, labelled by id where the summary omits the name.
     expect(within(table).getAllByRole("row")).toHaveLength(11);
     expect(within(table).getByText(highVolumeGatewayId(0))).toBeTruthy();
@@ -239,10 +248,11 @@ describe("platform policy admin on a 500-gateway fleet", () => {
     expect(requestsTo("/gateways?")).toHaveLength(1);
     expect(requestsTo("/gateways?")[0]?.path).toContain("size=20");
     expect(requestsTo("/gateways?")[0]?.rows).toBe(20);
-    expect(screen.getAllByText(/of\s*500/u).length).toBeGreaterThan(0);
+    // The pagination toggle splits "1 - 20 of 500" across elements.
+    expect(document.body.textContent).toMatch(/of\s*500/u);
 
     await userEvent.click(
-      screen.getAllByRole("button", { name: "Go to next page" })[0] as HTMLElement,
+      screen.getByRole("button", { name: "Go to next page" }),
     );
     await waitFor(() => {
       expect(requestsTo("/gateways?")).toHaveLength(2);

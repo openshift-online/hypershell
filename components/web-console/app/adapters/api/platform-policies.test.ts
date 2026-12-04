@@ -233,8 +233,18 @@ describe("platform policy API adapter", () => {
       gateways: 500,
       pending_gateways: 2,
       top_gateways: [
-        { condition: "Unsupported", gateway_id: "gw-1", message: "VM driver", would_reject_24h: 9 },
-        { condition: "Applied", gateway_id: "gw-2", gateway_name: "payments", would_reject_24h: 4 },
+        {
+          condition: "Unsupported",
+          gateway_id: "gw-1",
+          message: "VM driver",
+          would_reject_24h: 9,
+        },
+        {
+          condition: "Applied",
+          gateway_id: "gw-2",
+          gateway_name: "payments",
+          would_reject_24h: 4,
+        },
       ],
       unsupported_gateways: 1,
       would_add_defaults_24h: 41,

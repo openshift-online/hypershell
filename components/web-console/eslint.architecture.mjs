@@ -36,7 +36,8 @@ const externalEffectSyntax = [
  */
 export const boundedRequestSelectors = [
   {
-    selector: "Property[key.name='size'] > MemberExpression[property.name='length']",
+    selector:
+      "Property[key.name='size'] > MemberExpression[property.name='length']",
     message:
       "UIS-PERF-02 rules 1-3: a page size must be a declared constant, not a `.length` of the data. For a bounded exception, add an eslint-disable comment naming the declared bound.",
   },
@@ -181,10 +182,7 @@ export const browserApplicationRules = {
   ],
   // Flat config replaces a rule of the same name, so the browser application
   // rule merges the bounded-request selectors with the external-effect ones.
-  "no-restricted-syntax": [
-    ...externalEffectSyntax,
-    ...boundedRequestSelectors,
-  ],
+  "no-restricted-syntax": [...externalEffectSyntax, ...boundedRequestSelectors],
 };
 
 export const serverApplicationRules = {

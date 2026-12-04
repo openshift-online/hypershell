@@ -45,7 +45,9 @@ function operations(
     createPolicy: vi.fn().mockResolvedValue(savedPolicy),
     deletePolicy: vi.fn(),
     evaluatePolicy: vi.fn().mockResolvedValue(validEvaluation),
+    getEnforcementImpact: vi.fn(),
     getPolicy: vi.fn().mockResolvedValue(savedPolicy),
+    getPolicyEnforcementImpact: vi.fn(),
     getSettings: vi.fn().mockResolvedValue({
       defaults: {},
       mode: "audit",
@@ -53,6 +55,7 @@ function operations(
     }),
     listFindings: vi.fn(),
     listPolicies: vi.fn(),
+    listPolicyGateways: vi.fn(),
     setGlobalMode: vi.fn(),
     updatePolicy: vi.fn().mockResolvedValue(savedPolicy),
     ...overrides,

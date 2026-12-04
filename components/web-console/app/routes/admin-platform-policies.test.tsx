@@ -137,7 +137,9 @@ describe("platform policy admin routes", () => {
     operations.listPolicies.mockResolvedValue(platformPolicies("enforce"));
     operations.getSettings.mockResolvedValue(platformPolicySettings("enforce"));
     await userEvent.click(
-      within(dialog).getByRole("button", { name: "Enforce on 14 gateways" }),
+      await within(dialog).findByRole("button", {
+        name: "Enforce on 14 gateways",
+      }),
     );
 
     await waitFor(() => {
@@ -180,6 +182,8 @@ describe("platform policy admin routes", () => {
     await userEvent.click(
       await screen.findByRole("menuitem", { name: /Start enforcing/u }),
     );
+    // The confirm button waits for the policy's impact summary (WEB-PADM-03).
+    await screen.findByRole("grid", { name: "Impact by gateway" });
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Start enforcing",

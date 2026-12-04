@@ -162,7 +162,7 @@ describe("PlatformPolicyDetailPage", () => {
       },
     });
     await userEvent.click(
-      screen.getAllByRole("button", { name: "Go to next page" })[0] as HTMLElement,
+      screen.getByRole("button", { name: "Go to next page" }),
     );
     expect(props.onGatewaysStateChange).toHaveBeenCalledWith({ page: 2 });
     await userEvent.type(

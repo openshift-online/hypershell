@@ -167,9 +167,7 @@ export function PlatformPolicyDialogs({
   const summary = impact.data;
   // A policy reaches the gateways its server-computed rollout counts; the
   // platform toggle reaches every live gateway in the global summary.
-  const gatewayCount = policy
-    ? policy.rollout.total
-    : (summary?.gateways ?? 0);
+  const gatewayCount = policy ? policy.rollout.total : (summary?.gateways ?? 0);
   const cancel = (
     <Button isDisabled={isWriting} onClick={onClose} variant="link">
       {intl.formatMessage(messages.cancel)}
