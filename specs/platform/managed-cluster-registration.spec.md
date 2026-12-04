@@ -275,6 +275,7 @@ are:
 |-------|---------------|----------|
 | `purpose/hub` | The hub's own control plane. | Gives the hub a non-empty capability set without any label a user selects by, so a selector of `provider`, `network`, `region`, `runtime`, or `environment` labels never matches the hub. |
 | `purpose/release-check` | One spoke per instance: the spoke on the hub's own cluster. | The single-cluster release gate places its gateways by this label after each rollout. |
+| `purpose/gateway-backup` | Every control plane that has a gateway backup store (`gateway-backup-restore.spec.md` GTW-BKP-04). | Restore placement: a gateway backup is restored only onto a cluster with this label (GTW-BKP-09). |
 | `purpose/release-matrix` | Each cluster an operator chose to represent a distinct configuration, for example a spoke on another cluster or a Kata spoke. | The release matrix runs the release once on each of these clusters (E2E-CORE-30 in [`e2e-testing.spec.md`](./e2e-testing.spec.md)). |
 
 A cluster MAY carry more than one `purpose` label. They replace the earlier

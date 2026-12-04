@@ -36,7 +36,7 @@ No control-plane process sees a provider secret in plaintext.
 | | Restore when the source cluster is lost and its deletion can never finalize (rebuild the cluster under the same spoke identity instead) |
 | Restore of a deleted gateway under its original ID, onto the source ManagedCluster or another ManagedCluster of the same hub | Restore while the source gateway still exists; restore as a copy under a new ID |
 | Gateway database, provider secrets, JWT signing key, Keycloak clients, role bindings, service accounts, record snapshot, release metadata | Running sandbox processes and memory; sandbox volumes in operator workspace mode |
-| Sandbox definitions, restored `Stopped` | Resuming running work (process checkpoint) |
+| Sandboxes rebuilt from their backed-up definitions through the gateway API, on request | Resuming running work (process checkpoint) |
 | Checks before and after restore, phase history, audit events | Restore across hubs; AWS clusters |
 | `hsctl` access through the generated kind commands | Self-service backup for gateway owners; web-console pages |
 
@@ -57,7 +57,8 @@ Restore: platform:admin -> GatewayRestore (API, target resolved)
            -> gw_<id> schema, rows, sequences; Keycloak clients; service accounts
            -> hold released: normal gateway provisioning adopts all of the above
            -> service-account workspace grants moved to the new subjects
-           -> no sandbox running -> checks -> status Succeeded
+           -> sandboxes listed from the backup; rebuilt only on request
+           -> checks -> status Succeeded
 ```
 
 ## Requirements
@@ -120,6 +121,8 @@ restore one backup and its outcome. It SHALL meet the Kind Completeness Manifest
 | `message` | string | control plane | Human-readable reason for the current phase. Never contains secret material |
 | `checks` | array | control plane | Result of each check after restore (GTW-BKP-14): name, `passed`, detail |
 | `provider_secrets_restored` | bool | control plane | `true` when every provider secret in the backup was written to the restored gateway's Vault mount |
+| `rebuild_sandboxes` | string | creator, optional | `none` (default) or `all`. With `all`, the controller rebuilds every backed-up sandbox when the restore succeeds (GTW-BKP-13). Immutable |
+| `sandboxes` | array | control plane | One entry per sandbox in the backup: workspace, name, and `rebuild_state` (`pending`, `rebuilding`, `rebuilt`, or `failed`, with a message) |
 | `started_at`, `completed_at` | timestamp | control plane | Phase timestamps |
 
 A new record SHALL start in phase `Pending`. Fields other than the status fields
@@ -440,10 +443,15 @@ applied to the backup's placement intent plus the required label
 
 Unlike gateway create, a restore SHALL NOT be late-bound: no eligible cluster is a
 validation error naming the selector. Only ManagedClusters registered with this hub's
-API server are eligible, so a restore never crosses hubs. When the backup contains
-service accounts and service-account provisioning is not available for the resolved
-cluster (`control-plane.spec.md`, Known Limitations), the API server SHALL reject the
-create with `409 Conflict` naming that limitation.
+API server are eligible, so a restore never crosses hubs.
+
+Service-account provisioning is available only for the hub's own ManagedCluster, the
+one the hub unit's co-located control plane registers (`control-plane.spec.md`, Known
+Limitations). When the backup contains service accounts, only that cluster is
+eligible: without `target_cluster` the resolver SHALL choose it when it matches, and
+otherwise reject the create with a validation error naming the limitation; with a
+`target_cluster` that names another cluster, the API server SHALL reject the create
+with `409 Conflict` naming the limitation.
 
 #### Scenario: GTW-BKP-09.01 -- Restore of a backup whose gateway still exists is rejected
 
@@ -548,10 +556,7 @@ The destination controller SHALL then:
    original path and report a count equal to the manifest's `entry_count`;
 3. provision database `gw_<gatewayID>` and its login role on its cluster's gateway
    database server (`openshell-gateway-database.spec.md`), apply the backed-up
-   schema, load every row, and set every sequence to its backed-up value. It SHALL
-   then set every restored sandbox record whose phase is not `Stopped` or terminal to
-   `Stopped` (GTW-BKP-13), using the OpenShell storage schema of the controller's
-   pinned OpenShell release;
+   schema, load every row, and set every sequence to its backed-up value;
 4. create the gateway and console Keycloak clients with the client IDs and secrets
    from the `keycloak-clients` item and redirect URIs for the destination hostname;
 5. call `GatewayRestoreService/RestoreServiceAccountClients(restore_id)`. The API
@@ -632,32 +637,61 @@ and policy findings, SHALL NOT be changed.
 
 ---
 
-### Requirement: GTW-BKP-13 -- Restored Sandboxes Do Not Run
+### Requirement: GTW-BKP-13 -- Rebuilding Sandboxes
 
-A restore brings back sandbox definitions, not running processes. Every restored
-sandbox SHALL come back `Stopped`: GTW-BKP-11 step 3 sets each one to `Stopped`
-before the gateway first starts, because the gateway removes a sandbox whose compute
-is missing unless it is stopped or terminal. A user starts a restored sandbox through
-the normal sandbox start, which builds its workload from the restored definition, or
-deletes it. When the restore succeeds, no sandbox of the restored gateway SHALL be
-running; after the gateway is ready, the destination controller SHALL list the
-gateway's sandboxes through the gateway's API and stop any that is running.
+A restore brings back sandbox definitions, not running sandboxes. A sandbox's compute
+(its Kubernetes Sandbox resource, Pod, and workspace namespace) is deleted with the
+gateway and is not in the backup, and OpenShell does not recreate compute for a stored
+sandbox: on its first sweep the restored gateway marks such a sandbox `Error`
+(`ComputeResourceMissing`) or removes its record. HyperShell therefore rebuilds
+sandboxes itself, through the gateway's public sandbox API, from the definitions in the
+backup.
 
-AgentRuntimes that reference the restored gateway are outside this guarantee: they
-are desired state declared by their owner, and they resume as declared (GTW-BKP-11).
+When the gateway is ready, the destination controller SHALL read every sandbox
+definition from the `database` item (its workspace, name, spec, labels, annotations,
+workload template, and service exposures) and list each one in the restore's
+`sandboxes` field with `rebuild_state` `pending`. No sandbox SHALL be created at this
+point, so no agent starts unless requested.
 
-#### Scenario: GTW-BKP-13.01 -- Sandboxes come back without running
+A sandbox is rebuilt when the restore was created with `rebuild_sandboxes` `all`, or
+when a `platform:admin` requests it with
+`POST /api/hypershell/v1/gateway_restores/{id}/rebuild_sandboxes` on a `Succeeded`
+restore, naming sandboxes (`workspace/name`) or `all`. To rebuild one sandbox, the
+destination controller SHALL, through the gateway API as the gateway bootstrap admin
+(`default-workspace-membership-bootstrap.spec.md` GTW-BOOT-01):
 
-- GIVEN a gateway with two running sandboxes when it was backed up
-- WHEN the gateway is restored
-- THEN both sandboxes SHALL be listed with their definitions in phase `Stopped`
-- AND a user SHALL be able to start each one
+1. delete any sandbox record with the same workspace and name, tolerating its absence;
+2. create the sandbox in the same workspace, with the same name, spec, labels,
+   annotations, workload template, and service exposures, leaving out gateway-owned
+   fields (`provider_attachment_epoch`) and every `internal.openshell.ai/` annotation;
+3. set `rebuild_state` to `rebuilt`, or to `failed` with a message naming the gateway
+   API error.
+
+A rebuilt sandbox starts when it is created, because the gateway API has no stopped
+create. It is a new sandbox with the same name: its sandbox ID is new, and sessions or
+history tied to the old ID do not carry over. The sandbox definitions are read only from
+the encrypted backup and are never stored in the API database; the `sandboxes` field
+holds only workspace, name, and state.
+
+#### Scenario: GTW-BKP-13.01 -- Sandboxes are listed, not started
+
+- GIVEN a gateway with two sandboxes when it was backed up
+- WHEN the gateway is restored with `rebuild_sandboxes` `none`
+- THEN the restore SHALL list both in `sandboxes` with `rebuild_state` `pending`
+- AND no sandbox SHALL be running on the restored gateway
+
+#### Scenario: GTW-BKP-13.02 -- An administrator rebuilds one sandbox
+
+- GIVEN a `Succeeded` restore that lists sandbox `dev/agent-1` as `pending`
+- WHEN a `platform:admin` requests a rebuild of `dev/agent-1`
+- THEN the gateway SHALL have a sandbox `agent-1` in workspace `dev` with the backed-up spec
+- AND the restore SHALL show `dev/agent-1` as `rebuilt`
 
 ---
 
 ### Requirement: GTW-BKP-14 -- Checks After Restore
 
-After GTW-BKP-12 and GTW-BKP-13, the destination controller SHALL set `Checking`
+After GTW-BKP-12 and the sandbox listing of GTW-BKP-13, the destination controller SHALL set `Checking`
 and record each check in `checks`:
 
 | Check | Passes when |
@@ -669,7 +703,7 @@ and record each check in `checks`:
 | `keycloak-clients` | The gateway and console clients exist with the backed-up client IDs |
 | `provider-secrets` | The backup agent wrote exactly the manifest's entry count |
 | `service-accounts` | Every restored service account's client exists, its workspace grants were moved, and it is `ready` or `expired` (GTW-BKP-12) |
-| `sandboxes-not-running` | No sandbox of the gateway is running |
+| `sandboxes-listed` | Every sandbox in the backup is listed in `sandboxes`; when `rebuild_sandboxes` is `none`, no sandbox of the gateway is running |
 
 The restore SHALL be `Succeeded` when every check passes, with
 `provider_secrets_restored` `true`, and `Failed` naming the failed checks
@@ -678,7 +712,7 @@ otherwise. A check that does not pass within 15 minutes of the restore entering
 
 #### Scenario: GTW-BKP-14.01 -- All checks pass
 
-- GIVEN a restored gateway that becomes healthy with matching row counts, `kid`, clients, provider secrets, and service-account grants, and with no running sandbox
+- GIVEN a restored gateway that becomes healthy with matching row counts, `kid`, clients, provider secrets, and service-account grants, with its sandboxes listed and none running
 - WHEN the checks run
 - THEN every check SHALL be recorded as passed
 - AND the restore SHALL be `Succeeded` with `provider_secrets_restored` `true`
@@ -735,6 +769,10 @@ Both kinds SHALL be available through the generated `hsctl` kind commands
 | Restore with automatic placement | `hsctl create gatewayRestore --backup-id <id>` |
 | Restore onto a named cluster | `hsctl create gatewayRestore --backup-id <id> --target-cluster <name>` |
 | Follow a restore | `hsctl get gatewayRestore <id>` |
+| Rebuild restored sandboxes | `hsctl rebuild gatewayRestore <id> --sandbox <workspace>/<name>` (repeatable) or `--all` |
+
+`rebuild` is a hand-written command (like `apply` and `revoke`) that calls the rebuild
+action of GTW-BKP-13.
 
 #### Scenario: GTW-BKP-17.01 -- Restore to a named cluster from the command line
 
@@ -780,7 +818,7 @@ See GTW-BKP-04 and GTW-BKP-06.
 | Restore keeps the original gateway ID | The namespace, Vault mount name, client IDs, and RoleBindings follow from the ID |
 | Restore only after deletion is finalized, then check for leftovers | Two live gateways cannot share an ID. Finalization guarantees the database is dropped, but a namespace or a Keycloak client can pass to a recovery path (GTW-DEL-06), so verification checks that none is left |
 | Service-account grants are moved to the new subject | Keycloak assigns a new service-account user to a recreated client; moving the grants through the gateway's workspace API keeps callers working without rewriting OpenShell data |
-| Restored sandboxes come back `Stopped` | Processes cannot be restored, and starting agents automatically could repeat actions they already took. Setting them `Stopped` before the gateway starts keeps the gateway from removing them as missing compute; it uses the pinned OpenShell storage schema, which the migration check in GTW-BKP-10 ties to the restored data |
+| Sandboxes are rebuilt through the gateway API, on request | OpenShell does not recreate a stored sandbox's missing compute, and has no stopped create. Rebuilding through its public create API from the backed-up definition needs no OpenShell change and no rewrite of OpenShell data, and making it an explicit request keeps agents from repeating actions they already took |
 | Backup-store eligibility by `purpose/gateway-backup` | Placement selects clusters by capability; only clusters with a backup store can restore, and the label works the same on IBM and in Kind |
 | Provisioning is held during the restore steps | Normal provisioning would otherwise create an empty database, new client secrets, or a new JWT key before the restored ones exist |
 | Envelope encryption with Key Protect and trusted profiles | Only wrapped data keys are stored, and no API key is stored on the cluster |

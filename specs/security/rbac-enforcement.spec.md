@@ -2375,14 +2375,15 @@ Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 SHALL be authorized as follows:
 
 - A caller holding `platform:admin` SHALL create, read, list, and delete them over
-  REST, and read and list them over gRPC. No user caller has a gRPC write method.
+  REST, request sandbox rebuilds on a GatewayRestore (GTW-BKP-13), and read and list
+  them over gRPC. No user caller has a gRPC write method.
 - Every other platform and gateway role SHALL be denied with `403 Forbidden`,
   including `gateway:owner` and `gateway:admin` of the gateway concerned, and
   `fleet:reader`.
 - A control-plane identity SHALL watch and read only the records whose
   `cluster_id` is its own registered cluster, and SHALL update only their status
   fields (`phase`, `message`, `manifest`, `checks`, `provider_secrets_restored`,
-  `started_at`, `completed_at`). It SHALL NOT create or delete them, nor change
+  `sandboxes`, `started_at`, `completed_at`). It SHALL NOT create or delete them, nor change
   their `cluster_id`, `gateway_id`, `backup_id`, or `target_cluster`.
 - The control-plane identity SHALL be authorized to call `ReactivateGateway` and
   `RestoreServiceAccountClients` (GTW-BKP-11), to replace a restored service
