@@ -98,6 +98,16 @@ type GatewayHealthReconciler struct {
 	// fleet would otherwise probe the same Vault once per gateway each sweep. Reset at
 	// the start of reconcileOnce; guarded by mu.
 	vaultSweepProbe *vaultProbeResult
+
+	// restoreHold, when set, skips gateways a restore holds: they have no
+	// workload yet, and a failed restore's gateway keeps the status that
+	// names it (GTW-BKP-11).
+	restoreHold RestoreHold
+}
+
+// SetRestoreHold wires the restore provisioning hold.
+func (h *GatewayHealthReconciler) SetRestoreHold(hold RestoreHold) {
+	h.restoreHold = hold
 }
 
 // vaultProbeResult carries a once-run Vault reachability result shared across the
@@ -253,6 +263,13 @@ func (h *GatewayHealthReconciler) vaultReachableCached(ctx context.Context) erro
 // cannot delay a health update for the same gateway.
 func (h *GatewayHealthReconciler) reconcileGateways(ctx context.Context, client pb.GatewayServiceClient, gateways []*pb.Gateway) {
 	runGatewayWorkers(ctx, gateways, func(gatewayRecord *pb.Gateway) {
+		if h.restoreHold != nil {
+			// An unknown hold state skips the gateway this sweep; the next
+			// sweep retries.
+			if _, held, err := h.restoreHold.Held(ctx, gatewayRecord.GetMetadata().GetId()); held || err != nil {
+				return
+			}
+		}
 		namespace, ready := h.reconcileGatewayHealth(ctx, client, gatewayRecord)
 		if ready {
 			h.reconcileGatewayVersion(ctx, client, gatewayRecord, namespace)
