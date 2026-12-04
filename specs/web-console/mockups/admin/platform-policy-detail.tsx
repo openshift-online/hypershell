@@ -45,7 +45,7 @@ import {
 export type PlatformPolicyDetailTab = "overview" | "gateways" | "findings";
 
 const rolloutPresentation = {
-  applied: { appearance: "good" as const, label: "Applied" },
+  applied: { appearance: "success" as const, label: "Applied" },
   pending: { appearance: "warning" as const, label: "Pending" },
   unsupported: { appearance: "danger" as const, label: "Cannot enforce" },
 };

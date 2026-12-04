@@ -83,15 +83,15 @@ import { useState } from "react";
 import { IntlProvider } from "react-intl";
 
 import { HealthStatus } from "../common/health-status";
-import { GatewayProvisioningStepper } from "../../../../packages/gateway-management-ui/src/gateways/gateway-provisioning-stepper";
-import { CommandBlock } from "../../../../packages/gateway-management-ui/src/gateways/editable-command";
 import {
   buildGatewayAddCommand,
   buildOpenShellInstallCommand,
+  CommandBlock,
+  GatewayProvisioningStepper,
   sandboxConnectDocsUrl,
   shellArgument,
   type GatewayConnection,
-} from "../../../../packages/gateway-management-ui/src/gateways/gateway-connections";
+} from "./gateway-mockup-support";
 import { GatewayPoliciesTab } from "./gateway-policies-tab";
 import type { PolicyEnforcementMode } from "../common/policy-rules";
 import styles from "./gateway-detail.module.css";
@@ -1116,7 +1116,7 @@ function ServiceAccountsTab({
                   <Td dataLabel="Status">
                     <HealthStatus
                       appearance={
-                        account.status === "Ready" ? "good" : "warning"
+                        account.status === "Ready" ? "success" : "warning"
                       }
                       label={account.status}
                     />
@@ -1379,7 +1379,7 @@ function DetailsTab({
                   <DescriptionListGroup>
                     <DescriptionListTerm>Status</DescriptionListTerm>
                     <DescriptionListDescription>
-                      <HealthStatus label="Healthy" />
+                      <HealthStatus appearance="success" label="Healthy" />
                     </DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
@@ -2232,7 +2232,7 @@ export function GatewayDetailContent({
               </FlexItem>
               <FlexItem>
                 <HealthStatus
-                  appearance={isProvisioning ? "warning" : "good"}
+                  appearance={isProvisioning ? "warning" : "success"}
                   label={isProvisioning ? "Provisioning" : "Healthy"}
                 />
               </FlexItem>

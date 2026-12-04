@@ -10,9 +10,8 @@ import type {
 } from "../../../application/platform-policies/platform-policy-types";
 
 /*
- * Deterministic Storybook and test fixtures mirroring the approved mockup data
- * (specs/web-console/mockups/common/policy-rules.tsx). Never imported by
- * production modules.
+ * Deterministic Storybook and test fixtures for platform policy rules. Never
+ * imported by production modules.
  */
 
 const action = 'action == OpenShell::Action::"CreateSandbox"';

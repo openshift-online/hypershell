@@ -87,7 +87,7 @@ function rolloutStatus(policy: Policy) {
     <Stack>
       <StackItem>
         <HealthStatus
-          appearance={unsupported ? "danger" : pending ? "warning" : "good"}
+          appearance={unsupported ? "danger" : pending ? "warning" : "success"}
           label={`Applied on ${applied} of ${rollout.length} gateways`}
         />
       </StackItem>

@@ -3,7 +3,7 @@
 **ID prefix:** FLT-DLV
 **Status:** Proposed
 **Applies to:** `components/fleet-dashboard` BFF (new delivery source and `/api/delivery`), `packages/fleet-dashboard-ui` (new Delivery tab, delivery domain, route codec)
-**Mockup:** `specs/web-console/mockups/dashboards/delivery-pipeline/` (`Mockups/Glass/Delivery` and `Parity/Glass/Delivery` stories)
+**Design reference:** `specs/web-console/mockups/dashboards/delivery-pipeline/` (`Mockups/Glass/Delivery` stories; design intent, not a contract)
 
 ## Purpose
 
@@ -989,12 +989,9 @@ the application repository.
 - WHEN the delivery source and tab are added
 - THEN the check SHALL pass without new exceptions
 
-### Requirement: FLT-DLV-16 -- Approved mockup
+### Requirement: FLT-DLV-16 -- Delivery tab states
 
-The production Delivery tab SHALL match the approved mockup stories
-`Mockups/Glass/Delivery` (design review) and `Parity/Glass/Delivery` (parity)
-in `specs/web-console/mockups/dashboards/delivery-pipeline/`, state for state:
-`InFlight`, `ChangeSelected`, `BuildFailed`, `ReleaseOverdue`,
+The production Delivery tab SHALL cover these states: `InFlight`, `ChangeSelected`, `BuildFailed`, `ReleaseOverdue`,
 `AllDelivered`, `PromotionRetried`, `BundleTrain`, `WaitingOnRenovate`,
 `SourceUnavailable`, `Loading`, `NotConfigured`, and `Error`. `InFlight` SHALL
 show the Changes on main strip with the stepper and arrival range (FLT-DLV-19,
@@ -1007,13 +1004,12 @@ Renovate and Release steps (FLT-DLV-07).
 shipped change, a superseded build, and an analysis that a newer bundle will
 restart (FLT-DLV-22, FLT-DLV-23). Every state SHALL show the Pipeline now
 panel.
-The production page SHALL pass `skills/build/ui-build-gate/SKILL.md`.
 
-#### Scenario: FLT-DLV-16.01 -- Every mockup state has a production story
+#### Scenario: FLT-DLV-16.01 -- Every state has a production story
 
-- GIVEN the parity stories above
+- GIVEN the states above
 - WHEN the production Delivery tab is implemented
-- THEN a `Production/Glass/Delivery` story SHALL exist for each parity state name
+- THEN a `Production/Glass/Delivery` story SHALL exist for each state name
 
 ### Requirement: FLT-DLV-17 -- Tests
 

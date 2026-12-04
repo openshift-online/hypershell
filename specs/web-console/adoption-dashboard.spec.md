@@ -55,7 +55,7 @@ The trend response SHALL retain one point per UTC calendar day for the trailing 
 
 ### Requirement: ADO-DASH-03 -- Presentation and Application Boundary
 
-The `@openshift-online/hypershell-operational-dashboard-ui` package SHALL host `AdoptionDashboardPage` and export it for the web console host. The page SHALL render the three widget areas represented by the approved mockup:
+The `@openshift-online/hypershell-operational-dashboard-ui` package SHALL host `AdoptionDashboardPage` and export it for the web console host. The page SHALL render these three widget areas:
 
 1. Adoption summary
 2. Registration to first resource

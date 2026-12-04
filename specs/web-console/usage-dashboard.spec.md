@@ -209,13 +209,10 @@ The default layout SHALL contain:
 The page SHALL follow the operational dashboard's shared navigation, time-range,
 refresh, stale-value preservation, and localized unavailable-state behavior.
 
-The approved visual reference is:
+The design reference (design intent, not a contract) is:
 
 - `specs/web-console/mockups/dashboards/usage-dashboard.tsx`
 - `specs/web-console/mockups/dashboards/usage-dashboard.stories.tsx`
-- `specs/web-console/mockups/dashboards/usage-dashboard.parity.stories.tsx`
-
-Production page changes SHALL pass the repository web-console UI build gate.
 
 #### Scenario: WEB-USE-05.01 -- Manual refresh preserves stale values
 
@@ -404,9 +401,8 @@ The implementation SHALL include tests for:
 - missing versus explicit-zero values
 - partial 30-day data and `null` daily gaps
 - calculation correctness
-- Storybook/mockup parity
 
-Mockup verification SHALL run `check_mockup_patternfly.py` for every changed mockup TSX or CSS file. Production page changes SHALL pass the repository web-console UI build gate.
+Mockup verification SHALL run `check_mockup_patternfly.py` for every changed mockup TSX or CSS file.
 
 #### Scenario: WEB-USE-11.01 -- Non-admin scope test
 
@@ -421,5 +417,4 @@ Mockup verification SHALL run `check_mockup_patternfly.py` for every changed moc
 - [GitHub issue 544](https://github.com/openshift-online/hypershell/issues/544)
 - `specs/web-console/mockups/dashboards/usage-dashboard.tsx`
 - `specs/web-console/mockups/dashboards/usage-dashboard.stories.tsx`
-- `specs/web-console/mockups/dashboards/usage-dashboard.parity.stories.tsx`
 - `packages/operational-dashboard-ui/DATA_SOURCES.md`

@@ -1,7 +1,7 @@
 # Agent SDLC Visibility Dashboard
 
 **Status:** Active
-**Applies to:** `components/fleet-dashboard` BFF (SDLC plane, shared bundle source), `packages/fleet-dashboard-ui` (tab shell, SDLC domain and presentation), `specs/web-console/mockups/dashboards` (approved mockup)
+**Applies to:** `components/fleet-dashboard` BFF (SDLC plane, shared bundle source), `packages/fleet-dashboard-ui` (tab shell, SDLC domain and presentation), `specs/web-console/mockups/dashboards` (design reference mockup)
 **Tracks:** [HYPERSHELL-401](https://redhat.atlassian.net/browse/HYPERSHELL-401)
 
 ## Purpose
@@ -1060,29 +1060,6 @@ plane and view SHALL remain open, matching the other planes.
 - WHEN the caller requests `GET /api/sdlc`
 - THEN the BFF SHALL deny the request through the same middleware as the other
   planes
-
-### Requirement: SDLC-VIS-18 -- Approved Mockup and Design-Review Stories
-
-Because the Agent SDLC tab is a production page, its approved visual design
-SHALL be represented by a mockup trio under
-`specs/web-console/mockups/dashboards/` following the existing dashboard-mockup
-convention: a dashboard surface (`agent-sdlc-dashboard.tsx`), a shell-wrapped
-design-review Storybook story titled under `Mockups/Dashboards/*`, and a shell-free
-parity Storybook story titled under `Parity/Dashboards/*`. The mockup SHALL defer to
-PatternFly 6 components and design tokens, reuse canonical shared components rather
-than bespoke ones, and follow the repo UI standards; where the attached issue spike
-and an existing pattern or spec disagree, the existing pattern or spec SHALL win.
-The mockup TSX and CSS SHALL pass
-`skills/web-console/ui-spec/scripts/check_mockup_patternfly.py`, and the production
-page SHALL go through `skills/build/ui-build-gate/SKILL.md`. The spike attached to
-HYPERSHELL-401 is illustrative only and SHALL NOT be copied literally.
-
-#### Scenario: SDLC-VIS-18.01 -- Approved design exists as a parity story
-
-- GIVEN the Agent SDLC tab is built
-- WHEN the production page is verified against its approved design
-- THEN a `Parity/Dashboards` Storybook story for the Agent SDLC tab SHALL exist and
-  pass the mockup PatternFly check
 
 ### Requirement: SDLC-VIS-19 -- Tests and Storybook
 

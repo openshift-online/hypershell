@@ -43,7 +43,7 @@ As a platform administrator, I want to see current hub-cluster capacity, node an
 
 As a platform administrator, I want to switch between the last 7 days and last 30 days so that I can investigate short-term changes and longer-term trends.
 
-**Why this priority**: Range changes are the primary interaction in the approved mockup and must update historical visualizations together.
+**Why this priority**: Range changes are the primary interaction on this dashboard and must update historical visualizations together.
 **Independent Test**: Start with Last 7 days, select Last 30 days, and verify every historical chart uses the new range while current snapshot values remain current.
 
 **Acceptance Scenarios**:
@@ -99,7 +99,7 @@ As a platform administrator, I want trend direction and percentile information t
 - **FR-021**: The dashboard SHALL show an initial loading spinner with a localized accessible label before any metrics are available.
 - **FR-022**: The dashboard SHALL not render `NaN`, `Infinity`, or `-Infinity`; non-finite values SHALL use the localized metric-unavailable state.
 - **FR-023**: All user-visible strings, chart labels, trend descriptions, error states, and accessible names SHALL use the web console localization system.
-- **FR-024**: The dashboard SHALL use the approved `Parity/Dashboards/Provisioning` Storybook story at `specs/web-console/mockups/dashboards/hub-cluster-dashboard.parity.stories.tsx` as its visual reference, sourced from GitHub issue #808 and pull request #816.
+- **FR-024**: The dashboard's design reference is the `Mockups/Dashboards/Provisioning` Storybook story at `specs/web-console/mockups/dashboards/hub-cluster-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
 
 ### Data Contracts
 
@@ -126,7 +126,7 @@ As a platform administrator, I want trend direction and percentile information t
 - **SC-003**: A non-administrator cannot open the Provisioning dashboard when OIDC is enabled.
 - **SC-004**: Missing daily samples render as visible gaps in 100 percent of affected trend charts.
 - **SC-005**: A failure in one metric source leaves unaffected dashboard widgets interactive and displays a localized unavailable state for the failed source.
-- **SC-006**: The production page matches the approved Provisioning Storybook reference through the repository UI completion gate.
+- **SC-006**: The production page has production Storybook stories for its states and passes the web-console checks.
 - **SC-007**: When the 7-day P99 is greater than 300 seconds, Provision time shows the warning state, the 5-minute target, and the daily P99 trend.
 - **SC-008**: When Last 30 days is selected, P99 shows unavailable while existing provision-time values and unrelated 30-day charts continue to render.
 
