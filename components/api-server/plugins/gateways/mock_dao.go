@@ -172,3 +172,7 @@ func (d *gatewayDaoMock) findByNamespace(namespace string) *Gateway {
 	}
 	return nil
 }
+
+func (d *gatewayDaoMock) MarkDeletionFinalized(ctx context.Context, id string) error {
+	return nil
+}

@@ -37,6 +37,8 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/workspaceMemberships"
 	_ "github.com/openshift-online/rh-trex-ai/components/api-server/plugins/events"
 	_ "github.com/openshift-online/rh-trex-ai/components/api-server/plugins/generic"
+	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayBackups"
+	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayRestores"
 )
 
 // Release-flow probe (2026-10-02, inert): a comment-only touch to mint a new

@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package hypershell.v1;
+
+option go_package = "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1";
+
+import "google/protobuf/timestamp.proto";
+import "hypershell/v1/common.proto";
+
+// GatewayRestore records a platform administrator's request to restore one
+// GatewayBackup and the outcome the destination control plane reports
+// (gateway-backup-restore.spec.md GTW-BKP-02). It is authored over REST; the
+// gRPC surface serves platform:admin reads and the control plane's status
+// write-back and gateway reactivation (SEC-RBAC-37).
+message GatewayRestore {
+  ObjectReference metadata = 1;
+  string backup_id = 2;
+  optional string target_cluster = 3;
+  string cluster_id = 4;
+  string gateway_id = 5;
+  string created_by = 6;
+  string phase = 7;
+  string message = 8;
+  // checks_json is the list of checks after restore (GTW-BKP-11), JSON encoded.
+  string checks_json = 9;
+  bool provider_secrets_restored = 10;
+  google.protobuf.Timestamp started_at = 11;
+  google.protobuf.Timestamp completed_at = 12;
+  // rebuild_sandboxes is "none" or "all" (GTW-BKP-13).
+  string rebuild_sandboxes = 13;
+  // sandboxes_json lists the backed-up sandboxes and their rebuild_state
+  // (GTW-BKP-13), JSON encoded. Entries in rebuild_state "rebuilding" are
+  // waiting for the destination controller.
+  string sandboxes_json = 14;
+}
+
+message GetGatewayRestoreRequest {
+  string id = 1;
+}
+
+message GetGatewayRestoreResponse {
+  GatewayRestore gateway_restore = 1;
+}
+
+message ListGatewayRestoresRequest {
+  int32 page = 1;
+  int32 size = 2;
+  // cluster_id restricts results to restores whose destination is that
+  // cluster. A control plane may only request its own cluster.
+  optional string cluster_id = 3;
+}
+
+message ListGatewayRestoresResponse {
+  repeated GatewayRestore items = 1;
+  ListMeta metadata = 2;
+}
+
+message WatchGatewayRestoresRequest {
+  // cluster_id restricts the stream to restores whose destination is that
+  // cluster. A control plane may only request its own cluster.
+  optional string cluster_id = 1;
+}
+
+message WatchGatewayRestoresResponse {
+  EventType type = 1;
+  GatewayRestore gateway_restore = 2;
+  string resource_id = 3;
+}
+
+// UpdateGatewayRestoreStatusRequest is the control plane's status write-back.
+// It changes only status fields.
+message UpdateGatewayRestoreStatusRequest {
+  string id = 1;
+  string phase = 2;
+  string message = 3;
+  optional string checks_json = 4;
+  optional bool provider_secrets_restored = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp completed_at = 7;
+  optional string sandboxes_json = 8;
+}
+
+message UpdateGatewayRestoreStatusResponse {
+  GatewayRestore gateway_restore = 1;
+}
+
+// ReactivateGatewayRequest makes the restore's deleted gateway live again under
+// its original ID on the restore's cluster (GTW-BKP-10). The snapshots are the
+// API-owned items read from the verified backup.
+message ReactivateGatewayRequest {
+  string restore_id = 1;
+  string record_json = 2;
+  string role_bindings_json = 3;
+  string service_accounts_json = 4;
+}
+
+message ReactivateGatewayResponse {
+  string gateway_id = 1;
+}
+
+// RestoreServiceAccountClientsRequest asks the API server to recreate the
+// restored service accounts' Keycloak clients through its service-account
+// provisioner (GTW-BKP-11 step 5). The service-accounts item carries each
+// account's client ID and client secret; it is sent only in this request and
+// never stored in the API database.
+message RestoreServiceAccountClientsRequest {
+  string restore_id = 1;
+  string service_accounts_json = 2;
+}
+
+message RestoredServiceAccount {
+  string id = 1;
+  string old_subject = 2;
+  string new_subject = 3;
+  string status = 4;
+}
+
+message RestoreServiceAccountClientsResponse {
+  repeated RestoredServiceAccount service_accounts = 1;
+}
+
+// CompleteRestoredServiceAccountsRequest records the outcome of the grant move
+// (GTW-BKP-12): it replaces each old subject in the gateway's
+// WorkspaceMembership records and sets each account's final status.
+message CompleteRestoredServiceAccountsRequest {
+  string restore_id = 1;
+  repeated RestoredServiceAccount service_accounts = 2;
+}
+
+message CompleteRestoredServiceAccountsResponse {}
+
+service GatewayRestoreService {
+  rpc GetGatewayRestore(GetGatewayRestoreRequest) returns (GetGatewayRestoreResponse);
+  rpc ListGatewayRestores(ListGatewayRestoresRequest) returns (ListGatewayRestoresResponse);
+  rpc WatchGatewayRestores(WatchGatewayRestoresRequest) returns (stream WatchGatewayRestoresResponse);
+  rpc UpdateGatewayRestoreStatus(UpdateGatewayRestoreStatusRequest) returns (UpdateGatewayRestoreStatusResponse);
+  rpc ReactivateGateway(ReactivateGatewayRequest) returns (ReactivateGatewayResponse);
+  rpc RestoreServiceAccountClients(RestoreServiceAccountClientsRequest) returns (RestoreServiceAccountClientsResponse);
+  rpc CompleteRestoredServiceAccounts(CompleteRestoredServiceAccountsRequest) returns (CompleteRestoredServiceAccountsResponse);
+}

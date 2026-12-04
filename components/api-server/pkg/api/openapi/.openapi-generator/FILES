@@ -36,6 +36,10 @@ docs/GatewayAccessListItem.md
 docs/GatewayAccessRole.md
 docs/GatewayAccessWorkspaceVisibility.md
 docs/GatewayAllOfProvisioningConditions.md
+docs/GatewayBackup.md
+docs/GatewayBackupList.md
+docs/GatewayBackupManifest.md
+docs/GatewayBackupManifestItem.md
 docs/GatewayCreateRequest.md
 docs/GatewayDirectoryUser.md
 docs/GatewayDirectoryUserList.md
@@ -46,6 +50,11 @@ docs/GatewayPlacementAvailability.md
 docs/GatewayPlacementAvailabilityItem.md
 docs/GatewayPlacementAvailabilityRequest.md
 docs/GatewayPlacementIntent.md
+docs/GatewayRebuildSandboxesRequest.md
+docs/GatewayRestore.md
+docs/GatewayRestoreCheck.md
+docs/GatewayRestoreList.md
+docs/GatewayRestoreSandbox.md
 docs/GatewaySandboxEvent.md
 docs/GatewaySandboxEventGroup.md
 docs/GatewaySandboxEventList.md
@@ -150,6 +159,10 @@ model_gateway_access_list_item.go
 model_gateway_access_role.go
 model_gateway_access_workspace_visibility.go
 model_gateway_all_of_provisioning_conditions.go
+model_gateway_backup.go
+model_gateway_backup_list.go
+model_gateway_backup_manifest.go
+model_gateway_backup_manifest_item.go
 model_gateway_create_request.go
 model_gateway_directory_user.go
 model_gateway_directory_user_list.go
@@ -160,6 +173,11 @@ model_gateway_placement_availability.go
 model_gateway_placement_availability_item.go
 model_gateway_placement_availability_request.go
 model_gateway_placement_intent.go
+model_gateway_rebuild_sandboxes_request.go
+model_gateway_restore.go
+model_gateway_restore_check.go
+model_gateway_restore_list.go
+model_gateway_restore_sandbox.go
 model_gateway_sandbox_event.go
 model_gateway_sandbox_event_group.go
 model_gateway_sandbox_event_list.go

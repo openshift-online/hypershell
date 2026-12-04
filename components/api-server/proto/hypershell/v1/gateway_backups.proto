@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package hypershell.v1;
+
+option go_package = "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1";
+
+import "google/protobuf/timestamp.proto";
+import "hypershell/v1/common.proto";
+
+// GatewayBackup records a platform administrator's request to back up one
+// gateway and the outcome the owning control plane reports
+// (gateway-backup-restore.spec.md GTW-BKP-01). It is authored over REST; the
+// gRPC surface serves platform:admin reads and the control plane's status
+// write-back (SEC-RBAC-37).
+message GatewayBackup {
+  ObjectReference metadata = 1;
+  string gateway_id = 2;
+  string gateway_name = 3;
+  string cluster_id = 4;
+  string created_by = 5;
+  string phase = 6;
+  string message = 7;
+  // manifest_json is the stored manifest summary (GTW-BKP-05), JSON encoded.
+  string manifest_json = 8;
+  google.protobuf.Timestamp started_at = 9;
+  google.protobuf.Timestamp completed_at = 10;
+}
+
+message GetGatewayBackupRequest {
+  string id = 1;
+}
+
+message GetGatewayBackupResponse {
+  GatewayBackup gateway_backup = 1;
+}
+
+message ListGatewayBackupsRequest {
+  int32 page = 1;
+  int32 size = 2;
+  // cluster_id restricts results to backups run by that cluster's control
+  // plane. A control plane may only request its own cluster.
+  optional string cluster_id = 3;
+}
+
+message ListGatewayBackupsResponse {
+  repeated GatewayBackup items = 1;
+  ListMeta metadata = 2;
+}
+
+message WatchGatewayBackupsRequest {
+  // cluster_id restricts the stream to backups run by that cluster's control
+  // plane. A control plane may only request its own cluster.
+  optional string cluster_id = 1;
+}
+
+message WatchGatewayBackupsResponse {
+  EventType type = 1;
+  GatewayBackup gateway_backup = 2;
+  string resource_id = 3;
+}
+
+// UpdateGatewayBackupStatusRequest is the control plane's status write-back.
+// It changes only status fields.
+message UpdateGatewayBackupStatusRequest {
+  string id = 1;
+  string phase = 2;
+  string message = 3;
+  optional string manifest_json = 4;
+  google.protobuf.Timestamp started_at = 5;
+  google.protobuf.Timestamp completed_at = 6;
+}
+
+message UpdateGatewayBackupStatusResponse {
+  GatewayBackup gateway_backup = 1;
+}
+
+// GetGatewayBackupSnapshotRequest returns the API-owned items of a backup in
+// phase Running: the gateway record, its RoleBindings, and its
+// OpenShellGatewayServiceAccount records (GTW-BKP-05).
+message GetGatewayBackupSnapshotRequest {
+  string backup_id = 1;
+}
+
+message GetGatewayBackupSnapshotResponse {
+  string record_json = 1;
+  string role_bindings_json = 2;
+  string service_accounts_json = 3;
+}
+
+service GatewayBackupService {
+  rpc GetGatewayBackup(GetGatewayBackupRequest) returns (GetGatewayBackupResponse);
+  rpc ListGatewayBackups(ListGatewayBackupsRequest) returns (ListGatewayBackupsResponse);
+  rpc WatchGatewayBackups(WatchGatewayBackupsRequest) returns (stream WatchGatewayBackupsResponse);
+  rpc UpdateGatewayBackupStatus(UpdateGatewayBackupStatusRequest) returns (UpdateGatewayBackupStatusResponse);
+  rpc GetGatewayBackupSnapshot(GetGatewayBackupSnapshotRequest) returns (GetGatewayBackupSnapshotResponse);
+}

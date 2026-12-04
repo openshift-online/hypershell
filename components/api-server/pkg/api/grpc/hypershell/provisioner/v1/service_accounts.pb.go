@@ -130,8 +130,15 @@ func (x *ServiceAccountSpec) GetAccessTokenLifetimeSeconds() int32 {
 }
 
 type ProvisionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Spec          *ServiceAccountSpec    `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Spec  *ServiceAccountSpec    `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	// client_secret, when set, is the secret the client is created with, so a
+	// gateway restore keeps a service account's credential (GTW-BKP-11). It is
+	// never persisted or logged.
+	ClientSecret string `protobuf:"bytes,2,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`
+	// disabled creates the client disabled and skips the token check, for a
+	// restored account whose expires_at has passed (GTW-BKP-11).
+	Disabled      bool `protobuf:"varint,3,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -171,6 +178,20 @@ func (x *ProvisionRequest) GetSpec() *ServiceAccountSpec {
 		return x.Spec
 	}
 	return nil
+}
+
+func (x *ProvisionRequest) GetClientSecret() string {
+	if x != nil {
+		return x.ClientSecret
+	}
+	return ""
+}
+
+func (x *ProvisionRequest) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
 }
 
 type ProvisionResponse struct {
@@ -1560,9 +1581,11 @@ const file_hypershell_provisioner_v1_service_accounts_proto_rawDesc = "" +
 	"\x0fcreator_user_id\x18\x06 \x01(\tR\rcreatorUserId\x12\x12\n" +
 	"\x04role\x18\a \x01(\tR\x04role\x12'\n" +
 	"\x0fexpected_issuer\x18\b \x01(\tR\x0eexpectedIssuer\x12A\n" +
-	"\x1daccess_token_lifetime_seconds\x18\t \x01(\x05R\x1aaccessTokenLifetimeSeconds\"U\n" +
+	"\x1daccess_token_lifetime_seconds\x18\t \x01(\x05R\x1aaccessTokenLifetimeSeconds\"\x96\x01\n" +
 	"\x10ProvisionRequest\x12A\n" +
-	"\x04spec\x18\x01 \x01(\v2-.hypershell.provisioner.v1.ServiceAccountSpecR\x04spec\"\x90\x01\n" +
+	"\x04spec\x18\x01 \x01(\v2-.hypershell.provisioner.v1.ServiceAccountSpecR\x04spec\x12#\n" +
+	"\rclient_secret\x18\x02 \x01(\tR\fclientSecret\x12\x1a\n" +
+	"\bdisabled\x18\x03 \x01(\bR\bdisabled\"\x90\x01\n" +
 	"\x11ProvisionResponse\x12\x1f\n" +
 	"\vclient_uuid\x18\x01 \x01(\tR\n" +
 	"clientUuid\x12\x1b\n" +

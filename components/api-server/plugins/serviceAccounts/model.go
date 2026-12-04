@@ -25,6 +25,11 @@ const (
 	// repaired, so the record must not report a clean Ready state; the next sweep
 	// re-converges it. Unlike StatusError it never triggers credential removal.
 	StatusDegraded = "degraded"
+	// StatusRestoring marks a row a gateway restore undeleted and is still
+	// rebuilding (gateway-backup-restore.spec.md GTW-BKP-11, GTW-BKP-12). The
+	// reconciler, drift reconciliation, and orphan-client cleanup skip it; the
+	// restore moves it to ready, expired, or error.
+	StatusRestoring = "restoring"
 )
 
 // OpenShellGatewayServiceAccount is the durable, non-secret control-plane
