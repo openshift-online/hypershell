@@ -57,9 +57,11 @@ func MigrateRolloutTable(tx *gorm.DB) error {
 			CASE WHEN jsonb_typeof(e.value->'non_compliant_sandboxes') = 'array'
 				THEN jsonb_array_length(e.value->'non_compliant_sandboxes') ELSE 0 END,
 			CASE WHEN jsonb_typeof(e.value->'non_compliant_sandboxes') = 'array'
-				THEN ARRAY(SELECT jsonb_array_elements_text(e.value->'non_compliant_sandboxes') LIMIT 20)
+				THEN ARRAY(SELECT n.name FROM jsonb_array_elements_text(e.value->'non_compliant_sandboxes')
+					WITH ORDINALITY AS n(name, ord) ORDER BY n.ord LIMIT 20)
 				ELSE '{}'::text[] END,
-			NULLIF(e.value->>'observed_at', '')::timestamptz,
+			CASE WHEN e.value->>'observed_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+				THEN (e.value->>'observed_at')::timestamptz END,
 			now()
 		FROM platform_gateway_policies p
 		CROSS JOIN LATERAL jsonb_each(

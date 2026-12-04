@@ -102,10 +102,16 @@ func pruneRolloutToTarget(tx *gorm.DB, policyID string, target Target) error {
 func (d *sqlDao) DeleteWithRollout(ctx context.Context, id string) error {
 	g2 := (*d.sessionFactory).New(ctx)
 	err := g2.Transaction(func(tx *gorm.DB) error {
+		// Soft-delete first: the row lock waits for any status write-back that
+		// holds the policy row FOR SHARE, so the entries it committed are seen
+		// and deleted below, and a later write-back finds the policy deleted.
+		if err := tx.Omit(clause.Associations).Delete(&PlatformGatewayPolicy{Meta: api.Meta{ID: id}}).Error; err != nil {
+			return err
+		}
 		if err := tx.Exec(`DELETE FROM platform_gateway_policy_gateway_status WHERE policy_id = ?`, id).Error; err != nil {
 			return fmt.Errorf("delete rollout entries of policy %s: %w", id, err)
 		}
-		return tx.Omit(clause.Associations).Delete(&PlatformGatewayPolicy{Meta: api.Meta{ID: id}}).Error
+		return nil
 	})
 	if err != nil {
 		db.MarkForRollback(ctx, err)
@@ -117,8 +123,10 @@ func (d *sqlDao) DeleteWithRollout(ctx context.Context, id string) error {
 // UpsertRollout applies written rollout entries as update-or-insert
 // (PLAT-PGP-22). An entry is stored only when its gateway is live and the live
 // policy targets it; other entries are skipped without failing the rest. The
-// policy row is locked for share so a concurrent target change is applied
-// first and its pruning is not undone. An entry whose content is unchanged
+// policy and gateway rows are locked for share so a concurrent target change,
+// policy delete, or gateway delete (GTW-DEL-11) is applied first and its
+// pruning is not undone: the locking re-checks deleted_at and the target on the
+// committed row. An entry whose content is unchanged
 // leaves the row, including updated_at, unchanged. removed deletes entries.
 // The policy record is never written. It returns the gateway ids it skipped.
 func (d *sqlDao) UpsertRollout(ctx context.Context, policyID string, entries []GatewayStatus, removed []string) ([]string, error) {
@@ -145,7 +153,7 @@ func (d *sqlDao) UpsertRollout(ctx context.Context, policyID string, entries []G
 				FROM platform_gateway_policies p
 				JOIN gateways g ON g.id = ? AND g.deleted_at IS NULL
 				WHERE p.id = ? AND p.deleted_at IS NULL AND `+targetedExpr+`
-				FOR SHARE OF p
+				FOR SHARE OF p, g
 				ON CONFLICT (policy_id, gateway_id) DO UPDATE SET
 					condition = EXCLUDED.condition,
 					revision = EXCLUDED.revision,

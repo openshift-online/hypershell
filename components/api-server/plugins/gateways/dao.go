@@ -165,10 +165,16 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 func (d *sqlGatewayDao) Delete(ctx context.Context, id string) error {
 	g2 := (*d.sessionFactory).New(ctx)
 	err := g2.Transaction(func(tx *gorm.DB) error {
+		// Soft-delete first: the row lock waits for any status write-back that
+		// holds the gateway row FOR SHARE, so the entries it committed are seen
+		// and deleted below, and a later write-back finds the gateway deleted.
+		if err := tx.Omit(clause.Associations).Delete(&Gateway{Meta: api.Meta{ID: id}}).Error; err != nil {
+			return err
+		}
 		if err := tx.Exec(`DELETE FROM platform_gateway_policy_gateway_status WHERE gateway_id = ?`, id).Error; err != nil {
 			return fmt.Errorf("delete policy rollout entries of gateway %s: %w", id, err)
 		}
-		return tx.Omit(clause.Associations).Delete(&Gateway{Meta: api.Meta{ID: id}}).Error
+		return nil
 	})
 	if err != nil {
 		db.MarkForRollback(ctx, err)

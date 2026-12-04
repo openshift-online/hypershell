@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -434,5 +435,33 @@ func TestPolicyStatusForgetsDeletedPolicies(t *testing.T) {
 	}
 	if entries, _ := sentEntries(policies.updates, from); entries != 1 {
 		t.Fatalf("a recreated policy's entry must be written, got %d", entries)
+	}
+}
+
+// Verifies: CTRL-CORE-22.03, PLAT-PGP-22.04
+func TestPolicyStatusResendsEntriesAfterPolicyChange(t *testing.T) {
+	r, policies, _ := newTestPolicyReconciler(t)
+	ctx := context.Background()
+	policies.items[0].Metadata.UpdatedAt = timestamppb.New(time.Unix(1000, 0))
+	if err := r.ReconcileOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Between two passes the policy excludes gw-1 and then selects it again:
+	// the api-server deleted the entry on the first target change, so the
+	// unchanged entry must be written again once the policy record changed.
+	policies.items[0].Metadata.UpdatedAt = timestamppb.New(time.Unix(2000, 0))
+	from := len(policies.updates)
+	if err := r.ReconcileOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := sentEntries(policies.updates, from); entries != 1 {
+		t.Fatalf("a changed policy's entries must be resent, got %d", entries)
+	}
+	from = len(policies.updates)
+	if err := r.ReconcileOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(policies.updates) != from {
+		t.Fatalf("an unchanged policy's entries must not be resent, got %d writes", len(policies.updates)-from)
 	}
 }

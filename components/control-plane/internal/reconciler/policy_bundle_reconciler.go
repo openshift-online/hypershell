@@ -573,14 +573,33 @@ func (s GatewayPolicyStatus) proto(observedAt *timestamppb.Timestamp) *pb.Platfo
 // this control plane last wrote successfully (CTRL-CORE-22). The watched policy
 // carries no rollout entries (PLAT-PGP-22), so this record is the only way to
 // skip an unchanged entry. It is in memory: after a restart every entry is sent
-// once. Safe for concurrent use.
+// once. The record of a policy is also forgotten whenever the policy record
+// changes (its updated_at): a target change makes the api-server delete the
+// entries of gateways it no longer selects (PLAT-PGP-22.04), so a gateway
+// excluded and re-included between two passes would otherwise never be written
+// again. Safe for concurrent use.
 type writtenStatuses struct {
-	mu      sync.Mutex
-	entries map[string]map[string]GatewayPolicyStatus // policy id -> gateway id -> entry
+	mu       sync.Mutex
+	entries  map[string]map[string]GatewayPolicyStatus // policy id -> gateway id -> entry
+	versions map[string]string                         // policy id -> policy updated_at the record was planned against
 }
 
 func newWrittenStatuses() *writtenStatuses {
-	return &writtenStatuses{entries: map[string]map[string]GatewayPolicyStatus{}}
+	return &writtenStatuses{
+		entries:  map[string]map[string]GatewayPolicyStatus{},
+		versions: map[string]string{},
+	}
+}
+
+// policyVersion identifies one version of the policy record. The status
+// write-back never changes it, so only a policy edit (for example a target
+// change) does.
+func policyVersion(p *pb.PlatformGatewayPolicy) string {
+	ts := p.GetMetadata().GetUpdatedAt()
+	if ts == nil {
+		return ""
+	}
+	return ts.AsTime().UTC().Format(time.RFC3339Nano)
 }
 
 // policyStatusWrite is one planned write-back for one policy: the changed
@@ -604,6 +623,12 @@ func (w *writtenStatuses) plan(policies []*pb.PlatformGatewayPolicy, desired map
 	for _, p := range policies {
 		id := p.GetMetadata().GetId()
 		live[id] = true
+		if v := policyVersion(p); w.versions[id] != v {
+			// The policy changed since the record was made: the api-server may
+			// have pruned entries on a target change, so resend every entry.
+			delete(w.entries, id)
+			w.versions[id] = v
+		}
 		last := w.entries[id]
 		for gwID := range last {
 			if !own[gwID] {
@@ -645,6 +670,11 @@ func (w *writtenStatuses) plan(policies []*pb.PlatformGatewayPolicy, desired map
 	for id := range w.entries {
 		if !live[id] {
 			delete(w.entries, id)
+		}
+	}
+	for id := range w.versions {
+		if !live[id] {
+			delete(w.versions, id)
 		}
 	}
 	return writes
