@@ -6,6 +6,7 @@ package serviceaccountkeycloak
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +58,13 @@ type ServiceAccountSpec struct {
 	Role                       string
 	ExpectedIssuer             string
 	AccessTokenLifetimeSeconds int
+	// ClientSecret, when set, is the secret the client is created with, so a
+	// gateway restore keeps a service account's credential (GTW-BKP-11 step
+	// 5). It is never logged or persisted by this package.
+	ClientSecret string
+	// Disabled creates the client disabled and skips the token check, for a
+	// restored account whose expires_at has passed (GTW-BKP-11 step 5).
+	Disabled bool
 }
 
 // ProvisionedServiceAccount contains the identifiers that can be persisted and
@@ -180,11 +188,18 @@ func (c *Client) ProvisionServiceAccount(ctx context.Context, spec ServiceAccoun
 	if err != nil {
 		return nil, fmt.Errorf("obtain one-time client credential: %w", err)
 	}
-	if err := c.setEnabled(ctx, clientUUID, true); err != nil {
-		return nil, fmt.Errorf("enable service-account client: %w", err)
+	if spec.ClientSecret != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(spec.ClientSecret)) != 1 {
+		return nil, errors.New("keycloak did not keep the requested client credential")
 	}
-	if err := c.verifyClientCredentials(ctx, spec, secret, subject); err != nil {
-		return nil, fmt.Errorf("verify service-account token: %w", err)
+	// A restored account whose expires_at has passed keeps its client
+	// disabled, so no token can be minted to verify it (GTW-BKP-11 step 5).
+	if !spec.Disabled {
+		if err := c.setEnabled(ctx, clientUUID, true); err != nil {
+			return nil, fmt.Errorf("enable service-account client: %w", err)
+		}
+		if err := c.verifyClientCredentials(ctx, spec, secret, subject); err != nil {
+			return nil, fmt.Errorf("verify service-account token: %w", err)
+		}
 	}
 
 	rollback = false
@@ -806,6 +821,12 @@ func (c *Client) createServiceAccountClient(ctx context.Context, spec ServiceAcc
 			deviceGrantAttribute: "false", cibaGrantAttribute: "false",
 		},
 	}
+	if spec.ClientSecret != "" {
+		// A restore recreates the client with its backed-up credential
+		// (GTW-BKP-11 step 5); Keycloak accepts a confidential client's secret
+		// on create.
+		payload["secret"] = spec.ClientSecret
+	}
 	body, _ := json.Marshal(payload)
 	_, status, headers, err := c.adminRaw(ctx, http.MethodPost, fmt.Sprintf("/admin/realms/%s/clients", c.realm), body)
 	if err != nil {
@@ -905,6 +926,12 @@ func (c *Client) getClient(ctx context.Context, uuid string) (*kcClient, error) 
 		return nil, errors.New("parse Keycloak client")
 	}
 	return &client, nil
+}
+
+// LookupClientUUID returns the Keycloak UUID of the client with clientID, or
+// "" when no such client exists.
+func (c *Client) LookupClientUUID(ctx context.Context, clientID string) (string, error) {
+	return c.clientUUID(ctx, clientID)
 }
 
 func (c *Client) clientUUID(ctx context.Context, clientID string) (string, error) {
