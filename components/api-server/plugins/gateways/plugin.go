@@ -580,6 +580,7 @@ func init() {
 	db.RegisterMigration(migrationAddConvergenceTracking())
 	db.RegisterMigration(migrationReplaceRetiredPlacementLabels())
 	db.RegisterMigration(migrationAddTargetAndDeployedBundle())
+	db.RegisterMigration(migrationAddAdditionalCABundle())
 }
 
 // gatewayGRPCResources declares every GatewayService method for authorization.
