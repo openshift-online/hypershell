@@ -10,7 +10,6 @@ import {
   PolicyOutcomeLabel,
   policyRuleResources,
   PolicyRulesTable,
-  type PolicyFinding,
   type PolicyFindingOutcome,
   type PolicyMode,
   type PolicyRolloutCondition,
@@ -37,28 +36,40 @@ import {
   FormSelectOption,
   Grid,
   GridItem,
+  MenuToggle,
   PageSection,
   Pagination,
+  SearchInput,
+  Select,
+  SelectList,
+  SelectOption,
   Spinner,
   Stack,
   StackItem,
   Tab,
   Tabs,
   TabTitleText,
+  TextInputGroup,
+  TextInputGroupMain,
+  TextInputGroupUtilities,
   Title,
   ToggleGroup,
   ToggleGroupItem,
   Toolbar,
   ToolbarContent,
   ToolbarItem,
+  type MenuToggleElement,
 } from "@patternfly/react-core";
-import { ExternalLinkAltIcon } from "@patternfly/react-icons";
+import { ExternalLinkAltIcon, TimesIcon } from "@patternfly/react-icons";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 
 import type {
   PlatformPolicy,
+  PlatformPolicyFinding,
+  PlatformPolicyGatewaySortDirection,
+  PlatformPolicyGatewaySortField,
   PlatformPolicyGatewayStatus,
   PlatformPolicySettings,
 } from "../../application/platform-policies/platform-policy-types";
@@ -67,7 +78,9 @@ import {
   navigationLinkProps,
   PlatformPolicyDialogs,
   PlatformPolicyWriteAlert,
+  type PlatformPolicyImpactView,
 } from "./platform-policy-dialogs";
+import { platformPolicyPageSizes } from "./platform-policy-query-keys";
 import {
   gatewayLabel,
   policyTargetSummary,
@@ -94,10 +107,38 @@ export interface PlatformPolicyFindingsFilter {
 export interface PlatformPolicyFindingsView {
   isError: boolean;
   isLoading: boolean;
-  items: readonly PolicyFinding[];
+  items: readonly PlatformPolicyFinding[];
   page: number;
   size: number;
   total: number;
+}
+
+/**
+ * URL-addressable state of the Gateways tab (WEB-PADM-04). The route keeps it
+ * in the URL and in the query identity; search, filter, sort, and paging run
+ * on the server.
+ */
+export interface PlatformPolicyGatewaysState {
+  condition?: PolicyRolloutCondition;
+  direction: PlatformPolicyGatewaySortDirection;
+  page: number;
+  search: string;
+  size: number;
+  sortField: PlatformPolicyGatewaySortField;
+}
+
+/** One server page of the policy gateways sub-collection (PLAT-PGP-23). */
+export interface PlatformPolicyGatewaysView {
+  isError: boolean;
+  isLoading: boolean;
+  items: readonly PlatformPolicyGatewayStatus[];
+  total: number;
+}
+
+/** Matches of the findings gateway-filter typeahead (page size 10). */
+export interface PlatformPolicyGatewayOptionsView {
+  isLoading: boolean;
+  items: readonly PlatformPolicyGatewayStatus[];
 }
 
 export interface PlatformPolicyDetailLinks {
@@ -110,8 +151,13 @@ export interface PlatformPolicyDetailLinks {
 export interface PlatformPolicyDetailPageProps {
   activeTab: PlatformPolicyDetailTab;
   dialog?: PlatformPolicyDialog;
+  /** The impact summary of the open confirmation (WEB-PADM-03). */
+  dialogImpact: PlatformPolicyImpactView;
   findings: PlatformPolicyFindingsView;
   findingsFilter: PlatformPolicyFindingsFilter;
+  gatewayOptions: PlatformPolicyGatewayOptionsView;
+  gateways: PlatformPolicyGatewaysView;
+  gatewaysState: PlatformPolicyGatewaysState;
   isError: boolean;
   isLoading: boolean;
   isNotFound: boolean;
@@ -122,6 +168,9 @@ export interface PlatformPolicyDetailPageProps {
   onDismissWriteFailure: () => void;
   onFindingsFilterChange: (filter: PlatformPolicyFindingsFilter) => void;
   onFindingsPageChange: (page: number, size: number) => void;
+  /** Search text of the findings gateway typeahead (debounced by the route). */
+  onGatewayOptionsSearchChange: (text: string) => void;
+  onGatewaysStateChange: (state: Partial<PlatformPolicyGatewaysState>) => void;
   onRetry: () => void;
   onTabChange: (tab: PlatformPolicyDetailTab) => void;
   policy?: PlatformPolicy;
@@ -266,21 +315,44 @@ function OverviewTab({
   );
 }
 
+const conditionOptions: readonly PolicyRolloutCondition[] = [
+  "applied",
+  "pending",
+  "unsupported",
+];
+
+const sortColumns: readonly (PlatformPolicyGatewaySortField | undefined)[] = [
+  "gateway_name",
+  "condition",
+  undefined,
+  undefined,
+  "would_reject_24h",
+  undefined,
+];
+
+const perPageOptions = platformPolicyPageSizes.map((value) => ({
+  title: String(value),
+  value,
+}));
+
+function toRolloutCondition(value: string): PolicyRolloutCondition | undefined {
+  return conditionOptions.find((condition) => condition === value);
+}
+
 function GatewaysTab({
+  gateways,
   globalMode,
   links,
-  policy,
+  onStateChange,
+  state,
 }: {
+  gateways: PlatformPolicyGatewaysView;
   globalMode: PolicyMode;
   links: PlatformPolicyDetailLinks;
-  policy: PlatformPolicy;
+  onStateChange: (state: Partial<PlatformPolicyGatewaysState>) => void;
+  state: PlatformPolicyGatewaysState;
 }) {
   const intl = useIntl();
-  if (policy.gateways.length === 0) {
-    return (
-      <Content component="p">{intl.formatMessage(messages.noGateways)}</Content>
-    );
-  }
   const heading = {
     applied: intl.formatMessage(messages.columnApplied),
     detail: intl.formatMessage(messages.columnDetail),
@@ -290,6 +362,7 @@ function GatewaysTab({
     wouldReject: intl.formatMessage(messages.columnWouldReject),
   };
   const notApplicable = intl.formatMessage(messages.notApplicable);
+  const isFiltered = state.search.trim() !== "" || state.condition !== undefined;
   const reason = (gateway: PlatformPolicyGatewayStatus) => {
     if (gateway.condition === "unsupported") {
       return intl.formatMessage(policyMessages.reasonCannotEnforce);
@@ -300,94 +373,346 @@ function GatewaysTab({
         : policyMessages.reasonPolicySetting,
     );
   };
+  const sortProps = (columnIndex: number) => {
+    const field = sortColumns[columnIndex];
+    if (!field) {
+      return undefined;
+    }
+    const activeIndex = sortColumns.indexOf(state.sortField);
+    return {
+      columnIndex,
+      onSort: (
+        _event: unknown,
+        _index: number,
+        direction: PlatformPolicyGatewaySortDirection,
+      ) => {
+        onStateChange({ direction, page: 1, sortField: field });
+      },
+      sortBy: { direction: state.direction, index: activeIndex },
+    };
+  };
+
+  let content: React.ReactNode;
+  if (gateways.isLoading) {
+    content = (
+      <Spinner aria-label={intl.formatMessage(messages.gatewaysLoading)} />
+    );
+  } else if (gateways.isError) {
+    content = (
+      <Content component="p">
+        {intl.formatMessage(messages.gatewaysError)}
+      </Content>
+    );
+  } else if (gateways.items.length === 0) {
+    content = isFiltered ? (
+      <EmptyState
+        headingLevel="h3"
+        titleText={intl.formatMessage(messages.gatewaysNoMatches)}
+        variant="xs"
+      >
+        <EmptyStateFooter>
+          <EmptyStateActions>
+            <Button
+              onClick={() => {
+                onStateChange({ condition: undefined, page: 1, search: "" });
+              }}
+              variant="link"
+            >
+              {intl.formatMessage(messages.gatewaysClearFilters)}
+            </Button>
+          </EmptyStateActions>
+        </EmptyStateFooter>
+      </EmptyState>
+    ) : (
+      <Content component="p">{intl.formatMessage(messages.noGateways)}</Content>
+    );
+  } else {
+    content = (
+      <Table aria-label={intl.formatMessage(messages.gatewaysTableLabel)}>
+        <Thead>
+          <Tr>
+            <Th sort={sortProps(0)} width={20}>
+              {heading.gateway}
+            </Th>
+            <Th sort={sortProps(1)} width={15}>
+              {heading.applied}
+            </Th>
+            <Th width={10}>{heading.revision}</Th>
+            <Th width={20}>{heading.enforcement}</Th>
+            <Th modifier="wrap" sort={sortProps(4)} width={10}>
+              {heading.wouldReject}
+            </Th>
+            <Th width={25}>{heading.detail}</Th>
+          </Tr>
+        </Thead>
+        <Tbody>
+          {gateways.items.map((gateway) => {
+            const presentation = conditionPresentation[gateway.condition];
+            const enforced =
+              gateway.condition !== "unsupported" &&
+              gateway.effectiveMode === "enforce";
+            return (
+              <Tr key={gateway.gatewayId}>
+                <Td dataLabel={heading.gateway}>
+                  {gateway.gatewayName ? (
+                    <Button
+                      component="a"
+                      isInline
+                      variant="link"
+                      {...navigationLinkProps(
+                        links.gatewayHref(gateway.gatewayId),
+                        links.onNavigate,
+                      )}
+                    >
+                      {gateway.gatewayName}
+                    </Button>
+                  ) : (
+                    gateway.gatewayId
+                  )}
+                </Td>
+                <Td dataLabel={heading.applied}>
+                  <GatewayStatus
+                    label={intl.formatMessage(messages[presentation.label])}
+                    status={rolloutStatusToken[presentation.appearance]}
+                  />
+                </Td>
+                <Td dataLabel={heading.revision}>
+                  {gateway.revision ?? notApplicable}
+                </Td>
+                <Td dataLabel={heading.enforcement}>
+                  <PolicyModeWithReason
+                    enforced={enforced}
+                    reason={reason(gateway)}
+                  />
+                </Td>
+                <Td dataLabel={heading.wouldReject}>
+                  {enforced ? notApplicable : gateway.wouldReject24h}
+                </Td>
+                <Td dataLabel={heading.detail}>
+                  {gateway.message ?? notApplicable}
+                </Td>
+              </Tr>
+            );
+          })}
+        </Tbody>
+      </Table>
+    );
+  }
+
   return (
-    <Table aria-label={intl.formatMessage(messages.gatewaysTableLabel)}>
-      <Thead>
-        <Tr>
-          <Th width={20}>{heading.gateway}</Th>
-          <Th width={15}>{heading.applied}</Th>
-          <Th width={10}>{heading.revision}</Th>
-          <Th width={20}>{heading.enforcement}</Th>
-          <Th modifier="wrap" width={10}>
-            {heading.wouldReject}
-          </Th>
-          <Th width={25}>{heading.detail}</Th>
-        </Tr>
-      </Thead>
-      <Tbody>
-        {policy.gateways.map((gateway) => {
-          const presentation = conditionPresentation[gateway.condition];
-          const enforced =
-            gateway.condition !== "unsupported" &&
-            gateway.effectiveMode === "enforce";
-          return (
-            <Tr key={gateway.gatewayId}>
-              <Td dataLabel={heading.gateway}>
-                {gateway.gatewayName ? (
-                  <Button
-                    component="a"
-                    isInline
-                    variant="link"
-                    {...navigationLinkProps(
-                      links.gatewayHref(gateway.gatewayId),
-                      links.onNavigate,
-                    )}
-                  >
-                    {gateway.gatewayName}
-                  </Button>
-                ) : (
-                  gateway.gatewayId
+    <Stack hasGutter>
+      <StackItem>
+        <Toolbar>
+          <ToolbarContent>
+            <ToolbarItem>
+              <SearchInput
+                aria-label={intl.formatMessage(messages.gatewaysSearchLabel)}
+                onChange={(_event, value) => {
+                  onStateChange({ page: 1, search: value });
+                }}
+                onClear={() => {
+                  onStateChange({ page: 1, search: "" });
+                }}
+                placeholder={intl.formatMessage(
+                  messages.gatewaysSearchPlaceholder,
                 )}
-              </Td>
-              <Td dataLabel={heading.applied}>
-                <GatewayStatus
-                  label={intl.formatMessage(messages[presentation.label])}
-                  status={rolloutStatusToken[presentation.appearance]}
+                value={state.search}
+              />
+            </ToolbarItem>
+            <ToolbarItem>
+              <FormSelect
+                aria-label={intl.formatMessage(
+                  messages.gatewaysConditionFilter,
+                )}
+                id="platform-policy-gateways-condition"
+                onChange={(_event, value) => {
+                  onStateChange({
+                    condition: toRolloutCondition(value),
+                    page: 1,
+                  });
+                }}
+                value={state.condition ?? ""}
+              >
+                <FormSelectOption
+                  label={intl.formatMessage(messages.gatewaysAllConditions)}
+                  value=""
                 />
-              </Td>
-              <Td dataLabel={heading.revision}>
-                {gateway.revision ?? notApplicable}
-              </Td>
-              <Td dataLabel={heading.enforcement}>
-                <PolicyModeWithReason
-                  enforced={enforced}
-                  reason={reason(gateway)}
-                />
-              </Td>
-              <Td dataLabel={heading.wouldReject}>
-                {enforced ? notApplicable : gateway.wouldReject24h}
-              </Td>
-              <Td dataLabel={heading.detail}>
-                {gateway.message ?? notApplicable}
-              </Td>
-            </Tr>
-          );
-        })}
-      </Tbody>
-    </Table>
+                {conditionOptions.map((condition) => (
+                  <FormSelectOption
+                    key={condition}
+                    label={intl.formatMessage(
+                      messages[conditionPresentation[condition].label],
+                    )}
+                    value={condition}
+                  />
+                ))}
+              </FormSelect>
+            </ToolbarItem>
+            <ToolbarItem variant="pagination">
+              <Pagination
+                isCompact
+                itemCount={gateways.total}
+                onPerPageSelect={(_event, size) => {
+                  onStateChange({ page: 1, size });
+                }}
+                onSetPage={(_event, page) => {
+                  onStateChange({ page });
+                }}
+                page={state.page}
+                perPage={state.size}
+                perPageOptions={perPageOptions}
+              />
+            </ToolbarItem>
+          </ToolbarContent>
+        </Toolbar>
+      </StackItem>
+      <StackItem>{content}</StackItem>
+    </Stack>
+  );
+}
+
+const optionsLoadingValue = "__loading__";
+const optionsNoneValue = "__none__";
+
+/**
+ * Findings gateway filter: a typeahead over the policy gateways sub-collection
+ * (page size 10, debounced by the route), not a list of every targeted
+ * gateway (WEB-PADM-04).
+ */
+function FindingsGatewayFilter({
+  findings,
+  gatewayId,
+  onChange,
+  onSearchChange,
+  options,
+}: {
+  findings: PlatformPolicyFindingsView;
+  gatewayId?: string;
+  onChange: (gatewayId: string | undefined) => void;
+  onSearchChange: (text: string) => void;
+  options: PlatformPolicyGatewayOptionsView;
+}) {
+  const intl = useIntl();
+  const [isOpen, setIsOpen] = useState(false);
+  const [inputValue, setInputValue] = useState<string>();
+  const selectedLabel = gatewayId
+    ? (findings.items.find((finding) => finding.gatewayId === gatewayId)
+        ?.gatewayName ?? gatewayId)
+    : "";
+  const shown = inputValue ?? selectedLabel;
+  const label = intl.formatMessage(messages.findingsGatewayFilter);
+
+  const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
+    <MenuToggle
+      aria-label={label}
+      isExpanded={isOpen}
+      onClick={() => {
+        setIsOpen((open) => !open);
+      }}
+      ref={toggleRef}
+      variant="typeahead"
+    >
+      <TextInputGroup isPlain>
+        <TextInputGroupMain
+          aria-label={label}
+          inputProps={{
+            "aria-autocomplete": "list",
+            "aria-busy": options.isLoading,
+            autoComplete: "off",
+          }}
+          isExpanded={isOpen}
+          onChange={(_event, value) => {
+            setInputValue(value);
+            onSearchChange(value);
+            setIsOpen(true);
+          }}
+          onClick={() => {
+            setIsOpen(true);
+          }}
+          placeholder={intl.formatMessage(messages.findingsAllGateways)}
+          role="combobox"
+          value={shown}
+        />
+        {shown ? (
+          <TextInputGroupUtilities>
+            <Button
+              aria-label={intl.formatMessage(messages.findingsGatewayClear)}
+              icon={<TimesIcon />}
+              onClick={() => {
+                setInputValue(undefined);
+                onSearchChange("");
+                onChange(undefined);
+              }}
+              variant="plain"
+            />
+          </TextInputGroupUtilities>
+        ) : null}
+      </TextInputGroup>
+    </MenuToggle>
+  );
+
+  return (
+    <Select
+      id="platform-policy-findings-gateway"
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      onSelect={(_event, value) => {
+        const match = options.items.find(
+          (gateway) => gateway.gatewayId === value,
+        );
+        if (!match) {
+          return;
+        }
+        setInputValue(undefined);
+        onSearchChange("");
+        onChange(match.gatewayId);
+        setIsOpen(false);
+      }}
+      selected={gatewayId}
+      toggle={toggle}
+      variant="typeahead"
+    >
+      <SelectList>
+        {options.isLoading ? (
+          <SelectOption isAriaDisabled value={optionsLoadingValue}>
+            {intl.formatMessage(messages.findingsGatewayOptionsLoading)}
+          </SelectOption>
+        ) : options.items.length === 0 ? (
+          <SelectOption isAriaDisabled value={optionsNoneValue}>
+            {intl.formatMessage(messages.findingsGatewayOptionsNone)}
+          </SelectOption>
+        ) : (
+          options.items.map((gateway) => (
+            <SelectOption
+              description={gateway.gatewayName ? gateway.gatewayId : undefined}
+              key={gateway.gatewayId}
+              value={gateway.gatewayId}
+            >
+              {gatewayLabel(gateway)}
+            </SelectOption>
+          ))
+        )}
+      </SelectList>
+    </Select>
   );
 }
 
 function FindingsTab({
   findings,
   filter,
+  gatewayOptions,
   onFilterChange,
+  onGatewayOptionsSearchChange,
   onPageChange,
-  policy,
 }: {
   filter: PlatformPolicyFindingsFilter;
   findings: PlatformPolicyFindingsView;
+  gatewayOptions: PlatformPolicyGatewayOptionsView;
   onFilterChange: (filter: PlatformPolicyFindingsFilter) => void;
+  onGatewayOptionsSearchChange: (text: string) => void;
   onPageChange: (page: number, size: number) => void;
-  policy: PlatformPolicy;
 }) {
   const intl = useIntl();
-  const names = new Map(
-    policy.gateways.map((gateway) => [
-      gateway.gatewayId,
-      gatewayLabel(gateway),
-    ]),
-  );
   const heading = {
     detail: intl.formatMessage(messages.columnDetail),
     gateway: intl.formatMessage(messages.columnGateway),
@@ -448,9 +773,7 @@ function FindingsTab({
               <Td dataLabel={heading.time}>
                 {formatPolicyTime(intl, finding.occurredAt)}
               </Td>
-              <Td dataLabel={heading.gateway}>
-                {names.get(finding.gatewayId) ?? finding.gatewayId}
-              </Td>
+              <Td dataLabel={heading.gateway}>{gatewayLabel(finding)}</Td>
               <Td dataLabel={heading.user}>{finding.principalSubject}</Td>
               <Td dataLabel={heading.outcome}>
                 <PolicyOutcomeLabel outcome={finding.outcome} />
@@ -471,29 +794,15 @@ function FindingsTab({
         <Toolbar>
           <ToolbarContent>
             <ToolbarItem>
-              <FormSelect
-                aria-label={intl.formatMessage(messages.findingsGatewayFilter)}
-                id="platform-policy-findings-gateway"
-                onChange={(_event, value) => {
-                  onFilterChange({
-                    ...filter,
-                    gatewayId: value === "" ? undefined : value,
-                  });
+              <FindingsGatewayFilter
+                findings={findings}
+                gatewayId={filter.gatewayId}
+                onChange={(gatewayId) => {
+                  onFilterChange({ ...filter, gatewayId });
                 }}
-                value={filter.gatewayId ?? ""}
-              >
-                <FormSelectOption
-                  label={intl.formatMessage(messages.findingsAllGateways)}
-                  value=""
-                />
-                {policy.gateways.map((gateway) => (
-                  <FormSelectOption
-                    key={gateway.gatewayId}
-                    label={gatewayLabel(gateway)}
-                    value={gateway.gatewayId}
-                  />
-                ))}
-              </FormSelect>
+                onSearchChange={onGatewayOptionsSearchChange}
+                options={gatewayOptions}
+              />
             </ToolbarItem>
             <ToolbarItem>
               <ToggleGroup
@@ -525,6 +834,7 @@ function FindingsTab({
                   }}
                   page={findings.page}
                   perPage={findings.size}
+                  perPageOptions={perPageOptions}
                 />
               </ToolbarItem>
             ) : null}
@@ -544,8 +854,12 @@ function FindingsTab({
 export function PlatformPolicyDetailPage({
   activeTab,
   dialog,
+  dialogImpact,
   findings,
   findingsFilter,
+  gatewayOptions,
+  gateways,
+  gatewaysState,
   isError,
   isLoading,
   isNotFound,
@@ -556,6 +870,8 @@ export function PlatformPolicyDetailPage({
   onDismissWriteFailure,
   onFindingsFilterChange,
   onFindingsPageChange,
+  onGatewayOptionsSearchChange,
+  onGatewaysStateChange,
   onRetry,
   onTabChange,
   policy,
@@ -737,9 +1053,11 @@ export function PlatformPolicyDetailPage({
                 }
               >
                 <GatewaysTab
+                  gateways={gateways}
                   globalMode={globalMode}
                   links={links}
-                  policy={policy}
+                  onStateChange={onGatewaysStateChange}
+                  state={gatewaysState}
                 />
               </Tab>
               <Tab
@@ -755,9 +1073,10 @@ export function PlatformPolicyDetailPage({
                 <FindingsTab
                   filter={findingsFilter}
                   findings={findings}
+                  gatewayOptions={gatewayOptions}
                   onFilterChange={onFindingsFilterChange}
+                  onGatewayOptionsSearchChange={onGatewayOptionsSearchChange}
                   onPageChange={onFindingsPageChange}
-                  policy={policy}
                 />
               </Tab>
             </Tabs>
@@ -766,6 +1085,7 @@ export function PlatformPolicyDetailPage({
       </PageSection>
       <PlatformPolicyDialogs
         dialog={dialog}
+        impact={dialogImpact}
         isWriting={isWriting}
         onClose={() => {
           onDialogChange(undefined);

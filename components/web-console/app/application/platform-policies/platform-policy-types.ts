@@ -22,23 +22,74 @@ export interface PlatformPolicyTarget {
   gatewayIds: readonly string[];
 }
 
-/** Rollout of one policy on one targeted gateway (PLAT-PGP-13). */
+/**
+ * Rollout of one policy on one targeted gateway: a row of the policy gateways
+ * sub-collection (PLAT-PGP-22/23).
+ */
 export interface PlatformPolicyGatewayStatus {
   appliedRevision?: string;
   condition: PolicyRolloutCondition;
   effectiveMode: PolicyMode;
   gatewayId: string;
-  /** Display name when the caller may read the gateway; otherwise absent. */
+  /** Joined on the server when the caller may read the gateway; otherwise absent. */
   gatewayName?: string;
   message?: string;
+  nonCompliantSandboxCount: number;
   revision?: string;
   wouldReject24h: number;
 }
 
+/** Server-computed rollout counts over live gateways (PLAT-PGP-22). */
 export interface PlatformPolicyRolloutCounts {
   applied: number;
   pending: number;
+  total: number;
   unsupported: number;
+}
+
+/** Sortable columns of the policy gateways sub-collection (PLAT-PGP-23). */
+export type PlatformPolicyGatewaySortField =
+  "condition" | "gateway_name" | "would_reject_24h";
+
+export type PlatformPolicyGatewaySortDirection = "asc" | "desc";
+
+/** One page request of the policy gateways sub-collection (PLAT-PGP-23). */
+export interface PlatformPolicyGatewaysRequest {
+  condition?: PolicyRolloutCondition;
+  direction?: PlatformPolicyGatewaySortDirection;
+  page: number;
+  /** Gateway name or id text; the adapter bounds its length. */
+  search?: string;
+  size: number;
+  sortField?: PlatformPolicyGatewaySortField;
+}
+
+export interface PlatformPolicyGatewaysPage {
+  items: readonly PlatformPolicyGatewayStatus[];
+  page: number;
+  size: number;
+  total: number;
+}
+
+/** One of the at most 10 most affected gateways of an impact summary. */
+export interface PlatformPolicyImpactGateway {
+  condition: PolicyRolloutCondition;
+  gatewayId: string;
+  /** Joined on the server when the caller may read the gateway; otherwise absent. */
+  gatewayName?: string;
+  message?: string;
+  wouldReject24h: number;
+}
+
+/** Server-computed impact of an enforcement change (PLAT-PGP-24). */
+export interface PlatformPolicyEnforcementImpact {
+  affectedGateways: number;
+  gateways: number;
+  pendingGateways: number;
+  topGateways: readonly PlatformPolicyImpactGateway[];
+  unsupportedGateways: number;
+  wouldAddDefaults24h: number;
+  wouldReject24h: number;
 }
 
 export interface PlatformPolicyDiagnostic {
@@ -58,7 +109,6 @@ export interface PlatformPolicy {
   effectiveMode: PolicyMode;
   enforcementMode: PolicyMode;
   findingsLast24h: PolicyFindingCounts;
-  gateways: readonly PlatformPolicyGatewayStatus[];
   id: string;
   name: string;
   rendered: readonly PolicyRenderedRule[];
@@ -130,8 +180,13 @@ export interface PlatformPolicyFindingsRequest {
   size: number;
 }
 
+/** A finding with the server-joined gateway name (PLAT-PGP-21). */
+export interface PlatformPolicyFinding extends PolicyFinding {
+  gatewayName?: string;
+}
+
 export interface PlatformPolicyFindingsPage {
-  items: readonly PolicyFinding[];
+  items: readonly PlatformPolicyFinding[];
   page: number;
   size: number;
   total: number;
@@ -191,6 +246,13 @@ export interface PlatformPolicyControlPlane {
     policyId: string,
     context: PlatformPolicyInvocationContext,
   ): Promise<PlatformPolicy>;
+  getEnforcementImpact(
+    context: PlatformPolicyInvocationContext,
+  ): Promise<PlatformPolicyEnforcementImpact>;
+  getPolicyEnforcementImpact(
+    policyId: string,
+    context: PlatformPolicyInvocationContext,
+  ): Promise<PlatformPolicyEnforcementImpact>;
   getSettings(
     context: PlatformPolicyInvocationContext,
   ): Promise<PlatformPolicySettings>;
@@ -202,6 +264,11 @@ export interface PlatformPolicyControlPlane {
   listPolicies(
     context: PlatformPolicyInvocationContext,
   ): Promise<readonly PlatformPolicy[]>;
+  listPolicyGateways(
+    policyId: string,
+    request: PlatformPolicyGatewaysRequest,
+    context: PlatformPolicyInvocationContext,
+  ): Promise<PlatformPolicyGatewaysPage>;
   updatePolicy(
     policyId: string,
     update: PlatformPolicyUpdate,
@@ -235,7 +302,16 @@ export interface PlatformPolicyOperations {
     input: PlatformPolicyEvaluationInput,
     signal?: AbortSignal,
   ): Promise<PlatformPolicyEvaluation>;
+  /** The global enforcement impact summary (PLAT-PGP-24). */
+  getEnforcementImpact(
+    signal?: AbortSignal,
+  ): Promise<PlatformPolicyEnforcementImpact>;
   getPolicy(policyId: string, signal?: AbortSignal): Promise<PlatformPolicy>;
+  /** One policy's enforcement impact summary (PLAT-PGP-24). */
+  getPolicyEnforcementImpact(
+    policyId: string,
+    signal?: AbortSignal,
+  ): Promise<PlatformPolicyEnforcementImpact>;
   getSettings(signal?: AbortSignal): Promise<PlatformPolicySettings>;
   listFindings(
     policyId: string,
@@ -243,6 +319,12 @@ export interface PlatformPolicyOperations {
     signal?: AbortSignal,
   ): Promise<PlatformPolicyFindingsPage>;
   listPolicies(signal?: AbortSignal): Promise<readonly PlatformPolicy[]>;
+  /** One page of a policy's gateways sub-collection (PLAT-PGP-23). */
+  listPolicyGateways(
+    policyId: string,
+    request: PlatformPolicyGatewaysRequest,
+    signal?: AbortSignal,
+  ): Promise<PlatformPolicyGatewaysPage>;
   setGlobalMode(
     mode: PolicyMode,
     signal?: AbortSignal,

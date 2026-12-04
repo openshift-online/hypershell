@@ -1,9 +1,10 @@
 import { SDKAPIError } from "@openshift-online/hypershell-sdk";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   createPlatformPolicyControlPlaneAdapter,
   platformPolicyFailureKindForStatus,
+  policyGatewaySearchMaxLength,
   toPlatformPolicy,
 } from "./platform-policies";
 import type { PolicyTransport } from "./policy-transport";
@@ -67,16 +68,7 @@ const apiPolicy = {
   ],
   status: {
     findings_last_24h: { would_add_defaults: 4, would_reject: 3 },
-    gateways: [
-      {
-        condition: "Unsupported",
-        effective_mode: "audit",
-        gateway_id: "gw-1",
-        message: "VM driver",
-        would_reject_24h: 3,
-      },
-    ],
-    rollout: { applied: 0, pending: 0, unsupported: 1 },
+    rollout: { applied: 7, pending: 5, total: 13, unsupported: 1 },
   },
   target: { all: true, exclude: ["gw-2"] },
   user_message: "Use one GPU.",
@@ -128,19 +120,21 @@ describe("platform policy API adapter", () => {
     });
   });
 
-  it("maps a policy with rollout, findings, and target", () => {
+  // Verifies: WEB-PADM-02, UIS-PERF-02.04
+  it("maps a policy with server-computed rollout counts, findings, and target", () => {
     const policy = toPlatformPolicy(apiPolicy);
     expect(policy.target).toEqual({
       all: true,
       exclude: ["gw-2"],
       gatewayIds: [],
     });
-    expect(policy.gateways[0]).toMatchObject({
-      condition: "unsupported",
-      gatewayId: "gw-1",
-      message: "VM driver",
-      wouldReject24h: 3,
+    expect(policy.rollout).toEqual({
+      applied: 7,
+      pending: 5,
+      total: 13,
+      unsupported: 1,
     });
+    expect("gateways" in policy).toBe(false);
     expect(policy.findingsLast24h).toEqual({
       wouldAddDefaults: 4,
       wouldReject: 3,
@@ -148,35 +142,129 @@ describe("platform policy API adapter", () => {
     expect(policy.rendered[0]?.bounds[0]?.field).toBe("gpuCount");
   });
 
-  it("pages through the policy list and resolves gateway names", async () => {
+  // Verifies: WEB-PADM-02.02, UIS-PERF-02.01
+  it("pages through the policy list without any gateway lookup", async () => {
     const { calls, factory } = transport([{ items: [apiPolicy], total: 1 }]);
-    const list = vi.fn(() =>
-      Promise.resolve({ items: [{ id: "gw-1", name: "edge-lab" }] }),
-    );
-    const adapter = createPlatformPolicyControlPlaneAdapter(factory, () => ({
-      gateways: { list } as never,
-    }));
+    const adapter = createPlatformPolicyControlPlaneAdapter(factory);
 
     const policies = await adapter.listPolicies(context);
 
+    expect(calls).toHaveLength(1);
     expect(calls[0]?.[0]).toBe("GET");
-    expect(calls[0]?.[1]).toContain("page=1");
-    expect(policies[0]?.gateways[0]?.gatewayName).toBe("edge-lab");
-    expect(list).toHaveBeenCalledWith(
-      expect.objectContaining({ search: "id in ('gw-1')" }),
-      expect.anything(),
+    expect(calls[0]?.[1]).toBe(
+      "/api/hypershell/ext/platform_gateway_policies?page=1&size=100&orderBy=name%20asc",
     );
+    expect(policies[0]?.rollout.total).toBe(13);
   });
 
-  it("falls back to gateway ids when the caller cannot read gateways", async () => {
-    const { factory } = transport([apiPolicy]);
-    const adapter = createPlatformPolicyControlPlaneAdapter(factory, () => ({
-      gateways: { list: () => Promise.reject(apiError(403)) },
-    }));
+  // Verifies: WEB-PADM-04.02, WEB-PADM-04.03, UIS-PERF-02.05
+  it("reads one page of the gateways sub-collection with server search, filter, and sort", async () => {
+    const { calls, factory } = transport([
+      {
+        items: [
+          {
+            condition: "Pending",
+            effective_mode: "audit",
+            gateway_id: "gw-1",
+            gateway_name: "edge-lab",
+            non_compliant_sandbox_count: 2,
+            would_reject_24h: 4,
+          },
+          { condition: "Applied", gateway_id: "gw-2" },
+        ],
+        page: 2,
+        size: 20,
+        total: 500,
+      },
+      { items: [], page: 1, size: 10, total: 0 },
+    ]);
+    const adapter = createPlatformPolicyControlPlaneAdapter(factory);
 
-    const policy = await adapter.getPolicy("policy-1", context);
+    const page = await adapter.listPolicyGateways(
+      "policy-1",
+      {
+        condition: "pending",
+        direction: "desc",
+        page: 2,
+        search: "team's_a",
+        size: 20,
+        sortField: "would_reject_24h",
+      },
+      context,
+    );
+    await adapter.listPolicyGateways(
+      "policy-1",
+      { page: 1, search: "x".repeat(500), size: 10 },
+      context,
+    );
 
-    expect(policy.gateways[0]?.gatewayName).toBeUndefined();
+    expect(calls).toHaveLength(2);
+    const url = new URL(String(calls[0]?.[1]), "https://console.example");
+    expect(url.pathname).toBe(
+      "/api/hypershell/ext/platform_gateway_policies/policy-1/gateways",
+    );
+    expect(url.searchParams.get("page")).toBe("2");
+    expect(url.searchParams.get("size")).toBe("20");
+    expect(url.searchParams.get("orderBy")).toBe("would_reject_24h desc");
+    expect(url.searchParams.get("search")).toBe(
+      "(gateway_name ilike '%team''s\\_a%' or gateway_id ilike '%team''s\\_a%') and condition = 'Pending'",
+    );
+    expect(page).toMatchObject({ page: 2, size: 20, total: 500 });
+    expect(page.items[0]).toMatchObject({
+      condition: "pending",
+      gatewayId: "gw-1",
+      gatewayName: "edge-lab",
+      nonCompliantSandboxCount: 2,
+      wouldReject24h: 4,
+    });
+    expect(page.items[1]?.gatewayName).toBeUndefined();
+    const bounded = new URL(String(calls[1]?.[1]), "https://console.example");
+    expect(bounded.searchParams.get("orderBy")).toBe("gateway_name asc");
+    expect(bounded.searchParams.get("search")).toContain(
+      `'%${"x".repeat(policyGatewaySearchMaxLength)}%'`,
+    );
+    expect(String(calls[1]?.[1]).length).toBeLessThan(2048);
+  });
+
+  // Verifies: WEB-PADM-03, PLAT-PGP-24
+  it("reads the global and per-policy enforcement impact summaries", async () => {
+    const summary = {
+      affected_gateways: 3,
+      gateways: 500,
+      pending_gateways: 2,
+      top_gateways: [
+        { condition: "Unsupported", gateway_id: "gw-1", message: "VM driver", would_reject_24h: 9 },
+        { condition: "Applied", gateway_id: "gw-2", gateway_name: "payments", would_reject_24h: 4 },
+      ],
+      unsupported_gateways: 1,
+      would_add_defaults_24h: 41,
+      would_reject_24h: 12,
+    };
+    const { calls, factory } = transport([summary, summary]);
+    const adapter = createPlatformPolicyControlPlaneAdapter(factory);
+
+    const global = await adapter.getEnforcementImpact(context);
+    await adapter.getPolicyEnforcementImpact("policy/1", context);
+
+    expect(calls.map((call) => call[1])).toEqual([
+      "/api/hypershell/ext/platform_gateway_policies/enforcement_impact",
+      "/api/hypershell/ext/platform_gateway_policies/policy%2F1/enforcement_impact",
+    ]);
+    expect(global).toMatchObject({
+      affectedGateways: 3,
+      gateways: 500,
+      pendingGateways: 2,
+      unsupportedGateways: 1,
+      wouldAddDefaults24h: 41,
+      wouldReject24h: 12,
+    });
+    expect(global.topGateways[0]).toEqual({
+      condition: "unsupported",
+      gatewayId: "gw-1",
+      message: "VM driver",
+      wouldReject24h: 9,
+    });
+    expect(global.topGateways[1]?.gatewayName).toBe("payments");
   });
 
   it("sends settings, findings, delete, and evaluate requests", async () => {
@@ -186,7 +274,17 @@ describe("platform policy API adapter", () => {
         mode: "enforce",
         schema_version: "v1",
       },
-      { items: [{ id: "f1", outcome: "would_add_defaults" }], total: 1 },
+      {
+        items: [
+          {
+            gateway_id: "gw-1",
+            gateway_name: "edge-lab",
+            id: "f1",
+            outcome: "would_add_defaults",
+          },
+        ],
+        total: 1,
+      },
       undefined,
       {
         denial_text: "Rejected",
@@ -225,6 +323,7 @@ describe("platform policy API adapter", () => {
     expect(calls[1]?.[1]).toContain("gateway_id=gw-1");
     expect(calls[1]?.[1]).toContain("outcome=would_reject");
     expect(findings.items[0]?.outcome).toBe("would-add-defaults");
+    expect(findings.items[0]?.gatewayName).toBe("edge-lab");
     expect(calls[2]?.[0]).toBe("DELETE");
     expect(calls[3]?.[2]?.body).toMatchObject({
       sample: { cpu_request: "8", gpu_count: 2, roles: ["dev"] },

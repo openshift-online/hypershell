@@ -8,8 +8,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PlatformPolicyOperationError } from "../application/platform-policies/platform-policy-types";
 import {
+  baselineEnforcementImpact,
   baselineFindings,
+  baselineGatewaysPage,
   baselinePolicy,
+  globalEnforcementImpact,
   platformPolicies,
   platformPolicySettings,
 } from "../features/platform-policies/fixtures/platform-policy-fixtures";
@@ -25,10 +28,13 @@ const { operations, getSession } = vi.hoisted(() => ({
     createPolicy: vi.fn(),
     deletePolicy: vi.fn(),
     evaluatePolicy: vi.fn(),
+    getEnforcementImpact: vi.fn(),
     getPolicy: vi.fn(),
+    getPolicyEnforcementImpact: vi.fn(),
     getSettings: vi.fn(),
     listFindings: vi.fn(),
     listPolicies: vi.fn(),
+    listPolicyGateways: vi.fn(),
     setGlobalMode: vi.fn(),
     updatePolicy: vi.fn(),
   },
@@ -76,6 +82,11 @@ beforeEach(() => {
   operations.listPolicies.mockResolvedValue(platformPolicies("audit"));
   operations.getSettings.mockResolvedValue(platformPolicySettings("audit"));
   operations.getPolicy.mockResolvedValue(baselinePolicy());
+  operations.getEnforcementImpact.mockResolvedValue(globalEnforcementImpact());
+  operations.getPolicyEnforcementImpact.mockResolvedValue(
+    baselineEnforcementImpact(),
+  );
+  operations.listPolicyGateways.mockResolvedValue(baselineGatewaysPage());
   operations.listFindings.mockResolvedValue({
     items: baselineFindings,
     page: 1,
@@ -141,6 +152,9 @@ describe("platform policy admin routes", () => {
     });
     await waitFor(() => {
       expect(operations.listPolicies).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(operations.getEnforcementImpact).toHaveBeenCalledTimes(2);
     });
     expect(
       await screen.findByRole("button", { name: "Switch to Audit only..." }),
