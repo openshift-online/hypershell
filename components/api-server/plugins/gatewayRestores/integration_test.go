@@ -151,6 +151,26 @@ func TestGatewayRestoreResolvesTargetFromStoredPlacement(t *testing.T) {
 	Expect(len(seen)).To(BeNumerically(">=", 1))
 }
 
+// A gateway pinned to its cluster (no stored selector) is restored onto that
+// cluster only while its control plane is connected; otherwise the create is
+// a validation error naming the cluster, never a late-bound restore.
+func TestGatewayRestoreOfPinnedGatewayNeedsAConnectedSourceCluster(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	f := newRestoreFixture(t, true)
+	Expect(session().Exec(`UPDATE gateways SET placement = NULL WHERE id = ?`, f.gatewayID).Error).NotTo(HaveOccurred())
+	Expect(session().Exec(`UPDATE managed_clusters SET last_seen_at = now() - interval '1 day' WHERE id = ?`, f.a.id).Error).NotTo(HaveOccurred())
+
+	_, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID}).Execute()
+	Expect(statusOf(resp)).To(Equal(http.StatusBadRequest), test.APIErrorReason(err))
+	Expect(test.APIErrorReason(err)).To(And(ContainSubstring(f.a.name), ContainSubstring("no connected control plane")))
+
+	Expect(session().Exec(`UPDATE managed_clusters SET last_seen_at = now() WHERE id = ?`, f.a.id).Error).NotTo(HaveOccurred())
+	created, resp, err := client.DefaultAPI.CreateGatewayRestore(ctx).GatewayRestore(openapi.GatewayRestore{BackupId: f.backupID}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "create: HTTP %d %s", statusOf(resp), test.APIErrorReason(err))
+	Expect(created.GetClusterId()).To(Equal(f.a.id))
+}
+
 // Verifies: GTW-BKP-09.03
 func TestGatewayRestoreOntoClusterWithoutBackupStoreIsRejected(t *testing.T) {
 	h, client := test.RegisterIntegration(t)

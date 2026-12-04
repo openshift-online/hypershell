@@ -257,16 +257,30 @@ func (s *sqlGatewayRestoreService) resolveDestination(ctx context.Context, gatew
 	if !resolved || clusterID == "" {
 		return "", errors.Validation("no eligible ManagedCluster for restore placement selector %s", describeIntent(intent))
 	}
-	if target != nil {
+	// A named cluster, whether from target_cluster or from a stored or pinned
+	// managed-cluster/ token, must have a connected control plane: the restore
+	// is never late-bound (GTW-BKP-09).
+	if target != nil || namesCluster(intent.Selector) {
 		cluster, svcErr := clustersSvc.Get(ctx, clusterID)
 		if svcErr != nil {
 			return "", svcErr
 		}
 		if !gateways.PlacementControlPlaneConnected(cluster.LastSeenAt, time.Now()) {
-			return "", errors.Validation("no eligible ManagedCluster for restore placement selector %s: managed cluster %s has no connected control plane", describeIntent(intent), *target)
+			return "", errors.Validation("no eligible ManagedCluster for restore placement selector %s: managed cluster %s has no connected control plane", describeIntent(intent), cluster.Name)
 		}
 	}
 	return clusterID, nil
+}
+
+// namesCluster reports whether a selector holds a managed-cluster/ identity
+// token.
+func namesCluster(selector []string) bool {
+	for _, label := range selector {
+		if strings.HasPrefix(strings.TrimSpace(label), managedClusterSelectorPrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // UpdateStatus applies the control plane's status write-back. Under the row
