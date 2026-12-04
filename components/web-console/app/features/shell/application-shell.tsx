@@ -39,7 +39,10 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 
 import { dashboardOperations } from "../../composition/dashboard-composition";
 import { gatewayOperations } from "../../composition/gateway-composition";
-import { hasDashboardAdminRole } from "../../lib/session-roles";
+import {
+  hasDashboardViewerRole,
+  hasPlatformAdminRole,
+} from "../../lib/session-roles";
 import { messages } from "../../i18n/messages";
 import productLogo from "../../../../../images/brand/logo.png";
 import { platformPoliciesMessages } from "../platform-policies/platform-policies-messages";
@@ -92,7 +95,7 @@ export function ApplicationShell() {
   );
   const gatewayCurrentUser = useMemo(
     () => ({
-      isPlatformAdmin: hasDashboardAdminRole(session?.roles ?? []),
+      isPlatformAdmin: hasPlatformAdminRole(session?.roles ?? []),
       subject: session?.user?.sub,
       username: session?.user?.preferredUsername,
     }),
@@ -307,7 +310,7 @@ export function ApplicationShell() {
     <TerminalProvider>
       <DashboardUiProvider
         dashboard={dashboardOperations}
-        isAdmin={hasDashboardAdminRole(session?.roles ?? [])}
+        isAdmin={hasDashboardViewerRole(session?.roles ?? [])}
         navigation={dashboardNavigation}
       >
         <GatewayUiProvider

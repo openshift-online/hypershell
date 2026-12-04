@@ -21,7 +21,7 @@ import {
 import { queryAuthorizedGatewayInventory } from "./authorized-gateway-metrics.js";
 import { createRateCardSource, type RateCardSource } from "./cost-rate-card.js";
 import { registerCostRoutes } from "./cost-routes.js";
-import { hasDashboardAdminRole } from "./roles.js";
+import { hasDashboardViewerRole } from "./roles.js";
 import {
   browserRuntimeConfig,
   type BrowserRuntimeConfig,
@@ -540,7 +540,7 @@ export async function buildApp(
         }
         if (
           requiresDashboardAdminAccess(pathname) &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           reply.redirect(
             pathname === "/" && isDashboardHost(request.headers.host)
@@ -627,12 +627,13 @@ export async function buildApp(
     },
   ) => {
     const pathname = new URL(request.url, "http://bff.invalid").pathname;
-    // Dashboard admin enforcement applies only when OIDC is configured. In
-    // no-auth dev mode (OIDC_ISSUER unset) the operational dashboard is open.
+    // Dashboard viewer enforcement (dashboard:viewer or platform:admin,
+    // WEB-OPS-04) applies only when OIDC is configured. In no-auth dev mode
+    // (OIDC_ISSUER unset) the operational dashboard is open.
     if (
       config.oidcIssuer &&
       requiresDashboardAdminAccess(pathname) &&
-      !hasDashboardAdminRole(request.session.get("roles") ?? [])
+      !hasDashboardViewerRole(request.session.get("roles") ?? [])
     ) {
       return reply.redirect(
         pathname === "/" && isDashboardHost(request.headers.host)
@@ -675,7 +676,7 @@ export async function buildApp(
     if (!request.session.get("accessToken")) {
       return reply.send(respondReauth(reply));
     }
-    if (!hasDashboardAdminRole(request.session.get("roles") ?? [])) {
+    if (!hasDashboardViewerRole(request.session.get("roles") ?? [])) {
       return reply.code(403).send({ error: "Forbidden", statusCode: 403 });
     }
   };
@@ -749,7 +750,7 @@ export async function buildApp(
       try {
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           return await queryAuthorizedGatewayMetrics(
             config.apiOrigin,
@@ -851,7 +852,7 @@ export async function buildApp(
         }
         const isAdmin =
           !config.oidcIssuer ||
-          hasDashboardAdminRole(request.session.get("roles") ?? []);
+          hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageGatewayMetrics(
           config.prometheusUrl,
@@ -887,7 +888,7 @@ export async function buildApp(
         }
         const isAdmin =
           !config.oidcIssuer ||
-          hasDashboardAdminRole(request.session.get("roles") ?? []);
+          hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageSandboxMetrics(
           config.prometheusUrl,
@@ -922,7 +923,7 @@ export async function buildApp(
         }
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           const scope = await usageScope(request, accessToken);
           return await queryUsageSandboxLifetime(
@@ -1089,7 +1090,7 @@ export async function buildApp(
       try {
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           const authorizedMetrics = await queryAuthorizedGatewayMetrics(
             config.apiOrigin,

@@ -1,5 +1,7 @@
 export {
+  DASHBOARD_VIEWER_ROLE,
   HYPERSHELL_ADMIN_ROLE,
   PLATFORM_ADMIN_ROLE,
-  hasDashboardAdminRole,
+  hasDashboardViewerRole,
+  hasPlatformAdminRole,
 } from "../../shared/dashboard-roles";
