@@ -136,6 +136,8 @@ The provisioner address and its NetworkPolicy are configuration. A change to eit
 
 The API server SHALL NOT place the client secret on an asynchronous gRPC watch, event broker, controller work queue, or Kubernetes object. The internal response SHALL carry the secret only in memory. Browsers, CLIs, and BFFs SHALL never receive Keycloak administration credentials.
 
+A gateway backup carries each service account's client secret only inside an encrypted backup item, and a restore recreates the client with the same client ID and secret ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md) GTW-BKP-05, GTW-BKP-11, GTW-BKP-12).
+
 ## Data Model
 
 OpenShellGatewayServiceAccount is a first-class, gateway-scoped API resource.

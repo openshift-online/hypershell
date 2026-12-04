@@ -56,7 +56,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `CTRL-CORE` | `platform/control-plane.spec.md` | 21 |
+| `CTRL-CORE` | `platform/control-plane.spec.md` | 22 |
 | `CTRL-TLS` | `platform/hub-grpc-tls.spec.md` | 5 |
 | `CTRL-TRC` | `platform/reconcile-trace-correlation.spec.md` | 5 |
 | `CTRL-WDEL` | `platform/watch-delete-events.spec.md` | 4 |
@@ -97,6 +97,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `GTW-BOOT` | `platform/default-workspace-membership-bootstrap.spec.md` | 8 |
 | `GTW-CFG` | `platform/generated-gateway-config-validation.spec.md` | 4 |
 | `GTW-CONC` | `platform/gateway-reconcile-concurrency.spec.md` | 3 |
+| `GTW-BKP` | `platform/gateway-backup-restore.spec.md` | 18 |
 | `GTW-DEL` | `platform/gateway-deletion-finalization.spec.md` | 11 |
 | `GTW-PHS` | `platform/gateway-phase-vocabulary.spec.md` | 5 |
 | `GTW-PROG` | `platform/gateway-provisioning-progress.spec.md` | 5 |
@@ -184,7 +185,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
 | `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
 | `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
-| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 33 |
+| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 34 |
 | `SEC-STD` | `standards/security/security.spec.md` | 4 |
 
 ### STD
