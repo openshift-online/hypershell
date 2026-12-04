@@ -775,7 +775,10 @@ the delete; its objects SHALL then be removed by a platform administrator with t
 gateway backup runbook. The API server SHALL refuse the delete while a GatewayRestore of that
 backup is in a non-terminal phase or has a sandbox in `rebuild_state` `requested` or
 `rebuilding`. Deleting a GatewayRestore SHALL be allowed only in a terminal phase with
-no sandbox `requested` or `rebuilding`, and SHALL soft-delete the record only.
+no sandbox `requested` or `rebuilding`, and SHALL soft-delete the record only. The
+API server SHALL refuse with `409 Conflict` to delete a `Failed` restore that is the
+newest restore of a live gateway: it failed after reactivation and holds the gateway
+(GTW-BKP-11), so it can be deleted only after the gateway is.
 
 #### Scenario: GTW-BKP-15.01 -- Backup in use by a restore cannot be deleted
 
