@@ -175,6 +175,290 @@
     "defaultMessage": "Valid certificates",
     "description": "Label for valid certificates."
   },
+  "app.dashboard.cost.about.attribution": {
+    "defaultMessage": "Each gateway, including all its workspaces and sandboxes, is charged to one billing owner: the current owner with the oldest owner grant. If that owner leaves, the gateway's cost in the selected period moves to the next-oldest owner.",
+    "description": "Explains billing owner attribution."
+  },
+  "app.dashboard.cost.about.excluded": {
+    "defaultMessage": "Not included: storage, network egress, load balancers, managed services such as databases and secrets, and LLM spend.",
+    "description": "Lists what the cost estimate excludes."
+  },
+  "app.dashboard.cost.about.model": {
+    "defaultMessage": "Cost is estimated from reserved capacity: CPU and memory requests, and node capacity that nothing reserves, multiplied by a rate card supplied by this deployment (version {version}, {currency}). Monthly figures use a 730-hour month.",
+    "description": "Explains the cost model."
+  },
+  "app.dashboard.cost.about.notBilling": {
+    "defaultMessage": "These values are directional estimates for capacity planning. They are not billing-grade and are not reconciled with a cloud invoice.",
+    "description": "States the estimates are not billing-grade."
+  },
+  "app.dashboard.cost.about.title": {
+    "defaultMessage": "About these estimates",
+    "description": "Heading of the cost model explanation section."
+  },
+  "app.dashboard.cost.charged.caption": {
+    "defaultMessage": "{count, plural, one {# gateway} other {# gateways}} where you are the billing owner",
+    "description": "Caption under the charged headline."
+  },
+  "app.dashboard.cost.chargedToMeLabel": {
+    "defaultMessage": "Charged to me",
+    "description": "Label on a gateway the signed-in user is billing owner of."
+  },
+  "app.dashboard.cost.class.gateways": {
+    "defaultMessage": "Gateways",
+    "description": "Resource class row for gateway server cost."
+  },
+  "app.dashboard.cost.class.idle": {
+    "defaultMessage": "Idle capacity",
+    "description": "Resource class row for unreserved node capacity."
+  },
+  "app.dashboard.cost.class.platform": {
+    "defaultMessage": "Platform overhead",
+    "description": "Resource class row for non-gateway namespaces."
+  },
+  "app.dashboard.cost.class.sandboxes": {
+    "defaultMessage": "Sandboxes",
+    "description": "Resource class row for sandbox (workspace) cost."
+  },
+  "app.dashboard.cost.column.billingOwner": {
+    "defaultMessage": "Billing owner",
+    "description": "Table column header for a gateway's billing owner."
+  },
+  "app.dashboard.cost.column.cluster": {
+    "defaultMessage": "Cluster",
+    "description": "Table column header for a cluster."
+  },
+  "app.dashboard.cost.column.gateway": {
+    "defaultMessage": "Gateway",
+    "description": "Table column header for a gateway name."
+  },
+  "app.dashboard.cost.column.gateways": {
+    "defaultMessage": "Gateways",
+    "description": "Table column header for a count of gateways."
+  },
+  "app.dashboard.cost.column.monthly": {
+    "defaultMessage": "Monthly estimate",
+    "description": "Table column header for a monthly cost estimate."
+  },
+  "app.dashboard.cost.column.myRole": {
+    "defaultMessage": "My role",
+    "description": "Table column header for the signed-in user's role."
+  },
+  "app.dashboard.cost.column.workspace": {
+    "defaultMessage": "Workspace",
+    "description": "Table column header for a workspace."
+  },
+  "app.dashboard.cost.description": {
+    "defaultMessage": "Directional operational estimates for capacity planning. This view is not billing-grade reporting.",
+    "description": "Lead paragraph under the cost dashboard heading."
+  },
+  "app.dashboard.cost.empty.body": {
+    "defaultMessage": "Cost appears here once you own a gateway or one is shared with you.",
+    "description": "Empty state body for a user with no gateway bindings."
+  },
+  "app.dashboard.cost.empty.title": {
+    "defaultMessage": "You have no gateways yet",
+    "description": "Empty state title for a user with no gateway bindings."
+  },
+  "app.dashboard.cost.environment.unknown": {
+    "defaultMessage": "Unlabeled",
+    "description": "Label for clusters without an environment label."
+  },
+  "app.dashboard.cost.estimatedMonthly": {
+    "defaultMessage": "Estimated monthly cost",
+    "description": "Caption above breakdown rows."
+  },
+  "app.dashboard.cost.estimatesAlert.body": {
+    "defaultMessage": "Model inputs and limitations are documented.",
+    "description": "Body of the estimates info alert."
+  },
+  "app.dashboard.cost.estimatesAlert.link": {
+    "defaultMessage": "About these estimates",
+    "description": "Link from the estimates alert to the model explanation."
+  },
+  "app.dashboard.cost.estimatesAlert.title": {
+    "defaultMessage": "Estimated costs only",
+    "description": "Title of the info alert stating values are estimates."
+  },
+  "app.dashboard.cost.idle.share": {
+    "defaultMessage": "{percent}% of estimated monthly cost",
+    "description": "Share of the total that idle capacity represents."
+  },
+  "app.dashboard.cost.idle.unusedGateways": {
+    "defaultMessage": "Unused gateways",
+    "description": "Row for the cost of gateways with no traffic in the range."
+  },
+  "app.dashboard.cost.loadError.body": {
+    "defaultMessage": "Try refreshing the dashboard in a few minutes.",
+    "description": "Body shown when every cost metric source failed."
+  },
+  "app.dashboard.cost.loadError.title": {
+    "defaultMessage": "Cost metrics are unavailable",
+    "description": "Title shown when every cost metric source failed."
+  },
+  "app.dashboard.cost.loading": {
+    "defaultMessage": "Loading cost dashboard",
+    "description": "Accessible label for the cost dashboard loading spinner."
+  },
+  "app.dashboard.cost.nav": {
+    "defaultMessage": "Cost",
+    "description": "Dashboard secondary navigation entry for the cost dashboard."
+  },
+  "app.dashboard.cost.noRows": {
+    "defaultMessage": "No cost recorded in the selected period.",
+    "description": "Shown in a cost table with no rows."
+  },
+  "app.dashboard.cost.notConfigured.body": {
+    "defaultMessage": "This deployment has no rate card, so no cost can be estimated.",
+    "description": "Body for the cost model not configured state."
+  },
+  "app.dashboard.cost.notConfigured.title": {
+    "defaultMessage": "Cost model not configured",
+    "description": "Shown in each cost widget when the deployment has no rate card."
+  },
+  "app.dashboard.cost.partialData.body": {
+    "defaultMessage": "Metrics are available from {start}. Monthly figures are scaled from the covered period.",
+    "description": "Body of the partial coverage notice."
+  },
+  "app.dashboard.cost.partialData.title": {
+    "defaultMessage": "Partial data for the selected range",
+    "description": "Title of the partial coverage notice."
+  },
+  "app.dashboard.cost.perGateway": {
+    "defaultMessage": "Cost per gateway",
+    "description": "Summary row for the average monthly cost of a gateway."
+  },
+  "app.dashboard.cost.perMonth": {
+    "defaultMessage": "{amount} / month",
+    "description": "A monthly cost amount."
+  },
+  "app.dashboard.cost.perSandbox": {
+    "defaultMessage": "Cost per sandbox",
+    "description": "Summary row for the average monthly cost of a sandbox."
+  },
+  "app.dashboard.cost.perUser.caption": {
+    "defaultMessage": "Directional estimate for selected period",
+    "description": "Caption under the cost per active user value."
+  },
+  "app.dashboard.cost.purpose.mine": {
+    "defaultMessage": "What do the gateways I am the billing owner of cost to run, and what do the gateways shared with me cost? Each gateway is charged in full to its billing owner, the owner with the oldest owner grant.",
+    "description": "Purpose statement for the My cost view."
+  },
+  "app.dashboard.cost.purpose.platform": {
+    "defaultMessage": "What is the directional operating cost of the platform, where is it concentrated, and how much may be tied to idle resources? It is restricted to system admins and is not billing-grade reporting.",
+    "description": "Purpose statement for the platform cost view."
+  },
+  "app.dashboard.cost.purposeHeading": {
+    "defaultMessage": "What this dashboard answers",
+    "description": "Heading for the cost dashboard purpose statement."
+  },
+  "app.dashboard.cost.role.admin": {
+    "defaultMessage": "Admin",
+    "description": "Gateway role: admin."
+  },
+  "app.dashboard.cost.role.owner": {
+    "defaultMessage": "Owner",
+    "description": "Gateway role: owner."
+  },
+  "app.dashboard.cost.role.user": {
+    "defaultMessage": "Viewer",
+    "description": "Gateway role: viewer (user)."
+  },
+  "app.dashboard.cost.shared.caption": {
+    "defaultMessage": "{count, plural, one {# gateway} other {# gateways}} charged to another billing owner",
+    "description": "Caption under the shared amount."
+  },
+  "app.dashboard.cost.systemLabel": {
+    "defaultMessage": "System",
+    "description": "Label on platform-view widgets that show system-wide data."
+  },
+  "app.dashboard.cost.title": {
+    "defaultMessage": "Cost dashboard",
+    "description": "Main heading on the cost dashboard page."
+  },
+  "app.dashboard.cost.trendCaption": {
+    "defaultMessage": "Daily cost, selected period",
+    "description": "Caption under a daily cost sparkline."
+  },
+  "app.dashboard.cost.unavailable": {
+    "defaultMessage": "Unavailable",
+    "description": "Shown in a cost widget whose metric source failed."
+  },
+  "app.dashboard.cost.unpriced.body": {
+    "defaultMessage": "Excluded from totals: {clusters}.",
+    "description": "Body of the unpriced clusters warning."
+  },
+  "app.dashboard.cost.unpriced.title": {
+    "defaultMessage": "Some clusters have no rate",
+    "description": "Title of the unpriced clusters warning."
+  },
+  "app.dashboard.cost.unusedLabel": {
+    "defaultMessage": "Unused",
+    "description": "Label on a gateway with no traffic in the range."
+  },
+  "app.dashboard.cost.view.label": {
+    "defaultMessage": "Cost view",
+    "description": "Accessible label for the platform / My cost view switch."
+  },
+  "app.dashboard.cost.view.mine": {
+    "defaultMessage": "My cost",
+    "description": "View switch option for the signed-in user's cost view."
+  },
+  "app.dashboard.cost.view.platform": {
+    "defaultMessage": "Platform",
+    "description": "View switch option for the platform-wide cost view."
+  },
+  "app.dashboard.cost.widget.byBillingOwner": {
+    "defaultMessage": "By billing owner",
+    "description": "Title of the cost by billing owner widget."
+  },
+  "app.dashboard.cost.widget.byCluster": {
+    "defaultMessage": "By cluster",
+    "description": "Title of the cost by cluster widget."
+  },
+  "app.dashboard.cost.widget.byEnvironment": {
+    "defaultMessage": "By environment",
+    "description": "Title of the cost by environment widget."
+  },
+  "app.dashboard.cost.widget.byGateway": {
+    "defaultMessage": "Cost by gateway",
+    "description": "Title of the My cost per-gateway table widget."
+  },
+  "app.dashboard.cost.widget.byResourceClass": {
+    "defaultMessage": "By resource class",
+    "description": "Title of the cost by resource class widget."
+  },
+  "app.dashboard.cost.widget.byWorkspace": {
+    "defaultMessage": "Cost by workspace",
+    "description": "Title of the My cost per-workspace table widget."
+  },
+  "app.dashboard.cost.widget.charged": {
+    "defaultMessage": "Cost charged to me",
+    "description": "Title of the My cost charged headline widget."
+  },
+  "app.dashboard.cost.widget.idle": {
+    "defaultMessage": "Idle resource cost",
+    "description": "Title of the idle capacity cost widget and summary row."
+  },
+  "app.dashboard.cost.widget.perUser": {
+    "defaultMessage": "Cost per active user",
+    "description": "Title of the cost per active user widget and summary row."
+  },
+  "app.dashboard.cost.widget.shared": {
+    "defaultMessage": "Shared with me",
+    "description": "Title of the widget for gateways shared with the user."
+  },
+  "app.dashboard.cost.widget.summary": {
+    "defaultMessage": "Cost summary",
+    "description": "Title of the platform cost summary widget."
+  },
+  "app.dashboard.cost.widget.topGateways": {
+    "defaultMessage": "Most expensive gateways",
+    "description": "Title of the top ten gateways by cost widget."
+  },
+  "app.dashboard.cost.widget.trend": {
+    "defaultMessage": "Daily cost charged to me",
+    "description": "Title of the My cost daily trend widget."
+  },
   "app.dashboard.description": {
     "defaultMessage": "A compact landing page for the current state of the resources you are allowed to operate.",
     "description": "Supporting text on the operational dashboard page."
@@ -1359,6 +1643,510 @@
     "defaultMessage": "Usage summary",
     "description": "Title for the operational dashboard usage summary widget."
   },
+  "app.docs.backToDocs": {
+    "defaultMessage": "All documentation",
+    "description": "Link from a docs page back to the docs home"
+  },
+  "app.docs.copied": {
+    "defaultMessage": "Copied",
+    "description": "Feedback after the exception request message is copied"
+  },
+  "app.docs.copyCommand": {
+    "defaultMessage": "Copy command: {label}",
+    "description": "Accessible name of the Copy action of a docs command block"
+  },
+  "app.docs.failure.conflict": {
+    "defaultMessage": "a gateway with this name already exists. Choose another name.",
+    "description": "Run failure reason for a name conflict"
+  },
+  "app.docs.failure.denied": {
+    "defaultMessage": "you are not allowed to do this.",
+    "description": "Run failure reason for a denied request"
+  },
+  "app.docs.failure.notFound": {
+    "defaultMessage": "the gateway no longer exists.",
+    "description": "Run failure reason for a missing gateway"
+  },
+  "app.docs.failure.unavailable": {
+    "defaultMessage": "HyperShell is unavailable. Try again in a moment.",
+    "description": "Run failure reason for an unavailable service"
+  },
+  "app.docs.failure.unknown": {
+    "defaultMessage": "something went wrong. Try again.",
+    "description": "Run failure reason for an unexpected error"
+  },
+  "app.docs.home.description": {
+    "defaultMessage": "Step-by-step guides for HyperShell sandboxes and hsctl.",
+    "description": "One-line subtitle and meta description of the docs home"
+  },
+  "app.docs.home.githubCard.body": {
+    "defaultMessage": "Set up a sandbox that can reach GitHub and Jira Cloud.",
+    "description": "Description of the docs home card for the GitHub runbook"
+  },
+  "app.docs.home.githubCard.title": {
+    "defaultMessage": "GitHub + Jira sandbox",
+    "description": "Title of the docs home card that opens the GitHub runbook"
+  },
+  "app.docs.home.gitlabCard.body": {
+    "defaultMessage": "Set up a sandbox that can reach internal Red Hat GitLab and Jira. Requires Red Hat VPN.",
+    "description": "Description of the docs home card for the GitLab runbook"
+  },
+  "app.docs.home.gitlabCard.title": {
+    "defaultMessage": "GitLab + Jira sandbox",
+    "description": "Title of the docs home card that opens the GitLab runbook"
+  },
+  "app.docs.home.installLink": {
+    "defaultMessage": "Install hsctl",
+    "description": "Docs home link to the Install hsctl page"
+  },
+  "app.docs.home.limitsLink": {
+    "defaultMessage": "View resource limit help",
+    "description": "Docs home link to the resource limit help page"
+  },
+  "app.docs.home.moreHelp": {
+    "defaultMessage": "Also see {installLink} and {limitsLink}.",
+    "description": "Muted line under the docs home cards with links to other help pages"
+  },
+  "app.docs.home.title": {
+    "defaultMessage": "Documentation",
+    "description": "Title of the docs home page and its browser tab"
+  },
+  "app.docs.install.commandBody": {
+    "defaultMessage": "The command finds your CPU architecture, downloads the matching file and SHA256SUMS from one release, checks the file before it installs anything, installs hsctl in ~/.local/bin, and runs hsctl version.",
+    "description": "Explains the install command"
+  },
+  "app.docs.install.commandLabel": {
+    "defaultMessage": "Install hsctl on {os}",
+    "description": "Label of the install command block"
+  },
+  "app.docs.install.linux": {
+    "defaultMessage": "Linux",
+    "description": "Linux tab title"
+  },
+  "app.docs.install.macos": {
+    "defaultMessage": "macOS",
+    "description": "macOS tab title"
+  },
+  "app.docs.install.openTerminal": {
+    "defaultMessage": "Open hsctl terminal",
+    "description": "Button on the Install hsctl page that opens the browser hsctl terminal"
+  },
+  "app.docs.install.openTerminalBody": {
+    "defaultMessage": "Signed in? You can run hsctl commands in your browser without installing anything.",
+    "description": "Prose next to the Open hsctl terminal button"
+  },
+  "app.docs.install.releaseChoose": {
+    "defaultMessage": "Open the {releasesLink} and choose the release that matches your HyperShell deployment. Set HSCTL_RELEASE to its tag before you run the command.",
+    "description": "Tells the reader how to choose a release when no location is configured"
+  },
+  "app.docs.install.releaseConfigured": {
+    "defaultMessage": "The command downloads from the hsctl release this console is configured with.",
+    "description": "Shown when the console has a configured release location"
+  },
+  "app.docs.install.releasesLink": {
+    "defaultMessage": "HyperShell releases page",
+    "description": "Link text to the repository releases page"
+  },
+  "app.docs.install.subtitle": {
+    "defaultMessage": "Download the hsctl release for your machine, verify it, and add it to your PATH.",
+    "description": "Subtitle of the Install hsctl page"
+  },
+  "app.docs.install.tabs": {
+    "defaultMessage": "Operating system",
+    "description": "Accessible name of the operating system tabs"
+  },
+  "app.docs.install.title": {
+    "defaultMessage": "Install hsctl",
+    "description": "Title of the Install hsctl page"
+  },
+  "app.docs.install.windows": {
+    "defaultMessage": "On Windows, download {asset} from the same release and check it against SHA256SUMS.",
+    "description": "Note for Windows readers naming the Windows release file"
+  },
+  "app.docs.output.checking": {
+    "defaultMessage": "Checking gateway {name}...",
+    "description": "Output line when Step 1 checks an existing gateway"
+  },
+  "app.docs.output.created": {
+    "defaultMessage": "Gateway {name} created (ID {id}).",
+    "description": "Output line when the gateway create request succeeds"
+  },
+  "app.docs.output.creating": {
+    "defaultMessage": "Creating gateway {name}...",
+    "description": "Output line when Step 1 starts creating a gateway"
+  },
+  "app.docs.output.failed": {
+    "defaultMessage": "Failed: {reason}",
+    "description": "Output line when a runbook run fails"
+  },
+  "app.docs.output.status": {
+    "defaultMessage": "Status: {status}",
+    "description": "Output line for a gateway lifecycle status"
+  },
+  "app.docs.output.waitingForPlacement": {
+    "defaultMessage": "No cluster can host this gateway yet. This step keeps checking. You can choose another gateway or try again later.",
+    "description": "Output line when a created gateway waits for a matching cluster (WEB-PLC-07); the run ends but polling continues"
+  },
+  "app.docs.pageError": {
+    "defaultMessage": "Part of this page could not load. The commands below still work.",
+    "description": "Shown on a docs page when a supporting request fails"
+  },
+  "app.docs.refusal.allowed": {
+    "defaultMessage": "Allowed",
+    "description": "Label of the allowed request example"
+  },
+  "app.docs.refusal.allowedBody": {
+    "defaultMessage": "Leaves out resource settings, so the defaults apply.",
+    "description": "Describes the allowed request example"
+  },
+  "app.docs.refusal.blocked": {
+    "defaultMessage": "Blocked",
+    "description": "Label of the refused request example"
+  },
+  "app.docs.refusal.blockedBody": {
+    "defaultMessage": "Asks for 8 CPUs and 32 GiB of memory, above the limit.",
+    "description": "Describes the refused request example"
+  },
+  "app.docs.refusal.boundedFixBody": {
+    "defaultMessage": "Need specific limits? Pass --cpu and --memory values within the limit in the refusal message.",
+    "description": "Explains setting explicit --cpu and --memory flags"
+  },
+  "app.docs.refusal.boundedFixLabel": {
+    "defaultMessage": "Create a sandbox with CPU and memory limits",
+    "description": "Label of the bounded --cpu and --memory command block"
+  },
+  "app.docs.refusal.compareTitle": {
+    "defaultMessage": "Blocked and allowed",
+    "description": "Heading of the blocked and allowed comparison"
+  },
+  "app.docs.refusal.context": {
+    "defaultMessage": "Refusal details",
+    "description": "Accessible name of the refusal metadata line"
+  },
+  "app.docs.refusal.defaultFixBody": {
+    "defaultMessage": "Create the sandbox without resource settings. The gateway then applies the platform default resources, which every rule allows.",
+    "description": "Explains the default resources fix"
+  },
+  "app.docs.refusal.defaultFixLabel": {
+    "defaultMessage": "Create a sandbox with default resources",
+    "description": "Label of the default resources command block"
+  },
+  "app.docs.refusal.diagramCheck": {
+    "defaultMessage": "Platform rule check",
+    "description": "Refusal diagram node: the rule check"
+  },
+  "app.docs.refusal.diagramCreated": {
+    "defaultMessage": "Created (within limits)",
+    "description": "Refusal diagram outcome when allowed"
+  },
+  "app.docs.refusal.diagramDescription": {
+    "defaultMessage": "Your request goes to the platform rule check. When its CPU and memory values are within the limits, the sandbox is created; when they are not, the sandbox is refused.",
+    "description": "Text description of the refusal diagram"
+  },
+  "app.docs.refusal.diagramRefused": {
+    "defaultMessage": "Refused (over a limit)",
+    "description": "Refusal diagram outcome when refused"
+  },
+  "app.docs.refusal.diagramRequest": {
+    "defaultMessage": "Your request",
+    "description": "Refusal diagram node: the reader's request"
+  },
+  "app.docs.refusal.diagramTitle": {
+    "defaultMessage": "How a sandbox request is checked",
+    "description": "Title of the refusal diagram"
+  },
+  "app.docs.refusal.exceptionBody": {
+    "defaultMessage": "Copy this message, add what you need and why, and send it to the platform team in {supportLink}.",
+    "description": "Explains how to request an exception"
+  },
+  "app.docs.refusal.exceptionCopy": {
+    "defaultMessage": "Copy exception request message",
+    "description": "Accessible name of the exception message copy action"
+  },
+  "app.docs.refusal.exceptionGateway": {
+    "defaultMessage": "Gateway: {gateway}",
+    "description": "Line of the prefilled exception request message that names the gateway"
+  },
+  "app.docs.refusal.exceptionGreeting": {
+    "defaultMessage": "Hello platform team, a platform rule refused my sandbox because of its CPU or memory values.",
+    "description": "First line of the prefilled exception request message the reader copies"
+  },
+  "app.docs.refusal.exceptionNeed": {
+    "defaultMessage": "I need: [CPU and memory values]",
+    "description": "Line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces"
+  },
+  "app.docs.refusal.exceptionReason": {
+    "defaultMessage": "Because: [why the defaults are not enough]",
+    "description": "Last line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces"
+  },
+  "app.docs.refusal.exceptionRule": {
+    "defaultMessage": "Rule: {policy}",
+    "description": "Line of the prefilled exception request message that names the refusing rule"
+  },
+  "app.docs.refusal.exceptionTitle": {
+    "defaultMessage": "Need more than the limit?",
+    "description": "Heading of the exception request section"
+  },
+  "app.docs.refusal.fixTitle": {
+    "defaultMessage": "Fix it",
+    "description": "Heading of the refusal page fix section"
+  },
+  "app.docs.refusal.gateway": {
+    "defaultMessage": "Gateway: {gateway}",
+    "description": "Metadata line showing the gateway name"
+  },
+  "app.docs.refusal.gatewayPlaceholder": {
+    "defaultMessage": "[gateway name]",
+    "description": "Placeholder for a missing gateway name in the exception message"
+  },
+  "app.docs.refusal.policy": {
+    "defaultMessage": "Rule: {policy}",
+    "description": "Metadata line showing the refusing rule name"
+  },
+  "app.docs.refusal.policyPlaceholder": {
+    "defaultMessage": "[rule name from the refusal message]",
+    "description": "Placeholder for a missing rule name in the exception message"
+  },
+  "app.docs.refusal.statement": {
+    "defaultMessage": "A platform rule refused your sandbox because of its CPU or memory values. The refusal message can name each value and its limit.",
+    "description": "Opening statement of the refusal page"
+  },
+  "app.docs.refusal.supportLink": {
+    "defaultMessage": "the HyperShell support channel",
+    "description": "Link text to the HyperShell support channel"
+  },
+  "app.docs.refusal.title": {
+    "defaultMessage": "Your sandbox asked for too much CPU or memory",
+    "description": "Title of the resource limit refusal page"
+  },
+  "app.docs.runbook.github.subtitle": {
+    "defaultMessage": "Create a sandbox that can reach GitHub and Jira Cloud, in three steps.",
+    "description": "Subtitle of the GitHub and Jira runbook"
+  },
+  "app.docs.runbook.github.title": {
+    "defaultMessage": "GitHub + Jira sandbox",
+    "description": "Title of the GitHub and Jira runbook"
+  },
+  "app.docs.runbook.gitlab.subtitle": {
+    "defaultMessage": "Requires Red Hat VPN. Create a sandbox that can reach internal Red Hat GitLab and Jira, in three steps.",
+    "description": "Subtitle of the GitLab and Jira runbook; must state the VPN requirement"
+  },
+  "app.docs.runbook.gitlab.title": {
+    "defaultMessage": "GitLab + Jira sandbox",
+    "description": "Title of the GitLab and Jira runbook"
+  },
+  "app.docs.runbook.steps": {
+    "defaultMessage": "Steps",
+    "description": "Accessible name of the ordered list of runbook steps"
+  },
+  "app.docs.sessionExpired": {
+    "defaultMessage": "Your console session expired.",
+    "description": "Shown in a runbook cell when its request needs sign-in"
+  },
+  "app.docs.signInToRun": {
+    "defaultMessage": "Sign in to run this step here",
+    "description": "Link shown in place of a runbook Run action when the reader is signed out"
+  },
+  "app.docs.stage.degraded": {
+    "defaultMessage": "Degraded",
+    "description": "Lifecycle text for a degraded gateway"
+  },
+  "app.docs.stage.failed": {
+    "defaultMessage": "Failed",
+    "description": "Lifecycle text for a failed gateway"
+  },
+  "app.docs.stage.pending": {
+    "defaultMessage": "Pending",
+    "description": "Lifecycle text for a pending gateway"
+  },
+  "app.docs.stage.provisioning": {
+    "defaultMessage": "Provisioning",
+    "description": "Lifecycle text for a provisioning gateway"
+  },
+  "app.docs.stage.running": {
+    "defaultMessage": "Running",
+    "description": "Lifecycle text for a running gateway"
+  },
+  "app.docs.stage.updating": {
+    "defaultMessage": "Updating",
+    "description": "Lifecycle text for a gateway in another transitional phase"
+  },
+  "app.docs.stage.waitingForPlacement": {
+    "defaultMessage": "Waiting for placement",
+    "description": "Lifecycle text for a gateway waiting for a matching cluster (WEB-PLC-07)"
+  },
+  "app.docs.step.connect.body": {
+    "defaultMessage": "Install the OpenShell CLI that matches your gateway, then register and select the gateway.",
+    "description": "Prose of runbook Step 2"
+  },
+  "app.docs.step.connect.pending": {
+    "defaultMessage": "Step 1 supplies these values. The commands appear when the gateway is Running.",
+    "description": "Shown in Step 2 until Step 1 produces a running gateway with connection values"
+  },
+  "app.docs.step.connect.title": {
+    "defaultMessage": "Connect the OpenShell CLI",
+    "description": "Title of runbook Step 2"
+  },
+  "app.docs.step.gateway.body": {
+    "defaultMessage": "A gateway runs your sandboxes. Pick one you can already use, or create a new one.",
+    "description": "Prose of runbook Step 1"
+  },
+  "app.docs.step.gateway.choice": {
+    "defaultMessage": "Gateway",
+    "description": "Label of the gateway choice in runbook Step 1"
+  },
+  "app.docs.step.gateway.choiceError": {
+    "defaultMessage": "Your gateways could not be loaded. You can still create a new one.",
+    "description": "Shown when the existing gateways could not be loaded"
+  },
+  "app.docs.step.gateway.choiceLoading": {
+    "defaultMessage": "Loading your gateways...",
+    "description": "Shown while the existing gateways load in Step 1"
+  },
+  "app.docs.step.gateway.choiceNew": {
+    "defaultMessage": "Create a new gateway",
+    "description": "Gateway choice option that creates a new gateway"
+  },
+  "app.docs.step.gateway.name": {
+    "defaultMessage": "New gateway name",
+    "description": "Label of the new gateway name field in Step 1"
+  },
+  "app.docs.step.gateway.nameHelp": {
+    "defaultMessage": "Lowercase letters, digits, and hyphens; starts with a letter.",
+    "description": "Helper text of the new gateway name field"
+  },
+  "app.docs.step.gateway.nameInvalid": {
+    "defaultMessage": "Use up to 63 lowercase letters, digits, and hyphens, starting with a letter.",
+    "description": "Validation error of the new gateway name field"
+  },
+  "app.docs.step.gateway.noVpnGateways": {
+    "defaultMessage": "None of your gateways is on the Red Hat VPN, so this step creates a new one.",
+    "description": "Shown when the reader has no eligible VPN gateway"
+  },
+  "app.docs.step.gateway.title": {
+    "defaultMessage": "Choose or create a gateway",
+    "description": "Title of runbook Step 1 for the public runbook"
+  },
+  "app.docs.step.installCli.label": {
+    "defaultMessage": "Install the OpenShell CLI",
+    "description": "Label of the OpenShell CLI install command block"
+  },
+  "app.docs.step.label": {
+    "defaultMessage": "Step {number}",
+    "description": "Visible label of a runbook step"
+  },
+  "app.docs.step.openInTerminal": {
+    "defaultMessage": "Open in terminal",
+    "description": "Link that opens the hsctl terminal at the history entry of a runbook run"
+  },
+  "app.docs.step.output": {
+    "defaultMessage": "Step {number} output",
+    "description": "Accessible name of the read-only output pane of a step"
+  },
+  "app.docs.step.placement.awsPublic": {
+    "defaultMessage": "AWS with public internet access",
+    "description": "Placement name for AWS public clusters"
+  },
+  "app.docs.step.placement.awsVpn": {
+    "defaultMessage": "AWS on the Red Hat VPN",
+    "description": "Placement name for AWS Red Hat VPN clusters"
+  },
+  "app.docs.step.placement.checking": {
+    "defaultMessage": "Checking where a new gateway can run...",
+    "description": "Shown while placement availability loads"
+  },
+  "app.docs.step.placement.error": {
+    "defaultMessage": "Placement availability could not be checked. Try again in a moment.",
+    "description": "Shown when the placement availability request fails"
+  },
+  "app.docs.step.placement.ibmPublic": {
+    "defaultMessage": "IBM Cloud with public internet access",
+    "description": "Placement name for IBM Cloud public clusters"
+  },
+  "app.docs.step.placement.kind": {
+    "defaultMessage": "the local development cluster",
+    "description": "Placement name for the local Kind cluster"
+  },
+  "app.docs.step.placement.publicUnavailable": {
+    "defaultMessage": "No public placement is currently available, so a new gateway cannot be created right now. No cluster with public internet access has room.",
+    "description": "Explains why Run is disabled when no public placement is available"
+  },
+  "app.docs.step.placement.target": {
+    "defaultMessage": "A new gateway will run on {placement}.",
+    "description": "Names the placement a new gateway will use"
+  },
+  "app.docs.step.placement.vpnUnavailable": {
+    "defaultMessage": "Red Hat VPN placement is unavailable: no cluster on the Red Hat VPN can take a new gateway right now.",
+    "description": "Explains why Run is disabled when no Red Hat VPN placement is available"
+  },
+  "app.docs.step.providers.label": {
+    "defaultMessage": "Create the providers",
+    "description": "Label of the provider command block"
+  },
+  "app.docs.step.recheck": {
+    "defaultMessage": "Re-check",
+    "description": "Secondary action that refreshes the gateway after Step 1 reaches Running"
+  },
+  "app.docs.step.run": {
+    "defaultMessage": "Run",
+    "description": "Primary action that runs a runbook step in the browser"
+  },
+  "app.docs.step.running": {
+    "defaultMessage": "Running...",
+    "description": "Run action label while a runbook step runs"
+  },
+  "app.docs.step.runsInBrowser": {
+    "defaultMessage": "Runs here in your browser",
+    "description": "States that a runbook step runs in the docs page"
+  },
+  "app.docs.step.runsLocally": {
+    "defaultMessage": "Run in your local terminal",
+    "description": "States that a runbook step runs in the reader's terminal"
+  },
+  "app.docs.step.sandbox.body": {
+    "defaultMessage": "Set {variables} in your terminal first. The commands read your credentials from your environment; this page never asks for them.",
+    "description": "Prose of runbook Step 3 naming the credential variables"
+  },
+  "app.docs.step.sandbox.placeholder": {
+    "defaultMessage": "{placeholder} stands for the gateway name that Step 1 supplies.",
+    "description": "Names the placeholder that Step 1 replaces"
+  },
+  "app.docs.step.sandbox.title": {
+    "defaultMessage": "Create the sandbox",
+    "description": "Title of runbook Step 3"
+  },
+  "app.docs.step.sandboxCommand.label": {
+    "defaultMessage": "Create and connect to the sandbox",
+    "description": "Label of the sandbox command block"
+  },
+  "app.docs.step.selectGateway.label": {
+    "defaultMessage": "Register and select the gateway",
+    "description": "Label of the gateway registration command block"
+  },
+  "app.docs.step.statusAnnouncement": {
+    "defaultMessage": "Gateway {name}: {status}",
+    "description": "Polite live announcement of a Step 1 lifecycle change"
+  },
+  "app.docs.step.vpnCheck.body": {
+    "defaultMessage": "First check that you are on the Red Hat VPN. HTTP 200 or 302 means you are connected. Any other result means you must connect to the Red Hat VPN first.",
+    "description": "Explains the VPN check command of the VPN runbook"
+  },
+  "app.docs.step.vpnCheck.label": {
+    "defaultMessage": "Red Hat VPN check",
+    "description": "Label of the VPN check command block"
+  },
+  "app.docs.step.vpnConnect.title": {
+    "defaultMessage": "Check the VPN and connect the OpenShell CLI",
+    "description": "Title of runbook Step 2 for the VPN runbook"
+  },
+  "app.docs.step.vpnGateway.body": {
+    "defaultMessage": "Internal Red Hat GitLab is only reachable from a gateway placed on the Red Hat VPN.",
+    "description": "Prose of runbook Step 1 for the VPN runbook"
+  },
+  "app.docs.step.vpnGateway.title": {
+    "defaultMessage": "Choose or create a Red Hat VPN gateway",
+    "description": "Title of runbook Step 1 for the VPN runbook"
+  },
   "app.error.body": {
     "defaultMessage": "Refresh the page to try again.",
     "description": "Recovery guidance shown after an unexpected route failure."
@@ -1392,12 +2180,12 @@
     "description": "Button that opens the directory picker."
   },
   "app.gateway.access.changeRole.label": {
-    "defaultMessage": "Change role",
-    "description": "Accessible label for the inline role control."
+    "defaultMessage": "Change gateway role",
+    "description": "Accessible label for the inline gateway-role control."
   },
   "app.gateway.access.column.role": {
-    "defaultMessage": "Role",
-    "description": "Access table column for the role."
+    "defaultMessage": "Gateway role",
+    "description": "Access table column for the HyperShell gateway role."
   },
   "app.gateway.access.column.userId": {
     "defaultMessage": "User ID",
@@ -1407,8 +2195,20 @@
     "defaultMessage": "Name",
     "description": "Access table column for the user's display name."
   },
+  "app.gateway.access.column.workspaces": {
+    "defaultMessage": "Workspaces",
+    "description": "Access table column for OpenShell workspace memberships."
+  },
+  "app.gateway.access.defaultWorkspace.help": {
+    "defaultMessage": "The default workspace is shared with other gateway users.",
+    "description": "Explains the shared default workspace."
+  },
+  "app.gateway.access.defaultWorkspace.label": {
+    "defaultMessage": "Automatically add this user to the default workspace",
+    "description": "Checkbox that controls default-workspace membership."
+  },
   "app.gateway.access.description": {
-    "defaultMessage": "Manage who can access this gateway and at what role.",
+    "defaultMessage": "Manage who can access this gateway and at what gateway role.",
     "description": "Description under the Manage access heading."
   },
   "app.gateway.access.directory.clear": {
@@ -1446,6 +2246,18 @@
   "app.gateway.access.grant": {
     "defaultMessage": "Grant access",
     "description": "Confirm button for granting access."
+  },
+  "app.gateway.access.grant.defaultWorkspace": {
+    "defaultMessage": "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+    "description": "Result shown after granting user access with default-workspace membership."
+  },
+  "app.gateway.access.grant.success": {
+    "defaultMessage": "Access granted",
+    "description": "Title shown after a gateway access grant succeeds."
+  },
+  "app.gateway.access.grant.withoutDefaultWorkspace": {
+    "defaultMessage": "Access granted without default-workspace access.",
+    "description": "Result shown after opting out of default-workspace membership."
   },
   "app.gateway.access.grantError.notFound": {
     "defaultMessage": "That user was not found in the identity directory.",
@@ -1532,27 +2344,27 @@
     "description": "User role description in the role picker."
   },
   "app.gateway.access.roleFilter.all": {
-    "defaultMessage": "All roles",
-    "description": "Role filter option that clears the role filter."
+    "defaultMessage": "All gateway roles",
+    "description": "Gateway-role filter option that clears the filter."
   },
   "app.gateway.access.roleFilter.label": {
-    "defaultMessage": "Filter by role",
-    "description": "Accessible label for the role filter."
+    "defaultMessage": "Filter by gateway role",
+    "description": "Accessible label for the gateway-role filter."
   },
   "app.gateway.access.selectRole": {
-    "defaultMessage": "Select a role",
-    "description": "Label for the role radio group in the grant modal."
+    "defaultMessage": "Select a gateway role",
+    "description": "Label for the gateway-role radio group in the grant modal."
   },
   "app.gateway.access.selfRoleChange.body": {
-    "defaultMessage": "You are about to change your own role on this gateway to {role}. This may reduce your own access. Do you want to continue?",
+    "defaultMessage": "You are about to change your own gateway role to {role}. This may reduce your own access. Do you want to continue?",
     "description": "Body of the confirmation modal shown when a user changes their own access role."
   },
   "app.gateway.access.selfRoleChange.confirm": {
-    "defaultMessage": "Change my role",
+    "defaultMessage": "Change my gateway role",
     "description": "Confirm button in the modal shown when a user changes their own access role."
   },
   "app.gateway.access.selfRoleChange.title": {
-    "defaultMessage": "Change your own role?",
+    "defaultMessage": "Change your own gateway role?",
     "description": "Title of the confirmation modal shown when a user changes their own access role."
   },
   "app.gateway.access.tab": {
@@ -1563,8 +2375,20 @@
     "defaultMessage": "You have read-only access to this list.",
     "description": "Notice shown to viewers who cannot manage access."
   },
+  "app.gateway.access.workspaceFilter.all": {
+    "defaultMessage": "All workspaces",
+    "description": "Workspace filter option that clears the filter."
+  },
+  "app.gateway.access.workspaceFilter.label": {
+    "defaultMessage": "Filter by workspace",
+    "description": "Accessible label for the workspace filter."
+  },
+  "app.gateway.access.workspaceGrant.availableWorkspaces": {
+    "defaultMessage": "Available workspaces: {workspaces}",
+    "description": "Alphabetical workspace names available to a gateway user."
+  },
   "app.gateway.access.workspaceGrant.intro": {
-    "defaultMessage": "This user cannot use the gateway until they are added to a workspace. A user with admin access on this gateway must run the below commands (change the workspace name if needed):",
+    "defaultMessage": "Run this command to add this user to a workspace:",
     "description": "Instructions for adding a newly granted user to an OpenShell workspace."
   },
   "app.gateway.access.workspaceGrant.lookupPending": {
@@ -1928,7 +2752,7 @@
     "description": "Label for the default gateway detail Connection tab."
   },
   "app.gateway.connection.tabsLabel": {
-    "defaultMessage": "Gateway connection, manage access, service accounts, and details",
+    "defaultMessage": "Gateway details, connection, user access, service accounts, and policies",
     "description": "Accessible label for the gateway detail tabs."
   },
   "app.gateway.connection.viewServiceAccounts": {
@@ -1958,6 +2782,14 @@
   "app.gateway.copyEndpoint": {
     "defaultMessage": "Copy gateway endpoint for {gatewayName}",
     "description": "Accessible label for copying a specific gateway's network endpoint."
+  },
+  "app.gateway.defaultWorkspace.bootstrapError": {
+    "defaultMessage": "Could not add to the default workspace",
+    "description": "Error title when a user or service account cannot be added to the default workspace."
+  },
+  "app.gateway.defaultWorkspace.retryWithout": {
+    "defaultMessage": "Retry without adding to the default workspace",
+    "description": "Action to retry a failed user grant or service-account creation and skip the default workspace membership step."
   },
   "app.gateway.delete": {
     "defaultMessage": "Delete gateway",
@@ -2107,6 +2939,214 @@
     "defaultMessage": "Open console for {gatewayName} in a new tab",
     "description": "Accessible label for opening a specific gateway console in a new tab."
   },
+  "app.gateway.policies.additionalRuleItem": {
+    "defaultMessage": "{message} ({policy})",
+    "description": "One additional rule: the policy message followed by a link to the policy."
+  },
+  "app.gateway.policies.additionalRulesTitle": {
+    "defaultMessage": "{count, plural, one {# additional rule applies} other {# additional rules apply}}",
+    "description": "Title of the alert listing rules the console cannot show as limits."
+  },
+  "app.gateway.policies.allEnforcedBody": {
+    "defaultMessage": "Every policy on this gateway is enforced. OpenShell rejects operations that break a rule, so there is nothing to audit.",
+    "description": "Empty state body when every policy is enforced."
+  },
+  "app.gateway.policies.allEnforcedTitle": {
+    "defaultMessage": "No audit-only policies",
+    "description": "Empty state title when every policy is enforced."
+  },
+  "app.gateway.policies.allOperations": {
+    "defaultMessage": "All operations",
+    "description": "Filter showing every user's findings."
+  },
+  "app.gateway.policies.allOutcomes": {
+    "defaultMessage": "All outcomes",
+    "description": "Filter showing findings of every outcome."
+  },
+  "app.gateway.policies.closeDrawer": {
+    "defaultMessage": "Close policy details",
+    "description": "Accessible name of the drawer close button."
+  },
+  "app.gateway.policies.columnDetail": {
+    "defaultMessage": "Detail",
+    "description": "Column heading for the finding detail."
+  },
+  "app.gateway.policies.columnEnforcement": {
+    "defaultMessage": "Enforcement",
+    "description": "Column heading for the effective mode."
+  },
+  "app.gateway.policies.columnOperation": {
+    "defaultMessage": "Operation",
+    "description": "Column heading for the sandbox operation."
+  },
+  "app.gateway.policies.columnOutcome": {
+    "defaultMessage": "Outcome",
+    "description": "Column heading for the finding outcome."
+  },
+  "app.gateway.policies.columnPolicy": {
+    "defaultMessage": "Policy",
+    "description": "Column heading for the policy name."
+  },
+  "app.gateway.policies.columnRules": {
+    "defaultMessage": "Rules",
+    "description": "Column heading for the resources a policy bounds."
+  },
+  "app.gateway.policies.columnTime": {
+    "defaultMessage": "Time",
+    "description": "Column heading for when a finding occurred."
+  },
+  "app.gateway.policies.columnUser": {
+    "defaultMessage": "User",
+    "description": "Column heading for who made the request."
+  },
+  "app.gateway.policies.columnWouldReject": {
+    "defaultMessage": "Would reject, last 24 hours",
+    "description": "Column heading for audit-only rejections in the last day."
+  },
+  "app.gateway.policies.copied": {
+    "defaultMessage": "Copied",
+    "description": "Tip shown after the command was copied."
+  },
+  "app.gateway.policies.copy": {
+    "defaultMessage": "Copy",
+    "description": "Hover tip of the copy command button."
+  },
+  "app.gateway.policies.createFitsTitle": {
+    "defaultMessage": "Create a sandbox that fits",
+    "description": "Heading above the compliant sandbox create command."
+  },
+  "app.gateway.policies.defaultRequestsHelp": {
+    "defaultMessage": "OpenShell adds the fleet default requests: {cpu} CPU and {memory} memory.",
+    "description": "Helper text naming the fleet default resource requests."
+  },
+  "app.gateway.policies.defaultRequestsUnknown": {
+    "defaultMessage": "OpenShell adds the fleet default requests.",
+    "description": "Helper text when the fleet default resource requests are not known."
+  },
+  "app.gateway.policies.description": {
+    "defaultMessage": "Platform administrators set these rules for sandboxes on this gateway.",
+    "description": "Description under the Policies tab heading."
+  },
+  "app.gateway.policies.drawerKind": {
+    "defaultMessage": "Platform policy",
+    "description": "Small heading above the policy name in the drawer."
+  },
+  "app.gateway.policies.drawerRules": {
+    "defaultMessage": "Rules",
+    "description": "Heading for the rules section in the drawer."
+  },
+  "app.gateway.policies.drawerWhy": {
+    "defaultMessage": "{mode, select, enforce {Why it is enforced} other {Why it is audit only}}",
+    "description": "Heading for the mode explanation in the drawer."
+  },
+  "app.gateway.policies.findingsIntro": {
+    "defaultMessage": "Audit-only policies allow these operations. They would be rejected or changed when the policy is enforced.",
+    "description": "Introduction to the audit findings list."
+  },
+  "app.gateway.policies.findingsTableLabel": {
+    "defaultMessage": "Audit findings",
+    "description": "Accessible name of the findings table."
+  },
+  "app.gateway.policies.findingsTitle": {
+    "defaultMessage": "Audit findings, last 24 hours",
+    "description": "Title of the audit findings card."
+  },
+  "app.gateway.policies.findingsWouldReject": {
+    "defaultMessage": "{count, plural, one {# operation would be rejected} other {# operations would be rejected}}",
+    "description": "Status next to the findings title."
+  },
+  "app.gateway.policies.lastUpdated": {
+    "defaultMessage": "Last updated",
+    "description": "Term for when the policy last changed."
+  },
+  "app.gateway.policies.limitsAudit": {
+    "defaultMessage": "OpenShell rejects sandbox operations outside enforced limits. Values marked Audit only are recorded but not rejected yet. Missing values receive the fleet default.",
+    "description": "Limits card description when platform enforcement is audit."
+  },
+  "app.gateway.policies.limitsEnforced": {
+    "defaultMessage": "OpenShell rejects sandbox operations outside these limits and adds the fleet default when a value is missing.",
+    "description": "Limits card description when platform enforcement is on."
+  },
+  "app.gateway.policies.limitsTableLabel": {
+    "defaultMessage": "Sandbox limits on this gateway",
+    "description": "Accessible name of the limits matrix."
+  },
+  "app.gateway.policies.limitsTitle": {
+    "defaultMessage": "Sandbox limits on this gateway",
+    "description": "Title of the card showing effective sandbox limits."
+  },
+  "app.gateway.policies.loadErrorBody": {
+    "defaultMessage": "Try again. If the problem continues, contact support.",
+    "description": "Error body when the effective policies request fails."
+  },
+  "app.gateway.policies.loadErrorTitle": {
+    "defaultMessage": "Policies could not be loaded",
+    "description": "Error title when the effective policies request fails."
+  },
+  "app.gateway.policies.loading": {
+    "defaultMessage": "Loading policies",
+    "description": "Accessible name of the Policies tab loading spinner."
+  },
+  "app.gateway.policies.myOperations": {
+    "defaultMessage": "My operations",
+    "description": "Filter showing only the signed-in user's findings."
+  },
+  "app.gateway.policies.noFindingsBody": {
+    "defaultMessage": "No operations in the last 24 hours match these filters.",
+    "description": "Empty state body when no finding matches the filters."
+  },
+  "app.gateway.policies.noFindingsTitle": {
+    "defaultMessage": "No findings",
+    "description": "Empty state title when no finding matches the filters."
+  },
+  "app.gateway.policies.noPoliciesBody": {
+    "defaultMessage": "No platform policy applies to this gateway. Sandboxes receive the fleet defaults when a value is missing.",
+    "description": "Empty state body when no policy applies to the gateway."
+  },
+  "app.gateway.policies.noPoliciesTitle": {
+    "defaultMessage": "No platform policies",
+    "description": "Empty state title when no policy applies to the gateway."
+  },
+  "app.gateway.policies.notApplicable": {
+    "defaultMessage": "-",
+    "description": "Placeholder for a count that does not apply because the policy is enforced."
+  },
+  "app.gateway.policies.outcomeFilter": {
+    "defaultMessage": "Outcome",
+    "description": "Accessible name of the outcome filter."
+  },
+  "app.gateway.policies.policiesTableLabel": {
+    "defaultMessage": "Platform policies on this gateway",
+    "description": "Accessible name of the policies table."
+  },
+  "app.gateway.policies.policiesTitle": {
+    "defaultMessage": "Platform policies ({count})",
+    "description": "Title of the card listing policies on this gateway."
+  },
+  "app.gateway.policies.refresh": {
+    "defaultMessage": "Refresh policies",
+    "description": "Accessible name of the Policies tab refresh button."
+  },
+  "app.gateway.policies.retry": {
+    "defaultMessage": "Try again",
+    "description": "Button that retries loading policies."
+  },
+  "app.gateway.policies.tab": {
+    "defaultMessage": "Policies",
+    "description": "Title of the gateway detail Policies tab."
+  },
+  "app.gateway.policies.unavailableBody": {
+    "defaultMessage": "This console cannot read the policies for this gateway.",
+    "description": "Body when the console host does not provide the policies service."
+  },
+  "app.gateway.policies.unavailableTitle": {
+    "defaultMessage": "Policies are unavailable",
+    "description": "Title when the console host does not provide the policies service."
+  },
+  "app.gateway.policies.whoseOperations": {
+    "defaultMessage": "Whose operations",
+    "description": "Accessible name of the scope filter."
+  },
   "app.gateway.provisioningConsole": {
     "defaultMessage": "Provisioning console...",
     "description": "Tooltip on the disabled console button while the console is not yet ready."
@@ -2255,6 +3295,22 @@
     "defaultMessage": "Creating service account",
     "description": "Progress text while a service account is created."
   },
+  "app.gateway.serviceAccounts.defaultWorkspace.label": {
+    "defaultMessage": "Automatically add this service account to the default workspace",
+    "description": "Checkbox that controls default-workspace membership for an openshell-user service account."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.result": {
+    "defaultMessage": "Service account created. It can now use the default workspace. The default workspace is shared with other gateway users.",
+    "description": "Result shown after creating an openshell-user service account with default-workspace membership."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.skipped": {
+    "defaultMessage": "Service account created without default-workspace access. Run the advanced command only when you want to add it to a workspace.",
+    "description": "Result shown after opting out of default-workspace membership."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.title": {
+    "defaultMessage": "Default workspace access",
+    "description": "Heading for service-account default-workspace setup."
+  },
   "app.gateway.serviceAccounts.delete": {
     "defaultMessage": "Delete service account",
     "description": "Action that deletes a service account and Keycloak identity."
@@ -2367,6 +3423,14 @@
     "defaultMessage": "A service account with this name already exists",
     "description": "Title when a service-account name is already in use."
   },
+  "app.gateway.serviceAccounts.noAccess.body": {
+    "defaultMessage": "Service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
+    "description": "Explains which gateway roles can view service accounts and how to get one."
+  },
+  "app.gateway.serviceAccounts.noAccess.title": {
+    "defaultMessage": "You do not have access to this gateway's service accounts",
+    "description": "Title shown when the caller has no role on the gateway, so the service-account list is not available to them."
+  },
   "app.gateway.serviceAccounts.noResults.body": {
     "defaultMessage": "Clear the search and status filter to see all accounts.",
     "description": "Recovery guidance for service-account filters with no matches."
@@ -2408,7 +3472,7 @@
     "description": "Explanation of the openshell-admin service-account role."
   },
   "app.gateway.serviceAccounts.role.user.description": {
-    "defaultMessage": "Can authenticate as openshell-user. A gateway administrator must separately add its subject to each workspace it needs.",
+    "defaultMessage": "Can authenticate as openshell-user. Choose whether to add it to the default workspace.",
     "description": "Explanation of the openshell-user service-account role."
   },
   "app.gateway.serviceAccounts.rowActions": {
@@ -2548,7 +3612,7 @@
     "description": "Instructions for granting service-account workspace access."
   },
   "app.gateway.serviceAccounts.workspaceGrant.title": {
-    "defaultMessage": "Grant workspace access",
+    "defaultMessage": "Add workspace access",
     "description": "Heading for the manual gateway-administrator command."
   },
   "app.gateway.serviceAccounts.workspaceMembership": {
@@ -2578,6 +3642,30 @@
   "app.gateway.version.placeholder": {
     "defaultMessage": "-",
     "description": "Placeholder shown for a gateway that has no observed running version yet."
+  },
+  "app.gateway.workspace.admin": {
+    "defaultMessage": "All workspaces",
+    "description": "Workspace display for an identity with gateway-wide access."
+  },
+  "app.gateway.workspace.advancedCommand": {
+    "defaultMessage": "Advanced: add to another workspace",
+    "description": "Collapsed section containing the manual workspace-membership command."
+  },
+  "app.gateway.workspace.none": {
+    "defaultMessage": "None",
+    "description": "Placeholder when a user-scope identity has no workspaces."
+  },
+  "app.gateway.workspace.unavailable": {
+    "defaultMessage": "Unavailable",
+    "description": "Workspaces cell text when workspace memberships could not be read from the gateway."
+  },
+  "app.gateway.workspace.visibilityUnavailable": {
+    "defaultMessage": "Workspace memberships can't be shown right now",
+    "description": "Warning title above a user or service-account list when the list loaded but workspace memberships could not be read."
+  },
+  "app.gateway.workspace.visibilityUnavailableBody": {
+    "defaultMessage": "The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.",
+    "description": "Fallback warning body when workspace memberships are unavailable and the server gave no reason."
   },
   "app.gateways.refresh": {
     "defaultMessage": "Refresh gateways",
@@ -2775,6 +3863,10 @@
     "defaultMessage": "Log out",
     "description": "Sign-out action in the masthead identity menu."
   },
+  "app.masthead.signIn": {
+    "defaultMessage": "Sign in",
+    "description": "Masthead action shown in place of the user identity for a signed-out reader"
+  },
   "app.metrics.dashboard.loadError": {
     "defaultMessage": "Metrics could not be loaded",
     "description": "Shown when the metrics endpoint returns an error."
@@ -2830,6 +3922,10 @@
   "app.nav.dashboardReliability": {
     "defaultMessage": "Reliability dashboard",
     "description": "Page and navigation label for the HyperShell reliability dashboard."
+  },
+  "app.nav.documentation": {
+    "defaultMessage": "Documentation",
+    "description": "Primary navigation link to the docs section"
   },
   "app.nav.gateways": {
     "defaultMessage": "OpenShell Gateways",
@@ -3095,6 +4191,10 @@
     "defaultMessage": "Filter by name, status, or endpoint",
     "description": "Placeholder and accessible label for gateway search."
   },
+  "app.page.gateways.filter.admin": {
+    "defaultMessage": "Filter by name, status, endpoint, or created by",
+    "description": "Placeholder and accessible label for platform-admin gateway search."
+  },
   "app.page.gateways.noOwned.body": {
     "defaultMessage": "You do not own any gateways yet. Turn off the ownership filter to see the full list.",
     "description": "Guidance when the ownership filter is on but the user owns no gateways."
@@ -3127,6 +4227,1330 @@
     "defaultMessage": "Gateway phase metrics dashboard showing running, provisioning, degraded, and failed gateway counts.",
     "description": "Browser metadata description for the gateway metrics page."
   },
+  "app.platformPolicies.access.checking": {
+    "defaultMessage": "Checking access",
+    "description": "Accessible label while the console checks platform policy admin access."
+  },
+  "app.platformPolicies.access.errorTitle": {
+    "defaultMessage": "Could not check your access",
+    "description": "Title when the access check failed for another reason."
+  },
+  "app.platformPolicies.access.notAuthorizedBody": {
+    "defaultMessage": "Platform policies are managed by platform policy administrators. Ask a platform administrator for the platform-policy:admin role.",
+    "description": "Body of the not-authorized state on a platform policy admin route."
+  },
+  "app.platformPolicies.access.notAuthorizedTitle": {
+    "defaultMessage": "You do not have access to platform policies",
+    "description": "Title of the not-authorized state on a platform policy admin route."
+  },
+  "app.platformPolicies.access.retry": {
+    "defaultMessage": "Try again",
+    "description": "Button that retries the access check."
+  },
+  "app.platformPolicies.action.builtInCannotDelete": {
+    "defaultMessage": "Built-in policies cannot be deleted.",
+    "description": "Why delete is unavailable for a built-in policy."
+  },
+  "app.platformPolicies.action.delete": {
+    "defaultMessage": "Delete",
+    "description": "Detail page action that deletes a policy."
+  },
+  "app.platformPolicies.action.deletePolicy": {
+    "defaultMessage": "Delete policy",
+    "description": "Action that deletes a policy."
+  },
+  "app.platformPolicies.action.edit": {
+    "defaultMessage": "Edit",
+    "description": "Detail page action that opens the policy editor."
+  },
+  "app.platformPolicies.action.editPolicy": {
+    "defaultMessage": "Edit policy",
+    "description": "Row action that opens the policy editor."
+  },
+  "app.platformPolicies.action.returnToAudit": {
+    "defaultMessage": "Return to audit only...",
+    "description": "Action that opens the confirmation to audit a policy."
+  },
+  "app.platformPolicies.action.returnToAuditDisabled": {
+    "defaultMessage": "Platform enforcement is Enforced for every policy.",
+    "description": "Why Return to audit only is unavailable."
+  },
+  "app.platformPolicies.action.startEnforcing": {
+    "defaultMessage": "Start enforcing...",
+    "description": "Action that opens the confirmation to enforce a policy."
+  },
+  "app.platformPolicies.action.startEnforcingDisabled": {
+    "defaultMessage": "Platform enforcement already enforces every policy.",
+    "description": "Why Start enforcing is unavailable."
+  },
+  "app.platformPolicies.appliedOn": {
+    "defaultMessage": "Applied on {applied} of {total, plural, one {# gateway} other {# gateways}}",
+    "description": "Rollout status of a policy."
+  },
+  "app.platformPolicies.appliesTo": {
+    "defaultMessage": "{kind, select, all {All gateways} except {All gateways except {count}} other {{count, plural, one {# gateway} other {# gateways}}}}",
+    "description": "Summary of the gateways a policy applies to."
+  },
+  "app.platformPolicies.appliesToSentence": {
+    "defaultMessage": "Platform policy. Applies to {kind, select, all {all gateways} except {all gateways except {count}} other {{count, plural, one {# gateway} other {# gateways}}}}.",
+    "description": "Description under the policy name on the detail page."
+  },
+  "app.platformPolicies.breadcrumb.create": {
+    "defaultMessage": "Create platform policy",
+    "description": "Breadcrumb for the create platform policy page."
+  },
+  "app.platformPolicies.breadcrumb.edit": {
+    "defaultMessage": "Edit",
+    "description": "Breadcrumb for the edit platform policy page."
+  },
+  "app.platformPolicies.breadcrumb.policy": {
+    "defaultMessage": "Policy",
+    "description": "Breadcrumb fallback before the policy name loads."
+  },
+  "app.platformPolicies.cannotEnforceCount": {
+    "defaultMessage": "{count} cannot enforce",
+    "description": "Number of gateways that cannot enforce a policy."
+  },
+  "app.platformPolicies.column.actions": {
+    "defaultMessage": "Actions",
+    "description": "Accessible heading for row actions."
+  },
+  "app.platformPolicies.column.applied": {
+    "defaultMessage": "Applied",
+    "description": "Column heading for the rollout status."
+  },
+  "app.platformPolicies.column.appliesTo": {
+    "defaultMessage": "Applies to",
+    "description": "Column heading for the policy target."
+  },
+  "app.platformPolicies.column.detail": {
+    "defaultMessage": "Detail",
+    "description": "Column heading for rollout or finding detail."
+  },
+  "app.platformPolicies.column.enforcement": {
+    "defaultMessage": "Enforcement",
+    "description": "Column heading for the effective mode."
+  },
+  "app.platformPolicies.column.gateway": {
+    "defaultMessage": "Gateway",
+    "description": "Column heading for a gateway."
+  },
+  "app.platformPolicies.column.note": {
+    "defaultMessage": "Note",
+    "description": "Column heading for a note about a gateway."
+  },
+  "app.platformPolicies.column.outcome": {
+    "defaultMessage": "Outcome",
+    "description": "Column heading for the finding outcome."
+  },
+  "app.platformPolicies.column.policy": {
+    "defaultMessage": "Policy",
+    "description": "Column heading for the policy name."
+  },
+  "app.platformPolicies.column.revision": {
+    "defaultMessage": "Revision",
+    "description": "Column heading for the bundle revision."
+  },
+  "app.platformPolicies.column.rules": {
+    "defaultMessage": "Rules",
+    "description": "Column heading for the resources a policy bounds."
+  },
+  "app.platformPolicies.column.time": {
+    "defaultMessage": "Time",
+    "description": "Column heading for when a finding occurred."
+  },
+  "app.platformPolicies.column.user": {
+    "defaultMessage": "User",
+    "description": "Column heading for who made the operation."
+  },
+  "app.platformPolicies.column.wouldReject": {
+    "defaultMessage": "Would reject, last 24 hours",
+    "description": "Column heading for would-reject findings in 24 hours."
+  },
+  "app.platformPolicies.column.wouldRejectShort": {
+    "defaultMessage": "Would reject",
+    "description": "Column heading for would-reject counts."
+  },
+  "app.platformPolicies.createPolicy": {
+    "defaultMessage": "Create platform policy",
+    "description": "Button that opens the create platform policy page."
+  },
+  "app.platformPolicies.detail.backToPolicies": {
+    "defaultMessage": "Back to platform policies",
+    "description": "Link back to the policy list."
+  },
+  "app.platformPolicies.detail.cedarSourceTitle": {
+    "defaultMessage": "Cedar source",
+    "description": "Toggle text for the full Cedar source of a policy."
+  },
+  "app.platformPolicies.detail.enforcementValue": {
+    "defaultMessage": "{mode, select, enforce {Enforced} other {Audit only}} ({reason, select, platform {platform enforcement} other {policy setting}}).",
+    "description": "The effective mode and its reason on the detail page."
+  },
+  "app.platformPolicies.detail.findingsAllGateways": {
+    "defaultMessage": "All gateways",
+    "description": "Findings gateway filter option for every gateway."
+  },
+  "app.platformPolicies.detail.findingsAllOutcomes": {
+    "defaultMessage": "All outcomes",
+    "description": "Findings outcome filter option for every outcome."
+  },
+  "app.platformPolicies.detail.findingsEmptyBody": {
+    "defaultMessage": "No operations match these filters.",
+    "description": "Empty body when no finding matches the filters."
+  },
+  "app.platformPolicies.detail.findingsEmptyTitle": {
+    "defaultMessage": "No findings",
+    "description": "Empty title when no finding matches the filters."
+  },
+  "app.platformPolicies.detail.findingsError": {
+    "defaultMessage": "Could not load audit findings.",
+    "description": "Text when findings could not be loaded."
+  },
+  "app.platformPolicies.detail.findingsGatewayFilter": {
+    "defaultMessage": "Gateway",
+    "description": "Label of the findings gateway filter."
+  },
+  "app.platformPolicies.detail.findingsLoading": {
+    "defaultMessage": "Loading audit findings",
+    "description": "Accessible label while findings load."
+  },
+  "app.platformPolicies.detail.findingsOutcomeFilter": {
+    "defaultMessage": "Outcome",
+    "description": "Accessible name of the findings outcome filter."
+  },
+  "app.platformPolicies.detail.findingsTable": {
+    "defaultMessage": "Audit findings for this policy",
+    "description": "Accessible name of the policy findings table."
+  },
+  "app.platformPolicies.detail.gatewaysTable": {
+    "defaultMessage": "Gateways this policy applies to",
+    "description": "Accessible name of the per-gateway rollout table."
+  },
+  "app.platformPolicies.detail.lastUpdated": {
+    "defaultMessage": "Last updated",
+    "description": "Term for when the policy last changed."
+  },
+  "app.platformPolicies.detail.noGateways": {
+    "defaultMessage": "This policy does not apply to any gateway yet.",
+    "description": "Empty text of the per-gateway rollout table."
+  },
+  "app.platformPolicies.detail.noRecognizedRules": {
+    "defaultMessage": "This policy has no resource rules.",
+    "description": "Text when a policy has no plain-words resource rules."
+  },
+  "app.platformPolicies.detail.notFoundBody": {
+    "defaultMessage": "It may have been deleted.",
+    "description": "Body when the policy does not exist."
+  },
+  "app.platformPolicies.detail.notFoundTitle": {
+    "defaultMessage": "Policy not found",
+    "description": "Title when the policy does not exist."
+  },
+  "app.platformPolicies.detail.rulesTitle": {
+    "defaultMessage": "Rules",
+    "description": "Heading of the policy rules."
+  },
+  "app.platformPolicies.detail.tabFindings": {
+    "defaultMessage": "Audit findings ({count})",
+    "description": "Policy detail tab with audit findings and their count."
+  },
+  "app.platformPolicies.detail.tabGateways": {
+    "defaultMessage": "Gateways",
+    "description": "Policy detail tab with per-gateway rollout."
+  },
+  "app.platformPolicies.detail.tabOverview": {
+    "defaultMessage": "Overview",
+    "description": "Policy detail tab with rules and message."
+  },
+  "app.platformPolicies.detail.tabsLabel": {
+    "defaultMessage": "Policy overview, gateways, and audit findings",
+    "description": "Accessible name of the policy detail tabs."
+  },
+  "app.platformPolicies.dialog.auditAllBody": {
+    "defaultMessage": "Policies that are not enforced by their own setting stop rejecting operations on {count, plural, one {# gateway} other {# gateways}}. HyperShell records them as audit findings instead.",
+    "description": "Confirmation body when returning to audit only."
+  },
+  "app.platformPolicies.dialog.auditAllConfirm": {
+    "defaultMessage": "Switch to Audit only",
+    "description": "Confirm button when returning to audit only."
+  },
+  "app.platformPolicies.dialog.auditAllTitle": {
+    "defaultMessage": "Switch platform enforcement to Audit only?",
+    "description": "Confirmation title when returning to audit only."
+  },
+  "app.platformPolicies.dialog.auditPolicyBody": {
+    "defaultMessage": "This policy stops rejecting operations on {count, plural, one {# gateway} other {# gateways}}. HyperShell records them as audit findings instead.",
+    "description": "Confirmation body when one policy returns to audit only."
+  },
+  "app.platformPolicies.dialog.auditPolicyConfirm": {
+    "defaultMessage": "Return to audit only",
+    "description": "Confirm button when one policy returns to audit only."
+  },
+  "app.platformPolicies.dialog.auditPolicyTitle": {
+    "defaultMessage": "Return {name} to audit only?",
+    "description": "Confirmation title when one policy returns to audit only."
+  },
+  "app.platformPolicies.dialog.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Closes a confirmation without changes."
+  },
+  "app.platformPolicies.dialog.deleteBody": {
+    "defaultMessage": "The policy is removed from {count, plural, one {# gateway} other {# gateways}}. This action cannot be undone.",
+    "description": "Confirmation body when deleting a policy."
+  },
+  "app.platformPolicies.dialog.deleteTitle": {
+    "defaultMessage": "Delete {name}?",
+    "description": "Confirmation title when deleting a policy."
+  },
+  "app.platformPolicies.dialog.enforceAllBody": {
+    "defaultMessage": "OpenShell will reject operations that break any platform or gateway policy and add missing defaults.",
+    "description": "Confirmation body when switching platform enforcement on."
+  },
+  "app.platformPolicies.dialog.enforceAllConfirm": {
+    "defaultMessage": "Enforce on {count, plural, one {# gateway} other {# gateways}}",
+    "description": "Confirm button when switching platform enforcement on."
+  },
+  "app.platformPolicies.dialog.enforceAllTitle": {
+    "defaultMessage": "Enforce every policy on all {count, plural, one {# gateway} other {# gateways}}?",
+    "description": "Confirmation title when switching platform enforcement on."
+  },
+  "app.platformPolicies.dialog.impactBody": {
+    "defaultMessage": "{count, plural, one {# operation} other {# operations}} would have received default values.",
+    "description": "Impact alert body in an enforce confirmation."
+  },
+  "app.platformPolicies.dialog.impactNone": {
+    "defaultMessage": "No operations in the last 24 hours would have been rejected on these gateways.",
+    "description": "Text when no gateway has would-reject findings."
+  },
+  "app.platformPolicies.dialog.impactTable": {
+    "defaultMessage": "Impact by gateway",
+    "description": "Accessible name of the per-gateway impact table."
+  },
+  "app.platformPolicies.dialog.impactTitle": {
+    "defaultMessage": "In the last 24 hours, {count, plural, one {# operation} other {# operations}} would have been rejected",
+    "description": "Impact alert title in an enforce confirmation."
+  },
+  "app.platformPolicies.dialog.startEnforcingBody": {
+    "defaultMessage": "OpenShell will reject operations that break this policy on every gateway it applies to, and add its defaults.",
+    "description": "Confirmation body when enforcing one policy."
+  },
+  "app.platformPolicies.dialog.startEnforcingConfirm": {
+    "defaultMessage": "Start enforcing",
+    "description": "Confirm button when enforcing one policy."
+  },
+  "app.platformPolicies.dialog.startEnforcingTitle": {
+    "defaultMessage": "Start enforcing {name}?",
+    "description": "Confirmation title when enforcing one policy."
+  },
+  "app.platformPolicies.editor.addRule": {
+    "defaultMessage": "Add a rule",
+    "description": "Menu that inserts a Cedar rule from a snippet form."
+  },
+  "app.platformPolicies.editor.appliesToSection": {
+    "defaultMessage": "Applies to",
+    "description": "Title of the policy target form section."
+  },
+  "app.platformPolicies.editor.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Link that leaves the editor without saving."
+  },
+  "app.platformPolicies.editor.cedarEditorAriaLabel": {
+    "defaultMessage": "Cedar policy source",
+    "description": "Accessible name of the Cedar code editor."
+  },
+  "app.platformPolicies.editor.cedarLabel": {
+    "defaultMessage": "Cedar",
+    "description": "Label of the Cedar policy editor."
+  },
+  "app.platformPolicies.editor.createPolicy": {
+    "defaultMessage": "Create policy",
+    "description": "Button that creates the policy."
+  },
+  "app.platformPolicies.editor.defaultsForbidden": {
+    "defaultMessage": "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you cannot save them.",
+    "description": "Error when the draft would forbid the fleet default request."
+  },
+  "app.platformPolicies.editor.defaultsPass": {
+    "defaultMessage": "The fleet defaults pass: CPU request {cpu}, memory request {memory}, GPUs 0.",
+    "description": "Helper text confirming the fleet default request is not forbidden."
+  },
+  "app.platformPolicies.editor.descriptionLabel": {
+    "defaultMessage": "Description",
+    "description": "Label of the policy description field."
+  },
+  "app.platformPolicies.editor.detailsSection": {
+    "defaultMessage": "Details",
+    "description": "Title of the policy details form section."
+  },
+  "app.platformPolicies.editor.diagnosticLine": {
+    "defaultMessage": "Line {line}: {message}.",
+    "description": "One validation problem with its line number."
+  },
+  "app.platformPolicies.editor.diagnosticSuggestion": {
+    "defaultMessage": "Suggested fix: {suggestion}.",
+    "description": "Suggested fix for a validation problem."
+  },
+  "app.platformPolicies.editor.diagnosticWithoutLine": {
+    "defaultMessage": "{message}.",
+    "description": "One validation problem that applies to no single line."
+  },
+  "app.platformPolicies.editor.documentationLabel": {
+    "defaultMessage": "Documentation URL",
+    "description": "Label of the policy documentation URL field."
+  },
+  "app.platformPolicies.editor.documentationSuggestion": {
+    "defaultMessage": "Use the console resource limit help page",
+    "description": "One-click suggestion that fills the documentation URL with the console resource limit help page."
+  },
+  "app.platformPolicies.editor.documentationSuggestionHelper": {
+    "defaultMessage": "Users can open it without signing in, so the link works from the OpenShell CLI.",
+    "description": "Helper text next to the documentation URL suggestion explaining that the page is public."
+  },
+  "app.platformPolicies.editor.editorLoading": {
+    "defaultMessage": "Loading the Cedar editor",
+    "description": "Accessible label while the code editor loads."
+  },
+  "app.platformPolicies.editor.emptyCedar": {
+    "defaultMessage": "Write at least one forbid statement, or use Add a rule to start.",
+    "description": "Helper text when the Cedar editor is empty."
+  },
+  "app.platformPolicies.editor.errorInvalidCount": {
+    "defaultMessage": "Enter a whole number such as 1.",
+    "description": "Error for an invalid count."
+  },
+  "app.platformPolicies.editor.errorInvalidCpu": {
+    "defaultMessage": "Enter a CPU quantity such as 250m or 4.",
+    "description": "Error for an invalid CPU quantity."
+  },
+  "app.platformPolicies.editor.errorInvalidMemory": {
+    "defaultMessage": "Enter a memory quantity such as 512Mi or 16Gi.",
+    "description": "Error for an invalid memory quantity."
+  },
+  "app.platformPolicies.editor.errorMinimumAboveMaximum": {
+    "defaultMessage": "The minimum must not be larger than the maximum.",
+    "description": "Error when a range minimum exceeds its maximum."
+  },
+  "app.platformPolicies.editor.errorMissingValue": {
+    "defaultMessage": "Enter a value.",
+    "description": "Error when a snippet field is empty."
+  },
+  "app.platformPolicies.editor.excludedGateways": {
+    "defaultMessage": "Excluded gateways",
+    "description": "Label of the excluded gateway list."
+  },
+  "app.platformPolicies.editor.findGatewaysExclude": {
+    "defaultMessage": "Find gateways to exclude",
+    "description": "Accessible name of the excluded gateway input."
+  },
+  "app.platformPolicies.editor.findGatewaysPlaceholder": {
+    "defaultMessage": "Find gateways",
+    "description": "Placeholder of the gateway input."
+  },
+  "app.platformPolicies.editor.findGatewaysSelect": {
+    "defaultMessage": "Find gateways to include",
+    "description": "Accessible name of the selected gateway input."
+  },
+  "app.platformPolicies.editor.fixProblems": {
+    "defaultMessage": "Fix {count, plural, one {# problem} other {# problems}} before you save.",
+    "description": "Helper text when the draft has validation problems."
+  },
+  "app.platformPolicies.editor.gatewayInputHelper": {
+    "defaultMessage": "Type a gateway ID and press Enter to add it.",
+    "description": "Helper of the gateway input."
+  },
+  "app.platformPolicies.editor.gatewaysLabel": {
+    "defaultMessage": "Gateways",
+    "description": "Label of the policy target radio group."
+  },
+  "app.platformPolicies.editor.gatewaysRequired": {
+    "defaultMessage": "Add at least one gateway.",
+    "description": "Error when Selected gateways has no gateway."
+  },
+  "app.platformPolicies.editor.headingEdit": {
+    "defaultMessage": "Edit {name}",
+    "description": "Heading of the edit platform policy page."
+  },
+  "app.platformPolicies.editor.loadFailedTitle": {
+    "defaultMessage": "Could not load the policy",
+    "description": "Title when the policy to edit could not be loaded."
+  },
+  "app.platformPolicies.editor.loadingPolicy": {
+    "defaultMessage": "Loading policy",
+    "description": "Accessible label while the policy to edit loads."
+  },
+  "app.platformPolicies.editor.messageHelper": {
+    "defaultMessage": "Shown on the gateway Policies tab and in every rejection from this policy.",
+    "description": "Helper of the user message field."
+  },
+  "app.platformPolicies.editor.messageLabel": {
+    "defaultMessage": "Message for users",
+    "description": "Label of the policy user message field."
+  },
+  "app.platformPolicies.editor.messageRequired": {
+    "defaultMessage": "Enter a message for users.",
+    "description": "Error when the user message is empty."
+  },
+  "app.platformPolicies.editor.messageSecretsWarning": {
+    "defaultMessage": "Everyone who uses an affected gateway can read this message. Do not include secrets, credentials, or internal hostnames.",
+    "description": "Warning on the user message field: the message is visible to every affected user."
+  },
+  "app.platformPolicies.editor.nameHelperEdit": {
+    "defaultMessage": "The name identifies the policy in rejections and cannot change.",
+    "description": "Helper of the read-only name field when editing."
+  },
+  "app.platformPolicies.editor.nameLabel": {
+    "defaultMessage": "Name",
+    "description": "Label of the policy name field."
+  },
+  "app.platformPolicies.editor.nameRequired": {
+    "defaultMessage": "Enter a name.",
+    "description": "Error when the policy name is empty."
+  },
+  "app.platformPolicies.editor.pageDescriptionCreate": {
+    "defaultMessage": "Write Cedar rules for sandboxes on many gateways. New policies start in audit only.",
+    "description": "Description under the create platform policy heading."
+  },
+  "app.platformPolicies.editor.pageDescriptionEdit": {
+    "defaultMessage": "Change the Cedar rules, message, or gateways of this policy. Its enforcement setting does not change.",
+    "description": "Description under the edit platform policy heading."
+  },
+  "app.platformPolicies.editor.pageMetaDescription": {
+    "defaultMessage": "Write and test Cedar rules for a platform policy.",
+    "description": "Browser meta description of the platform policy editor."
+  },
+  "app.platformPolicies.editor.pageTitleCreate": {
+    "defaultMessage": "Create platform policy",
+    "description": "Page title and heading of the create platform policy page."
+  },
+  "app.platformPolicies.editor.pageTitleEdit": {
+    "defaultMessage": "Edit platform policy",
+    "description": "Browser title of the edit platform policy page."
+  },
+  "app.platformPolicies.editor.previewAdditionalRule": {
+    "defaultMessage": "Additional rule",
+    "description": "Preview term for a rule shown as Cedar."
+  },
+  "app.platformPolicies.editor.previewAllowed": {
+    "defaultMessage": "The test request is allowed. Change it on the Test tab to see the text a user receives when OpenShell rejects a request.",
+    "description": "Denial preview when the test request is allowed."
+  },
+  "app.platformPolicies.editor.previewAtLeast": {
+    "defaultMessage": "At least {minimum}",
+    "description": "Preview of a resource with only a minimum."
+  },
+  "app.platformPolicies.editor.previewDenialHeading": {
+    "defaultMessage": "When OpenShell rejects the test request",
+    "description": "Heading of the denial text preview."
+  },
+  "app.platformPolicies.editor.previewDenialHelper": {
+    "defaultMessage": "Statements shown as Cedar can only report the policy name and message, not the failed condition.",
+    "description": "Helper under the denial text preview."
+  },
+  "app.platformPolicies.editor.previewInvalid": {
+    "defaultMessage": "Fix the problems in the rules to see the preview.",
+    "description": "Preview placeholder while the draft is invalid."
+  },
+  "app.platformPolicies.editor.previewLine": {
+    "defaultMessage": "Line {line}",
+    "description": "Line of a rule shown as Cedar in the preview."
+  },
+  "app.platformPolicies.editor.previewNoRules": {
+    "defaultMessage": "No rules yet.",
+    "description": "Preview when the draft has no statements."
+  },
+  "app.platformPolicies.editor.previewOnTab": {
+    "defaultMessage": "On the gateway Policies tab",
+    "description": "Heading of the preview of what gateway users see."
+  },
+  "app.platformPolicies.editor.previewRange": {
+    "defaultMessage": "{minimum} to {maximum}",
+    "description": "Preview of a resource with a minimum and a maximum."
+  },
+  "app.platformPolicies.editor.previewStatement": {
+    "defaultMessage": "Statement {number}",
+    "description": "Statement number when the line is unknown."
+  },
+  "app.platformPolicies.editor.previewTitle": {
+    "defaultMessage": "Preview",
+    "description": "Title of the preview card."
+  },
+  "app.platformPolicies.editor.previewUpTo": {
+    "defaultMessage": "Up to {maximum}",
+    "description": "Preview of a resource with only a maximum."
+  },
+  "app.platformPolicies.editor.problemsTitle": {
+    "defaultMessage": "{count, plural, one {# problem} other {# problems}}",
+    "description": "Title of the list of validation problems."
+  },
+  "app.platformPolicies.editor.referenceActionLater": {
+    "defaultMessage": "{action} (later)",
+    "description": "An action planned for a later schema version."
+  },
+  "app.platformPolicies.editor.referenceActions": {
+    "defaultMessage": "Actions",
+    "description": "Reference heading for actions."
+  },
+  "app.platformPolicies.editor.referenceAttribute": {
+    "defaultMessage": "Attribute",
+    "description": "Column heading for an attribute name."
+  },
+  "app.platformPolicies.editor.referenceContext": {
+    "defaultMessage": "context",
+    "description": "Reference heading for context attributes (Cedar keyword)."
+  },
+  "app.platformPolicies.editor.referenceContextAttributes": {
+    "defaultMessage": "Context attributes",
+    "description": "Accessible name of the context attribute table."
+  },
+  "app.platformPolicies.editor.referenceDefaultsHelper": {
+    "defaultMessage": "Missing values are filled with the fleet defaults before evaluation, so every attribute is always present.",
+    "description": "Reference helper about default values."
+  },
+  "app.platformPolicies.editor.referenceNotAvailable": {
+    "defaultMessage": "Not available",
+    "description": "Reference heading for constructs not available in v1."
+  },
+  "app.platformPolicies.editor.referenceOperators": {
+    "defaultMessage": "Operators",
+    "description": "Reference heading for the allowed operators."
+  },
+  "app.platformPolicies.editor.referencePrincipalResource": {
+    "defaultMessage": "principal and resource",
+    "description": "Reference heading for principal and resource attributes."
+  },
+  "app.platformPolicies.editor.referenceStatements": {
+    "defaultMessage": "Statements",
+    "description": "Reference heading for statement kinds."
+  },
+  "app.platformPolicies.editor.referenceStatementsBody": {
+    "defaultMessage": "Use {forbid} only. A request is allowed unless a statement forbids it, so a policy can only add restrictions.",
+    "description": "Reference text: only forbid statements are allowed."
+  },
+  "app.platformPolicies.editor.referenceTypeExample": {
+    "defaultMessage": "Type and example",
+    "description": "Column heading for an attribute type, unit, and example."
+  },
+  "app.platformPolicies.editor.referenceTypeUnit": {
+    "defaultMessage": "{type}, {unit}",
+    "description": "An attribute type followed by its unit."
+  },
+  "app.platformPolicies.editor.removeGateway": {
+    "defaultMessage": "Remove {gateway}",
+    "description": "Accessible name of the button that removes a gateway chip."
+  },
+  "app.platformPolicies.editor.retry": {
+    "defaultMessage": "Try again",
+    "description": "Button that retries loading the policy."
+  },
+  "app.platformPolicies.editor.rulesSection": {
+    "defaultMessage": "Rules",
+    "description": "Title of the Cedar rules form section."
+  },
+  "app.platformPolicies.editor.saveBlockedDefaults": {
+    "defaultMessage": "Change the rules so they allow the fleet defaults before you save.",
+    "description": "Why save is disabled: the draft forbids the fleet defaults."
+  },
+  "app.platformPolicies.editor.saveBlockedFields": {
+    "defaultMessage": "Fill in the required details before you save.",
+    "description": "Why save is disabled: required fields are empty."
+  },
+  "app.platformPolicies.editor.saveBlockedInvalid": {
+    "defaultMessage": "Fix the problems in the rules before you save.",
+    "description": "Why save is disabled: the draft has validation problems."
+  },
+  "app.platformPolicies.editor.saveBlockedPending": {
+    "defaultMessage": "Wait for validation to finish.",
+    "description": "Why save is disabled: validation is running."
+  },
+  "app.platformPolicies.editor.saveChanges": {
+    "defaultMessage": "Save changes",
+    "description": "Button that saves an edited policy."
+  },
+  "app.platformPolicies.editor.saveConflictBody": {
+    "defaultMessage": "Choose another name, or edit the existing policy.",
+    "description": "Body of the alert when a policy write returns 409."
+  },
+  "app.platformPolicies.editor.saveConflictTitle": {
+    "defaultMessage": "A policy named {name} already exists",
+    "description": "Title of the alert when a policy write returns 409."
+  },
+  "app.platformPolicies.editor.saveDeniedBody": {
+    "defaultMessage": "Your platform-policy:admin access may have been removed. Ask a platform administrator for access. Your draft was not saved.",
+    "description": "Body of the alert when a policy write returns 403."
+  },
+  "app.platformPolicies.editor.saveDeniedTitle": {
+    "defaultMessage": "You do not have permission to change platform policies",
+    "description": "Title of the alert when a policy write returns 403."
+  },
+  "app.platformPolicies.editor.saveFailedBody": {
+    "defaultMessage": "Try again. Your draft is still here.",
+    "description": "Body of the alert when a policy write fails otherwise."
+  },
+  "app.platformPolicies.editor.saveFailedTitle": {
+    "defaultMessage": "Could not save the policy",
+    "description": "Title of the alert when a policy write fails otherwise."
+  },
+  "app.platformPolicies.editor.saveInvalidTitle": {
+    "defaultMessage": "HyperShell rejected the policy",
+    "description": "Title of the alert when a policy write returns 400."
+  },
+  "app.platformPolicies.editor.selectedGateways": {
+    "defaultMessage": "Gateways",
+    "description": "Label of the selected gateway list."
+  },
+  "app.platformPolicies.editor.sidePanelLabel": {
+    "defaultMessage": "Cedar reference, snippets, and test",
+    "description": "Accessible name of the editor side panel tabs."
+  },
+  "app.platformPolicies.editor.snippetAdd": {
+    "defaultMessage": "Add",
+    "description": "Button that opens a snippet form."
+  },
+  "app.platformPolicies.editor.snippetAddAriaLabel": {
+    "defaultMessage": "Add {snippet}",
+    "description": "Accessible name of the button that opens a snippet form."
+  },
+  "app.platformPolicies.editor.snippetCpuLimitMax": {
+    "defaultMessage": "CPU limit maximum",
+    "description": "Snippet title."
+  },
+  "app.platformPolicies.editor.snippetCpuLimitMaxDescription": {
+    "defaultMessage": "Largest CPU limit.",
+    "description": "Snippet description."
+  },
+  "app.platformPolicies.editor.snippetCpuRequestRange": {
+    "defaultMessage": "CPU request range",
+    "description": "Snippet title."
+  },
+  "app.platformPolicies.editor.snippetCpuRequestRangeDescription": {
+    "defaultMessage": "Minimum and maximum CPU request.",
+    "description": "Snippet description."
+  },
+  "app.platformPolicies.editor.snippetGpuMax": {
+    "defaultMessage": "GPU maximum",
+    "description": "Snippet title."
+  },
+  "app.platformPolicies.editor.snippetGpuMaxDescription": {
+    "defaultMessage": "Largest GPU count.",
+    "description": "Snippet description."
+  },
+  "app.platformPolicies.editor.snippetGpuRoles": {
+    "defaultMessage": "Roles that may use GPUs",
+    "description": "Snippet title."
+  },
+  "app.platformPolicies.editor.snippetGpuRolesDescription": {
+    "defaultMessage": "Allow GPUs only for some roles.",
+    "description": "Snippet description."
+  },
+  "app.platformPolicies.editor.snippetImageRegistries": {
+    "defaultMessage": "Allowed image registries",
+    "description": "Snippet title."
+  },
+  "app.platformPolicies.editor.snippetImageRegistriesDescription": {
+    "defaultMessage": "Reject images from other registries.",
+    "description": "Snippet description."
+  },
+  "app.platformPolicies.editor.snippetInsert": {
+    "defaultMessage": "Insert rule",
+    "description": "Button that inserts the snippet rule."
+  },
+  "app.platformPolicies.editor.snippetMaximum": {
+    "defaultMessage": "Maximum",
+    "description": "Snippet field: largest allowed value."
+  },
+  "app.platformPolicies.editor.snippetMemoryLimitMax": {
+    "defaultMessage": "Memory limit maximum",
+    "description": "Snippet title."
+  },
+  "app.platformPolicies.editor.snippetMemoryLimitMaxDescription": {
+    "defaultMessage": "Largest memory limit.",
+    "description": "Snippet description."
+  },
+  "app.platformPolicies.editor.snippetMemoryRequestRange": {
+    "defaultMessage": "Memory request range",
+    "description": "Snippet title."
+  },
+  "app.platformPolicies.editor.snippetMemoryRequestRangeDescription": {
+    "defaultMessage": "Minimum and maximum memory request.",
+    "description": "Snippet description."
+  },
+  "app.platformPolicies.editor.snippetMinimum": {
+    "defaultMessage": "Minimum",
+    "description": "Snippet field: smallest allowed value."
+  },
+  "app.platformPolicies.editor.snippetModalDescription": {
+    "defaultMessage": "Enter Kubernetes quantities. HyperShell converts them for Cedar.",
+    "description": "Description of the snippet form dialog."
+  },
+  "app.platformPolicies.editor.snippetModalTitle": {
+    "defaultMessage": "Add rule: {snippet}",
+    "description": "Title of the snippet form dialog."
+  },
+  "app.platformPolicies.editor.snippetOperations": {
+    "defaultMessage": "Applies to operations",
+    "description": "Label of the operations a snippet rule applies to."
+  },
+  "app.platformPolicies.editor.snippetPreview": {
+    "defaultMessage": "Cedar to insert",
+    "description": "Label of the Cedar preview in the snippet form."
+  },
+  "app.platformPolicies.editor.snippetPreviewEmpty": {
+    "defaultMessage": "Enter a value to see the Cedar.",
+    "description": "Snippet preview before a valid value is entered."
+  },
+  "app.platformPolicies.editor.snippetRangeHelper": {
+    "defaultMessage": "Leave a field empty for no bound on that side.",
+    "description": "Helper of range snippets."
+  },
+  "app.platformPolicies.editor.snippetRegistries": {
+    "defaultMessage": "Registries",
+    "description": "Snippet field: allowed image registries."
+  },
+  "app.platformPolicies.editor.snippetRegistriesHelper": {
+    "defaultMessage": "Separate registries with commas, for example quay.io/my-org, registry.redhat.io.",
+    "description": "Helper of the registries snippet field."
+  },
+  "app.platformPolicies.editor.snippetRoles": {
+    "defaultMessage": "Roles",
+    "description": "Snippet field: roles that may use GPUs."
+  },
+  "app.platformPolicies.editor.snippetRolesHelper": {
+    "defaultMessage": "Separate roles with commas, for example gpu-users.",
+    "description": "Helper of the roles snippet field."
+  },
+  "app.platformPolicies.editor.snippetsIntro": {
+    "defaultMessage": "Snippets ask for Kubernetes quantities and insert Cedar that the gateway Policies tab can show in plain words.",
+    "description": "Introduction of the snippets panel."
+  },
+  "app.platformPolicies.editor.statusChecking": {
+    "defaultMessage": "Checking",
+    "description": "Validation status while the draft is being validated."
+  },
+  "app.platformPolicies.editor.statusProblems": {
+    "defaultMessage": "{count, plural, one {# problem} other {# problems}}",
+    "description": "Validation status when the draft has problems."
+  },
+  "app.platformPolicies.editor.statusUnavailable": {
+    "defaultMessage": "Validation unavailable",
+    "description": "Validation status when the validation request failed."
+  },
+  "app.platformPolicies.editor.statusValid": {
+    "defaultMessage": "Valid, {count, plural, one {# statement} other {# statements}}",
+    "description": "Validation status when the draft is valid."
+  },
+  "app.platformPolicies.editor.tabReference": {
+    "defaultMessage": "What you can use",
+    "description": "Tab with the Cedar language reference."
+  },
+  "app.platformPolicies.editor.tabSnippets": {
+    "defaultMessage": "Snippets",
+    "description": "Tab with the rule snippets."
+  },
+  "app.platformPolicies.editor.tabTest": {
+    "defaultMessage": "Test",
+    "description": "Tab with the test request panel."
+  },
+  "app.platformPolicies.editor.targetAll": {
+    "defaultMessage": "All gateways",
+    "description": "Target option: every gateway."
+  },
+  "app.platformPolicies.editor.targetAllExcept": {
+    "defaultMessage": "All gateways except",
+    "description": "Target option: every gateway except the listed ones."
+  },
+  "app.platformPolicies.editor.targetSelected": {
+    "defaultMessage": "Selected gateways",
+    "description": "Target option: only the listed gateways."
+  },
+  "app.platformPolicies.editor.testAllowed": {
+    "defaultMessage": "Allowed",
+    "description": "Test result when no statement rejects the request."
+  },
+  "app.platformPolicies.editor.testAllowedBody": {
+    "defaultMessage": "No statement in this draft rejects the test request.",
+    "description": "Body of the allowed test result."
+  },
+  "app.platformPolicies.editor.testChecking": {
+    "defaultMessage": "Evaluating the test request",
+    "description": "Accessible label while the test request is evaluated."
+  },
+  "app.platformPolicies.editor.testCpuLimit": {
+    "defaultMessage": "CPU limit",
+    "description": "Test field label."
+  },
+  "app.platformPolicies.editor.testCpuRequest": {
+    "defaultMessage": "CPU request",
+    "description": "Test field label."
+  },
+  "app.platformPolicies.editor.testDefaultPlaceholder": {
+    "defaultMessage": "{value} (default)",
+    "description": "Placeholder showing the fleet default for a test field."
+  },
+  "app.platformPolicies.editor.testGpus": {
+    "defaultMessage": "GPUs",
+    "description": "Test field label."
+  },
+  "app.platformPolicies.editor.testImage": {
+    "defaultMessage": "Image",
+    "description": "Test field label."
+  },
+  "app.platformPolicies.editor.testIntro": {
+    "defaultMessage": "Evaluate a test request against this draft. Empty fields use the fleet defaults.",
+    "description": "Introduction of the test panel."
+  },
+  "app.platformPolicies.editor.testInvalidDraft": {
+    "defaultMessage": "Fix the problems in the rules to test a request.",
+    "description": "Test panel placeholder while the draft is invalid."
+  },
+  "app.platformPolicies.editor.testMemoryLimit": {
+    "defaultMessage": "Memory limit",
+    "description": "Test field label."
+  },
+  "app.platformPolicies.editor.testMemoryRequest": {
+    "defaultMessage": "Memory request",
+    "description": "Test field label."
+  },
+  "app.platformPolicies.editor.testRejected": {
+    "defaultMessage": "Rejected by {count, plural, one {# statement} other {# statements}}",
+    "description": "Test result when statements reject the request."
+  },
+  "app.platformPolicies.editor.testRejectionLine": {
+    "defaultMessage": "Line {line}: {rule}",
+    "description": "A rejecting statement with its line."
+  },
+  "app.platformPolicies.editor.testRejectionStatement": {
+    "defaultMessage": "Statement {number}: {rule}",
+    "description": "A rejecting statement when its line is unknown."
+  },
+  "app.platformPolicies.editor.testRoles": {
+    "defaultMessage": "User roles",
+    "description": "Test field label."
+  },
+  "app.platformPolicies.editor.testRolesPlaceholder": {
+    "defaultMessage": "developers, gpu-users",
+    "description": "Placeholder of the roles test field."
+  },
+  "app.platformPolicies.editor.typeGatewayId": {
+    "defaultMessage": "String (gateway ID)",
+    "description": "Type of the resource id attribute."
+  },
+  "app.platformPolicies.editor.typeGatewayName": {
+    "defaultMessage": "String (gateway name)",
+    "description": "Type of the resource name attribute."
+  },
+  "app.platformPolicies.editor.typeSetOfString": {
+    "defaultMessage": "Set of String",
+    "description": "Cedar Set of String type."
+  },
+  "app.platformPolicies.editor.typeString": {
+    "defaultMessage": "String",
+    "description": "Cedar String type."
+  },
+  "app.platformPolicies.editor.unavailableAnnotations": {
+    "defaultMessage": "Your own {annotation} annotations (HyperShell adds {id})",
+    "description": "Unavailable construct: author annotations."
+  },
+  "app.platformPolicies.editor.unavailableIp": {
+    "defaultMessage": "{ip} conditions, until egress rules ship",
+    "description": "Unavailable construct: the ip() extension."
+  },
+  "app.platformPolicies.editor.unavailablePermit": {
+    "defaultMessage": "{permit} statements",
+    "description": "Unavailable construct: permit statements."
+  },
+  "app.platformPolicies.editor.unavailableQuotas": {
+    "defaultMessage": "Quotas over other sandboxes",
+    "description": "Unavailable construct: quotas."
+  },
+  "app.platformPolicies.editor.unavailableTemplates": {
+    "defaultMessage": "Policy templates and slots",
+    "description": "Unavailable construct: templates."
+  },
+  "app.platformPolicies.editor.unavailableTime": {
+    "defaultMessage": "Time or date conditions",
+    "description": "Unavailable construct: time conditions."
+  },
+  "app.platformPolicies.editor.unitBytes": {
+    "defaultMessage": "bytes",
+    "description": "Unit of memory attributes."
+  },
+  "app.platformPolicies.editor.unitGpus": {
+    "defaultMessage": "GPUs",
+    "description": "Unit of the GPU count attribute."
+  },
+  "app.platformPolicies.editor.unitImageReference": {
+    "defaultMessage": "image reference",
+    "description": "Unit of the image attribute."
+  },
+  "app.platformPolicies.editor.unitMillicores": {
+    "defaultMessage": "millicores",
+    "description": "Unit of CPU attributes."
+  },
+  "app.platformPolicies.editor.unitSandboxName": {
+    "defaultMessage": "sandbox name",
+    "description": "Unit of the sandbox name attribute."
+  },
+  "app.platformPolicies.editor.validHelper": {
+    "defaultMessage": "Valid against the HyperShell Cedar schema {version}. All statements use forbid.",
+    "description": "Helper text when the draft passes validation."
+  },
+  "app.platformPolicies.editor.validHelperNoVersion": {
+    "defaultMessage": "Valid against the HyperShell Cedar schema. All statements use forbid.",
+    "description": "Helper text when the draft passes validation and the schema version is unknown."
+  },
+  "app.platformPolicies.editor.validationUnavailable": {
+    "defaultMessage": "HyperShell could not validate the rules. Save stays disabled until validation succeeds.",
+    "description": "Helper text when the validation request failed."
+  },
+  "app.platformPolicies.empty.body": {
+    "defaultMessage": "Create a policy to set sandbox rules on your gateways. New policies start in audit only, so you can review findings before anything is rejected.",
+    "description": "Empty state body when no policy exists."
+  },
+  "app.platformPolicies.empty.title": {
+    "defaultMessage": "No platform policies",
+    "description": "Empty state title when no policy exists."
+  },
+  "app.platformPolicies.enforcement.descriptionAudit": {
+    "defaultMessage": "Audit only is the minimum. A policy rejects operations only when its own setting is Enforced.",
+    "description": "Platform enforcement card text when the mode is Audit only."
+  },
+  "app.platformPolicies.enforcement.descriptionEnforce": {
+    "defaultMessage": "Every platform and gateway policy is enforced on every gateway.",
+    "description": "Platform enforcement card text when the mode is Enforced."
+  },
+  "app.platformPolicies.enforcement.enforcedByPolicySetting": {
+    "defaultMessage": "Enforced by policy setting",
+    "description": "Term counting policies enforced by their own setting."
+  },
+  "app.platformPolicies.enforcement.policiesOfTotal": {
+    "defaultMessage": "{count} of {total, plural, one {# policy} other {# policies}}",
+    "description": "Count of policies out of all policies."
+  },
+  "app.platformPolicies.enforcement.switchToAudit": {
+    "defaultMessage": "Switch to Audit only...",
+    "description": "Opens the confirmation to return to audit only."
+  },
+  "app.platformPolicies.enforcement.switchToEnforced": {
+    "defaultMessage": "Switch to Enforced...",
+    "description": "Opens the confirmation to enforce every policy."
+  },
+  "app.platformPolicies.filterLabel": {
+    "defaultMessage": "Filter policies by name",
+    "description": "Accessible name of the policy name filter."
+  },
+  "app.platformPolicies.filterPlaceholder": {
+    "defaultMessage": "Filter by name",
+    "description": "Placeholder of the policy name filter."
+  },
+  "app.platformPolicies.findings.countOfTotal": {
+    "defaultMessage": "{count} of {total}",
+    "description": "A count out of a total."
+  },
+  "app.platformPolicies.findings.gatewaysAffected": {
+    "defaultMessage": "Gateways affected",
+    "description": "Term for gateways with would-reject findings."
+  },
+  "app.platformPolicies.findings.nothing": {
+    "defaultMessage": "No audit-only policies. Nothing to report.",
+    "description": "Findings card text when no policy is audit only."
+  },
+  "app.platformPolicies.findings.operationsCount": {
+    "defaultMessage": "{count, plural, one {# operation} other {# operations}}",
+    "description": "A number of operations."
+  },
+  "app.platformPolicies.findings.title": {
+    "defaultMessage": "Audit findings, last 24 hours",
+    "description": "Heading of the audit findings summary card."
+  },
+  "app.platformPolicies.findings.wouldAddDefaults": {
+    "defaultMessage": "Would add defaults",
+    "description": "Term for operations that would have received defaults."
+  },
+  "app.platformPolicies.findings.wouldBeRejected": {
+    "defaultMessage": "{count} would be rejected",
+    "description": "Status next to the findings heading."
+  },
+  "app.platformPolicies.findings.wouldReject": {
+    "defaultMessage": "Would reject",
+    "description": "Term for operations that would have been rejected."
+  },
+  "app.platformPolicies.loadErrorBody": {
+    "defaultMessage": "Check your connection and try again.",
+    "description": "Body when platform policies could not be loaded."
+  },
+  "app.platformPolicies.loadErrorTitle": {
+    "defaultMessage": "Could not load platform policies",
+    "description": "Title when platform policies could not be loaded."
+  },
+  "app.platformPolicies.loading": {
+    "defaultMessage": "Loading platform policies",
+    "description": "Accessible label while platform policies load."
+  },
+  "app.platformPolicies.nav.administration": {
+    "defaultMessage": "Administration",
+    "description": "Navigation group for platform administration pages."
+  },
+  "app.platformPolicies.nav.platformPolicies": {
+    "defaultMessage": "Platform policies",
+    "description": "Navigation entry and breadcrumb for platform policies."
+  },
+  "app.platformPolicies.noMatches.clear": {
+    "defaultMessage": "Clear filter",
+    "description": "Clears the policy name filter."
+  },
+  "app.platformPolicies.noMatches.title": {
+    "defaultMessage": "No policies match this filter",
+    "description": "Empty state when the name filter matches nothing."
+  },
+  "app.platformPolicies.notApplicable": {
+    "defaultMessage": "-",
+    "description": "Placeholder when a value does not apply."
+  },
+  "app.platformPolicies.note.cannotEnforce": {
+    "defaultMessage": "Cannot enforce. {message}",
+    "description": "Note when a gateway cannot enforce, with its reason."
+  },
+  "app.platformPolicies.note.cannotEnforceNoReason": {
+    "defaultMessage": "Cannot enforce.",
+    "description": "Note when a gateway cannot enforce, without a reason."
+  },
+  "app.platformPolicies.note.revisionPending": {
+    "defaultMessage": "Revision pending",
+    "description": "Note when a gateway has not applied the latest revision."
+  },
+  "app.platformPolicies.page.description": {
+    "defaultMessage": "Set sandbox rules for many gateways. Gateway users see these rules and their audit findings on each gateway.",
+    "description": "Description under the platform policies heading."
+  },
+  "app.platformPolicies.page.detailDescription": {
+    "defaultMessage": "Review a platform policy's rules, rollout, and audit findings.",
+    "description": "Browser metadata description of the policy detail page."
+  },
+  "app.platformPolicies.page.detailTitle": {
+    "defaultMessage": "Platform policy",
+    "description": "Browser title of the platform policy detail page."
+  },
+  "app.platformPolicies.page.title": {
+    "defaultMessage": "Platform policies",
+    "description": "Browser title and heading of the platform policies page."
+  },
+  "app.platformPolicies.pendingCount": {
+    "defaultMessage": "{count} pending",
+    "description": "Number of gateways with a pending rollout."
+  },
+  "app.platformPolicies.policiesTitle": {
+    "defaultMessage": "Policies",
+    "description": "Heading of the platform policies table card."
+  },
+  "app.platformPolicies.retry": {
+    "defaultMessage": "Try again",
+    "description": "Button that reloads platform policies."
+  },
+  "app.platformPolicies.reviewRollout": {
+    "defaultMessage": "Review rollout",
+    "description": "Link from the unsupported warning to the policy gateways."
+  },
+  "app.platformPolicies.rollout.applied": {
+    "defaultMessage": "Applied",
+    "description": "Rollout condition when the gateway applied the policy."
+  },
+  "app.platformPolicies.rollout.pending": {
+    "defaultMessage": "Pending",
+    "description": "Rollout condition while the gateway has not applied it."
+  },
+  "app.platformPolicies.rollout.unsupported": {
+    "defaultMessage": "Cannot enforce",
+    "description": "Rollout condition when the gateway cannot enforce it."
+  },
+  "app.platformPolicies.tableLabel": {
+    "defaultMessage": "Platform policies",
+    "description": "Accessible name of the platform policies table."
+  },
+  "app.platformPolicies.unsupportedAlertBody": {
+    "defaultMessage": "{gateway}: {message}",
+    "description": "Warning body naming an unsupported gateway and the reason it cannot enforce."
+  },
+  "app.platformPolicies.unsupportedAlertBodyNoReason": {
+    "defaultMessage": "{gateway} reported that it cannot enforce this policy's rules.",
+    "description": "Warning body when an unsupported gateway reported no reason."
+  },
+  "app.platformPolicies.unsupportedAlertTitle": {
+    "defaultMessage": "{name} cannot be enforced on {count, plural, one {# gateway} other {# gateways}}",
+    "description": "Warning title when a policy cannot be enforced on some gateways."
+  },
+  "app.platformPolicies.write.conflictBody": {
+    "defaultMessage": "Someone else changed it, or the policy is built in. Review the latest values and try again.",
+    "description": "Alert body when a policy write conflicts."
+  },
+  "app.platformPolicies.write.conflictTitle": {
+    "defaultMessage": "This change conflicts with the current policy",
+    "description": "Alert title when the API returns 409 for a policy write."
+  },
+  "app.platformPolicies.write.deniedBody": {
+    "defaultMessage": "Your access may have changed. Ask a platform administrator for the platform-policy:admin role.",
+    "description": "Alert body when a policy write is denied."
+  },
+  "app.platformPolicies.write.deniedTitle": {
+    "defaultMessage": "You are not allowed to make this change",
+    "description": "Alert title when the API refuses a policy write with 403 (not retried)."
+  },
+  "app.platformPolicies.write.dismiss": {
+    "defaultMessage": "Close",
+    "description": "Accessible name of the alert close button."
+  },
+  "app.platformPolicies.write.failedBody": {
+    "defaultMessage": "Try again in a moment.",
+    "description": "Alert body when a policy write fails for another reason."
+  },
+  "app.platformPolicies.write.failedTitle": {
+    "defaultMessage": "The change was not saved",
+    "description": "Alert title when a policy write fails for another reason."
+  },
+  "app.policy.additionalRule": {
+    "defaultMessage": "Additional rule",
+    "description": "Chip for a rule the console cannot summarize as a resource bound."
+  },
+  "app.policy.column.default": {
+    "defaultMessage": "Default if missing",
+    "description": "Column heading for the value OpenShell adds when a request omits it."
+  },
+  "app.policy.column.maximum": {
+    "defaultMessage": "Maximum",
+    "description": "Column heading for the largest allowed value."
+  },
+  "app.policy.column.minimum": {
+    "defaultMessage": "Minimum",
+    "description": "Column heading for the smallest allowed value."
+  },
+  "app.policy.column.resource": {
+    "defaultMessage": "Resource",
+    "description": "Column heading for the resource in a rules matrix."
+  },
+  "app.policy.documentation": {
+    "defaultMessage": "Policy documentation",
+    "description": "Link to the documentation URL of a policy."
+  },
+  "app.policy.findingDetail": {
+    "defaultMessage": "{request} ({policies})",
+    "description": "Detail of an audit finding: the request values followed by the policy names."
+  },
+  "app.policy.findingNoValues": {
+    "defaultMessage": "No resource values recorded",
+    "description": "Audit finding detail when the request carried no values."
+  },
+  "app.policy.findingRequestValue": {
+    "defaultMessage": "{resource} {value}",
+    "description": "One request value in an audit finding, for example CPU request 100m."
+  },
+  "app.policy.hideCedarSource": {
+    "defaultMessage": "Hide Cedar source",
+    "description": "Toggle that hides the Cedar source of a policy."
+  },
+  "app.policy.howEnforcementWorks": {
+    "defaultMessage": "How enforcement works",
+    "description": "Title and accessible name of the enforcement explanation."
+  },
+  "app.policy.howEnforcementWorksBody": {
+    "defaultMessage": "Enforced rules reject sandbox operations that break them and add missing defaults. Audit-only rules allow the operation and record what they would reject.",
+    "description": "First paragraph of the enforcement explanation."
+  },
+  "app.policy.howEnforcementWorksWho": {
+    "defaultMessage": "A policy is enforced when platform enforcement or the policy itself is set to Enforced. Platform policy administrators manage both.",
+    "description": "Second paragraph of the enforcement explanation."
+  },
+  "app.policy.messageForUsers": {
+    "defaultMessage": "Message for users",
+    "description": "Heading for the policy userMessage."
+  },
+  "app.policy.mode.auditOnly": {
+    "defaultMessage": "Audit only",
+    "description": "Status label for a policy that allows operations and records findings."
+  },
+  "app.policy.mode.enforced": {
+    "defaultMessage": "Enforced",
+    "description": "Status label for a policy that rejects operations."
+  },
+  "app.policy.modeResult": {
+    "defaultMessage": "Result",
+    "description": "The resulting effective mode in the mode explanation."
+  },
+  "app.policy.modeWord": {
+    "defaultMessage": "{mode, select, enforce {Enforced} other {Audit only}}",
+    "description": "A mode written as a word."
+  },
+  "app.policy.noRule": {
+    "defaultMessage": "No rule",
+    "description": "Placeholder when no rule bounds a resource."
+  },
+  "app.policy.operation.createSandbox": {
+    "defaultMessage": "Create sandbox",
+    "description": "The CreateSandbox operation named in an audit finding."
+  },
+  "app.policy.outcome.wouldAddDefaults": {
+    "defaultMessage": "Would add defaults",
+    "description": "Label for an audit finding that would have received default values if enforced."
+  },
+  "app.policy.outcome.wouldReject": {
+    "defaultMessage": "Would reject",
+    "description": "Label for an audit finding the policy would have rejected if enforced."
+  },
+  "app.policy.platformEnforcement": {
+    "defaultMessage": "Platform enforcement",
+    "description": "Name of the global minimum enforcement mode."
+  },
+  "app.policy.platformEnforcementIs": {
+    "defaultMessage": "Platform enforcement is {mode, select, enforce {Enforced} other {Audit only}}.",
+    "description": "Current platform enforcement in the enforcement explanation."
+  },
+  "app.policy.policySetting": {
+    "defaultMessage": "Policy setting",
+    "description": "Name of the mode set on the policy itself."
+  },
+  "app.policy.reason.cannotEnforce": {
+    "defaultMessage": "Cannot enforce",
+    "description": "Reason shown when the gateway cannot enforce the policy (unsupported)."
+  },
+  "app.policy.reason.platformEnforced": {
+    "defaultMessage": "By platform enforcement",
+    "description": "Reason shown under the mode label when platform enforcement enforces the policy."
+  },
+  "app.policy.reason.policySetting": {
+    "defaultMessage": "Policy setting",
+    "description": "Reason shown under the mode label when the policy's own setting decides the mode."
+  },
+  "app.policy.resource.cpuLimit": {
+    "defaultMessage": "CPU limit",
+    "description": "Name of the sandbox CPU limit resource."
+  },
+  "app.policy.resource.cpuRequest": {
+    "defaultMessage": "CPU request",
+    "description": "Name of the sandbox CPU request resource."
+  },
+  "app.policy.resource.gpuCount": {
+    "defaultMessage": "GPUs",
+    "description": "Name of the sandbox GPU count resource."
+  },
+  "app.policy.resource.memoryLimit": {
+    "defaultMessage": "Memory limit",
+    "description": "Name of the sandbox memory limit resource."
+  },
+  "app.policy.resource.memoryRequest": {
+    "defaultMessage": "Memory request",
+    "description": "Name of the sandbox memory request resource."
+  },
+  "app.policy.rulesInPolicy": {
+    "defaultMessage": "Rules in {name}",
+    "description": "Accessible name for the rules table of one policy."
+  },
+  "app.policy.showCedarSource": {
+    "defaultMessage": "Show Cedar source",
+    "description": "Toggle that reveals the Cedar source of a policy."
+  },
+  "app.policy.shownAsCedar": {
+    "defaultMessage": "Shown as Cedar",
+    "description": "Label for a rule the console cannot summarize in plain words, shown as its Cedar source."
+  },
   "app.productName": {
     "defaultMessage": "HyperShell",
     "description": "HyperShell product name."
@@ -3134,6 +5558,18 @@
   "app.session.loading.ariaLabel": {
     "defaultMessage": "Loading session",
     "description": "Accessible label for the session loading spinner."
+  },
+  "app.session.unavailable.body": {
+    "defaultMessage": "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+    "description": "Recovery guidance shown when the BFF session store is temporarily unavailable."
+  },
+  "app.session.unavailable.retry": {
+    "defaultMessage": "Retry",
+    "description": "Button that re-reads the browser session while the session store is unavailable."
+  },
+  "app.session.unavailable.title": {
+    "defaultMessage": "Service temporarily unavailable",
+    "description": "Heading shown when the BFF session store is temporarily unavailable."
   },
   "app.skipToContent": {
     "defaultMessage": "Skip to content",
@@ -3162,6 +5598,166 @@
   "app.table.results": {
     "defaultMessage": "results",
     "description": "Context announced after a filtered collection result count."
+  },
+  "app.terminal.dock.bottom": {
+    "defaultMessage": "Dock bottom",
+    "description": "Button that moves the terminal drawer to the bottom."
+  },
+  "app.terminal.dock.right": {
+    "defaultMessage": "Dock right",
+    "description": "Button that moves the terminal drawer to the right side."
+  },
+  "app.terminal.input.help": {
+    "defaultMessage": "Enter an hsctl command, for example hsctl list gateways. Type clear to clear the log.",
+    "description": "Accessible description of the terminal command input."
+  },
+  "app.terminal.input.label": {
+    "defaultMessage": "hsctl command",
+    "description": "Accessible name of the terminal command input."
+  },
+  "app.terminal.input.notReady": {
+    "defaultMessage": "hsctl is not ready to run commands.",
+    "description": "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded."
+  },
+  "app.terminal.log.droppedLines": {
+    "defaultMessage": "{count, plural, one {# older line was} other {# older lines were}} removed. The log keeps the latest {limit, number} lines.",
+    "description": "Notice at the top of the log after old lines are removed to respect the line limit."
+  },
+  "app.terminal.log.empty": {
+    "defaultMessage": "Run hsctl commands with your console session. Commands that need a local file or login run only in a local terminal.",
+    "description": "Text shown in the log before any command has run."
+  },
+  "app.terminal.log.label": {
+    "defaultMessage": "hsctl output",
+    "description": "Accessible name of the terminal output log."
+  },
+  "app.terminal.log.runbookTag": {
+    "defaultMessage": "[runbook]",
+    "description": "Tag shown before a command that a docs runbook cell ran. Keep the square brackets."
+  },
+  "app.terminal.log.stderr": {
+    "defaultMessage": "Error output:",
+    "description": "Screen-reader text before a line the command wrote to standard error."
+  },
+  "app.terminal.notice.cancelled": {
+    "defaultMessage": "Command cancelled.",
+    "description": "Shown after a running command is cancelled with Ctrl+C."
+  },
+  "app.terminal.notice.exitCode": {
+    "defaultMessage": "Exit code {exitCode, number}",
+    "description": "Shown after the output of a command that failed."
+  },
+  "app.terminal.notice.incompleteLine": {
+    "defaultMessage": "The command has an unclosed quote or a trailing backslash.",
+    "description": "Shown when an input line cannot be split into words."
+  },
+  "app.terminal.notice.interrupted": {
+    "defaultMessage": "^C",
+    "description": "Shown after an unfinished input line when the user presses Ctrl+C with no running command. Keep as ^C."
+  },
+  "app.terminal.notice.notHsctl": {
+    "defaultMessage": "Only hsctl commands run here. Run {program} and other programs, such as openshell or kubectl, in a local terminal.",
+    "description": "Shown when the first word of a line is not hsctl or an hsctl command. program is the word the user typed."
+  },
+  "app.terminal.notice.runtimeError": {
+    "defaultMessage": "hsctl stopped unexpectedly. Run the command again.",
+    "description": "Shown when the hsctl runtime fails while running a command."
+  },
+  "app.terminal.notice.sessionExpired": {
+    "defaultMessage": "Your console session expired. <link>Sign in again</link>.",
+    "description": "Shown after a terminal command fails because the console session expired. The link opens sign-in and returns to this page."
+  },
+  "app.terminal.notice.shellOperators": {
+    "defaultMessage": "Shell operators are not supported. Pipes, redirection, ;, &, $( and backticks only work in a local terminal.",
+    "description": "Shown when an input line contains shell operators, which the browser terminal never runs."
+  },
+  "app.terminal.panel.close": {
+    "defaultMessage": "Close terminal",
+    "description": "Accessible name of the close button inside the drawer."
+  },
+  "app.terminal.region.label": {
+    "defaultMessage": "hsctl terminal",
+    "description": "Accessible name of the terminal drawer region. hsctl is the HyperShell CLI and is not translated."
+  },
+  "app.terminal.resize.label": {
+    "defaultMessage": "Resize hsctl terminal",
+    "description": "Accessible name of the drag handle that changes the terminal drawer size."
+  },
+  "app.terminal.resize.value": {
+    "defaultMessage": "{size} pixels",
+    "description": "Spoken value of the terminal resize handle. size is the drawer size in CSS pixels."
+  },
+  "app.terminal.runtime.loadFailed.body": {
+    "defaultMessage": "Check your connection and try again. You can still use hsctl in a local terminal.",
+    "description": "Body of the error shown when the hsctl runtime fails to load."
+  },
+  "app.terminal.runtime.loadFailed.title": {
+    "defaultMessage": "hsctl could not be loaded",
+    "description": "Title of the error shown when the hsctl runtime fails to load."
+  },
+  "app.terminal.runtime.loading": {
+    "defaultMessage": "Loading hsctl",
+    "description": "Status while the hsctl browser runtime downloads and starts."
+  },
+  "app.terminal.runtime.loadingBytes": {
+    "defaultMessage": "Loading hsctl: {loaded} downloaded",
+    "description": "Status while the hsctl runtime downloads and its total size is unknown. loaded is a formatted size such as 2.4 MB."
+  },
+  "app.terminal.runtime.retry": {
+    "defaultMessage": "Retry",
+    "description": "Button that tries to load the hsctl runtime again."
+  },
+  "app.terminal.runtime.unavailable.body": {
+    "defaultMessage": "This console build does not include the browser hsctl runtime. Use hsctl in a local terminal.",
+    "description": "Body of the error shown when the console was built without the hsctl runtime."
+  },
+  "app.terminal.session.checking": {
+    "defaultMessage": "Checking your console session",
+    "description": "Status shown in the terminal drawer while the console session is read."
+  },
+  "app.terminal.session.unavailable.body": {
+    "defaultMessage": "The terminal keeps your history and any running command, and retries automatically.",
+    "description": "Body shown in the terminal drawer while the console session store is temporarily unavailable."
+  },
+  "app.terminal.session.unavailable.cancel": {
+    "defaultMessage": "Cancel command",
+    "description": "Action in the terminal drawer that cancels the running command while the console session cannot be checked."
+  },
+  "app.terminal.session.unavailable.title": {
+    "defaultMessage": "Your console session cannot be checked right now",
+    "description": "Title shown in the terminal drawer while the console session store is temporarily unavailable."
+  },
+  "app.terminal.signIn": {
+    "defaultMessage": "Sign in to use the hsctl terminal",
+    "description": "Link shown in the terminal drawer to a signed-out reader. It opens the console sign-in page and returns here."
+  },
+  "app.terminal.status.cancelled": {
+    "defaultMessage": "Command cancelled.",
+    "description": "Polite screen-reader announcement when a terminal command is cancelled."
+  },
+  "app.terminal.status.finished": {
+    "defaultMessage": "Command finished with exit code {exitCode, number}.",
+    "description": "Polite screen-reader announcement when a terminal command finishes."
+  },
+  "app.terminal.status.running": {
+    "defaultMessage": "Running. Press Ctrl+C to cancel.",
+    "description": "Hint shown under the prompt while a command runs."
+  },
+  "app.terminal.status.runtimeError": {
+    "defaultMessage": "Command stopped because hsctl failed.",
+    "description": "Polite screen-reader announcement when the hsctl runtime fails during a command."
+  },
+  "app.terminal.title": {
+    "defaultMessage": "hsctl terminal",
+    "description": "Heading of the terminal drawer."
+  },
+  "app.terminal.trigger.close": {
+    "defaultMessage": "Close hsctl terminal",
+    "description": "Accessible name of the masthead icon button while the terminal drawer is open."
+  },
+  "app.terminal.trigger.open": {
+    "defaultMessage": "Open hsctl terminal",
+    "description": "Accessible name of the masthead icon button while the terminal drawer is closed."
   },
   "app.toggleDarkMode.off": {
     "defaultMessage": "Switch to dark mode",

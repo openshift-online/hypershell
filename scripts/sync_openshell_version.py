@@ -301,16 +301,18 @@ _SEMVER_RE = re.compile(
 def chart_version(tag: str) -> str:
     """Return the chart version the controller image build stamps for tag.
 
-    The controller Dockerfile runs `helm package --version "${OPENSHELL_TAG#v}"`
-    (OSG-HELM-02.03), so the tag without its leading "v" must be SemVer 2 or
-    the image build fails at `helm package`. Catch that here instead.
+    The controller Dockerfile runs
+    `helm package --version "${OPENSHELL_TAG#v}+hs"` (OSG-HELM-07), so the tag
+    without its leading "v" must be SemVer 2: `+hs` is build metadata, which
+    only parses onto a valid version, and otherwise the image build fails at
+    `helm package`. Catch that here, at `make check`, instead.
     """
     version = tag[1:] if tag.startswith("v") else tag
     if not _SEMVER_RE.fullmatch(version):
         raise ValueError(
             f"OPENSHELL_TAG {tag!r} does not give a SemVer 2 chart version "
             f"({version!r}); the controller image stamps it with helm package "
-            "--version (OSG-HELM-02.03)"
+            '--version "${OPENSHELL_TAG#v}+hs" (OSG-HELM-07)'
         )
     return version
 

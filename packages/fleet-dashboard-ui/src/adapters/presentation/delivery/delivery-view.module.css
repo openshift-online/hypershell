@@ -10,3 +10,102 @@
 .root.root :global(.pf-v6-c-card__body) {
   display: block;
 }
+
+/* Changes on main (FLT-DLV-03): change panels side by side, newest first.
+   Only the strip scrolls sideways; the page does not. The edge shadows show
+   that more panels exist past each edge. */
+.strip {
+  display: flex;
+  gap: var(--pf-t--global--spacer--md);
+  margin: 0;
+  padding: 0 0 var(--pf-t--global--spacer--sm);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  background:
+    linear-gradient(
+        to right,
+        var(--pf-t--global--background--color--primary--default) 30%,
+        transparent
+      )
+      left / 2rem 100% no-repeat local,
+    linear-gradient(
+        to left,
+        var(--pf-t--global--background--color--primary--default) 30%,
+        transparent
+      )
+      right / 2rem 100% no-repeat local,
+    radial-gradient(
+        farthest-side at 0 50%,
+        var(--pf-t--global--box-shadow--color--md),
+        transparent
+      )
+      left / 0.75rem 100% no-repeat scroll,
+    radial-gradient(
+        farthest-side at 100% 50%,
+        var(--pf-t--global--box-shadow--color--md),
+        transparent
+      )
+      right / 0.75rem 100% no-repeat scroll;
+}
+
+.strip:focus-visible {
+  outline: var(--pf-t--global--border--width--strong) solid
+    var(--pf-t--global--border--color--clicked);
+}
+
+.panel {
+  flex: 0 0 min(24rem, calc(100vw - 4rem));
+  scroll-snap-align: start;
+  border-radius: var(--pf-t--global--border--radius--medium);
+}
+
+/* FLT-DLV-14: the panel the `change` parameter selects. */
+.panel[data-selected="true"] {
+  outline: var(--pf-t--global--border--width--strong) solid
+    var(--pf-t--global--border--color--clicked);
+}
+
+/* Space before a link or text that follows other inline content. */
+.gap {
+  margin-inline-start: var(--pf-t--global--spacer--sm);
+}
+
+/* Space between a state icon and its label; none when the state has no icon. */
+.iconGap:not(:first-child) {
+  margin-inline-start: var(--pf-t--global--spacer--sm);
+}
+
+/* Secondary text in the Pipeline now panel (FLT-DLV-23). */
+.subtle {
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+/* A time that shows its full date on hover and focus (FLT-DLV-24). */
+.time {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+}
+
+/* FLT-DLV-01.03: the refresh icon turns while the plane is read. */
+.refreshIcon,
+.refreshSpin {
+  display: inline-flex;
+}
+.refreshSpin {
+  animation: refresh-spin 0.9s linear infinite;
+}
+
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refreshSpin {
+    animation: none;
+  }
+}

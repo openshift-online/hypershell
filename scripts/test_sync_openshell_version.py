@@ -311,7 +311,7 @@ class SandboxImageSyncTest(unittest.TestCase):
 
 
 class ChartVersionTest(unittest.TestCase):
-    # Verifies: OSG-HELM-02.03
+    # Verifies: OSG-HELM-07
 
     def test_strips_leading_v(self):
         self.assertEqual(MOD.chart_version("v0.1.8-rhaiv.0"), "0.1.8-rhaiv.0")

@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- service account lifecycle; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- service account lifecycle; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 **Source mockups:** `specs/web-console/mockups/gateways/gateway-list.parity.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.parity.stories.tsx`
 **Source design:** `specs/web-console/gateway-list-detail-visual-changes.md`, `specs/web-console/gateway-list-detail-behavior-data-changes.md`
 
@@ -79,11 +79,13 @@ The console SHALL remove the raw cluster name column. It SHALL keep the **Versio
 
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
+The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the creator's username and use the localized not-available fallback when `created_by` is absent. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway. Generic gateway-list search SHALL match the creator username for platform admins.
+
 Column widths SHALL be rebalanced so long values do not crowd out short values. The console SHALL keep pagination at the top and add a bottom pagination control for long lists.
 
 #### Scenario: WEB-GLIS-02.01 -- Table uses the approved column order
 
-- GIVEN the gateway list renders with several gateways
+- GIVEN a platform admin opens the gateway list with several gateways
 - WHEN the table is inspected
 - THEN columns SHALL appear in the order: Gateway name, Sandboxes, Status, Version, Connect, Created, Created by, Cluster type, Gateway endpoint, Actions
 - AND the raw cluster name column SHALL NOT be present
@@ -99,6 +101,23 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - GIVEN the gateway list spans multiple pages
 - WHEN the table renders
 - THEN pagination controls SHALL appear at both the top and bottom
+
+#### Scenario: WEB-GLIS-02.04 -- Created by visibility follows the platform admin role
+
+- GIVEN a user with the `platform:admin` role opens the gateway list
+- WHEN the table renders
+- THEN the **Created by** column SHALL appear and display each creator username
+- AND a gateway without `created_by` SHALL display the localized not-available fallback
+
+- GIVEN a user without the `platform:admin` role opens the gateway list
+- WHEN the table renders
+- THEN the **Created by** column SHALL NOT appear
+
+#### Scenario: WEB-GLIS-02.05 -- Generic search matches gateway creators for admins
+
+- GIVEN a platform admin is viewing the gateway list
+- WHEN the admin enters a creator username in the generic gateway search
+- THEN the list SHALL include gateways whose `created_by` username matches that search
 
 ---
 
@@ -528,7 +547,9 @@ The **User access** tab SHALL remain available while a gateway is provisioning. 
 
 User access is a HyperShell management-plane operation backed by RoleBindings and the Keycloak directory. It does not require the OpenShell Gateway to be healthy. The creator's `gateway:owner` RoleBinding is created in the same transaction as the Gateway. Newly added users can be granted now, but they cannot sign in to OpenShell until Gateway provisioning completes.
 
-The **User access** tab SHALL keep search, role filtering, sorting, and pagination server-side. The console SHALL add bottom pagination to the table. Refreshing SHALL only refresh the active User access query, not other tabs.
+The **User access** tab SHALL keep search, role filtering, workspace filtering, sorting, and pagination server-side. The console SHALL add bottom pagination to the table. Refreshing SHALL only refresh the active User access query, not other tabs.
+
+The console SHALL show a workspace filter only when the gateway has more than one workspace. Filtering by a workspace SHALL include gateway roles with gateway-wide access, such as owners and gateway admins, as well as user rows attached to that workspace.
 
 #### Scenario: WEB-GLIS-15.01 -- User access available during provisioning
 
@@ -550,6 +571,13 @@ The **User access** tab SHALL keep search, role filtering, sorting, and paginati
 - WHEN the table renders
 - THEN pagination controls SHALL appear at the bottom
 
+#### Scenario: WEB-GLIS-15.04 -- Workspace filter is server-side
+
+- GIVEN a gateway has workspaces `default` and `billing`
+- WHEN a user filters the User access table by `billing`
+- THEN the access list request SHALL include the `workspace` filter
+- AND the response total SHALL count only rows that have access to `billing`
+
 ---
 
 ### Requirement: WEB-GLIS-16 -- User Access Tab Naming and Layout
@@ -564,7 +592,9 @@ The console SHALL add a **Need automation access?** card after the table. The ca
 
 The table SHALL add sorting to **Name**, **User ID**, **Role**, and **Granted**. It SHALL add a **Granted** column showing the timestamp when access was granted. The table SHALL add bottom pagination.
 
-The console SHALL use the same code icon as Service accounts for the **User workspace command**. The icon SHALL open a **Grant workspace access** modal with one copyable command.
+For owner and gateway-admin rows, the **Workspaces** column SHALL show **All workspaces** rather than listing workspace memberships. Gateway roles with gateway-wide access bypass OpenShell workspace membership.
+
+The console SHALL use the same code icon as Service accounts for the **User workspace command**. The icon SHALL open an **Add workspace access** modal with one copyable command.
 
 #### Scenario: WEB-GLIS-16.01 -- Tab is named User access
 
@@ -597,7 +627,7 @@ The console SHALL use the same code icon as Service accounts for the **User work
 
 - GIVEN the User access table renders
 - WHEN the user inspects column headers
-- THEN Name, User ID, Role, and Granted SHALL be sortable
+- THEN Name, User ID, Gateway role, and Granted SHALL be sortable
 
 #### Scenario: WEB-GLIS-16.06 -- Granted column shows timestamp
 
@@ -609,8 +639,9 @@ The console SHALL use the same code icon as Service accounts for the **User work
 
 - GIVEN a user row with the User role
 - WHEN the code icon is activated
-- THEN a **Grant workspace access** modal SHALL open
+- THEN an **Add workspace access** modal SHALL open
 - AND it SHALL show one copyable workspace membership command
+- AND the modal SHALL explain that the command is for adding the user to another workspace or replacing manually removed default-workspace access
 
 ---
 
@@ -650,7 +681,9 @@ The Service accounts table SHALL keep **Name** as the default sort. It SHALL kee
 
 The console SHALL rename **Service account subject** to **Principal subject** to match the OpenShell console. It SHALL label the role column **OpenShell role** to distinguish it from HyperShell gateway roles used on User access.
 
-The console SHALL show the account's workspaces in the expanded row. This is future-state data because the current service-account API does not return workspace usage. To show workspace usage in production, the BFF SHALL add a joined service-account API field or an OpenShell integration that returns workspace memberships.
+The console SHALL add a **Workspaces** column after **OpenShell role**. For an `openshell-user` row, the column SHALL show every gateway-scoped workspace name returned by the service-account list API, regardless of the service account's OpenShell workspace-level role. For an `openshell-admin` row, the column SHALL show **All workspaces** and SHALL NOT list workspace memberships.
+
+When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
 
 The console SHALL add a **Setup** column between **Service account name** and **OpenShell role**. Each row SHALL use a code icon that opens that account's setup instructions. The icon SHALL have a tooltip and screen-reader label such as **Open setup instructions for ci-pipeline**.
 
@@ -659,7 +692,7 @@ The console SHALL add a **Setup** column between **Service account name** and **
 - GIVEN a service account row is collapsed
 - WHEN the user expands it
 - THEN a details row SHALL span the table columns
-- AND it SHALL show the principal subject and workspace usage
+- AND it SHALL show the principal subject and creation time
 
 #### Scenario: WEB-GLIS-18.02 -- Principal subject replaces Service account subject
 
@@ -672,6 +705,22 @@ The console SHALL add a **Setup** column between **Service account name** and **
 - GIVEN the Service accounts table renders
 - WHEN the column headers are inspected
 - THEN the role column SHALL be labeled **OpenShell role**
+
+#### Scenario: WEB-GLIS-18.06 -- Workspaces column reflects gateway scope
+
+- GIVEN the service-account list contains an `openshell-user` attached to gateway workspaces `default` and `billing`
+- WHEN the Service accounts table renders
+- THEN the **Workspaces** column SHALL show `default` and `billing`
+- AND an `openshell-admin` row SHALL show **All workspaces**
+
+#### Scenario: WEB-GLIS-18.07 -- Unavailable workspace data keeps the table usable
+
+- GIVEN the service-account list returns rows with `workspace_visibility.status` `unavailable` and a message
+- WHEN the Service accounts table renders
+- THEN every row SHALL be shown
+- AND `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column
+- AND an `openshell-admin` row SHALL still show **All workspaces**
+- AND a warning titled **Workspace memberships can't be shown right now** SHALL show the server's message and a **Retry** action
 
 #### Scenario: WEB-GLIS-18.04 -- Setup column opens setup instructions
 
@@ -690,15 +739,21 @@ The console SHALL add a **Setup** column between **Service account name** and **
 
 ### Requirement: WEB-GLIS-19 -- Service Account Setup Modal
 
-The Service accounts setup modal SHALL use one concise warning for the one-time client secret. It SHALL remove the duplicate workspace info alert. It SHALL present setup in a clear order:
+The service-account create form SHALL show a checkbox labeled **Automatically add this service account to the default workspace** only when the selected role is `openshell-user`. The checkbox SHALL default to checked and helper copy SHALL explain that the default workspace is shared with other gateway users. When unchecked, the create request SHALL set `skip_default_workspace_bootstrap` to `true`. The checkbox SHALL be hidden for `openshell-admin`.
+
+The Service accounts setup modal SHALL use one concise warning for the one-time client secret. It SHALL present setup in a clear order:
 
 1. **Save the client ID, client secret, and principal subject**
-2. **Grant workspace access** (when the account uses the `openshell-user` role)
+2. **Default workspace result** (when the account uses the `openshell-user` role)
 3. **Request an access token**
 
 The console SHALL use the same code icon and command-modal pattern as User access. It SHALL use the approved multiline `CommandBlock` treatment for workspace-access and access-token commands.
 
-For `openshell-user`, the console SHALL explain that the service account cannot use the gateway until its principal subject is added to a workspace. It SHALL offer the gateway console or terminal command, and SHALL default `WORKSPACE_NAME` to `default`.
+For a successful `openshell-user` creation with automatic membership, the setup modal SHALL state **Service account created. It can now use the default workspace.** and include the shared-workspace note. For an opted-out creation, the setup modal SHALL state **Service account created without default-workspace access.** The setup modal SHALL keep the OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the service account to another workspace.
+
+A failed creation SHALL show the existing localized operation error and SHALL NOT present the service account as created or ready. The setup modal SHALL NOT add pending, ready, or failed membership status badges.
+
+When creation fails with `default_workspace_bootstrap_failed`, `default_workspace_bootstrap_unavailable`, or `default_workspace_bootstrap_cleanup_failed` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the create form SHALL instead show an alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`. The alert SHALL be a danger alert for `default_workspace_bootstrap_failed` and `default_workspace_bootstrap_unavailable`, which are definite failures. It SHALL be a warning alert for `default_workspace_bootstrap_cleanup_failed`, because the outcome is uncertain: the account may still exist. When the failed request had the checkbox checked and the role is `openshell-user`, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resubmit the form with `skip_default_workspace_bootstrap: true`. The console SHALL NOT offer that action for `default_workspace_bootstrap_cleanup_failed`, because the partly created account may still exist and the server message asks the user to check the list first.
 
 The console SHALL collapse **Request an access token** by default because it is an optional automation step. It SHALL explain that the JWT is a short-lived credential used by automation while the client secret remains protected in the caller's secret manager.
 
@@ -708,8 +763,8 @@ For an existing service account, the console SHALL show setup instructions witho
 
 - GIVEN a user creates a service account with the `openshell-user` role
 - WHEN the setup modal opens
-- THEN it SHALL show sections for saving credentials, granting workspace access, and requesting an access token
-- AND the workspace section SHALL be visible because the role is `openshell-user`
+- THEN it SHALL show sections for saving credentials, the default-workspace result, and requesting an access token
+- AND the default-workspace result SHALL be visible because the role is `openshell-user`
 
 #### Scenario: WEB-GLIS-19.02 -- Admin role skips workspace section
 
@@ -752,6 +807,28 @@ For an existing service account, the console SHALL show setup instructions witho
 - WHEN the command is rendered
 - THEN it SHALL use `WORKSPACE_NAME=default` as the default
 
+#### Scenario: WEB-GLIS-19.08 -- Service-account creation can opt out of the default workspace
+
+- GIVEN a user creates a service account with the `openshell-user` role
+- WHEN the user unchecks **Automatically add this service account to the default workspace**
+- THEN the create request SHALL include `skip_default_workspace_bootstrap: true`
+- AND a successful setup modal SHALL state **Service account created without default-workspace access.**
+
+#### Scenario: WEB-GLIS-19.09 -- Default-workspace failure explains the reason and offers a retry without it
+
+- GIVEN a user creates an `openshell-user` service account with **Automatically add this service account to the default workspace** checked
+- WHEN creation fails with `default_workspace_bootstrap_failed`
+- THEN the form SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
+- AND the alert SHALL offer **Retry without adding to the default workspace**
+- AND choosing it SHALL resubmit with `skip_default_workspace_bootstrap: true`
+
+#### Scenario: WEB-GLIS-19.10 -- Cleanup failure does not offer a retry
+
+- GIVEN a service-account creation failed with `default_workspace_bootstrap_cleanup_failed`
+- WHEN the create form shows the error
+- THEN it SHALL show a warning alert titled **Could not add to the default workspace** with the server's message as its body
+- AND it SHALL NOT offer **Retry without adding to the default workspace**
+
 ---
 
 ### Requirement: WEB-GLIS-20 -- Dialog Treatments
@@ -767,7 +844,7 @@ The console SHALL use danger styling and warning icons for destructive, irrevers
 **Reversible actions** (primary button, no danger styling or warning icon):
 
 - **Remove access** (user access): primary button, no warning icon
-- **Change your own role**: primary button, no warning icon (consequential but reversible by another owner)
+- **Change your own gateway role**: primary button, no warning icon (consequential but reversible by another owner)
 
 The console SHALL block changing or removing the final owner before a confirmation modal is needed, with an explanatory disabled state. The **Edit service account** modal SHALL remove the distracting client-credential note, shorten the role-change alert, and add spacing between the alert and description field.
 
@@ -799,9 +876,9 @@ The console SHALL block changing or removing the final owner before a confirmati
 - THEN the confirm button SHALL use primary styling
 - AND no warning icon SHALL appear
 
-#### Scenario: WEB-GLIS-20.05 -- Change your own role uses primary styling
+#### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses primary styling
 
-- GIVEN an owner changes their own role and a confirmation modal appears
+- GIVEN an owner changes their own gateway role and a confirmation modal appears
 - WHEN the modal renders
 - THEN the confirm button SHALL use primary styling
 - AND no warning icon SHALL appear
@@ -949,6 +1026,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 - User access tab availability during provisioning, filter and action separation, and workspace command modal
 - Service accounts tab availability during provisioning, expandable rows, and setup modal
 - Attention alerts and role-aware sandbox links
+- Service-account **Workspaces** column rendering and the default-workspace opt-out checkbox
 - Dialog treatments (danger vs. primary styling)
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
@@ -977,13 +1055,14 @@ The repository UI completion gate SHALL be executed per `skills/build/ui-build-g
 - WHEN the UI test suite runs
 - THEN it SHALL assert that fresh creation shows the client secret
 - AND existing account setup hides the client secret
-- AND `openshell-user` shows workspace commands while `openshell-admin` does not
+- AND `openshell-user` shows the default-workspace result and collapsed advanced workspace command while `openshell-admin` does not
+- AND unchecking the default-workspace checkbox sends `skip_default_workspace_bootstrap: true`
 
 #### Scenario: WEB-GLIS-25.04 -- CI exercises dialog treatments
 
 - WHEN the UI test suite runs
 - THEN it SHALL assert that Delete gateway, Revoke service account, and Delete service account use danger styling with warning icons
-- AND Remove access and Change your own role use primary styling without warning icons
+- AND Remove access and Change your own gateway role use primary styling without warning icons
 
 #### Scenario: WEB-GLIS-25.05 -- Visual comparison capability is recorded
 
@@ -995,10 +1074,106 @@ The repository UI completion gate SHALL be executed per `skills/build/ui-build-g
 
 ---
 
+### Requirement: WEB-GLIS-26 -- Read-Only Policies Tab
+
+The gateway detail page SHALL add a fifth tab, **Policies**, after the tabs defined in
+WEB-GLIS-07, readable at every access level (owner, admin, viewer). It SHALL be
+read-only: a gateway user never authors, edits, or changes the mode of a policy
+(policy authoring lives in the admin console, WEB-PADM). The tab SHALL read `GET
+/gateways/{id}/effective_policies` (PLAT-PGP-19) and SHALL present, from that response:
+
+- **Sandbox limits on this gateway**: the fleet defaults and the recognized bounds
+  from every applicable policy, each bound attributed to its policy and marked
+  **Enforced** or **Audit only** (PLAT-PGP-17);
+- **Additional rules**: policies the renderer cannot summarize, shown with their
+  `userMessage` and Cedar source;
+- a copyable `openshell sandbox create` command that fits the limits (using the fleet
+  defaults, not hard-coded values);
+- a policy list with a detail drawer (message, documentation link, rendered rules, and
+  why the policy is enforced or audit-only);
+- **audit findings** for this gateway, with a "My operations / All operations" filter
+  and an outcome filter.
+
+Because the endpoint masks policy targets and exclusions from gateway users
+(SEC-RBAC-31), the tab SHALL NOT display any other gateway's identity. The tab SHALL
+NOT list built-in policies (`builtIn: true`, for example the e2e enforcement canary
+of PLAT-PGP-20): they only exercise the release gate on sandboxes they name, so they
+are not restrictions gateway users need to plan around. The platform policy admin
+panel still lists them. Fleet default values SHALL appear in the limits table's
+Default column without a per-value source label, because the column header names
+their source. Cedar source SHALL render with the shared Cedar syntax highlighting
+(WEB-PADM-05). The tab SHALL
+follow the detail page's hexagonal boundary and domain probes (WEB-GLIS-22),
+server-state freshness and localization (WEB-GLIS-23), and per-tab polling and refresh
+(WEB-GLIS-21, WEB-GLIS-24). The Connection tab's guided `openshell sandbox create`
+command (WEB-GLIS-11) SHALL use the fleet defaults in place of hard-coded
+`--cpu`/`--memory` values. The tab's design-review states SHALL be covered by the
+mockup `specs/web-console/mockups/gateways/gateway-policies-tab.tsx` and its stories,
+with the shared rendered-rule presentation in
+`specs/web-console/mockups/common/policy-rules.tsx` (stories `PoliciesAuditOnly`,
+`PoliciesEnforced`, and `PolicyDetailsDrawer` of `Mockups/Gateways/Gateway detail`
+and `Parity/Gateways/Gateway detail`), and the production page SHALL pass the
+mandatory web-console completion gate.
+
+#### Scenario: WEB-GLIS-26.01 -- Viewer Sees Limits, Rules, and Findings Without Targets
+
+- GIVEN a `gateway:viewer` opens the Policies tab
+- WHEN the tab loads `GET /gateways/{id}/effective_policies`
+- THEN it SHALL show the fleet defaults, the attributed Enforced and Audit-only bounds, the additional-rules list, and this gateway's findings
+- AND it SHALL NOT show any policy's target or exclude set or any other gateway's identity
+
+#### Scenario: WEB-GLIS-26.02 -- Copyable Command Uses Fleet Defaults
+
+- GIVEN the Policies tab and the Connection tab for a gateway with fleet defaults in effect
+- WHEN each renders its `openshell sandbox create` command
+- THEN the command SHALL use the fleet default resource values, not hard-coded `--cpu 500m --memory 512Mi`
+
+#### Scenario: WEB-GLIS-26.03 -- Findings Filter by Scope and Outcome
+
+- GIVEN the Policies tab with audit findings for this gateway
+- WHEN the user switches "My operations / All operations" and the outcome filter
+- THEN the findings list SHALL update to match the selected scope and outcome
+
+#### Scenario: WEB-GLIS-26.04 -- Built-in Policies Are Hidden
+
+- GIVEN the effective policies for a gateway include the built-in `e2e-enforcement-canary` policy and a custom platform policy
+- WHEN a gateway user opens the Policies tab
+- THEN the limits table, additional rules, and policy list SHALL show the custom policy
+- AND they SHALL NOT show the built-in policy
+
+---
+
+### Requirement: WEB-GLIS-27 -- Service Accounts Tab Without a Gateway Role
+
+The service-account API answers `404` both when the gateway does not exist and when the caller holds no gateway role on it. A `platform:admin` without a gateway-scoped binding is in the second case: it can open the gateway and its User access tab, but it cannot list service accounts (`platform/openshell-gateway-service-accounts.spec.md`, Authorization Model).
+
+When the service-account list returns `404`, the console SHALL check whether the signed-in user appears in the gateway's access list (`GET /gateways/{id}/access`, searched by the user's username). When the access list loads and does not include the user, the console SHALL show an inline info alert. The alert SHALL say that the user does not have access to the gateway's service accounts, name the gateway roles that grant it, note that platform administrators also need a gateway role, and point to the User access tab. It SHALL NOT show the generic load error.
+
+When the user appears in the access list, when the access check itself fails, or when the console has no signed-in username, the console SHALL keep the generic service-account load error with its retry action.
+
+#### Scenario: WEB-GLIS-27.01 -- Caller without a gateway role sees an access explanation
+
+- GIVEN a `platform:admin` with no binding on gw-1
+- WHEN they open the Service accounts tab and the list returns `404`
+- AND the access list for gw-1 does not include them
+- THEN the console SHALL show an info alert explaining that service accounts require a gateway role
+- AND it SHALL NOT show "Service accounts could not be loaded"
+
+#### Scenario: WEB-GLIS-27.02 -- Caller with a gateway role keeps the load error
+
+- GIVEN a user who holds a role on gw-1
+- WHEN the service-account list returns `404`
+- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
+
+#### Scenario: WEB-GLIS-27.03 -- Failed access check keeps the load error
+
+- GIVEN the service-account list returns `404`
+- WHEN the access-list check fails or no signed-in username is available
+- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
+
 ## Non-Goals
 
 - This specification does not add a Cluster type dropdown filter to the gateway list; that requires server-side filtering support.
-- This specification does not add workspace membership columns to the User access or Service accounts tables; that requires joined API responses.
 - This specification does not add row-level sandbox details to HyperShell; gateway-scoped aggregate counts are sufficient.
 - This specification does not surface orphaned sandboxes in gateway detail; they remain on the operational dashboard.
 - This specification does not add connection providers beyond Claude; Claude is the single example for this iteration.

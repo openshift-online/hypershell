@@ -17,6 +17,7 @@ import type {
   OpenShellGatewayServiceAccountRecord,
   ProvisioningCondition,
   ProvisioningConditionStatus,
+  WorkspaceVisibility,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   defaultGatewayListRequest,
@@ -38,6 +39,9 @@ import {
   type OpenShellGatewayServiceAccountListItem,
   type SDKClient,
 } from "@openshift-online/hypershell-sdk";
+
+import { toGatewayEffectivePolicies } from "./policy-mapping";
+import type { PolicyTransportFactory } from "./policy-transport";
 
 type GatewayApi = Pick<
   SDKClient["gateways"],
@@ -87,15 +91,26 @@ function escapeSearchLiteral(value: string): string {
   return value.replaceAll("'", "''");
 }
 
-function gatewaySearch(value: string): string | undefined {
+function gatewaySearch(
+  value: string,
+  searchCreatedBy: boolean,
+): string | undefined {
   const query = value.trim();
   if (!query) {
     return undefined;
   }
   const literal = escapeIlikeLiteral(query);
-  return ["name", "cluster_id", "status", "route_address", "external_dns"]
-    .map((field) => `${field} ilike '%${literal}%'`)
-    .join(" or ");
+  const fields = [
+    "name",
+    "cluster_id",
+    "status",
+    "route_address",
+    "external_dns",
+  ];
+  if (searchCreatedBy) {
+    fields.push("gateway_creators.username");
+  }
+  return fields.map((field) => `${field} ilike '%${literal}%'`).join(" or ");
 }
 
 function apiClient(
@@ -213,6 +228,32 @@ function optionalString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function workspaceNames(value: unknown): string[] {
+  return Array.isArray(value) && value.every((name) => typeof name === "string")
+    ? value
+    : [];
+}
+
+function toWorkspaceVisibility(value: unknown): WorkspaceVisibility {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "status" in value &&
+    value.status === "unavailable"
+  ) {
+    const detail =
+      "message" in value && typeof value.message === "string" && value.message
+        ? value.message
+        : undefined;
+    return detail === undefined
+      ? { status: "unavailable" }
+      : { detail, status: "unavailable" };
+  }
+  // An API server that predates workspace_visibility fails the whole list
+  // when memberships are unavailable, so a missing value means available.
+  return { status: "available" };
+}
+
 type ApiServiceAccountRecord =
   | OpenShellGatewayServiceAccountCreateResponse
   | OpenShellGatewayServiceAccountGetResponse
@@ -231,6 +272,7 @@ function toAccessGrantRecord(
     roleBindingId: item.role_binding_id,
     userId: item.user_id,
     username: item.username,
+    workspaces: workspaceNames(item.workspaces),
   };
 }
 
@@ -279,6 +321,7 @@ function toServiceAccountRecord(
     status: account.status,
     subject: account.subject,
     updatedAt: account.updated_at,
+    workspaces: workspaceNames(account.workspaces),
   };
 }
 
@@ -330,7 +373,13 @@ const registeredPlacementFilter = "oidc_subject <> ''";
 
 function toGatewayPlacement(cluster: ManagedCluster): GatewayPlacement {
   const status = optionalString(cluster.status);
+  const capabilities = Array.isArray(cluster.capabilities)
+    ? cluster.capabilities.filter(
+        (label): label is string => typeof label === "string",
+      )
+    : [];
   return {
+    ...(capabilities.length > 0 ? { capabilities } : {}),
     id: cluster.id,
     name: cluster.name,
     ...(status ? { status } : {}),
@@ -354,6 +403,15 @@ function gatewayFailureKind(statusCode: number): GatewayFailureKind {
 }
 
 function gatewayFailureCode(code: string): GatewayFailureCode | undefined {
+  if (
+    code === "default_workspace_bootstrap_failed" ||
+    code === "default_workspace_bootstrap_unavailable"
+  ) {
+    return "default-workspace-bootstrap-failed";
+  }
+  if (code === "default_workspace_bootstrap_cleanup_failed") {
+    return "default-workspace-bootstrap-cleanup-failed";
+  }
   if (code === "service_account_name_exists") {
     return "service-account-name-exists";
   }
@@ -368,9 +426,15 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
     return await task();
   } catch (error) {
     if (error instanceof SDKAPIError) {
+      const code = gatewayFailureCode(error.code);
       throw new GatewayOperationError(gatewayFailureKind(error.statusCode), {
         cause: error,
-        code: gatewayFailureCode(error.code),
+        code,
+        detail:
+          code === "default-workspace-bootstrap-failed" ||
+          code === "default-workspace-bootstrap-cleanup-failed"
+            ? error.reason
+            : undefined,
         operationId: error.operationId || undefined,
       });
     }
@@ -380,8 +444,27 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
 
 export function createGatewayControlPlaneAdapter(
   apiFactory: GatewayApiFactory,
+  policyTransportFactory?: PolicyTransportFactory,
 ): GatewayControlPlane {
   return {
+    ...(policyTransportFactory
+      ? {
+          async getGatewayEffectivePolicies(
+            gatewayId: string,
+            context: GatewayInvocationContext,
+          ) {
+            return mapFailure(async () =>
+              toGatewayEffectivePolicies(
+                await policyTransportFactory(context.correlationId).request(
+                  "GET",
+                  `/api/hypershell/v1/gateways/${encodeURIComponent(gatewayId)}/effective_policies`,
+                  { signal: context.signal },
+                ),
+              ),
+            );
+          },
+        }
+      : {}),
     async changeGatewayAccessRole(gatewayId, userId, role, context) {
       return mapFailure(async () => {
         const response = await apiClient(
@@ -404,6 +487,12 @@ export function createGatewayControlPlaneAdapter(
         ).gatewayAccesses.create(
           gatewayId,
           {
+            ...(input.skipDefaultWorkspaceBootstrap === undefined
+              ? {}
+              : {
+                  skip_default_workspace_bootstrap:
+                    input.skipDefaultWorkspaceBootstrap,
+                }),
             role: input.role,
             ...(input.subject === undefined ? {} : { subject: input.subject }),
             username: input.username,
@@ -427,6 +516,7 @@ export function createGatewayControlPlaneAdapter(
             ...(request.search ? { search: request.search } : {}),
             size: request.size,
             sort: request.sort,
+            ...(request.workspace ? { workspace: request.workspace } : {}),
           },
           { signal: context.signal },
         );
@@ -436,6 +526,10 @@ export function createGatewayControlPlaneAdapter(
           page: response.page,
           size: response.size,
           total: response.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            response.workspace_visibility,
+          ),
+          workspaces: workspaceNames(response.workspaces),
         };
       });
     },
@@ -473,6 +567,12 @@ export function createGatewayControlPlaneAdapter(
             expires_at: input.expiresAt,
             name: input.name,
             role: input.role,
+            ...(input.skipDefaultWorkspaceBootstrap === undefined
+              ? {}
+              : {
+                  skip_default_workspace_bootstrap:
+                    input.skipDefaultWorkspaceBootstrap,
+                }),
           },
           { signal: context.signal },
         );
@@ -629,7 +729,10 @@ export function createGatewayControlPlaneAdapter(
     },
     async listGateways(request, context) {
       return mapFailure(async () => {
-        const search = gatewaySearch(request.search);
+        const search = gatewaySearch(
+          request.search,
+          request.searchCreatedBy ?? false,
+        );
         const result = await apiClient(apiFactory, context).gateways.list(
           {
             orderBy: `${gatewaySortFields[request.sortField]} ${request.sortDirection}`,
@@ -701,6 +804,9 @@ export function createGatewayControlPlaneAdapter(
           page: result.page,
           size: result.size,
           total: result.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            result.workspace_visibility,
+          ),
         };
       });
     },

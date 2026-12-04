@@ -33,7 +33,13 @@ type ManagedClusterService interface {
 	// held by a record with a different or empty oidc_subject, or a subject
 	// already registered under another name, is a 409 Conflict: registration
 	// never creates a duplicate name and never adopts an existing record.
-	Register(ctx context.Context, name string, capabilities []string, oidcSubject string) (*ManagedCluster, bool, *errors.ServiceError)
+	// health is the OPTIONAL spoke-reported self-check verdict (PLAT-CLUS-16). When
+	// non-nil it is stored on the record in the same operation that updates
+	// last_seen_at; when nil the stored verdict is preserved (a health-less
+	// heartbeat is a no-op for the verdict, the same backward-compatible rule
+	// capabilities follow). The caller validates it before calling, so a malformed
+	// verdict is rejected atomically before any write.
+	Register(ctx context.Context, name string, capabilities []string, oidcSubject string, health *HealthVerdict) (*ManagedCluster, bool, *errors.ServiceError)
 	// FindRegisteredBySubject returns the ManagedCluster a control plane
 	// registered under the given OIDC subject, or (nil, nil) when the subject
 	// has not registered. An empty subject never matches.
@@ -42,6 +48,12 @@ type ManagedClusterService interface {
 	// control plane registered it (non-empty oidc_subject). It returns (nil, nil)
 	// when no such record exists or the record was created manually.
 	GetRegistered(ctx context.Context, id string) (*ManagedCluster, *errors.ServiceError)
+	// FindByName returns the ManagedCluster carrying the given unique name, or
+	// (nil, nil) when no record holds it. Unlike GetRegistered it does NOT filter an
+	// unregistered placeholder (empty oidc_subject): the admin identity-selector
+	// resolver inspects OIDCSubject to distinguish an unknown name from an
+	// unregistered target so it can return the correct message (PLAT-DATA-31).
+	FindByName(ctx context.Context, name string) (*ManagedCluster, *errors.ServiceError)
 
 	OnUpsert(ctx context.Context, id string) error
 	OnDelete(ctx context.Context, id string) error
@@ -177,8 +189,54 @@ const (
 	regionNamespace   = "region"
 )
 
-var capabilityNamespaces = map[string]bool{providerNamespace: true, "network": true, regionNamespace: true, "runtime": true, "environment": true}
+// purpose is multi-valued: its labels (for example purpose/release-check) say what
+// a cluster is set aside for, and requiring one in a placement selector
+// needs gateway:cluster-targeting (SEC-RBAC-35).
+var capabilityNamespaces = map[string]bool{providerNamespace: true, "network": true, regionNamespace: true, "runtime": true, "environment": true, "purpose": true}
 var singleCapabilityNamespaces = map[string]bool{providerNamespace: true, regionNamespace: true, "environment": true}
+
+// retiredCapabilityLabels maps each retired label to the label that replaced it
+// (PLAT-CLUS-06). The release labels moved from runtime/ to purpose/, where
+// requiring them needs gateway:cluster-targeting (SEC-RBAC-35). Accepting the old
+// names would let any creator require them without the role, so they are
+// rejected in capabilities and selectors alike, and a migration rewrites the
+// stored values.
+var retiredCapabilityLabels = map[string]string{
+	"runtime/release-check":  "purpose/release-check",
+	"runtime/release-matrix": "purpose/release-matrix",
+}
+
+// ReplaceRetiredCapabilityLabels swaps every retired label for its replacement.
+// It reports whether anything changed. When it did, the result is deduplicated
+// and sorted, the stable form that stored capabilities and selectors use; other
+// labels, including managed-cluster/<name> tokens, are kept as they are. The
+// migrations that rewrite stored values use it.
+func ReplaceRetiredCapabilityLabels(labels []string) ([]string, bool) {
+	changed := false
+	for _, label := range labels {
+		if _, retired := retiredCapabilityLabels[label]; retired {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return labels, false
+	}
+	seen := make(map[string]bool, len(labels))
+	result := make([]string, 0, len(labels))
+	for _, label := range labels {
+		if replacement, retired := retiredCapabilityLabels[label]; retired {
+			label = replacement
+		}
+		if seen[label] {
+			continue
+		}
+		seen[label] = true
+		result = append(result, label)
+	}
+	sort.Strings(result)
+	return result, true
+}
 
 // capabilityValue returns the value advertised through the given single-valued
 // capability namespace, or "" when the set declares none. Inputs are assumed
@@ -217,6 +275,9 @@ func normalizeCapabilityLabels(labels []string, rejectDuplicates, enforceSingleV
 		if len(parts) != 2 || !capabilityNamespaces[parts[0]] || !capabilitySegmentRE.MatchString(parts[0]) || !capabilitySegmentRE.MatchString(parts[1]) {
 			return nil, errors.Validation("invalid capability label %q: expected a recognized namespace and lowercase DNS-label value", label)
 		}
+		if replacement, retired := retiredCapabilityLabels[label]; retired {
+			return nil, errors.Validation("capability label %q is retired: use %q", label, replacement)
+		}
 		if seen[label] {
 			if rejectDuplicates {
 				return nil, errors.Validation("duplicate capability label %q", label)
@@ -249,7 +310,7 @@ func equalSortedStrings(a, b []string) bool {
 	return true
 }
 
-func (s *sqlManagedClusterService) Register(ctx context.Context, name string, capabilities []string, oidcSubject string) (*ManagedCluster, bool, *errors.ServiceError) {
+func (s *sqlManagedClusterService) Register(ctx context.Context, name string, capabilities []string, oidcSubject string, health *HealthVerdict) (*ManagedCluster, bool, *errors.ServiceError) {
 	capabilities, validationErr := NormalizeCapabilities(capabilities)
 	if validationErr != nil {
 		return nil, false, validationErr
@@ -275,6 +336,13 @@ func (s *sqlManagedClusterService) Register(ctx context.Context, name string, ca
 		// plain ordered comparison detects a genuine capability change.
 		capabilitiesChanged := !equalSortedStrings(existing.Capabilities, capabilities)
 		existing.Capabilities = append([]string(nil), capabilities...)
+		// A health-less heartbeat is a no-op for the stored verdict: preserve it
+		// rather than clearing it, so a mixed-version rolling upgrade never drops a
+		// cluster's verdict (PLAT-CLUS-16.02). A present verdict is stored in the
+		// same Replace that updates last_seen_at (PLAT-CLUS-16.01).
+		if health != nil {
+			existing.Health = health
+		}
 		updated, replaceErr := s.managedClusterDao.Replace(ctx, existing)
 		if replaceErr != nil {
 			return nil, false, services.HandleUpdateError("ManagedCluster", replaceErr)
@@ -331,6 +399,16 @@ func (s *sqlManagedClusterService) Register(ctx context.Context, name string, ca
 			}
 			return nil, false, services.HandleUpdateError("ManagedCluster", restoreErr)
 		}
+		// A present verdict is stored on the restored record; a health-less restore
+		// preserves whatever verdict the soft-deleted record still held
+		// (PLAT-CLUS-16.02).
+		if health != nil {
+			restored.Health = health
+			restored, restoreErr = s.managedClusterDao.Replace(ctx, restored)
+			if restoreErr != nil {
+				return nil, false, services.HandleUpdateError("ManagedCluster", restoreErr)
+			}
+		}
 		if _, evErr := s.events.Create(ctx, &api.Event{
 			Source:    "ManagedClusters",
 			SourceID:  restored.ID,
@@ -346,6 +424,7 @@ func (s *sqlManagedClusterService) Register(ctx context.Context, name string, ca
 		OIDCSubject:  oidcSubject,
 		LastSeenAt:   &now,
 		Capabilities: append([]string(nil), capabilities...),
+		Health:       health,
 	}
 	cluster.CaptureTraceContext(ctx)
 	created, createErr := s.managedClusterDao.Create(ctx, cluster)
@@ -383,6 +462,20 @@ func (s *sqlManagedClusterService) FindRegisteredBySubject(ctx context.Context, 
 			return nil, nil
 		}
 		return nil, errors.GeneralError("managed cluster lookup by subject failed: %s", err)
+	}
+	return cluster, nil
+}
+
+func (s *sqlManagedClusterService) FindByName(ctx context.Context, name string) (*ManagedCluster, *errors.ServiceError) {
+	if name == "" {
+		return nil, nil
+	}
+	cluster, err := s.managedClusterDao.FindByName(ctx, name)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, errors.GeneralError("managed cluster lookup by name failed: %s", err)
 	}
 	return cluster, nil
 }

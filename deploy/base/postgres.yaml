@@ -22,7 +22,10 @@ stringData:
 # generates it with scripts/gen-postgres-tls.sh (SAN
 # hypershell-postgres.<namespace>.svc.cluster.local) and hands the CA to the
 # controller through Secret hypershell-gateway-database-admin. Anyone applying
-# this manifest directly must create both Secrets first.
+# this manifest directly must create both Secrets first. The driver also
+# creates the web console's session database and login role on this server
+# and hands that connection (same CA) to the web console through Secret
+# hypershell-web-console-session-db.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

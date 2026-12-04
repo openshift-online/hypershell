@@ -16,6 +16,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/exposure"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
@@ -36,6 +37,11 @@ import (
 type ManagedClusterReconciler struct {
 	mu     sync.Mutex
 	active map[string]struct{}
+}
+
+type BootstrapAdminProvisioner interface {
+	Configured() bool
+	EnsureAdmin(context.Context, defaultworkspace.AdminSpec) error
 }
 
 func NewManagedClusterReconciler() *ManagedClusterReconciler {
@@ -109,12 +115,29 @@ func recordIncompleteFinalizationEvent(ctx context.Context, client kubernetes.In
 }
 
 type GatewayReconciler struct {
-	mu            sync.Mutex
-	active        map[string]struct{}
-	dynamicClient dynamic.Interface
-	clientset     *kubernetes.Clientset
-	grpcConn      *grpc.ClientConn
-	helmClient    *helm.ShellClient
+	// policyInterceptor, when set, renders the policy interceptor sidecar into
+	// every gateway's Helm values (OSG-CORE-19).
+	policyInterceptor PolicyInterceptorProvider
+	// policyDefaults supplies the fleet defaults the sidecar renders with; a
+	// hash change is drift past the generation gate (PLAT-PGP-08.04).
+	policyDefaults *FleetDefaultsSource
+	// policyBundle writes one gateway's current bundle before its Helm apply
+	// (PLAT-PGP-12.03); nil leaves the gateway reconcile failing, never
+	// deploying a sidecar without a bundle.
+	policyBundle func(ctx context.Context, gw *pb.Gateway, namespace string) error
+	// policyKubeOverride, when set by a test, replaces clientset for the
+	// policy-defaults drift read (clientset is a concrete type).
+	policyKubeOverride kubernetes.Interface
+	// deployedBundle is written to deployed_bundle with observed_generation after
+	// every successful provisioning pass (PLAT-DATA-34); empty leaves the field
+	// unchanged.
+	deployedBundle string
+	mu             sync.Mutex
+	active         map[string]struct{}
+	dynamicClient  dynamic.Interface
+	clientset      *kubernetes.Clientset
+	grpcConn       *grpc.ClientConn
+	helmClient     *helm.ShellClient
 	// isOpenShift is derived from the configured host platform
 	// (HYPERSHELL_CLUSTER_PLATFORM, CTRL-CORE-16), NOT from API discovery, so it
 	// stays stable through discovery failures.
@@ -138,6 +161,12 @@ type GatewayReconciler struct {
 	// sandboxRuntimeClass is the Kubernetes RuntimeClass name applied to every
 	// sandbox pod (GATEWAY_SANDBOX_RUNTIME_CLASS); empty uses the cluster default.
 	sandboxRuntimeClass string
+	// allowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
+	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
+	// integration labeling its own sandbox Pods works on a managed gateway; empty
+	// allows none (the OpenShell driver default).
+	allowedPodLabels []string
 	// operatorNamespaceLabelKey is the administrator-approved label KEY used to
 	// scope operator-mode gateways to their own tenant namespaces
 	// (GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY); empty fails operator gateways closed
@@ -151,6 +180,7 @@ type GatewayReconciler struct {
 	// by the nil-payload delete re-read (CTRL-WDEL-04). Production leaves it nil
 	// and dials grpcConn; tests inject a fake without standing up a gRPC server.
 	gatewayClientOverride pb.GatewayServiceClient
+	bootstrapAdmin        BootstrapAdminProvisioner
 }
 
 // gatewayServiceClient returns the GatewayServiceClient used for direct gRPC
@@ -161,6 +191,19 @@ func (r *GatewayReconciler) gatewayServiceClient() pb.GatewayServiceClient {
 		return r.gatewayClientOverride
 	}
 	return pb.NewGatewayServiceClient(r.grpcConn)
+}
+
+// reportDeletionFinalized tells the API server a soft-deleted gateway's teardown
+// is complete so it converges the durable delete window within budget
+// (OBS-SLI-01.03). It uses the dedicated FinalizeGatewayDeletion RPC (GTW-DEL-10),
+// NOT a DeleteGateway re-call: DeleteGateway stays denied to the control-plane
+// identity. Because more than one replica may reconcile the same delete, a
+// NotFound (another replica finalized first) is treated as success; any other
+// error is surfaced as a retryable warning rather than failing the delete.
+func (r *GatewayReconciler) reportDeletionFinalized(ctx context.Context, gatewayID string) {
+	if _, err := r.gatewayServiceClient().FinalizeGatewayDeletion(ctx, &pb.FinalizeGatewayDeletionRequest{Id: gatewayID}); err != nil && status.Code(err) != codes.NotFound {
+		slog.WarnContext(ctx, "Gateway finalized but reporting deletion complete to the API server failed; convergence will be resolved by the deadline sweep", "gateway_id", gatewayID, "error", err)
+	}
 }
 
 // rereadDeletingGateway re-reads a deleting Gateway record with the unscoped
@@ -229,10 +272,12 @@ func NewGatewayReconciler(
 	clusterID string,
 	gatewayResources *corev1.ResourceRequirements,
 	sandboxRuntimeClass string,
+	allowedPodLabels []string,
 	clusterPlatform string,
 	operatorWorkspace *helm.OperatorWorkspaceConfig,
 	operatorNamespaceLabelKey string,
 	operatorSandboxRuntimeClass string,
+	bootstrapAdmin BootstrapAdminProvisioner,
 ) (*GatewayReconciler, error) {
 	if database.AdminCredentialsDir == "" {
 		return nil, fmt.Errorf("gateway database admin credentials directory is required")
@@ -293,9 +338,11 @@ func NewGatewayReconciler(
 		clusterID:                   clusterID,
 		gatewayResources:            gatewayResources,
 		sandboxRuntimeClass:         sandboxRuntimeClass,
+		allowedPodLabels:            allowedPodLabels,
 		operatorWorkspace:           operatorWorkspace,
 		operatorNamespaceLabelKey:   operatorNamespaceLabelKey,
 		operatorSandboxRuntimeClass: operatorSandboxRuntimeClass,
+		bootstrapAdmin:              bootstrapAdmin,
 	}, nil
 }
 
@@ -342,11 +389,6 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		slog.InfoContext(ctx, "Nil-payload gateway delete re-read the deleting record; reconciling teardown from it", "gateway_id", event.ResourceID)
 		gw = reread
 	}
-	previousPhase := gw.GetPhase()
-	if event.PhaseBeforeRetry != "" {
-		previousPhase = event.PhaseBeforeRetry
-	}
-	suppressGatewayProvisionObservation(event.ResourceID, previousPhase)
 	ctx, endSpan := cpotel.StartReconcileSpan(ctx, "Gateway", event.Type.String(), gw.GetMetadata().GetTraceparent())
 	if event.Type != watcher.EventDeleted {
 		// This is the reconcile start for a (possibly new) desired generation.
@@ -376,7 +418,6 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	}()
 
 	if event.Type == watcher.EventDeleted {
-		forgetGatewayProvisionObservation(event.ResourceID)
 		var deleteErrs []error
 
 		namespace, namespaceErr := gatewayNamespace(gw)
@@ -533,6 +574,12 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		}
 
 		reconcileErr = errors.Join(deleteErrs...)
+		if reconcileErr == nil {
+			// Every Gateway-owned resource class is reclaimed (GTW-DEL-01). Report
+			// finalization complete so the API server converges the durable delete
+			// window within budget (OBS-SLI-01.03, GTW-DEL-10).
+			r.reportDeletionFinalized(ctx, event.ResourceID)
+		}
 		return reconcileErr
 	}
 
@@ -598,7 +645,17 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("reconcile Keycloak client for gateway %q: %w", gw.Name, err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
-		if isGatewayKeycloakClientStatus(gw.GetStatus()) {
+		if err := r.ensureBootstrapAdmin(ctx, event.ResourceID, gw, gw.GetNamespace()); err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonKeycloakTransient
+			reconcileErr = fmt.Errorf("ensure gateway bootstrap admin for %q: %w", gw.Name, err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		}
+		// The lightweight path must add no update traffic for a converged
+		// gateway: an unconditional write emits a watch event that schedules
+		// this same reconcile again, forming a self-triggered loop.
+		r.markBootstrapAdminReady(ctx, event.ResourceID, gw)
+		if r.keycloakClient != nil && isGatewayKeycloakClientStatus(gw.GetStatus()) {
 			if err := r.updateGatewayStatus(ctx, event.ResourceID, ""); err != nil {
 				outcome = cpotel.OutcomeRetryable
 				reason = cpotel.ReasonGRPCUnavailable
@@ -613,11 +670,46 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 			reconcileErr = fmt.Errorf("check destination TLS trust: %w", err)
 			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
 		}
-		if !needsTrustUpdate {
+		// A fleet-defaults change rolls gateway pods so the sidecar env matches
+		// the bundle (PLAT-PGP-08.04, CTRL-CORE-22.05).
+		needsDefaultsUpdate, err := r.policyDefaultsNeedUpdate(ctx, gw.GetNamespace())
+		if err != nil {
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = fmt.Errorf("check policy fleet defaults: %w", err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		}
+		// Provisioning acknowledges observed_generation at manifest apply, so a
+		// failure later in the same pass (for example a route update) leaves a
+		// converged generation behind a Failed outcome. Re-run provisioning until
+		// a pass succeeds, or the failure is reported forever (OSG-HLTH-03.08).
+		lastPassFailed := lastProvisioningPassFailed(gw)
+		if !needsTrustUpdate && !needsDefaultsUpdate && !lastPassFailed {
 			slog.DebugContext(ctx, "Gateway converged, skipping reconciliation", "gateway_id", event.ResourceID, "generation", gw.Generation)
 			outcome = cpotel.OutcomeNoop
 			return nil
 		}
+		if needsDefaultsUpdate {
+			slog.InfoContext(ctx, "Fleet policy defaults changed; re-rendering converged gateway", "gateway_id", event.ResourceID)
+		}
+		if lastPassFailed {
+			slog.InfoContext(ctx, "Last provisioning pass failed; re-provisioning converged gateway", "gateway_id", event.ResourceID, "phase", gw.GetPhase())
+		}
+	}
+
+	// A target_bundle for another bundle is applied only by a controller that
+	// runs it (PLAT-DATA-33): change nothing, leave the generation pending so a
+	// later controller of that bundle applies it, and say why.
+	if message, blocked := targetBundleBlocked(gw.GetTargetBundle(), r.deployedBundle); blocked {
+		slog.InfoContext(ctx, "Gateway target bundle is not this controller's; leaving it pending",
+			"gateway_id", event.ResourceID, "target_bundle", gw.GetTargetBundle(), "controller_bundle", r.deployedBundle)
+		if !conditionMatches(gw, gateway.ConditionGatewayDeployed, conditionStatusToProto(gateway.StatusPending), message) {
+			conditions := gateway.InitConditions()
+			gateway.SetCondition(conditions, gateway.ConditionGatewayDeployed, gateway.StatusPending, message)
+			r.updateProvisioningConditions(ctx, event.ResourceID, conditions)
+		}
+		outcome = cpotel.OutcomeNoop
+		return nil
 	}
 
 	gatewayClientID, err := gatewayKeycloakClientID(event.ResourceID, gw)
@@ -743,9 +835,19 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		IngressBaseDomain:           r.ingressBaseDomain,
 		GatewayResources:            r.gatewayResources,
 		SandboxRuntimeClass:         r.sandboxRuntimeClass,
+		AllowedPodLabels:            r.allowedPodLabels,
 		OperatorWorkspace:           r.operatorWorkspace,
 		OperatorNamespaceLabelKey:   r.operatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: r.operatorSandboxRuntimeClass,
+	}
+
+	if r.policyInterceptor != nil {
+		pi, piErr := r.policyInterceptor(ctx, event.ResourceID, namespace, gwConfig.WorkspaceMode)
+		if piErr != nil {
+			return fmt.Errorf("policy interceptor values for gateway %s: %w", event.ResourceID, piErr)
+		}
+		opts.PolicyInterceptor = pi
+		opts.EnsurePolicyBundle = r.policyBundleWriter(gw)
 	}
 
 	conditions := gateway.InitConditions()
@@ -762,20 +864,26 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		var renderErr *gateway.ConfigValidationError
 		if errors.As(err, &renderErr) {
 			failReason := fmt.Sprintf("generated configuration validation failed: %v", renderErr.Err)
-			if failedGateway := r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseFailed), failReason); failedGateway != nil {
-				observeGatewayProvisionFailure(ctx, event.ResourceID)
-			}
+			r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseFailed), failReason)
 			slog.ErrorContext(ctx, "Gateway generated configuration invalid", "gateway_name", gw.Name, "namespace", namespace, "error", renderErr.Err)
 			outcome = cpotel.OutcomeFailed
 			reason = cpotel.ReasonInvalidConfig
 		} else if r.updateGatewayPhase(ctx, event.ResourceID, string(gatewayhealth.PhaseFailed)) {
-			observeGatewayProvisionFailure(ctx, event.ResourceID)
 			outcome = cpotel.OutcomeFailed
 			reason = cpotel.ReasonUnknown
 		}
 		reconcileErr = fmt.Errorf("reconcile gateway %s: %w", gw.Name, err)
 		return reconcileErr
 	}
+	if err := r.ensureBootstrapAdmin(ctx, event.ResourceID, gw, namespace); err != nil {
+		outcome = cpotel.OutcomeRetryable
+		reason = cpotel.ReasonKeycloakTransient
+		reconcileErr = fmt.Errorf("ensure gateway bootstrap admin for %q: %w", gw.Name, err)
+		return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+	}
+	// Full provisioning reset every condition to Pending above (InitConditions),
+	// so the event snapshot is stale here: always write.
+	r.markBootstrapAdminReady(ctx, event.ResourceID, nil)
 
 	// Step 5: GatewayHealthy
 	gateway.SetCondition(conditions, gateway.ConditionGatewayHealthy, gateway.StatusInProgress, "")
@@ -855,9 +963,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		gateway.SetCondition(conditions, gateway.ConditionGatewayHealthy, gateway.StatusComplete, "")
 		r.updateProvisioningConditions(ctx, event.ResourceID, conditions)
 		// The observation guard rejects work that started in Running or Degraded.
-		if runningGateway := r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseRunning), gatewayhealth.StatusHealthy); runningGateway != nil {
-			observeGatewayProvisionSuccess(ctx, runningGateway)
-		}
+		r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseRunning), gatewayhealth.StatusHealthy)
 		slog.InfoContext(ctx, "Gateway provisioned and route ready", "gateway_name", gw.Name, "namespace", namespace)
 	} else {
 		// Route gate not yet passed: hold at Provisioning. The continuous health
@@ -1269,7 +1375,7 @@ func conditionStatusToProto(s string) pb.ProvisioningConditionStatus {
 }
 
 func (r *GatewayReconciler) updateProvisioningConditions(ctx context.Context, gatewayID string, conditions []gateway.ProvisioningCondition) {
-	client := pb.NewGatewayServiceClient(r.grpcConn)
+	client := r.gatewayServiceClient()
 	pbConditions := make([]*pb.ProvisioningCondition, len(conditions))
 	for i, c := range conditions {
 		pbConditions[i] = &pb.ProvisioningCondition{
@@ -1403,11 +1509,7 @@ func consoleRouteConfig(gw *pb.Gateway) gateway.RouteConfig {
 // only writer of observed_generation, via the same gRPC back-channel used for
 // phase/status/route_address.
 func (r *GatewayReconciler) updateObservedGeneration(ctx context.Context, gatewayID string, generation int64) {
-	client := pb.NewGatewayServiceClient(r.grpcConn)
-	_, err := client.UpdateGateway(ctx, &pb.UpdateGatewayRequest{
-		Id:                 gatewayID,
-		ObservedGeneration: &generation,
-	})
+	_, err := r.gatewayServiceClient().UpdateGateway(ctx, convergedUpdateRequest(gatewayID, generation, r.deployedBundle))
 	if err != nil {
 		// Intentional soft failure: the gateway stays unconverged (observed_generation
 		// unchanged) and re-applies on the next watch event, so no work is lost.
@@ -1501,6 +1603,53 @@ func (r *GatewayReconciler) persistGeneratedOIDC(ctx context.Context, gatewayID 
 	return snapshot, nil
 }
 
+func (r *GatewayReconciler) ensureBootstrapAdmin(ctx context.Context, gatewayID string, gw *pb.Gateway, namespace string) error {
+	if r.bootstrapAdmin == nil || !r.bootstrapAdmin.Configured() {
+		return nil
+	}
+	clientID, err := gatewayKeycloakClientID(gatewayID, gw)
+	if err != nil {
+		return err
+	}
+	var oidcConfig gateway.OIDCConfig
+	if gw.GetOidc() != "" {
+		if err := json.Unmarshal([]byte(gw.GetOidc()), &oidcConfig); err != nil {
+			return fmt.Errorf("parse persisted OIDC config: %w", err)
+		}
+	}
+	return r.bootstrapAdmin.EnsureAdmin(ctx, defaultworkspace.AdminSpec{
+		GatewayID: gatewayID, GatewayNamespace: namespace,
+		Issuer: oidcConfig.Issuer, GatewayClientID: clientID,
+	})
+}
+
+// markBootstrapAdminReady records DefaultWorkspaceBootstrapReady as Complete.
+// When current is non-nil and already reports the condition Complete, it
+// skips the write. The API server merges conditions monotonically within a
+// generation, so a Complete value in a fresh snapshot cannot be stale for the
+// same generation. Pass nil when this pass itself reset the conditions.
+func (r *GatewayReconciler) markBootstrapAdminReady(ctx context.Context, gatewayID string, current *pb.Gateway) {
+	if r.bootstrapAdmin == nil || !r.bootstrapAdmin.Configured() {
+		return
+	}
+	if current != nil && bootstrapReadyComplete(current) {
+		return
+	}
+	r.updateProvisioningConditions(ctx, gatewayID, []gateway.ProvisioningCondition{{
+		Type:            gateway.ConditionDefaultWorkspaceBootstrapReady,
+		ConditionStatus: gateway.StatusComplete,
+	}})
+}
+
+func bootstrapReadyComplete(gw *pb.Gateway) bool {
+	for _, c := range gw.GetProvisioningConditions() {
+		if c.GetType() == gateway.ConditionDefaultWorkspaceBootstrapReady {
+			return c.GetConditionStatus() == pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE
+		}
+	}
+	return false
+}
+
 type StubGatewayReconciler struct{}
 
 func NewStubGatewayReconciler() *StubGatewayReconciler {
@@ -1510,4 +1659,20 @@ func NewStubGatewayReconciler() *StubGatewayReconciler {
 func (r *StubGatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.Gateway]) error {
 	slog.InfoContext(ctx, "Stub reconciling Gateway", "gateway_id", event.ResourceID, "event_type", event.Type)
 	return nil
+}
+
+// lastProvisioningPassFailed reports whether the stored Gateway records a failed
+// provisioning pass: phase Failed or any provisioning condition Failed
+// (OSG-HLTH-03.08). Once a re-run succeeds, the health reconciler sets the
+// conditions to Complete (OSG-HLTH-03), so this stops reopening the gate.
+func lastProvisioningPassFailed(gw *pb.Gateway) bool {
+	if gw.GetPhase() == string(gatewayhealth.PhaseFailed) {
+		return true
+	}
+	for _, c := range gw.GetProvisioningConditions() {
+		if c.GetConditionStatus() == pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_FAILED {
+			return true
+		}
+	}
+	return false
 }

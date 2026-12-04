@@ -32,12 +32,13 @@ type gatewayGRPCHandler struct {
 	clusterSubjects   pkgrbac.RegisteredClusterResolver
 	dedicatedRoute    dedicatedRouteAuthorizer
 	operatorWorkspace operatorWorkspaceAuthorizer
+	clusterTargeting  clusterTargetingAuthorizer
 	placement         PlacementResolver
 	sandboxEvents     sandboxEvents.SandboxEventStore
 }
 
-func NewGatewayGRPCHandler(svc GatewayService, generic services.GenericService, brokerFunc func() *pkgserver.EventBroker, clusters RegisteredClusterLookup, clusterSubjects pkgrbac.RegisteredClusterResolver, dedicatedRoute dedicatedRouteAuthorizer, operatorWorkspace operatorWorkspaceAuthorizer, placement ...PlacementResolver) pb.GatewayServiceServer {
-	h := &gatewayGRPCHandler{service: svc, generic: generic, brokerFunc: brokerFunc, clusters: clusters, clusterSubjects: clusterSubjects, dedicatedRoute: dedicatedRoute, operatorWorkspace: operatorWorkspace}
+func NewGatewayGRPCHandler(svc GatewayService, generic services.GenericService, brokerFunc func() *pkgserver.EventBroker, clusters RegisteredClusterLookup, clusterSubjects pkgrbac.RegisteredClusterResolver, dedicatedRoute dedicatedRouteAuthorizer, operatorWorkspace operatorWorkspaceAuthorizer, clusterTargeting clusterTargetingAuthorizer, placement ...PlacementResolver) pb.GatewayServiceServer {
+	h := &gatewayGRPCHandler{service: svc, generic: generic, brokerFunc: brokerFunc, clusters: clusters, clusterSubjects: clusterSubjects, dedicatedRoute: dedicatedRoute, operatorWorkspace: operatorWorkspace, clusterTargeting: clusterTargeting}
 	if len(placement) > 0 {
 		h.placement = placement[0]
 	}
@@ -199,10 +200,25 @@ func (h *gatewayGRPCHandler) CreateGateway(ctx context.Context, req *pb.CreateGa
 		return nil, status.Error(codes.InvalidArgument, "a gateway must be created with either a cluster_id (pinned) or a placement selector (late-bound)")
 	}
 
+	// Pinning by cluster_id skips the capability checks a selector applies, so a user
+	// caller needs gateway:cluster-targeting (platform:admin includes it). The gate
+	// runs before the cluster is resolved; a control-plane write bypasses it and an
+	// import is denied (SEC-RBAC-34).
+	if svcErr := h.clusterTargeting.authorizePin(ctx, hasCluster); svcErr != nil {
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
+
 	phase := req.Phase
 	statusField := req.Status
 	var placementJSON *string
 	if hasPlacement {
+		// A managed-cluster/<name> token or a required purpose/ label chooses the
+		// cluster, so it needs gateway:cluster-targeting. The gate is body-dependent,
+		// so it runs here at the create boundary, before the selector is validated or
+		// resolved, and rejects other callers with PermissionDenied (SEC-RBAC-33/35).
+		if svcErr := h.clusterTargeting.authorizePlacement(ctx, intent); svcErr != nil {
+			return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		}
 		if h.placement == nil {
 			return nil, status.Error(codes.FailedPrecondition, "gateway placement resolver is unavailable")
 		}
@@ -330,6 +346,11 @@ func (h *gatewayGRPCHandler) UpdateGateway(ctx context.Context, req *pb.UpdateGa
 	// Only a change of cluster_id is validated (see the REST Patch handler):
 	// status write-backs that re-send the stored value are not reassignments.
 	if req.ClusterId != nil && *req.ClusterId != gateway.ClusterId {
+		// A reassignment is a pin: gate it to gateway:cluster-targeting before the cluster is
+		// resolved (SEC-RBAC-34). The service field policy remains the backstop.
+		if svcErr := h.clusterTargeting.authorizePin(ctx, true); svcErr != nil {
+			return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		}
 		if svcErr := validateClusterReference(ctx, h.clusters, *req.ClusterId); svcErr != nil {
 			return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 		}
@@ -404,6 +425,11 @@ func (h *gatewayGRPCHandler) UpdateGateway(ctx context.Context, req *pb.UpdateGa
 	// SetActiveSandboxCount so this whole-row replace cannot clobber it.
 	if req.ObservedGeneration != nil {
 		gateway.ObservedGeneration = *req.ObservedGeneration
+	}
+	// deployed_bundle is control-plane-observed (PLAT-DATA-34): the field policy
+	// rejects a user or import change of it.
+	if req.DeployedBundle != nil {
+		gateway.DeployedBundle = req.DeployedBundle
 	}
 	result, svcErr := h.service.Replace(ctx, gateway)
 	if svcErr != nil {
@@ -524,6 +550,11 @@ func (h *gatewayGRPCHandler) DeleteGateway(ctx context.Context, req *pb.DeleteGa
 	// no-op, so per-gateway RBAC delete over gRPC is unaffected.
 	gateway, svcErr := h.service.Get(ctx, req.Id)
 	if svcErr != nil {
+		// DeleteGateway only requests a deletion; it is not the finalization signal.
+		// The control plane reports finalization complete through the dedicated
+		// FinalizeGatewayDeletion RPC (GTW-DEL-10), which the control-plane identity
+		// is authorized for only on an own-cluster tombstone, so DeleteGateway can
+		// stay denied to it. A missing gateway here is therefore a clean NotFound.
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
 	if gateway == nil {
@@ -537,6 +568,44 @@ func (h *gatewayGRPCHandler) DeleteGateway(ctx context.Context, req *pb.DeleteGa
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
 	return &pb.DeleteGatewayResponse{}, nil
+}
+
+// FinalizeGatewayDeletion is the control plane's finalization-completion signal
+// (GTW-DEL-10): once it has reclaimed every Gateway-owned resource for a
+// soft-deleted Gateway, it calls this to converge the durable delete window
+// (OBS-SLI-01.03) within budget. It finalizes exactly the named Gateway and does
+// nothing else; it is NOT a general delete, and the control-plane identity stays
+// denied DeleteGateway. Behaviour is resolved from the Gateway's state using an
+// unscoped lookup, because a tombstone is not found by the normal lookup:
+//   - tombstone (soft-deleted): finalize (idempotent -> success even if already
+//     finalized or removed);
+//   - live (not soft-deleted): FailedPrecondition, the Gateway is left unaltered;
+//   - unknown id: NotFound (the caller treats it as success: another replica
+//     finalized first).
+func (h *gatewayGRPCHandler) FinalizeGatewayDeletion(ctx context.Context, req *pb.FinalizeGatewayDeletionRequest) (*pb.FinalizeGatewayDeletionResponse, error) {
+	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
+		return nil, err
+	}
+
+	gateway, svcErr := h.service.GetUnscoped(ctx, req.Id)
+	if svcErr != nil {
+		if svcErr.Is404() {
+			return nil, status.Errorf(codes.NotFound, "gateway %s not found", req.Id)
+		}
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
+	if gateway == nil {
+		return nil, status.Errorf(codes.NotFound, "gateway %s not found", req.Id)
+	}
+	if !gateway.DeletedAt.Valid {
+		// A live Gateway is finalized only after its deletion has been requested.
+		return nil, status.Errorf(codes.FailedPrecondition, "gateway %s is not deleted", req.Id)
+	}
+
+	if finErr := h.service.FinalizeDeletion(ctx, req.Id); finErr != nil {
+		return nil, grpcutil.ServiceErrorToGRPC(finErr)
+	}
+	return &pb.FinalizeGatewayDeletionResponse{}, nil
 }
 
 func (h *gatewayGRPCHandler) ListGateways(ctx context.Context, req *pb.ListGatewaysRequest) (*pb.ListGatewaysResponse, error) {

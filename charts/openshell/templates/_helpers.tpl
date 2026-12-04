@@ -355,7 +355,7 @@ Name of the Secret holding gateway-minted sandbox JWT signing material.
 gRPC endpoint sandbox pods use to call back into the gateway. An explicit
 .Values.server.grpcEndpoint is used verbatim. Otherwise it is derived from
 the in-cluster Service DNS, release namespace, service port, and disableTls
-flag - so the default value works for any release name or namespace without
+flag — so the default value works for any release name or namespace without
 override.
 */}}
 {{/*
@@ -783,7 +783,7 @@ Validate chart values that Helm would otherwise accept silently.
 {{- fail "postgres.enabled was removed; the OpenShell chart no longer deploys PostgreSQL. Provision PostgreSQL separately and set server.externalDbSecret to a Secret containing a PostgreSQL URI." -}}
 {{- end -}}
 {{- if and .Values.certManager.serverIssuerRef.name (not .Values.certManager.enabled) -}}
-{{- fail "certManager.serverIssuerRef.name is set but certManager.enabled is false - the external server certificate, its Secret mount, and the gateway TLS configuration all require cert-manager to be enabled. Set certManager.enabled=true or remove certManager.serverIssuerRef.name." -}}
+{{- fail "certManager.serverIssuerRef.name is set but certManager.enabled is false — the external server certificate, its Secret mount, and the gateway TLS configuration all require cert-manager to be enabled. Set certManager.enabled=true or remove certManager.serverIssuerRef.name." -}}
 {{- end -}}
 {{- if not (or (eq $workloadKind "statefulset") (eq $workloadKind "deployment")) -}}
 {{- fail "workload.kind must be one of: statefulset, deployment." -}}

@@ -652,6 +652,54 @@ tools and permissions, and the recovery procedure SHALL be documented.
 - WHEN it runs
 - THEN it exercises the harness hooks without invoking the local dispatcher
 
+### Requirement: SDLC-HOOK-15 -- Rollout Compatibility With External Prerequisites
+
+Before returning a completed code implementation, the agent SHALL verify that
+deploying the application change on its own preserves startup, readiness, and
+existing user flows in each rollout target. The check SHALL include deployment
+manifests and the configuration and resources already available in the target.
+For a change that introduces an external prerequisite, the agent SHALL verify
+existing behavior with the prerequisite absent and the new behavior with it
+present. A compatible default MAY keep the new feature off or continue the
+existing behavior until the prerequisite is available.
+
+When fulfilling the issue requires a breaking rollout, the implementation agent
+SHALL return a blocked result and, in write mode, put or keep the linked PR in
+draft. The result SHALL include a human rollout handoff that identifies the
+affected deployments and flows, the external prerequisite, the rollout order,
+verification, and rollback. Code review SHALL independently verify rollout
+compatibility for the reviewed PR head. An incompatible deployment SHALL
+produce a rejected review with the reason and the required human action in its
+comment. The existing rejection transition SHALL withhold automatic merge
+approval.
+
+#### Scenario: SDLC-HOOK-15.01 -- A safe default preserves the existing deployment
+
+- GIVEN a feature that requires a service provisioned outside HyperShell
+- WHEN the implementation is tested before and after the service is available
+- THEN the default application and manifests SHALL preserve startup, readiness,
+  and existing user flows with the service absent
+- AND the new feature SHALL work when enabled with the service present
+
+#### Scenario: SDLC-HOOK-15.02 -- An unavoidable breaking rollout requires human review
+
+- GIVEN an issue that requires a deployment change that cannot start until an
+  external Secret has been provisioned
+- WHEN code implementation determines that a compatible default cannot satisfy
+  the issue
+- THEN the linked PR SHALL be held in draft and the result SHALL be blocked
+- AND the handoff SHALL explain the prerequisite and the rollout order,
+  verification, and rollback for the human coordinating the change
+
+#### Scenario: SDLC-HOOK-15.03 -- Green CI is insufficient for an incompatible rollout
+
+- GIVEN a ready PR with green CI and a required dependency present in CI but
+  absent from an existing rollout target
+- WHEN code review finds that the application cannot deploy on its own
+- THEN the review SHALL return a rejected result with the required human action
+- AND the trusted post-script SHALL remove any PR queue approval under the
+  existing rejection transition
+
 ---
 
 ## Acceptance Criteria

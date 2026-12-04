@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
 BUILDER = ('registry.access.redhat.com/hi/python@sha256:'
-           '0da78c701c368decae8777dee35387d07456c639278a4ea9f9dbfa56dc675ee7')
+           '10ed0d7bbc96458cd2112e8b4b5ec77bc364a35e7aba4241b38fc75ba7ba4e73')
 COMMON = ['bash', 'coreutils', 'git-core', 'curl', 'jq', 'tar', 'gzip', 'unzip',
           'findutils', 'diffutils', 'patch', 'which', 'ca-certificates', 'python3', 'libstdc++',
           'openssl']

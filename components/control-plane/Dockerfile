@@ -77,22 +77,29 @@ RUN cover_flags=""; \
   cd components/control-plane && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod ${cover_flags} -ldflags="-s -w \
     -X github.com/openshift-online/hypershell/components/control-plane/pkg/version.Version=${GIT_VERSION} \
     -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
-    -o /workspace/hypershell-controller ./cmd/hypershell-controller
+    -o /workspace/hypershell-controller ./cmd/hypershell-controller && \
+  CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod ${cover_flags} -ldflags="-s -w \
+    -X github.com/openshift-online/hypershell/components/control-plane/pkg/version.Version=${GIT_VERSION} \
+    -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
+    -o /workspace/hypershell-policy-interceptor ./cmd/hypershell-policy-interceptor
 
 # Package Helm chart from the vendored source tree in charts/openshell.
 # The chart source is committed to the repository (no network access needed),
 # which is required for Konflux hermetic builds. When bumping OPENSHELL_VERSION,
 # update charts/openshell/ by extracting the chart from the new upstream tag.
-# The vendored Chart.yaml carries version 0.0.0, so stamp the package with the
-# OpenShell release: the chart version is OPENSHELL_TAG without its leading "v"
-# (SemVer, checked by scripts/sync_openshell_version.py) and the app version is
-# OPENSHELL_TAG itself. `helm list` and `helm history` then name the bundle each
-# gateway release was applied from (OSG-HELM-02.02). OPENSHELL_TAG is declared
-# and checked non-empty earlier in this stage.
+#
+# The committed Chart.yaml keeps upstream's 0.0.0 placeholders (it is replaced
+# wholesale on every bump), so the build stamps the real version from
+# OPENSHELL_TAG (OSG-HELM-07, CICD-IMG-07): version is the tag without its
+# leading "v" plus "+hs" SemVer build metadata marking the HyperShell-local
+# chart patches (v0.1.10-rhaiv.0 -> 0.1.10-rhaiv.0+hs); appVersion is the tag.
+# The control plane sets every rendered image explicitly, so appVersion never
+# becomes an image tag (OSG-HELM-07.02).
 COPY charts/openshell /tmp/chart-source/openshell
 RUN mkdir -p /workspace/charts && \
-    helm package /tmp/chart-source/openshell --destination /workspace/charts/ \
-      --version "${OPENSHELL_TAG#v}" --app-version "${OPENSHELL_TAG}" && \
+    helm package /tmp/chart-source/openshell \
+      --version "${OPENSHELL_TAG#v}+hs" --app-version "${OPENSHELL_TAG}" \
+      --destination /workspace/charts/ && \
     mv /workspace/charts/*.tgz /workspace/charts/openshell.tgz
 
 FROM registry.access.redhat.com/hi/static:1787099997@sha256:3d43712a61ce01c7049e983e7f4c4609aaad7582c7bbd930b57372f82c446f98 AS static-amd64
@@ -100,6 +107,9 @@ FROM registry.access.redhat.com/hi/static:1787099997@sha256:2ccd532da5e8868a92f4
 FROM static-${TARGETARCH}
 
 COPY --from=builder --chown=1001:0 /workspace/hypershell-controller /usr/local/bin/
+# The policy interceptor sidecar (PLAT-PGP-09) ships in this image as a second
+# binary; the controller runs it in each gateway pod at its own image digest.
+COPY --from=builder --chown=1001:0 /workspace/hypershell-policy-interceptor /usr/local/bin/
 COPY --from=builder --chown=1001:0 /workspace/charts/ /charts/
 COPY --from=builder --chown=1001:0 /workspace/helm-runtime /usr/local/bin/helm
 

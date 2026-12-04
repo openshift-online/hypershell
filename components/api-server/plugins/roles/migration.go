@@ -188,6 +188,14 @@ var builtInRoleSeeds = []roleSeed{
 		},
 	},
 	{
+		Name:        RoleGatewayClusterTargeting,
+		DisplayName: gatewayClusterTargetingDisplayName,
+		Description: gatewayClusterTargetingDescription,
+		Permissions: map[string]interface{}{
+			"gateways": []string{"target_cluster"},
+		},
+	},
+	{
 		Name:        RoleCIFederationAdmin,
 		DisplayName: "CI Federation Administrator",
 		Description: "Authorizes registering CI OIDC forges (ci_providers) and nothing else; a least-privilege alternative to platform:admin for the CI-federation seeder.",
@@ -201,6 +209,15 @@ var builtInRoleSeeds = []roleSeed{
 		Description: "Narrow bootstrap role: authorizes creating and deleting a global ci-federation:admin RoleBinding and nothing else (SEC-RBAC-23). Lets gitops grant the CI-federation seeder its ci_providers authorization declaratively without platform:admin.",
 		Permissions: map[string]interface{}{
 			"role_bindings": []string{"create", "delete"},
+		},
+	},
+	{
+		Name:        RolePlatformPolicyAdmin,
+		DisplayName: "Platform Policy Administrator",
+		Description: "Authorizes PlatformGatewayPolicy administration (platform_gateway_policies and the platform_policy_settings enforcement toggle) and nothing else (SEC-RBAC-30); a least-privilege alternative to platform:admin for an IT or security group.",
+		Permissions: map[string]interface{}{
+			"platform_gateway_policies": []string{"create", "read", "update", "delete"},
+			"platform_policy_settings":  []string{"read", "update"},
 		},
 	},
 	{
@@ -483,6 +500,60 @@ func migrationAddGatewayOperatorWorkspaceCreatorRole() *gormigrate.Migration {
 	}
 }
 
+const (
+	gatewayClusterTargetingDisplayName = "Gateway Cluster Targeting"
+	gatewayClusterTargetingDescription = "Allows sending a gateway to a chosen cluster at create: pinning by cluster_id, the managed-cluster/<name> selector, and requiring purpose/ labels. Ordinary creators place by capability selector only."
+)
+
+// migrationAddGatewayClusterTargetingRole seeds the gateway:cluster-targeting
+// built-in role idempotently (SEC-RBAC-34). It is a platform-wide (global-scope)
+// entitlement that gates choosing a gateway's cluster at create. Like
+// gateway:dedicated-route-creator it is JWT-synced (assigned through the identity
+// provider), and no existing binding is touched. Re-running is safe: an existing
+// row short-circuits.
+func migrationAddGatewayClusterTargetingRole() *gormigrate.Migration {
+	type Role struct {
+		db.Model
+		Name        string `gorm:"uniqueIndex"`
+		DisplayName *string
+		Description *string
+		Permissions *string `gorm:"type:jsonb"`
+		BuiltIn     bool
+	}
+
+	return &gormigrate.Migration{
+		ID: "2026112512000001",
+		Migrate: func(tx *gorm.DB) error {
+			var existing Role
+			lookupErr := tx.Where("name = ?", RoleGatewayClusterTargeting).First(&existing).Error
+			if lookupErr == nil {
+				return nil
+			}
+			if !stderrors.Is(lookupErr, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("look up role %s: %w", RoleGatewayClusterTargeting, lookupErr)
+			}
+			permJSON, err := json.Marshal(map[string]interface{}{"gateways": []string{"target_cluster"}})
+			if err != nil {
+				return fmt.Errorf("marshal permissions for %s: %w", RoleGatewayClusterTargeting, err)
+			}
+			permStr := string(permJSON)
+			displayName := gatewayClusterTargetingDisplayName
+			description := gatewayClusterTargetingDescription
+			return tx.Create(&Role{
+				Model:       db.Model{ID: api.NewID()},
+				Name:        RoleGatewayClusterTargeting,
+				DisplayName: &displayName,
+				Description: &description,
+				Permissions: &permStr,
+				BuiltIn:     true,
+			}).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Where("name = ?", RoleGatewayClusterTargeting).Delete(&Role{}).Error
+		},
+	}
+}
+
 // migrationAddCIFederationAdminRole seeds the ci-federation:admin built-in role
 // idempotently (SEC-RBAC-21). It is a platform-wide (global-scope) entitlement
 // that authorizes only the ci_providers ext kind; it is deliberately narrower
@@ -653,6 +724,61 @@ func migrationAddFleetReaderRole() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Where("name = ?", RoleFleetReader).Delete(&Role{}).Error
+		},
+	}
+}
+
+// migrationAddPlatformPolicyAdminRole seeds the platform-policy:admin built-in
+// role idempotently (SEC-RBAC-30), mirroring the ci-federation:admin seed
+// (SEC-RBAC-21). It is a platform-wide (global-scope) entitlement granted through
+// the RoleBinding API by a platform:admin, not JWT-synced. This migration only
+// seeds the role record; no existing binding is touched. Re-running is safe: an
+// existing row short-circuits.
+func migrationAddPlatformPolicyAdminRole() *gormigrate.Migration {
+	type Role struct {
+		db.Model
+		Name        string `gorm:"uniqueIndex"`
+		DisplayName *string
+		Description *string
+		Permissions *string `gorm:"type:jsonb"`
+		BuiltIn     bool
+	}
+
+	return &gormigrate.Migration{
+		ID: "2026112310000003",
+		Migrate: func(tx *gorm.DB) error {
+			var existing Role
+			lookupErr := tx.Where("name = ?", RolePlatformPolicyAdmin).First(&existing).Error
+			if lookupErr == nil {
+				return nil
+			}
+			if !stderrors.Is(lookupErr, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("look up role %s: %w", RolePlatformPolicyAdmin, lookupErr)
+			}
+			permissions := map[string]interface{}{
+				"platform_gateway_policies": []string{"create", "read", "update", "delete"},
+				"platform_policy_settings":  []string{"read", "update"},
+			}
+			permJSON, err := json.Marshal(permissions)
+			if err != nil {
+				return fmt.Errorf("marshal permissions for %s: %w", RolePlatformPolicyAdmin, err)
+			}
+			permStr := string(permJSON)
+			displayName := "Platform Policy Administrator"
+			// Kept identical to the builtInRoleSeeds entry.
+			description := "Authorizes PlatformGatewayPolicy administration (platform_gateway_policies and the platform_policy_settings enforcement toggle) and nothing else (SEC-RBAC-30); a least-privilege alternative to platform:admin for an IT or security group."
+			role := Role{
+				Model:       db.Model{ID: api.NewID()},
+				Name:        RolePlatformPolicyAdmin,
+				DisplayName: &displayName,
+				Description: &description,
+				Permissions: &permStr,
+				BuiltIn:     true,
+			}
+			return tx.Create(&role).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Where("name = ?", RolePlatformPolicyAdmin).Delete(&Role{}).Error
 		},
 	}
 }
