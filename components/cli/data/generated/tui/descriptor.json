@@ -1460,6 +1460,12 @@
           "type": "string"
         },
         {
+          "property": "service_account_id",
+          "label": "SERVICE ACCOUNT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "user_id",
           "label": "USER ID",
           "priority": 0,
@@ -2280,6 +2286,471 @@
         "get"
       ],
       "getOperationId": "getMetadata",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/disable:#/schemas/PlatformServiceAccount",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "disablePlatformServiceAccount"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/enable:#/schemas/PlatformServiceAccount",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "enablePlatformServiceAccount"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccountOwner",
+      "label": "PlatformServiceAccountOwner",
+      "defaultSort": "created_at",
+      "columns": [
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "listPlatformServiceAccountOwners"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "listPlatformServiceAccountOwners",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret:#/schemas/PlatformServiceAccountSecretResponse",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccountSecretResponse",
+      "label": "PlatformServiceAccountSecretResponse",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "regeneratePlatformServiceAccountSecret"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts:#/schemas/PlatformServiceAccount",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "createPlatformServiceAccount",
+        "listPlatformServiceAccounts"
+      ],
+      "capabilities": [
+        "create",
+        "list"
+      ],
+      "listOperationId": "listPlatformServiceAccounts",
       "source": {}
     },
     {
@@ -3648,6 +4119,12 @@
           "type": "string"
         },
         {
+          "property": "service_account_id",
+          "label": "SERVICE ACCOUNT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "user_id",
           "label": "USER ID",
           "priority": 0,
@@ -4101,6 +4578,150 @@
       "source": {}
     },
     {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:#/schemas/PlatformServiceAccountOwner",
+      "kind": "item",
+      "schemaRef": "#/schemas/PlatformServiceAccountOwner",
+      "label": "PlatformServiceAccountOwner",
+      "defaultSort": "created_at",
+      "columns": [
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "addPlatformServiceAccountOwner",
+        "removePlatformServiceAccountOwner"
+      ],
+      "capabilities": [
+        "delete",
+        "update"
+      ],
+      "source": {}
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "kind": "item",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "deletePlatformServiceAccount",
+        "getPlatformServiceAccount",
+        "updatePlatformServiceAccount"
+      ],
+      "capabilities": [
+        "delete",
+        "get",
+        "update"
+      ],
+      "getOperationId": "getPlatformServiceAccount",
+      "source": {}
+    },
+    {
       "id": "item:/api/hypershell/v1/role_bindings/{id}:#/schemas/RoleBinding",
       "kind": "item",
       "schemaRef": "#/schemas/RoleBinding",
@@ -4320,6 +4941,73 @@
     }
   ],
   "operations": [
+    {
+      "id": "addPlatformServiceAccountOwner",
+      "method": "PUT",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners/"
+        },
+        {
+          "parameter": "user_id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        },
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "User ID of the owner"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "update"
+      ],
+      "summary": "Add an owner",
+      "presentation": {}
+    },
     {
       "id": "changeGatewayAccessRole",
       "method": "PATCH",
@@ -5328,6 +6016,66 @@
         "create"
       ],
       "summary": "Create a platform gateway policy (always stored in audit mode)",
+      "presentation": {}
+    },
+    {
+      "id": "createPlatformServiceAccount",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "cost_center",
+            "type": "string",
+            "required": false,
+            "description": "Cost center the account's gateway costs are reported under"
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Create a platform service account",
       "presentation": {}
     },
     {
@@ -6554,6 +7302,65 @@
       }
     },
     {
+      "id": "deletePlatformServiceAccount",
+      "method": "DELETE",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202",
+        "204"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "delete"
+      ],
+      "summary": "Delete a platform service account",
+      "presentation": {
+        "confirmation": {
+          "title": "Delete",
+          "message": "Delete a platform service account?",
+          "destructive": true
+        }
+      }
+    },
+    {
       "id": "deleteProviderBinding",
       "method": "DELETE",
       "pathParts": [
@@ -6944,6 +7751,118 @@
           "destructive": true
         }
       }
+    },
+    {
+      "id": "disablePlatformServiceAccount",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/disable"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200",
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Stop the account from obtaining tokens",
+      "presentation": {}
+    },
+    {
+      "id": "enablePlatformServiceAccount",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/enable"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200",
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Let a disabled account obtain tokens again",
+      "presentation": {}
     },
     {
       "id": "evaluatePlatformGatewayPolicy",
@@ -7678,6 +8597,58 @@
       "presentation": {}
     },
     {
+      "id": "getPlatformServiceAccount",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Get a platform service account",
+      "presentation": {}
+    },
+    {
       "id": "getProviderBinding",
       "method": "GET",
       "pathParts": [
@@ -8185,6 +9156,12 @@
             ]
           },
           {
+            "name": "service_account_id",
+            "type": "string",
+            "required": false,
+            "description": "ID of a PlatformServiceAccount to grant the role to, in place of username"
+          },
+          {
             "name": "skip_default_workspace_bootstrap",
             "type": "boolean",
             "required": false,
@@ -8200,7 +9177,7 @@
           {
             "name": "username",
             "type": "string",
-            "required": true
+            "required": false
           }
         ]
       },
@@ -9365,6 +10342,182 @@
       "presentation": {}
     },
     {
+      "id": "listPlatformServiceAccountOwners",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List the owners of a platform service account",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformServiceAccounts",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "default": 20
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "enum": [
+            "provisioning",
+            "ready",
+            "degraded",
+            "disabled",
+            "deleting",
+            "error"
+          ]
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Case-insensitive literal match against name, client ID, or subject"
+        },
+        {
+          "name": "cost_center",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Exact cost center to filter by"
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "enum": [
+            "name",
+            "status",
+            "created_at"
+          ],
+          "default": "created_at"
+        },
+        {
+          "name": "order",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "default": "desc"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List platform service accounts",
+      "presentation": {}
+    },
+    {
       "id": "listProviderBindings",
       "method": "GET",
       "pathParts": [
@@ -10157,6 +11310,61 @@
       "presentation": {}
     },
     {
+      "id": "regeneratePlatformServiceAccountSecret",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/regenerate_secret"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Replace the client secret",
+      "presentation": {}
+    },
+    {
       "id": "registerManagedCluster",
       "method": "POST",
       "pathParts": [
@@ -10218,6 +11426,77 @@
       ],
       "summary": "Self-register a control plane as a managed cluster",
       "presentation": {}
+    },
+    {
+      "id": "removePlatformServiceAccountOwner",
+      "method": "DELETE",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners/"
+        },
+        {
+          "parameter": "user_id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        },
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "User ID of the owner"
+        }
+      ],
+      "response": {},
+      "successStatuses": [
+        "204"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "delete"
+      ],
+      "summary": "Remove an owner",
+      "presentation": {
+        "confirmation": {
+          "title": "Delete",
+          "message": "Remove an owner?",
+          "destructive": true
+        }
+      }
     },
     {
       "id": "revokeGatewayAccess",
@@ -11145,6 +12424,81 @@
       "presentation": {}
     },
     {
+      "id": "updatePlatformServiceAccount",
+      "method": "PATCH",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "cost_center",
+            "type": "string",
+            "required": false,
+            "description": "An empty string clears the cost center"
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "An empty string clears the description"
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "update"
+      ],
+      "summary": "Change the name, description or cost center",
+      "presentation": {}
+    },
+    {
       "id": "updateProviderBinding",
       "method": "PATCH",
       "pathParts": [
@@ -11923,6 +13277,23 @@
       "navigable": true
     },
     {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts:#/schemas/PlatformServiceAccount-\u003eitem:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount:item",
+      "name": "details",
+      "sourceViewId": "collection:/api/hypershell/v1/platform_service_accounts:#/schemas/PlatformServiceAccount",
+      "targetViewId": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "sourceOperationId": "listPlatformServiceAccounts",
+      "targetOperationId": "getPlatformServiceAccount",
+      "provenance": "collection-item",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "row-property",
+          "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
       "id": "collection:/api/hypershell/v1/role_bindings:#/schemas/RoleBinding-\u003eitem:/api/hypershell/v1/role_bindings/{id}:#/schemas/RoleBinding:item",
       "name": "details",
       "sourceViewId": "collection:/api/hypershell/v1/role_bindings:#/schemas/RoleBinding",
@@ -12054,6 +13425,23 @@
           "target": "gateway_id",
           "sourceKind": "row-property",
           "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount-\u003ecollection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "targetViewId": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner",
+      "sourceOperationId": "getPlatformServiceAccount",
+      "targetOperationId": "listPlatformServiceAccountOwners",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
         }
       ],
       "navigable": true

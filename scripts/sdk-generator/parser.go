@@ -72,6 +72,9 @@ func parseSpec(specPath, apiPrefix string) (*Spec, error) {
 // hand-added. Scoped collections carry their list parameters on their own
 // per-resource ListOptions type (see Resource.ListParameters) and are excluded
 // here so the shared type is not polluted with scope-specific filters.
+// A parameter restricted to an enum is excluded for the same reason: its value
+// set belongs to one resource (a status or a sort field list), so it cannot be
+// typed on the option type that every resource shares.
 func collectExtraListParameters(document *ir.Document, apiPrefix string) []Field {
 	views := primaryCollectionViews(document, apiPrefix)
 	seen := make(map[string]bool)
@@ -86,6 +89,9 @@ func collectExtraListParameters(document *ir.Document, apiPrefix string) []Field
 				continue
 			}
 			if standardListParameters[parameter.Name] || seen[parameter.Name] {
+				continue
+			}
+			if schema := document.Schema(parameter.Schema.Ref); schema != nil && len(schema.Enum) > 0 {
 				continue
 			}
 			seen[parameter.Name] = true

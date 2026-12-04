@@ -29,6 +29,11 @@ func TestCommandTree(t *testing.T) {
 		{"delete", "gateway"}, {"delete", "managedCluster"}, {"delete", "roleBinding"}, {"delete", "sandboxTemplate"},
 		// Hand-maintained service account commands live beside the generated ones.
 		{"create", "serviceAccount"}, {"get", "serviceAccount"}, {"list", "serviceAccounts"}, {"delete", "serviceAccount"},
+		// Platform service accounts: generated and hand-written commands together.
+		{"create", "platformServiceAccount"}, {"list", "platformServiceAccounts"}, {"get", "platformServiceAccount"},
+		{"update", "platformServiceAccount"}, {"delete", "platformServiceAccount"},
+		{"regenerate", "platformServiceAccountSecret"}, {"disable", "platformServiceAccount"}, {"enable", "platformServiceAccount"},
+		{"list", "platformServiceAccountOwners"}, {"create", "platformServiceAccountOwner"}, {"delete", "platformServiceAccountOwner"},
 		// Repository is read-only from the CLI: hand-written get and list only.
 		{"get", "repository"}, {"list", "repositories"},
 	} {
@@ -96,5 +101,24 @@ func TestConfigLocationErrorsOnlyWhenUsed(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	if _, err := config.Load(); err == nil {
 		t.Error("Load() succeeded with no resolvable config location, want an error")
+	}
+}
+
+// The platform service account login is added to the generated login command
+// from main.go, and every account command answers to the dashed alias.
+func TestPlatformServiceAccountWiring(t *testing.T) {
+	login := subcommand(root, "login")
+	if login == nil || login.Flags().Lookup("client-secret-file") == nil {
+		t.Fatal("login has no --client-secret-file flag")
+	}
+	for _, verb := range []string{"create", "get", "update", "delete", "disable", "enable"} {
+		parent := subcommand(root, verb)
+		if parent == nil {
+			t.Errorf("%s is not registered", verb)
+			continue
+		}
+		if cmd, _, err := parent.Find([]string{"platform-service-account"}); err != nil || cmd.Name() != "platformServiceAccount" {
+			t.Errorf("%s platform-service-account does not resolve", verb)
+		}
 	}
 }

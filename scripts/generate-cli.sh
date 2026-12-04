@@ -36,6 +36,12 @@ HAND_MAINTAINED=(
   # hand-maintain this create command until the generator learns to read the
   # create request body schema.
   cmd/hsctl/create/gateway/cmd.go
+  # PlatformServiceAccount create returns the client secret once, so it needs
+  # --output-file and must send only the create request fields. Its list takes
+  # this API's own filters (status, cost_center, sort, order) and not the
+  # generic search expression. The generated get, update and delete are used.
+  cmd/hsctl/create/platformServiceAccount/cmd.go
+  cmd/hsctl/list/platformServiceAccounts/cmd.go
 )
 
 # Resource commands that live beside the generated ones but are written by hand:
@@ -54,6 +60,14 @@ HAND_MAINTAINED_COMMANDS=(
   cmd/hsctl/list/gatewayAccess/cmd.go
   cmd/hsctl/update/gatewayAccess/cmd.go
   cmd/hsctl/delete/gatewayAccess/cmd.go
+  # A gateway token is not a REST resource: hsctl requests it from the issuer
+  # for a platform service account (PLAT-PSA-17).
+  cmd/hsctl/create/gatewayToken/cmd.go
+  # PlatformServiceAccount owners are a scoped sub-collection
+  # (/platform_service_accounts/{id}/owners), so they are hand-written.
+  cmd/hsctl/list/platformServiceAccountOwners/cmd.go
+  cmd/hsctl/create/platformServiceAccountOwner/cmd.go
+  cmd/hsctl/delete/platformServiceAccountOwner/cmd.go
   # Repository is a read-only extension kind from the CLI: hand-written get and
   # list only, no create or delete (see hsctl-extension-commands.spec.md).
   cmd/hsctl/get/repository/cmd.go
