@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
@@ -161,6 +163,9 @@ func (s *sqlGatewayService) Reactivate(ctx context.Context, id string, input Rea
 
 	if err := s.gatewayDao.Reactivate(ctx, &next, bindings, accounts); err != nil {
 		db.MarkForRollback(ctx, err)
+		if stderrors.Is(err, ErrRestoredBindingRefused) {
+			return nil, errors.Validation("role_bindings_json may restore only gateway:owner, gateway:admin, and gateway:viewer bindings of this gateway")
+		}
 		return nil, errors.GeneralError("Unable to reactivate gateway %s: %s", id, err)
 	}
 	if s.convergence != nil {
@@ -345,24 +350,75 @@ func reactivateGatewayRow(g2 *gorm.DB, gateway *Gateway) error {
 	return nil
 }
 
-func restoreRoleBinding(g2 *gorm.DB, gatewayID string, b ReactivatedRoleBinding) error {
+// ErrRestoredBindingRefused is returned by the DAO's Reactivate when the
+// role-bindings item names a role other than a gateway role, or a binding ID
+// that belongs to another binding. Nothing has been written when it is returned
+// before the gateway row; the caller rolls the transaction back in any case.
+var ErrRestoredBindingRefused = stderrors.New("restored role binding refused")
+
+// restorableGatewayRoles are the only roles a restore may bind: the
+// gateway-scoped roles a gateway's RoleBindings carry (roleBindings
+// validateScopeMatchesRole). A controller can never restore a platform or global
+// role such as platform:admin through a reactivation (SEC-RBAC-37).
+var restorableGatewayRoles = []string{roles.RoleGatewayOwner, roles.RoleGatewayAdmin, roles.RoleGatewayViewer}
+
+// checkRestoredRoles resolves every binding's role_id against the roles table,
+// in the reactivation's transaction, and refuses any role that is not a
+// gateway role.
+func checkRestoredRoles(g2 *gorm.DB, bindings []ReactivatedRoleBinding) error {
+	for _, b := range bindings {
+		var n int64
+		if err := g2.Raw(`SELECT count(*) FROM roles WHERE id = ? AND deleted_at IS NULL AND name IN ?`,
+			b.RoleID, restorableGatewayRoles).Scan(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrRestoredBindingRefused
+		}
+	}
+	return nil
+}
+
+// restoreRoleBinding undeletes the gateway's binding b and returns the ID of
+// the restored row. It prefers the row with b's ID, then another soft-deleted
+// row of the gateway with the same role and user; only when neither exists does
+// it insert b under its original ID. checkRestoredRoles has already refused any
+// role that is not a gateway role.
+func restoreRoleBinding(g2 *gorm.DB, gatewayID string, b ReactivatedRoleBinding) (string, error) {
 	result := g2.Exec(`UPDATE role_bindings SET deleted_at = NULL, updated_at = now()
-		WHERE id = ? AND gateway_id = ? AND scope = 'gateway'`, b.ID, gatewayID)
+		WHERE id = ? AND gateway_id = ? AND scope = 'gateway' AND role_id = ? AND user_id = ?`,
+		b.ID, gatewayID, b.RoleID, b.UserID)
 	if result.Error != nil {
-		return result.Error
+		return "", result.Error
 	}
 	if result.RowsAffected > 0 {
-		return nil
+		return b.ID, nil
 	}
 	var existing int64
 	if err := g2.Raw(`SELECT count(*) FROM role_bindings WHERE id = ?`, b.ID).Scan(&existing).Error; err != nil {
-		return err
+		return "", err
 	}
 	if existing > 0 {
-		return fmt.Errorf("role binding %s belongs to another gateway", b.ID)
+		// The ID names a binding of another gateway, role, or user.
+		return "", ErrRestoredBindingRefused
 	}
-	return g2.Exec(`INSERT INTO role_bindings (id, created_at, updated_at, role_id, scope, user_id, gateway_id)
-		VALUES (?, now(), now(), ?, 'gateway', ?, ?)`, b.ID, b.RoleID, b.UserID, gatewayID).Error
+	var deletedIDs []string
+	if err := g2.Raw(`SELECT id FROM role_bindings
+		WHERE gateway_id = ? AND scope = 'gateway' AND role_id = ? AND user_id = ? AND deleted_at IS NOT NULL
+		ORDER BY deleted_at DESC LIMIT 1`, gatewayID, b.RoleID, b.UserID).Scan(&deletedIDs).Error; err != nil {
+		return "", err
+	}
+	if len(deletedIDs) == 1 {
+		if err := g2.Exec(`UPDATE role_bindings SET deleted_at = NULL, updated_at = now() WHERE id = ?`, deletedIDs[0]).Error; err != nil {
+			return "", err
+		}
+		return deletedIDs[0], nil
+	}
+	if err := g2.Exec(`INSERT INTO role_bindings (id, created_at, updated_at, role_id, scope, user_id, gateway_id)
+		VALUES (?, now(), now(), ?, 'gateway', ?, ?)`, b.ID, b.RoleID, b.UserID, gatewayID).Error; err != nil {
+		return "", err
+	}
+	return b.ID, nil
 }
 
 func restoreServiceAccount(g2 *gorm.DB, gatewayID string, a ReactivatedServiceAccount) error {

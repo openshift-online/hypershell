@@ -53,7 +53,7 @@ func eventCount(source, sourceID, eventType string) int64 {
 	return n
 }
 
-// Verifies: GTW-BKP-11.02
+// Verifies: GTW-BKP-11.02, SEC-RBAC-37.03
 // The API half of a restore onto another cluster of the hub: the gateway is
 // live on cluster B under its original ID and namespace, with its bindings and
 // service accounts back, in one transaction.
@@ -93,6 +93,44 @@ func TestReactivateGatewayRestoresTheGatewayInOneTransaction(t *testing.T) {
 	bad.ServiceAccountsJson = string(tampered)
 	_, err = rc.ReactivateGateway(ctx, bad)
 	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "tampered accounts: %v", err)
+	// A controller cannot grant a platform role through the restore: a binding
+	// of platform:admin, as a new row or as the owner binding's role, is
+	// refused and writes nothing (SEC-RBAC-37).
+	var adminRoleID string
+	Expect(session().Raw(`SELECT id FROM roles WHERE name = 'platform:admin' AND deleted_at IS NULL`).
+		Scan(&adminRoleID).Error).NotTo(HaveOccurred())
+	Expect(adminRoleID).NotTo(BeEmpty())
+	var original []map[string]any
+	Expect(json.Unmarshal([]byte(f.snapshot.RoleBindings), &original)).To(Succeed())
+	injectedID := "rb-injected-" + f.gatewayID
+	escalation := append(append([]map[string]any{}, original...), map[string]any{
+		"id": injectedID, "role_id": adminRoleID, "scope": "gateway",
+		"user_id": f.ownerUserID, "gateway_id": f.gatewayID,
+	})
+	tampered, _ = json.Marshal(escalation)
+	bad = reactivateRequest(f, restore.ID)
+	bad.RoleBindingsJson = string(tampered)
+	_, err = rc.ReactivateGateway(ctx, bad)
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "platform:admin binding: %v", err)
+	Expect(err.Error()).To(ContainSubstring("may restore only gateway:owner, gateway:admin, and gateway:viewer bindings"))
+	original[0]["role_id"] = adminRoleID
+	tampered, _ = json.Marshal(original)
+	bad = reactivateRequest(f, restore.ID)
+	bad.RoleBindingsJson = string(tampered)
+	_, err = rc.ReactivateGateway(ctx, bad)
+	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "owner binding turned platform:admin: %v", err)
+	Expect(err.Error()).To(ContainSubstring("may restore only gateway:owner, gateway:admin, and gateway:viewer bindings"))
+	var injected, liveAdmin int64
+	Expect(session().Raw(`SELECT count(*) FROM role_bindings WHERE id = ?`, injectedID).Scan(&injected).Error).NotTo(HaveOccurred())
+	Expect(injected).To(BeZero(), "the refused binding was written")
+	Expect(session().Raw(`SELECT count(*) FROM role_bindings WHERE role_id = ? AND user_id = ? AND deleted_at IS NULL`,
+		adminRoleID, f.ownerUserID).Scan(&liveAdmin).Error).NotTo(HaveOccurred())
+	Expect(liveAdmin).To(BeZero(), "the owner holds platform:admin")
+	var ownerDeleted bool
+	Expect(session().Raw(`SELECT deleted_at IS NOT NULL FROM role_bindings WHERE id = ?`, f.bindingID).
+		Scan(&ownerDeleted).Error).NotTo(HaveOccurred())
+	Expect(ownerDeleted).To(BeTrue(), "the refused restore undeleted the owner binding")
+
 	still, _ := gateways.Service(envServices()).GetUnscoped(ctx, f.gatewayID)
 	Expect(still.DeletedAt.Valid).To(BeTrue())
 

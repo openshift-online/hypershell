@@ -2,6 +2,7 @@ package authz_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -141,7 +142,7 @@ func TestRESTGatewayBackupAndRestoreArePlatformAdminOnly(t *testing.T) {
 	Expect(statusOf(resp)).To(Equal(http.StatusForbidden), "owner deleted a restore")
 }
 
-// Verifies: GTW-BKP-03.02, SEC-RBAC-37.02
+// Verifies: GTW-BKP-03.02, SEC-RBAC-37.02, SEC-RBAC-37.03
 func TestGRPCGatewayBackupAndRestoreAreScopedToTheControlPlanesCluster(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	h.StartControllersServer()
@@ -244,9 +245,36 @@ func TestGRPCGatewayBackupAndRestoreAreScopedToTheControlPlanesCluster(t *testin
 	Expect(grpcCode(err)).To(Equal(codes.PermissionDenied), "a foreign control plane reactivated the gateway: %v", err)
 	_, err = pb.NewGatewayRestoreServiceClient(w.admin.conn).ReactivateGateway(ctx, reactivate)
 	Expect(grpcCode(err)).To(Equal(codes.PermissionDenied), "a user reactivated the gateway: %v", err)
+	// The destination cannot grant a platform role through the restore: a
+	// role-bindings item that adds a platform:admin binding is refused, and the
+	// gateway stays deleted (SEC-RBAC-37).
+	roleList, _, err := client.DefaultAPI.ListRoles(w.admin.rest).Search("name = 'platform:admin'").Execute()
+	Expect(err).NotTo(HaveOccurred())
+	Expect(roleList.GetItems()).To(HaveLen(1))
+	var bindings []map[string]any
+	Expect(json.Unmarshal([]byte(snapshot.GetRoleBindingsJson()), &bindings)).To(Succeed())
+	Expect(bindings).NotTo(BeEmpty())
+	bindings = append(bindings, map[string]any{
+		"id": api.NewID(), "role_id": roleList.GetItems()[0].GetId(), "scope": "gateway",
+		"user_id": bindings[0]["user_id"], "gateway_id": w.gatewayID,
+	})
+	escalation, err := json.Marshal(bindings)
+	Expect(err).NotTo(HaveOccurred())
+	_, err = rsB.ReactivateGateway(ctx, &pb.ReactivateGatewayRequest{
+		RestoreId: restore.GetId(), RecordJson: snapshot.GetRecordJson(),
+		RoleBindingsJson: string(escalation), ServiceAccountsJson: snapshot.GetServiceAccountsJson(),
+	})
+	Expect(grpcCode(err)).To(Equal(codes.InvalidArgument), "a platform:admin binding was restored: %v", err)
+	_, err = pb.NewGatewayServiceClient(w.owner.conn).GetGateway(ctx, &pb.GetGatewayRequest{Id: w.gatewayID})
+	Expect(err).To(HaveOccurred(), "the refused reactivation made the gateway live")
+
 	reactivated, err := rsB.ReactivateGateway(ctx, reactivate)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(reactivated.GetGatewayId()).To(Equal(w.gatewayID))
+
+	// The owner holds no platform role after the restore.
+	_, ownerCode, _ := createBackupAs(client, w.owner, w.gatewayID)
+	Expect(ownerCode).To(Equal(http.StatusForbidden), "the restored owner can create backups")
 
 	// The owner binding came back with the gateway, so the owner reads it again,
 	// now on cluster B.

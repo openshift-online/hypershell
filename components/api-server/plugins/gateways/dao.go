@@ -18,7 +18,9 @@ type GatewayDao interface {
 	MarkDeletionFinalized(ctx context.Context, id string) error
 	// Reactivate writes a restore's reactivation in the caller's transaction:
 	// the undeleted gateway row, its RoleBindings, and its service-account rows
-	// (GTW-BKP-11).
+	// (GTW-BKP-11). It refuses a binding of a role other than gateway:owner,
+	// gateway:admin, or gateway:viewer with ErrRestoredBindingRefused, and sets
+	// each binding's ID to the ID of the row it restored.
 	Reactivate(ctx context.Context, gateway *Gateway, bindings []ReactivatedRoleBinding, accounts []ReactivatedServiceAccount) error
 	GetUnscoped(ctx context.Context, id string) (*Gateway, error)
 	Create(ctx context.Context, gateway *Gateway) (*Gateway, error)
@@ -424,13 +426,22 @@ func (d *sqlGatewayDao) MarkDeletionFinalized(ctx context.Context, id string) er
 
 func (d *sqlGatewayDao) Reactivate(ctx context.Context, gateway *Gateway, bindings []ReactivatedRoleBinding, accounts []ReactivatedServiceAccount) error {
 	g2 := (*d.sessionFactory).New(ctx)
+	// Check every binding's role before anything is written, so a refused
+	// binding leaves the gateway and its bindings untouched.
+	if err := checkRestoredRoles(g2, bindings); err != nil {
+		return err
+	}
 	if err := reactivateGatewayRow(g2, gateway); err != nil {
 		return err
 	}
-	for _, b := range bindings {
-		if err := restoreRoleBinding(g2, gateway.ID, b); err != nil {
+	for i := range bindings {
+		id, err := restoreRoleBinding(g2, gateway.ID, bindings[i])
+		if err != nil {
 			return err
 		}
+		// The caller emits each binding's create event under the ID of the
+		// row actually restored.
+		bindings[i].ID = id
 	}
 	for _, a := range accounts {
 		if err := restoreServiceAccount(g2, gateway.ID, a); err != nil {

@@ -562,7 +562,9 @@ the same `restore_id`. The API server SHALL, in one transaction:
 - clear the gateway's deletion so the same gateway ID is live again;
 - set its `cluster_id` to the restore's `cluster_id`;
 - set its writable fields from the `record` item;
-- undelete its RoleBindings from the `role-bindings` item;
+- undelete its RoleBindings from the `role-bindings` item, accepting only
+  `gateway:owner`, `gateway:admin`, and `gateway:viewer` bindings of the gateway
+  (SEC-RBAC-37);
 - undelete each backed-up OpenShellGatewayServiceAccount row under its original ID,
   in status `restoring`, which the service-account reconciler, drift reconciliation,
   and orphan-client cleanup skip (`openshell-gateway-service-accounts.spec.md`); and
