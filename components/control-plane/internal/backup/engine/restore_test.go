@@ -15,6 +15,8 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/backupfake"
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -443,6 +445,59 @@ func TestFailureAfterReactivationKeepsHoldAndErrorsAccounts(t *testing.T) {
 	}
 	if holds := HoldsFromRestores([]*pb.GatewayRestore{r}); holds[testGatewayID] != testRestoreID {
 		t.Fatal("a restart must reload the hold of a restore that failed after reactivation")
+	}
+}
+
+// A permanent ReactivateGateway error means the gateway was not reactivated:
+// the restore fails without holding the gateway, and nothing is recorded
+// against the gateway or its service accounts (GTW-BKP-02, GTW-BKP-11).
+func TestPermanentReactivationErrorFailsWithoutHold(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	h.restores.reactErr = status.Error(codes.InvalidArgument, "role_bindings_json may restore only gateway roles")
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "reactivation") || r.GetHoldsGateway() {
+		t.Fatalf("restore = %s %q holds_gateway=%v", r.GetPhase(), r.GetMessage(), r.GetHoldsGateway())
+	}
+	if strings.Contains(r.GetMessage(), heldNote) {
+		t.Fatalf("message claims the gateway is held: %q", r.GetMessage())
+	}
+	if _, held, _ := h.hold.Held(t.Context(), testGatewayID); held {
+		t.Fatal("a gateway that was never reactivated must not stay held")
+	}
+	if len(h.gateways.statusSet) != 0 || len(h.restores.complete) != 0 {
+		t.Fatal("a failed reactivation must not touch the gateway or its service accounts")
+	}
+	if _, ok := HoldsFromRestores([]*pb.GatewayRestore{r})[testGatewayID]; ok {
+		t.Fatal("a restart must not hold a gateway whose reactivation failed")
+	}
+}
+
+// A restore that fails in Checking keeps the hold, but does not try to record
+// service-account outcomes, which the API server accepts only while Restoring.
+func TestFailureInCheckingSkipsServiceAccountOutcomes(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	h.restores.record.Phase = RestorePhaseChecking
+	h.restores.record.CompletedSteps = totalRestoreSteps
+	if err := h.store.Delete(t.Context(), backupcontract.ManifestKey(testGatewayID, testBackupID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseFailed || !r.GetHoldsGateway() {
+		t.Fatalf("restore = %s %q holds_gateway=%v", r.GetPhase(), r.GetMessage(), r.GetHoldsGateway())
+	}
+	if strings.Contains(r.GetMessage(), "recording the failure was incomplete") {
+		t.Fatalf("recording the failure was incomplete: %q", r.GetMessage())
+	}
+	if len(h.restores.complete) != 0 {
+		t.Fatal("service-account outcomes were sent for a restore in Checking")
 	}
 }
 

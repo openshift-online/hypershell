@@ -279,7 +279,11 @@ func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) e
 			ServiceAccountsJson: string(nonEmptyJSON(string(run.lb.serviceAccounts.Snapshot))),
 		}); err != nil {
 			if isPermanent(err) {
-				return e.failAfterReactivation(ctx, run, "reactivation", err)
+				// The gateway was not reactivated (a repeated call for the
+				// same restore succeeds), so nothing is held: the restore
+				// fails without holds_gateway (GTW-BKP-02, GTW-BKP-11).
+				e.Hold.Release(gatewayID, restoreID)
+				return e.setFailed(ctx, r, fmt.Sprintf("restore failed at reactivation: %v", err))
 			}
 			return fmt.Errorf("reactivate gateway %s: %w", gatewayID, err)
 		}
@@ -676,7 +680,10 @@ func (e *RestoreEngine) failAfterReactivation(ctx context.Context, run *restoreR
 	if _, err := e.Gateways.UpdateGateway(ctx, &pb.UpdateGatewayRequest{Id: gatewayID, Status: &gatewayStatus}); err != nil && status.Code(err) != codes.NotFound {
 		errs = append(errs, fmt.Errorf("set gateway status: %w", err))
 	}
-	if accounts := e.errorAccounts(run); len(accounts) > 0 {
+	// The API server accepts the service-account outcomes only while the
+	// restore is Restoring (SEC-RBAC-37); a restore that fails in Checking
+	// has already recorded them.
+	if accounts := e.errorAccounts(run); len(accounts) > 0 && r.GetPhase() == RestorePhaseRestoring {
 		if _, err := e.Restores.CompleteRestoredServiceAccounts(ctx, &pb.CompleteRestoredServiceAccountsRequest{
 			RestoreId: restoreID, ServiceAccounts: accounts,
 		}); err != nil {
