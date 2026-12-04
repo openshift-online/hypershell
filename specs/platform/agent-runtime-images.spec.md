@@ -1,6 +1,6 @@
 # Agent runtime images
 
-**Status:** Implemented in source (ARI-05 agent switch and ARI-08 Fullsend harness switch pending post-merge image repins; see their Rollout notes)
+**Status:** Implemented in source (ARI-08 Fullsend harness switch pending its post-merge image repin; see its Rollout note)
 **Applies to:** `components/agents/Containerfile.*`, `components/agents/install-tools.py`, `components/agents/assemble-rootfs.sh`, `components/agents/locks/*`, `.fullsend/harness/*.yaml` (sandbox `image:` and `env.sandbox` for harnesses that run in `agent-runtime`), `renovate.json`, `.tekton/hypershell-agent-runtime*-*.yaml`, `.hypershell/agents`, `.hypershell/base/platform/sandbox-template.yaml`, the api-server generation and integration-test targets reached by the `agent-runtime` sandbox, release bundle publisher and GitOps bundle consumers.
 
 ## ARI-01 -- Two runtime profiles
@@ -163,8 +163,9 @@ its pinned image digest predates the ARI-01 toolchain. The toolchain lands in th
 image source first; the first `hypershell-agent-runtime-main` image that the `main`
 push pipeline publishes with it is then pinned into the `agent-runtime` template,
 and only in that same follow-up change does `code-implementation` switch to
-`sandbox_template_id: agent-runtime`. Until then `code-implementation` stays on
-`agent-runtime-slim`, and this requirement is not fully implemented.
+`sandbox_template_id: agent-runtime`. That change pinned
+`hypershell-agent-runtime-main@sha256:7f5ab817bbf91c214fe735c63172a124878b6bcf4333fa283ea8f193976b622d`,
+built from the toolchain change, and switched `code-implementation`.
 
 The `SandboxTemplate` schema has no field for CPU and memory requests and limits
 yet, so the 4 CPU / 8Gi sizing is recorded in the template file until
