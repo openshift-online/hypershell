@@ -42,6 +42,22 @@ func TestRESTGatewayBackupsAndRestoresArePlatformAdminOnly(t *testing.T) {
 	}
 }
 
+// Verifies: SEC-RBAC-37.01
+func TestRESTGatewayBackupsAndRestoresDenyWith403ByID(t *testing.T) {
+	for _, resource := range []string{"gateway_backups", "gateway_restores"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete, http.MethodPatch} {
+			for _, id := range []string{"", "rec-1"} {
+				if hideDeniedExistence(method, resource, id) {
+					t.Errorf("denied %s %s/%s should answer 403, not 404", method, resource, id)
+				}
+			}
+		}
+	}
+	if !hideDeniedExistence(http.MethodGet, "gateways", "gw-1") {
+		t.Error("denied GET gateways/{id} should still answer 404")
+	}
+}
+
 func TestRESTRebuildSandboxesPathResolvesToGatewayRestores(t *testing.T) {
 	resource, id := extractResourceInfoFromPath("/api/hypershell/v1/gateway_restores/rs-1/rebuild_sandboxes")
 	if resource != "gateway_restores" || id != "rs-1" {

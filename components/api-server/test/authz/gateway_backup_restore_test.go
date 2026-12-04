@@ -97,7 +97,7 @@ func TestRESTGatewayBackupAndRestoreArePlatformAdminOnly(t *testing.T) {
 		_, resp, _ := client.DefaultAPI.ListGatewayBackups(p.rest).Execute()
 		Expect(statusOf(resp)).To(Equal(http.StatusForbidden), "%s listed backups", p.name)
 		_, resp, _ = client.DefaultAPI.GetGatewayBackup(p.rest, backup.GetId()).Execute()
-		Expect(statusOf(resp)).To(Equal(http.StatusNotFound), "%s read a backup", p.name)
+		Expect(statusOf(resp)).To(Equal(http.StatusForbidden), "%s read a backup", p.name)
 		resp, _ = client.DefaultAPI.DeleteGatewayBackup(p.rest, backup.GetId()).Execute()
 		Expect(statusOf(resp)).To(Equal(http.StatusForbidden), "%s deleted a backup", p.name)
 		_, resp, _ = client.DefaultAPI.ListGatewayRestores(p.rest).Execute()
