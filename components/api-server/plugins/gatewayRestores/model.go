@@ -33,6 +33,37 @@ func IsRestorePhase(phase string) bool {
 	return false
 }
 
+// nextRestorePhase is the one forward step each non-terminal phase may take
+// (GTW-BKP-10 to GTW-BKP-14).
+var nextRestorePhase = map[string]string{
+	PhasePending:   PhaseVerifying,
+	PhaseVerifying: PhaseRestoring,
+	PhaseRestoring: PhaseChecking,
+	PhaseChecking:  PhaseSucceeded,
+}
+
+// RestoreTransitionAllowed reports whether a restore may move from phase from
+// to phase to: Pending, Verifying, Restoring, Checking, Succeeded in order;
+// any non-terminal phase to Failed; a non-terminal phase to itself (a progress
+// message); and Succeeded to itself, which may change only the sandbox list.
+// Failed is final.
+func RestoreTransitionAllowed(from, to string) bool {
+	if from == "" {
+		from = PhasePending
+	}
+	switch {
+	case from == PhaseFailed:
+		return false
+	case from == to:
+		return true
+	case from == PhaseSucceeded:
+		return false
+	case to == PhaseFailed:
+		return true
+	}
+	return nextRestorePhase[from] == to
+}
+
 // IsTerminalPhase reports whether a restore in phase has finished.
 func IsTerminalPhase(phase string) bool {
 	return phase == PhaseSucceeded || phase == PhaseFailed

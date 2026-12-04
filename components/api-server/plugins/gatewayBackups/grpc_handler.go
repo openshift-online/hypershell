@@ -4,16 +4,23 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"regexp"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 )
+
+// clusterIDPattern bounds the cluster_id list filter to identifier characters
+// before it is placed in a search clause.
+var clusterIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // gatewayBackupGRPCHandler serves platform:admin reads and the control plane's
 // watch, status write-back, and snapshot read (SEC-RBAC-37). The RBAC
@@ -27,6 +34,16 @@ type gatewayBackupGRPCHandler struct {
 
 func NewGatewayBackupGRPCHandler(svc GatewayBackupService, generic services.GenericService, brokerFunc func() *pkgserver.EventBroker) pb.GatewayBackupServiceServer {
 	return &gatewayBackupGRPCHandler{service: svc, generic: generic, brokerFunc: brokerFunc}
+}
+
+// toGRPC maps a service error to a gRPC status. A precondition conflict on a
+// control-plane write, such as a phase transition the backup does not allow,
+// is FailedPrecondition rather than AlreadyExists.
+func toGRPC(svcErr *errors.ServiceError) error {
+	if svcErr.HttpCode == http.StatusConflict {
+		return status.Error(codes.FailedPrecondition, svcErr.Reason)
+	}
+	return grpcutil.ServiceErrorToGRPC(svcErr)
 }
 
 func (h *gatewayBackupGRPCHandler) GetGatewayBackup(ctx context.Context, req *pb.GetGatewayBackupRequest) (*pb.GetGatewayBackupResponse, error) {
@@ -46,6 +63,9 @@ func (h *gatewayBackupGRPCHandler) ListGatewayBackups(ctx context.Context, req *
 	if clusterID := req.GetClusterId(); clusterID != "" {
 		if err := grpcutil.ValidateStringField("cluster_id", clusterID, false); err != nil {
 			return nil, err
+		}
+		if !clusterIDPattern.MatchString(clusterID) {
+			return nil, status.Error(codes.InvalidArgument, "cluster_id is not a cluster identifier")
 		}
 		listArgs.Search = fmt.Sprintf("cluster_id = '%s'", clusterID)
 	}
@@ -76,7 +96,7 @@ func (h *gatewayBackupGRPCHandler) UpdateGatewayBackupStatus(ctx context.Context
 	}
 	updated, svcErr := h.service.UpdateStatus(ctx, req.Id, update)
 	if svcErr != nil {
-		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		return nil, toGRPC(svcErr)
 	}
 	return &pb.UpdateGatewayBackupStatusResponse{GatewayBackup: gatewayBackupToProto(updated)}, nil
 }
@@ -87,7 +107,7 @@ func (h *gatewayBackupGRPCHandler) GetGatewayBackupSnapshot(ctx context.Context,
 	}
 	snapshot, svcErr := h.service.Snapshot(ctx, req.BackupId)
 	if svcErr != nil {
-		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		return nil, toGRPC(svcErr)
 	}
 	return &pb.GetGatewayBackupSnapshotResponse{
 		RecordJson:          snapshot.Record,

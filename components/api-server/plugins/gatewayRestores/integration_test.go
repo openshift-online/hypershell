@@ -193,6 +193,7 @@ func TestGatewayRestoreRebuildSandboxes(t *testing.T) {
 	Expect(code).To(Equal(http.StatusConflict), reason)
 
 	sandboxes := sandboxesJSON("dev/agent-1:pending", "dev/agent-2:pending", "ci/runner:rebuilt")
+	setPhase(rc, id, gatewayRestores.PhaseChecking)
 	_, err = rc.UpdateGatewayRestoreStatus(context.Background(), &pb.UpdateGatewayRestoreStatusRequest{
 		Id: id, Phase: gatewayRestores.PhaseSucceeded, SandboxesJson: &sandboxes,
 	})

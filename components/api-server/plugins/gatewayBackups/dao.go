@@ -21,6 +21,10 @@ type LiveGateway struct {
 type GatewayBackupDao interface {
 	Get(ctx context.Context, id string) (*GatewayBackup, error)
 	GetUnscoped(ctx context.Context, id string) (*GatewayBackup, error)
+	// GetForUpdate reads a live backup and locks its row until the caller's
+	// transaction ends. Status write-backs, deletes, and restore creates take
+	// this lock, so they serialize per backup.
+	GetForUpdate(ctx context.Context, id string) (*GatewayBackup, error)
 	Create(ctx context.Context, backup *GatewayBackup) (*GatewayBackup, error)
 	Replace(ctx context.Context, backup *GatewayBackup) (*GatewayBackup, error)
 	Delete(ctx context.Context, id string) error
@@ -59,6 +63,15 @@ func (d *sqlGatewayBackupDao) GetUnscoped(ctx context.Context, id string) (*Gate
 	g2 := (*d.sessionFactory).New(ctx)
 	var item GatewayBackup
 	if err := g2.Unscoped().Take(&item, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (d *sqlGatewayBackupDao) GetForUpdate(ctx context.Context, id string) (*GatewayBackup, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var item GatewayBackup
+	if err := g2.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&item, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil

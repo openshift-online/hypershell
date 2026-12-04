@@ -25,6 +25,24 @@ func IsBackupPhase(phase string) bool {
 	return false
 }
 
+// BackupTransitionAllowed reports whether a backup may move from phase from to
+// phase to (GTW-BKP-08): Pending to Running; Running to Running again (a run
+// restarted by a controller restart); Running to Succeeded or Failed; Pending
+// to Failed (a controller without a backup store). Succeeded and Failed are
+// final.
+func BackupTransitionAllowed(from, to string) bool {
+	if from == "" {
+		from = PhasePending
+	}
+	switch from {
+	case PhasePending:
+		return to == PhaseRunning || to == PhaseFailed
+	case PhaseRunning:
+		return to == PhaseRunning || to == PhaseSucceeded || to == PhaseFailed
+	}
+	return false
+}
+
 // GatewayBackup records one platform-admin request to back up one gateway and
 // the outcome the owning control plane reports (GTW-BKP-01). Only the status
 // fields change after create; the control plane writes them.

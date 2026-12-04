@@ -148,7 +148,10 @@ func (s *sqlGatewayRestoreService) Create(ctx context.Context, input CreateInput
 	if backupsSvc == nil || gatewaysSvc == nil {
 		return nil, errors.GeneralError("gateway backup or gateway service is not available")
 	}
-	backup, svcErr := backupsSvc.Get(ctx, backupID)
+	// The backup's row lock serializes this create with a delete of the
+	// backup (GTW-BKP-15): a backup deleted first is not found here, and a
+	// delete that waits sees this restore.
+	backup, svcErr := backupsSvc.GetForUpdate(ctx, backupID)
 	if svcErr != nil {
 		if svcErr.Is404() {
 			return nil, errors.Conflict("backup %s does not exist", backupID)
@@ -267,9 +270,11 @@ func (s *sqlGatewayRestoreService) resolveDestination(ctx context.Context, gatew
 }
 
 // UpdateStatus applies the control plane's status write-back. Under the row
-// lock it keeps a sandbox the administrator moved to requested from being
-// reset by a stale list. When the restore becomes Failed, its restored service
-// accounts move to error so normal cleanup reclaims their clients (GTW-BKP-11).
+// lock it accepts only the allowed phase transitions (RestoreTransitionAllowed)
+// and keeps a sandbox the administrator moved to requested from being reset by
+// a stale list. A Succeeded restore accepts only a new sandbox list. When the
+// restore becomes Failed, its restored service accounts move to error so
+// normal cleanup reclaims their clients (GTW-BKP-11).
 func (s *sqlGatewayRestoreService) UpdateStatus(ctx context.Context, id string, update StatusUpdate) (*GatewayRestore, *errors.ServiceError) {
 	if !IsRestorePhase(update.Phase) {
 		return nil, errors.Validation("phase %q is not a restore phase", update.Phase)
@@ -277,6 +282,12 @@ func (s *sqlGatewayRestoreService) UpdateStatus(ctx context.Context, id string, 
 	found, err := s.dao.GetForUpdate(ctx, id)
 	if err != nil {
 		return nil, services.HandleGetError("GatewayRestore", "id", id, err)
+	}
+	if !RestoreTransitionAllowed(found.Phase, update.Phase) {
+		return nil, errors.Conflict("restore %s cannot move from phase %s to phase %s", id, found.Phase, update.Phase)
+	}
+	if found.Phase == PhaseSucceeded {
+		return s.updateSucceededSandboxes(ctx, found, update)
 	}
 	if update.Checks != nil {
 		if svcErr := validateChecks(*update.Checks); svcErr != nil {
@@ -318,6 +329,27 @@ func (s *sqlGatewayRestoreService) UpdateStatus(ctx context.Context, id string, 
 		}
 	}
 	if svcErr := s.emit(ctx, GatewayRestoreEventSource, id, api.UpdateEventType); svcErr != nil {
+		return nil, svcErr
+	}
+	return updated, nil
+}
+
+// updateSucceededSandboxes applies a status write-back to a Succeeded restore:
+// only its sandbox list changes (GTW-BKP-13); every other field is frozen.
+func (s *sqlGatewayRestoreService) updateSucceededSandboxes(ctx context.Context, found *GatewayRestore, update StatusUpdate) (*GatewayRestore, *errors.ServiceError) {
+	if update.Sandboxes == nil {
+		return nil, errors.Conflict("restore %s is %s; only its sandbox list can change", found.ID, PhaseSucceeded)
+	}
+	merged, svcErr := mergeSandboxes(found.Sandboxes, *update.Sandboxes)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	found.Sandboxes = merged
+	updated, err := s.dao.Replace(ctx, found)
+	if err != nil {
+		return nil, services.HandleUpdateError("GatewayRestore", err)
+	}
+	if svcErr := s.emit(ctx, GatewayRestoreEventSource, found.ID, api.UpdateEventType); svcErr != nil {
 		return nil, svcErr
 	}
 	return updated, nil
