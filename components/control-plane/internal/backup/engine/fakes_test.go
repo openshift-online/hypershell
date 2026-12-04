@@ -125,6 +125,7 @@ type fakeRestores struct {
 	accounts   []*pb.RestoredServiceAccount
 	onReact    func()
 	onRestore  func()
+	reactErr   error
 }
 
 func (f *fakeRestores) GetGatewayRestore(context.Context, *pb.GetGatewayRestoreRequest, ...grpc.CallOption) (*pb.GetGatewayRestoreResponse, error) {
@@ -175,8 +176,11 @@ func (f *fakeRestores) UpdateGatewayRestoreStatus(_ context.Context, in *pb.Upda
 func (f *fakeRestores) ReactivateGateway(_ context.Context, in *pb.ReactivateGatewayRequest, _ ...grpc.CallOption) (*pb.ReactivateGatewayResponse, error) {
 	f.mu.Lock()
 	f.reactivate = append(f.reactivate, proto.Clone(in).(*pb.ReactivateGatewayRequest))
-	hook := f.onReact
+	hook, reactErr := f.onReact, f.reactErr
 	f.mu.Unlock()
+	if reactErr != nil {
+		return nil, reactErr
+	}
 	if hook != nil {
 		hook()
 	}
@@ -196,6 +200,10 @@ func (f *fakeRestores) RestoreServiceAccountClients(_ context.Context, in *pb.Re
 func (f *fakeRestores) CompleteRestoredServiceAccounts(_ context.Context, in *pb.CompleteRestoredServiceAccountsRequest, _ ...grpc.CallOption) (*pb.CompleteRestoredServiceAccountsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// Like the API server, accept the outcomes only while Restoring.
+	if f.record.GetPhase() != RestorePhaseRestoring {
+		return nil, status.Error(codes.PermissionDenied, "the restore is not Restoring")
+	}
 	f.complete = append(f.complete, proto.Clone(in).(*pb.CompleteRestoredServiceAccountsRequest))
 	return &pb.CompleteRestoredServiceAccountsResponse{}, nil
 }
