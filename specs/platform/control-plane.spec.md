@@ -1498,6 +1498,13 @@ store and key-encryption key from the settings in GTW-BKP-04.
 - WHEN the controller restarts and resyncs
 - THEN it SHALL run that backup
 
+#### Scenario: CTRL-CORE-23.02 -- A restore resumes after a restart
+
+- GIVEN a GatewayRestore in phase `Restoring` whose destination is the controller's cluster, with steps 1 and 2 complete
+- WHEN the controller restarts and resyncs
+- THEN it SHALL resume the restore at step 3
+- AND it SHALL keep holding provisioning of the gateway until steps 1-5 are complete
+
 ## Known Limitations
 
 - **Service-account provisioner is hub-local.** The API server reaches the internal OpenShellGatewayServiceAccount provisioner at one in-cluster address, so only the control plane co-located with the hub can serve it. Gateways hosted on a remote cluster cannot yet have service accounts provisioned; see the Non-Goals of `hub-grpc-tls.spec.md`.

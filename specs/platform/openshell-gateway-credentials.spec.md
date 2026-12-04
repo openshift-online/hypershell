@@ -34,9 +34,10 @@ driver (`kubernetes-secrets`).
 The control plane never holds a provider secret value and holds **no Vault admin**: it
 cannot write Vault policies, roles, auth config, or any mount outside the per-tenant
 `openshell-gw/*` prefix. Only the gateway's own process reads and writes KV secrets,
-authenticating to Vault with its ServiceAccount, and the gateway backup agent, which runs
-in the gateway's own namespace, can reach no other mount, and seals the values before
-they leave the namespace ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md)
+authenticating to Vault with its ServiceAccount. During a backup or restore, the gateway
+backup agent also does, from the gateway's own namespace: it can reach no other mount, it
+seals the values under a root key no control-plane identity can use, and an admission
+policy lets only the control plane run it ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md)
 GTW-BKP-06). The control plane acts **as the gateway's
 own identity** for the fail-closed reachability probe, and holds a **narrowly scoped**
 provisioner identity whose sole power is to create and delete a gateway's own per-tenant KV
