@@ -85,6 +85,8 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**CreateCIProvider**](docs/DefaultAPI.md#createciprovider) | **Post** /api/hypershell/ext/ci_providers | Register a new CI OIDC provider
 *DefaultAPI* | [**CreateCITrust**](docs/DefaultAPI.md#createcitrust) | **Post** /api/hypershell/ext/ci_trusts | Create a CI trust linking a CI provider to a gateway
 *DefaultAPI* | [**CreateGateway**](docs/DefaultAPI.md#creategateway) | **Post** /api/hypershell/v1/gateways | Create a new gateway
+*DefaultAPI* | [**CreateGatewayBackup**](docs/DefaultAPI.md#creategatewaybackup) | **Post** /api/hypershell/v1/gateway_backups | Create a gateway backup request
+*DefaultAPI* | [**CreateGatewayRestore**](docs/DefaultAPI.md#creategatewayrestore) | **Post** /api/hypershell/v1/gateway_restores | Create a gateway restore request
 *DefaultAPI* | [**CreateGatewayServiceAccount**](docs/DefaultAPI.md#creategatewayserviceaccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts | Create an OpenShell gateway service account
 *DefaultAPI* | [**CreateInferenceRoute**](docs/DefaultAPI.md#createinferenceroute) | **Post** /api/hypershell/ext/inference_routes | Create a new inference route
 *DefaultAPI* | [**CreateManagedCluster**](docs/DefaultAPI.md#createmanagedcluster) | **Post** /api/hypershell/v1/managed_clusters | Create a new managedCluster
@@ -102,6 +104,8 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**DeleteCIProvider**](docs/DefaultAPI.md#deleteciprovider) | **Delete** /api/hypershell/ext/ci_providers/{id} | Delete a CI provider
 *DefaultAPI* | [**DeleteCITrust**](docs/DefaultAPI.md#deletecitrust) | **Delete** /api/hypershell/ext/ci_trusts/{id} | Delete a CI trust
 *DefaultAPI* | [**DeleteGateway**](docs/DefaultAPI.md#deletegateway) | **Delete** /api/hypershell/v1/gateways/{id} | Delete a gateway
+*DefaultAPI* | [**DeleteGatewayBackup**](docs/DefaultAPI.md#deletegatewaybackup) | **Delete** /api/hypershell/v1/gateway_backups/{id} | Delete a gateway backup
+*DefaultAPI* | [**DeleteGatewayRestore**](docs/DefaultAPI.md#deletegatewayrestore) | **Delete** /api/hypershell/v1/gateway_restores/{id} | Delete a gateway restore
 *DefaultAPI* | [**DeleteGatewayServiceAccount**](docs/DefaultAPI.md#deletegatewayserviceaccount) | **Delete** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id} | Delete an OpenShell gateway service account
 *DefaultAPI* | [**DeleteInferenceRoute**](docs/DefaultAPI.md#deleteinferenceroute) | **Delete** /api/hypershell/ext/inference_routes/{id} | Delete an inference route
 *DefaultAPI* | [**DeleteManagedCluster**](docs/DefaultAPI.md#deletemanagedcluster) | **Delete** /api/hypershell/v1/managed_clusters/{id} | Delete a managed cluster
@@ -122,8 +126,10 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**GetCIProvider**](docs/DefaultAPI.md#getciprovider) | **Get** /api/hypershell/ext/ci_providers/{id} | Get a CI provider by ID
 *DefaultAPI* | [**GetCITrust**](docs/DefaultAPI.md#getcitrust) | **Get** /api/hypershell/ext/ci_trusts/{id} | Get a CI trust by ID
 *DefaultAPI* | [**GetGateway**](docs/DefaultAPI.md#getgateway) | **Get** /api/hypershell/v1/gateways/{id} | Get an gateway by id
+*DefaultAPI* | [**GetGatewayBackup**](docs/DefaultAPI.md#getgatewaybackup) | **Get** /api/hypershell/v1/gateway_backups/{id} | Get a gateway backup by id
 *DefaultAPI* | [**GetGatewayEffectivePolicies**](docs/DefaultAPI.md#getgatewayeffectivepolicies) | **Get** /api/hypershell/v1/gateways/{gateway_id}/effective_policies | Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
 *DefaultAPI* | [**GetGatewayPlacementAvailability**](docs/DefaultAPI.md#getgatewayplacementavailability) | **Post** /api/hypershell/v1/gateways/placement-availability | Returns current placement eligibility for a batch of selectors
+*DefaultAPI* | [**GetGatewayRestore**](docs/DefaultAPI.md#getgatewayrestore) | **Get** /api/hypershell/v1/gateway_restores/{id} | Get a gateway restore by id
 *DefaultAPI* | [**GetGatewayServiceAccount**](docs/DefaultAPI.md#getgatewayserviceaccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id} | Get an OpenShell gateway service account
 *DefaultAPI* | [**GetInferenceRoute**](docs/DefaultAPI.md#getinferenceroute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 *DefaultAPI* | [**GetManagedCluster**](docs/DefaultAPI.md#getmanagedcluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
@@ -148,6 +154,8 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListCIProviders**](docs/DefaultAPI.md#listciproviders) | **Get** /api/hypershell/ext/ci_providers | Returns a list of CI providers
 *DefaultAPI* | [**ListCITrusts**](docs/DefaultAPI.md#listcitrusts) | **Get** /api/hypershell/ext/ci_trusts | Returns a list of CI trusts
 *DefaultAPI* | [**ListGatewayAccess**](docs/DefaultAPI.md#listgatewayaccess) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access | List access grants on a gateway
+*DefaultAPI* | [**ListGatewayBackups**](docs/DefaultAPI.md#listgatewaybackups) | **Get** /api/hypershell/v1/gateway_backups | Returns a list of gateway backups
+*DefaultAPI* | [**ListGatewayRestores**](docs/DefaultAPI.md#listgatewayrestores) | **Get** /api/hypershell/v1/gateway_restores | Returns a list of gateway restores
 *DefaultAPI* | [**ListGatewaySandboxEvents**](docs/DefaultAPI.md#listgatewaysandboxevents) | **Get** /api/hypershell/v1/gateways/{gateway_id}/sandbox_events | List recent sandbox Kubernetes events for a gateway
 *DefaultAPI* | [**ListGatewayServiceAccounts**](docs/DefaultAPI.md#listgatewayserviceaccounts) | **Get** /api/hypershell/v1/gateways/{gateway_id}/service_accounts | List OpenShell gateway service accounts
 *DefaultAPI* | [**ListGateways**](docs/DefaultAPI.md#listgateways) | **Get** /api/hypershell/v1/gateways | Returns a list of gateways
@@ -168,6 +176,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListSecretSources**](docs/DefaultAPI.md#listsecretsources) | **Get** /api/hypershell/ext/secret_sources | Returns a list of secret sources
 *DefaultAPI* | [**ListUsers**](docs/DefaultAPI.md#listusers) | **Get** /api/hypershell/v1/users | List registered users
 *DefaultAPI* | [**ListWorkspaceMemberships**](docs/DefaultAPI.md#listworkspacememberships) | **Get** /api/hypershell/ext/workspace_memberships | Returns a list of workspace memberships
+*DefaultAPI* | [**RebuildGatewayRestoreSandboxes**](docs/DefaultAPI.md#rebuildgatewayrestoresandboxes) | **Post** /api/hypershell/v1/gateway_restores/{id}/rebuild_sandboxes | Rebuild sandboxes of a succeeded gateway restore
 *DefaultAPI* | [**RegeneratePlatformServiceAccountSecret**](docs/DefaultAPI.md#regenerateplatformserviceaccountsecret) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret | Replace the client secret
 *DefaultAPI* | [**RegisterManagedCluster**](docs/DefaultAPI.md#registermanagedcluster) | **Post** /api/hypershell/v1/managed_clusters/registration | Self-register a control plane as a managed cluster
 *DefaultAPI* | [**RemovePlatformServiceAccountOwner**](docs/DefaultAPI.md#removeplatformserviceaccountowner) | **Delete** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Remove an owner
@@ -224,6 +233,10 @@ Class | Method | HTTP request | Description
  - [GatewayAccessRole](docs/GatewayAccessRole.md)
  - [GatewayAccessWorkspaceVisibility](docs/GatewayAccessWorkspaceVisibility.md)
  - [GatewayAllOfProvisioningConditions](docs/GatewayAllOfProvisioningConditions.md)
+ - [GatewayBackup](docs/GatewayBackup.md)
+ - [GatewayBackupList](docs/GatewayBackupList.md)
+ - [GatewayBackupManifest](docs/GatewayBackupManifest.md)
+ - [GatewayBackupManifestItem](docs/GatewayBackupManifestItem.md)
  - [GatewayCreateRequest](docs/GatewayCreateRequest.md)
  - [GatewayDirectoryUser](docs/GatewayDirectoryUser.md)
  - [GatewayDirectoryUserList](docs/GatewayDirectoryUserList.md)
@@ -234,6 +247,11 @@ Class | Method | HTTP request | Description
  - [GatewayPlacementAvailabilityItem](docs/GatewayPlacementAvailabilityItem.md)
  - [GatewayPlacementAvailabilityRequest](docs/GatewayPlacementAvailabilityRequest.md)
  - [GatewayPlacementIntent](docs/GatewayPlacementIntent.md)
+ - [GatewayRebuildSandboxesRequest](docs/GatewayRebuildSandboxesRequest.md)
+ - [GatewayRestore](docs/GatewayRestore.md)
+ - [GatewayRestoreCheck](docs/GatewayRestoreCheck.md)
+ - [GatewayRestoreList](docs/GatewayRestoreList.md)
+ - [GatewayRestoreSandbox](docs/GatewayRestoreSandbox.md)
  - [GatewaySandboxEvent](docs/GatewaySandboxEvent.md)
  - [GatewaySandboxEventGroup](docs/GatewaySandboxEventGroup.md)
  - [GatewaySandboxEventList](docs/GatewaySandboxEventList.md)

@@ -565,6 +565,12 @@ func (s *sqlGatewayService) Delete(ctx context.Context, id string) *errors.Servi
 }
 
 func (s *sqlGatewayService) FinalizeDeletion(ctx context.Context, id string) *errors.ServiceError {
+	// Record the finalization time on the tombstone so a restore can require a
+	// finalized deletion (GTW-BKP-09). Idempotent: the first time is kept.
+	if err := s.gatewayDao.MarkDeletionFinalized(ctx, id); err != nil {
+		db.MarkForRollback(ctx, err)
+		return errors.GeneralError("Unable to record gateway deletion finalization for %s: %s", id, err)
+	}
 	if s.convergence == nil {
 		return nil
 	}

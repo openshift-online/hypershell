@@ -835,6 +835,9 @@ func (s *service) cleanupOrphanedClients(ctx context.Context) error {
 				continue
 			}
 		}
+		if account != nil && account.Status == StatusRestoring {
+			continue
+		}
 		if account != nil {
 			if account.KeycloakClientUUID != "" && account.KeycloakClientUUID != client.UUID {
 				orphaned = true

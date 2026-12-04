@@ -3,6 +3,7 @@ package gateways
 import (
 	"encoding/hex"
 	"fmt"
+	"time"
 
 	hypershellapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -72,6 +73,10 @@ type Gateway struct {
 	// provisioning pass (PLAT-DATA-34). Control-plane-observed; never advances
 	// generation.
 	DeployedBundle *string `json:"deployed_bundle"`
+	// DeletionFinalizedAt is when the control plane reported this soft-deleted
+	// gateway's deletion finalized (GTW-DEL-10). NULL while live or while
+	// teardown is pending. Server-owned; never in the client contract.
+	DeletionFinalizedAt *time.Time `json:"-" gorm:"column:deletion_finalized_at"`
 }
 
 type GatewayList []*Gateway

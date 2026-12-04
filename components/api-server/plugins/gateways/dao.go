@@ -13,6 +13,9 @@ import (
 
 type GatewayDao interface {
 	Get(ctx context.Context, id string) (*Gateway, error)
+	// MarkDeletionFinalized records the finalization time on a soft-deleted
+	// gateway, keeping the first time (GTW-DEL-10, GTW-BKP-09).
+	MarkDeletionFinalized(ctx context.Context, id string) error
 	GetUnscoped(ctx context.Context, id string) (*Gateway, error)
 	Create(ctx context.Context, gateway *Gateway) (*Gateway, error)
 	Replace(ctx context.Context, gateway *Gateway) (*Gateway, error)
@@ -407,4 +410,10 @@ func (d *sqlGatewayDao) SumActiveSandboxCountByCluster(ctx context.Context) ([]C
 		return nil, err
 	}
 	return out, nil
+}
+
+func (d *sqlGatewayDao) MarkDeletionFinalized(ctx context.Context, id string) error {
+	g2 := (*d.sessionFactory).New(ctx)
+	return g2.Exec(`UPDATE gateways SET deletion_finalized_at = now()
+		WHERE id = ? AND deleted_at IS NOT NULL AND deletion_finalized_at IS NULL`, id).Error
 }

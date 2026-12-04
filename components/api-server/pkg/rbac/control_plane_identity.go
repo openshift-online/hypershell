@@ -101,3 +101,10 @@ func subjectFromVerifiedToken(ctx context.Context) string {
 	sub, _ := claims["sub"].(string)
 	return sub
 }
+
+// CallerSubject returns the verified JWT "sub" of the caller, or "" when the
+// request carries no verified token. GatewayBackup and GatewayRestore record it
+// as created_by (gateway-backup-restore.spec.md GTW-BKP-01, GTW-BKP-02).
+func CallerSubject(ctx context.Context) string {
+	return subjectFromVerifiedToken(ctx)
+}
