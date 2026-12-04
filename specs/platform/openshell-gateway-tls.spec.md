@@ -69,7 +69,7 @@ Running the pinned image twice against the same directory leaves every file's sh
 
 Consequences for operators:
 
-- A Helm upgrade or pod restart is safe for running sandboxes: the gateway re-reads the same signing key, so the tokens it already minted keep validating. What interrupts sandboxes on an upgrade is the pod restart itself, and a SAN change (OSG-TLS-02.01), not rotated certgen material.
+- A Helm upgrade or pod restart is safe for running sandboxes: the gateway re-reads the same signing key, so the tokens it already minted keep validating. An upgrade still replaces the gateway pod, and a SAN change still rotates TLS (OSG-TLS-02.01); neither of those is certgen rotating key material.
 - Deleting the sandbox JWT signing Secret, or leaving a partial secret set, is the destructive action: the next certgen run mints new material and every running sandbox token stops validating.
 - `charts/patches/0003-certgen-idempotency-note.patch` repeats this next to the hook, and `charts/openshell/tests/certgen_idempotency_test.yaml` pins the half the chart can hold: the hook's Role grants only `get` and `create` on Secrets, so it cannot rewrite existing key material. Re-check this paragraph, and the note, whenever `OPENSHELL_TAG` moves.
 
