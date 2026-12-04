@@ -52,6 +52,12 @@ spec:
 # GOCACHE, and the pnpm store under /home/agent; see Containerfile.agent-runtime).
 # The image digest is pinned by hand and updated by the same release-bundle flow
 # that pins the agent-runtime-slim template above.
+#
+# Rollout (ARI-05): the digest below predates the container-free toolchain, so no
+# agent is assigned this template yet. After the toolchain change merges, repin
+# this digest to the first hypershell-agent-runtime-main image the main push
+# pipeline publishes with it, and switch code-implementation to this template in
+# the same change.
 apiVersion: hypershell.redhat.io/v1
 kind: SandboxTemplate
 metadata:

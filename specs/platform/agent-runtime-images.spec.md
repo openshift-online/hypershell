@@ -1,6 +1,6 @@
 # Agent runtime images
 
-**Status:** Implemented
+**Status:** Implemented in source (ARI-05 agent switch pending the post-merge image repin; see ARI-05 Rollout)
 **Applies to:** `components/agents/Containerfile.*`, `components/agents/install-tools.py`, `components/agents/locks/*`, `.tekton/hypershell-agent-runtime*-*.yaml`, `.hypershell/agents`, `.hypershell/base/platform/sandbox-template.yaml`, the api-server generation and integration-test targets reached by the `agent-runtime` sandbox, release bundle publisher and GitOps bundle consumers.
 
 ## ARI-01 -- Two runtime profiles
@@ -18,10 +18,10 @@ built, and tested inside the sandbox:
 
 | Tool | Needed for | Notes |
 |---|---|---|
-| `buf` at the CI-pinned version | `make proto` (`buf generate` with remote plugins) | Locked binary. |
-| Headless Java runtime and the `openapi-generator-cli` 7.16.0 JAR | `make generate` without a container engine | Same version and arguments as `components/api-server/Dockerfile.openapi`. |
+| `buf` v1.75.0 | `make proto` (`buf generate` with remote plugins) | Built from the pinned `components/agents/tools/buf` tool module. |
+| Headless Java runtime and the `openapi-generator-cli` 7.16.0 JAR | `make generate` without a container engine | Same version and arguments as `components/api-server/Dockerfile.openapi`. The JAR is installed at `/usr/local/lib/openapi-generator-cli/openapi-generator-cli.jar`. |
 | PostgreSQL server binaries (`initdb`, `pg_ctl`, `postgres`) at the production major version | api-server integration tests with `DB_FACTORY_MODE=external` | Run as the agent user on a unix socket or localhost port. |
-| Headless Chromium and its runtime libraries, matching the repository's Playwright version | `skills/build/ui-build-gate` screenshot capture and web-console Playwright flows | Baked into the image; no browser download at run time. |
+| Headless Chromium and its runtime libraries, matching the repository's Playwright version | `skills/build/ui-build-gate` screenshot capture and web-console Playwright flows | The Playwright Chromium headless shell, in Playwright's browser-cache layout under `PLAYWRIGHT_BROWSERS_PATH`; no browser download at run time. |
 
 These additions SHALL NOT introduce a container daemon, a container runtime, a
 Kubernetes runtime, or a browser download at agent run time; `agent-runtime`
@@ -41,12 +41,25 @@ reviewed maintenance operation. Unverified remote install scripts are prohibited
 The `agent-runtime` generation and verification tools -- `buf`, the Java runtime,
 the `openapi-generator-cli` JAR, the PostgreSQL server binaries, and the headless
 Chromium bundle -- SHALL be pinned and SHA-256 locked through
-`components/agents/install-tools.py` and `components/agents/locks/full-*.json`, or
-installed from the locked OS package closure. None SHALL be downloaded from an
-unpinned source at build time, and none SHALL be downloaded at agent run time. The
-`openapi-generator-cli` version SHALL match `components/api-server/Dockerfile.openapi`,
-and `buf` and the headless Chromium SHALL match the versions CI and the repository's
-Playwright configuration use, so locally generated output and captures match CI.
+`components/agents/install-tools.py` and `components/agents/locks/full-*.json`,
+installed from the locked OS package closure, or (for a source-available Go tool
+such as `buf`) built from a pinned tool module through Hermeto. None SHALL be
+downloaded from an unpinned source at build time, and none SHALL be downloaded at
+agent run time. The `openapi-generator-cli` version SHALL match
+`components/api-server/Dockerfile.openapi`, the headless Chromium SHALL match the
+browser revision of the repository's pinned Playwright version, and the PostgreSQL
+server SHALL match the production PostgreSQL major version, so locally generated
+output and captures match CI.
+
+The OS package source for both images is Red Hat Hummingbird. Hummingbird does not
+ship every runtime library the Chromium headless shell links against (the ATK and
+AT-SPI accessibility libraries, `libXdamage`, `libXfixes`, `libXrandr`, and
+`mesa-libgbm`), so `update-rpm-locks.py` also resolves the full variant from the
+Red Hat UBI 10 BaseOS and AppStream repositories at a lower priority than
+Hummingbird. Only packages Hummingbird does not provide come from UBI. Those
+packages are Red Hat signed, locked by SHA-256 like every other RPM, and installed
+with RPM signature verification against the Red Hat keys in the base image's RPM
+database. The slim variant resolves from Hummingbird only.
 
 The hsctl build SHALL reuse `components/cli/build-release.sh` and its pinned Go
 compiler, with CGO disabled, trimpath and identical linker flags. Runtime builds
@@ -115,7 +128,7 @@ The `code-implementation` agent SHALL run in a sandbox template named
 `agent-runtime` that uses the full `hypershell-agent-runtime` image, pinned by
 digest and updated by the same release-bundle flow that pins the
 `agent-runtime-slim` template. `.hypershell/agents/code-implementation/agent.yaml`
-SHALL set `sandbox_template_id: agent-runtime`. Every other agent in
+SHALL set `sandbox_template_id: agent-runtime`, subject to the rollout order below. Every other agent in
 `.hypershell/agents` SHALL continue to use `agent-runtime-slim`. The
 `SandboxTemplate` and `SandboxPolicy` schema remains owned by
 [`data-model.spec.md`](./data-model.spec.md) (`PLAT-DATA-20`); this requirement
@@ -145,6 +158,18 @@ The template SHALL declare CPU and memory requests and limits sized for Go build
 package caches under `/home/agent` or `/tmp`, with cache locations set by
 environment (`GOMODCACHE`, `GOCACHE`, and the pnpm store directory).
 
+**Rollout.** The `agent-runtime` template SHALL NOT be assigned to an agent while
+its pinned image digest predates the ARI-01 toolchain. The toolchain lands in the
+image source first; the first `hypershell-agent-runtime-main` image that the `main`
+push pipeline publishes with it is then pinned into the `agent-runtime` template,
+and only in that same follow-up change does `code-implementation` switch to
+`sandbox_template_id: agent-runtime`. Until then `code-implementation` stays on
+`agent-runtime-slim`, and this requirement is not fully implemented.
+
+The `SandboxTemplate` schema has no field for CPU and memory requests and limits
+yet, so the 4 CPU / 8Gi sizing is recorded in the template file until
+`PLAT-DATA-20` gains one.
+
 ## ARI-06 -- Container-free generation and external-database tests
 
 So the `code-implementation` agent can generate code and run tests without a
@@ -156,7 +181,9 @@ container paths they stand in for:
   generator version with the same arguments and post-processing as
   `components/api-server/Dockerfile.openapi` (delete `go.mod`, `go.sum`, and
   `test/`; `gofmt -w`). A CI job SHALL assert that the container path and the JAR
-  path produce byte-identical output.
+  path produce byte-identical output. The CI job SHALL use the JAR URL and SHA-256
+  from `components/agents/locks/full-tools-amd64.json`, so the job checks the same
+  JAR the image bakes.
 - The api-server SHALL offer an external-database integration target (for example
   `make test-integration-external-db`) that starts a temporary PostgreSQL with
   `initdb` and `pg_ctl` in a temporary directory, runs the integration tests with
