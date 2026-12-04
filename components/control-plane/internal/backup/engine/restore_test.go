@@ -494,7 +494,7 @@ func TestRebuildRequestedSandbox(t *testing.T) {
 	}
 }
 
-func TestRebuildAllOnSuccessAndBackupDeleted(t *testing.T) {
+func TestRebuildAllOnSuccess(t *testing.T) {
 	h := backedUpAndDeleted(t)
 	e := h.restoreEngine(testClusterA)
 	h.restores.record.RebuildSandboxes = RebuildSandboxesAll
@@ -504,18 +504,74 @@ func TestRebuildAllOnSuccessAndBackupDeleted(t *testing.T) {
 	if len(h.session.created) != 2 {
 		t.Fatalf("rebuild_sandboxes all created %d sandboxes, want 2", len(h.session.created))
 	}
+}
 
+// requestFirstSandbox marks the first listed sandbox of the restore requested,
+// as the rebuild action does.
+func requestFirstSandbox(t *testing.T, h *harness) {
+	t.Helper()
 	entries := parseSandboxes(h.restores.record.GetSandboxesJson())
+	if len(entries) == 0 {
+		t.Fatal("the restore lists no sandbox")
+	}
 	entries[0].RebuildState = backupcontract.RebuildRequested
 	raw, _ := json.Marshal(entries)
 	h.restores.record.SandboxesJson = string(raw)
+}
+
+// Verifies: GTW-BKP-13.02
+// A restore onto another cluster rebuilds from the backup's objects: the
+// destination may not read the backup record of the source cluster (the API
+// answers NotFound), so the record is not consulted at all.
+func TestRebuildProceedsWhenTheBackupRecordIsNotReadable(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	requestFirstSandbox(t, h)
 	h.backups.notFound = true
+	h.backups.getCalled = 0
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if got := parseSandboxes(h.restores.last().GetSandboxesJson())[0]; got.RebuildState != backupcontract.RebuildRebuilt {
+		t.Fatalf("entry = %+v, want rebuilt", got)
+	}
+	if h.backups.getCalled != 0 {
+		t.Fatalf("the rebuild read the backup record %d times", h.backups.getCalled)
+	}
+}
+
+// A deleted backup (its manifest is gone, GTW-BKP-15) fails the requested
+// rebuild with "backup deleted", and the failure sticks under the API server's
+// merge of rebuild requests: a second pass changes nothing.
+func TestRebuildFailsWhenTheBackupIsDeleted(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	requestFirstSandbox(t, h)
+	if err := h.store.Delete(t.Context(), backupcontract.ManifestKey(testGatewayID, testBackupID)); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
 		t.Fatal(err)
 	}
 	got := parseSandboxes(h.restores.last().GetSandboxesJson())[0]
 	if got.RebuildState != backupcontract.RebuildFailed || got.Message != MessageBackupDeleted {
 		t.Fatalf("entry = %+v, want failed with %q", got, MessageBackupDeleted)
+	}
+	writes := len(h.restores.updates)
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.restores.updates) != writes {
+		t.Fatalf("a failed rebuild was written again: %d writes, want %d", len(h.restores.updates), writes)
+	}
+	if len(h.session.created) != 0 {
+		t.Fatal("a sandbox was created from a deleted backup")
 	}
 }
 

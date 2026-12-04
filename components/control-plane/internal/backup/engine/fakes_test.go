@@ -147,7 +147,15 @@ func (f *fakeRestores) UpdateGatewayRestoreStatus(_ context.Context, in *pb.Upda
 		r.ChecksJson = in.GetChecksJson()
 	}
 	if in.SandboxesJson != nil {
-		r.SandboxesJson = in.GetSandboxesJson()
+		// The API server's merge: a stored requested entry stays requested
+		// when the write shows it pending or failed.
+		next := parseSandboxes(in.GetSandboxesJson())
+		backupcontract.KeepRequested(parseSandboxes(r.GetSandboxesJson()), next)
+		merged, err := json.Marshal(next)
+		if err != nil {
+			return nil, err
+		}
+		r.SandboxesJson = string(merged)
 	}
 	if in.ProviderSecretsRestored != nil {
 		r.ProviderSecretsRestored = in.GetProviderSecretsRestored()
@@ -703,7 +711,7 @@ func (h *harness) restoreEngine(cluster string) *RestoreEngine {
 		{Workspace: "dev", Subject: "human", Role: openshellv1.WorkspaceRole_WORKSPACE_ROLE_ADMIN},
 	}
 	h.restore = &RestoreEngine{
-		Settings: s, Restores: h.restores, Backups: h.backups, Gateways: h.gateways, Cluster: h.cluster, Keycloak: h.keycloak,
+		Settings: s, Restores: h.restores, Gateways: h.gateways, Cluster: h.cluster, Keycloak: h.keycloak,
 		Database: h.db, Vault: h.vault, Agent: h.agent, Workspaces: &fakeWorkspaces{session: h.session}, Queue: h.queue, Hold: h.hold,
 	}
 	return h.restore

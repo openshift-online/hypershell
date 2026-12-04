@@ -13,8 +13,6 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/gatewaydb"
 	datamodelv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/datamodelv1"
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -42,13 +40,10 @@ func (e *RestoreEngine) rebuildRequested(ctx context.Context, r *pb.GatewayResto
 	if e.Settings.Store == nil || e.Settings.KEK == nil {
 		return e.failEntries(ctx, r, entries, pending, e.Settings.storeNotConfigured())
 	}
-	deleted, err := e.backupDeleted(ctx, r)
-	if err != nil {
-		return err
-	}
-	if deleted {
-		return e.failEntries(ctx, r, entries, pending, MessageBackupDeleted)
-	}
+	// A deleted backup is detected by its missing manifest: the backup's
+	// controller deletes the manifest before any other object (GTW-BKP-15).
+	// The backup record is not read, because a control plane may read only its
+	// own cluster's backups (GTW-BKP-03) and this restore may come from another.
 	lb, err := loadBackup(ctx, e.Settings.Store, e.Settings.KEK, r.GetGatewayId(), r.GetBackupId())
 	if err != nil {
 		var ve *verifyError
@@ -105,25 +100,25 @@ func (e *RestoreEngine) rebuildRequested(ctx context.Context, r *pb.GatewayResto
 	return nil
 }
 
-// backupDeleted reports whether the restore's backup record is gone. A
-// control plane may read only its own cluster's backups (GTW-BKP-03), so a
-// denied read falls back to the manifest check in loadBackup.
-func (e *RestoreEngine) backupDeleted(ctx context.Context, r *pb.GatewayRestore) (bool, error) {
-	if e.Backups == nil {
-		return false, nil
-	}
-	_, err := e.Backups.GetGatewayBackup(ctx, &pb.GetGatewayBackupRequest{Id: r.GetBackupId()})
-	switch status.Code(err) {
-	case codes.OK, codes.PermissionDenied:
-		return false, nil
-	case codes.NotFound:
-		return true, nil
-	default:
-		return false, fmt.Errorf("read backup %s: %w", r.GetBackupId(), err)
-	}
-}
-
+// failEntries fails the requested entries idx with message. It moves them to
+// rebuilding first, as a rebuild does: the API server keeps a requested entry
+// requested when a write shows it pending or failed (a request the control
+// plane had not seen yet), so a direct requested-to-failed write would be
+// undone (GTW-BKP-13).
 func (e *RestoreEngine) failEntries(ctx context.Context, r *pb.GatewayRestore, entries []backupcontract.Sandbox, idx []int, message string) error {
+	moved := false
+	for _, i := range idx {
+		if entries[i].RebuildState != backupcontract.RebuildRebuilding {
+			entries[i].RebuildState = backupcontract.RebuildRebuilding
+			entries[i].Message = ""
+			moved = true
+		}
+	}
+	if moved {
+		if err := e.writeSandboxes(ctx, r, entries); err != nil {
+			return err
+		}
+	}
 	for _, i := range idx {
 		entries[i].RebuildState = backupcontract.RebuildFailed
 		entries[i].Message = message

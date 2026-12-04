@@ -749,7 +749,8 @@ func isRebuildState(state string) bool {
 
 // mergeSandboxes validates the control plane's sandbox list and keeps a
 // requested entry requested when the incoming list still shows it pending or
-// failed: the control plane had not yet seen the administrator's request.
+// failed: the control plane had not yet seen the administrator's request
+// (backupcontract.KeepRequested).
 func mergeSandboxes(stored *string, incoming string) (*string, *errors.ServiceError) {
 	var next []backupcontract.Sandbox
 	if err := json.Unmarshal([]byte(incoming), &next); err != nil {
@@ -759,12 +760,6 @@ func mergeSandboxes(stored *string, incoming string) (*string, *errors.ServiceEr
 	if svcErr != nil {
 		return nil, svcErr
 	}
-	requested := make(map[string]bool, len(current))
-	for _, entry := range current {
-		if entry.RebuildState == backupcontract.RebuildRequested {
-			requested[entry.Workspace+"/"+entry.Name] = true
-		}
-	}
 	for i, entry := range next {
 		if entry.Workspace == "" || entry.Name == "" {
 			return nil, errors.Validation("sandboxes_json entry %d needs workspace and name", i)
@@ -772,11 +767,8 @@ func mergeSandboxes(stored *string, incoming string) (*string, *errors.ServiceEr
 		if !isRebuildState(entry.RebuildState) {
 			return nil, errors.Validation("sandboxes_json entry %s/%s has unknown rebuild_state %q", entry.Workspace, entry.Name, entry.RebuildState)
 		}
-		if requested[entry.Workspace+"/"+entry.Name] && selectable(entry.RebuildState) {
-			next[i].RebuildState = backupcontract.RebuildRequested
-			next[i].Message = ""
-		}
 	}
+	backupcontract.KeepRequested(current, next)
 	encoded, err := json.Marshal(next)
 	if err != nil {
 		return nil, errors.GeneralError("unable to encode sandboxes: %s", err)

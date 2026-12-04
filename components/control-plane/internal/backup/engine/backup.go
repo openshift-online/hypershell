@@ -382,19 +382,27 @@ func (e *BackupEngine) deleteByScan(ctx context.Context, backupID string) error 
 	return deleteKeys(ctx, e.Settings.Store, mine)
 }
 
-// deleteKeys deletes the manifest first, so a partial deletion never leaves a
-// complete-looking backup, and collects every failure.
+// deleteKeys deletes the manifest first and the item objects only after it is
+// gone, so a partial deletion never leaves a complete-looking backup and a
+// backup with a manifest is always whole: a restore's sandbox rebuild treats a
+// missing manifest as a deleted backup (GTW-BKP-13, GTW-BKP-15). It collects
+// every item failure.
 func deleteKeys(ctx context.Context, store backup.ObjectStore, keys []string) error {
-	ordered := make([]string, 0, len(keys))
+	var manifests, items []string
 	for _, k := range keys {
 		if strings.HasSuffix(k, "/manifest.json") {
-			ordered = append([]string{k}, ordered...)
+			manifests = append(manifests, k)
 		} else {
-			ordered = append(ordered, k)
+			items = append(items, k)
+		}
+	}
+	for _, k := range manifests {
+		if err := store.Delete(ctx, k); err != nil {
+			return fmt.Errorf("delete %s: %w", k, err)
 		}
 	}
 	var errs []error
-	for _, k := range ordered {
+	for _, k := range items {
 		if err := store.Delete(ctx, k); err != nil {
 			errs = append(errs, fmt.Errorf("delete %s: %w", k, err))
 		}
