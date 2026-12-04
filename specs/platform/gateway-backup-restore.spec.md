@@ -85,7 +85,11 @@ The API server SHALL accept a create only when the named gateway exists, is not
 deleted, and has a non-empty `cluster_id`. It SHALL reject a create for an unknown,
 deleted, or unplaced gateway with a validation error naming the reason. A new record
 SHALL start in phase `Pending`. Fields other than the status fields SHALL be
-immutable after create. A `GatewayBackup` record SHALL remain readable after its
+immutable after create. The API server SHALL accept only these phase changes, under
+the record's row lock: `Pending` to `Running` or `Failed`, and `Running` to
+`Running` (a run restarted after a controller restart), `Succeeded`, or `Failed`.
+`Succeeded` and `Failed` are final. It SHALL refuse any other change with a
+failed-precondition error naming both phases. A `GatewayBackup` record SHALL remain readable after its
 gateway is deleted.
 
 #### Scenario: GTW-BKP-01.01 -- Backup requested for a placed gateway
@@ -126,7 +130,12 @@ restore one backup and its outcome. It SHALL meet the Kind Completeness Manifest
 | `started_at`, `completed_at` | timestamp | control plane | Phase timestamps |
 
 A new record SHALL start in phase `Pending`. Fields other than the status fields
-SHALL be immutable after create.
+SHALL be immutable after create. The API server SHALL accept only these phase changes,
+under the record's row lock: `Pending` to `Verifying` to `Restoring` to `Checking` to
+`Succeeded`, any non-terminal phase to `Failed`, and a non-terminal phase to itself (a
+progress message). `Failed` is final. A `Succeeded` restore keeps its phase and
+accepts only a new `sandboxes` list (GTW-BKP-13). It SHALL refuse any other change
+with a failed-precondition error naming both phases.
 
 #### Scenario: GTW-BKP-02.01 -- Restore requested with an explicit target
 
