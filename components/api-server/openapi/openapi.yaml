@@ -56,6 +56,8 @@ paths:
     $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1disable'
   /api/hypershell/v1/platform_service_accounts/{id}/enable:
     $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1enable'
+  /api/hypershell/v1/platform_service_accounts/{id}/gateways:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1gateways'
   /api/hypershell/v1/platform_service_accounts/{id}/owners:
     $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners'
   /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
@@ -254,6 +256,12 @@ components:
       $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwner'
     PlatformServiceAccountOwnerList:
       $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwnerList'
+    PlatformServiceAccountGateway:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountGateway'
+    PlatformServiceAccountGatewayList:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountGatewayList'
+    PlatformServiceAccountSoleGatewayOwnerError:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError'
     Role:
       $ref: 'openapi.roles.yaml#/components/schemas/Role'
     RoleList:

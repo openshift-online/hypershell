@@ -848,6 +848,17 @@ func CanDeleteGateway(bindings []BindingSummary, gatewayID string) bool {
 	return isGatewayAuthorized(http.MethodDelete, gatewayID, bindings)
 }
 
+// CanReadEveryGateway reports whether the caller may read every gateway
+// without a per-gateway binding: platform:admin, fleet:reader (SEC-RBAC-29),
+// or dashboard:viewer (SEC-RBAC-37). It is the fleet-wide part of the GET rule
+// in isGatewayAuthorized; the rest of that rule is a gateway:owner,
+// gateway:admin, or gateway:viewer binding on the gateway. Views that report
+// other gateways, such as the gateways of a platform service account
+// (PLAT-PSA-19), apply the per-gateway part in SQL and this part here.
+func CanReadEveryGateway(bindings []BindingSummary) bool {
+	return hasPlatformAdmin(bindings) || hasFleetReader(bindings) || hasDashboardViewer(bindings)
+}
+
 // CanEditGateway reports whether a caller holding bindings may modify (PATCH) the
 // gateway, e.g. rename it. Like CanDeleteGateway it mirrors the enforced check
 // (isGatewayAuthorized) so the Gateway.can_edit capability the REST API advertises

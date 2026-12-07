@@ -43,7 +43,7 @@ type RoleBindingService interface {
 	DeleteGatewayBindings(ctx context.Context, gatewayID string) (int, *errors.ServiceError)
 	FindByUserID(ctx context.Context, userID string) (RoleBindingList, *errors.ServiceError)
 	FindGatewayIDsByUserID(ctx context.Context, userID string) ([]string, *errors.ServiceError)
-	FindOwnerUsernamesByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]string, error)
+	FindCreatorsByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]rbac.GatewayCreator, error)
 	All(ctx context.Context) (RoleBindingList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (RoleBindingList, *errors.ServiceError)
 	SyncJWTRoles(ctx context.Context, userID string, jwtRoles []string) error
@@ -509,8 +509,8 @@ func (s *sqlRoleBindingService) FindGatewayIDsByUserID(ctx context.Context, user
 	return ids, nil
 }
 
-func (s *sqlRoleBindingService) FindOwnerUsernamesByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]string, error) {
-	return s.rbDao.FindOwnerUsernamesByGatewayIDs(ctx, gatewayIDs)
+func (s *sqlRoleBindingService) FindCreatorsByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]rbac.GatewayCreator, error) {
+	return s.rbDao.FindCreatorsByGatewayIDs(ctx, gatewayIDs)
 }
 
 func (s *sqlRoleBindingService) All(ctx context.Context) (RoleBindingList, *errors.ServiceError) {

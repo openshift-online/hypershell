@@ -156,6 +156,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListPlatformGatewayPolicies**](docs/DefaultAPI.md#listplatformgatewaypolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 *DefaultAPI* | [**ListPlatformGatewayPolicyFindings**](docs/DefaultAPI.md#listplatformgatewaypolicyfindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
 *DefaultAPI* | [**ListPlatformGatewayPolicyGateways**](docs/DefaultAPI.md#listplatformgatewaypolicygateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
+*DefaultAPI* | [**ListPlatformServiceAccountGateways**](docs/DefaultAPI.md#listplatformserviceaccountgateways) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/gateways | List the gateways of a platform service account
 *DefaultAPI* | [**ListPlatformServiceAccountOwners**](docs/DefaultAPI.md#listplatformserviceaccountowners) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners | List the owners of a platform service account
 *DefaultAPI* | [**ListPlatformServiceAccounts**](docs/DefaultAPI.md#listplatformserviceaccounts) | **Get** /api/hypershell/v1/platform_service_accounts | List platform service accounts
 *DefaultAPI* | [**ListProviderBindings**](docs/DefaultAPI.md#listproviderbindings) | **Get** /api/hypershell/ext/provider_bindings | Returns a list of provider bindings
@@ -278,12 +279,15 @@ Class | Method | HTTP request | Description
  - [PlatformServiceAccountConnection](docs/PlatformServiceAccountConnection.md)
  - [PlatformServiceAccountCreateRequest](docs/PlatformServiceAccountCreateRequest.md)
  - [PlatformServiceAccountCredential](docs/PlatformServiceAccountCredential.md)
+ - [PlatformServiceAccountGateway](docs/PlatformServiceAccountGateway.md)
+ - [PlatformServiceAccountGatewayList](docs/PlatformServiceAccountGatewayList.md)
  - [PlatformServiceAccountGetResponse](docs/PlatformServiceAccountGetResponse.md)
  - [PlatformServiceAccountList](docs/PlatformServiceAccountList.md)
  - [PlatformServiceAccountOwner](docs/PlatformServiceAccountOwner.md)
  - [PlatformServiceAccountOwnerList](docs/PlatformServiceAccountOwnerList.md)
  - [PlatformServiceAccountPatchRequest](docs/PlatformServiceAccountPatchRequest.md)
  - [PlatformServiceAccountSecretResponse](docs/PlatformServiceAccountSecretResponse.md)
+ - [PlatformServiceAccountSoleGatewayOwnerError](docs/PlatformServiceAccountSoleGatewayOwnerError.md)
  - [PolicyAuditFinding](docs/PolicyAuditFinding.md)
  - [PolicyAuditFindingList](docs/PolicyAuditFindingList.md)
  - [PolicyBound](docs/PolicyBound.md)

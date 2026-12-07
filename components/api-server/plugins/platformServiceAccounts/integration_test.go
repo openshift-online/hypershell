@@ -153,7 +153,10 @@ func TestPlatformServiceAccountLifecycleOnTheRealDatabase(t *testing.T) {
 	_, _, problem = w.service.Delete(ctx, lee, account.ID)
 	Expect(problem).NotTo(BeNil())
 	Expect(problem.Code).To(Equal("service_account_sole_gateway_owner"))
-	Expect(problem.Message).To(ContainSubstring(gatewayID))
+	// lee cannot access gw-auto, so the refusal only counts it (PLAT-PSA-13).
+	Expect(problem.Message).NotTo(ContainSubstring(gatewayID))
+	Expect(problem.Fields).To(HaveKeyWithValue("gateway_ids", []string{}))
+	Expect(problem.Fields).To(HaveKeyWithValue("hidden_count", int64(1)))
 
 	// A viewer on the gateway is not an owner, so the delete stays refused.
 	_, svcErr = w.bindings.SetGatewayRole(ctx, dana, gatewayID, roles.RoleGatewayViewer)
@@ -210,4 +213,5 @@ func TestPlatformServiceAccountRoutesAreRegisteredAndGated(t *testing.T) {
 		To(BeElementOf(http.StatusForbidden, http.StatusServiceUnavailable))
 
 	Expect(status(http.MethodGet, "/api/hypershell/v1/platform_service_accounts/does-not-exist", "")).To(Equal(http.StatusNotFound))
+	Expect(status(http.MethodGet, "/api/hypershell/v1/platform_service_accounts/does-not-exist/gateways", "")).To(Equal(http.StatusNotFound))
 }

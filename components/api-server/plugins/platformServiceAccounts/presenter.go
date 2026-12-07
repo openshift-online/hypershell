@@ -38,6 +38,22 @@ type listResponse struct {
 	Items []itemResponse `json:"items"`
 }
 
+// gatewayResponse is one gateway of an account (PLAT-PSA-19).
+type gatewayResponse struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	SoleOwner bool   `json:"sole_owner"`
+}
+
+type gatewayListResponse struct {
+	Page        int               `json:"page"`
+	Size        int               `json:"size"`
+	Total       int64             `json:"total"`
+	HiddenCount int64             `json:"hidden_count"`
+	Items       []gatewayResponse `json:"items"`
+}
+
 type ownerResponse struct {
 	UserID    string    `json:"user_id"`
 	CreatedAt time.Time `json:"created_at"`
@@ -59,4 +75,8 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 
 func presentOwner(owner *PlatformServiceAccountOwner) ownerResponse {
 	return ownerResponse{UserID: owner.UserID, CreatedAt: owner.CreatedAt}
+}
+
+func presentGateway(gateway *AccountGateway) gatewayResponse {
+	return gatewayResponse{ID: gateway.ID, Name: gateway.Name, Role: gateway.Role, SoleOwner: gateway.SoleOwner}
 }

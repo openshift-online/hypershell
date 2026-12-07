@@ -82,6 +82,7 @@ Method | HTTP request | Description
 [**ListPlatformGatewayPolicies**](DefaultAPI.md#ListPlatformGatewayPolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 [**ListPlatformGatewayPolicyFindings**](DefaultAPI.md#ListPlatformGatewayPolicyFindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
 [**ListPlatformGatewayPolicyGateways**](DefaultAPI.md#ListPlatformGatewayPolicyGateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
+[**ListPlatformServiceAccountGateways**](DefaultAPI.md#ListPlatformServiceAccountGateways) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/gateways | List the gateways of a platform service account
 [**ListPlatformServiceAccountOwners**](DefaultAPI.md#ListPlatformServiceAccountOwners) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners | List the owners of a platform service account
 [**ListPlatformServiceAccounts**](DefaultAPI.md#ListPlatformServiceAccounts) | **Get** /api/hypershell/v1/platform_service_accounts | List platform service accounts
 [**ListProviderBindings**](DefaultAPI.md#ListProviderBindings) | **Get** /api/hypershell/ext/provider_bindings | Returns a list of provider bindings
@@ -5391,6 +5392,82 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**PlatformGatewayPolicyGatewayList**](PlatformGatewayPolicyGatewayList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## ListPlatformServiceAccountGateways
+
+> PlatformServiceAccountGatewayList ListPlatformServiceAccountGateways(ctx, id).Page(page).Size(size).SoleOwner(soleOwner).Execute()
+
+List the gateways of a platform service account
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
+	size := int32(56) // int32 | Maximum number of records to return (optional) (default to 100)
+	soleOwner := true // bool | When true, only gateways on which the account is the only owner are returned and counted (optional) (default to false)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListPlatformServiceAccountGateways(context.Background(), id).Page(page).Size(size).SoleOwner(soleOwner).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformServiceAccountGateways``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListPlatformServiceAccountGateways`: PlatformServiceAccountGatewayList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListPlatformServiceAccountGateways`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListPlatformServiceAccountGatewaysRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
+ **size** | **int32** | Maximum number of records to return | [default to 100]
+ **soleOwner** | **bool** | When true, only gateways on which the account is the only owner are returned and counted | [default to false]
+
+### Return type
+
+[**PlatformServiceAccountGatewayList**](PlatformServiceAccountGatewayList.md)
 
 ### Authorization
 

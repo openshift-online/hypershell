@@ -30,6 +30,7 @@ import (
 	getserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/get/serviceAccount"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list"
 	listgatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gatewayAccess"
+	listplatformserviceaccountgateways "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccountGateways"
 	listplatformserviceaccountowners "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccountOwners"
 	listserviceaccounts "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/serviceAccounts"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/regenerate"
@@ -84,6 +85,7 @@ func wireSubcommands() {
 		// commands are hand-maintained. The account commands themselves are
 		// registered by the generated parents.
 		list.Cmd.AddCommand(listplatformserviceaccountowners.Cmd)
+		list.Cmd.AddCommand(listplatformserviceaccountgateways.Cmd)
 		create.Cmd.AddCommand(createplatformserviceaccountowner.Cmd)
 		delete.Cmd.AddCommand(deleteplatformserviceaccountowner.Cmd)
 		// The generated get, update and delete commands lack the dashed alias the

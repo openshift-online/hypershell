@@ -33,7 +33,14 @@ type Dao interface {
 	List(ctx context.Context, options ListOptions) ([]PlatformServiceAccount, int64, error)
 	ListUnconverged(ctx context.Context, provisioningBefore time.Time, limit int) ([]PlatformServiceAccount, error)
 	SoftDelete(ctx context.Context, account *PlatformServiceAccount) error
-	SolelyOwnedGatewayIDs(ctx context.Context, userID string) ([]string, error)
+	// CountAccountGateways counts the gateways of an account user that match
+	// the filter, split into those the caller can access and the others
+	// (PLAT-PSA-19). The deletion refusal (PLAT-PSA-13) uses the same query,
+	// so both use one sole-owner and one visibility rule.
+	CountAccountGateways(ctx context.Context, filter AccountGatewayFilter) (visible int64, hidden int64, err error)
+	// ListAccountGateways returns the matching gateways the caller can access,
+	// ordered by name and then ID. A limit of 0 returns every such gateway.
+	ListAccountGateways(ctx context.Context, filter AccountGatewayFilter, offset, limit int) ([]AccountGateway, error)
 
 	IsOwner(ctx context.Context, accountID, userID string) (bool, error)
 	Owners(ctx context.Context, accountID string) ([]PlatformServiceAccountOwner, error)
@@ -158,25 +165,93 @@ func (d *sqlDao) SoftDelete(ctx context.Context, account *PlatformServiceAccount
 	return nil
 }
 
-// SolelyOwnedGatewayIDs returns the live gateways on which userID holds
-// gateway:owner and no other live user does (PLAT-PSA-13).
-func (d *sqlDao) SolelyOwnedGatewayIDs(ctx context.Context, userID string) ([]string, error) {
-	var ids []string
-	err := d.session(ctx).Raw(`
-		SELECT DISTINCT rb.gateway_id
-		FROM role_bindings rb
-		JOIN roles r ON r.id = rb.role_id AND r.name = 'gateway:owner'
-		JOIN gateways g ON g.id = rb.gateway_id AND g.deleted_at IS NULL
-		WHERE rb.user_id = ? AND rb.deleted_at IS NULL
-		  AND NOT EXISTS (
+// AccountGateway is one gateway on which an account user holds a role.
+type AccountGateway struct {
+	ID   string
+	Name string
+	// Role is the highest per-gateway role in the gateway access list
+	// vocabulary: owner, admin, or user (GTW-ACC-03).
+	Role string
+	// SoleOwner is true when the account user holds gateway:owner and no other
+	// live user does.
+	SoleOwner bool
+}
+
+// AccountGatewayFilter selects the gateways of one account user as one caller
+// sees them (PLAT-PSA-19).
+type AccountGatewayFilter struct {
+	AccountUserID string
+	CallerUserID  string
+	// CallerReadsAll is true when the caller may read every gateway
+	// (rbac.CanReadEveryGateway). Otherwise a gateway is visible when the
+	// caller holds a per-gateway role on it.
+	CallerReadsAll bool
+	// SoleOwner keeps only gateways that the account user solely owns.
+	SoleOwner bool
+}
+
+// accountGatewaysSQL lists each live gateway on which the account user holds a
+// live per-gateway role once, with the highest role, the sole-owner flag, and
+// whether the caller can access it. The visibility test is the per-gateway
+// part of the gateway read rule (rbac.isGatewayAuthorized for GET).
+const accountGatewaysSQL = `WITH account_gateways AS (
+	SELECT g.id, g.name,
+		CASE MAX(CASE r.name WHEN 'gateway:owner' THEN 3 WHEN 'gateway:admin' THEN 2 ELSE 1 END)
+			WHEN 3 THEN 'owner' WHEN 2 THEN 'admin' ELSE 'user' END AS role,
+		BOOL_OR(r.name = 'gateway:owner') AND NOT EXISTS (
 			SELECT 1
 			FROM role_bindings o
 			JOIN roles r2 ON r2.id = o.role_id AND r2.name = 'gateway:owner'
 			JOIN users u ON u.id = o.user_id AND u.deleted_at IS NULL
-			WHERE o.gateway_id = rb.gateway_id AND o.user_id <> rb.user_id AND o.deleted_at IS NULL
-		  )
-		ORDER BY rb.gateway_id`, userID).Scan(&ids).Error
-	return ids, err
+			WHERE o.gateway_id = g.id AND o.user_id <> @account AND o.deleted_at IS NULL
+		) AS sole_owner,
+		(@reads_all OR EXISTS (
+			SELECT 1
+			FROM role_bindings cb
+			JOIN roles cr ON cr.id = cb.role_id AND cr.name IN ('gateway:owner', 'gateway:admin', 'gateway:viewer')
+			WHERE cb.user_id = @caller AND cb.gateway_id = g.id AND cb.scope = 'gateway' AND cb.deleted_at IS NULL
+		)) AS visible
+	FROM role_bindings rb
+	JOIN roles r ON r.id = rb.role_id AND r.name IN ('gateway:owner', 'gateway:admin', 'gateway:viewer')
+	JOIN gateways g ON g.id = rb.gateway_id AND g.deleted_at IS NULL
+	WHERE rb.user_id = @account AND rb.deleted_at IS NULL
+	GROUP BY g.id, g.name
+)
+`
+
+func accountGatewayArgs(filter AccountGatewayFilter) map[string]any {
+	return map[string]any{
+		"account": filter.AccountUserID, "caller": filter.CallerUserID,
+		"reads_all": filter.CallerReadsAll, "sole_owner": filter.SoleOwner,
+	}
+}
+
+func (d *sqlDao) CountAccountGateways(ctx context.Context, filter AccountGatewayFilter) (int64, int64, error) {
+	var counts struct {
+		Visible int64
+		Hidden  int64
+	}
+	err := d.session(ctx).Raw(accountGatewaysSQL+`
+		SELECT COUNT(*) FILTER (WHERE visible) AS visible, COUNT(*) FILTER (WHERE NOT visible) AS hidden
+		FROM account_gateways
+		WHERE (NOT @sole_owner OR sole_owner)`, accountGatewayArgs(filter)).Scan(&counts).Error
+	return counts.Visible, counts.Hidden, err
+}
+
+func (d *sqlDao) ListAccountGateways(ctx context.Context, filter AccountGatewayFilter, offset, limit int) ([]AccountGateway, error) {
+	args := accountGatewayArgs(filter)
+	query := accountGatewaysSQL + `
+		SELECT id, name, role, sole_owner
+		FROM account_gateways
+		WHERE visible AND (NOT @sole_owner OR sole_owner)
+		ORDER BY name, id`
+	if limit > 0 {
+		query += ` LIMIT @limit OFFSET @offset`
+		args["limit"], args["offset"] = limit, offset
+	}
+	gateways := []AccountGateway{}
+	err := d.session(ctx).Raw(query, args).Scan(&gateways).Error
+	return gateways, err
 }
 
 func (d *sqlDao) IsOwner(ctx context.Context, accountID, userID string) (bool, error) {

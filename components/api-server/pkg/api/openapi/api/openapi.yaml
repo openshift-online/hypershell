@@ -1189,7 +1189,7 @@ paths:
   /api/hypershell/v1/platform_service_accounts/{id}:
     delete:
       description: |
-        Rejected with 409 while the account is the only owner of a gateway.
+        Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13).
       operationId: deletePlatformServiceAccount
       parameters:
       - description: The id of record
@@ -1221,8 +1221,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
-          description: Gateway is not ready or the active name already exists
+                $ref: "#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError"
+          description: |
+            The account is the only owner of one or more gateways (service_account_sole_gateway_owner)
       summary: Delete a platform service account
     get:
       operationId: getPlatformServiceAccount
@@ -1437,6 +1438,71 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Gateway is not ready or the active name already exists
       summary: Let a disabled account obtain tokens again
+  /api/hypershell/v1/platform_service_accounts/{id}/gateways:
+    get:
+      description: |
+        Return the gateways on which the account user holds a per-gateway role. Only gateways the caller can access are listed; the others are reported only in hidden_count (PLAT-PSA-19).
+      operationId: listPlatformServiceAccountGateways
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: Page number of record list when record list exceeds specified
+          page size
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+        style: form
+      - description: Maximum number of records to return
+        explode: true
+        in: query
+        name: size
+        required: false
+        schema:
+          default: 100
+          minimum: 0
+          type: integer
+        style: form
+      - description: "When true, only gateways on which the account is the only owner\
+          \ are returned and counted"
+        in: query
+        name: sole_owner
+        required: false
+        schema:
+          default: false
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountGatewayList"
+          description: Gateways of the account that the caller can access
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: List the gateways of a platform service account
   /api/hypershell/v1/platform_service_accounts/{id}/owners:
     get:
       operationId: listPlatformServiceAccountOwners
@@ -5533,6 +5599,15 @@ components:
       required: false
       schema:
         type: string
+    soleOwner:
+      description: "When true, only gateways on which the account is the only owner\
+        \ are returned and counted"
+      in: query
+      name: sole_owner
+      required: false
+      schema:
+        default: false
+        type: boolean
     userId:
       description: User ID of the owner
       in: path
@@ -5606,6 +5681,13 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
       description: Keycloak provisioning or lifecycle verification is unavailable
+    SoleGatewayOwnerError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError"
+      description: |
+        The account is the only owner of one or more gateways (service_account_sole_gateway_owner)
   schemas:
     List:
       allOf:
@@ -6062,8 +6144,17 @@ components:
             readOnly: true
             type: array
           created_by:
-            description: "Username of the user who provisioned this gateway, resolved\
-              \ from RBAC role bindings"
+            description: "Display name of the gateway creator, computed at read time\
+              \ from the oldest live gateway:owner binding (PLAT-DATA-36). The username\
+              \ for a human creator, or the current PlatformServiceAccount name when\
+              \ the creator is a platform service account. Absent when the gateway\
+              \ has no live owner."
+            readOnly: true
+            type: string
+          created_by_service_account_id:
+            description: ID of the PlatformServiceAccount when the creator is a platform
+              service account (PLAT-DATA-36). Absent for a human creator or when there
+              is no creator.
             readOnly: true
             type: string
           generation:
@@ -6145,6 +6236,7 @@ components:
         route: route
         name: name
         namespace: namespace
+        created_by_service_account_id: created_by_service_account_id
         status: status
     GatewayList:
       allOf:
@@ -6217,6 +6309,7 @@ components:
           route: route
           name: name
           namespace: namespace
+          created_by_service_account_id: created_by_service_account_id
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -6259,6 +6352,7 @@ components:
           route: route
           name: name
           namespace: namespace
+          created_by_service_account_id: created_by_service_account_id
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:
@@ -7119,6 +7213,103 @@ components:
           type: array
       required:
       - items
+      type: object
+    PlatformServiceAccountGateway:
+      example:
+        role: owner
+        sole_owner: true
+        name: name
+        id: id
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          description: "The account's highest role on the gateway, in the gateway\
+            \ access list vocabulary"
+          enum:
+          - owner
+          - admin
+          - user
+          type: string
+        sole_owner:
+          description: True when the account is the only owner of the gateway
+          type: boolean
+      required:
+      - id
+      - name
+      - role
+      - sole_owner
+      type: object
+    PlatformServiceAccountGatewayList:
+      example:
+        hidden_count: 5
+        total: 1
+        size: 6
+        page: 0
+        items:
+        - role: owner
+          sole_owner: true
+          name: name
+          id: id
+        - role: owner
+          sole_owner: true
+          name: name
+          id: id
+      properties:
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          description: Number of visible gateways that match the filter
+          format: int64
+          type: integer
+        hidden_count:
+          description: Number of gateways that match the filter and that the caller
+            cannot access
+          format: int64
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountGateway"
+          type: array
+      required:
+      - hidden_count
+      - items
+      - page
+      - size
+      - total
+      type: object
+    PlatformServiceAccountSoleGatewayOwnerError:
+      example:
+        reason: reason
+        hidden_count: 0
+        code: code
+        gateway_ids:
+        - gateway_ids
+        - gateway_ids
+      properties:
+        code:
+          type: string
+        reason:
+          type: string
+        gateway_ids:
+          description: "IDs of the solely owned gateways that the caller can access,\
+            \ sorted by ID"
+          items:
+            type: string
+          type: array
+        hidden_count:
+          description: Number of solely owned gateways that the caller cannot access
+          format: int64
+          type: integer
+      required:
+      - code
+      - gateway_ids
+      - hidden_count
+      - reason
       type: object
     Role:
       allOf:

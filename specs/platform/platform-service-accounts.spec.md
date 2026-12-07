@@ -34,6 +34,8 @@ Version 1 covers the API and `hsctl`. The web console page is specified separate
 | How many client secrets does an account have? | One. An owner can regenerate it; the previous secret stops working at once. |
 | How is an account stopped? | Disable it. An owner can enable it again with the same client secret. |
 | Can an account that solely owns a gateway be deleted? | No. The delete is refused until each such gateway has another owner or is deleted. |
+| Can an owner see the gateways of the account? | Yes, the gateways the owner can also access. Other gateways show only as a count. |
+| What does "Created by" show for a gateway the account created? | The current account name, with a marker that identifies a service account. |
 | Who is the billing owner of a gateway the account created? | The PlatformServiceAccount. |
 | How are the costs of an account grouped? | By its optional cost center. An owner sets it and can change it. |
 | What happens to OpenShellGatewayServiceAccounts? | They are unchanged and remain available. |
@@ -115,6 +117,7 @@ PlatformServiceAccountOwner {
 | `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/disable` | Stop access-token issuance |
 | `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/enable` | Resume access-token issuance |
 | `DELETE` | `/api/hypershell/v1/platform_service_accounts/{id}` | Remove the identity |
+| `GET` | `/api/hypershell/v1/platform_service_accounts/{id}/gateways` | List the gateways on which the account holds a role |
 | `GET` | `/api/hypershell/v1/platform_service_accounts/{id}/owners` | List owners |
 | `PUT` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}` | Add an owner |
 | `DELETE` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}` | Remove an owner |
@@ -308,6 +311,13 @@ The management API SHALL authorize a management token through the account user a
 - THEN `gw-auto` SHALL have a `gateway:owner` binding for the account user of `fleet-bot`
 - AND `fleet-bot` SHALL be able to read, update, and delete `gw-auto`
 
+#### Scenario: PLAT-PSA-08.02 -- Gateway shows the account as its creator
+
+- GIVEN `fleet-bot` created `gw-auto` and is still its oldest owner
+- WHEN any caller who can access `gw-auto` reads it
+- THEN `created_by` SHALL be `fleet-bot`
+- AND `created_by_service_account_id` SHALL be the ID of `fleet-bot` (`data-model.spec.md`, PLAT-DATA-36)
+
 ### Requirement: PLAT-PSA-09 -- Gateway Access Grants and the Gateway Scope
 
 The gateway access facade (`gateway-access-management.spec.md`) SHALL accept the account user of a PlatformServiceAccount as the subject of a grant, role change, or revoke, under the same authorization and last-owner rules as for a human user. The grant request SHALL identify the subject by PlatformServiceAccount ID. An access list entry for an account user SHALL carry a marker that identifies it as a service account.
@@ -400,7 +410,16 @@ Both operations SHALL be idempotent. The API SHALL persist the request before it
 
 ### Requirement: PLAT-PSA-13 -- Deletion and Sole Gateway Ownership
 
-The API SHALL reject the deletion of a PlatformServiceAccount whose account user is the only `gateway:owner` of one or more gateways. The response SHALL be `409 Conflict` with `service_account_sole_gateway_owner` and the IDs of those gateways.
+The API SHALL reject the deletion of a PlatformServiceAccount whose account user is the only `gateway:owner` of one or more gateways. The response SHALL be `409 Conflict` with the code `service_account_sole_gateway_owner`.
+
+The 409 body SHALL use the same split between visible and hidden gateways as the account gateways list (PLAT-PSA-19). In addition to `code` and `reason`, it SHALL contain:
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `gateway_ids` | array of strings | The IDs of the solely owned gateways that the caller can access, sorted by gateway ID. Empty when the caller can access none of them. |
+| `hidden_count` | integer | The number of solely owned gateways that the caller cannot access. `0` when there are none. |
+
+The `reason` text SHALL name no gateway that the caller cannot access. A client SHALL be able to show the refusal from `gateway_ids` and `hidden_count` alone, without parsing `reason`.
 
 An accepted deletion SHALL disable the service-account client, remove every RoleBinding of the account user, delete the service-account client and its service-account user, and soft-delete the PlatformServiceAccount record. HyperShell SHALL keep the account user record so that audit records and historical billing attribution stay resolvable. The API SHALL return `204` after it observes that the client is absent, or `202 Accepted` with status `deleting` while removal is pending.
 
@@ -409,7 +428,7 @@ An accepted deletion SHALL disable the service-account client, remove every Role
 - GIVEN `fleet-bot` is the only owner of `gw-auto`
 - WHEN an owner deletes `fleet-bot`
 - THEN the API SHALL return `409 Conflict` with `service_account_sole_gateway_owner`
-- AND the response SHALL name `gw-auto`
+- AND `gateway_ids` SHALL contain the ID of `gw-auto` when the caller can access `gw-auto`
 
 #### Scenario: PLAT-PSA-13.02 -- Deletion succeeds after ownership is shared
 
@@ -417,6 +436,23 @@ An accepted deletion SHALL disable the service-account client, remove every Role
 - WHEN an owner deletes `fleet-bot`
 - THEN HyperShell SHALL remove its bindings and its Keycloak client
 - AND `gw-auto` SHALL keep user-a as owner
+
+#### Scenario: PLAT-PSA-13.03 -- Refusal counts the gateways the caller cannot access
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto` and of `gw-ci`
+- AND user-a owns `fleet-bot`, holds `gateway:viewer` on `gw-auto`, holds no role on `gw-ci`, and is not a `platform:admin`
+- WHEN user-a deletes `fleet-bot`
+- THEN the API SHALL return `409 Conflict` with `service_account_sole_gateway_owner`
+- AND `gateway_ids` SHALL contain only the ID of `gw-auto`
+- AND `hidden_count` SHALL be `1`
+- AND no field of the response, including `reason`, SHALL contain the ID or name of `gw-ci`
+
+#### Scenario: PLAT-PSA-13.04 -- Platform admin sees every blocking gateway
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto` and of `gw-ci`
+- WHEN a `platform:admin` deletes `fleet-bot`
+- THEN `gateway_ids` SHALL contain the IDs of `gw-auto` and `gw-ci`
+- AND `hidden_count` SHALL be `0`
 
 ### Requirement: PLAT-PSA-14 -- Billing Attribution
 
@@ -455,6 +491,87 @@ The API server SHALL read the cost centers from the database on every scrape. A 
 - THEN the API SHALL return `400 Bad Request`
 - AND the stored cost center SHALL NOT change
 
+### Requirement: PLAT-PSA-19 -- Account Gateways
+
+`GET /api/hypershell/v1/platform_service_accounts/{id}/gateways` SHALL list the gateways on which the account user holds a live per-gateway role (`gateway:owner`, `gateway:admin`, or `gateway:viewer`). A gateway that is soft-deleted SHALL NOT appear and SHALL NOT be counted.
+
+**Authorization.** The endpoint SHALL use the visibility rule of a get of the same account (PLAT-PSA-06): an owner, a `platform:admin`, and the PlatformServiceAccount itself may call it. Every other caller SHALL receive `404 Not Found`.
+
+**Visible and hidden gateways.** A gateway is visible to the caller when the caller can access it under the gateway visibility rule (`security/rbac-enforcement.spec.md`; `web-console/architecture.spec.md`, WEB-API-01): the caller holds a live `gateway:owner`, `gateway:admin`, or `gateway:viewer` binding on it, or holds `platform:admin`. The response SHALL contain an item for each visible gateway. It SHALL report each other gateway only in `hidden_count`, and SHALL disclose no ID, name, role, or ownership detail of a hidden gateway. A `platform:admin` therefore receives every gateway and `hidden_count` `0`. The PlatformServiceAccount itself holds a role on each listed gateway, so it also receives every gateway.
+
+**Query parameters.**
+
+| Parameter | Accepted values | Default | Effect |
+| --- | --- | --- | --- |
+| `page` | Integer, 1 or more | `1` | Page of visible items to return |
+| `size` | Integer, 1 to 100 | `20` | Number of visible items per page |
+| `sole_owner` | `true` or `false` | `false` | When `true`, only gateways on which the account user is the only owner are returned and counted |
+
+The API SHALL return `400 Bad Request` for a value outside the accepted values. The API SHALL apply the authorization split and the `sole_owner` filter before it calculates pages, `total`, and `hidden_count`. Items SHALL be ordered by gateway name ascending, then by gateway ID ascending.
+
+**Response.**
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `page` | integer | The returned page |
+| `size` | integer | The page size used |
+| `total` | integer | The number of visible gateways that match the filter |
+| `hidden_count` | integer | The number of gateways that match the filter and are not visible to the caller |
+| `items[].id` | string | The gateway ID |
+| `items[].name` | string | The gateway name |
+| `items[].role` | `owner`, `admin`, or `user` | The account's role on the gateway, in the vocabulary of the gateway access list (`gateway-access-management.spec.md`) |
+| `items[].sole_owner` | boolean | `true` when the account user holds `gateway:owner` and no other live user holds `gateway:owner` on the gateway |
+
+`sole_owner` SHALL use the same rule as the deletion refusal (PLAT-PSA-13). For a given account and caller, the set of gateways with `sole_owner` `true` plus the hidden count under `sole_owner=true` SHALL match the `gateway_ids` and `hidden_count` of a deletion refusal made at the same moment.
+
+The endpoint SHALL change nothing. It SHALL be available while the account has any status except deleted.
+
+#### Scenario: PLAT-PSA-19.01 -- Owner sees the gateways they can access
+
+- GIVEN `fleet-bot` owns `gw-auto` and holds `gateway:viewer` on `gw-alpha` and on `gw-beta`
+- AND user-a owns `fleet-bot`, holds `gateway:admin` on `gw-alpha`, holds no role on `gw-auto` or `gw-beta`, and is not a `platform:admin`
+- WHEN user-a lists the gateways of `fleet-bot`
+- THEN `items` SHALL contain only `gw-alpha`, with its ID, its name, and role `user`
+- AND `total` SHALL be `1`
+- AND `hidden_count` SHALL be `2`
+- AND the response SHALL contain no ID or name of `gw-auto` or `gw-beta`
+
+#### Scenario: PLAT-PSA-19.02 -- Platform admin sees every gateway
+
+- GIVEN `fleet-bot` holds a role on `gw-auto`, `gw-alpha`, and `gw-beta`
+- WHEN a `platform:admin` lists the gateways of `fleet-bot`
+- THEN `items` SHALL contain all three gateways
+- AND `hidden_count` SHALL be `0`
+
+#### Scenario: PLAT-PSA-19.03 -- Sole ownership is flagged
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto`
+- AND `fleet-bot` and user-b are both owners of `gw-shared`
+- WHEN a `platform:admin` lists the gateways of `fleet-bot`
+- THEN the `gw-auto` item SHALL have role `owner` and `sole_owner` `true`
+- AND the `gw-shared` item SHALL have role `owner` and `sole_owner` `false`
+
+#### Scenario: PLAT-PSA-19.04 -- The sole-owner filter counts hidden gateways
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto` and of `gw-ci`, and holds `gateway:viewer` on `gw-alpha`
+- AND user-a owns `fleet-bot`, holds `gateway:viewer` on `gw-auto`, and holds no role on `gw-ci` or `gw-alpha`
+- WHEN user-a lists the gateways of `fleet-bot` with `sole_owner=true`
+- THEN `items` SHALL contain only `gw-auto`
+- AND `hidden_count` SHALL be `1`
+
+#### Scenario: PLAT-PSA-19.05 -- Caller who cannot read the account
+
+- GIVEN user-c is neither an owner of `fleet-bot` nor a `platform:admin`
+- AND user-c owns a gateway on which `fleet-bot` holds a role
+- WHEN user-c lists the gateways of `fleet-bot`
+- THEN the API SHALL return `404 Not Found`
+
+#### Scenario: PLAT-PSA-19.06 -- Account without gateways
+
+- GIVEN a new PlatformServiceAccount `fleet-bot` with no per-gateway role
+- WHEN an owner lists its gateways
+- THEN `items` SHALL be empty, `total` SHALL be `0`, and `hidden_count` SHALL be `0`
+
 ### Requirement: PLAT-PSA-15 -- hsctl Account Management
 
 `hsctl` SHALL provide these commands. The resource name SHALL be `platformServiceAccount`, with the alias `platform-service-account`.
@@ -472,6 +589,7 @@ The API server SHALL read the cost centers from the database on every scrape. A 
 | `hsctl list platformServiceAccountOwners --service-account-id <id>` | List owners |
 | `hsctl create platformServiceAccountOwner --service-account-id <id> --user-id <user>` | Add an owner |
 | `hsctl delete platformServiceAccountOwner --service-account-id <id> --user-id <user>` | Remove an owner |
+| `hsctl list platformServiceAccountGateways --service-account-id <id> [--sole-owner]` | List the gateways of the account (PLAT-PSA-19) |
 
 The create and regenerate commands SHALL write the credential bundle only to the selected output. With `--output-file`, the command SHALL create a new file with mode `0600` and SHALL fail if the file exists. No command SHALL write a client secret to a log, to standard error, or to the `hsctl` configuration file.
 

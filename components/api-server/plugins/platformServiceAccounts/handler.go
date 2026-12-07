@@ -137,6 +137,27 @@ func (h *handler) ListOwners(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+func (h *handler) ListGateways(w http.ResponseWriter, r *http.Request) {
+	options, problem := parseGatewayListOptions(r)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	page, problem := h.service.Gateways(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], options)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	response := gatewayListResponse{
+		Page: options.Page, Size: options.Size, Total: page.Total, HiddenCount: page.HiddenCount,
+		Items: make([]gatewayResponse, 0, len(page.Items)),
+	}
+	for i := range page.Items {
+		response.Items = append(response.Items, presentGateway(&page.Items[i]))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 func (h *handler) AddOwner(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	owner, problem := h.service.AddOwner(r.Context(), rbac.GetUserIDFromContext(r.Context()), vars["id"], vars["user_id"])
@@ -158,22 +179,13 @@ func (h *handler) RemoveOwner(w http.ResponseWriter, r *http.Request) {
 
 func parseListOptions(r *http.Request) (ListOptions, *APIError) {
 	query := r.URL.Query()
+	page, size, problem := parsePaging(query.Get("page"), query.Get("size"))
+	if problem != nil {
+		return ListOptions{}, problem
+	}
 	options := ListOptions{
-		Page: 1, Size: 20, Sort: "created_at", Order: "desc",
+		Page: page, Size: size, Sort: "created_at", Order: "desc",
 		Status: query.Get("status"), Search: query.Get("search"), CostCenter: query.Get("cost_center"),
-	}
-	var err error
-	if value := query.Get("page"); value != "" {
-		options.Page, err = strconv.Atoi(value)
-		if err != nil || options.Page < 1 {
-			return ListOptions{}, validationProblem("page must be an integer greater than zero")
-		}
-	}
-	if value := query.Get("size"); value != "" {
-		options.Size, err = strconv.Atoi(value)
-		if err != nil || options.Size < 1 || options.Size > 100 {
-			return ListOptions{}, validationProblem("size must be between 1 and 100")
-		}
 	}
 	if value := query.Get("sort"); value != "" {
 		options.Sort = value
@@ -193,6 +205,45 @@ func parseListOptions(r *http.Request) (ListOptions, *APIError) {
 		return ListOptions{}, validationProblem("order must be asc or desc")
 	}
 	return options, nil
+}
+
+// parseGatewayListOptions reads the query of the account gateways list
+// (PLAT-PSA-19).
+func parseGatewayListOptions(r *http.Request) (GatewayListOptions, *APIError) {
+	query := r.URL.Query()
+	page, size, problem := parsePaging(query.Get("page"), query.Get("size"))
+	if problem != nil {
+		return GatewayListOptions{}, problem
+	}
+	options := GatewayListOptions{Page: page, Size: size}
+	switch query.Get("sole_owner") {
+	case "", "false":
+	case "true":
+		options.SoleOwner = true
+	default:
+		return GatewayListOptions{}, validationProblem("sole_owner must be true or false")
+	}
+	return options, nil
+}
+
+// parsePaging applies the shared page and size contract: page 1 or more
+// (default 1), size 1 to 100 (default 20).
+func parsePaging(pageValue, sizeValue string) (int, int, *APIError) {
+	page, size := 1, 20
+	var err error
+	if pageValue != "" {
+		page, err = strconv.Atoi(pageValue)
+		if err != nil || page < 1 {
+			return 0, 0, validationProblem("page must be an integer greater than zero")
+		}
+	}
+	if sizeValue != "" {
+		size, err = strconv.Atoi(sizeValue)
+		if err != nil || size < 1 || size > 100 {
+			return 0, 0, validationProblem("size must be between 1 and 100")
+		}
+	}
+	return page, size, nil
 }
 
 func decodeStrictJSON(r *http.Request, target any) error {
@@ -217,7 +268,13 @@ func writeSecret(w http.ResponseWriter, status int, result *SecretResult) {
 }
 
 func writeProblem(w http.ResponseWriter, problem *APIError) {
-	writeJSON(w, problem.Status, map[string]string{"code": problem.Code, "reason": problem.Message})
+	body := map[string]any{}
+	for key, value := range problem.Fields {
+		body[key] = value
+	}
+	body["code"] = problem.Code
+	body["reason"] = problem.Message
+	writeJSON(w, problem.Status, body)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

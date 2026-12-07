@@ -34,6 +34,7 @@ func TestCommandTree(t *testing.T) {
 		{"update", "platformServiceAccount"}, {"delete", "platformServiceAccount"},
 		{"regenerate", "platformServiceAccountSecret"}, {"disable", "platformServiceAccount"}, {"enable", "platformServiceAccount"},
 		{"list", "platformServiceAccountOwners"}, {"create", "platformServiceAccountOwner"}, {"delete", "platformServiceAccountOwner"},
+		{"list", "platformServiceAccountGateways"},
 		// Repository is read-only from the CLI: hand-written get and list only.
 		{"get", "repository"}, {"list", "repositories"},
 	} {

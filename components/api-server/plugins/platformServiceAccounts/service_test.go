@@ -22,18 +22,20 @@ import (
 
 const testIssuer = "https://keycloak.example/realms/hypershell"
 
-// memoryDao keeps records in maps. soleOwned stands in for the role-binding
+// memoryDao keeps records in maps. gateways stands in for the role-binding
 // join that the SQL implementation runs.
 type memoryDao struct {
-	accounts  map[string]*PlatformServiceAccount
-	deleted   map[string]bool
-	owners    map[string][]PlatformServiceAccountOwner
-	soleOwned map[string][]string
+	accounts map[string]*PlatformServiceAccount
+	deleted  map[string]bool
+	owners   map[string][]PlatformServiceAccountOwner
+	gateways map[string][]AccountGateway
+	// canAccess stands in for the per-gateway visibility join.
+	canAccess func(callerUserID, gatewayID string) bool
 	failSave  bool
 }
 
 func newMemoryDao() *memoryDao {
-	return &memoryDao{accounts: map[string]*PlatformServiceAccount{}, deleted: map[string]bool{}, owners: map[string][]PlatformServiceAccountOwner{}, soleOwned: map[string][]string{}}
+	return &memoryDao{accounts: map[string]*PlatformServiceAccount{}, deleted: map[string]bool{}, owners: map[string][]PlatformServiceAccountOwner{}, gateways: map[string][]AccountGateway{}}
 }
 
 func (d *memoryDao) NameExists(_ context.Context, name, exceptID string) (bool, error) {
@@ -122,8 +124,43 @@ func (d *memoryDao) SoftDelete(_ context.Context, account *PlatformServiceAccoun
 	return nil
 }
 
-func (d *memoryDao) SolelyOwnedGatewayIDs(_ context.Context, userID string) ([]string, error) {
-	return d.soleOwned[userID], nil
+func (d *memoryDao) matching(filter AccountGatewayFilter) (visible []AccountGateway, hidden int64) {
+	visible = []AccountGateway{}
+	for _, gateway := range d.gateways[filter.AccountUserID] {
+		if filter.SoleOwner && !gateway.SoleOwner {
+			continue
+		}
+		if filter.CallerReadsAll || (d.canAccess != nil && d.canAccess(filter.CallerUserID, gateway.ID)) {
+			visible = append(visible, gateway)
+		} else {
+			hidden++
+		}
+	}
+	return visible, hidden
+}
+
+func (d *memoryDao) CountAccountGateways(_ context.Context, filter AccountGatewayFilter) (int64, int64, error) {
+	visible, hidden := d.matching(filter)
+	return int64(len(visible)), hidden, nil
+}
+
+func (d *memoryDao) ListAccountGateways(_ context.Context, filter AccountGatewayFilter, offset, limit int) ([]AccountGateway, error) {
+	visible, _ := d.matching(filter)
+	if limit <= 0 {
+		return visible, nil
+	}
+	if offset >= len(visible) {
+		return []AccountGateway{}, nil
+	}
+	return visible[offset:min(offset+limit, len(visible))], nil
+}
+
+func soleOwned(ids ...string) []AccountGateway {
+	gateways := make([]AccountGateway, 0, len(ids))
+	for _, id := range ids {
+		gateways = append(gateways, AccountGateway{ID: id, Name: "name-" + id, Role: "owner", SoleOwner: true})
+	}
+	return gateways
 }
 
 func (d *memoryDao) IsOwner(_ context.Context, accountID, userID string) (bool, error) {
@@ -290,6 +327,14 @@ func newFixture() *fixture {
 	f := &fixture{
 		dao: newMemoryDao(), provisioner: &fakeProvisioner{}, users: &fakeUsers{},
 		bindings: &fakeBindings{roles: map[string][]string{"dana": {"gateway:creator"}, "lee": {"gateway:creator"}, "root": {"platform:admin"}}, gateways: map[string][]string{}},
+	}
+	f.dao.canAccess = func(callerUserID, gatewayID string) bool {
+		for _, id := range f.bindings.gateways[callerUserID] {
+			if id == gatewayID {
+				return true
+			}
+		}
+		return false
 	}
 	f.service = NewService(f.dao, f.bindings, f.users, f.provisioner, noopLocks{}, testIssuer+"/")
 	return f
@@ -567,11 +612,15 @@ func TestDisableAndEnableConvergeOrStayPending(t *testing.T) {
 func TestSoleGatewayOwnerCannotBeDeleted(t *testing.T) {
 	f := newFixture()
 	account := f.create(t, "dana", "fleet-bot").Account
-	f.dao.soleOwned[*account.UserID] = []string{"gw-auto"}
+	f.dao.gateways[*account.UserID] = soleOwned("gw-auto")
+	f.bindings.gateways["dana"] = []string{"gw-auto"}
 	_, _, problem := f.service.Delete(context.Background(), "dana", account.ID)
 	wantProblem(t, problem, http.StatusConflict, "service_account_sole_gateway_owner")
 	if !strings.Contains(problem.Message, "gw-auto") {
 		t.Fatalf("message does not name the gateway: %q", problem.Message)
+	}
+	if ids, _ := problem.Fields["gateway_ids"].([]string); len(ids) != 1 || ids[0] != "gw-auto" || problem.Fields["hidden_count"] != int64(0) {
+		t.Fatalf("fields = %#v", problem.Fields)
 	}
 	stored, err := f.dao.Get(context.Background(), account.ID)
 	if err != nil || stored.Status != StatusReady || len(f.provisioner.deletedIDs) != 0 {
@@ -579,16 +628,136 @@ func TestSoleGatewayOwnerCannotBeDeleted(t *testing.T) {
 	}
 }
 
+// Verifies: PLAT-PSA-13.03, PLAT-PSA-13.04
+func TestDeletionRefusalCountsGatewaysTheCallerCannotAccess(t *testing.T) {
+	f := newFixture()
+	account := f.create(t, "dana", "fleet-bot").Account
+	f.dao.gateways[*account.UserID] = soleOwned("gw-auto", "gw-ci")
+	f.bindings.gateways["dana"] = []string{"gw-auto"}
+
+	_, _, problem := f.service.Delete(context.Background(), "dana", account.ID)
+	wantProblem(t, problem, http.StatusConflict, "service_account_sole_gateway_owner")
+	if ids, _ := problem.Fields["gateway_ids"].([]string); len(ids) != 1 || ids[0] != "gw-auto" || problem.Fields["hidden_count"] != int64(1) {
+		t.Fatalf("fields = %#v", problem.Fields)
+	}
+	if strings.Contains(problem.Message, "gw-ci") || !strings.Contains(problem.Message, "1 other gateway that you cannot access") {
+		t.Fatalf("reason discloses or omits the hidden gateway: %q", problem.Message)
+	}
+
+	_, _, problem = f.service.Delete(context.Background(), "root", account.ID)
+	wantProblem(t, problem, http.StatusConflict, "service_account_sole_gateway_owner")
+	if ids, _ := problem.Fields["gateway_ids"].([]string); len(ids) != 2 || ids[0] != "gw-auto" || ids[1] != "gw-ci" || problem.Fields["hidden_count"] != int64(0) {
+		t.Fatalf("platform admin fields = %#v", problem.Fields)
+	}
+
+	// An owner who can access none of them still learns how many there are.
+	f.bindings.gateways["dana"] = nil
+	_, _, problem = f.service.Delete(context.Background(), "dana", account.ID)
+	wantProblem(t, problem, http.StatusConflict, "service_account_sole_gateway_owner")
+	if ids, _ := problem.Fields["gateway_ids"].([]string); len(ids) != 0 || ids == nil || problem.Fields["hidden_count"] != int64(2) {
+		t.Fatalf("fields with nothing visible = %#v", problem.Fields)
+	}
+}
+
+// Verifies: PLAT-PSA-19.01, PLAT-PSA-19.02, PLAT-PSA-19.04, PLAT-PSA-19.05, PLAT-PSA-19.06
+func TestGatewaysListsOnlyTheGatewaysTheCallerCanAccess(t *testing.T) {
+	f := newFixture()
+	ctx := context.Background()
+	account := f.create(t, "dana", "fleet-bot").Account
+
+	empty, problem := f.service.Gateways(ctx, "dana", account.ID, GatewayListOptions{Page: 1, Size: 20})
+	if problem != nil || len(empty.Items) != 0 || empty.Total != 0 || empty.HiddenCount != 0 {
+		t.Fatalf("new account gateways = %#v, %v", empty, problem)
+	}
+
+	f.dao.gateways[*account.UserID] = []AccountGateway{
+		{ID: "gw-1", Name: "gw-alpha", Role: "user"},
+		{ID: "gw-2", Name: "gw-auto", Role: "owner", SoleOwner: true},
+		{ID: "gw-3", Name: "gw-beta", Role: "user"},
+		{ID: "gw-4", Name: "gw-ci", Role: "owner", SoleOwner: true},
+	}
+	f.bindings.gateways["dana"] = []string{"gw-1", "gw-2"}
+
+	page, problem := f.service.Gateways(ctx, "dana", account.ID, GatewayListOptions{Page: 1, Size: 20})
+	if problem != nil || page.Total != 2 || page.HiddenCount != 2 || len(page.Items) != 2 || page.Items[0].ID != "gw-1" || page.Items[1].ID != "gw-2" {
+		t.Fatalf("owner page = %#v, %v", page, problem)
+	}
+
+	sole, problem := f.service.Gateways(ctx, "dana", account.ID, GatewayListOptions{Page: 1, Size: 20, SoleOwner: true})
+	if problem != nil || sole.Total != 1 || sole.HiddenCount != 1 || sole.Items[0].ID != "gw-2" {
+		t.Fatalf("sole-owner page = %#v, %v", sole, problem)
+	}
+
+	second, problem := f.service.Gateways(ctx, "root", account.ID, GatewayListOptions{Page: 2, Size: 3})
+	if problem != nil || second.Total != 4 || second.HiddenCount != 0 || len(second.Items) != 1 || second.Items[0].ID != "gw-4" {
+		t.Fatalf("platform admin second page = %#v, %v", second, problem)
+	}
+
+	beyond, problem := f.service.Gateways(ctx, "root", account.ID, GatewayListOptions{Page: 9, Size: 3})
+	if problem != nil || beyond.Total != 4 || len(beyond.Items) != 0 {
+		t.Fatalf("page beyond the end = %#v, %v", beyond, problem)
+	}
+
+	// lee owns gw-1 too, but not the account.
+	f.bindings.gateways["lee"] = []string{"gw-1"}
+	_, problem = f.service.Gateways(ctx, "lee", account.ID, GatewayListOptions{Page: 1, Size: 20})
+	wantProblem(t, problem, http.StatusNotFound, "not_found")
+}
+
+func TestGatewaysHandlerValidatesTheQueryAndShapesTheResponse(t *testing.T) {
+	f := newFixture()
+	account := f.create(t, "dana", "fleet-bot").Account
+	f.dao.gateways[*account.UserID] = soleOwned("gw-auto")
+	router := mux.NewRouter()
+	router.HandleFunc("/platform_service_accounts/{id}/gateways", NewHandler(f.service).ListGateways).Methods(http.MethodGet)
+
+	// A page far beyond the end is empty, even when the offset would overflow.
+	huge := httptest.NewRequest(http.MethodGet, "/platform_service_accounts/"+account.ID+"/gateways?page=9223372036854775807", nil)
+	huge = huge.WithContext(context.WithValue(huge.Context(), rbac.ContextUserIDKey, "root"))
+	hugeRecorder := httptest.NewRecorder()
+	router.ServeHTTP(hugeRecorder, huge)
+	if hugeRecorder.Code != http.StatusOK || !strings.Contains(hugeRecorder.Body.String(), `"items":[]`) {
+		t.Fatalf("huge page: status = %d, body %s", hugeRecorder.Code, hugeRecorder.Body.String())
+	}
+
+	for _, query := range []string{"sole_owner=yes", "size=0", "size=101", "page=0"} {
+		request := httptest.NewRequest(http.MethodGet, "/platform_service_accounts/"+account.ID+"/gateways?"+query, nil)
+		request = request.WithContext(context.WithValue(request.Context(), rbac.ContextUserIDKey, "root"))
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d", query, recorder.Code)
+		}
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/platform_service_accounts/"+account.ID+"/gateways?sole_owner=true", nil)
+	request = request.WithContext(context.WithValue(request.Context(), rbac.ContextUserIDKey, "root"))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	var body map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil || recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	items, _ := body["items"].([]any)
+	if body["page"] != float64(1) || body["size"] != float64(20) || body["total"] != float64(1) || body["hidden_count"] != float64(0) || len(items) != 1 {
+		t.Fatalf("body = %v", body)
+	}
+	item, _ := items[0].(map[string]any)
+	if item["id"] != "gw-auto" || item["name"] != "name-gw-auto" || item["role"] != "owner" || item["sole_owner"] != true {
+		t.Fatalf("item = %v", item)
+	}
+}
+
 // Verifies: PLAT-PSA-13.02
 func TestDeleteRemovesBindingsAndClientAndKeepsTheUser(t *testing.T) {
 	f := newFixture()
 	account := f.create(t, "dana", "fleet-bot").Account
-	f.dao.soleOwned[*account.UserID] = []string{"gw-auto"}
+	f.dao.gateways[*account.UserID] = soleOwned("gw-auto")
 	if _, _, problem := f.service.Delete(context.Background(), "dana", account.ID); problem == nil {
 		t.Fatal("delete succeeded while the account solely owned a gateway")
 	}
 	// Ownership of gw-auto is now shared.
-	delete(f.dao.soleOwned, *account.UserID)
+	delete(f.dao.gateways, *account.UserID)
 	f.bindings.roles[*account.UserID] = []string{"gateway:creator"}
 	f.bindings.gateways[*account.UserID] = []string{"gw-auto", "gw-team"}
 
