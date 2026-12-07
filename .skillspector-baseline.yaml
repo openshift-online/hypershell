@@ -131,6 +131,9 @@ rules:
 - id: "PE3"
   path: ".hypershell/agents/release-verification/SKILL.md"
   reason: "Read-only kubeconfig accepted as a documented skill input for Argo CD/kube verification - no agent credential access"
+- id: "PE3"
+  path: "skills/tooling/test-openshell-upgrade/SKILL.md"
+  reason: "Documents KUBECONFIG and a test-user login as inputs for a live upgrade test on a throwaway cluster; tells the agent to keep credentials out of the repo and replies - no credential harvesting"
 
 # PE3: Fullsend harnesses declare the credential env the fullsend RUNNER injects
 # per role (GH_TOKEN from the minted GitHub App token; GOOGLE_APPLICATION_CREDENTIALS
