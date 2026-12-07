@@ -594,7 +594,9 @@ The owners list (`GET .../{id}/owners`), both add operations, and the `owners` a
 
 Owners SHALL be ordered by `created_at` ascending, then by `user_id` ascending, so the creator comes first while it is still an owner.
 
-**Owners in the account list.** Each item of `GET /api/hypershell/v1/platform_service_accounts` SHALL contain an `owners` array with every current owner of that account. The array SHALL be present for every caller who can see the item (PLAT-PSA-06). The API SHALL load the owners of all items on a page together: the number of database queries for one list request SHALL NOT grow with the page size. The `owners` array SHALL NOT change paging, `total`, `search`, filters, or sort.
+**Owners in the account list.** Each item of `GET /api/hypershell/v1/platform_service_accounts` SHALL contain an `owners` array with every current owner of that account. The array SHALL be present for every caller who can see the item (PLAT-PSA-06). The API SHALL load the owners of all items on a page together: the number of database queries for one list request SHALL NOT grow with the page size. The `owners` array SHALL NOT change paging, `total`, `search`, filters, or sort. The single-account response (`GET .../platform_service_accounts/{id}`) SHALL contain the same `owners` array, so the list item and the Get response share one schema.
+
+Owner `name` and `email` are always present and are `null` when absent, unlike the directory candidates (GTW-ACC-09), which omit absent fields. This is intentional: the owner object reflects a stored user record with fixed columns, while a candidate reflects whatever the directory returns.
 
 #### Scenario: PLAT-PSA-20.01 -- Owner sees the names of the other owners
 
@@ -665,8 +667,8 @@ The endpoint SHALL return the same candidates, in the same shape (`username`, `n
 
 The API SHALL process an authorized request in this order:
 
-1. Resolve the username against the Keycloak realm directory, with the same re-validation at request time as a gateway grant (`gateway-access-management.spec.md`, GTW-ACC-04 and GTW-ACC-09). An unknown username SHALL return `404 Not Found` with a message that the person must exist in the realm. When the directory is not available, the API SHALL return `503 Service Unavailable`.
-2. Reject the request with `400 Bad Request` when the username belongs to the account user of any PlatformServiceAccount (PLAT-PSA-05).
+1. Reject the request with `400 Bad Request` when the username belongs to the account user of any PlatformServiceAccount (PLAT-PSA-05): the username of an existing account user record, or any username that `rbac.IsPlatformServiceAccountUsername` recognizes (the `service-account-hs-psa-` prefix). This check SHALL run before the directory lookup, because the realm directory holds no service-account users and would otherwise return `404`.
+2. Resolve the username against the Keycloak realm directory, with the same re-validation at request time as a gateway grant (`gateway-access-management.spec.md`, GTW-ACC-04 and GTW-ACC-09). An unknown username SHALL return `404 Not Found` with a message that the person must exist in the realm. When the directory is not available, the API SHALL return `503 Service Unavailable`.
 3. When the person has no HyperShell user record, create one from the directory record with the upsert keyed on `username` that a gateway grant uses (GTW-ACC-04). The public users API SHALL stay read-only (`registered-users.spec.md`).
 4. Add the user as an owner.
 

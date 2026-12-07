@@ -214,7 +214,7 @@ The response SHALL be assembled server-side with the user fields already joined;
 | `search` | Any text | None | Case-insensitive substring match over `username`, `name`, and `client_id`. Search terms SHALL be treated as literals (wildcard/escape semantics handled server-side) |
 | `role` | `owner`, `admin`, or `user` | All roles | Only grants of that tier |
 | `type` | `user` or `service_account` | Both types | `user` returns only rows of people. `service_account` returns only PlatformServiceAccount rows |
-| `sort` | `granted_at`, `username`, `name`, or `role` | `granted_at` | Sort field. `name` SHALL sort by the `name` value that the row shows, so a PlatformServiceAccount sorts by its current name |
+| `sort` | `granted_at`, `username`, `name`, or `role` | `granted_at` | Sort field. `name` SHALL sort by the `name` value that the row shows, so a PlatformServiceAccount sorts by its current name. Rows with equal sort values SHALL be ordered by user ID ascending, so paging is stable |
 | `order` | `asc` or `desc` | `desc` | Sort direction |
 
 The API SHALL return `400 Bad Request` for a `role`, `type`, `sort`, or `order` value outside the accepted values. The API SHALL apply `search`, `role`, `type`, and `workspace` before it calculates `total` and pages, so `total` counts exactly the rows that match.
