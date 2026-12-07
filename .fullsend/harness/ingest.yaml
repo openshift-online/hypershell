@@ -6,7 +6,7 @@ agent: agents/ingest.md
 description: "Link Jira and GitHub execution records (bidirectional, origin-agnostic)"
 role: coder
 slug: fullsend-ingest
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:373911325896e430b278a6d68885ac87a304542da58d03452f343a4500801fe1
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:f268b29ceb03ca7284443807e55c8d7cd555a9002d5c2e27d0e0d525799c91bf
 policy: policies/base.yaml
 providers:
   - vertex-ai
