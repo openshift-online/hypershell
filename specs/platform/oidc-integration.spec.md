@@ -742,7 +742,7 @@ Session store records SHALL be protected as bearer credentials. Only the console
 - GIVEN a deployed HyperShell instance
 - WHEN the API server, controller, and web console workloads are inspected
 - THEN only the web console Deployment SHALL mount the `hypershell-web-console-session-db` Secret
-- AND the session database role SHALL have no privileges on the platform database or on any gateway database
+- AND the session database role SHALL have no privileges on the platform database and SHALL NOT be able to connect to any gateway database
 
 #### Scenario: SEC-OIDC-14.04 -- Credentials Kept Out of Logs and Telemetry
 - GIVEN login, API proxy, refresh, logout, and store-failure requests

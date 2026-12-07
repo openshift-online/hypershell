@@ -499,6 +499,7 @@ func (d *Delivery) Delivery(ctx context.Context) (any, error) {
 	in.checks = d.readChecks(ctx, listed, in)
 	listed = replace(in, listed)
 	in.history, sources[srcHistory] = d.readHistory(ctx, promo, oldestMerge(listed, now), now)
+	capGatesByDependents(in.history, promo)
 	d.markLoading(sources, now)
 	d.learnAppName(in.checks)
 	in.appName = d.appName
