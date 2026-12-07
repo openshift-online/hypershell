@@ -90,6 +90,10 @@ ALTER DATABASE :"dbname" OWNER TO :"role";
 REVOKE ALL ON DATABASE :"dbname" FROM PUBLIC;
 REVOKE ALL ON DATABASE :"platform_db" FROM PUBLIC;
 REVOKE ALL ON DATABASE :"platform_db" FROM :"role";
+-- Trial only (PR 1260): gateway databases keep PUBLIC CONNECT from CREATE
+-- DATABASE; each is owned by its gateway role, so PUBLIC needs no access.
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', datname)
+  FROM pg_database WHERE datname LIKE 'gw\\_%' \\gexec
 SELECT format('DO \$check\$ BEGIN RAISE EXCEPTION USING MESSAGE = %L; END \$check\$',
               format('console session role %s is over-privileged: %s', :'role', string_agg(problem, '; ')))
   FROM (
