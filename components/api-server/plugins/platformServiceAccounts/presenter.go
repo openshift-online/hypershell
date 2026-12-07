@@ -1,6 +1,10 @@
 package platformServiceAccounts
 
-import "time"
+import (
+	"time"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
+)
 
 type itemResponse struct {
 	ID                string     `json:"id"`
@@ -17,6 +21,9 @@ type itemResponse struct {
 	LastError         *string    `json:"last_error"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
+	// Owners is present on list items and on the single-account response
+	// (PLAT-PSA-20) and omitted from the other responses.
+	Owners *[]ownerResponse `json:"owners,omitempty"`
 }
 
 // secretResponse is returned only by a successful create or secret
@@ -54,13 +61,31 @@ type gatewayListResponse struct {
 	Items       []gatewayResponse `json:"items"`
 }
 
+// ownerResponse is the owner object (PLAT-PSA-20). name and email are always
+// present and are null when the user record has none.
 type ownerResponse struct {
 	UserID    string    `json:"user_id"`
+	Username  string    `json:"username"`
+	Name      *string   `json:"name"`
+	Email     *string   `json:"email"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 type ownerListResponse struct {
 	Items []ownerResponse `json:"items"`
+}
+
+// directoryCandidateResponse has the shape of a gateway directory candidate
+// (GTW-ACC-09): absent fields are omitted.
+type directoryCandidateResponse struct {
+	Username string `json:"username"`
+	Name     string `json:"name,omitempty"`
+	Email    string `json:"email,omitempty"`
+	Subject  string `json:"subject,omitempty"`
+}
+
+type directoryResponse struct {
+	Items []directoryCandidateResponse `json:"items"`
 }
 
 func presentItem(account *PlatformServiceAccount) itemResponse {
@@ -73,8 +98,24 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 	}
 }
 
-func presentOwner(owner *PlatformServiceAccountOwner) ownerResponse {
-	return ownerResponse{UserID: owner.UserID, CreatedAt: owner.CreatedAt}
+// presentItemWithOwners is presentItem plus the owners array of list items
+// and the single-account response (PLAT-PSA-20).
+func presentItemWithOwners(account *PlatformServiceAccount) itemResponse {
+	item := presentItem(account)
+	owners := make([]ownerResponse, 0, len(account.Owners))
+	for i := range account.Owners {
+		owners = append(owners, presentOwner(&account.Owners[i]))
+	}
+	item.Owners = &owners
+	return item
+}
+
+func presentOwner(owner *Owner) ownerResponse {
+	return ownerResponse{UserID: owner.UserID, Username: owner.Username, Name: owner.Name, Email: owner.Email, CreatedAt: owner.CreatedAt}
+}
+
+func presentCandidate(user directory.User) directoryCandidateResponse {
+	return directoryCandidateResponse(user)
 }
 
 func presentGateway(gateway *AccountGateway) gatewayResponse {

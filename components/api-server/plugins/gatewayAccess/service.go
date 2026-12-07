@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
@@ -61,13 +62,22 @@ func roleNameToTier(name string) string {
 
 var tierRank = map[string]int{TierUser: 1, TierAdmin: 2, TierOwner: 3}
 
+// Subject type filter values for the access list (GTW-ACC-03).
+const (
+	TypeUser           = "user"
+	TypeServiceAccount = "service_account"
+)
+
 // ListOptions follows the shared list contract. Role is a console tier filter
-// (owner/admin/user); Search is a literal substring over username and name.
+// (owner/admin/user); Type keeps only people (user) or only
+// PlatformServiceAccounts (service_account); Search is a literal substring over
+// username, the shown name, and the client ID (GTW-ACC-03).
 type ListOptions struct {
 	Page      int
 	Size      int
 	Search    string
 	Role      string
+	Type      string
 	Workspace string
 	Sort      string
 	Order     string
@@ -97,6 +107,9 @@ type GrantItem struct {
 	// ServiceAccountID is set when the grant belongs to a
 	// PlatformServiceAccount. It is the service-account marker (PLAT-PSA-09).
 	ServiceAccountID *string
+	// ClientID is the stored client ID of the PlatformServiceAccount. It is
+	// nil for people (GTW-ACC-03).
+	ClientID *string
 }
 
 // Capabilities tells the console what the caller may do, so it can gate controls
@@ -113,6 +126,18 @@ type DirectoryCandidate struct {
 	Name     string
 	Email    string
 	Subject  string
+}
+
+// ServiceAccountLookup is the PlatformServiceAccount found by its client ID
+// before a grant (GTW-ACC-16). It carries no other attribute of the account.
+type ServiceAccountLookup struct {
+	ID        string
+	Name      string
+	Status    string
+	HasAccess bool
+	// Role is the account's current tier on the gateway; empty when HasAccess
+	// is false.
+	Role string
 }
 
 type bindingService interface {
@@ -134,6 +159,7 @@ type daoService interface {
 	list(context.Context, string, ListOptions) ([]accessRow, int64, error)
 	getForUser(context.Context, string, string) (accessRow, bool, error)
 	ownerUserIDs(context.Context, string) ([]string, error)
+	serviceAccountByClientID(context.Context, string) (serviceAccountRow, bool, error)
 }
 
 type Service interface {
@@ -142,6 +168,7 @@ type Service interface {
 	ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError)
 	Revoke(ctx context.Context, gatewayID, callerUserID, targetUserID string) *APIError
 	SearchDirectory(ctx context.Context, gatewayID, callerUserID, query string) ([]DirectoryCandidate, *APIError)
+	LookupServiceAccount(ctx context.Context, gatewayID, callerUserID, clientID string) (ServiceAccountLookup, *APIError)
 }
 
 var (
@@ -167,11 +194,11 @@ type service struct {
 	bootstrap defaultWorkspaceBootstrap.Service
 }
 
-func NewService(d daoService, bindings bindingService, userService userDirectory, directory DirectoryResolver, locks db.LockFactory, gatewayService gatewayLookup, bootstrap defaultWorkspaceBootstrap.Service) Service {
-	if directory == nil {
-		directory = unconfiguredResolver{}
+func NewService(d daoService, bindings bindingService, userService userDirectory, resolver DirectoryResolver, locks db.LockFactory, gatewayService gatewayLookup, bootstrap defaultWorkspaceBootstrap.Service) Service {
+	if resolver == nil {
+		resolver = directory.Unconfigured{}
 	}
-	return &service{dao: d, bindings: bindings, users: userService, directory: directory, locks: locks, gateways: gatewayService, bootstrap: bootstrap}
+	return &service{dao: d, bindings: bindings, users: userService, directory: resolver, locks: locks, gateways: gatewayService, bootstrap: bootstrap}
 }
 
 var _ Service = &service{}
@@ -455,10 +482,9 @@ func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, 
 	if tier != TierOwner && tier != TierAdmin {
 		return nil, forbidden("only gateway owners and admins can search the directory")
 	}
-	const limit = 50
-	candidates, err := s.directory.Search(ctx, query, limit)
+	candidates, err := directory.Search(ctx, s.directory, query)
 	if err != nil {
-		if errors.Is(err, ErrDirectoryUnavailable) {
+		if errors.Is(err, directory.ErrUnavailable) {
 			return nil, serviceUnavailable("the identity directory is not available")
 		}
 		return nil, serviceUnavailable("directory search failed")
@@ -468,6 +494,42 @@ func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, 
 		out = append(out, DirectoryCandidate(c))
 	}
 	return out, nil
+}
+
+// LookupServiceAccount finds one PlatformServiceAccount by its exact client ID
+// so that a caller can confirm the account and its state before a grant
+// (GTW-ACC-16). The account may be owned by anyone. Authorization is checked
+// before the client ID is validated or looked up, and the lookup changes
+// nothing.
+func (s *service) LookupServiceAccount(ctx context.Context, gatewayID, callerUserID, clientID string) (ServiceAccountLookup, *APIError) {
+	tier, aerr := s.callerTier(ctx, callerUserID, gatewayID)
+	if aerr != nil {
+		return ServiceAccountLookup{}, aerr
+	}
+	if tier != TierOwner && tier != TierAdmin {
+		return ServiceAccountLookup{}, forbidden("only gateway owners and admins can look up a platform service account")
+	}
+	if strings.TrimSpace(clientID) == "" {
+		return ServiceAccountLookup{}, validationProblem("client_id is required")
+	}
+	// An exact, case-sensitive match only. A malformed or partial value
+	// matches no account and is reported the same as an unknown one.
+	row, found, err := s.dao.serviceAccountByClientID(ctx, clientID)
+	if err != nil {
+		return ServiceAccountLookup{}, serverError("unable to look up the platform service account")
+	}
+	if !found {
+		return ServiceAccountLookup{}, notFound("no platform service account has this client ID")
+	}
+	result := ServiceAccountLookup{ID: row.ID, Name: row.Name, Status: row.Status}
+	if row.UserID != nil && *row.UserID != "" {
+		current, aerr := s.userTier(ctx, *row.UserID, gatewayID)
+		if aerr != nil {
+			return ServiceAccountLookup{}, aerr
+		}
+		result.HasAccess, result.Role = current != "", current
+	}
+	return result, nil
 }
 
 // resolvePlatformAccount returns the identity of an active
@@ -757,6 +819,7 @@ func grantItemFromRow(r accessRow) GrantItem {
 		GrantedAt:        r.GrantedAt,
 		Workspaces:       []string{},
 		ServiceAccountID: r.ServiceAccountID,
+		ClientID:         r.ClientID,
 	}
 }
 

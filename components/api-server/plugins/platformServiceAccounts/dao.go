@@ -43,8 +43,17 @@ type Dao interface {
 	ListAccountGateways(ctx context.Context, filter AccountGatewayFilter, offset, limit int) ([]AccountGateway, error)
 
 	IsOwner(ctx context.Context, accountID, userID string) (bool, error)
-	Owners(ctx context.Context, accountID string) ([]PlatformServiceAccountOwner, error)
-	AddOwner(ctx context.Context, accountID, userID string) error
+	// Owners returns the owners of the accounts with the details of their
+	// user records, in one query, ordered by account, then created_at and
+	// user ID (PLAT-PSA-20).
+	Owners(ctx context.Context, accountIDs ...string) ([]Owner, error)
+	// AddOwner adds the owner. added is false when the user already was one;
+	// nothing changes then.
+	AddOwner(ctx context.Context, accountID, userID string) (added bool, err error)
+	// IsAccountUsername reports whether username is the username of the
+	// account user of any PlatformServiceAccount, including a deleted one
+	// (PLAT-PSA-05, PLAT-PSA-22).
+	IsAccountUsername(ctx context.Context, username string) (bool, error)
 	// RemoveOwner deletes the owner unless it is the last one. removed is false
 	// with a nil error when the user was not an owner; lastOwner is true when
 	// the removal was refused.
@@ -261,19 +270,42 @@ func (d *sqlDao) IsOwner(ctx context.Context, accountID, userID string) (bool, e
 	return count > 0, err
 }
 
-func (d *sqlDao) Owners(ctx context.Context, accountID string) ([]PlatformServiceAccountOwner, error) {
-	var owners []PlatformServiceAccountOwner
-	err := d.session(ctx).Where("service_account_id = ?", accountID).Order("created_at ASC").Order("user_id ASC").Find(&owners).Error
+func (d *sqlDao) Owners(ctx context.Context, accountIDs ...string) ([]Owner, error) {
+	owners := []Owner{}
+	if len(accountIDs) == 0 {
+		return owners, nil
+	}
+	// The user join keeps an owner whose user record was removed, so the owners
+	// list always matches the owner table.
+	err := d.session(ctx).
+		Table("platform_service_account_owners AS o").
+		Joins("LEFT JOIN users u ON u.id = o.user_id").
+		Select("o.service_account_id, o.user_id, COALESCE(u.username, '') AS username, u.name, u.email, o.created_at").
+		Where("o.service_account_id IN ?", accountIDs).
+		Order("o.service_account_id ASC").Order("o.created_at ASC").Order("o.user_id ASC").
+		Scan(&owners).Error
 	return owners, err
 }
 
-func (d *sqlDao) AddOwner(ctx context.Context, accountID, userID string) error {
+func (d *sqlDao) AddOwner(ctx context.Context, accountID, userID string) (bool, error) {
 	owner := &PlatformServiceAccountOwner{ServiceAccountID: accountID, UserID: userID, CreatedAt: time.Now().UTC()}
-	if err := d.session(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(owner).Error; err != nil {
-		db.MarkForRollback(ctx, err)
-		return err
+	result := d.session(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(owner)
+	if result.Error != nil {
+		db.MarkForRollback(ctx, result.Error)
+		return false, result.Error
 	}
-	return nil
+	return result.RowsAffected > 0, nil
+}
+
+func (d *sqlDao) IsAccountUsername(ctx context.Context, username string) (bool, error) {
+	var count int64
+	// Raw SQL so that the account user of a deleted account also counts.
+	err := d.session(ctx).Raw(`
+		SELECT count(*)
+		FROM platform_service_accounts psa
+		JOIN users u ON u.id = psa.user_id
+		WHERE lower(u.username) = lower(?)`, username).Scan(&count).Error
+	return count > 0, err
 }
 
 func (d *sqlDao) RemoveOwner(ctx context.Context, accountID, userID string) (bool, bool, error) {

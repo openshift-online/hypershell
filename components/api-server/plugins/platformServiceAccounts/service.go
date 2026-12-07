@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -125,11 +126,18 @@ type Service interface {
 	// Keycloak has not converged yet.
 	SetEnabled(ctx context.Context, userID, id string, enabled bool) (account *PlatformServiceAccount, complete bool, problem *APIError)
 	Delete(ctx context.Context, userID, id string) (account *PlatformServiceAccount, complete bool, problem *APIError)
-	Owners(ctx context.Context, userID, id string) ([]PlatformServiceAccountOwner, *APIError)
+	Owners(ctx context.Context, userID, id string) ([]Owner, *APIError)
 	// Gateways lists the gateways of the account that the caller can access
 	// and counts the others (PLAT-PSA-19).
 	Gateways(ctx context.Context, userID, id string, options GatewayListOptions) (*GatewayPage, *APIError)
-	AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError)
+	AddOwner(ctx context.Context, userID, id, ownerUserID string) (*Owner, *APIError)
+	// AddOwnerByUsername adds the realm user with this username as an owner
+	// and creates its user record when it has none (PLAT-PSA-22). added is
+	// false when the user already was an owner.
+	AddOwnerByUsername(ctx context.Context, userID, id, username string) (owner *Owner, added bool, problem *APIError)
+	// SearchOwnerDirectory returns realm users who can be added as owners
+	// (PLAT-PSA-21).
+	SearchOwnerDirectory(ctx context.Context, userID, id, query string) ([]directory.User, *APIError)
 	RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError
 	// AccountForUser returns the account whose account user is userID, or nil.
 	AccountForUser(ctx context.Context, userID string) (*PlatformServiceAccount, error)
@@ -142,13 +150,19 @@ type service struct {
 	bindings    BindingStore
 	users       UserStore
 	provisioner Provisioner
+	// directory is the Keycloak realm directory projection, shared with the
+	// gateway access facade (PLAT-PSA-21, PLAT-PSA-22).
+	directory   directory.Resolver
 	lockFactory db.LockFactory
 	issuer      string
 	now         func() time.Time
 }
 
-func NewService(dao Dao, bindings BindingStore, userStore UserStore, provisioner Provisioner, lockFactory db.LockFactory, issuer string) Service {
-	return &service{dao: dao, bindings: bindings, users: userStore, provisioner: provisioner, lockFactory: lockFactory, issuer: strings.TrimRight(issuer, "/"), now: time.Now}
+func NewService(dao Dao, bindings BindingStore, userStore UserStore, provisioner Provisioner, resolver directory.Resolver, lockFactory db.LockFactory, issuer string) Service {
+	if resolver == nil {
+		resolver = directory.Unconfigured{}
+	}
+	return &service{dao: dao, bindings: bindings, users: userStore, provisioner: provisioner, directory: resolver, lockFactory: lockFactory, issuer: strings.TrimRight(issuer, "/"), now: time.Now}
 }
 
 // caller is what the service knows about the authenticated user.
@@ -346,7 +360,7 @@ func (s *service) finishCreate(ctx context.Context, account *PlatformServiceAcco
 	if err != nil {
 		return fmt.Errorf("create account user: %w", err)
 	}
-	if err := s.dao.AddOwner(ctx, account.ID, creatorUserID); err != nil {
+	if _, err := s.dao.AddOwner(ctx, account.ID, creatorUserID); err != nil {
 		return fmt.Errorf("add first owner: %w", err)
 	}
 	now := s.now().UTC()
@@ -384,7 +398,35 @@ func (s *service) List(ctx context.Context, userID string, options ListOptions) 
 	if err != nil {
 		return nil, 0, internalProblem()
 	}
+	if err := s.attachOwners(ctx, accounts); err != nil {
+		return nil, 0, internalProblem()
+	}
 	return accounts, total, nil
+}
+
+// attachOwners loads the owners of every account on a page in one query, so
+// the query count does not grow with the page size (PLAT-PSA-20). Every
+// account gets a non-nil Owners slice.
+func (s *service) attachOwners(ctx context.Context, accounts []PlatformServiceAccount) error {
+	ids := make([]string, 0, len(accounts))
+	for i := range accounts {
+		ids = append(ids, accounts[i].ID)
+	}
+	owners, err := s.dao.Owners(ctx, ids...)
+	if err != nil {
+		return err
+	}
+	byAccount := make(map[string][]Owner, len(accounts))
+	for _, owner := range owners {
+		byAccount[owner.ServiceAccountID] = append(byAccount[owner.ServiceAccountID], owner)
+	}
+	for i := range accounts {
+		accounts[i].Owners = byAccount[accounts[i].ID]
+		if accounts[i].Owners == nil {
+			accounts[i].Owners = []Owner{}
+		}
+	}
+	return nil
 }
 
 func (s *service) Get(ctx context.Context, userID, id string) (*PlatformServiceAccount, *APIError) {
@@ -393,7 +435,16 @@ func (s *service) Get(ctx context.Context, userID, id string) (*PlatformServiceA
 		return nil, problem
 	}
 	account, _, problem := s.visible(ctx, c, id)
-	return account, problem
+	if problem != nil {
+		return nil, problem
+	}
+	// The single-account response carries the same owners as a list item
+	// (PLAT-PSA-20).
+	page := []PlatformServiceAccount{*account}
+	if err := s.attachOwners(ctx, page); err != nil {
+		return nil, internalProblem()
+	}
+	return &page[0], nil
 }
 
 func (s *service) Update(ctx context.Context, userID, id string, input UpdateInput) (*PlatformServiceAccount, *APIError) {
@@ -634,7 +685,7 @@ func (s *service) removeBindings(ctx context.Context, accountUserID string) erro
 	return nil
 }
 
-func (s *service) Owners(ctx context.Context, userID, id string) ([]PlatformServiceAccountOwner, *APIError) {
+func (s *service) Owners(ctx context.Context, userID, id string) ([]Owner, *APIError) {
 	if _, problem := s.manageable(ctx, userID, id); problem != nil {
 		return nil, problem
 	}
@@ -678,7 +729,7 @@ func (s *service) Gateways(ctx context.Context, userID, id string, options Gatew
 	return page, nil
 }
 
-func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError) {
+func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) (*Owner, *APIError) {
 	if _, problem := s.manageable(ctx, userID, id); problem != nil {
 		return nil, problem
 	}
@@ -688,26 +739,88 @@ func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) 
 		}
 		return nil, internalProblem()
 	}
+	owner, _, problem := s.addHumanOwner(ctx, id, ownerUserID)
+	return owner, problem
+}
+
+// AddOwnerByUsername follows the steps of a gateway grant: reject an account
+// user, resolve the username in the realm directory, create the user record
+// when needed, then add the owner (PLAT-PSA-22). Every check runs before the
+// first write, so a rejected request changes no user record and no owner.
+func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username string) (*Owner, bool, *APIError) {
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, false, problem
+	}
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, false, validationProblem("username is required")
+	}
+	// The realm directory holds no service-account users, so the account
+	// user check runs first; otherwise the lookup would answer 404 for it
+	// (PLAT-PSA-05).
+	if rbac.IsPlatformServiceAccountUsername(username) {
+		return nil, false, serviceAccountOwnerProblem()
+	}
+	if accountUser, err := s.dao.IsAccountUsername(ctx, username); err != nil {
+		return nil, false, internalProblem()
+	} else if accountUser {
+		return nil, false, serviceAccountOwnerProblem()
+	}
+	person, found, err := s.directory.Resolve(ctx, username)
+	if err != nil {
+		return nil, false, directoryUnavailableProblem()
+	}
+	if !found {
+		return nil, false, &APIError{Status: http.StatusNotFound, Code: "user_not_found", Message: fmt.Sprintf("User %q does not exist in the identity directory; the person must exist in the realm to become an owner", username)}
+	}
+	// The same upsert keyed on username that a gateway grant uses
+	// (GTW-ACC-04). It never touches an account user record: those were
+	// rejected above.
+	ownerUserID, err := s.users.UpsertByUsername(ctx, strings.ToLower(person.Username), optional(person.Email), optional(person.Name))
+	if err != nil {
+		return nil, false, internalProblem()
+	}
+	return s.addHumanOwner(ctx, id, ownerUserID)
+}
+
+// addHumanOwner adds ownerUserID as an owner unless it is an account user,
+// and returns the owner with its user details.
+func (s *service) addHumanOwner(ctx context.Context, id, ownerUserID string) (*Owner, bool, *APIError) {
 	// Owners are humans. A service account that owned accounts could keep
 	// itself or others alive with no person responsible (PLAT-PSA-05).
 	if other, err := s.dao.FindByUserID(ctx, ownerUserID); err != nil {
-		return nil, internalProblem()
+		return nil, false, internalProblem()
 	} else if other != nil {
-		return nil, validationProblem("A service account cannot be an owner")
+		return nil, false, serviceAccountOwnerProblem()
 	}
-	if err := s.dao.AddOwner(ctx, id, ownerUserID); err != nil {
-		return nil, internalProblem()
+	added, err := s.dao.AddOwner(ctx, id, ownerUserID)
+	if err != nil {
+		return nil, false, internalProblem()
 	}
 	owners, err := s.dao.Owners(ctx, id)
 	if err != nil {
-		return nil, internalProblem()
+		return nil, false, internalProblem()
 	}
 	for i := range owners {
 		if owners[i].UserID == ownerUserID {
-			return &owners[i], nil
+			return &owners[i], added, nil
 		}
 	}
-	return nil, internalProblem()
+	return nil, false, internalProblem()
+}
+
+func (s *service) SearchOwnerDirectory(ctx context.Context, userID, id, query string) ([]directory.User, *APIError) {
+	// The "manage owners" rule: owners and platform:admin. The account itself
+	// gets 403 and anyone who cannot see the account gets 404. Gateway roles
+	// grant nothing here (PLAT-PSA-21).
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, problem
+	}
+	candidates, err := directory.Search(ctx, s.directory, query)
+	if err != nil {
+		return nil, directoryUnavailableProblem()
+	}
+	return candidates, nil
 }
 
 func (s *service) RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError {
@@ -868,6 +981,21 @@ func soleGatewayOwnerProblem(visible []AccountGateway, hidden int64) *APIError {
 		Status: http.StatusConflict, Code: "service_account_sole_gateway_owner", Message: reason.String(),
 		Fields: map[string]any{"gateway_ids": ids, "hidden_count": hidden},
 	}
+}
+
+func serviceAccountOwnerProblem() *APIError {
+	return validationProblem("A service account cannot be an owner")
+}
+
+func directoryUnavailableProblem() *APIError {
+	return &APIError{Status: http.StatusServiceUnavailable, Code: "directory_unavailable", Message: "The identity directory is not available"}
+}
+
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 func notMutableProblem() *APIError {
