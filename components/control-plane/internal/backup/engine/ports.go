@@ -10,7 +10,6 @@ import (
 	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
-	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/backup"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/agentjob"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/gatewaydb"
@@ -18,15 +17,13 @@ import (
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
 )
 
-// Cluster is the Kubernetes side of a gateway: its namespace and its JWT
-// signing key Secret.
+// Cluster is the Kubernetes side of a gateway: its namespace. The gateway's
+// JWT signing key Secret is not backed up or restored: OpenShell's certificate
+// generator creates a new key when the restored gateway is provisioned
+// (GTW-BKP-05).
 type Cluster interface {
 	NamespaceExists(ctx context.Context, namespace string) (bool, error)
 	EnsureNamespace(ctx context.Context, namespace string) error
-	// ReadJWTKey reads Secret openshell-gateway-jwt-keys.
-	ReadJWTKey(ctx context.Context, namespace string) (*backupcontract.JWTKey, error)
-	// WriteJWTKey creates or updates Secret openshell-gateway-jwt-keys.
-	WriteJWTKey(ctx context.Context, namespace string, key *backupcontract.JWTKey) error
 }
 
 // Keycloak reads and recreates the gateway's Keycloak clients.

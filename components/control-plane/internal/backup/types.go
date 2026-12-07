@@ -55,5 +55,5 @@ type KEK interface {
 // be valid (GTW-BKP-06).
 const MaxPresignTTL = 15 * time.Minute
 
-// ItemContentType is the type recorded for every item of format_version 1.
+// ItemContentType is the type recorded for every item.
 const ItemContentType = "application/json"

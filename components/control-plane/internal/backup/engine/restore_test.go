@@ -70,11 +70,8 @@ func TestRestoreOntoSourceClusterSucceeds(t *testing.T) {
 			t.Errorf("check %s failed: %s", name, c.Detail)
 		}
 	}
-	if len(checksOf(t, r)) != 8 {
-		t.Fatalf("want 8 checks, got %d", len(checksOf(t, r)))
-	}
-	if got := h.cluster.jwt[testNamespace]; got == nil || got.KID != "kid-1" || string(got.SigningPEM) != secretJWT {
-		t.Fatal("the JWT key Secret must be restored with the backed-up kid")
+	if len(checksOf(t, r)) != 7 {
+		t.Fatalf("want 7 checks, got %d", len(checksOf(t, r)))
 	}
 	if h.keycloak.clients[testGatewayID+"-console"] != secretConsole {
 		t.Fatal("the console client must keep its backed-up secret")
@@ -339,6 +336,29 @@ func TestLeftoverKeycloakClientBlocksRestore(t *testing.T) {
 	}
 }
 
+// Verifies: GTW-BKP-10.04
+// A format_version 1 manifest still lists the jwt-key item, which this release
+// neither writes nor restores: the restore refuses it before it changes
+// anything.
+func TestFormatVersion1ManifestIsRejected(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	rewriteManifest(t, h, func(m *backupcontract.Manifest) {
+		m.FormatVersion = 1
+		m.Items = append(m.Items, backupcontract.ManifestItem{
+			Name: "jwt-key", Type: "json", StorageKey: backupcontract.ItemKey(testGatewayID, testBackupID, "jwt-key"),
+		})
+	})
+	e := h.restoreEngine(testClusterA)
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "unsupported format_version 1") {
+		t.Fatalf("restore = %s %q, want Failed naming the unsupported format_version", r.GetPhase(), r.GetMessage())
+	}
+	assertNothingChanged(t, h)
+}
+
 func TestMissingManifestIsAnIncompleteBackup(t *testing.T) {
 	h := backedUpAndDeleted(t)
 	delete(h.store.Objects, backupcontract.ManifestKey(testGatewayID, testBackupID))
@@ -394,7 +414,6 @@ func TestRestoreResumesAtFirstIncompleteStep(t *testing.T) {
 	h.gateways.gw = testGateway("Pending")
 	// Steps 1 and 2 ran before the restart.
 	h.cluster.namespaces[testNamespace] = true
-	h.cluster.jwt[testNamespace] = &backupcontract.JWTKey{SigningPEM: []byte(secretJWT), PublicPEM: []byte("PUB"), KID: "kid-1"}
 	heldDuringDatabase := false
 	h.db.onProvision = func() {
 		_, heldDuringDatabase, _ = h.hold.Held(context.Background(), testGatewayID)
@@ -673,7 +692,7 @@ func TestChecksTimeOutFromCheckingStartedAt(t *testing.T) {
 	h2.restores.record.CompletedSteps = totalRestoreSteps
 	h2.restores.record.CheckingStartedAt = timestamppb.New(h2.now.Add(-time.Hour))
 	h2.gateways.gw = testGateway("Running")
-	// A check that cannot pass: the JWT key Secret is missing.
+	// A check that cannot pass: the Keycloak clients are missing.
 	if err := e2.Handle(t.Context(), restoreEvent()); err != nil {
 		t.Fatal(err)
 	}

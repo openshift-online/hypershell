@@ -375,13 +375,11 @@ func (e *RestoreEngine) reactivateInQueue(ctx context.Context, gatewayID string)
 	return nil
 }
 
-// stepNamespace is step 1: the namespace and Secret openshell-gateway-jwt-keys,
-// so OpenShell's certificate generator keeps the existing key.
-func (e *RestoreEngine) stepNamespace(ctx context.Context, run *restoreRun, gw *pb.Gateway) error {
-	if err := e.Cluster.EnsureNamespace(ctx, gw.GetNamespace()); err != nil {
-		return err
-	}
-	return e.Cluster.WriteJWTKey(ctx, gw.GetNamespace(), &run.lb.jwt)
+// stepNamespace is step 1: the namespace. It creates no JWT signing key
+// Secret: OpenShell's certificate generator creates a new key when the
+// released gateway is provisioned (GTW-BKP-05).
+func (e *RestoreEngine) stepNamespace(ctx context.Context, _ *restoreRun, gw *pb.Gateway) error {
+	return e.Cluster.EnsureNamespace(ctx, gw.GetNamespace())
 }
 
 // stepVault is step 2: the Vault mount and the agent's restore of every

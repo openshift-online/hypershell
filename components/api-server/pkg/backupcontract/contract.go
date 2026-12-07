@@ -11,8 +11,10 @@ import (
 )
 
 // FormatVersion is the manifest format_version this release writes and reads
-// (GTW-BKP-05).
-const FormatVersion = 1
+// (GTW-BKP-05). Version 1 also held a jwt-key item; version 2 drops it, and a
+// restore refuses a version 1 manifest with an unsupported format_version
+// error.
+const FormatVersion = 2
 
 // Item names (GTW-BKP-05).
 const (
@@ -20,7 +22,6 @@ const (
 	ItemRoleBindings    = "role-bindings"
 	ItemServiceAccounts = "service-accounts"
 	ItemKeycloakClients = "keycloak-clients"
-	ItemJWTKey          = "jwt-key"
 	ItemDatabase        = "database"
 	ItemProviderSecrets = "provider-secrets"
 )
@@ -120,13 +121,6 @@ type KeycloakClient struct {
 	ClientSecret string `json:"client_secret"`
 }
 
-// JWTKey is the jwt-key item: the data of Secret openshell-gateway-jwt-keys.
-type JWTKey struct {
-	SigningPEM []byte `json:"signing.pem"`
-	PublicPEM  []byte `json:"public.pem"`
-	KID        string `json:"kid"`
-}
-
 // ProviderSecretEntry is one entry of the provider-secrets item, sealed by the
 // backup agent: its path under the mount and the data of its latest version.
 type ProviderSecretEntry struct {
@@ -139,7 +133,6 @@ const (
 	CheckDeployed        = "deployed"
 	CheckHealthy         = "healthy"
 	CheckDatabase        = "database"
-	CheckJWTKid          = "jwt-kid"
 	CheckKeycloakClients = "keycloak-clients"
 	CheckProviderSecrets = "provider-secrets"
 	CheckServiceAccounts = "service-accounts"

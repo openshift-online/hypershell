@@ -119,7 +119,7 @@ func (s *E2ESuite) p2_14GatewayBackupRestore(t *testing.T) {
 	s.Assert().True(restore.ProviderSecretsRestored, "provider_secrets_restored")
 	for _, name := range []string{
 		backupcontract.CheckDeployed, backupcontract.CheckHealthy, backupcontract.CheckDatabase,
-		backupcontract.CheckJWTKid, backupcontract.CheckKeycloakClients, backupcontract.CheckProviderSecrets,
+		backupcontract.CheckKeycloakClients, backupcontract.CheckProviderSecrets,
 		backupcontract.CheckServiceAccounts, backupcontract.CheckSandboxesListed,
 	} {
 		s.Assert().Truef(restoreCheckPassed(restore, name), "restore check %s passed (checks %+v)", name, restore.Checks)
@@ -331,13 +331,15 @@ func (s *E2ESuite) runBackup(t *testing.T, padmin apiFn, fx *backupFixture) *sdk
 	}
 	for _, name := range []string{
 		backupcontract.ItemRecord, backupcontract.ItemRoleBindings, backupcontract.ItemServiceAccounts,
-		backupcontract.ItemKeycloakClients, backupcontract.ItemJWTKey, backupcontract.ItemDatabase,
+		backupcontract.ItemKeycloakClients, backupcontract.ItemDatabase,
 		backupcontract.ItemProviderSecrets,
 	} {
 		item, ok := items[name]
 		s.Require().Truef(ok, "manifest lists item %s (items %v)", name, last.Manifest.Items)
 		s.Assert().NotEqualf(item.Sha256, item.CiphertextSha256, "item %s is stored as ciphertext", name)
 	}
+	_, hasJWTKey := items["jwt-key"]
+	s.Assert().False(hasJWTKey, "the JWT signing key is not backed up")
 	// The mount may also hold entries the gateway wrote itself, so the count is
 	// at least the entries this step wrote.
 	s.Assert().GreaterOrEqual(items[backupcontract.ItemProviderSecrets].EntryCount, int64(backupProviderSecrets),
@@ -475,7 +477,11 @@ func (s *E2ESuite) assertRestoredState(t *testing.T, fx *backupFixture, restore 
 	s.Assert().Equal(fx.gateway.Namespace, running.Namespace, "same namespace")
 	s.Assert().Equal(fx.gateway.RouteAddress, running.RouteAddress, "same hostname")
 	s.Assert().Equal(fx.ref.ClientID, s.requireGatewayClientID(running), "same Keycloak client ID")
-	s.Assert().Equal(fx.jwtKID, s.gatewayJWTKID(t, running.Namespace), "same JWT kid")
+	// The JWT signing key is not backed up: OpenShell's certificate generator
+	// creates a new one for the restored gateway (GTW-BKP-05).
+	restoredKID := s.gatewayJWTKID(t, running.Namespace)
+	s.Assert().NotEmpty(restoredKID, "restored gateway JWT kid")
+	s.Assert().NotEqual(fx.jwtKID, restoredKID, "the restored gateway signs with a new JWT key")
 	s.Assert().Equal(fx.access, s.gatewayAccessSummary(t, running.ID), "same role bindings")
 
 	db, err := s.openGatewayDatabaseServer(ctx)

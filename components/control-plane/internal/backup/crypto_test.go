@@ -71,14 +71,14 @@ func TestOpenRejectsAnItemMovedToAnotherContext(t *testing.T) {
 		"other gateway":        NewItemBinding("gw-2", "bk-1", "record"),
 		"other backup":         NewItemBinding("gw-1", "bk-2", "record"),
 		"other item":           NewItemBinding("gw-1", "bk-1", "role-bindings"),
-		"other format version": {FormatVersion: 2, GatewayID: "gw-1", BackupID: "bk-1", Item: "record"},
+		"other format version": {FormatVersion: 1, GatewayID: "gw-1", BackupID: "bk-1", Item: "record"},
 	} {
 		if _, err := Open(key, sealed.Ciphertext, other.AAD()); !errors.Is(err, ErrIntegrity) {
 			t.Errorf("%s: Open error = %v, want ErrIntegrity", name, err)
 		}
 	}
-	if got := string(own.AAD()); got != "1|gw-1|bk-1|record" {
-		t.Fatalf("AAD = %q, want 1|gw-1|bk-1|record", got)
+	if got := string(own.AAD()); got != "2|gw-1|bk-1|record" {
+		t.Fatalf("AAD = %q, want 2|gw-1|bk-1|record", got)
 	}
 	if err := (ItemBinding{FormatVersion: 1, GatewayID: "gw-1", Item: "record"}).Validate(); err == nil {
 		t.Fatal("a binding without a backup ID must not validate")

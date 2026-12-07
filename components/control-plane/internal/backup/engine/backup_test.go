@@ -100,7 +100,7 @@ func TestBackupWritesEveryItemThenTheManifest(t *testing.T) {
 	if err := json.Unmarshal([]byte(u.GetManifestJson()), &summary); err != nil {
 		t.Fatalf("manifest summary: %v", err)
 	}
-	if summary.FormatVersion != 1 || summary.OpenShellMigration != 10 || len(summary.Items) != 7 {
+	if summary.FormatVersion != 2 || summary.OpenShellMigration != 10 || len(summary.Items) != 6 {
 		t.Fatalf("summary = %+v", summary)
 	}
 	if strings.Contains(u.GetManifestJson(), "wrapped_key") {
@@ -111,6 +111,9 @@ func TestBackupWritesEveryItemThenTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, it := range manifest.Items {
+		if it.Name == "jwt-key" {
+			t.Error("the JWT signing key must not be backed up")
+		}
 		if it.WrappedKey == "" || it.Algorithm != backupcontract.AlgorithmAES256GCM {
 			t.Errorf("item %s lacks a wrapped key or algorithm", it.Name)
 		}
@@ -130,14 +133,14 @@ func TestBackupObjectsAreCiphertext(t *testing.T) {
 		if strings.HasSuffix(key, "manifest.json") {
 			continue
 		}
-		for _, secret := range []string{secretJWT, secretConsole, secretAccount, secretRowValue, secretProviderV, "user-1"} {
+		for _, secret := range []string{secretConsole, secretAccount, secretRowValue, secretProviderV, "user-1"} {
 			if bytes.Contains(data, []byte(secret)) {
 				t.Errorf("object %s contains plaintext %q", key, secret)
 			}
 		}
 	}
 	manifest := h.store.Objects[backupcontract.ManifestKey(testGatewayID, testBackupID)]
-	for _, secret := range []string{secretJWT, secretConsole, secretAccount, secretRowValue, secretProviderV} {
+	for _, secret := range []string{secretConsole, secretAccount, secretRowValue, secretProviderV} {
 		if bytes.Contains(manifest, []byte(secret)) {
 			t.Errorf("manifest contains plaintext %q", secret)
 		}

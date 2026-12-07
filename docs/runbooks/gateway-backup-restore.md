@@ -59,8 +59,10 @@ You can restore a backup only when all of these conditions are true:
 - The gateway of the backup is deleted, and its deletion is finalized.
 - No other restore of the same gateway is in progress.
 
-The restored gateway keeps its gateway ID, namespace, Keycloak client IDs, JWT
-`kid`, service-account credentials, and provider secrets.
+The restored gateway keeps its gateway ID, namespace, Keycloak client IDs,
+service-account credentials, and provider secrets. It gets a new JWT signing
+key: the backup does not hold the key, because every token the gateway signs
+is short-lived and is minted again with the new key.
 
 1. Delete the gateway, if it still exists. Wait until its deletion is finalized. The
    restore create returns `409 Conflict` while the deletion is not finalized.
@@ -86,7 +88,7 @@ The restored gateway keeps its gateway ID, namespace, Keycloak client IDs, JWT
    The phases are `Pending`, `Verifying`, `Restoring`, `Checking`, and then
    `Succeeded` or `Failed`.
    - In `Restoring`, `completed_steps` shows how many of the 5 restore steps are
-     complete: namespace and JWT key, Vault mount and provider secrets, database,
+     complete: namespace, Vault mount and provider secrets, database,
      Keycloak clients, and service accounts.
    - In `Checking`, the checks must pass within 15 minutes of
      `checking_started_at`.
@@ -232,7 +234,7 @@ nothing. The gateway stays deleted.
 | Check in the message | Cause | Action |
 |---|---|---|
 | `manifest: incomplete backup: the manifest does not exist` | The backup has no manifest. | Use another backup. |
-| `manifest: unsupported format_version` | The backup was written by a release that this controller cannot read. | Restore with a controller of a matching release. |
+| `manifest: unsupported format_version` | The backup was written by a release that this controller cannot read. Format version 1 backups, which held the JWT signing key, are not supported. | Restore with a controller of a matching release, or take a new backup. |
 | `storage key of item <item>` | The manifest points at an object of another gateway, backup, or item. | Treat the bucket as tampered with. Use another backup. |
 | `object of item <item>`, `ciphertext of item <item>` | An object is missing or its size or digest is wrong. | Treat the object as corrupted. Use another backup. |
 | `unwrap data key of item <item>`, `decrypt of item <item>` | The KEK cannot open the item, or the item belongs to another context. | Make sure that the controller uses the same root keys as the cluster that took the backup. Otherwise use another backup. |
@@ -260,7 +262,6 @@ pass within 15 minutes. Examine the `detail` of each check in `checks`:
 | Check | What to examine |
 |---|---|
 | `deployed`, `healthy` | The gateway's `GatewayDeployed` condition and its health. |
-| `jwt-kid` | Secret `openshell-gateway-jwt-keys` in the gateway namespace. |
 | `keycloak-clients` | The gateway and console clients in the Keycloak realm. |
 | `service-accounts` | Each restored account's client and its workspace grants. |
 | `sandboxes-listed` | The `sandboxes` list, and running sandboxes on the gateway when `rebuild_sandboxes` is `none`. |

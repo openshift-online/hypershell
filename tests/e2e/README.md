@@ -153,8 +153,9 @@ ServiceAccount), an `openshell-user` service account that runs a sandbox in the
 the step takes two backups, deletes the gateway, alters the `database` object
 of the second backup in the bucket and expects its restore to fail without
 change, then restores the first backup onto the source cluster. It compares the
-rows, provider secrets, role bindings, JWT `kid`, client IDs and service-account
-workspace membership with the state before the backup, requests a rebuild of
+rows, provider secrets, role bindings, client IDs and service-account
+workspace membership with the state before the backup, checks that the gateway
+signs with a new JWT `kid` (the key is not backed up), requests a rebuild of
 the backed-up sandbox and runs `id -u` in it with the service account's original
 client ID and secret. The developer gets 403 on every backup and restore call.
 Restore onto a second cluster runs only when another cluster advertises

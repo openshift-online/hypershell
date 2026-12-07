@@ -108,17 +108,6 @@ func (e *RestoreEngine) evaluate(ctx context.Context, run *restoreRun) []backupc
 	checks = append(checks, backupcontract.Check{Name: backupcontract.CheckDatabase, Passed: true,
 		Detail: fmt.Sprintf("row counts of %d tables (%d rows) matched the backup when loaded", len(counts), rows)})
 
-	namespace := run.lb.record.namespace()
-	if gw != nil && gw.GetNamespace() != "" {
-		namespace = gw.GetNamespace()
-	}
-	if key, err := e.Cluster.ReadJWTKey(ctx, namespace); err != nil {
-		checks = append(checks, fail(backupcontract.CheckJWTKid, err))
-	} else {
-		ok := key.KID == run.lb.jwt.KID
-		checks = append(checks, backupcontract.Check{Name: backupcontract.CheckJWTKid, Passed: ok, Detail: detailIf(!ok, "the kid differs from the backed-up kid")})
-	}
-
 	var missing []string
 	var clientErr error
 	for _, c := range run.lb.keycloakClients {

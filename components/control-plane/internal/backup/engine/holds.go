@@ -35,7 +35,7 @@ const (
 
 var stepNames = [totalRestoreSteps + 1]string{
 	"",
-	"namespace and JWT key",
+	"namespace",
 	"Vault mount and provider secrets",
 	"database",
 	"Keycloak clients",

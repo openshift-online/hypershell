@@ -126,7 +126,7 @@ func TestWrappedKeyNeedsTheKEK(t *testing.T) {
 	a := NewStaticKEK(make([]byte, DataKeySize))
 	other := make([]byte, DataKeySize)
 	other[0] = 1
-	aad := NewItemBinding("gw-1", "bk-1", "jwt-key").AAD()
+	aad := NewItemBinding("gw-1", "bk-1", "record").AAD()
 	wrapped, err := a.Wrap(context.Background(), key, aad)
 	if err != nil {
 		t.Fatal(err)

@@ -161,14 +161,6 @@ func (e *BackupEngine) collect(ctx context.Context, b *pb.GatewayBackup) (*backu
 		}
 	}()
 
-	jwt, err := e.Cluster.ReadJWTKey(ctx, namespace)
-	if err != nil {
-		return nil, "jwt-key", err
-	}
-	if plain[backupcontract.ItemJWTKey], err = json.Marshal(jwt); err != nil {
-		return nil, "jwt-key", err
-	}
-
 	clients := []backupcontract.KeycloakClient{{Kind: "gateway", ClientID: clientID}}
 	consoleID := gateway.ConsoleClientIDFor(clientID)
 	consoleSecret, found, err := e.Keycloak.ConsoleClientSecret(ctx, consoleID)

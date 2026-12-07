@@ -5,27 +5,14 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/gatewaydb"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
-	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
-	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-)
-
-// JWTSecretName is the gateway's sandbox JWT signing Secret, written by
-// OpenShell's certificate generator for the release (GTW-BKP-05).
-const JWTSecretName = helm.ReleaseName + "-jwt-keys"
-
-const (
-	jwtSigningKey = "signing.pem"
-	jwtPublicKey  = "public.pem"
-	jwtKIDKey     = "kid"
 )
 
 // KubeCluster is the production Cluster port.
@@ -47,57 +34,6 @@ func (c *KubeCluster) NamespaceExists(ctx context.Context, namespace string) (bo
 
 func (c *KubeCluster) EnsureNamespace(ctx context.Context, namespace string) error {
 	return gateway.EnsureManagedNamespace(ctx, c.Kube, namespace, c.ControlPlaneNamespace)
-}
-
-func (c *KubeCluster) ReadJWTKey(ctx context.Context, namespace string) (*backupcontract.JWTKey, error) {
-	secret, err := c.Kube.CoreV1().Secrets(namespace).Get(ctx, JWTSecretName, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("read Secret %s/%s: %w", namespace, JWTSecretName, err)
-	}
-	key := &backupcontract.JWTKey{
-		SigningPEM: secret.Data[jwtSigningKey], PublicPEM: secret.Data[jwtPublicKey], KID: string(secret.Data[jwtKIDKey]),
-	}
-	if len(key.SigningPEM) == 0 || len(key.PublicPEM) == 0 || key.KID == "" {
-		return nil, fmt.Errorf("secret %s/%s lacks %s, %s, or %s", namespace, JWTSecretName, jwtSigningKey, jwtPublicKey, jwtKIDKey)
-	}
-	return key, nil
-}
-
-func (c *KubeCluster) WriteJWTKey(ctx context.Context, namespace string, key *backupcontract.JWTKey) error {
-	data := map[string][]byte{jwtSigningKey: key.SigningPEM, jwtPublicKey: key.PublicPEM, jwtKIDKey: []byte(key.KID)}
-	for attempt := 0; attempt < 3; attempt++ {
-		existing, err := c.Kube.CoreV1().Secrets(namespace).Get(ctx, JWTSecretName, metav1.GetOptions{})
-		if k8serrors.IsNotFound(err) {
-			secret := &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Name: JWTSecretName, Namespace: namespace, Labels: map[string]string{
-					"app.kubernetes.io/managed-by": "hypershell-control-plane",
-					"hypershell.redhat.io/managed": "true",
-				}},
-				Type: corev1.SecretTypeOpaque,
-				Data: data,
-			}
-			if _, err := c.Kube.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
-				if k8serrors.IsAlreadyExists(err) {
-					continue
-				}
-				return fmt.Errorf("create Secret %s/%s: %w", namespace, JWTSecretName, err)
-			}
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("get Secret %s/%s: %w", namespace, JWTSecretName, err)
-		}
-		updated := existing.DeepCopy()
-		updated.Data = data
-		if _, err := c.Kube.CoreV1().Secrets(namespace).Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
-			if k8serrors.IsConflict(err) {
-				continue
-			}
-			return fmt.Errorf("update Secret %s/%s: %w", namespace, JWTSecretName, err)
-		}
-		return nil
-	}
-	return fmt.Errorf("secret %s/%s kept changing; retry", namespace, JWTSecretName)
 }
 
 // KeycloakClients is the production Keycloak port.

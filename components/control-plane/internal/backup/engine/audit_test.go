@@ -88,7 +88,7 @@ func TestAuditEventsNameThePhaseAndCarryNoSecrets(t *testing.T) {
 	if r.GetCreatedBy() != "admin" || r.GetCompletedAt() == nil || !strings.Contains(r.GetMessage(), "database") {
 		t.Fatalf("restore record = %+v, want created_by, completed_at, and the reason", r)
 	}
-	for _, secret := range []string{secretJWT, secretConsole, secretAccount, secretProviderV} {
+	for _, secret := range []string{secretConsole, secretAccount, secretProviderV} {
 		if strings.Contains(raw.String(), secret) {
 			t.Fatalf("the log carries secret material %q", secret)
 		}

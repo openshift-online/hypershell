@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -33,7 +32,6 @@ const (
 	testClusterA  = "cluster-a"
 	testClusterB  = "cluster-b"
 
-	secretJWT       = "-----BEGIN PRIVATE KEY-----SECRET-JWT"
 	secretConsole   = "console-secret-value"
 	secretAccount   = "account-secret-value"
 	secretRowValue  = "row-secret-value"
@@ -219,12 +217,11 @@ func (f *fakeRestores) last() *pb.GatewayRestore {
 type fakeCluster struct {
 	mu         sync.Mutex
 	namespaces map[string]bool
-	jwt        map[string]*backupcontract.JWTKey
 	ensured    []string
 }
 
 func newFakeCluster() *fakeCluster {
-	return &fakeCluster{namespaces: map[string]bool{}, jwt: map[string]*backupcontract.JWTKey{}}
+	return &fakeCluster{namespaces: map[string]bool{}}
 }
 
 func (c *fakeCluster) NamespaceExists(_ context.Context, ns string) (bool, error) {
@@ -238,25 +235,6 @@ func (c *fakeCluster) EnsureNamespace(_ context.Context, ns string) error {
 	defer c.mu.Unlock()
 	c.namespaces[ns] = true
 	c.ensured = append(c.ensured, ns)
-	return nil
-}
-
-func (c *fakeCluster) ReadJWTKey(_ context.Context, ns string) (*backupcontract.JWTKey, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	k, ok := c.jwt[ns]
-	if !ok {
-		return nil, errors.New("no jwt secret")
-	}
-	cp := *k
-	return &cp, nil
-}
-
-func (c *fakeCluster) WriteJWTKey(_ context.Context, ns string, key *backupcontract.JWTKey) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	cp := *key
-	c.jwt[ns] = &cp
 	return nil
 }
 
@@ -662,7 +640,6 @@ func newHarness() *harness {
 		{Path: "openshell/provider-credentials/c", Data: map[string]string{"token": "three"}},
 	}}
 	h.cluster.namespaces[testNamespace] = true
-	h.cluster.jwt[testNamespace] = &backupcontract.JWTKey{SigningPEM: []byte(secretJWT), PublicPEM: []byte("PUB"), KID: "kid-1"}
 	h.keycloak.clients[testGatewayID] = ""
 	h.keycloak.clients[testGatewayID+"-console"] = secretConsole
 	h.keycloak.clients["hs-sa-1"] = secretAccount
@@ -687,7 +664,6 @@ func newHarness() *harness {
 // namespace, database, Vault mount, and clients are gone.
 func (h *harness) destroyGateway() {
 	delete(h.cluster.namespaces, testNamespace)
-	delete(h.cluster.jwt, testNamespace)
 	h.keycloak.clients = map[string]string{}
 	h.gateways.gw = nil
 }

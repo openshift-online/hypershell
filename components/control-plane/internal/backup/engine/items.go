@@ -24,7 +24,6 @@ var controllerItems = []string{
 	backupcontract.ItemRoleBindings,
 	backupcontract.ItemServiceAccounts,
 	backupcontract.ItemKeycloakClients,
-	backupcontract.ItemJWTKey,
 	backupcontract.ItemDatabase,
 }
 
@@ -181,7 +180,6 @@ type loadedBackup struct {
 	roleBindings    []byte
 	serviceAccounts serviceAccountsItem
 	keycloakClients []backupcontract.KeycloakClient
-	jwt             backupcontract.JWTKey
 	db              *gatewaydb.Dump
 	providerSecrets backupcontract.ManifestItem
 }
@@ -306,9 +304,6 @@ func loadBackup(ctx context.Context, store backup.ObjectStore, kek backup.KEK, g
 	}
 	if err := json.Unmarshal(plain[backupcontract.ItemKeycloakClients], &lb.keycloakClients); err != nil {
 		return nil, &verifyError{check: "decode", item: backupcontract.ItemKeycloakClients, err: errors.New("not valid JSON")}
-	}
-	if err := json.Unmarshal(plain[backupcontract.ItemJWTKey], &lb.jwt); err != nil {
-		return nil, &verifyError{check: "decode", item: backupcontract.ItemJWTKey, err: errors.New("not valid JSON")}
 	}
 	lb.db = &gatewaydb.Dump{}
 	if err := json.Unmarshal(plain[backupcontract.ItemDatabase], lb.db); err != nil {
