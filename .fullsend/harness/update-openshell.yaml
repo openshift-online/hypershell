@@ -10,10 +10,7 @@ providers:
   - vertex-ai
   - github
   - package-registries
-host_files:
-  - src: ${GOOGLE_APPLICATION_CREDENTIALS}
-    dest: /tmp/.gcp-credentials.json
-    optional: true
+  - providers/hypershell-vertex.yaml
 model: claude-opus-5-5
 effort: high
 env:
@@ -28,7 +25,6 @@ env:
     CLAUDE_CODE_USE_VERTEX: "1"
     ANTHROPIC_VERTEX_PROJECT_ID: ${ANTHROPIC_VERTEX_PROJECT_ID}
     CLOUD_ML_REGION: ${CLOUD_ML_REGION}
-    GOOGLE_APPLICATION_CREDENTIALS: /tmp/.gcp-credentials.json
     REPOSITORY: ${REPOSITORY}
     REPO_FULL_NAME: ${REPO_FULL_NAME}
     DRY_RUN: ${DRY_RUN}
@@ -38,3 +34,8 @@ trigger: |
     && event.entity.kind == "work_item"
     && has(event.transition.comment.command)
     && event.transition.comment.command == "/fs-update-openshell"
+# Credentials reach the sandbox only as OpenShell provider placeholders
+# (SDLC-HOST-09/10): these profiles back the providers above.
+openshell:
+  profiles:
+    - profiles/google-cloud.yaml

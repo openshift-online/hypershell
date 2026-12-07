@@ -10,10 +10,8 @@ providers:
   - vertex-ai
   - github
   - package-registries
+  - providers/hypershell-vertex.yaml
 host_files:
-  - src: ${GOOGLE_APPLICATION_CREDENTIALS}
-    dest: /tmp/.gcp-credentials.json
-    optional: true
   # Authorized issue images staged by scripts/lib/issue-images.sh (pre-script).
   # Keep in sync with ISSUE_IMAGES_MAX there.
   - src: ${FULLSEND_ISSUE_IMAGES_DIR}/manifest.json
@@ -83,7 +81,6 @@ env:
     CLAUDE_CODE_USE_VERTEX: "1"
     ANTHROPIC_VERTEX_PROJECT_ID: ${ANTHROPIC_VERTEX_PROJECT_ID}
     CLOUD_ML_REGION: ${CLOUD_ML_REGION}
-    GOOGLE_APPLICATION_CREDENTIALS: /tmp/.gcp-credentials.json
     REPOSITORY: ${REPOSITORY}
     REPO_FULL_NAME: ${REPO_FULL_NAME}
     GITHUB_REPO_URL: https://github.com/${REPOSITORY}
@@ -104,3 +101,8 @@ trigger: |
     && event.state.labels.exists(l, l.startsWith("agent/scope/"))
     && !event.state.labels.exists(l, l == "agent/review-spec-approved")
     && !event.state.labels.exists(l, l == "agent/review-spec-rejected")
+# Credentials reach the sandbox only as OpenShell provider placeholders
+# (SDLC-HOST-09/10): these profiles back the providers above.
+openshell:
+  profiles:
+    - profiles/google-cloud.yaml
