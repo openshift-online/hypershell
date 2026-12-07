@@ -186,7 +186,7 @@ type GatewayReconciler struct {
 	gatewayClientOverride pb.GatewayServiceClient
 	bootstrapAdmin        BootstrapAdminProvisioner
 	// restoreHold, when set, holds provisioning of a gateway whose restore has
-	// not finished its pre-provisioning steps (GTW-BKP-11, GTW-DEL-11).
+	// not finished its pre-provisioning steps (GTW-BKP-11, GTW-DEL-12).
 	restoreHold RestoreHold
 }
 
@@ -603,7 +603,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		return reconcileErr
 	}
 
-	// Provisioning hold (GTW-BKP-11, GTW-DEL-11): while a restore of this
+	// Provisioning hold (GTW-BKP-11, GTW-DEL-12): while a restore of this
 	// gateway has not completed its steps 1-5 (namespace and JWT key, Vault
 	// mount and provider secrets, database, Keycloak clients, service
 	// accounts), or after it failed past reactivation, create nothing. The

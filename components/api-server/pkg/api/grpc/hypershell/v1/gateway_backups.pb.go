@@ -26,7 +26,7 @@ const (
 // gateway and the outcome the owning control plane reports
 // (gateway-backup-restore.spec.md GTW-BKP-01). It is authored over REST; the
 // gRPC surface serves platform:admin reads and the control plane's status
-// write-back (SEC-RBAC-37).
+// write-back (SEC-RBAC-38).
 type GatewayBackup struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Metadata    *ObjectReference       `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`

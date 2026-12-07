@@ -13,7 +13,7 @@ import (
 )
 
 // gatewayBackupHandler serves the GatewayBackup REST API. The RBAC middleware
-// admits only platform:admin (SEC-RBAC-37).
+// admits only platform:admin (SEC-RBAC-38).
 type gatewayBackupHandler struct {
 	service GatewayBackupService
 	generic services.GenericService

@@ -31,7 +31,7 @@ const (
 	watchAgentRuntimesMethod = "/hypershell.v1.AgentRuntimeService/WatchAgentRuntimes"
 	listAgentRuntimesMethod  = "/hypershell.v1.AgentRuntimeService/ListAgentRuntimes"
 	// GatewayBackups and GatewayRestores are bound to the caller's own cluster
-	// (gateway-backup-restore.spec.md GTW-BKP-03, SEC-RBAC-37).
+	// (gateway-backup-restore.spec.md GTW-BKP-03, SEC-RBAC-38).
 	watchGatewayBackupsMethod  = "/hypershell.v1.GatewayBackupService/WatchGatewayBackups"
 	listGatewayBackupsMethod   = "/hypershell.v1.GatewayBackupService/ListGatewayBackups"
 	watchGatewayRestoresMethod = "/hypershell.v1.GatewayRestoreService/WatchGatewayRestores"

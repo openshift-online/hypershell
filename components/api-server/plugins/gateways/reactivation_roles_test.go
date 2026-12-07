@@ -26,7 +26,7 @@ func reactivationMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 
 var roleCheckQuery = regexp.QuoteMeta(`SELECT count(*) FROM roles WHERE id = $1 AND deleted_at IS NULL AND name IN ($2,$3,$4)`)
 
-// Verifies: SEC-RBAC-37.03
+// Verifies: SEC-RBAC-38.03
 // A restore may bind only gateway roles: a role_id that resolves to any other
 // role, such as platform:admin, is refused before anything is written.
 func TestCheckRestoredRolesRefusesNonGatewayRoles(t *testing.T) {

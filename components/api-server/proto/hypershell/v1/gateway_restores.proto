@@ -11,7 +11,7 @@ import "hypershell/v1/common.proto";
 // GatewayBackup and the outcome the destination control plane reports
 // (gateway-backup-restore.spec.md GTW-BKP-02). It is authored over REST; the
 // gRPC surface serves platform:admin reads and the control plane's status
-// write-back and gateway reactivation (SEC-RBAC-37).
+// write-back and gateway reactivation (SEC-RBAC-38).
 message GatewayRestore {
   ObjectReference metadata = 1;
   string backup_id = 2;

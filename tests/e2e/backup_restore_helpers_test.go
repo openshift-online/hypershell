@@ -93,24 +93,24 @@ func TestGatewayBackupRestoreStepIsLongOnly(t *testing.T) {
 	s := &E2ESuite{mode: modeShort}
 	found := false
 	for _, step := range s.p2ParallelSteps() {
-		if step.name != "P2.13-gateway-backup-restore" {
+		if step.name != "P2.14-gateway-backup-restore" {
 			continue
 		}
 		found = true
 		if step.tag != tagLong {
-			t.Fatalf("P2.13 tag = %q, want %q", step.tag, tagLong)
+			t.Fatalf("P2.14 tag = %q, want %q", step.tag, tagLong)
 		}
 	}
 	if !found {
-		t.Fatal("P2.13-gateway-backup-restore is not registered")
+		t.Fatal("P2.14-gateway-backup-restore is not registered")
 	}
 	planned := false
 	for _, step := range plannedReportSteps() {
-		if step.StepID == "P2.13" && step.Name == "gateway-backup-restore" {
+		if step.StepID == "P2.14" && step.Name == "gateway-backup-restore" {
 			planned = true
 		}
 	}
 	if !planned {
-		t.Fatal("P2.13 is missing from the planned report steps")
+		t.Fatal("P2.14 is missing from the planned report steps")
 	}
 }

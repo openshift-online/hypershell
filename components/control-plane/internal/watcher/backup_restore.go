@@ -316,7 +316,7 @@ func seedGatewayRestores(ctx context.Context, client pb.GatewayRestoreServiceCli
 }
 
 // Reactivate supersedes the delete tombstone of a gateway a restore made live
-// again under the same ID (GTW-DEL-11) and enqueues its current record as a
+// again under the same ID (GTW-DEL-12) and enqueues its current record as a
 // forced reconcile, so the reactivation provisions the gateway once the
 // restore's provisioning hold is released. Stale pre-deletion events stay
 // blocked: the compact tombstone is replaced by this newer payload, and

@@ -1,6 +1,6 @@
 // Package restorehold is the provisioning hold a gateway restore places on its
 // gateway (gateway-backup-restore.spec.md GTW-BKP-11, gateway-deletion-
-// finalization.spec.md GTW-DEL-11). While a GatewayRestore is Restoring and
+// finalization.spec.md GTW-DEL-12). While a GatewayRestore is Restoring and
 // its steps 1-5 are incomplete, or after it failed past reactivation, gateway
 // reconciliation must not provision the gateway.
 //

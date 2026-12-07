@@ -53,7 +53,7 @@ func eventCount(source, sourceID, eventType string) int64 {
 	return n
 }
 
-// Verifies: GTW-BKP-11.02, SEC-RBAC-37.03
+// Verifies: GTW-BKP-11.02, SEC-RBAC-38.03
 // The API half of a restore onto another cluster of the hub: the gateway is
 // live on cluster B under its original ID and namespace, with its bindings and
 // service accounts back, in one transaction.
@@ -95,7 +95,7 @@ func TestReactivateGatewayRestoresTheGatewayInOneTransaction(t *testing.T) {
 	Expect(status.Code(err)).To(Equal(codes.InvalidArgument), "tampered accounts: %v", err)
 	// A controller cannot grant a platform role through the restore: a binding
 	// of platform:admin, as a new row or as the owner binding's role, is
-	// refused and writes nothing (SEC-RBAC-37).
+	// refused and writes nothing (SEC-RBAC-38).
 	var adminRoleID string
 	Expect(session().Raw(`SELECT id FROM roles WHERE name = 'platform:admin' AND deleted_at IS NULL`).
 		Scan(&adminRoleID).Error).NotTo(HaveOccurred())

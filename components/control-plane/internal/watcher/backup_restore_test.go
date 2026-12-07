@@ -48,7 +48,7 @@ func gatewayAt(id string, at time.Time, phase string) *pb.Gateway {
 	}
 }
 
-// Verifies: GTW-DEL-11.01
+// Verifies: GTW-DEL-12.01
 // A gateway reactivated by a restore supersedes its delete tombstone and is
 // reconciled, while stale pre-deletion events stay blocked, for it and for a
 // gateway that was not reactivated.

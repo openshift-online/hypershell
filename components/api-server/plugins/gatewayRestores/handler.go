@@ -14,7 +14,7 @@ import (
 
 // gatewayRestoreHandler serves the GatewayRestore REST API. The RBAC middleware
 // admits only platform:admin, for every method and the rebuild action
-// (SEC-RBAC-37).
+// (SEC-RBAC-38).
 type gatewayRestoreHandler struct {
 	service GatewayRestoreService
 	generic services.GenericService

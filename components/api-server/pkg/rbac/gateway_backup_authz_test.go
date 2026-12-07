@@ -11,10 +11,10 @@ import (
 )
 
 // Gateway backup and restore authorization (rbac-enforcement.spec.md
-// SEC-RBAC-37). These unit tests pin the decision tables; the DB-backed
+// SEC-RBAC-38). These unit tests pin the decision tables; the DB-backed
 // counterparts run in test/authz.
 
-// Verifies: SEC-RBAC-37.01
+// Verifies: SEC-RBAC-38.01
 func TestRESTGatewayBackupsAndRestoresArePlatformAdminOnly(t *testing.T) {
 	gw := "gw-1"
 	admin := []BindingSummary{{RoleName: "platform:admin", Scope: "global"}}
@@ -42,7 +42,7 @@ func TestRESTGatewayBackupsAndRestoresArePlatformAdminOnly(t *testing.T) {
 	}
 }
 
-// Verifies: SEC-RBAC-37.01
+// Verifies: SEC-RBAC-38.01
 func TestRESTGatewayBackupsAndRestoresDenyWith403ByID(t *testing.T) {
 	for _, resource := range []string{"gateway_backups", "gateway_restores"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete, http.MethodPatch} {
@@ -100,7 +100,7 @@ func TestUserGRPCGatewayBackupsAndRestores(t *testing.T) {
 	}
 }
 
-// Verifies: SEC-RBAC-37.02
+// Verifies: SEC-RBAC-38.02
 func TestControlPlaneGRPCGatewayRestoresAreOwnClusterAndPhaseScoped(t *testing.T) {
 	ctx := context.Background()
 	const cluster = "cluster-spoke3"

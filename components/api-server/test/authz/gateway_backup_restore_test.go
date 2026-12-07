@@ -21,7 +21,7 @@ import (
 
 // Gateway backup and restore authorization over the real HTTP, gRPC, and
 // database stack with RBAC enforced (gateway-backup-restore.spec.md GTW-BKP-03,
-// rbac-enforcement.spec.md SEC-RBAC-37).
+// rbac-enforcement.spec.md SEC-RBAC-38).
 
 // registerBackupSpoke registers a control plane whose cluster has a backup
 // store, so restores may target it (GTW-BKP-04, GTW-BKP-09).
@@ -78,7 +78,7 @@ func createBackupAs(client *openapi.APIClient, p principal, gatewayID string) (*
 	return backup, statusOf(resp), err
 }
 
-// Verifies: GTW-BKP-03.01, SEC-RBAC-37.01, PLAT-DATA-35.01
+// Verifies: GTW-BKP-03.01, SEC-RBAC-38.01, PLAT-DATA-37.01
 func TestRESTGatewayBackupAndRestoreArePlatformAdminOnly(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	w := newBackupWorld(t, h, client)
@@ -142,7 +142,7 @@ func TestRESTGatewayBackupAndRestoreArePlatformAdminOnly(t *testing.T) {
 	Expect(statusOf(resp)).To(Equal(http.StatusForbidden), "owner deleted a restore")
 }
 
-// Verifies: GTW-BKP-03.02, SEC-RBAC-37.02, SEC-RBAC-37.03
+// Verifies: GTW-BKP-03.02, SEC-RBAC-38.02, SEC-RBAC-38.03
 func TestGRPCGatewayBackupAndRestoreAreScopedToTheControlPlanesCluster(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	h.StartControllersServer()
@@ -247,7 +247,7 @@ func TestGRPCGatewayBackupAndRestoreAreScopedToTheControlPlanesCluster(t *testin
 	Expect(grpcCode(err)).To(Equal(codes.PermissionDenied), "a user reactivated the gateway: %v", err)
 	// The destination cannot grant a platform role through the restore: a
 	// role-bindings item that adds a platform:admin binding is refused, and the
-	// gateway stays deleted (SEC-RBAC-37).
+	// gateway stays deleted (SEC-RBAC-38).
 	roleList, _, err := client.DefaultAPI.ListRoles(w.admin.rest).Search("name = 'platform:admin'").Execute()
 	Expect(err).NotTo(HaveOccurred())
 	Expect(roleList.GetItems()).To(HaveLen(1))

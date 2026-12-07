@@ -20,7 +20,7 @@ import (
 )
 
 // Gateway reactivation for a restore (gateway-backup-restore.spec.md GTW-BKP-11,
-// gateway-deletion-finalization.spec.md GTW-DEL-11). The restore's destination
+// gateway-deletion-finalization.spec.md GTW-DEL-12). The restore's destination
 // controller calls GatewayRestoreService/ReactivateGateway with the API-owned
 // items it read from the verified backup; the gatewayRestores plugin authorizes
 // the call and hands the items here, so the gateway field policy, generation,
@@ -96,7 +96,7 @@ func serviceAccountClientIDPrefix(gatewayID string) string {
 // RoleBindings and OpenShellGatewayServiceAccounts (the accounts in status
 // restoring), opens a create convergence window, and emits a create event so
 // the controller treats it as a new lifecycle that supersedes the delete
-// tombstone (GTW-DEL-11). A gateway already live on input.ClusterID is returned
+// tombstone (GTW-DEL-12). A gateway already live on input.ClusterID is returned
 // unchanged, so a repeated call for the same restore is a no-op.
 func (s *sqlGatewayService) Reactivate(ctx context.Context, id string, input ReactivationInput) (*Gateway, *errors.ServiceError) {
 	if input.ClusterID == "" {
@@ -359,7 +359,7 @@ var ErrRestoredBindingRefused = stderrors.New("restored role binding refused")
 // restorableGatewayRoles are the only roles a restore may bind: the
 // gateway-scoped roles a gateway's RoleBindings carry (roleBindings
 // validateScopeMatchesRole). A controller can never restore a platform or global
-// role such as platform:admin through a reactivation (SEC-RBAC-37).
+// role such as platform:admin through a reactivation (SEC-RBAC-38).
 var restorableGatewayRoles = []string{roles.RoleGatewayOwner, roles.RoleGatewayAdmin, roles.RoleGatewayViewer}
 
 // checkRestoredRoles resolves every binding's role_id against the roles table,

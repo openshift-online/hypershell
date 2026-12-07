@@ -877,10 +877,10 @@ applies the backup agent admission policy. `scripts/cluster/vault.sh` creates
 the `openshell-gateway-backup` Vault role, and the Kind controller advertises
 `purpose/gateway-backup`. Backups are lost when the store pod restarts.
 
-Run the backup and restore end-to-end step (P2.13, long mode) on its own:
+Run the backup and restore end-to-end step (P2.14, long mode) on its own:
 
 ```bash
-E2E_INFRA_DRIVER=kind E2E_KUBECONTEXT=kind-hypershell-dev make e2e E2E_RUN='Phase-P2/P2\.13'
+E2E_INFRA_DRIVER=kind E2E_KUBECONTEXT=kind-hypershell-dev make e2e E2E_RUN='Phase-P2/P2\.14'
 ```
 
 The `Phase-P2/` prefix keeps the run from provisioning the primary gateway. When

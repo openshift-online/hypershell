@@ -90,7 +90,7 @@ type Workspaces interface {
 }
 
 // GatewayQueue re-drives a reactivated gateway through gateway
-// reconciliation (GTW-DEL-11).
+// reconciliation (GTW-DEL-12).
 type GatewayQueue interface {
 	Reactivate(gw *pb.Gateway) bool
 }

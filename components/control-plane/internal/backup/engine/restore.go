@@ -360,7 +360,7 @@ func (e *RestoreEngine) gateway(ctx context.Context, gatewayID string) (*pb.Gate
 }
 
 // reactivateInQueue supersedes the gateway's delete tombstone and enqueues
-// its current record (GTW-DEL-11).
+// its current record (GTW-DEL-12).
 func (e *RestoreEngine) reactivateInQueue(ctx context.Context, gatewayID string) error {
 	if e.Queue == nil {
 		return nil
@@ -681,7 +681,7 @@ func (e *RestoreEngine) failAfterReactivation(ctx context.Context, run *restoreR
 		errs = append(errs, fmt.Errorf("set gateway status: %w", err))
 	}
 	// The API server accepts the service-account outcomes only while the
-	// restore is Restoring (SEC-RBAC-37); a restore that fails in Checking
+	// restore is Restoring (SEC-RBAC-38); a restore that fails in Checking
 	// has already recorded them.
 	if accounts := e.errorAccounts(run); len(accounts) > 0 && r.GetPhase() == RestorePhaseRestoring {
 		if _, err := e.Restores.CompleteRestoredServiceAccounts(ctx, &pb.CompleteRestoredServiceAccountsRequest{

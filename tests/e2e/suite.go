@@ -118,7 +118,7 @@ type E2ESuite struct {
 	orphan        *orphanReaper
 	gcTimingLease *namespaceGCTimingLease
 	// adminTokenAt is when freshAdmin last re-acquired the admin token, for
-	// steps that outlive one access token (P2.13).
+	// steps that outlive one access token (P2.14).
 	adminTokenAt time.Time
 }
 
@@ -520,7 +520,7 @@ func (s *E2ESuite) p2ParallelSteps() []parallelSubtest {
 		// platform:admin, with kube access to the backup store, Vault, and the
 		// gateway database server, so it is long-only (GTW-BKP-18). It skips on a
 		// cluster without a backup store.
-		s.parallelStep("P2.14", "gateway-backup-restore", tagLong, (*E2ESuite).p2_13GatewayBackupRestore),
+		s.parallelStep("P2.14", "gateway-backup-restore", tagLong, (*E2ESuite).p2_14GatewayBackupRestore),
 	}
 }
 

@@ -50,12 +50,12 @@ type GatewayClusterResolver interface {
 	// GatewayBackupCluster returns the cluster_id and phase of the live
 	// GatewayBackup with this id; found is false for an unknown id. It backs the
 	// own-cluster gate on the control plane's backup reads and writes
-	// (SEC-RBAC-37).
+	// (SEC-RBAC-38).
 	GatewayBackupCluster(ctx context.Context, backupID string) (clusterID, phase string, found bool, err error)
 	// GatewayRestoreCluster returns the cluster_id and phase of the live
 	// GatewayRestore with this id; found is false for an unknown id. It backs the
 	// own-cluster and phase gates on the control plane's restore reads and writes
-	// (SEC-RBAC-37).
+	// (SEC-RBAC-38).
 	GatewayRestoreCluster(ctx context.Context, restoreID string) (clusterID, phase string, found bool, err error)
 }
 
@@ -64,7 +64,7 @@ type GatewayClusterResolver interface {
 const restorePhaseRestoring = "Restoring"
 
 // backupPhaseRunning is the GatewayBackup phase in which the control plane may
-// read the backup's API-owned items (SEC-RBAC-37).
+// read the backup's API-owned items (SEC-RBAC-38).
 const backupPhaseRunning = "Running"
 
 const hypershellGRPCPrefix = "/hypershell.v1."
@@ -378,7 +378,7 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 }
 
 // authorizeControlPlaneBackupGRPC holds a control plane to the GatewayBackups of
-// its own cluster (SEC-RBAC-37). List and watch are bound to its own cluster_id
+// its own cluster (SEC-RBAC-38). List and watch are bound to its own cluster_id
 // by the caller binding (cluster_binding.go); a get of another cluster's backup
 // is NOT_FOUND; the status write-back needs an own-cluster backup, and the
 // snapshot read an own-cluster backup in phase Running. Create and delete do not
@@ -410,7 +410,7 @@ func authorizeControlPlaneBackupGRPC(ctx context.Context, clusterID, method stri
 }
 
 // authorizeControlPlaneRestoreGRPC holds a control plane to the GatewayRestores
-// whose destination is its own cluster (SEC-RBAC-37). For the status
+// whose destination is its own cluster (SEC-RBAC-38). For the status
 // write-back this interceptor checks only the cluster; the gatewayRestores
 // service then accepts only the allowed phase transitions under the restore's
 // row lock and keeps a finished restore frozen. Reactivation and the
@@ -674,7 +674,7 @@ func authorizeUserGRPC(fullMethod string, req interface{}, bindings []BindingSum
 		return denied()
 	case "GatewayBackupService", "GatewayRestoreService":
 		// Backups and restores are authored over REST by platform:admin
-		// (SEC-RBAC-37). Their gRPC record reads are unfiltered by caller, so only
+		// (SEC-RBAC-38). Their gRPC record reads are unfiltered by caller, so only
 		// platform:admin may use them. The snapshot read and every write are the
 		// control plane's alone.
 		if method == "GetGatewayBackupSnapshot" {

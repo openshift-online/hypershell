@@ -126,7 +126,7 @@ func (a *Authorizer) authorizeHTTP(ctx context.Context, r *http.Request) (authz.
 
 // hideDeniedExistence reports whether a denied request answers 404 instead of
 // 403. The platform:admin-only backup and restore kinds always answer 403, by
-// id too (SEC-RBAC-37).
+// id too (SEC-RBAC-38).
 func hideDeniedExistence(method, resource, resourceID string) bool {
 	if resource == "gateway_backups" || resource == "gateway_restores" {
 		return false
@@ -706,7 +706,7 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 	if !extSurface && (resource == "gateway_backups" || resource == "gateway_restores") {
 		// Gateway backup and restore records, including the rebuild_sandboxes
 		// action on a restore, are platform:admin only for every method; every
-		// gateway role, gateway:creator, and fleet:reader is denied (SEC-RBAC-37).
+		// gateway role, gateway:creator, and fleet:reader is denied (SEC-RBAC-38).
 		return hasPlatformAdmin(bindings)
 	}
 

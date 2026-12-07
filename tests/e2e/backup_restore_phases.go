@@ -24,7 +24,7 @@ import (
 	"github.com/openshift-online/hypershell/tests/e2e/harness"
 )
 
-// Gateway backup and restore end-to-end coverage (P2.13,
+// Gateway backup and restore end-to-end coverage (P2.14,
 // specs/platform/gateway-backup-restore.spec.md GTW-BKP-18).
 //
 // One gateway is given data of every kind a backup carries: rows in its
@@ -62,9 +62,9 @@ type backupFixture struct {
 	providerData   map[string]map[string]string
 }
 
-// p2_13GatewayBackupRestore runs the backup, delete, and restore round trip.
+// p2_14GatewayBackupRestore runs the backup, delete, and restore round trip.
 // Verifies: GTW-BKP-18.01, GTW-BKP-11.01, GTW-BKP-14.01, GTW-BKP-08.01
-func (s *E2ESuite) p2_13GatewayBackupRestore(t *testing.T) {
+func (s *E2ESuite) p2_14GatewayBackupRestore(t *testing.T) {
 	ctx := t.Context()
 	source := s.requireBackupCapableCluster(t)
 

@@ -139,7 +139,7 @@ func (r gatewayClusterResolver) CITrustGatewayClusterID(ctx context.Context, ciT
 }
 
 // GatewayBackupCluster resolves a live GatewayBackup to its cluster and phase
-// for the control plane's own-cluster gate (SEC-RBAC-37). An unknown id reports
+// for the control plane's own-cluster gate (SEC-RBAC-38). An unknown id reports
 // found=false.
 func (r gatewayClusterResolver) GatewayBackupCluster(ctx context.Context, backupID string) (string, string, bool, error) {
 	svc := gatewayBackups.Service(r.envServices)
@@ -158,7 +158,7 @@ func (r gatewayClusterResolver) GatewayBackupCluster(ctx context.Context, backup
 
 // GatewayRestoreCluster resolves a live GatewayRestore to its destination
 // cluster and phase for the control plane's own-cluster and phase gates
-// (SEC-RBAC-37). An unknown id reports found=false.
+// (SEC-RBAC-38). An unknown id reports found=false.
 func (r gatewayClusterResolver) GatewayRestoreCluster(ctx context.Context, restoreID string) (string, string, bool, error) {
 	svc := gatewayRestores.Service(r.envServices)
 	if svc == nil {

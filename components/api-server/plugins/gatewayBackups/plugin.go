@@ -73,7 +73,7 @@ func init() {
 // gatewayBackupGRPCResources declares every GatewayBackupService method for
 // authorization. The interceptor denies a method with no declared resource
 // before HyperShell's authorizer runs, so the control plane's status write-back
-// and snapshot read must be declared here (SEC-RBAC-37).
+// and snapshot read must be declared here (SEC-RBAC-38).
 func gatewayBackupGRPCResources() authz.GRPCResources {
 	service := pb.GatewayBackupService_ServiceDesc.ServiceName
 	resources := authz.CRUDResources(service, "gateway_backups", "GatewayBackup", "GatewayBackups")

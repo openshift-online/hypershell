@@ -23,7 +23,7 @@ import (
 var clusterIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // gatewayBackupGRPCHandler serves platform:admin reads and the control plane's
-// watch, status write-back, and snapshot read (SEC-RBAC-37). The RBAC
+// watch, status write-back, and snapshot read (SEC-RBAC-38). The RBAC
 // interceptor scopes a control plane to its own cluster's records.
 type gatewayBackupGRPCHandler struct {
 	pb.UnimplementedGatewayBackupServiceServer

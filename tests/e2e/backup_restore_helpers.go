@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 )
 
-// Helpers for the gateway backup and restore step (P2.13, GTW-BKP-18). They
+// Helpers for the gateway backup and restore step (P2.14, GTW-BKP-18). They
 // reach the backup store, the gateway-provider Vault and the gateway database
 // server of the environment the way an operator would, through the shared
 // Kubernetes clients (port-forward and pod exec), never through kubectl.

@@ -4,7 +4,7 @@
 
 **Status:** Draft
 **Tracks:** [HYPERSHELL-576](https://redhat.atlassian.net/browse/HYPERSHELL-576) (Epic of Feature HYPERSHELL-537)
-**Related:** [`data-model.spec.md`](./data-model.spec.md) (PLAT-DATA-35), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (SEC-RBAC-37), [`control-plane.spec.md`](./control-plane.spec.md) (CTRL-CORE-23), [`gateway-deletion-finalization.spec.md`](./gateway-deletion-finalization.spec.md) (GTW-DEL-10, GTW-DEL-11), [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md), [`openshell-gateway-service-accounts.spec.md`](./openshell-gateway-service-accounts.spec.md), [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md), [`../web-console/gateway-provision-placement.spec.md`](../web-console/gateway-provision-placement.spec.md)
+**Related:** [`data-model.spec.md`](./data-model.spec.md) (PLAT-DATA-37), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (SEC-RBAC-38), [`control-plane.spec.md`](./control-plane.spec.md) (CTRL-CORE-23), [`gateway-deletion-finalization.spec.md`](./gateway-deletion-finalization.spec.md) (GTW-DEL-10, GTW-DEL-12), [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md), [`openshell-gateway-service-accounts.spec.md`](./openshell-gateway-service-accounts.spec.md), [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md), [`../web-console/gateway-provision-placement.spec.md`](../web-console/gateway-provision-placement.spec.md)
 **GitOps counterpart:** `hypershell-gitops` `specs/openshell-gateway-vault.spec.md` (the `openshell-gateway-backup` Vault role) and `specs/gateway-backup-store.spec.md` (the backup bucket, Key Protect key, and trusted profile per environment).
 
 ## Purpose
@@ -159,7 +159,7 @@ denied, including `gateway:owner` of the gateway concerned. A control-plane iden
 SHALL watch, read, and write the status fields of only those records whose
 `cluster_id` is its own cluster, and SHALL NOT create or delete them. The
 authorization rules are specified in `../security/rbac-enforcement.spec.md`
-SEC-RBAC-37.
+SEC-RBAC-38.
 
 #### Scenario: GTW-BKP-03.01 -- Gateway owner cannot back up their gateway
 
@@ -556,7 +556,7 @@ unchanged. A missing manifest SHALL be reported as an incomplete backup.
 
 After verification, the destination controller SHALL set `Restoring` and call the
 gRPC method `GatewayRestoreService/ReactivateGateway(restore_id)`. The method SHALL
-act only on a restore in phase `Restoring` (SEC-RBAC-37), and SHALL be idempotent for
+act only on a restore in phase `Restoring` (SEC-RBAC-38), and SHALL be idempotent for
 the same `restore_id`. The API server SHALL, in one transaction:
 
 - clear the gateway's deletion so the same gateway ID is live again;
@@ -564,7 +564,7 @@ the same `restore_id`. The API server SHALL, in one transaction:
 - set its writable fields from the `record` item;
 - undelete its RoleBindings from the `role-bindings` item, accepting only
   `gateway:owner`, `gateway:admin`, and `gateway:viewer` bindings of the gateway
-  (SEC-RBAC-37);
+  (SEC-RBAC-38);
 - undelete each backed-up OpenShellGatewayServiceAccount row under its original ID,
   in status `restoring`, which the service-account reconciler, drift reconciliation,
   and orphan-client cleanup skip (`openshell-gateway-service-accounts.spec.md`); and
@@ -576,7 +576,7 @@ so it SHALL be the same as before the deletion.
 **Provisioning hold.** While a GatewayRestore of the gateway is in phase `Restoring`
 and steps 1-5 below are not complete, gateway reconciliation SHALL hold provisioning
 of that gateway: it SHALL NOT create its database, its Keycloak clients, its JWT key,
-or its workload (`gateway-deletion-finalization.spec.md` GTW-DEL-11).
+or its workload (`gateway-deletion-finalization.spec.md` GTW-DEL-12).
 
 The destination controller SHALL then:
 

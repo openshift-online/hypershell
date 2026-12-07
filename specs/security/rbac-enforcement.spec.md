@@ -2368,7 +2368,7 @@ Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 - WHEN it PATCHes `name`
 - THEN the API server SHALL return `403 Forbidden`
 
-### Requirement: SEC-RBAC-37 -- Gateway Backup and Restore Authorization
+### Requirement: SEC-RBAC-38 -- Gateway Backup and Restore Authorization
 
 `GatewayBackup` and `GatewayRestore` records
 ([`platform/gateway-backup-restore.spec.md`](../platform/gateway-backup-restore.spec.md))
@@ -2398,17 +2398,17 @@ SHALL be authorized as follows:
   GatewayBackup in phase `Running` whose `cluster_id` is its own cluster (the
   gateway record, its RoleBindings, and its service accounts).
 
-#### Scenario: SEC-RBAC-37.01 -- Only platform admin creates backups
+#### Scenario: SEC-RBAC-38.01 -- Only platform admin creates backups
 - GIVEN a caller holding `gateway:owner` on gateway G and no `platform:admin`
 - WHEN it creates a GatewayBackup of G
 - THEN the API server SHALL return `403 Forbidden`
 
-#### Scenario: SEC-RBAC-37.02 -- A controller cannot act on another cluster's restore
+#### Scenario: SEC-RBAC-38.02 -- A controller cannot act on another cluster's restore
 - GIVEN a GatewayRestore whose `cluster_id` is cluster B
 - WHEN the control-plane identity of cluster A updates its status or reactivates its gateway
 - THEN the API server SHALL deny the request
 
-#### Scenario: SEC-RBAC-37.03 -- A controller cannot grant a platform role through a restore
+#### Scenario: SEC-RBAC-38.03 -- A controller cannot grant a platform role through a restore
 - GIVEN a GatewayRestore in phase `Restoring` whose `cluster_id` is the caller's cluster
 - WHEN the control-plane identity calls `ReactivateGateway` with a role-bindings item that binds `platform:admin`
 - THEN the API server SHALL refuse the request with a validation error

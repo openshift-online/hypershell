@@ -25,7 +25,7 @@ var clusterIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // gatewayRestoreGRPCHandler serves platform:admin reads and the destination
 // control plane's watch, status write-back, gateway reactivation, and
-// service-account restore (SEC-RBAC-37). The RBAC interceptor scopes a control
+// service-account restore (SEC-RBAC-38). The RBAC interceptor scopes a control
 // plane to its own cluster's restores, and the write methods to a restore in
 // phase Restoring.
 type gatewayRestoreGRPCHandler struct {
