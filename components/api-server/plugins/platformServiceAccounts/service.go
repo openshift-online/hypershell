@@ -550,15 +550,17 @@ func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServi
 	}
 	if account.Status != StatusDeleting && account.UserID != nil {
 		filter := c.gatewayFilter(*account.UserID, true)
-		visible, hidden, err := s.dao.CountAccountGateways(ctx, filter)
+		_, hidden, err := s.dao.CountAccountGateways(ctx, filter)
 		if err != nil {
 			return nil, false, internalProblem()
 		}
-		if visible > 0 || hidden > 0 {
-			blocking, err := s.dao.ListAccountGateways(ctx, filter, 0, 0)
-			if err != nil {
-				return nil, false, internalProblem()
-			}
+		// The refusal is decided from the listed IDs and the hidden count, so
+		// its body never contradicts itself.
+		blocking, err := s.dao.ListAccountGateways(ctx, filter, 0, 0)
+		if err != nil {
+			return nil, false, internalProblem()
+		}
+		if len(blocking) > 0 || hidden > 0 {
 			return nil, false, soleGatewayOwnerProblem(blocking, hidden)
 		}
 	}

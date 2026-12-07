@@ -837,6 +837,10 @@ func (s *E2ESuite) assertPSADisableEnable(t *testing.T, p *psaSession) {
 
 // Verifies: PLAT-PSA-13.01, PLAT-PSA-13.03
 func (s *E2ESuite) assertPSASoleOwnerDeleteRefused(t *testing.T, p *psaSession, gatewayID string) {
+	// Decide beforehand whether the caller can access the gateway.
+	readStatus, _, err := s.admin.RawJSON(t.Context(), http.MethodGet, "/gateways/"+gatewayID, nil)
+	s.Require().NoError(err, "read the gateway as the deleting caller")
+	canAccess := readStatus == http.StatusOK
 	status, body, err := s.admin.RawJSON(t.Context(), http.MethodDelete, "/platform_service_accounts/"+p.account.ID, nil)
 	s.Require().NoError(err, "delete request for the sole gateway owner")
 	s.Require().Equalf(http.StatusConflict, status, "deleting a sole gateway owner is refused (body: %s)", string(body))
@@ -850,7 +854,9 @@ func (s *E2ESuite) assertPSASoleOwnerDeleteRefused(t *testing.T, p *psaSession, 
 	s.Require().NotNil(apiErr.HiddenCount, "the conflict body has hidden_count")
 	// A caller who can access the gateway sees its ID; any other caller sees
 	// it only in hidden_count, and nowhere else in the body (PLAT-PSA-13.03).
-	if !slices.Contains(apiErr.GatewayIDs, gatewayID) {
+	if canAccess {
+		s.Assert().Containsf(apiErr.GatewayIDs, gatewayID, "gateway_ids names accessible gateway %s (body: %s)", gatewayID, string(body))
+	} else {
 		s.Assert().Positivef(*apiErr.HiddenCount, "gateway %s is counted as hidden (body: %s)", gatewayID, string(body))
 		s.Assert().NotContainsf(string(body), gatewayID, "the refusal does not disclose hidden gateway %s", gatewayID)
 	}
