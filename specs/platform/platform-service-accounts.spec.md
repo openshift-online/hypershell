@@ -119,10 +119,12 @@ PlatformServiceAccountOwner {
 | `DELETE` | `/api/hypershell/v1/platform_service_accounts/{id}` | Remove the identity |
 | `GET` | `/api/hypershell/v1/platform_service_accounts/{id}/gateways` | List the gateways on which the account holds a role |
 | `GET` | `/api/hypershell/v1/platform_service_accounts/{id}/owners` | List owners |
-| `PUT` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}` | Add an owner |
+| `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/owners` | Add an owner by username (PLAT-PSA-22) |
+| `GET` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/directory` | Search the realm directory for people to add as owners (PLAT-PSA-21) |
+| `PUT` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}` | Add an owner by HyperShell user ID |
 | `DELETE` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}` | Remove an owner |
 
-The list operation SHALL follow the paging, `search`, `status`, `sort`, and `order` contract of the OpenShellGatewayServiceAccount list (`openshell-gateway-service-accounts.spec.md`, "REST API Contract"). The supported sort fields SHALL be `name`, `status`, and `created_at`. The list SHALL accept a `cost_center` filter that returns only the accounts with that exact cost center.
+The list operation SHALL follow the paging, `search`, `status`, `sort`, and `order` contract of the OpenShellGatewayServiceAccount list (`openshell-gateway-service-accounts.spec.md`, "REST API Contract"). The supported sort fields SHALL be `name`, `status`, and `created_at`. The list SHALL accept a `cost_center` filter that returns only the accounts with that exact cost center. The `search` parameter SHALL match the account name, client ID, and subject. Each list item SHALL contain the owners of the account (PLAT-PSA-20).
 
 The `connection` object SHALL have this form and SHALL contain no secret:
 
@@ -226,7 +228,7 @@ The operation SHALL be accepted while the status is `ready`, `degraded`, or `dis
 
 ### Requirement: PLAT-PSA-05 -- Owners
 
-Each PlatformServiceAccount SHALL have one or more owners. The creator SHALL be the first owner. An owner SHALL be a human user; the API SHALL reject an account user as owner with `400 Bad Request`.
+Each PlatformServiceAccount SHALL have one or more owners. The creator SHALL be the first owner. An owner SHALL be a human user; both add operations (by user ID, and by username under PLAT-PSA-22) SHALL reject an account user as owner with `400 Bad Request`. Adding a user who is already an owner SHALL succeed and SHALL change nothing.
 
 An owner or a `platform:admin` MAY add or remove owners. The API SHALL reject the removal of the only remaining owner with `409 Conflict` and `service_account_last_owner`.
 
@@ -253,6 +255,8 @@ A PlatformServiceAccount SHALL remain usable when an owner leaves the platform o
 | `platform:admin` | All accounts | Yes |
 | The PlatformServiceAccount itself | Its own record | No |
 | Any other caller | No | No |
+
+"Manage owners" covers listing, adding, and removing owners and the owner directory search (PLAT-PSA-21). The `owners` array in the account list (PLAT-PSA-20) follows the List/Get column instead, so every caller who sees an account also sees its owners.
 
 The API SHALL return `404 Not Found` for an account that is not visible to the caller. It SHALL apply authorization filters before it calculates pages and totals.
 
@@ -320,7 +324,9 @@ The management API SHALL authorize a management token through the account user a
 
 ### Requirement: PLAT-PSA-09 -- Gateway Access Grants and the Gateway Scope
 
-The gateway access facade (`gateway-access-management.spec.md`) SHALL accept the account user of a PlatformServiceAccount as the subject of a grant, role change, or revoke, under the same authorization and last-owner rules as for a human user. The grant request SHALL identify the subject by PlatformServiceAccount ID. An access list entry for an account user SHALL carry a marker that identifies it as a service account.
+The gateway access facade (`gateway-access-management.spec.md`) SHALL accept the account user of a PlatformServiceAccount as the subject of a grant, role change, or revoke, under the same authorization and last-owner rules as for a human user. The grant request SHALL identify the subject by PlatformServiceAccount ID. An access list entry for an account user SHALL carry `service_account_id` as the marker that identifies it as a service account, the current account name as `name`, and the account's client ID as `client_id` (GTW-ACC-03). A caller who can manage access on a gateway SHALL be able to find any PlatformServiceAccount by its exact client ID before a grant (GTW-ACC-16).
+
+Every display of an account name in gateway access lists and in "Created by" (`data-model.spec.md`, PLAT-DATA-36) SHALL read the current `name` from the PlatformServiceAccount record. A rename SHALL change no field of the account user record.
 
 When an account user holds a role on a gateway, the control plane SHALL:
 
@@ -572,6 +578,131 @@ The endpoint SHALL change nothing. It SHALL be available while the account has a
 - WHEN an owner lists its gateways
 - THEN `items` SHALL be empty, `total` SHALL be `0`, and `hidden_count` SHALL be `0`
 
+### Requirement: PLAT-PSA-20 -- Owner Details
+
+The API SHALL describe each owner with this owner object:
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `user_id` | string | The HyperShell user ID of the owner |
+| `username` | string | The `username` of the owner's user record |
+| `name` | string, nullable | The display name of the owner's user record. `null` when the record has none |
+| `email` | string, nullable | The email of the owner's user record. `null` when the record has none |
+| `created_at` | date-time | When the user became an owner |
+
+The owners list (`GET .../{id}/owners`), both add operations, and the `owners` array of each account list item SHALL use this object. A caller SHALL NOT need the users inventory (`registered-users.spec.md`), which only a `platform:admin` can read, to show the name of an owner.
+
+Owners SHALL be ordered by `created_at` ascending, then by `user_id` ascending, so the creator comes first while it is still an owner.
+
+**Owners in the account list.** Each item of `GET /api/hypershell/v1/platform_service_accounts` SHALL contain an `owners` array with every current owner of that account. The array SHALL be present for every caller who can see the item (PLAT-PSA-06). The API SHALL load the owners of all items on a page together: the number of database queries for one list request SHALL NOT grow with the page size. The `owners` array SHALL NOT change paging, `total`, `search`, filters, or sort.
+
+#### Scenario: PLAT-PSA-20.01 -- Owner sees the names of the other owners
+
+- GIVEN user-a and user-b own `fleet-bot`
+- AND user-a is not a `platform:admin`
+- WHEN user-a lists the owners of `fleet-bot`
+- THEN each owner object SHALL contain `user_id`, `username`, `name`, `email`, and `created_at`
+- AND the owner object of user-b SHALL contain the username, name, and email of user-b
+
+#### Scenario: PLAT-PSA-20.02 -- Account list carries owners for an owner
+
+- GIVEN user-a owns `fleet-bot` and `ci-bot`, and user-b also owns `ci-bot`
+- WHEN user-a lists PlatformServiceAccounts
+- THEN the `fleet-bot` item SHALL have one owner, user-a
+- AND the `ci-bot` item SHALL have two owners, user-a and user-b, each with username, name, and email
+
+#### Scenario: PLAT-PSA-20.03 -- Account list carries owners for a platform admin
+
+- GIVEN `fleet-bot` is owned by user-a and `ci-bot` is owned by user-b
+- WHEN a `platform:admin` who owns neither account lists PlatformServiceAccounts
+- THEN each item SHALL contain its owners
+- AND the owners SHALL be the same as the owners list of each account returns
+
+#### Scenario: PLAT-PSA-20.04 -- Owner without a display name
+
+- GIVEN user-b owns `fleet-bot` and the user record of user-b has no name and no email
+- WHEN an owner lists the owners of `fleet-bot`
+- THEN the owner object of user-b SHALL contain its `username`
+- AND `name` and `email` SHALL be `null`
+
+### Requirement: PLAT-PSA-21 -- Owner Directory Search
+
+`GET /api/hypershell/v1/platform_service_accounts/{id}/owners/directory?search=` SHALL return people from the configured Keycloak realm who can be added as owners.
+
+The endpoint SHALL return the same candidates, in the same shape (`username`, `name`, `email`, `subject`), as the gateway directory search (`gateway-access-management.spec.md`, GTW-ACC-09). It SHALL read the same control-plane directory projection, apply the search term server-side as a literal, cap the results in the same way, and include realm users who have never signed in to HyperShell. When the directory is not available, it SHALL return `503 Service Unavailable`. The endpoint SHALL change nothing.
+
+**Authorization.** The endpoint SHALL use the "manage owners" authorization of PLAT-PSA-06: an owner of the account and a `platform:admin` may call it. The PlatformServiceAccount itself SHALL receive `403 Forbidden`. A caller who cannot see the account SHALL receive `404 Not Found`. A caller's gateway roles SHALL NOT grant access to this endpoint.
+
+#### Scenario: PLAT-PSA-21.01 -- Owner finds a person who never signed in
+
+- GIVEN realm user `dana` has no HyperShell user record
+- AND the control plane has refreshed the directory projection
+- WHEN an owner of `fleet-bot` searches the owner directory of `fleet-bot` for `da`
+- THEN the response SHALL contain a candidate for `dana` with `username` and `name`
+
+#### Scenario: PLAT-PSA-21.02 -- Platform admin may search
+
+- GIVEN a `platform:admin` who does not own `fleet-bot`
+- WHEN the caller searches the owner directory of `fleet-bot`
+- THEN the response SHALL be `200 OK` with candidates
+
+#### Scenario: PLAT-PSA-21.03 -- Non-owner cannot search
+
+- GIVEN user-c is neither an owner of `fleet-bot` nor a `platform:admin`
+- AND user-c holds `gateway:owner` on a gateway
+- WHEN user-c searches the owner directory of `fleet-bot`
+- THEN the response SHALL be `404 Not Found`
+
+#### Scenario: PLAT-PSA-21.04 -- Account cannot search its own owner directory
+
+- GIVEN `fleet-bot` holds a management token
+- WHEN `fleet-bot` searches its own owner directory
+- THEN the response SHALL be `403 Forbidden`
+
+### Requirement: PLAT-PSA-22 -- Add an Owner by Username
+
+`POST /api/hypershell/v1/platform_service_accounts/{id}/owners` SHALL add an owner identified by a realm username. The request body SHALL be `{"username": "<username>"}`. The API SHALL reject a body with a missing or empty `username`, or with any other field, with `400 Bad Request`. Authorization SHALL be the "manage owners" authorization of PLAT-PSA-06, with the same `403` and `404` outcomes as PLAT-PSA-21.
+
+The API SHALL process an authorized request in this order:
+
+1. Resolve the username against the Keycloak realm directory, with the same re-validation at request time as a gateway grant (`gateway-access-management.spec.md`, GTW-ACC-04 and GTW-ACC-09). An unknown username SHALL return `404 Not Found` with a message that the person must exist in the realm. When the directory is not available, the API SHALL return `503 Service Unavailable`.
+2. Reject the request with `400 Bad Request` when the username belongs to the account user of any PlatformServiceAccount (PLAT-PSA-05).
+3. When the person has no HyperShell user record, create one from the directory record with the upsert keyed on `username` that a gateway grant uses (GTW-ACC-04). The public users API SHALL stay read-only (`registered-users.spec.md`).
+4. Add the user as an owner.
+
+A rejected request SHALL create or change no user record and no owner. The response SHALL be `201 Created` with the owner object (PLAT-PSA-20) when the user became an owner, and `200 OK` with the existing owner object when the user was already an owner.
+
+`PUT .../owners/{user_id}` SHALL stay available for callers who already know the HyperShell user ID.
+
+#### Scenario: PLAT-PSA-22.01 -- Add a person who never signed in
+
+- GIVEN realm user `dana` has no HyperShell user record
+- WHEN an owner of `fleet-bot` adds the owner `{"username": "dana"}`
+- THEN the API SHALL create a user record for `dana` from the directory
+- AND the response SHALL be `201 Created` with an owner object that contains the username, name, and email of `dana`
+- AND `dana` SHALL be able to manage `fleet-bot`
+
+#### Scenario: PLAT-PSA-22.02 -- Add an existing owner
+
+- GIVEN user-b already owns `fleet-bot`
+- WHEN an owner adds the owner `{"username": "<user-b username>"}`
+- THEN the response SHALL be `200 OK` with the owner object of user-b
+- AND the owners and their `created_at` values SHALL be unchanged
+
+#### Scenario: PLAT-PSA-22.03 -- A service account cannot become an owner
+
+- GIVEN `ci-bot` is a PlatformServiceAccount
+- WHEN an owner of `fleet-bot` adds the owner whose username is the username of the account user of `ci-bot`
+- THEN the response SHALL be `400 Bad Request`
+- AND the owners of `fleet-bot` and the account user record of `ci-bot` SHALL be unchanged
+
+#### Scenario: PLAT-PSA-22.04 -- Unknown username
+
+- GIVEN `ghost` is not a user in the Keycloak realm
+- WHEN an owner of `fleet-bot` adds the owner `{"username": "ghost"}`
+- THEN the response SHALL be `404 Not Found`
+- AND no user record and no owner SHALL be created
+
 ### Requirement: PLAT-PSA-15 -- hsctl Account Management
 
 `hsctl` SHALL provide these commands. The resource name SHALL be `platformServiceAccount`, with the alias `platform-service-account`.
@@ -592,6 +723,8 @@ The endpoint SHALL change nothing. It SHALL be available while the account has a
 | `hsctl list platformServiceAccountGateways --service-account-id <id> [--sole-owner]` | List the gateways of the account (PLAT-PSA-19) |
 
 The create and regenerate commands SHALL write the credential bundle only to the selected output. With `--output-file`, the command SHALL create a new file with mode `0600` and SHALL fail if the file exists. No command SHALL write a client secret to a log, to standard error, or to the `hsctl` configuration file.
+
+The owner directory search (PLAT-PSA-21) serves the web console owner picker and SHALL NOT have an `hsctl` command, in the same way as the gateway directory search (GTW-ACC-13).
 
 `hsctl create gatewayAccess` (`gateway-access-management.spec.md`, GTW-ACC-13) SHALL accept `--service-account-id <id>` in place of `--user <username>`. `hsctl update gatewayAccess` and `hsctl delete gatewayAccess` SHALL accept the account user's ID as their positional argument.
 
@@ -687,6 +820,8 @@ For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl 
 - AND `expires_at` SHALL be no more than 900 seconds in the future
 
 ### Requirement: PLAT-PSA-18 -- Verification
+
+The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
 
 CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17.
 
