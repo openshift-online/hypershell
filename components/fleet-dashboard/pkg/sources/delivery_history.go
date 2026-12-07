@@ -332,7 +332,7 @@ func capGatesByDependents(history map[string][]histPromotion, promo *PromotionPa
 
 // envGateRuns keeps, for each gate key, the promoter's own gate runs for the
 // environment: the check runs named "<key>/<branch>", such as
-// "argocd-health/env/hyp0", under the key's name. A gate without such runs
+// "argocd-health/env/int-a", under the key's name. A gate without such runs
 // keeps the runs named after the key. The runs named after the key alone are
 // a live status that the status producer keeps updating while the commit is
 // active, and it often completes only when the next promotion replaces the

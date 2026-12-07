@@ -501,7 +501,7 @@ gates, of each gate's first successful completion on that promotion's commit
 (FLT-DLV-18). A gate that reports again after it passed, such as a health check
 re-posted on the active commit, SHALL NOT move that time. A gate's runs on
 the commit SHALL be the promoter's runs for the environment, named
-`<gate>/<environment branch>` (for example `argocd-health/env/hyp0`). The runs
+`<gate>/<environment branch>` (for example `argocd-health/env/int-a`). The runs
 named after the gate alone SHALL be used only when the commit has no such runs:
 they are a live status that often completes only when the next promotion
 replaces the commit. Gate runs are updated in place, so a later report can
@@ -584,17 +584,17 @@ a bundle that contains all of the change's components has finished there.
 
 #### Scenario: FLT-DLV-08.06 -- Gate times come from the environment's own gate runs
 
-- GIVEN a promotion to `env/hyp0` merged at 01:46
-- AND its `argocd-health/env/hyp0` run passed at 01:54
+- GIVEN a promotion to `env/int-a` merged at 01:46
+- AND its `argocd-health/env/int-a` run passed at 01:54
 - AND its `argocd-health` run completed the next day at 06:26, when the next promotion arrived
 - WHEN the BFF reads the promotion's gate times
 - THEN its gates SHALL have passed at 01:54
 
 #### Scenario: FLT-DLV-08.07 -- A dependent's promotion bounds a re-posted gate
 
-- GIVEN a promotion of bundle B to `hyp0` merged at 01:46
+- GIVEN a promotion of bundle B to `int-a` merged at 01:46
 - AND its release analysis gate run reads a pass at 05:04 the next day
-- AND `hyp1`, which depends on `hyp0`, promoted B at 02:02
+- AND `stage-a`, which depends on `int-a`, promoted B at 02:02
 - WHEN the BFF reads the promotion's gate times
 - THEN its gates SHALL have passed at 02:02
 
