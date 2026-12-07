@@ -219,6 +219,24 @@ func TestAddOwnerByUsername(t *testing.T) {
 	Expect(problem).To(BeNil())
 	Expect(owners).To(Equal(after))
 
+	// The SQL check also covers an account user whose username has no
+	// service-account prefix, even when the realm lists that username.
+	legacyUser := w.human("psa-add-legacy-bot", false)
+	legacy := &psa.PlatformServiceAccount{
+		Name: "add-legacy-bot", Status: psa.StatusReady, UserID: &legacyUser, CreatedByUserID: owner,
+		KeycloakClientID: "hs-psa-legacy-" + legacyUser, Subject: "subject-legacy",
+	}
+	Expect(w.session().Create(legacy).Error).NotTo(HaveOccurred())
+	w.directory.users = append(w.directory.users, directory.User{Username: "psa-add-legacy-bot", Subject: "sub-legacy"})
+	resolves = w.directory.resolves
+	_, _, problem = w.service.AddOwnerByUsername(ctx, owner, account.ID, "psa-add-legacy-bot")
+	Expect(problem).NotTo(BeNil())
+	Expect(problem.Status).To(Equal(http.StatusBadRequest))
+	Expect(w.directory.resolves).To(Equal(resolves))
+	owners, problem = w.service.Owners(ctx, owner, account.ID)
+	Expect(problem).To(BeNil())
+	Expect(owners).To(Equal(after))
+
 	// An unknown username creates no user record and no owner.
 	_, _, problem = w.service.AddOwnerByUsername(ctx, owner, account.ID, "psa-add-ghost")
 	Expect(problem).NotTo(BeNil())

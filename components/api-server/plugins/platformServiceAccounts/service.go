@@ -762,12 +762,14 @@ func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username s
 		return nil, false, serviceAccountOwnerProblem()
 	}
 	if accountUser, err := s.dao.IsAccountUsername(ctx, username); err != nil {
+		slog.ErrorContext(ctx, "account username lookup failed", "service_account_id", id, "error", err)
 		return nil, false, internalProblem()
 	} else if accountUser {
 		return nil, false, serviceAccountOwnerProblem()
 	}
 	person, found, err := s.directory.Resolve(ctx, username)
 	if err != nil {
+		slog.WarnContext(ctx, "identity directory lookup for a new owner failed", "service_account_id", id, "error", err)
 		return nil, false, directoryUnavailableProblem()
 	}
 	if !found {
@@ -778,6 +780,7 @@ func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username s
 	// rejected above.
 	ownerUserID, err := s.users.UpsertByUsername(ctx, strings.ToLower(person.Username), optional(person.Email), optional(person.Name))
 	if err != nil {
+		slog.ErrorContext(ctx, "owner user record could not be provisioned", "service_account_id", id, "error", err)
 		return nil, false, internalProblem()
 	}
 	return s.addHumanOwner(ctx, id, ownerUserID)
@@ -818,6 +821,7 @@ func (s *service) SearchOwnerDirectory(ctx context.Context, userID, id, query st
 	}
 	candidates, err := directory.Search(ctx, s.directory, query)
 	if err != nil {
+		slog.WarnContext(ctx, "owner directory search failed", "service_account_id", id, "error", err)
 		return nil, directoryUnavailableProblem()
 	}
 	return candidates, nil

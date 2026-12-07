@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -516,6 +517,7 @@ func (s *service) LookupServiceAccount(ctx context.Context, gatewayID, callerUse
 	// matches no account and is reported the same as an unknown one.
 	row, found, err := s.dao.serviceAccountByClientID(ctx, clientID)
 	if err != nil {
+		slog.ErrorContext(ctx, "platform service account lookup by client ID failed", "gateway_id", gatewayID, "error", err)
 		return ServiceAccountLookup{}, serverError("unable to look up the platform service account")
 	}
 	if !found {

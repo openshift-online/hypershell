@@ -47,14 +47,7 @@ func TestSearchAppliesTheSharedCapAndClassifiesFailures(t *testing.T) {
 	}
 }
 
-func TestFromEnvironmentPrefersTheOverride(t *testing.T) {
-	stub := &stubResolver{}
-	SetOverride(stub)
-	defer SetOverride(nil)
-	if FromEnvironment() != Resolver(stub) {
-		t.Fatal("FromEnvironment() did not return the override")
-	}
-	SetOverride(nil)
+func TestFromEnvironmentWithoutAnAddressIsUnconfigured(t *testing.T) {
 	t.Setenv("HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_ADDR", "")
 	if _, ok := FromEnvironment().(Unconfigured); !ok {
 		t.Fatal("FromEnvironment() without an address must be Unconfigured")

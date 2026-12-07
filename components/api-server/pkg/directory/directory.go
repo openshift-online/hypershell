@@ -66,21 +66,10 @@ func Search(ctx context.Context, resolver Resolver, query string) ([]User, error
 	return candidates, nil
 }
 
-// override, when set, is the resolver FromEnvironment returns. Tests install a
-// fake here.
-var override Resolver
-
-// SetOverride installs the resolver that FromEnvironment returns. Pass nil to
-// remove it.
-func SetOverride(r Resolver) { override = r }
-
 // FromEnvironment builds the directory resolver for the running environment.
 // Until a control-plane-backed resolver is configured, directory reads fail
 // loudly with ErrUnavailable rather than silently resolving nothing.
 func FromEnvironment() Resolver {
-	if override != nil {
-		return override
-	}
 	// The directory projection rides the same in-cluster control-plane channel as
 	// the service-account provisioner, so it reuses that address.
 	address := os.Getenv("HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_ADDR")
