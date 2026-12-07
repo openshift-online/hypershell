@@ -67,6 +67,7 @@ function gateway(overrides: Partial<Gateway> = {}): Gateway {
     console_address: "",
     created_at: null,
     created_by: "",
+    created_by_service_account_id: "",
     credential_driver: "",
     dedicated_route: false,
     deployed_bundle: "",
