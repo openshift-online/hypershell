@@ -123,7 +123,9 @@ jobs:
         id: dispatch-token
         run: |
           set -euo pipefail
-          out="$(${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch")"
+          # Under Actions the command first prints an ::add-mask:: line; the JSON result is the last line.
+          out="$(${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" | tail -n1)"
+          [ -n "$(jq -r '.login // empty' <<<"$out")" ] || { echo "::error::could not resolve the DISPATCH App login"; exit 1; }
           echo "login=$(jq -r .login <<<"$out")" >> "$GITHUB_OUTPUT"
           rm -rf "${RUNNER_TEMP}/keys"
 
@@ -213,7 +215,9 @@ jobs:
         id: select
         run: |
           set -euo pipefail
-          out="$(${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch")"
+          # Under Actions the command first prints an ::add-mask:: line; the JSON result is the last line.
+          out="$(${DISPATCH} app-token --role dispatch --out "${RUNNER_TEMP}/gh-dispatch" | tail -n1)"
+          [ -n "$(jq -r '.login // empty' <<<"$out")" ] || { echo "::error::could not resolve the DISPATCH App login"; exit 1; }
           FULLSEND_DISPATCH_LOGIN="$(jq -r .login <<<"$out")"; export FULLSEND_DISPATCH_LOGIN
           echo "FULLSEND_DISPATCH_LOGIN=${FULLSEND_DISPATCH_LOGIN}" >> "$GITHUB_ENV"
           GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")"; export GH_TOKEN
