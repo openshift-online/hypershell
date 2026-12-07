@@ -40,6 +40,7 @@ skills/
     ├── jira-log/             # Jira work logging
     ├── maintain-ci/          # CI and component registration maintenance
     ├── memory/               # Project memory management
+    ├── test-openshell-upgrade/  # Live-test an OpenShell upgrade of existing gateways on Kind
     └── update-openshell/     # Update to upstream OpenShell releases
 ```
 

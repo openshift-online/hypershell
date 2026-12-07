@@ -107,6 +107,7 @@ Support skills available at any point:
 - `/align` -- convention health check
 - `/maintain-ci` -- CI workflow and component registration maintenance
 - `/update-openshell` -- sync HyperShell to a new upstream OpenShell release (self-reinforcing)
+- `/test-openshell-upgrade` -- live-test that an OpenShell bump upgrades existing gateways in place (self-reinforcing)
 - `/run-security-audit` -- comprehensive security audit (threat model + code audit)
 - `/memory` -- project memory management
 

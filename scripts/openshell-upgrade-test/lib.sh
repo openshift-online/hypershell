@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# Shared helpers for the live OpenShell upgrade test
+# (skills/tooling/test-openshell-upgrade/SKILL.md). Sourced by run.sh.
+#
+# Every fact about the environment is an input with a default that fits a
+# `make kind-up` cluster. Set the inputs in the shell, or put them in a file
+# and name it in UPGRADE_TEST_CONFIG. `run.sh doctor` checks them all.
+#
+#   KUBECONFIG / current context   cluster access; nothing else selects the cluster
+#   HYPERSHELL_NAMESPACE           namespace of the API server and controller
+#   UPGRADE_TEST_DRIVER            kind | generic (default: kind when the context is kind-*)
+#   UPGRADE_TEST_API_URL           HyperShell API base URL
+#   UPGRADE_TEST_OIDC_ISSUER       issuer that signs platform tokens
+#   UPGRADE_TEST_OIDC_CLIENT_ID    client for the platform token
+#   UPGRADE_TEST_USER / _PASSWORD  a platform:admin test user (password grant)
+#   UPGRADE_TEST_TOKEN_COMMAND     instead of the password grant: a command that
+#                                  prints a token; called as <command> <issuer> <client id>
+#   UPGRADE_TEST_INSECURE_TLS      true | false: accept self-signed endpoints
+#   UPGRADE_TEST_PLACEMENT         capability the test gateways are placed by
+#   UPGRADE_TEST_CLI               container | local (an `openshell` on PATH)
+#   UPGRADE_TEST_CLI_IMAGE         CLI image repository for container mode
+#   UPGRADE_TEST_CLI_RUN_ARGS      extra container-engine arguments for the CLI
+#   UPGRADE_TEST_DB                incluster | secret | skip (how to read gateway databases)
+#   UPGRADE_TEST_PSQL_IMAGE        image with psql, for UPGRADE_TEST_DB=secret
+#   UPGRADE_TEST_MAX_OUTAGE_SECONDS  longest gap between two good probes that still passes (default 30)
+#   UPGRADE_TEST_EGRESS_HOST       internet host a sandbox policy allows (default www.redhat.com)
+#   UPGRADE_TEST_DENIED_HOST       internet host no policy allows (default www.example.com)
+#   UPGRADE_TEST_DIR               state and evidence directory
+
+if [[ -n "${UPGRADE_TEST_CONFIG:-}" ]]; then
+  # shellcheck disable=SC1090
+  source "${UPGRADE_TEST_CONFIG}" || { echo "cannot read ${UPGRADE_TEST_CONFIG}" >&2; exit 1; }
+fi
+
+: "${UPGRADE_TEST_DIR:=${HOME}/.cache/hypershell-upgrade-test}"
+: "${HYPERSHELL_NAMESPACE:=${KIND_NAMESPACE:-hypershell-system}}"
+: "${CONTAINER_ENGINE:=$(command -v podman 2>/dev/null || command -v docker 2>/dev/null || echo podman)}"
+if [[ -z "${UPGRADE_TEST_DRIVER:-}" ]]; then
+  case "$(kubectl config current-context 2>/dev/null)" in
+    kind-*) UPGRADE_TEST_DRIVER=kind ;;
+    *) UPGRADE_TEST_DRIVER=generic ;;
+  esac
+fi
+if [[ "${UPGRADE_TEST_DRIVER}" == kind ]]; then
+  : "${KIND_CLUSTER_NAME:=hypershell-dev}"
+  [[ "$(basename "${CONTAINER_ENGINE}")" == podman ]] && export KIND_EXPERIMENTAL_PROVIDER=podman
+  # Defaults that only a `make kind-up` cluster guarantees.
+  : "${UPGRADE_TEST_API_URL:=https://api.hypershell.localhost}"
+  : "${UPGRADE_TEST_OIDC_ISSUER:=https://keycloak.hypershell.localhost/realms/hypershell}"
+  : "${UPGRADE_TEST_USER:=admin}"
+  : "${UPGRADE_TEST_PASSWORD:=admin}"
+  : "${UPGRADE_TEST_INSECURE_TLS:=true}"
+  : "${UPGRADE_TEST_PLACEMENT:=provider/kind}"
+fi
+: "${UPGRADE_TEST_API_URL:=}"
+: "${UPGRADE_TEST_OIDC_ISSUER:=}"
+: "${UPGRADE_TEST_OIDC_CLIENT_ID:=hypershell-frontend}"
+: "${UPGRADE_TEST_USER:=}"
+: "${UPGRADE_TEST_PASSWORD:=}"
+: "${UPGRADE_TEST_TOKEN_COMMAND:=}"
+: "${UPGRADE_TEST_INSECURE_TLS:=false}"
+: "${UPGRADE_TEST_PLACEMENT:=}"
+: "${UPGRADE_TEST_CLI:=container}"
+: "${UPGRADE_TEST_CLI_IMAGE:=quay.io/opendatahub/odh-openshell-cli}"
+: "${UPGRADE_TEST_CLI_RUN_ARGS:=}"
+: "${UPGRADE_TEST_DB:=}"
+: "${UPGRADE_TEST_PSQL_IMAGE:=quay.io/sclorg/postgresql-16-c9s:latest}"
+: "${UPGRADE_TEST_MAX_OUTAGE_SECONDS:=30}"
+
+CURL_TLS=()
+[[ "${UPGRADE_TEST_INSECURE_TLS}" == true ]] && CURL_TLS=(-k)
+
+# Fixture names. The test owns these and nothing else.
+GW_MAIN=up-plain      # upgraded through a target bundle; carries the sandboxes
+GW_IDLE=up-idle       # no target: must stay behind until asked
+ECHO_NS=up-echo
+ECHO_SECRET=upgrade-secret-123
+: "${UPGRADE_TEST_EGRESS_HOST:=www.redhat.com}"
+: "${UPGRADE_TEST_DENIED_HOST:=www.example.com}"
+: "${SANDBOX_IMAGE_A:=nvcr.io/nvidia/base/ubuntu:24.04}"
+: "${SANDBOX_IMAGE_B:=registry.access.redhat.com/ubi9/ubi:latest}"
+: "${ECHO_IMAGE:=registry.access.redhat.com/ubi9/python-312:latest}"
+CONTROLLER_MANIFEST=deploy/base/platform-resources/controller.yaml
+DB_SECRET=openshell-gateway-db-credentials
+
+WORK="${UPGRADE_TEST_DIR}/work"
+RESULTS="${UPGRADE_TEST_DIR}/results.tsv"
+mkdir -p "${WORK}"
+
+log() { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+# check <phase> <name> <ok: 0|1 or true|false, or skip> <detail>
+check() {
+  local verdict=FAIL
+  case "$3" in 0|true) verdict=PASS ;; skip) verdict=SKIP ;; esac
+  printf '%s\t%s\t%s\t%s\n' "${verdict}" "$1" "$2" "$4" >> "${RESULTS}"
+  log "${verdict}  [$1] $2 - $4"
+}
+
+load_env() {
+  [[ -f "${UPGRADE_TEST_DIR}/env" ]] || die "no build recorded; run: run.sh build --pr <number>"
+  # shellcheck disable=SC1091
+  source "${UPGRADE_TEST_DIR}/env"
+}
+
+# token [issuer] [client id]: a bearer token for the test user.
+token() {
+  local issuer=${1:-${UPGRADE_TEST_OIDC_ISSUER}} client=${2:-${UPGRADE_TEST_OIDC_CLIENT_ID}}
+  if [[ -n "${UPGRADE_TEST_TOKEN_COMMAND}" ]]; then
+    ${UPGRADE_TEST_TOKEN_COMMAND} "${issuer}" "${client}"
+    return
+  fi
+  curl -sS ${CURL_TLS[@]+"${CURL_TLS[@]}"} -m 10 -X POST "${issuer}/protocol/openid-connect/token" \
+    -d grant_type=password -d "client_id=${client}" \
+    --data-urlencode "username=${UPGRADE_TEST_USER}" \
+    --data-urlencode "password=${UPGRADE_TEST_PASSWORD}" | jq -r '.access_token // empty'
+}
+
+# api <METHOD> <path under /api/hypershell/v1> [curl args...]
+api() {
+  local method=$1 path=$2
+  shift 2
+  curl -sS ${CURL_TLS[@]+"${CURL_TLS[@]}"} -m 30 -X "${method}" -H "Authorization: Bearer $(token)" \
+    -H 'Content-Type: application/json' "${UPGRADE_TEST_API_URL}/api/hypershell/v1${path}" "$@"
+}
+
+gwjson() { api GET /gateways | jq -c --arg n "$1" '.items[] | select(.name==$n)'; }
+gwfield() { gwjson "$1" | jq -r "$2"; }
+
+gateways_table() {
+  api GET /gateways | jq -r '.items[] | [.name,.namespace,.phase,
+    (.generation|tostring)+"/"+(.observed_generation|tostring),(.gateway_version//"-"),
+    "target="+(.target_bundle//"-"),"deployed="+(.deployed_bundle//"-")] | @tsv' | sort
+}
+
+# wait_gw <name> <jq boolean expression> <timeout seconds>
+wait_gw() {
+  local name=$1 expr=$2 deadline=$((SECONDS + $3))
+  while (( SECONDS < deadline )); do
+    [[ "$(gwjson "${name}" | jq -r "${expr}" 2>/dev/null)" == "true" ]] && return 0
+    sleep 3
+  done
+  return 1
+}
+
+set_target() { # set_target <gateway name> <target_bundle value>
+  local id
+  id=$(gwfield "$1" .id)
+  api PATCH "/gateways/${id}" -d "$(jq -n --arg t "$2" '{target_bundle:$t}')" \
+    | jq -c '{name,generation,target_bundle,reason}' >&2
+}
+
+# On Kind the gateway and Keycloak names resolve only inside the cluster
+# network, so the CLI container joins it and gets the two host entries.
+kind_cli_run_args() { # kind_cli_run_args <gateway host> <issuer>
+  local addr issuer_host
+  addr=$(kubectl -n "${HYPERSHELL_NAMESPACE}" get gateway hypershell-gw -o jsonpath='{.status.addresses[0].value}')
+  issuer_host=$(sed -E 's#^https?://([^/:]+).*#\1#' <<<"$2")
+  echo "--network kind --add-host $1:${addr} --add-host ${issuer_host}:${addr}"
+}
+
+# osh <gateway name> <openshell args...>
+# Runs the OpenShell CLI against one gateway with a throwaway config. In
+# container mode the CLI version follows the gateway image unless CLI_TAG is set.
+osh() {
+  local name=$1
+  shift
+  local j ns cid issuer endpoint host tag dir rc insecure=false extra
+  j=$(gwjson "${name}")
+  [[ -n "${j}" ]] || { echo "gateway ${name} not found" >&2; return 1; }
+  ns=$(jq -r .namespace <<<"${j}")
+  cid=$(jq -r '.oidc|fromjson|.client_id' <<<"${j}")
+  issuer=$(jq -r '.oidc|fromjson|.issuer' <<<"${j}")
+  endpoint=$(jq -r '.route_address' <<<"${j}" | sed -E 's#^grpcs?://#https://#')
+  host=$(sed -E 's#^https://([^/:]+).*#\1#' <<<"${endpoint}")
+  [[ "${UPGRADE_TEST_INSECURE_TLS}" == true ]] && insecure=true
+  dir=$(mktemp -d "${UPGRADE_TEST_DIR}/cli.XXXXXX")
+  mkdir -p "${dir}/.config/openshell/gateways/${name}"
+  jq -n --arg n "${name}" --arg e "${endpoint}" --arg c "${cid}" --arg i "${issuer}" --argjson k "${insecure}" \
+    '{name:$n,gateway_endpoint:$e,is_remote:true,gateway_port:0,auth_mode:"oidc",
+      oidc_issuer:$i,oidc_client_id:$c,gateway_insecure:$k}' > "${dir}/.config/openshell/gateways/${name}/metadata.json"
+  jq -n --arg t "$(token "${issuer}" "${cid}")" --arg c "${cid}" --arg i "${issuer}" \
+    '{access_token:$t,issuer:$i,client_id:$c}' > "${dir}/.config/openshell/gateways/${name}/oidc_token.json"
+  if [[ "${UPGRADE_TEST_CLI}" == local ]]; then
+    ( cd "${WORK}" && HOME="${dir}" XDG_CONFIG_HOME="${dir}/.config" OPENSHELL_GATEWAY_INSECURE="${insecure}" \
+        openshell -g "${name}" "$@" )
+    rc=$?
+  else
+    tag=${CLI_TAG:-$(kubectl -n "${ns}" get deploy openshell-gateway \
+      -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*://')}
+    extra=${UPGRADE_TEST_CLI_RUN_ARGS}
+    [[ -z "${extra}" && "${UPGRADE_TEST_DRIVER}" == kind ]] && extra=$(kind_cli_run_args "${host}" "${issuer}")
+    chmod -R a+rwX "${dir}"
+    # shellcheck disable=SC2086  # extra is a list of engine arguments
+    "${CONTAINER_ENGINE}" run --rm ${extra} \
+      -v "${dir}:/home/cli:Z" -v "${WORK}:/work:ro,Z" -w /work \
+      -e HOME=/home/cli -e "OPENSHELL_GATEWAY_INSECURE=${insecure}" \
+      "${UPGRADE_TEST_CLI_IMAGE}:${tag}" -g "${name}" "$@"
+    rc=$?
+  fi
+  rm -rf "${dir}"
+  return ${rc}
+}
+
+cli_version() { # the CLI the old-client check uses
+  if [[ "${UPGRADE_TEST_CLI}" == local ]]; then openshell --version 2>&1 | head -1; else echo "container $1"; fi
+}
+
+# allow_egress <sandbox>: let curl in that sandbox reach the egress host on 443.
+allow_egress() {
+  osh "${GW_MAIN}" policy update "$1" --add-endpoint "${UPGRADE_TEST_EGRESS_HOST}:443" \
+    --binary /usr/bin/curl --wait 2>&1 | quiet | tail -1 >&2
+}
+
+# egress_code <sandbox> <host>: HTTP status of https://<host>/ from that
+# sandbox, or 000 when the connection is refused. Retries a few times, so a
+# slow first DNS lookup or policy load does not read as a refusal.
+egress_code() {
+  local code="" _
+  for _ in 1 2 3 4 5; do
+    code=$(osh "${GW_MAIN}" sandbox exec -n "$1" -- \
+      curl -s -m 15 -o /dev/null -w '%{http_code}' "https://$2/" 2>/dev/null | quiet | tail -1 | tr -dc '0-9')
+    [[ "${code}" =~ ^[23] ]] && break
+    sleep 3
+  done
+  echo "${code:-000}"
+}
+
+reached() { [[ "$1" =~ ^[23][0-9][0-9]$ ]]; }   # any 2xx or 3xx answer
+
+# Drop the CLI's insecure-TLS warning and blank lines from its output.
+quiet() { grep -v 'TLS certificate verification' | grep -v '^$' || true; }
+
+# How gateway databases are read: the in-cluster Postgres of a dev cluster, or
+# psql in a short-lived pod that uses the gateway's own credentials Secret.
+db_mode() {
+  if [[ -n "${UPGRADE_TEST_DB}" ]]; then
+    echo "${UPGRADE_TEST_DB}"
+  elif kubectl -n external-cloud-db get deploy postgres >/dev/null 2>&1; then
+    echo incluster
+  else
+    echo secret
+  fi
+}
+
+DB_SQL_TABLES="select table_name||' cols='||count(*) from information_schema.columns where table_schema='public' group by table_name order by 1"
+DB_SQL_MIGRATIONS="select version||' '||description from _sqlx_migrations order by version"
+
+# db_dump <gateway name>: tables and applied migrations of that gateway's database.
+db_dump() {
+  local ns db mode pod
+  mode=$(db_mode)
+  [[ "${mode}" == skip ]] && { echo "# skipped (UPGRADE_TEST_DB=skip)"; return 0; }
+  ns=$(gwfield "$1" .namespace)
+  echo "# tables"
+  if [[ "${mode}" == incluster ]]; then
+    db="gw_$(gwfield "$1" .id | tr '[:upper:]' '[:lower:]')"
+    kubectl -n external-cloud-db exec deploy/postgres -- sh -c \
+      "psql -U \"\${POSTGRES_USER:-postgres}\" -d '${db}' -At -c \"${DB_SQL_TABLES}\" -c \"select '# migrations'\" -c \"${DB_SQL_MIGRATIONS}\"" 2>&1
+    return
+  fi
+  # A pod that runs to completion, then its log. Attaching to such a short pod
+  # instead loses the output when the container ends before the attach.
+  pod="up-psql-$(date +%s)-${RANDOM}"
+  jq -n --arg pod "${pod}" --arg ns "${ns}" --arg img "${UPGRADE_TEST_PSQL_IMAGE}" --arg s "${DB_SECRET}" \
+    --arg t "${DB_SQL_TABLES}" --arg m "${DB_SQL_MIGRATIONS}" --arg h "select '# migrations'" \
+    '{apiVersion:"v1",kind:"Pod",metadata:{name:$pod,namespace:$ns},spec:{restartPolicy:"Never",
+      securityContext:{runAsNonRoot:true,seccompProfile:{type:"RuntimeDefault"}},
+      containers:[{name:"psql",image:$img,
+        command:["psql","-At","-c",$t,"-c",$h,"-c",$m],
+        env:[{name:"PGHOST",valueFrom:{secretKeyRef:{name:$s,key:"host"}}},
+             {name:"PGPORT",valueFrom:{secretKeyRef:{name:$s,key:"port"}}},
+             {name:"PGDATABASE",valueFrom:{secretKeyRef:{name:$s,key:"dbname"}}},
+             {name:"PGUSER",valueFrom:{secretKeyRef:{name:$s,key:"user"}}},
+             {name:"PGPASSWORD",valueFrom:{secretKeyRef:{name:$s,key:"password"}}},
+             {name:"PGSSLMODE",valueFrom:{secretKeyRef:{name:$s,key:"sslmode"}}}],
+        securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}}}]}}' \
+    | kubectl apply -f - >/dev/null || { echo "cannot create the psql pod in ${ns}"; return 1; }
+  kubectl -n "${ns}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${pod}" --timeout=180s >/dev/null 2>&1 \
+    || echo "psql pod ended as $(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.status.phase}' 2>/dev/null)"
+  kubectl -n "${ns}" logs "${pod}" 2>&1
+  kubectl -n "${ns}" delete pod "${pod}" --wait=true >/dev/null 2>&1
+}
+
+gateway_pod_uid() { # gateway_pod_uid <namespace>
+  kubectl -n "$1" get pods -o json | jq -r '[.items[]
+    | select(.metadata.name|startswith("openshell-gateway-"))
+    | select(.metadata.deletionTimestamp==null) | .metadata.uid] | sort | join(",")'
+}
+
+helm_revisions() { # helm_revisions <namespace>
+  kubectl -n "$1" get secret -l owner=helm,name=openshell-gateway -o name | wc -l | tr -d ' '
+}
+
+# snapshot <label>: record what an upgrade may change, for every gateway.
+snapshot() {
+  local d="${UPGRADE_TEST_DIR}/snap-$1" ns n
+  rm -rf "${d}"
+  mkdir -p "${d}"
+  gateways_table > "${d}/gateways.tsv"
+  kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.namespace|startswith("openshell-"))
+    | select(.metadata.name|startswith("up-psql-")|not)
+    | [.metadata.namespace,.metadata.name,.metadata.uid,
+       ([.status.containerStatuses[]?.restartCount]|add|tostring),
+       ([.spec.containers[].image]|join(","))] | @tsv' | sort > "${d}/pods.tsv"
+  kubectl get secret -A -o json | jq -r '.items[] | select(.metadata.namespace|startswith("openshell-"))
+    | select(.type!="helm.sh/release.v1")
+    | [.metadata.namespace,.metadata.name,.metadata.resourceVersion] | @tsv' | sort > "${d}/secrets.tsv"
+  kubectl get secret -A -l owner=helm -o json | jq -r '.items[]
+    | [.metadata.namespace,.metadata.name,.metadata.labels.status] | @tsv' | sort > "${d}/helm.tsv"
+  for ns in $(kubectl get ns -o name | sed 's#namespace/##' | grep -E '^openshell-[0-9a-f]+$'); do
+    kubectl -n "${ns}" get cm openshell-gateway-config -o json 2>/dev/null \
+      | jq -r '.data|to_entries[]|.value' > "${d}/config-${ns}.toml"
+  done
+  for n in "${GW_MAIN}" "${GW_IDLE}"; do
+    db_dump "${n}" > "${d}/db-${n}.txt"
+  done
+  log "snapshot $1 -> ${d}"
+}
+
+# verify <label>: what a user of the main gateway can see. Read-only.
+verify() {
+  local out="${UPGRADE_TEST_DIR}/verify-$1.txt" ns
+  ns=$(gwfield "${GW_MAIN}" .namespace)
+  {
+    echo "## sandboxes"
+    osh "${GW_MAIN}" sandbox list 2>&1 | quiet | awk '{print $1, $NF}'
+    echo "## providers"
+    osh "${GW_MAIN}" provider list 2>&1 | quiet
+    echo "## s-run marker"
+    osh "${GW_MAIN}" sandbox exec -n s-run -- cat /sandbox/marker.txt 2>&1 | quiet | tail -1
+    echo "## s-cred injection"
+    osh "${GW_MAIN}" sandbox exec -n s-cred -- sh -c "cat /sandbox/marker.txt; \
+      case \"\$ECHO_PASSWORD\" in *${ECHO_SECRET}*) echo env=LEAKED ;; openshell:resolve:*) echo env=placeholder ;; *) echo env=other ;; esac; \
+      curl -s -m 10 -H \"Authorization: Bearer \$ECHO_PASSWORD\" http://echo.${ECHO_NS}.svc.cluster.local:8080/" 2>&1 \
+      | quiet | grep -v 'cannot find name'
+    echo "## running sandbox pods (name uid)"
+    kubectl -n "${ns}-default" get pods -o json \
+      | jq -r '.items[] | [.metadata.name,.metadata.uid] | @tsv' | sort
+  } > "${out}"
+  log "verify $1 -> ${out}"
+}
