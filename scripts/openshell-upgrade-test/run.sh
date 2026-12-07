@@ -488,7 +488,7 @@ cmd_after() {
   load_env
   snapshot after
   verify after
-  local d="${UPGRADE_TEST_DIR}" ns out dbb dba changed
+  local d="${UPGRADE_TEST_DIR}" ns out dbb dba changed reissued
   ns=$(gwfield "${GW_MAIN}" .namespace)
   dbb="${d}/snap-before/db-${GW_MAIN}.txt" dba="${d}/snap-after/db-${GW_MAIN}.txt"
 
@@ -496,12 +496,16 @@ cmd_after() {
     "$(diff -q "${d}/verify-before.txt" "${d}/verify-after.txt" >/dev/null; echo $?)" \
     "$(diff "${d}/verify-before.txt" "${d}/verify-after.txt" | grep -c '^[<>]') changed lines"
   # The gateway's own namespace only; the sandbox namespace gains secrets with
-  # every new sandbox. The detail names each secret that changed, with its type.
+  # every new sandbox. Secrets the cluster issues for service accounts (OpenShift
+  # registry pull secrets, token secrets) are re-issued when the chart recreates
+  # a service account; they hold no gateway data, so they are listed, not failed.
   changed=$(diff <(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-before/secrets.tsv") \
     <(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-after/secrets.tsv") \
-    | awk -F'\t' '/^[<>]/ {sub(/^[<>] /, ""); print $2 " (" $4 ")"}' | sort -u | paste -sd, -)
+    | awk -F'\t' '/^[<>]/ {sub(/^[<>] /, ""); print $4 "\t" $2}' | sort -u)
+  reissued=$(awk -F'\t' '$1 ~ /^kubernetes.io\/(dockercfg|service-account-token)$/ {print $2}' <<<"${changed}" | paste -sd, -)
+  changed=$(awk -F'\t' '$1 != "" && $1 !~ /^kubernetes.io\/(dockercfg|service-account-token)$/ {print $2 " (" $1 ")"}' <<<"${changed}" | paste -sd, -)
   check after "secrets were not regenerated" "$([[ -z "${changed}" ]]; echo $?)" \
-    "$(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-after/secrets.tsv" | wc -l | tr -d ' ') secrets${changed:+; changed: ${changed}}"
+    "$(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-after/secrets.tsv" | wc -l | tr -d ' ') secrets${changed:+; changed: ${changed}}${reissued:+; re-issued by the cluster: ${reissued}}"
   check after "gateway pod runs the new image without restarts" \
     "$(awk -F'\t' -v ns="${ns}" -v t=":${NEW_TAG}" '$1==ns && $2 ~ /^openshell-gateway-/ && $4=="0" && index($5,t) {ok=1} END {exit !ok}' "${d}/snap-after/pods.tsv"; echo $?)" \
     "$(awk -F'\t' -v ns="${ns}" '$1==ns && $2 ~ /^openshell-gateway-/ {print "restarts=" $4, $5}' "${d}/snap-after/pods.tsv")"
