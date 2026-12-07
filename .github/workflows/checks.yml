@@ -160,6 +160,11 @@ jobs:
             echo "Changed files:"
             echo "${drift}"
             git diff -- components/api-server/pkg/api/openapi components/sdk-typescript/src
+            git diff -U1 -- components/api-server/pkg/api/openapi components/sdk-typescript/src | head -400 | split -l 50 - /tmp/driftpart.
+            for part in /tmp/driftpart.*; do
+              msg="$(sed -e 's/%/%25/g' "$part" | awk 'BEGIN{ORS="%0A"} {print}')"
+              echo "::error title=drift::${msg}"
+            done
             exit 1
           fi
           echo "Generated OpenAPI SDK files are up to date."
