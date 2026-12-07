@@ -1124,6 +1124,55 @@ func TestOrphanCleanupRequiresLocalResourceOwnership(t *testing.T) {
 	}
 }
 
+// Verifies: OSG-SACC-10.02
+//
+// TestOrphanCleanupWaitsForAnInFlightCreate covers the race behind P2.14: a
+// Create holds the per-gateway lock inside its request transaction while it
+// provisions the Keycloak client and bootstraps the default workspace, so the
+// new client exists in Keycloak before its account row is committed. Orphan
+// cleanup must wait for that lock and judge the client on the committed row; it
+// must not delete the client of an account the Create then returns as ready.
+func TestOrphanCleanupWaitsForAnInFlightCreate(t *testing.T) {
+	dao := newMemoryDAO()
+	now := time.Now().UTC()
+	kc := &fakeKeycloak{configured: true, managedClients: []ManagedClient{{
+		UUID: "new-client-uuid", ClientID: "hs-sa-gateway-id-new-account", GatewayID: "gateway-id", ServiceAccountID: "new-account",
+	}}}
+	locks := newBlockingLockFactory()
+	svc := newTestServiceWith(dao, kc, testBindings("creator", "gateway:owner"), now, fakeGateway{gateway: testGateway()}, locks)
+
+	// The in-flight Create: it holds the gateway lock, and its row is not yet
+	// visible to other sessions.
+	createLock, err := locks.NewAdvisoryLock(t.Context(), "gateway-id", serviceAccountsLockType)
+	if err != nil {
+		t.Fatalf("take the gateway lock: %v", err)
+	}
+	reconciled := make(chan error, 1)
+	go func() { reconciled <- svc.ReconcileOnce(context.Background()) }()
+	select {
+	case err := <-reconciled:
+		t.Fatalf("ReconcileOnce() finished (error %v) while a Create held the gateway lock", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// The Create commits its ready row and releases the lock.
+	account := &OpenShellGatewayServiceAccount{
+		GatewayID: "gateway-id", Name: "bot", CreatedByUserID: "creator", Status: StatusReady,
+		Role: RoleUser, CredentialType: CredentialTypeClientSecret, KeycloakClientID: "hs-sa-gateway-id-new-account",
+		KeycloakClientUUID: "new-client-uuid", Subject: "subject-id", ExpiresAt: now.Add(time.Hour),
+	}
+	account.ID = "new-account"
+	dao.seed(account)
+	locks.Unlock(t.Context(), createLock)
+
+	if err := <-reconciled; err != nil {
+		t.Fatalf("ReconcileOnce() error = %v", err)
+	}
+	if len(kc.deletedUUIDs) != 0 {
+		t.Fatalf("orphan cleanup deleted the client of a created account: %v", kc.deletedUUIDs)
+	}
+}
+
 func TestReconcileWithStaleSnapshotNeverReenablesARevokedCredential(t *testing.T) {
 	dao := newMemoryDAO()
 	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)

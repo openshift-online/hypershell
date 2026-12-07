@@ -826,7 +826,7 @@ Gateway deletion SHALL revoke every related OpenShellGatewayServiceAccount. It S
 
 Deleting only the gateway client is not sufficient. An issued access token already contains its audience. The gateway does not check whether that audience client still exists.
 
-Service-account client attributes SHALL contain HyperShell resource IDs. Reconciliation SHALL use these IDs to find orphan service-account clients. Before removal, the local database SHALL contain the referenced OpenShellGatewayServiceAccount or Gateway. A missing local account and gateway SHALL NOT establish ownership: another deployment can use the same Keycloak realm. Reconciliation SHALL leave such clients unchanged. A failed ownership lookup SHALL report an error and SHALL NOT permit deletion. Gateway deletion SHALL remove its clients before removing the local ownership records.
+Service-account client attributes SHALL contain HyperShell resource IDs. Reconciliation SHALL use these IDs to find orphan service-account clients. Before removal, the local database SHALL contain the referenced OpenShellGatewayServiceAccount or Gateway. A missing local account and gateway SHALL NOT establish ownership: another deployment can use the same Keycloak realm. Reconciliation SHALL leave such clients unchanged. A failed ownership lookup SHALL report an error and SHALL NOT permit deletion. Gateway deletion SHALL remove its clients before removing the local ownership records. Reconciliation SHALL decide on each client under the gateway's service-account lock and read the account record under it. A create holds that lock from before it creates the client until its account record is committed, so reconciliation never treats the client of an in-flight create as an orphan.
 
 Repeated cleanup SHALL be safe and produce the same Keycloak state. Cleanup SHALL never log a client secret.
 
@@ -838,6 +838,13 @@ Repeated cleanup SHALL be safe and produce the same Keycloak state. Cleanup SHAL
 - AND it SHALL delete those clients and their service-account users through Keycloak client deletion
 - AND normal read operations SHALL exclude the soft-deleted OpenShellGatewayServiceAccounts
 - AND separate non-secret audit events SHALL remain
+
+#### Scenario: OSG-SACC-10.02 -- Orphan cleanup does not remove the client of an in-flight create
+
+- GIVEN a create for `gw-alpha` has created the Keycloak client and is still bootstrapping the default workspace, so its account record is not yet committed
+- WHEN orphan-client reconciliation runs
+- THEN it SHALL wait for the gateway's service-account lock before it judges the client
+- AND after the create commits it SHALL find the account record and leave the client in place
 
 ### Requirement: OSG-SACC-11 -- Secret-Safe Management UI
 
