@@ -1235,6 +1235,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      pull-requests: write
     # Same group as deploy and e2e-openshift: a new commit's deploy cancels this
     # run, and the restore step below still runs.
     concurrency:
@@ -1280,22 +1281,50 @@ jobs:
       - name: Run the upgrade test
         run: scripts/openshell-upgrade-test/run.sh all
 
-      - name: Publish the report
+      # `all` renders the reports on success; render again so a run that
+      # stopped early still gets a comment saying how far it came.
+      - name: Render the reports
+        if: always()
+        run: scripts/openshell-upgrade-test/run.sh report > /dev/null || true
+
+      - name: Publish the report in the job summary
         if: always()
         run: |
           if [[ -f "${UPGRADE_TEST_DIR}/report.md" ]]; then
             cat "${UPGRADE_TEST_DIR}/report.md" >> "${GITHUB_STEP_SUMMARY}"
           fi
 
-      # Only the report and the probe log: snapshots and gateway configs stay
+      # One comment per PR, found by its hidden marker and edited in place.
+      - name: Post the report on the pull request
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          body="${UPGRADE_TEST_DIR}/comment.md"
+          [[ -s "${body}" ]] || exit 0
+          id=$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]")
+                      | select(.body | startswith("<!-- openshell-upgrade-test -->")) | .id' | tail -1)
+          if [[ -n "${id}" ]]; then
+            jq -n --rawfile b "${body}" '{body:$b}' \
+              | gh api -X PATCH "repos/${GH_REPO}/issues/comments/${id}" --input - > /dev/null
+          else
+            jq -n --rawfile b "${body}" '{body:$b}' \
+              | gh api -X POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --input - > /dev/null
+          fi
+
+      # The reports and the probe log only: snapshots and gateway configs stay
       # on the runner, so nothing environment-specific lands in a public artifact.
-      - name: Upload the report
+      - name: Upload the reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: openshell-upgrade-test-${{ github.event.pull_request.number }}
           path: |
+            upgrade-test/report.html
             upgrade-test/report.md
+            upgrade-test/comment.md
             upgrade-test/results.tsv
             upgrade-test/probe.log
           retention-days: 7

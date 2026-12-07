@@ -19,7 +19,8 @@
 #   after         compare the state and exercise the fixtures
 #   current       upgrade the idle gateway with target_bundle=current
 #   reapply       force a reapply with a #token
-#   report        write report.md: each step explained, its checks, and the diffs
+#   report        write report.md (each step explained, its checks, the diffs),
+#                 comment.md (the PR comment) and report.html
 #   all           old, fixtures, before, pending, upgrade, after, current, reapply, report
 #   cleanup       delete the fixtures and restore the original Deployments
 #   purge         cleanup, then remove the worktrees and the state directory
@@ -749,12 +750,40 @@ All files are in \`${d}\`: \`results.tsv\`, \`snap-before/\`, \`snap-pending/\`,
 EOF
 }
 
+# save_render_inputs: the small files render.py reads. Each is optional, so a
+# run that stopped early still renders a comment that says so.
+save_render_inputs() {
+  local d="${UPGRADE_TEST_DIR}" env_name run_url="" MAIN_NS=""
+  # shellcheck disable=SC1091
+  [[ -f "${d}/run" ]] && source "${d}/run"
+  if [[ -n "${UPGRADE_TEST_PR_ENV:-}" ]]; then
+    env_name="${HYPERSHELL_NAMESPACE} (PR environment)"
+  else
+    env_name="$(kubectl config current-context 2>/dev/null) (${UPGRADE_TEST_DRIVER})"
+  fi
+  [[ -n "${GITHUB_RUN_ID:-}" ]] && run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+  jq -n --arg old "${OLD_TAG:-}" --arg new "${NEW_TAG:-}" --arg ob "${OLD_BUNDLE:-}" --arg nb "${NEW_BUNDLE:-}" \
+    --arg env "${env_name}" --arg run "${run_url}" \
+    '{old_tag:$old,new_tag:$new,old_bundle:$ob,new_bundle:$nb,environment:$env,run_url:$run}' > "${d}/facts.json"
+  : > "${d}/config.diff"; : > "${d}/db.diff"; : > "${d}/sandboxes.txt"
+  [[ -f "${RESULTS}" ]] || : > "${RESULTS}"
+  [[ -n "${MAIN_NS}" && -f "${d}/snap-after/gateways.tsv" ]] || return 0
+  diff "${d}/snap-before/config-${MAIN_NS}.toml" "${d}/snap-after/config-${MAIN_NS}.toml" > "${d}/config.diff"
+  diff "${d}/snap-before/db-${GW_MAIN}.txt" "${d}/snap-after/db-${GW_MAIN}.txt" > "${d}/db.diff"
+  awk -F'\t' -v ns="${MAIN_NS}-default" '$1==ns {print $2, $5}' "${d}/snap-after/pods.tsv" > "${d}/sandboxes.txt"
+  return 0
+}
+
+# report: report.md (every step explained, for the job summary), plus the PR
+# comment (comment.md) and the HTML report (report.html) from render.py.
 cmd_report() {
-  load_env
-  [[ -f "${UPGRADE_TEST_DIR}/run" ]] || die "no run recorded; the before phase writes it"
+  [[ -f "${UPGRADE_TEST_DIR}/env" ]] && load_env
+  save_render_inputs
+  python3 "${SCRIPT_DIR}/render.py" "${UPGRADE_TEST_DIR}" || log "WARNING: render.py failed"
+  [[ -f "${UPGRADE_TEST_DIR}/run" ]] || die "no run recorded; the before phase writes it (comment.md says no checks ran)"
   render_report > "${UPGRADE_TEST_DIR}/report.md"
   cat "${UPGRADE_TEST_DIR}/report.md"
-  log "report saved to ${UPGRADE_TEST_DIR}/report.md"
+  log "reports saved: ${UPGRADE_TEST_DIR}/report.md, comment.md, report.html"
   ! grep -q '^FAIL' "${RESULTS}"
 }
 
@@ -963,5 +992,5 @@ case "${phase}" in
   db-dump) db_dump "$@" ;;
   probe-loop) cmd_probe_loop ;;
   status) gateways_table ;;
-  *) sed -n '2,29p' "${BASH_SOURCE[0]}"; exit 2 ;;
+  *) sed -n '2,31p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac

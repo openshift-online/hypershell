@@ -75,8 +75,11 @@ opt-in job `OpenShell upgrade (opt-in)` in `.github/workflows/e2e.yml`.
 5. The job waits for the OpenShift e2e job, so the two never share the
    environment. It then runs `doctor`, `build` and `all` with
    `UPGRADE_TEST_PR_ENV` set, and restores the PR's Deployments at the end.
-6. Read the report in the job summary or the `openshell-upgrade-test-<number>`
-   artifact. Judge it as step 4 says.
+6. Read the result. The job keeps one comment on the PR up to date: the
+   verdict, a line per step, and what a reviewer must judge (new migrations,
+   new gateway settings, failures). The full report is in the job summary, and
+   `report.html` in the `openshell-upgrade-test-<number>` artifact adds a
+   timeline of the client probes. Judge it as step 4 says.
 
 The job takes the base from `UPGRADE_TEST_BASE_REF` (`origin/main`). A push to
 the PR while the job runs cancels it; the restore step still runs.
