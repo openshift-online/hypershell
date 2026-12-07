@@ -1211,3 +1211,96 @@ jobs:
       - name: Destroy unretained environment
         if: always()
         run: bash scripts/ci/teardown-unretained-pr-env.sh
+
+  # Live OpenShell upgrade test (skills/tooling/test-openshell-upgrade/SKILL.md).
+  # Opt-in: the PR must be retained (/pr-extend) and carry the
+  # pr-environment/upgrade-test label when the commit is pushed. It runs after
+  # the OpenShift e2e job, so the two never share the environment. It rolls the
+  # environment back to main's images, creates gateways and sandboxes there,
+  # upgrades them to this PR's images, and restores the PR's Deployments at the
+  # end. Humans have no rights in PR namespaces, so this job is how the skill
+  # reaches them.
+  upgrade-openshift:
+    name: OpenShell upgrade (opt-in)
+    needs: [plan-images, deploy, e2e-openshift]
+    if: >-
+      always() &&
+      needs.deploy.result == 'success' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'pr-environment/pr-extended') &&
+      contains(github.event.pull_request.labels.*.name, 'pr-environment/upgrade-test')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    # Same group as deploy and e2e-openshift: a new commit's deploy cancels this
+    # run, and the restore step below still runs.
+    concurrency:
+      group: pr-env-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      KUBECONFIG: ${{ github.workspace }}/.kube/config
+      UPGRADE_TEST_PR_ENV: ${{ github.event.pull_request.number }}
+      UPGRADE_TEST_DIR: ${{ github.workspace }}/upgrade-test
+      UPGRADE_TEST_BASE_REF: origin/main
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Resolve OpenShift namespace
+        run: bash scripts/ci/resolve-openshift-namespace.sh
+
+      - name: Install oc
+        run: |
+          mkdir -p "$(dirname "${KUBECONFIG}")"
+          curl -LsS https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz \
+            | sudo tar -xz -C /usr/local/bin oc kubectl
+          oc version --client
+
+      - name: Log in to the target cluster
+        uses: ./.github/actions/openshift-cluster-login
+        with:
+          role-arn: ${{ env.PR_ENV_AWS_ROLE_ARN }}
+
+      - name: Check that the environment is up
+        run: bash scripts/ci/pr-env-is-up.sh
+
+      - name: Preflight
+        run: scripts/openshell-upgrade-test/run.sh doctor
+
+      - name: Prepare both stacks
+        run: scripts/openshell-upgrade-test/run.sh build --new-ref HEAD --base-ref "${UPGRADE_TEST_BASE_REF}"
+
+      - name: Run the upgrade test
+        run: scripts/openshell-upgrade-test/run.sh all
+
+      - name: Publish the report
+        if: always()
+        run: |
+          if [[ -f "${UPGRADE_TEST_DIR}/report.md" ]]; then
+            cat "${UPGRADE_TEST_DIR}/report.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      # Only the report and the probe log: snapshots and gateway configs stay
+      # on the runner, so nothing environment-specific lands in a public artifact.
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openshell-upgrade-test-${{ github.event.pull_request.number }}
+          path: |
+            upgrade-test/report.md
+            upgrade-test/results.tsv
+            upgrade-test/probe.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Restore the environment
+        if: always()
+        run: scripts/openshell-upgrade-test/run.sh cleanup

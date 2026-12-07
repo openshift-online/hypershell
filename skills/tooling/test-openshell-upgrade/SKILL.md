@@ -56,6 +56,36 @@ keep credentials out of the repository and out of your replies.
 
 Done when `doctor` ends with `doctor: ready`.
 
+#### On the PR's own OpenShift environment
+
+An origin PR that changes runtime paths gets an ephemeral OpenShift environment,
+namespace `hypershell-ci-pr-<number>` on the shared CI cluster
+(`specs/platform/ephemeral-pr-environments.spec.md`). It is the best place to
+run this test for a PR: real OpenShift nodes, the PR's own CI images, and no
+build on your machine.
+
+People cannot run the test there by hand. Only CI's service account has rights
+in those namespaces; a personal `oc login` sees none of them. So CI runs it: the
+opt-in job `OpenShell upgrade (opt-in)` in `.github/workflows/e2e.yml`.
+
+1. Ask the user before posting on the PR. Posting is their call.
+2. Comment `/pr-extend` on the PR. The job runs only on a retained environment.
+3. Add the label `pr-environment/upgrade-test` to the PR.
+4. Push a commit, or re-run the E2E workflow. The label is read when a run starts.
+5. The job waits for the OpenShift e2e job, so the two never share the
+   environment. It then runs `doctor`, `build` and `all` with
+   `UPGRADE_TEST_PR_ENV` set, and restores the PR's Deployments at the end.
+6. Read the report in the job summary or the `openshell-upgrade-test-<number>`
+   artifact. Judge it as step 4 says.
+
+The job takes the base from `UPGRADE_TEST_BASE_REF` (`origin/main`). A push to
+the PR while the job runs cancels it; the restore step still runs.
+
+With `UPGRADE_TEST_PR_ENV=<number>`, the scripts read the API URL, the Keycloak
+issuer and the seeded `admin` test user from the environment, and `build` takes
+the images described in step 2. A person with namespace admin there can run the
+same phases from a shell.
+
 ### 2. Prepare both stacks
 
 ```bash
@@ -65,8 +95,11 @@ scripts/openshell-upgrade-test/run.sh build --pr <number>
 Use `--new-ref <ref>` for a local branch, and `--base-ref` when the base is not
 `origin/main`.
 
-On Kind this builds the images and loads them into the cluster. Any other
-cluster must pull them from a registry, so pass the four images yourself:
+On Kind this builds the images and loads them into the cluster. On a PR
+environment it builds nothing: the new images are the ones CI deployed there,
+and the old images are main's Konflux builds for the base commit, picked the way
+CI picks them. Any other cluster must pull them from a registry, so pass the
+four images yourself:
 `--old-controller-image`, `--new-controller-image`, `--old-api-image`,
 `--new-api-image`. For a PR these are the CI images of the base commit and of
 the PR. The script cannot verify that an image matches its commit; you must.
@@ -171,6 +204,9 @@ uses, so the name is known before that controller runs.
   the gateway serves.
 - A reapply shows the gateway as `Provisioning` for a few seconds although its
   pod is not replaced.
+- On OpenShift the chart's `certgen` service account is recreated by an upgrade,
+  so the cluster issues it a new registry pull secret (`*-dockercfg-*`). The
+  secrets check lists such secrets as re-issued and does not fail on them.
 
 ## Where to look
 
@@ -197,8 +233,6 @@ uses, so the name is known before that controller runs.
 - On Kind, sandbox service URLs do not route, on either version. Kind is also one
   node of plain Kubernetes: Routes, SCCs, storage classes and multi-cluster
   placement are not exercised there.
-- Only the Kind path runs regularly. The inputs for other clusters were
-  exercised against Kind with every default overridden, not against OpenShift.
-  Expect to fix something on the first real OpenShift run, and fold it back here.
-- A PR's ephemeral OpenShift environment starts on the PR build. To use it, roll
-  it back to the base first: `build` with the four images, then `all`.
+- The PR environment runs the images CI built from the PR head, while the new
+  stack's pins come from the base with the PR merged in. They differ only when
+  the PR is behind its base on the same files.

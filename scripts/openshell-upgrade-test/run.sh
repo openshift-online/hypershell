@@ -9,7 +9,8 @@
 #         [--old-controller-image <ref> --new-controller-image <ref>
 #          --old-api-image <ref> --new-api-image <ref>]
 #                 prepare the old stack (base) and the new stack (base + change);
-#                 builds and loads images on Kind, or records the given ones
+#                 builds and loads images on Kind, finds them on a PR
+#                 environment, or records the given ones
 #   old           roll the old stack in and start a fresh result log
 #   fixtures      create the test gateways, sandboxes and credential
 #   before        record the state before the upgrade
@@ -56,6 +57,34 @@ build_image() { # build_image <tag> <dockerfile> <context> [build args...]
 }
 
 openshell_tag() { ( source "$1/OPENSHELL_VERSION" && echo "${OPENSHELL_TAG}" ); }
+
+# Where Konflux pushes the images of every main commit that changes a component.
+KONFLUX_REGISTRY=quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main
+
+# main_image <worktree> <image name> <paths...>: the Konflux image of the last
+# commit in that worktree's history that changed the component. The same rule CI
+# uses to pick main's image for a component a pull request does not change.
+main_image() {
+  local wt=$1 name=$2 sha ref
+  shift 2
+  sha=$(git -C "${wt}" log -1 --format=%H HEAD -- "$@")
+  [[ -n "${sha}" ]] || return 1
+  ref="${KONFLUX_REGISTRY}/${name}:${sha}"
+  skopeo inspect --raw "docker://${ref}" >/dev/null 2>&1 || return 1
+  echo "${ref}"
+}
+
+# deployed_image <deployment> <container>: the image that runs now. Before the
+# first roll that is what CI deployed; after it, the saved original.
+deployed_image() {
+  local f="${UPGRADE_TEST_DIR}/orig-$1.json"
+  if [[ -f "${f}" ]]; then
+    jq -r --arg c "$2" '.spec.template.spec.containers[] | select(.name==$c) | .image' "${f}"
+  else
+    kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy "$1" -o json \
+      | jq -r --arg c "$2" '.spec.template.spec.containers[] | select(.name==$c) | .image'
+  fi
+}
 
 cmd_build() {
   local pr="" new_ref="" base_ref="origin/main"
@@ -145,6 +174,25 @@ cmd_build() {
       "${new_wt}/components/api-server" --build-arg "GIT_VERSION=upgrade-test-new"
     build_image "${old_cp_image}" "${old_wt}/components/control-plane/Dockerfile" "${old_wt}" --build-arg "OPENSHELL_TAG=${old_tag}"
     build_image "${new_cp_image}" "${new_wt}/components/control-plane/Dockerfile" "${new_wt}" --build-arg "OPENSHELL_TAG=${new_tag}"
+  elif [[ "${UPGRADE_TEST_DRIVER}" == openshift-pr ]]; then
+    # CI built the pull request's images and swapped them in; the environment
+    # runs them now. The old images are main's Konflux builds at the base.
+    command -v skopeo >/dev/null || die "skopeo is needed to find the base images; install it or pass the four --*-image options"
+    new_cp_image=$(deployed_image hypershell-controller controller)
+    new_api=$(deployed_image hypershell-api-server api-server)
+    [[ -n "${new_cp_image}" && -n "${new_api}" ]] || die "cannot read the images the PR environment runs"
+    old_cp_image=$(main_image "${old_wt}" hypershell-control-plane-main \
+      components/control-plane Dockerfile .tekton/hypershell-control-plane-main-push.yaml) \
+      || die "no Konflux controller image for the base; pass the four --*-image options"
+    old_api=$(main_image "${old_wt}" hypershell-api-server-main \
+      components/api-server .tekton/hypershell-api-server-main-push.yaml deploy pipelines/release-bundle \
+      scripts/release_bundle.py scripts/render_release_bundle_pipeline.py tests/e2e) \
+      || die "no Konflux API server image for the base; pass the four --*-image options"
+    log "new images: the ones the PR environment runs (${new_cp_image}, ${new_api})"
+    log "old images: main's Konflux builds at the base (${old_cp_image}, ${old_api})"
+    if [[ -n "${pr}" && "${pr}" != "${UPGRADE_TEST_PR_ENV}" ]]; then
+      log "WARNING: building PR ${pr} but the environment belongs to PR ${UPGRADE_TEST_PR_ENV}; its images are that PR's"
+    fi
   else
     die "this cluster is not Kind, so images cannot be loaded into it; pass the four --*-image options with images it can pull"
   fi
@@ -257,7 +305,7 @@ cmd_fixtures() {
   local n
   for n in "${GW_MAIN}" "${GW_IDLE}"; do
     [[ -n "$(gwjson "${n}")" ]] && continue
-    api POST /gateways -d "$(jq -n --arg n "${n}" --arg p "${UPGRADE_TEST_PLACEMENT}" '{name:$n,placement:{selector:[$p]}}')" \
+    api POST /gateways -d "$(jq -n --arg n "${n}" --arg p "$(placement)" '{name:$n,placement:{selector:[$p]}}')" \
       | jq -c '{name,namespace,reason}' >&2
   done
   for n in "${GW_MAIN}" "${GW_IDLE}"; do
@@ -265,11 +313,14 @@ cmd_fixtures() {
       || die "gateway ${n} did not become Running with a reported version"
   done
 
-  kubectl create ns "${ECHO_NS}" >/dev/null 2>&1
+  if ! kubectl get ns "${ECHO_NS}" >/dev/null 2>&1; then
+    kubectl create ns "${ECHO_NS}" >/dev/null || die "cannot create namespace ${ECHO_NS}"
+    touch "${UPGRADE_TEST_DIR}/created-echo-ns"
+  fi
   kubectl apply -f - >&2 <<EOF
 apiVersion: v1
 kind: Pod
-metadata: {name: echo, namespace: ${ECHO_NS}, labels: {app: echo}}
+metadata: {name: up-echo, namespace: ${ECHO_NS}, labels: {app: up-echo}}
 spec:
   securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
   containers:
@@ -288,10 +339,10 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: echo, namespace: ${ECHO_NS}}
-spec: {selector: {app: echo}, ports: [{port: 8080, targetPort: 8080}]}
+metadata: {name: up-echo, namespace: ${ECHO_NS}}
+spec: {selector: {app: up-echo}, ports: [{port: 8080, targetPort: 8080}]}
 EOF
-  kubectl -n "${ECHO_NS}" wait --for=condition=Ready pod/echo --timeout=180s >&2 || die "echo pod not ready"
+  kubectl -n "${ECHO_NS}" wait --for=condition=Ready pod/up-echo --timeout=180s >&2 || die "echo pod not ready"
 
   cat > "${WORK}/up-echo.yaml" <<EOF
 id: up-echo
@@ -306,7 +357,7 @@ credentials:
     auth_style: bearer
     header_name: authorization
 endpoints:
-  - host: echo.${ECHO_NS}.svc.cluster.local
+  - host: up-echo.${ECHO_NS}.svc.cluster.local
     port: 8080
     protocol: rest
     access: read-only
@@ -385,7 +436,7 @@ cmd_pending() {
   check pending "gateway pod untouched" "$([[ "$(gateway_pod_uid "${ns}")" == "${uid0}" ]]; echo $?)" "${uid0}"
   check pending "gateway still serves" \
     "$(osh "${GW_MAIN}" status 2>&1 | grep -q Connected; echo $?)" "phase $(gwfield "${GW_MAIN}" .phase)"
-  check pending "nothing else changed in the cluster" \
+  check pending "nothing else changed in the environment" \
     "$(diff -q <(cat "${UPGRADE_TEST_DIR}"/snap-before/{pods,secrets,helm}.tsv) <(cat "${UPGRADE_TEST_DIR}"/snap-pending/{pods,secrets,helm}.tsv) >/dev/null; echo $?)" \
     "pods, secrets and Helm releases of every gateway"
 }
@@ -437,16 +488,24 @@ cmd_after() {
   load_env
   snapshot after
   verify after
-  local d="${UPGRADE_TEST_DIR}" ns out dbb dba
+  local d="${UPGRADE_TEST_DIR}" ns out dbb dba changed reissued
   ns=$(gwfield "${GW_MAIN}" .namespace)
   dbb="${d}/snap-before/db-${GW_MAIN}.txt" dba="${d}/snap-after/db-${GW_MAIN}.txt"
 
   check after "users see the same sandboxes, providers and data" \
     "$(diff -q "${d}/verify-before.txt" "${d}/verify-after.txt" >/dev/null; echo $?)" \
     "$(diff "${d}/verify-before.txt" "${d}/verify-after.txt" | grep -c '^[<>]') changed lines"
-  check after "secrets were not regenerated" \
-    "$(diff -q <(grep "^${ns}" "${d}/snap-before/secrets.tsv") <(grep "^${ns}" "${d}/snap-after/secrets.tsv") >/dev/null; echo $?)" \
-    "$(grep -c "^${ns}" "${d}/snap-after/secrets.tsv") secrets"
+  # The gateway's own namespace only; the sandbox namespace gains secrets with
+  # every new sandbox. Secrets the cluster issues for service accounts (OpenShift
+  # registry pull secrets, token secrets) are re-issued when the chart recreates
+  # a service account; they hold no gateway data, so they are listed, not failed.
+  changed=$(diff <(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-before/secrets.tsv") \
+    <(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-after/secrets.tsv") \
+    | awk -F'\t' '/^[<>]/ {sub(/^[<>] /, ""); print $4 "\t" $2}' | sort -u)
+  reissued=$(awk -F'\t' '$1 ~ /^kubernetes.io\/(dockercfg|service-account-token)$/ {print $2}' <<<"${changed}" | paste -sd, -)
+  changed=$(awk -F'\t' '$1 != "" && $1 !~ /^kubernetes.io\/(dockercfg|service-account-token)$/ {print $2 " (" $1 ")"}' <<<"${changed}" | paste -sd, -)
+  check after "secrets were not regenerated" "$([[ -z "${changed}" ]]; echo $?)" \
+    "$(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-after/secrets.tsv" | wc -l | tr -d ' ') secrets${changed:+; changed: ${changed}}${reissued:+; re-issued by the cluster: ${reissued}}"
   check after "gateway pod runs the new image without restarts" \
     "$(awk -F'\t' -v ns="${ns}" -v t=":${NEW_TAG}" '$1==ns && $2 ~ /^openshell-gateway-/ && $4=="0" && index($5,t) {ok=1} END {exit !ok}' "${d}/snap-after/pods.tsv"; echo $?)" \
     "$(awk -F'\t' -v ns="${ns}" '$1==ns && $2 ~ /^openshell-gateway-/ {print "restarts=" $4, $5}' "${d}/snap-after/pods.tsv")"
@@ -474,7 +533,7 @@ cmd_after() {
   out=""
   for _ in $(seq 1 30); do
     out=$(osh "${GW_MAIN}" sandbox exec -n s-new -- sh -c \
-      "curl -s -m 10 -H \"Authorization: Bearer \$ECHO_PASSWORD\" http://echo.${ECHO_NS}.svc.cluster.local:8080/" 2>&1 | quiet | tail -1)
+      "curl -s -m 10 -H \"Authorization: Bearer \$ECHO_PASSWORD\" http://up-echo.${ECHO_NS}.svc.cluster.local:8080/" 2>&1 | quiet | tail -1)
     [[ "${out}" == "auth=Bearer ${ECHO_SECRET}" ]] && break
     sleep 5
   done
@@ -717,7 +776,12 @@ cmd_cleanup() {
   for ns in ${namespaces[@]+"${namespaces[@]}"}; do
     kubectl wait --for=delete "ns/${ns}" --timeout=300s >&2 || log "WARNING: namespace ${ns} is still terminating"
   done
-  kubectl delete ns "${ECHO_NS}" --ignore-not-found --wait=false >&2
+  if [[ -f "${UPGRADE_TEST_DIR}/created-echo-ns" ]]; then
+    kubectl delete ns "${ECHO_NS}" --ignore-not-found --wait=false >&2
+    rm -f "${UPGRADE_TEST_DIR}/created-echo-ns"
+  else
+    kubectl -n "${ECHO_NS}" delete pod/up-echo service/up-echo --ignore-not-found --wait=false >&2
+  fi
   restore_originals
   log "fixtures removed, original Deployments restored"
 }
@@ -736,7 +800,7 @@ cmd_purge() {
 
 # Read-only preflight. Prints one line per need and fails if any is unmet.
 cmd_doctor() {
-  local bad=0 t code ctx d mode
+  local bad=0 t code ctx d mode p
   ok() { printf 'ok    %s\n' "$*"; }
   no() { printf 'FAIL  %s\n' "$*"; bad=1; }
   can() { kubectl auth can-i "$@" >/dev/null 2>&1; }
@@ -757,17 +821,31 @@ cmd_doctor() {
   for d in "${DEPLOYMENTS[@]}"; do
     if ! kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy "${d}" >/dev/null 2>&1; then
       no "Deployment ${d} not found"
+    # Argo CD and Flux revert a swap. A managed-by label alone does not:
+    # `make openshift-up` stamps managed-by=hypershell-lifecycle to mark what
+    # it owns, and nothing reconciles from it.
     elif kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy "${d}" -o json | jq -e '
-        ((.metadata.labels // {}) + (.metadata.annotations // {})) | keys
-        | any(test("argocd.argoproj.io|kustomize.toolkit.fluxcd.io|app.kubernetes.io/managed-by"))' >/dev/null; then
+        ((.metadata.labels // {}) + (.metadata.annotations // {}))
+        | (keys | any(test("argocd.argoproj.io|fluxcd.io")))
+          or ((.["app.kubernetes.io/managed-by"] // "") | test("(?i)argo|flux"))' >/dev/null; then
       no "Deployment ${d} is owned by a GitOps or packaging tool, which would revert the swap; use a cluster nobody else reconciles"
     else
       ok "Deployment ${d} exists and nothing else reconciles it"
     fi
   done
   if can patch deployments -n "${HYPERSHELL_NAMESPACE}"; then ok "may patch Deployments in ${HYPERSHELL_NAMESPACE}"; else no "may not patch Deployments in ${HYPERSHELL_NAMESPACE}"; fi
-  if can get secrets -A && can get pods -A && can get configmaps -A; then ok "may read pods, secrets and configmaps of every gateway"; else no "may not read pods, secrets and configmaps in all namespaces"; fi
-  if can create namespaces; then ok "may create the ${ECHO_NS} namespace"; else no "may not create namespaces (needed for ${ECHO_NS})"; fi
+  if can get secrets -A && can get pods -A && can get configmaps -A; then
+    ok "may read pods, secrets and configmaps in every namespace"
+  else
+    echo "warn  may not read every namespace; the test needs pods, secrets and configmaps in the gateway namespaces it creates"
+  fi
+  if kubectl get ns "${ECHO_NS}" >/dev/null 2>&1; then
+    ok "namespace ${ECHO_NS} exists"
+  elif can create namespaces; then
+    ok "may create the ${ECHO_NS} namespace"
+  else
+    no "may not create namespaces (needed for ${ECHO_NS}; set UPGRADE_TEST_ECHO_NAMESPACE to one you may use)"
+  fi
 
   echo "# identity"
   if [[ -z "${UPGRADE_TEST_API_URL}" ]]; then
@@ -789,13 +867,14 @@ cmd_doctor() {
       else
         echo "warn  could not see platform:admin in the token; setting target_bundle may be refused"
       fi
-      if [[ -z "${UPGRADE_TEST_PLACEMENT}" ]]; then
-        no "UPGRADE_TEST_PLACEMENT is not set (a capability of the cluster that should host the test gateways)"
-      elif api GET /managed_clusters 2>/dev/null | jq -e --arg p "${UPGRADE_TEST_PLACEMENT}" \
+      p=$(placement)
+      if [[ -z "${p}" ]]; then
+        no "UPGRADE_TEST_PLACEMENT is not set and more than one cluster is registered (set a capability of the cluster that should host the test gateways)"
+      elif api GET /managed_clusters 2>/dev/null | jq -e --arg p "${p}" \
         '[.items[]? | select((.capabilities // []) | index($p))] | length > 0' >/dev/null; then
-        ok "a registered cluster offers ${UPGRADE_TEST_PLACEMENT}"
+        ok "a registered cluster offers ${p}"
       else
-        no "no registered cluster offers the capability ${UPGRADE_TEST_PLACEMENT}"
+        no "no registered cluster offers the capability ${p}"
       fi
       for d in "${GW_MAIN}" "${GW_IDLE}"; do
         [[ -z "$(gwjson "${d}")" ]] || echo "warn  gateway ${d} already exists; the test will reuse it (run cleanup for a fresh start)"
@@ -820,6 +899,12 @@ cmd_doctor() {
   if [[ -f "${UPGRADE_TEST_DIR}/env" ]]; then
     load_env
     ok "stacks recorded: ${OLD_TAG} (${OLD_CONTROLLER_IMAGE}) -> ${NEW_TAG} (${NEW_CONTROLLER_IMAGE})"
+  elif [[ "${UPGRADE_TEST_DRIVER}" == openshift-pr ]]; then
+    if command -v skopeo >/dev/null; then
+      ok "build will use the images of PR environment ${UPGRADE_TEST_PR_ENV} and main's Konflux images for the base"
+    else
+      no "skopeo is not installed (build needs it to find main's Konflux images)"
+    fi
   elif [[ "${UPGRADE_TEST_DRIVER}" == kind ]]; then
     if kind get clusters 2>/dev/null | grep -qx "${KIND_CLUSTER_NAME}"; then
       ok "build will load images into Kind cluster ${KIND_CLUSTER_NAME}"

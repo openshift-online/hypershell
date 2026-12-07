@@ -7,8 +7,14 @@
 # and name it in UPGRADE_TEST_CONFIG. `run.sh doctor` checks them all.
 #
 #   KUBECONFIG / current context   cluster access; nothing else selects the cluster
+#   UPGRADE_TEST_PR_ENV            number of a pull request whose ephemeral OpenShift
+#                                  environment (hypershell-ci-pr-<number>) is the
+#                                  cluster. Sets the driver to openshift-pr, which reads
+#                                  the namespace, API, issuer, admin login and the new
+#                                  images from that environment
 #   HYPERSHELL_NAMESPACE           namespace of the API server and controller
-#   UPGRADE_TEST_DRIVER            kind | generic (default: kind when the context is kind-*)
+#   UPGRADE_TEST_DRIVER            kind | openshift-pr | generic (default: kind when the
+#                                  context is kind-*)
 #   UPGRADE_TEST_API_URL           HyperShell API base URL
 #   UPGRADE_TEST_OIDC_ISSUER       issuer that signs platform tokens
 #   UPGRADE_TEST_OIDC_CLIENT_ID    client for the platform token
@@ -16,7 +22,12 @@
 #   UPGRADE_TEST_TOKEN_COMMAND     instead of the password grant: a command that
 #                                  prints a token; called as <command> <issuer> <client id>
 #   UPGRADE_TEST_INSECURE_TLS      true | false: accept self-signed endpoints
-#   UPGRADE_TEST_PLACEMENT         capability the test gateways are placed by
+#   UPGRADE_TEST_PLACEMENT         capability the test gateways are placed by (default:
+#                                  the first capability, when exactly one cluster is registered)
+#   UPGRADE_TEST_ECHO_NAMESPACE    namespace of the echo endpoint fixture (default up-echo;
+#                                  the platform namespace on a PR environment, where the
+#                                  test may not create namespaces). The test deletes the
+#                                  namespace only if it created it
 #   UPGRADE_TEST_CLI               container | local (an `openshell` on PATH)
 #   UPGRADE_TEST_CLI_IMAGE         CLI image repository for container mode
 #   UPGRADE_TEST_CLI_RUN_ARGS      extra container-engine arguments for the CLI
@@ -33,6 +44,10 @@ if [[ -n "${UPGRADE_TEST_CONFIG:-}" ]]; then
 fi
 
 : "${UPGRADE_TEST_DIR:=${HOME}/.cache/hypershell-upgrade-test}"
+if [[ -n "${UPGRADE_TEST_PR_ENV:-}" ]]; then
+  UPGRADE_TEST_DRIVER=openshift-pr
+  : "${HYPERSHELL_NAMESPACE:=hypershell-ci-pr-${UPGRADE_TEST_PR_ENV}}"
+fi
 : "${HYPERSHELL_NAMESPACE:=${KIND_NAMESPACE:-hypershell-system}}"
 : "${CONTAINER_ENGINE:=$(command -v podman 2>/dev/null || command -v docker 2>/dev/null || echo podman)}"
 if [[ -z "${UPGRADE_TEST_DRIVER:-}" ]]; then
@@ -51,6 +66,28 @@ if [[ "${UPGRADE_TEST_DRIVER}" == kind ]]; then
   : "${UPGRADE_TEST_PASSWORD:=admin}"
   : "${UPGRADE_TEST_INSECURE_TLS:=true}"
   : "${UPGRADE_TEST_PLACEMENT:=provider/kind}"
+fi
+if [[ "${UPGRADE_TEST_DRIVER}" == openshift-pr ]]; then
+  # A PR environment is the platform namespace plus <namespace>-keycloak. CI
+  # deploys both with trusted Route certificates and seeds an admin test user
+  # whose password is in a Secret there. The password stays in this process.
+  PR_KEYCLOAK_NAMESPACE="${HYPERSHELL_NAMESPACE}-keycloak"
+  route_url() { # route_url <namespace> <route>: https://<host>, or nothing
+    local host
+    host=$(kubectl -n "$1" get route "$2" -o jsonpath='{.spec.host}' 2>/dev/null)
+    [[ -n "${host}" ]] && echo "https://${host}"
+  }
+  [[ -n "${UPGRADE_TEST_API_URL:-}" ]] || UPGRADE_TEST_API_URL=$(route_url "${HYPERSHELL_NAMESPACE}" hypershell-api)
+  if [[ -z "${UPGRADE_TEST_OIDC_ISSUER:-}" ]]; then
+    UPGRADE_TEST_OIDC_ISSUER=$(route_url "${PR_KEYCLOAK_NAMESPACE}" keycloak)
+    [[ -n "${UPGRADE_TEST_OIDC_ISSUER}" ]] && UPGRADE_TEST_OIDC_ISSUER+=/realms/hypershell
+  fi
+  : "${UPGRADE_TEST_USER:=admin}"
+  if [[ -z "${UPGRADE_TEST_PASSWORD:-}" && -z "${UPGRADE_TEST_TOKEN_COMMAND:-}" ]]; then
+    UPGRADE_TEST_PASSWORD=$(kubectl -n "${PR_KEYCLOAK_NAMESPACE}" get secret hypershell-e2e-test-users \
+      -o jsonpath="{.data.${UPGRADE_TEST_USER}}" 2>/dev/null | base64 -d 2>/dev/null)
+  fi
+  : "${UPGRADE_TEST_ECHO_NAMESPACE:=${HYPERSHELL_NAMESPACE}}"
 fi
 : "${UPGRADE_TEST_API_URL:=}"
 : "${UPGRADE_TEST_OIDC_ISSUER:=}"
@@ -73,7 +110,7 @@ CURL_TLS=()
 # Fixture names. The test owns these and nothing else.
 GW_MAIN=up-plain      # upgraded through a target bundle; carries the sandboxes
 GW_IDLE=up-idle       # no target: must stay behind until asked
-ECHO_NS=up-echo
+ECHO_NS=${UPGRADE_TEST_ECHO_NAMESPACE:-up-echo}
 ECHO_SECRET=upgrade-secret-123
 : "${UPGRADE_TEST_EGRESS_HOST:=www.redhat.com}"
 : "${UPGRADE_TEST_DENIED_HOST:=www.example.com}"
@@ -142,6 +179,29 @@ wait_gw() {
     sleep 3
   done
   return 1
+}
+
+# placement: the capability the test gateways ask for. Without an input, the
+# first capability of the only registered cluster; nothing when that is unclear.
+placement() {
+  if [[ -n "${UPGRADE_TEST_PLACEMENT}" ]]; then
+    echo "${UPGRADE_TEST_PLACEMENT}"
+    return
+  fi
+  api GET /managed_clusters 2>/dev/null \
+    | jq -r 'if (.items|length)==1 then (.items[0].capabilities // [])[0] // empty else empty end'
+}
+
+# env_namespaces [gateways|all]: the namespaces of this environment's gateways,
+# and with "all" also their sandbox namespaces. Snapshots read only these, so
+# other environments on a shared cluster never show up as changes.
+env_namespaces() {
+  local ns
+  for ns in $(api GET /gateways | jq -r '.items[].namespace // empty' | sort -u); do
+    kubectl get ns "${ns}" >/dev/null 2>&1 && echo "${ns}"
+    [[ "${1:-all}" == all ]] && kubectl get ns "${ns}-default" >/dev/null 2>&1 && echo "${ns}-default"
+  done
+  return 0
 }
 
 set_target() { # set_target <gateway name> <target_bundle value>
@@ -299,17 +359,22 @@ snapshot() {
   rm -rf "${d}"
   mkdir -p "${d}"
   gateways_table > "${d}/gateways.tsv"
-  kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.namespace|startswith("openshell-"))
-    | select(.metadata.name|startswith("up-psql-")|not)
-    | [.metadata.namespace,.metadata.name,.metadata.uid,
-       ([.status.containerStatuses[]?.restartCount]|add|tostring),
-       ([.spec.containers[].image]|join(","))] | @tsv' | sort > "${d}/pods.tsv"
-  kubectl get secret -A -o json | jq -r '.items[] | select(.metadata.namespace|startswith("openshell-"))
-    | select(.type!="helm.sh/release.v1")
-    | [.metadata.namespace,.metadata.name,.metadata.resourceVersion] | @tsv' | sort > "${d}/secrets.tsv"
-  kubectl get secret -A -l owner=helm -o json | jq -r '.items[]
-    | [.metadata.namespace,.metadata.name,.metadata.labels.status] | @tsv' | sort > "${d}/helm.tsv"
-  for ns in $(kubectl get ns -o name | sed 's#namespace/##' | grep -E '^openshell-[0-9a-f]+$'); do
+  for ns in $(env_namespaces all); do
+    kubectl -n "${ns}" get pods -o json | jq -r '.items[]
+      | select(.metadata.name|startswith("up-psql-")|not)
+      | [.metadata.namespace,.metadata.name,.metadata.uid,
+         ([.status.containerStatuses[]?.restartCount]|add|tostring),
+         ([.spec.containers[].image]|join(","))] | @tsv'
+  done | sort > "${d}/pods.tsv"
+  for ns in $(env_namespaces all); do
+    kubectl -n "${ns}" get secret -o json | jq -r '.items[] | select(.type!="helm.sh/release.v1")
+      | [.metadata.namespace,.metadata.name,.metadata.resourceVersion,.type] | @tsv'
+  done | sort > "${d}/secrets.tsv"
+  for ns in $(env_namespaces gateways); do
+    kubectl -n "${ns}" get secret -l owner=helm -o json | jq -r '.items[]
+      | [.metadata.namespace,.metadata.name,.metadata.labels.status] | @tsv'
+  done | sort > "${d}/helm.tsv"
+  for ns in $(env_namespaces gateways); do
     kubectl -n "${ns}" get cm openshell-gateway-config -o json 2>/dev/null \
       | jq -r '.data|to_entries[]|.value' > "${d}/config-${ns}.toml"
   done
@@ -333,7 +398,7 @@ verify() {
     echo "## s-cred injection"
     osh "${GW_MAIN}" sandbox exec -n s-cred -- sh -c "cat /sandbox/marker.txt; \
       case \"\$ECHO_PASSWORD\" in *${ECHO_SECRET}*) echo env=LEAKED ;; openshell:resolve:*) echo env=placeholder ;; *) echo env=other ;; esac; \
-      curl -s -m 10 -H \"Authorization: Bearer \$ECHO_PASSWORD\" http://echo.${ECHO_NS}.svc.cluster.local:8080/" 2>&1 \
+      curl -s -m 10 -H \"Authorization: Bearer \$ECHO_PASSWORD\" http://up-echo.${ECHO_NS}.svc.cluster.local:8080/" 2>&1 \
       | quiet | grep -v 'cannot find name'
     echo "## running sandbox pods (name uid)"
     kubectl -n "${ns}-default" get pods -o json \
