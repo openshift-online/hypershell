@@ -185,6 +185,7 @@ func (e *RestoreEngine) update(ctx context.Context, r *pb.GatewayRestore, req *p
 
 // setFailed fails a restore that has changed nothing (GTW-BKP-10).
 func (e *RestoreEngine) setFailed(ctx context.Context, r *pb.GatewayRestore, message string) error {
+	e.redriveDone(r.GetMetadata().GetId())
 	return e.update(ctx, r, &pb.UpdateGatewayRestoreStatusRequest{
 		Phase: RestorePhaseFailed, Message: message, CompletedAt: timestamppb.New(e.Settings.now()),
 	})
@@ -710,6 +711,7 @@ func parseSandboxes(s string) []backupcontract.Sandbox {
 func (e *RestoreEngine) failAfterReactivation(ctx context.Context, run *restoreRun, step string, cause error) error {
 	r := run.r
 	restoreID, gatewayID := r.GetMetadata().GetId(), r.GetGatewayId()
+	e.redriveDone(restoreID)
 	e.Hold.Hold(gatewayID, restoreID)
 	message := fmt.Sprintf("restore failed at %s: %v; %s", step, cause, heldNote)
 	var errs []error
