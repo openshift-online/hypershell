@@ -196,6 +196,7 @@ func (d *Delivery) resolvePromotion(ctx context.Context, h *envHistory, i int, e
 				return err.Error()
 			}
 			// Read once: runs that do not show the pass leave the time unknown.
+			runs = envGateRuns(runs, keys, env.Branch)
 			if o, _ := gateOutcome(runs, keys); o == OutcomePassed {
 				p.gatesAt, p.rerun = gateTimes(runs, keys)
 			}
@@ -210,6 +211,7 @@ func (d *Delivery) resolvePromotion(ctx context.Context, h *envHistory, i int, e
 	if err != nil {
 		return err.Error()
 	}
+	runs = envGateRuns(runs, keys, env.Branch)
 	p.outcome, p.gate = gateOutcome(runs, keys)
 	if p.outcome == OutcomePassed {
 		p.gatesAt, p.rerun = gateTimes(runs, keys)
@@ -282,6 +284,89 @@ func latestRuns(runs []CheckRun) (map[string]CheckRun, map[string]int) {
 		}
 	}
 	return byName, count
+}
+
+// capGatesByDependents bounds each passed promotion's gate time by the
+// dependents' promotions of the same bundle: an environment that depends on
+// another promotes a bundle only after the other's gates passed for it, so its
+// earliest promotion of the bundle after this one is the latest the gates can
+// have passed. Gate check runs are updated in place, so a gate re-posted later
+// can hide its first pass (FLT-DLV-08). history is a snapshot; it is changed
+// in place.
+func capGatesByDependents(history map[string][]histPromotion, promo *PromotionPayload) {
+	if promo == nil {
+		return
+	}
+	dependents := map[string][]string{}
+	for key, env := range promo.Environments {
+		for _, dep := range env.DependsOn {
+			dependents[dep] = append(dependents[dep], key)
+		}
+	}
+	for key, promos := range history {
+		for i := range promos {
+			p := &promos[i]
+			if p.gatesAt == "" || p.digest == "" {
+				continue
+			}
+			merged, ok1 := parseTime(p.MergedAt)
+			gates, ok2 := parseTime(p.gatesAt)
+			if !ok1 || !ok2 {
+				continue
+			}
+			capped := false
+			for _, dep := range dependents[key] {
+				for _, q := range history[dep] {
+					t, ok := parseTime(q.MergedAt)
+					if ok && q.digest == p.digest && !t.Before(merged) && t.Before(gates) {
+						gates, capped = t, true
+					}
+				}
+			}
+			if capped {
+				p.gatesAt = gates.UTC().Format(time.RFC3339)
+			}
+		}
+	}
+}
+
+// envGateRuns keeps, for each gate key, the promoter's own gate runs for the
+// environment: the check runs named "<key>/<branch>", such as
+// "argocd-health/env/hyp0", under the key's name. A gate without such runs
+// keeps the runs named after the key. The runs named after the key alone are
+// a live status that the status producer keeps updating while the commit is
+// active, and it often completes only when the next promotion replaces the
+// commit, so their times are not when the gate passed (FLT-DLV-08).
+func envGateRuns(runs []CheckRun, keys []string, branch string) []CheckRun {
+	if branch == "" {
+		return runs
+	}
+	scoped := map[string]string{} // scoped name -> key
+	for _, k := range keys {
+		scoped[k+"/"+branch] = k
+	}
+	has := map[string]bool{}
+	for _, r := range runs {
+		if k, ok := scoped[r.Name]; ok {
+			has[k] = true
+		}
+	}
+	if len(has) == 0 {
+		return runs
+	}
+	out := make([]CheckRun, 0, len(runs))
+	for _, r := range runs {
+		if k, ok := scoped[r.Name]; ok {
+			r.Name = k
+			out = append(out, r)
+			continue
+		}
+		if has[r.Name] {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // gateTimes returns when a passed promotion's gates passed: each gate's first

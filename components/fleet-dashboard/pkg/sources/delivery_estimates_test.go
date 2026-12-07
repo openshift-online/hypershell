@@ -58,6 +58,72 @@ func TestStageEstimateSlowestComponent(t *testing.T) {
 	}
 }
 
+func TestGateTimesFromEnvironmentRuns(t *testing.T) {
+	// Verifies: FLT-DLV-08.06
+	keys := []string{"analysis", "health"}
+	runs := []CheckRun{
+		{Name: "health", Status: "completed", Conclusion: "success", StartedAt: "2026-12-07T06:26:02Z", CompletedAt: "2026-12-07T06:26:02Z"},
+		{Name: "analysis", Status: "completed", Conclusion: "success", StartedAt: "2026-12-07T06:26:03Z", CompletedAt: "2026-12-07T06:26:03Z"},
+		{Name: "health/env/hyp0", Status: "completed", Conclusion: "success", StartedAt: "2026-12-06T01:46:52Z", CompletedAt: "2026-12-06T01:54:41Z"},
+		{Name: "analysis/env/hyp0", Status: "completed", Conclusion: "success", StartedAt: "2026-12-06T01:46:50Z", CompletedAt: "2026-12-06T02:01:10Z"},
+		// Another environment's run on the same commit is not this one's.
+		{Name: "health/env/hyp1", Status: "completed", Conclusion: "failure", StartedAt: "2026-12-06T01:40:00Z", CompletedAt: "2026-12-06T01:41:00Z"},
+	}
+	scoped := envGateRuns(runs, keys, "env/hyp0")
+	if o, _ := gateOutcome(scoped, keys); o != OutcomePassed {
+		t.Errorf("outcome = %s, want passed", o)
+	}
+	if when, rerun := gateTimes(scoped, keys); when != "2026-12-06T02:01:10Z" || rerun {
+		t.Errorf("gate times = %s, %v; want the environment runs' pass 02:01:10", when, rerun)
+	}
+
+	// A gate the promoter did not run for the environment keeps its own runs.
+	partial := envGateRuns(runs[:3], keys, "env/hyp0")
+	if when, _ := gateTimes(partial, keys); when != "2026-12-07T06:26:03Z" {
+		t.Errorf("gate times = %s, want the analysis run named after the gate", when)
+	}
+	// Without environment runs, the runs are unchanged.
+	if got := envGateRuns(runs[:2], keys, "env/hyp0"); len(got) != 2 {
+		t.Errorf("runs = %v, want the 2 runs unchanged", got)
+	}
+}
+
+func TestCapGatesByDependents(t *testing.T) {
+	// Verifies: FLT-DLV-08.07
+	promo := &PromotionPayload{Environments: map[string]Environment{
+		"hyp0": {},
+		"hyp1": {DependsOn: []string{"hyp0"}},
+		"hyp2": {DependsOn: []string{"hyp1"}},
+	}}
+	promo2 := func(merged, digest, gates string) histPromotion {
+		return histPromotion{EnvPromotion: EnvPromotion{MergedAt: merged}, digest: digest, gatesAt: gates}
+	}
+	history := map[string][]histPromotion{
+		"hyp0": {
+			promo2("2026-12-06T01:46:00Z", "B", "2026-12-07T05:04:10Z"),
+			// No dependent promoted C: its time stands.
+			promo2("2026-12-07T06:38:00Z", "C", "2026-12-07T06:53:00Z"),
+		},
+		"hyp1": {
+			// An earlier promotion of B, before hyp0's, bounds nothing.
+			promo2("2026-12-05T10:00:00Z", "B", "2026-12-05T10:20:00Z"),
+			promo2("2026-12-06T02:02:07Z", "B", "2026-12-06T02:20:00Z"),
+		},
+		// hyp2 depends on hyp1 only: its promotions do not bound hyp0's gates.
+		"hyp2": {promo2("2026-12-06T01:50:00Z", "B", "")},
+	}
+	capGatesByDependents(history, promo)
+	if got := history["hyp0"][0].gatesAt; got != "2026-12-06T02:02:07Z" {
+		t.Errorf("hyp0 B gates = %s, want hyp1's promotion of B at 02:02:07", got)
+	}
+	if got := history["hyp0"][1].gatesAt; got != "2026-12-07T06:53:00Z" {
+		t.Errorf("hyp0 C gates = %s, want unchanged", got)
+	}
+	if got := history["hyp1"][1].gatesAt; got != "2026-12-06T02:20:00Z" {
+		t.Errorf("hyp1 gates = %s, want unchanged: hyp2 promoted B before it", got)
+	}
+}
+
 func TestGateTimesSkipRerun(t *testing.T) {
 	// Verifies: FLT-DLV-09.05, FLT-DLV-08
 	keys := []string{"analysis", "health"}

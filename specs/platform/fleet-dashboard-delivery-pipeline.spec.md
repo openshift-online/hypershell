@@ -499,7 +499,15 @@ group finished. An environment finishes a change when the gates of its first
 passing promotion of a bundle containing the change passed: the latest, across
 gates, of each gate's first successful completion on that promotion's commit
 (FLT-DLV-18). A gate that reports again after it passed, such as a health check
-re-posted on the active commit, SHALL NOT move that time. The group
+re-posted on the active commit, SHALL NOT move that time. A gate's runs on
+the commit SHALL be the promoter's runs for the environment, named
+`<gate>/<environment branch>` (for example `argocd-health/env/hyp0`). The runs
+named after the gate alone SHALL be used only when the commit has no such runs:
+they are a live status that often completes only when the next promotion
+replaces the commit. Gate runs are updated in place, so a later report can
+hide the first pass: when an environment that depends on this one promoted the
+same bundle after this promotion merged and before that time, the dependent's
+earliest such promotion SHALL stand in as the gate time. The group
 finishes when its last environment finishes. When gate times are unknown, the
 environment's promotion time SHALL stand in. The promotion time of an
 environment SHALL be the merge time of the first
@@ -573,6 +581,22 @@ a bundle that contains all of the change's components has finished there.
 - WHEN C's row renders
 - THEN the Int cell SHALL read Passed
 - AND the row of a change first shipped in B2 SHALL read Running with "Release analysis running"
+
+#### Scenario: FLT-DLV-08.06 -- Gate times come from the environment's own gate runs
+
+- GIVEN a promotion to `env/hyp0` merged at 01:46
+- AND its `argocd-health/env/hyp0` run passed at 01:54
+- AND its `argocd-health` run completed the next day at 06:26, when the next promotion arrived
+- WHEN the BFF reads the promotion's gate times
+- THEN its gates SHALL have passed at 01:54
+
+#### Scenario: FLT-DLV-08.07 -- A dependent's promotion bounds a re-posted gate
+
+- GIVEN a promotion of bundle B to `hyp0` merged at 01:46
+- AND its release analysis gate run reads a pass at 05:04 the next day
+- AND `hyp1`, which depends on `hyp0`, promoted B at 02:02
+- WHEN the BFF reads the promotion's gate times
+- THEN its gates SHALL have passed at 02:02
 
 ### Requirement: FLT-DLV-09 -- Phase estimates
 
