@@ -312,4 +312,21 @@ rules:
   path: ".hypershell/execute-sdlc/hosted-keys.sh"
   reason: "Removes a fixed scratch file inside the workflow-owned KEY_DIR; no agent- or user-controlled path reaches rm."
 
+# Aggregate-risk contributors and provider data from the same hosted runtime (PR #1245).
+- id: "AST4"
+  path: ".hypershell/execute-sdlc/hosted_dispatch.py"
+  reason: "gh, fullsend, openssl and openshell run with explicit argv lists, shell disabled and timeouts; no model-generated executable strings."
+- id: "TT2"
+  path: ".hypershell/execute-sdlc/hosted_dispatch.py"
+  reason: "Workflow-staged key-file path and freshly minted installation token are passed as fixed openssl/openshell arguments or child env, never interpreted as code."
+- id: "AST4"
+  path: ".hypershell/execute-sdlc/github-apps/setup_apps.py"
+  reason: "Operator-run setup page invokes gh, aws and openssl with explicit argv lists and shell disabled; secret values travel on stdin or a mode-0600 temp file."
+- id: "MP2"
+  path: ".hypershell/execute-sdlc/github-apps/setup_apps.py"
+  reason: "Python host script for an operator-run local page, not a prompt or skill loaded into an agent context window."
+- id: "PE3"
+  path: ".fullsend/profiles/google-cloud.yaml"
+  reason: "OpenShell provider profile data describing gateway-held Vertex refresh material; it keeps credentials out of sandboxes and contains no agent instructions."
+
 fingerprints: []
