@@ -99,36 +99,47 @@ Then set the repository variable `FULLSEND_AWS_ROLE_ARN` to
 setup page under that account:
 `rh-aws-saml-login 451971655738 python3 .hypershell/execute-sdlc/github-apps/setup_apps.py`.
 
-### 2. Vertex inference with Workload Identity Federation
+### 2. Vertex inference through a gateway provider
 
-No Google key is stored. `fullsend run` exchanges the job's GitHub OIDC token
-for short-lived Google credentials through direct Workload Identity
-Federation: Vertex access is granted to the federated GitHub identity itself,
-with no service account. Creating the pool needs
-`roles/iam.workloadIdentityPoolAdmin` on the project:
+No Google credential enters a sandbox. Each run creates a `hypershell-vertex`
+OpenShell provider (type `google-cloud`) on its gateway and loads a Vertex-only
+service-account key as the provider's refresh material. The gateway mints and
+refreshes access tokens itself, and Claude Code in the sandbox gets only a
+placeholder token from the supervisor's GCE metadata emulator. The proxy swaps
+in the real token on the way to Vertex.
+
+The key is stored in AWS Secrets Manager as `hypershell/fullsend/vertex` (a
+Google service-account key JSON), which Terraform in `hypershell-gitops`
+(`terraform/shared/github-actions`) declares. The workflow reads it through the
+same OIDC role as the App keys. Create a service account with only
+`roles/aiplatform.user`, then pipe its key straight into the secret, without
+writing it to disk:
 
 ```sh
 PROJECT=hypershell-976970
-NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
-gcloud services enable sts.googleapis.com --project "$PROJECT"
-gcloud iam workload-identity-pools create github-actions --project "$PROJECT" \
-  --location global --display-name "GitHub Actions"
-gcloud iam workload-identity-pools providers create-oidc hypershell-fullsend --project "$PROJECT" \
-  --location global --workload-identity-pool github-actions \
-  --issuer-uri https://token.actions.githubusercontent.com \
-  --attribute-mapping 'google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref' \
-  --attribute-condition "assertion.repository == 'openshift-online/hypershell' && assertion.ref == 'refs/heads/main'"
+gcloud iam service-accounts create fullsend-hosted-vertex --project "$PROJECT" \
+  --display-name "Hosted Fullsend Vertex (gateway refresh material)"
 gcloud projects add-iam-policy-binding "$PROJECT" --role roles/aiplatform.user --condition=None \
-  --member "principalSet://iam.googleapis.com/projects/${NUM}/locations/global/workloadIdentityPools/github-actions/attribute.repository/openshift-online/hypershell"
+  --member "serviceAccount:fullsend-hosted-vertex@${PROJECT}.iam.gserviceaccount.com"
+gcloud iam service-accounts keys create /dev/stdout --project "$PROJECT" \
+  --iam-account "fullsend-hosted-vertex@${PROJECT}.iam.gserviceaccount.com" 2>/dev/null |
+  rh-aws-saml-login 451971655738 aws secretsmanager put-secret-value --region us-east-1 \
+    --secret-id hypershell/fullsend/vertex --secret-string file:///dev/stdin
 ```
 
-Then set the repository variables:
+Optional repository variables: `FULLSEND_VERTEX_PROJECT_ID` (default
+`hypershell-976970`) and `FULLSEND_VERTEX_REGION` (default `global`). The
+project must have the harness model (`claude-opus-5-5`) enabled.
 
-| Variable | Value |
-|----------|-------|
-| `FULLSEND_GCP_PROJECT_ID` | `hypershell-976970` |
-| `FULLSEND_GCP_WIF_PROVIDER` | `projects/<NUM>/locations/global/workloadIdentityPools/github-actions/providers/hypershell-fullsend` |
-| `FULLSEND_VERTEX_REGION` | optional, default `global` |
+### 2a. Jira (lifecycle agents)
+
+The Jira credential is an Atlassian service account's scoped API token. It's
+stored in `hypershell/fullsend/jira` as `{"email", "api_token"}`. Such tokens
+work only as `Authorization: Bearer` on `https://api.atlassian.com/ex/jira/<cloudId>`.
+The workflow resolves the cloud ID from the site and hands the token to a
+`hypershell-jira` OpenShell provider. `ingest` and `reconcile` see only a
+placeholder `JIRA_API_TOKEN`, and `jira-request.mjs` sends it as the bearer
+token for the supervisor to swap.
 
 ### 3. Optional variables
 
@@ -137,7 +148,7 @@ Then set the repository variables:
 | `FULLSEND_SCOPE` | `agent/scope/hyp0` | The scope label the workflow serves |
 | `FULLSEND_DRY_RUN` | `false` | `true` logs decisions only: no gateway, no writes |
 | `FULLSEND_MAX_FAILURES` | `3` | Failures before an item is blocked |
-| `FULLSEND_LIFECYCLE` | `github-only` | Jira lifecycle (`jira`) is not enabled yet |
+| `FULLSEND_LIFECYCLE` | `github-only` | Jira lifecycle (`jira`) scheduling is not enabled yet; the credential path is ready |
 | `FULLSEND_API_URL`, `FULLSEND_KEYCLOAK_URL`, `FULLSEND_GATEWAY_PLACEMENT`, ... | hyp0 values | Gateway federation and placement |
 
 Gateways are created keylessly. The job's GitHub OIDC token is exchanged at

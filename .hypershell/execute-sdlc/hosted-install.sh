@@ -21,6 +21,20 @@ install_fullsend() {
   base="https://github.com/fullsend-ai/fullsend/releases/download/${FULLSEND_VERSION}"
   curl -fsSL "${base}/${asset}" -o "${work}/${asset}"
   curl -fsSL "${base}/checksums.txt" -o "${work}/checksums.txt"
+  # The checksum file is only as trustworthy as its origin: verify that the
+  # fullsend release workflow for this exact tag signed it (Sigstore keyless).
+  if command -v cosign >/dev/null 2>&1; then
+    curl -fsSL "${base}/checksums.txt.sigstore.json" -o "${work}/checksums.txt.sigstore.json"
+    cosign verify-blob --bundle "${work}/checksums.txt.sigstore.json" \
+      --certificate-identity "https://github.com/fullsend-ai/fullsend/.github/workflows/release.yml@refs/tags/${FULLSEND_VERSION}" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      "${work}/checksums.txt"
+  elif [ "${HOSTED_REQUIRE_SIGSTORE:-false}" = true ]; then
+    echo "cosign is required to verify the fullsend release signature" >&2
+    exit 1
+  else
+    echo "warning: cosign not found; fullsend verified by checksum only" >&2
+  fi
   (cd "${work}" && grep " ${asset}\$" checksums.txt | sha256sum -c -)
   tar -xzf "${work}/${asset}" -C "${work}" fullsend
   install -m 0755 "${work}/fullsend" "${bin}/fullsend"

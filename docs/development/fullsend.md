@@ -129,9 +129,12 @@ The dispatcher searches `CLOUDSDK_CONFIG/application_default_credentials.json`,
 or `~/.config/gcloud/application_default_credentials.json` when no explicit path
 is set. An explicit path must exist and be readable; it is never silently
 replaced. `CLOUD_ML_REGION` can fall back to `ANTHROPIC_VERTEX_REGION`.
-The harness sets `CLAUDE_CODE_USE_VERTEX=1` and copies the credential file into
-each sandbox. Host Claude settings are not a substitute for these dispatcher
-variables.
+The harness sets `CLAUDE_CODE_USE_VERTEX=1`. Before each attempt the dispatcher
+loads your ADC into the gateway's `hypershell-vertex` OpenShell provider as
+refresh material. The gateway mints and refreshes access tokens itself, and the
+sandbox only ever receives a placeholder token through the provider, so no
+credential file is copied into a sandbox. Host Claude settings are not a
+substitute for these dispatcher variables.
 
 The selected project must have Vertex API access, the requested Claude model
 enabled, appropriate account permissions, and quota in the selected region.

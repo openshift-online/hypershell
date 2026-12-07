@@ -40,7 +40,7 @@ permissions:
   pull-requests: read
   checks: read
   actions: read
-  id-token: write # GitHub OIDC: Keycloak exchange (gateway) and Google WIF (Vertex)
+  id-token: write # GitHub OIDC: Keycloak exchange (gateway) and AWS STS (credentials)
 
 env:
   FULLSEND_VERSION: v0.55.0
@@ -102,8 +102,14 @@ jobs:
           aws-region: ${{ env.FULLSEND_AWS_REGION }}
           role-session-name: fullsend-plan-${{ github.run_id }}
 
+      - name: Install cosign (verifies the fullsend release signature)
+        if: steps.configured.outputs.ok == 'true'
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
       - name: Install fullsend
         if: steps.configured.outputs.ok == 'true'
+        env:
+          HOSTED_REQUIRE_SIGSTORE: "true"
         run: bash .hypershell/execute-sdlc/hosted-install.sh fullsend
 
       - name: Stage DISPATCH App key (runner only)
@@ -174,10 +180,9 @@ jobs:
       REQUESTER: ${{ vars.FULLSEND_REQUESTER_CLIENT || 'ci-federation' }}
       IDP_ALIAS: ${{ vars.FULLSEND_IDP_ALIAS || 'github-actions' }}
       GATEWAY_PLACEMENT: ${{ vars.FULLSEND_GATEWAY_PLACEMENT || 'network/public,provider/ibm' }}
-      # Keyless Vertex (SDLC-HOST-09): fullsend run performs the WIF exchange.
-      FULLSEND_GCP_PROJECT_ID: ${{ vars.FULLSEND_GCP_PROJECT_ID }}
-      FULLSEND_GCP_WIF_PROVIDER: ${{ vars.FULLSEND_GCP_WIF_PROVIDER }}
-      ANTHROPIC_VERTEX_PROJECT_ID: ${{ vars.FULLSEND_GCP_PROJECT_ID }}
+      # Vertex via the gateway's OpenShell provider (SDLC-HOST-09): the service-
+      # account key from AWS is gateway refresh material; sandboxes get placeholders.
+      ANTHROPIC_VERTEX_PROJECT_ID: ${{ vars.FULLSEND_VERTEX_PROJECT_ID || 'hypershell-976970' }}
       CLOUD_ML_REGION: ${{ vars.FULLSEND_VERTEX_REGION || 'global' }}
     steps:
       - name: Checkout default branch
@@ -186,7 +191,12 @@ jobs:
           ref: ${{ github.event.repository.default_branch || 'main' }}
           persist-credentials: false
 
+      - name: Install cosign (verifies the fullsend release signature)
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
       - name: Install fullsend
+        env:
+          HOSTED_REQUIRE_SIGSTORE: "true"
         run: bash .hypershell/execute-sdlc/hosted-install.sh fullsend
 
       - name: Assume the key-reader role (OIDC, keyless)
@@ -197,7 +207,7 @@ jobs:
           role-session-name: fullsend-item-${{ github.run_id }}-${{ matrix.item }}
 
       - name: Stage GitHub App keys (runner only)
-        run: bash .hypershell/execute-sdlc/hosted-keys.sh triage coder review dispatch
+        run: bash .hypershell/execute-sdlc/hosted-keys.sh triage coder review dispatch vertex jira
 
       - name: Select agents
         id: select
@@ -209,7 +219,9 @@ jobs:
           GH_TOKEN="$(cat "${RUNNER_TEMP}/gh-dispatch")"; export GH_TOKEN
           result="$(${DISPATCH} select --item "${ITEM}" --mode "${MODE}" --agent "${FORCED_AGENT}")"
           echo "agents=$(jq -c .agents <<<"$result")" >> "$GITHUB_OUTPUT"
-          echo "reason=$(jq -r .reason <<<"$result")" >> "$GITHUB_OUTPUT"
+          # Delimited write: a reason can carry tool text, which must not inject outputs.
+          delim="REASON_$(openssl rand -hex 8)"
+          { echo "reason<<${delim}"; jq -r .reason <<<"$result"; echo "${delim}"; } >> "$GITHUB_OUTPUT"
           echo "#${ITEM} (${MODE}): agents=$(jq -c '[.agents[].agent]' <<<"$result") $(jq -r .reason <<<"$result")"
           run=false
           if [ "$(jq '.agents | length' <<<"$result")" -gt 0 ] && [ "${FULLSEND_DRY_RUN}" != "true" ]; then run=true; fi
@@ -222,8 +234,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=()
-          [ -n "${FULLSEND_GCP_PROJECT_ID}" ] || missing+=(FULLSEND_GCP_PROJECT_ID)
-          [ -n "${FULLSEND_GCP_WIF_PROVIDER}" ] || missing+=(FULLSEND_GCP_WIF_PROVIDER)
+          [ -s "${HYPERSHELL_VERTEX_CREDENTIALS_FILE:-/nonexistent}" ] || missing+=("AWS secret hypershell/fullsend/vertex")
           for role in $(jq -r '.[].role' <<<"${AGENTS}" | sort -u); do
             upper="$(tr '[:lower:]' '[:upper:]' <<<"$role")"
             id_var="FULLSEND_${upper}_APP_CLIENT_ID"; key_var="FULLSEND_${upper}_APP_KEY_FILE"
@@ -299,6 +310,16 @@ jobs:
             sleep 15
           done
 
+      - name: Configure the gateway's Vertex provider
+        if: steps.select.outputs.run == 'true'
+        env:
+          GW_NAME: ${{ steps.gw.outputs.name }}
+        run: |
+          set -euo pipefail
+          python3 .hypershell/execute-sdlc/vertex_provider.py ensure --fullsend-dir .fullsend \
+            --credentials-file "${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
+            --project "${ANTHROPIC_VERTEX_PROJECT_ID}" --region "${CLOUD_ML_REGION}" --gateway "${GW_NAME}"
+
       - name: Run agents
         if: steps.select.outputs.run == 'true'
         id: run
@@ -316,18 +337,16 @@ jobs:
           PR_NUMBER: ""
           PR_URL: ""
           PREVIOUS_PHASE: ""
-          JIRA_EMAIL: ""
-          JIRA_API_TOKEN: ""
           RELEASE_BUNDLE: ""
           GITOPS_REPO: ""
           RELEASE_STRATEGY_OVERLAY: ""
           ITEM_KUBECONFIG_FILE: ""
-          GOOGLE_APPLICATION_CREDENTIALS: ""
-          GCP_OIDC_TOKEN_FILE: ""
           FULLSEND_ISSUE_IMAGES_DIR: ""
         run: |
           set -euo pipefail
           export ISSUE_NUMBER="${ITEM}"
+          export JIRA_EMAIL="${JIRA_EMAIL:-}"
+          export JIRA_API_BASE_URL="${JIRA_API_BASE_URL:-}"
           export FULLSEND_WORK_ITEM_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/${ITEM}"
           export GITHUB_ISSUE_URL="${FULLSEND_WORK_ITEM_URL}"
           results=()
@@ -353,8 +372,12 @@ jobs:
             # (.fullsend/scripts/lib/issue-images.sh) and mounted via host_files.
             export FULLSEND_ISSUE_IMAGES_DIR="${RUNNER_TEMP}/fullsend-issue-images-${agent}"
             set +e
-            GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" \
+            # The Jira token reaches only the lifecycle agents' gateway provider.
+            jira_token=""
+            case "${agent}" in ingest|reconcile) [ -s "${HYPERSHELL_JIRA_TOKEN_FILE:-}" ] && jira_token="$(cat "${HYPERSHELL_JIRA_TOKEN_FILE}")" ;; esac
+            GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" HYPERSHELL_JIRA_API_TOKEN="${jira_token}" \
               fullsend run "${agent}" --fullsend-dir .fullsend --target-repo .
+            unset jira_token
             agent_rc=$?
             set -e
             echo "::endgroup::"

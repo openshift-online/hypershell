@@ -10,15 +10,8 @@ providers:
   - vertex-ai
   - github
   - package-registries
+  - providers/hypershell-vertex.yaml
 host_files:
-  - src: ${GOOGLE_APPLICATION_CREDENTIALS}
-    dest: /tmp/.gcp-credentials.json
-    optional: true
-  # Hosted dispatch (SDLC-HOST-09): the GitHub OIDC subject token that the
-  # Workload Identity external_account credential reads; fullsend refreshes it.
-  - src: ${GCP_OIDC_TOKEN_FILE}
-    dest: /sandbox/workspace/.gcp-oidc-token
-    optional: true
   - src: ${ITEM_KUBECONFIG_FILE}
     dest: /tmp/kubeconfig
     optional: true
@@ -36,7 +29,6 @@ env:
     CLAUDE_CODE_USE_VERTEX: "1"
     ANTHROPIC_VERTEX_PROJECT_ID: ${ANTHROPIC_VERTEX_PROJECT_ID}
     CLOUD_ML_REGION: ${CLOUD_ML_REGION}
-    GOOGLE_APPLICATION_CREDENTIALS: /tmp/.gcp-credentials.json
     REPOSITORY: ${REPOSITORY}
     REPO_FULL_NAME: ${REPO_FULL_NAME}
     GITHUB_REPO_URL: https://github.com/${REPOSITORY}
@@ -58,3 +50,8 @@ trigger: |
     && event.state.labels.exists(l, l.startsWith("agent/scope/"))
     && !event.state.labels.exists(l, l == "agent/release-verified")
     && !event.state.labels.exists(l, l == "agent/release-verification-failed")
+# Credentials reach the sandbox only as OpenShell provider placeholders
+# (SDLC-HOST-09/10): these profiles back the providers above.
+openshell:
+  profiles:
+    - profiles/google-cloud.yaml

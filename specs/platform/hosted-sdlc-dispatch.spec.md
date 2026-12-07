@@ -37,18 +37,19 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_DRY_RUN` | variable | no | `false` | `true` decides, logs and summarizes, but no gateway is created and no agent runs |
 | `FULLSEND_LIFECYCLE` | variable | no | `github-only` | `github-only` or `jira` (SDLC-HOST-10) |
 | `FULLSEND_MAX_FAILURES` | variable | no | `3` | Consecutive failed attempts of one agent on one item before the item is blocked |
-| `FULLSEND_GCP_PROJECT_ID` | variable | yes | - | Google Cloud project serving Vertex inference |
-| `FULLSEND_GCP_WIF_PROVIDER` | variable | yes | - | Full Workload Identity Federation provider resource name |
+| `FULLSEND_VERTEX_PROJECT_ID` | variable | no | `hypershell-976970` | Google Cloud project serving Vertex inference (`ANTHROPIC_VERTEX_PROJECT_ID`) |
 | `FULLSEND_VERTEX_REGION` | variable | no | `global` | Vertex region (`CLOUD_ML_REGION`) |
-| `FULLSEND_AWS_ROLE_ARN` | variable | yes | - | AWS IAM role the workflow assumes through GitHub OIDC to read the App credentials |
-| `FULLSEND_AWS_REGION` | variable | no | `us-east-1` | Region of the App credential secrets |
+| `FULLSEND_AWS_ROLE_ARN` | variable | yes | - | AWS IAM role the workflow assumes through GitHub OIDC to read the credential secrets |
+| `FULLSEND_AWS_REGION` | variable | no | `us-east-1` | Region of the credential secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
+| `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
 | `FULLSEND_API_URL`, `FULLSEND_KEYCLOAK_URL`, `FULLSEND_REALM`, `FULLSEND_FLEET_AUDIENCE`, `FULLSEND_REQUESTER_CLIENT`, `FULLSEND_IDP_ALIAS`, `FULLSEND_GATEWAY_PLACEMENT`, `FULLSEND_OPENSHELL_VERSION` | variables | no | the hyp0 platform values | Keyless federation and gateway placement (SDLC-HOST-08) |
-| `FULLSEND_JIRA_EMAIL`, `FULLSEND_JIRA_TOKEN` | secrets | only in `jira` lifecycle | - | Jira bot-user credentials (SDLC-HOST-10) |
 
 Each role in SDLC-HOST-07 (`triage`, `coder`, `review`, `dispatch`) has one
 AWS Secrets Manager secret, `<prefix><role>`, holding a JSON object with
-`app_id`, `client_id`, `slug` and `private_key`. A missing required
+`app_id`, `client_id`, `slug` and `private_key`. The secret `<root>vertex` holds
+a Google service-account key (JSON, `"type": "service_account"`), and the secret
+`<root>jira` holds `email` and `api_token`. A missing required
 setting fails the run before any gateway is created, and the error names the
 missing setting.
 
@@ -338,40 +339,60 @@ the runner hosts no local sandbox runtime.
 - WHEN it completes
 - THEN no gateway SHALL have been created
 
-### Requirement: SDLC-HOST-09 -- Keyless Vertex inference
+### Requirement: SDLC-HOST-09 -- Vertex inference through a gateway provider
 
-Model inference SHALL use Vertex AI through Google Workload Identity Federation
-from the job's GitHub OIDC token, configured by `FULLSEND_GCP_PROJECT_ID` and
-`FULLSEND_GCP_WIF_PROVIDER`. No Google service-account key SHALL be stored in
-the repository or its secrets. The provider SHALL accept only tokens for this
-repository's default-branch workflow runs. The sandbox SHALL receive only an
-`external_account` credential configuration and a GitHub OIDC subject token
-that Fullsend refreshes during the run, with egress to Google STS and Vertex.
-Harnesses SHALL deliver both files so that the same harness works with local
-ADC credentials (SDLC-LOC-02) and with federation.
+Model inference SHALL use Vertex AI through an OpenShell provider on the run's
+gateway, so that no Google credential enters a sandbox. Every harness SHALL
+attach the provider `hypershell-vertex` of type `google-cloud`, declared by
+`.fullsend/profiles/google-cloud.yaml`, and SHALL NOT copy Google credential
+files into the sandbox or set a credentials path there. Inside the sandbox,
+Google client libraries (Claude Code with `CLAUDE_CODE_USE_VERTEX=1`) SHALL
+obtain their token from the supervisor's GCE metadata emulator. The emulator
+serves only a placeholder, and the supervisor proxy substitutes the real
+access token on egress to Vertex.
 
-#### Scenario: SDLC-HOST-09.01 -- Long run outlives the subject token
+Before the run's agents start, the workflow SHALL create or update that
+provider on the gateway and load the service-account key from the
+`<root>vertex` secret as its refresh material. The gateway itself SHALL mint
+and refresh the access token from that material for the life of the run. The
+key SHALL exist only in AWS Secrets Manager, on the runner, and on the gateway,
+never in the repository, its GitHub secrets, logs, or a sandbox. The service
+account SHALL hold only `roles/aiplatform.user` on the Vertex project.
 
-- GIVEN an agent run that lasts longer than the GitHub OIDC token's lifetime
-- WHEN Claude Code requests a new Google access token
-- THEN the refreshed subject token SHALL let the exchange succeed
+#### Scenario: SDLC-HOST-09.03 -- Sandbox holds only a placeholder
 
-#### Scenario: SDLC-HOST-09.02 -- Other repositories cannot federate
+- GIVEN a hosted agent run on a gateway whose `hypershell-vertex` provider holds the service-account key
+- WHEN Claude Code inside the sandbox obtains a Google access token
+- THEN the token it receives SHALL be an OpenShell placeholder
+- AND no Google credential file or key SHALL exist in the sandbox
+- AND its Vertex requests SHALL succeed with the real token substituted on egress
 
-- GIVEN a workflow in a different repository or on a non-default branch
-- WHEN it presents its OIDC token to the Workload Identity provider
-- THEN Google STS SHALL reject the exchange
+#### Scenario: SDLC-HOST-09.04 -- Long run outlives one access token
 
-### Requirement: SDLC-HOST-10 -- Lifecycle mode
+- GIVEN an agent run that lasts longer than one Google access token's lifetime
+- WHEN the token nears expiry
+- THEN the gateway SHALL refresh it from its refresh material without the runner or the sandbox taking part
+
+### Requirement: SDLC-HOST-10 -- Lifecycle mode and Jira credential
 
 With `FULLSEND_LIFECYCLE=github-only`, the workflow SHALL run phase agents only
 and SHALL NOT read or write Jira. With `FULLSEND_LIFECYCLE=jira`, the sweep
 SHALL run `ingest` for the scope. After every successful phase transition, and
 on each sweep for records whose inputs changed, the workflow SHALL run
 `reconcile` for the execution record, before any further phase of that item.
-This matches SDLC-LOC-06. Jira credentials SHALL reach only host-side scripts
-and the lifecycle harnesses' Jira egress, never phase-agent sandboxes. Any
-other value SHALL fail validation.
+This matches SDLC-LOC-06. Any other value SHALL fail validation.
+
+The Jira credential is an Atlassian service account's scoped API token, stored
+in the `<root>jira` secret. The lifecycle harnesses (`ingest`, `reconcile`)
+SHALL attach the OpenShell provider `hypershell-jira`
+(`.fullsend/profiles/hypershell-jira.yaml`), whose value the workflow supplies
+from that secret. The sandbox SHALL receive `JIRA_API_TOKEN` only as a
+placeholder, and `JIRA_API_BASE_URL` as the Atlassian API gateway address of the
+site (`https://api.atlassian.com/ex/jira/<cloudId>`).
+`.fullsend/scripts/jira-request.mjs` SHALL send the token as
+`Authorization: Bearer`, and the supervisor proxy SHALL substitute the real
+token on egress to `api.atlassian.com` only. The token SHALL NOT reach phase
+agents or any sandbox.
 
 #### Scenario: SDLC-HOST-10.01 -- GitHub-only mode never touches Jira
 
@@ -379,14 +400,21 @@ other value SHALL fail validation.
 - WHEN an item advances through every phase
 - THEN no request SHALL be made to the Jira tenant
 
+#### Scenario: SDLC-HOST-10.02 -- Lifecycle agent calls Jira with a placeholder
+
+- GIVEN `FULLSEND_LIFECYCLE=jira` and a stored service-account token
+- WHEN `reconcile` calls `jira-request.mjs GET /rest/api/3/myself`
+- THEN the sandbox's `JIRA_API_TOKEN` SHALL be a placeholder
+- AND the request SHALL succeed with the real token substituted on egress
+
 ### Requirement: SDLC-HOST-11 -- Shared harnesses, dry run and run summary
 
 Hosted dispatch SHALL use the same `.fullsend/` harnesses, prompts, schemas and
 scripts as local dispatch, with no hosted-only copies. Like SDLC-LOC-03, it MAY
 derive per-attempt overrides only for transport, credentials and scheduling.
-Transport inputs declared in a canonical harness, such as the federated
-credential files (SDLC-HOST-09),
-SHALL be optional and inert when unset. With
+Credential providers that a canonical harness attaches (SDLC-HOST-09,
+SDLC-HOST-10) SHALL be shared by both schedulers; a scheduler MAY drop a
+provider it supplies another way, as local dispatch does for Jira. With
 `FULLSEND_DRY_RUN=true`, the workflow SHALL perform gating, routing and
 code-state inspection read-only, report what it would run, and create no
 gateway. Every run SHALL write a step summary listing each considered item,

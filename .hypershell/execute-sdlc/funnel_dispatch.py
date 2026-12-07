@@ -62,6 +62,16 @@ def prepare_inference(fullsend_dir):
                             ' in your exported environment or --env-file (for example --env-file ~/hypinfer.env).')
 
 
+def ensure_vertex_provider(fullsend_dir, env=None):
+    """Run vertex_provider.py ensure; returns its exit code (0 also when skipped)."""
+    if not (Path(fullsend_dir)/'providers/hypershell-vertex.yaml').is_file():
+        return 0
+    helper = Path(__file__).resolve().parent/'vertex_provider.py'
+    credentials = (env or os.environ).get('GOOGLE_APPLICATION_CREDENTIALS', '')
+    return subprocess.call([sys.executable, str(helper), 'ensure', '--fullsend-dir', str(fullsend_dir),
+                            '--credentials-file', credentials], env=env, stdout=sys.stderr)
+
+
 def command(args, *, data=None, timeout=60):
     try:
         result = subprocess.run(args, input=data, text=True, capture_output=True, timeout=timeout)
@@ -464,6 +474,11 @@ def worker(db_path, key, run_id, lock_fd, base, cap):
             index = command.index('--fullsend-dir') + 1
             runtime_dir = prepare_local_harness(command[index], job['agent'])
             command[index] = runtime_dir
+        # Load the gateway-side Vertex provider (SDLC-LOC-02); skipped when the
+        # harness set does not attach providers/hypershell-vertex.yaml.
+        fullsend_dir = command[command.index('--fullsend-dir') + 1]
+        if ensure_vertex_provider(fullsend_dir, env=env):
+            raise OSError('prepare Vertex provider failed; see the log above')
         rc = subprocess.call(command, env=env, pass_fds=(lock_fd,))
     except (OSError, ValueError, JiraAuthError) as exc:
         print(exc, flush=True)
