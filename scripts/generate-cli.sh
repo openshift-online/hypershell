@@ -66,6 +66,9 @@ HAND_MAINTAINED_COMMANDS=(
   # PlatformServiceAccount owners are a scoped sub-collection
   # (/platform_service_accounts/{id}/owners), so they are hand-written.
   cmd/hsctl/list/platformServiceAccountOwners/cmd.go
+  # The account gateways list is the same kind of scoped sub-collection
+  # (/platform_service_accounts/{id}/gateways, PLAT-PSA-19).
+  cmd/hsctl/list/platformServiceAccountGateways/cmd.go
   cmd/hsctl/create/platformServiceAccountOwner/cmd.go
   cmd/hsctl/delete/platformServiceAccountOwner/cmd.go
   # Repository is a read-only extension kind from the CLI: hand-written get and

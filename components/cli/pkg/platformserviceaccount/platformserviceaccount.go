@@ -30,6 +30,9 @@ func ActionPath(id, action string) string { return ItemPath(id) + "/" + action }
 
 func OwnersPath(id string) string { return ItemPath(id) + "/owners" }
 
+// GatewaysPath is the account's gateways sub-collection (PLAT-PSA-19).
+func GatewaysPath(id string) string { return ItemPath(id) + "/gateways" }
+
 func OwnerPath(id, userID string) string { return OwnersPath(id) + "/" + url.PathEscape(userID) }
 
 // ValidateCostCenter mirrors the API rule so a typo fails before any request.
