@@ -1047,11 +1047,15 @@ setting (OSG-CORE-21), so a clear is never a silent lockout and never a silent
 grant.
 
 **Writing.** Only a `platform:admin` caller SHALL set or change it, through REST
-`PATCH` - the write path `target_bundle` already uses (PLAT-DATA-33). Every other
-caller SHALL be rejected with `403 Forbidden` naming the field: a `gateway:owner`,
-`gateway:admin`, or `gateway:viewer` caller, the declarative `.hypershell` import,
-and the control plane itself. The gRPC `UpdateGateway` request SHALL NOT carry the
-field, so a control-plane whole-row write-back can neither set nor clear it.
+`PATCH` - the write path `target_bundle` already uses (PLAT-DATA-33). A caller that
+sends it through REST `PATCH` without `platform:admin` SHALL be rejected with `403
+Forbidden` naming the field: a `gateway:owner`, `gateway:admin`, or `gateway:viewer`
+caller, and a `hsctl apply` of a `.hypershell` manifest that declares it. The gRPC
+`UpdateGateway` request SHALL NOT carry the field, so neither the control plane's
+whole-row write-back nor the `Repository` reconciler's import write can set or clear
+it; a `.hypershell` manifest imported through a Repository leaves the stored list
+unchanged rather than failing the import, exactly as it leaves every other
+platform-managed field alone (PLAT-DATA-23).
 Sending an empty array clears the field. Re-sending the stored value is a no-op
 (PLAT-DATA-23). An entry that fails the format rule above, or a list longer than
 32 entries, SHALL be rejected with `400 Bad Request` naming the field and the
