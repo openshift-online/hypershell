@@ -75,12 +75,9 @@ func run(cmd *cobra.Command, argv []string) error {
 		}
 		if cmd.Flags().Changed("allowed-pod-labels") {
 			// An explicit empty value is the documented clear; anything else is
-			// sent as the array the REST contract takes.
-			patterns := make([]string, 0, len(args.allowedPodLabels))
-			for _, pattern := range args.allowedPodLabels {
-				patterns = append(patterns, pattern)
-			}
-			request["allowed_pod_labels"] = patterns
+			// sent as the array the REST contract takes. append to a non-nil slice
+			// keeps an empty selection marshalling as [] rather than null.
+			request["allowed_pod_labels"] = append([]string{}, args.allowedPodLabels...)
 		}
 		if len(request) == 0 {
 			return fmt.Errorf("nothing to update: set at least one field flag or pass --body")
