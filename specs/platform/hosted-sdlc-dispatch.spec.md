@@ -44,6 +44,7 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
 | `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
 | `FULLSEND_API_URL`, `FULLSEND_KEYCLOAK_URL`, `FULLSEND_REALM`, `FULLSEND_FLEET_AUDIENCE`, `FULLSEND_REQUESTER_CLIENT`, `FULLSEND_IDP_ALIAS`, `FULLSEND_GATEWAY_PLACEMENT`, `FULLSEND_OPENSHELL_VERSION` | variables | no | the hyp0 platform values | Keyless federation and gateway placement (SDLC-HOST-08) |
+| `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | variable | no | `runtime/kata` | Comma-separated capability labels the gateway's cluster must not advertise (placement `excludedSelector`); `none` sends no exclusion |
 
 Each role in SDLC-HOST-07 (`triage`, `coder`, `review`, `dispatch`) has one
 AWS Secrets Manager secret, `<prefix><role>`, holding a JSON object with
@@ -320,7 +321,10 @@ pull request's author.
 For each run with a non-empty agent set, the workflow SHALL obtain a HyperShell
 API token without a stored secret. It exchanges the job's GitHub OIDC token at
 the platform Keycloak (PLAT-CITR), applies a `Gateway` placed by the
-`FULLSEND_GATEWAY_PLACEMENT` capability selector, mints a gateway service
+`FULLSEND_GATEWAY_PLACEMENT` capability selector and excluded from clusters that
+advertise any `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` label (default `runtime/kata`;
+a selector alone does not exclude clusters that carry extra labels,
+WEB-PLC-01), mints a gateway service
 account, waits for the gateway to answer, and runs the item's agents on it.
 The workflow SHALL request deletion of the gateway whenever one was created,
 regardless of agent outcome. Gateway names SHALL be unique per run. The

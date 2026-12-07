@@ -182,6 +182,9 @@ jobs:
       REQUESTER: ${{ vars.FULLSEND_REQUESTER_CLIENT || 'ci-federation' }}
       IDP_ALIAS: ${{ vars.FULLSEND_IDP_ALIAS || 'github-actions' }}
       GATEWAY_PLACEMENT: ${{ vars.FULLSEND_GATEWAY_PLACEMENT || 'network/public,provider/ibm' }}
+      # Capability labels a gateway cluster must NOT advertise; a selector alone
+      # does not exclude clusters with extra labels such as runtime/kata. "none" disables.
+      GATEWAY_EXCLUDED_PLACEMENT: ${{ vars.FULLSEND_GATEWAY_EXCLUDED_PLACEMENT || 'runtime/kata' }}
       # Vertex via the gateway's OpenShell provider (SDLC-HOST-09): the service-
       # account key from AWS is gateway refresh material; sandboxes get placeholders.
       ANTHROPIC_VERTEX_PROJECT_ID: ${{ vars.FULLSEND_VERTEX_PROJECT_ID || 'hypershell-976970' }}
@@ -279,8 +282,11 @@ jobs:
           relogin
           GW_NAME="fs-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ITEM}"
           sel="$(printf '%s' "${GATEWAY_PLACEMENT}" | jq -R 'split(",")')"
-          jq -nc --arg n "$GW_NAME" --argjson sel "$sel" \
-            '{apiVersion:"hypershell.redhat.io/v1", kind:"Gateway", metadata:{name:$n}, spec:{placement:{selector:$sel}}}' \
+          excl="[]"
+          [ "${GATEWAY_EXCLUDED_PLACEMENT}" = none ] || excl="$(printf '%s' "${GATEWAY_EXCLUDED_PLACEMENT}" | jq -R 'split(",") | map(select(length > 0))')"
+          jq -nc --arg n "$GW_NAME" --argjson sel "$sel" --argjson excl "$excl" \
+            '{apiVersion:"hypershell.redhat.io/v1", kind:"Gateway", metadata:{name:$n},
+              spec:{placement:({selector:$sel} + (if ($excl|length) > 0 then {excludedSelector:$excl} else {} end))}}' \
             | hsctl apply -f - -o json >/dev/null
           GW_ID="$(hsctl list gateways -o json | jq -r --arg n "$GW_NAME" '(.items//.)[] | select(.name==$n) | .id' | head -1)"
           [ -n "$GW_ID" ] || { echo "could not resolve gateway id" >&2; exit 1; }
