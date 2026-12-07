@@ -29,7 +29,9 @@ type memoryDao struct {
 	deleted  map[string]bool
 	owners   map[string][]PlatformServiceAccountOwner
 	gateways map[string][]AccountGateway
-	failSave bool
+	// canAccess stands in for the per-gateway visibility join.
+	canAccess func(callerUserID, gatewayID string) bool
+	failSave  bool
 }
 
 func newMemoryDao() *memoryDao {
@@ -122,8 +124,35 @@ func (d *memoryDao) SoftDelete(_ context.Context, account *PlatformServiceAccoun
 	return nil
 }
 
-func (d *memoryDao) AccountGateways(_ context.Context, userID string) ([]AccountGateway, error) {
-	return append([]AccountGateway(nil), d.gateways[userID]...), nil
+func (d *memoryDao) matching(filter AccountGatewayFilter) (visible []AccountGateway, hidden int64) {
+	visible = []AccountGateway{}
+	for _, gateway := range d.gateways[filter.AccountUserID] {
+		if filter.SoleOwner && !gateway.SoleOwner {
+			continue
+		}
+		if filter.CallerReadsAll || (d.canAccess != nil && d.canAccess(filter.CallerUserID, gateway.ID)) {
+			visible = append(visible, gateway)
+		} else {
+			hidden++
+		}
+	}
+	return visible, hidden
+}
+
+func (d *memoryDao) CountAccountGateways(_ context.Context, filter AccountGatewayFilter) (int64, int64, error) {
+	visible, hidden := d.matching(filter)
+	return int64(len(visible)), hidden, nil
+}
+
+func (d *memoryDao) ListAccountGateways(_ context.Context, filter AccountGatewayFilter, offset, limit int) ([]AccountGateway, error) {
+	visible, _ := d.matching(filter)
+	if limit <= 0 {
+		return visible, nil
+	}
+	if offset >= len(visible) {
+		return []AccountGateway{}, nil
+	}
+	return visible[offset:min(offset+limit, len(visible))], nil
 }
 
 func soleOwned(ids ...string) []AccountGateway {
@@ -298,6 +327,14 @@ func newFixture() *fixture {
 	f := &fixture{
 		dao: newMemoryDao(), provisioner: &fakeProvisioner{}, users: &fakeUsers{},
 		bindings: &fakeBindings{roles: map[string][]string{"dana": {"gateway:creator"}, "lee": {"gateway:creator"}, "root": {"platform:admin"}}, gateways: map[string][]string{}},
+	}
+	f.dao.canAccess = func(callerUserID, gatewayID string) bool {
+		for _, id := range f.bindings.gateways[callerUserID] {
+			if id == gatewayID {
+				return true
+			}
+		}
+		return false
 	}
 	f.service = NewService(f.dao, f.bindings, f.users, f.provisioner, noopLocks{}, testIssuer+"/")
 	return f
@@ -603,7 +640,7 @@ func TestDeletionRefusalCountsGatewaysTheCallerCannotAccess(t *testing.T) {
 	if ids, _ := problem.Fields["gateway_ids"].([]string); len(ids) != 1 || ids[0] != "gw-auto" || problem.Fields["hidden_count"] != int64(1) {
 		t.Fatalf("fields = %#v", problem.Fields)
 	}
-	if strings.Contains(problem.Message, "gw-ci") || !strings.Contains(problem.Message, "1 other gateways") {
+	if strings.Contains(problem.Message, "gw-ci") || !strings.Contains(problem.Message, "1 other gateway that you cannot access") {
 		t.Fatalf("reason discloses or omits the hidden gateway: %q", problem.Message)
 	}
 
@@ -673,6 +710,15 @@ func TestGatewaysHandlerValidatesTheQueryAndShapesTheResponse(t *testing.T) {
 	f.dao.gateways[*account.UserID] = soleOwned("gw-auto")
 	router := mux.NewRouter()
 	router.HandleFunc("/platform_service_accounts/{id}/gateways", NewHandler(f.service).ListGateways).Methods(http.MethodGet)
+
+	// A page far beyond the end is empty, even when the offset would overflow.
+	huge := httptest.NewRequest(http.MethodGet, "/platform_service_accounts/"+account.ID+"/gateways?page=9223372036854775807", nil)
+	huge = huge.WithContext(context.WithValue(huge.Context(), rbac.ContextUserIDKey, "root"))
+	hugeRecorder := httptest.NewRecorder()
+	router.ServeHTTP(hugeRecorder, huge)
+	if hugeRecorder.Code != http.StatusOK || !strings.Contains(hugeRecorder.Body.String(), `"items":[]`) {
+		t.Fatalf("huge page: status = %d, body %s", hugeRecorder.Code, hugeRecorder.Body.String())
+	}
 
 	for _, query := range []string{"sole_owner=yes", "size=0", "size=101", "page=0"} {
 		request := httptest.NewRequest(http.MethodGet, "/platform_service_accounts/"+account.ID+"/gateways?"+query, nil)

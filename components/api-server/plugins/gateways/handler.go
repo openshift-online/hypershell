@@ -77,6 +77,8 @@ func (h gatewayHandler) creator(ctx context.Context, gatewayID string) rbac.Gate
 	}
 	creators, err := h.ownerLookup.FindCreatorsByGatewayIDs(ctx, []string{gatewayID})
 	if err != nil {
+		// created_by is display data; the response omits it rather than fail.
+		slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_id", gatewayID, "error", err)
 		return rbac.GatewayCreator{}
 	}
 	return creators[gatewayID]
@@ -573,6 +575,8 @@ func (h gatewayHandler) List(w http.ResponseWriter, r *http.Request) {
 			if h.ownerLookup != nil {
 				if found, lookupErr := h.ownerLookup.FindCreatorsByGatewayIDs(ctx, gatewayIDs); lookupErr == nil {
 					creators = found
+				} else {
+					slog.WarnContext(ctx, "gateway creator lookup failed", "gateway_count", len(gatewayIDs), "error", lookupErr)
 				}
 			}
 			bindings := h.callerBindings(ctx)

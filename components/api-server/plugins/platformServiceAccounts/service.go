@@ -162,24 +162,13 @@ type caller struct {
 	bindings []rbac.BindingSummary
 }
 
-// splitGateways keeps the gateways the caller can access under the gateway
-// visibility rule and counts the others. With soleOwner it first drops the
-// gateways the account does not solely own, so the split and the count use
-// the same filter.
-func (c caller) splitGateways(gateways []AccountGateway, soleOwner bool) ([]AccountGateway, int64) {
-	visible := []AccountGateway{}
-	var hidden int64
-	for _, gateway := range gateways {
-		if soleOwner && !gateway.SoleOwner {
-			continue
-		}
-		if rbac.CanReadGateway(c.bindings, gateway.ID) {
-			visible = append(visible, gateway)
-		} else {
-			hidden++
-		}
+// gatewayFilter is the caller's view of the account user's gateways
+// (PLAT-PSA-19).
+func (c caller) gatewayFilter(accountUserID string, soleOwner bool) AccountGatewayFilter {
+	return AccountGatewayFilter{
+		AccountUserID: accountUserID, CallerUserID: c.userID,
+		CallerReadsAll: rbac.CanReadEveryGateway(c.bindings), SoleOwner: soleOwner,
 	}
-	return visible, hidden
 }
 
 func (s *service) caller(ctx context.Context, userID string) (caller, *APIError) {
@@ -560,12 +549,17 @@ func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServi
 		return nil, false, notFoundProblem()
 	}
 	if account.Status != StatusDeleting && account.UserID != nil {
-		gateways, err := s.dao.AccountGateways(ctx, *account.UserID)
+		filter := c.gatewayFilter(*account.UserID, true)
+		visible, hidden, err := s.dao.CountAccountGateways(ctx, filter)
 		if err != nil {
 			return nil, false, internalProblem()
 		}
-		if visible, hidden := c.splitGateways(gateways, true); len(visible) > 0 || hidden > 0 {
-			return nil, false, soleGatewayOwnerProblem(visible, hidden)
+		if visible > 0 || hidden > 0 {
+			blocking, err := s.dao.ListAccountGateways(ctx, filter, 0, 0)
+			if err != nil {
+				return nil, false, internalProblem()
+			}
+			return nil, false, soleGatewayOwnerProblem(blocking, hidden)
 		}
 	}
 	account.Status = StatusDeleting
@@ -662,17 +656,23 @@ func (s *service) Gateways(ctx context.Context, userID, id string, options Gatew
 	if account.UserID == nil {
 		return page, nil
 	}
-	gateways, err := s.dao.AccountGateways(ctx, *account.UserID)
+	// The database applies the visibility split and the filter before it
+	// counts and pages (STD-API-03).
+	filter := c.gatewayFilter(*account.UserID, options.SoleOwner)
+	visible, hidden, err := s.dao.CountAccountGateways(ctx, filter)
 	if err != nil {
 		return nil, internalProblem()
 	}
-	// The split and the filter come before paging and totals.
-	visible, hidden := c.splitGateways(gateways, options.SoleOwner)
-	page.Total = int64(len(visible))
-	page.HiddenCount = hidden
-	if offset := (options.Page - 1) * options.Size; offset < len(visible) {
-		page.Items = visible[offset:min(offset+options.Size, len(visible))]
+	page.Total, page.HiddenCount = visible, hidden
+	// Compare page numbers, not offsets, so a huge page cannot overflow.
+	if visible == 0 || int64(options.Page-1) > (visible-1)/int64(options.Size) {
+		return page, nil
 	}
+	items, err := s.dao.ListAccountGateways(ctx, filter, (options.Page-1)*options.Size, options.Size)
+	if err != nil {
+		return nil, internalProblem()
+	}
+	page.Items = items
 	return page, nil
 }
 
@@ -849,13 +849,17 @@ func soleGatewayOwnerProblem(visible []AccountGateway, hidden int64) *APIError {
 	sort.Strings(ids)
 	var reason strings.Builder
 	reason.WriteString("The service account is the only owner of ")
+	hiddenGateways := fmt.Sprintf("%d gateways that you cannot access", hidden)
+	if hidden == 1 {
+		hiddenGateways = "1 gateway that you cannot access"
+	}
 	switch {
 	case len(ids) > 0 && hidden > 0:
-		fmt.Fprintf(&reason, "these gateways: %s, and of %d other gateways that you cannot access", strings.Join(ids, ", "), hidden)
+		fmt.Fprintf(&reason, "these gateways: %s, and of %s", strings.Join(ids, ", "), strings.Replace(hiddenGateways, " gateway", " other gateway", 1))
 	case len(ids) > 0:
 		fmt.Fprintf(&reason, "these gateways: %s", strings.Join(ids, ", "))
 	default:
-		fmt.Fprintf(&reason, "%d gateways that you cannot access", hidden)
+		reason.WriteString(hiddenGateways)
 	}
 	reason.WriteString(". Add another owner to each gateway, or delete the gateway, then try again")
 	return &APIError{
