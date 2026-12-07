@@ -1531,6 +1531,103 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Gateway or service account was not found or is not visible
       summary: List the owners of a platform service account
+    post:
+      description: |
+        Resolve the username in the Keycloak realm directory, create the user record when the person has none, and add the person as an owner. Adding a user who is already an owner succeeds with 200 and changes nothing. The username of a service account is rejected with 400.
+      operationId: addPlatformServiceAccountOwnerByUsername
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformServiceAccountOwnerAddRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          description: The user already was an owner
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          description: The user is now an owner
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The Keycloak realm directory is unavailable
+      summary: Add an owner by realm username
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/directory:
+    get:
+      operationId: searchPlatformServiceAccountOwnerDirectory
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      - description: Case-insensitive literal substring over username and name
+        in: query
+        name: search
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayDirectoryUserList"
+          description: Candidate realm users
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The Keycloak realm directory is unavailable
+      summary: Search the Keycloak realm directory for people to add as owners
   /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
     delete:
       description: Rejected with 409 when the user is the only remaining owner.
@@ -2025,6 +2122,16 @@ paths:
         required: false
         schema:
           $ref: "#/components/schemas/GatewayAccessRole"
+      - description: Keep only people (user) or only platform service accounts (service_account);
+          omit for both
+        in: query
+        name: type
+        required: false
+        schema:
+          enum:
+          - user
+          - service_account
+          type: string
       - description: Specifies the search criteria
         explode: true
         in: query
@@ -2248,6 +2355,49 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Keycloak provisioning or lifecycle verification is unavailable
       summary: Search the Keycloak realm directory for candidate users
+  /api/hypershell/v1/gateways/{gateway_id}/access/service_account:
+    get:
+      description: |
+        Exact, case-sensitive match on the client ID of any platform service account, including one the caller does not own. No search and no listing. Requires owner or admin on the gateway, or platform:admin. A client ID that matches no account, including a malformed one, returns 404.
+      operationId: lookupGatewayAccessServiceAccount
+      parameters:
+      - description: Selected Gateway ID
+        in: path
+        name: gateway_id
+        required: true
+        schema:
+          type: string
+      - description: "The full client ID of a platform service account (hs-psa-{id})"
+        in: query
+        name: client_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayAccessServiceAccountLookup"
+          description: The platform service account and whether it already has access
+            to this gateway
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: Find a platform service account by its client ID before a grant
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     delete:
       operationId: revokeGatewayAccess
@@ -5608,6 +5758,13 @@ components:
       schema:
         default: false
         type: boolean
+    directorySearch:
+      description: Case-insensitive literal substring over username and name
+      in: query
+      name: search
+      required: false
+      schema:
+        type: string
     userId:
       description: User ID of the owner
       in: path
@@ -5622,6 +5779,17 @@ components:
       required: false
       schema:
         $ref: "#/components/schemas/GatewayAccessRole"
+    subjectType:
+      description: Keep only people (user) or only platform service accounts (service_account);
+        omit for both
+      in: query
+      name: type
+      required: false
+      schema:
+        enum:
+        - user
+        - service_account
+        type: string
     workspace:
       description: Filter rows to identities with access to a gateway workspace
       in: query
@@ -5629,6 +5797,13 @@ components:
       required: false
       schema:
         minLength: 1
+        type: string
+    clientId:
+      description: "The full client ID of a platform service account (hs-psa-{id})"
+      in: query
+      name: client_id
+      required: true
+      schema:
         type: string
     subCollectionSize:
       description: Maximum number of records to return (STD-API-02)
@@ -5688,6 +5863,12 @@ components:
             $ref: "#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError"
       description: |
         The account is the only owner of one or more gateways (service_account_sole_gateway_owner)
+    DirectoryUnavailableError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      description: The Keycloak realm directory is unavailable
   schemas:
     List:
       allOf:
@@ -6924,6 +7105,17 @@ components:
         disabled_at: 2000-01-23T04:56:07.000+00:00
         description: description
         created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -6982,6 +7174,12 @@ components:
         updated_at:
           format: date-time
           type: string
+        owners:
+          description: The current owners. Present on list items and on the single-account
+            response; the other responses omit it.
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          type: array
       required:
       - client_id
       - created_at
@@ -7084,6 +7282,17 @@ components:
         disabled_at: 2000-01-23T04:56:07.000+00:00
         description: description
         created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -7115,6 +7324,17 @@ components:
         disabled_at: 2000-01-23T04:56:07.000+00:00
         description: description
         created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -7143,6 +7363,17 @@ components:
           disabled_at: 2000-01-23T04:56:07.000+00:00
           description: description
           created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
           created_by_user_id: created_by_user_id
           client_id: client_id
           secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -7157,6 +7388,17 @@ components:
           disabled_at: 2000-01-23T04:56:07.000+00:00
           description: description
           created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
           created_by_user_id: created_by_user_id
           client_id: client_id
           secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -7188,24 +7430,48 @@ components:
     PlatformServiceAccountOwner:
       example:
         user_id: user_id
+        name: name
         created_at: 2000-01-23T04:56:07.000+00:00
+        email: email
+        username: username
       properties:
         user_id:
           type: string
+        username:
+          type: string
+        name:
+          description: The display name of the owner's user record; null when it has
+            none
+          nullable: true
+          type: string
+        email:
+          description: The email of the owner's user record; null when it has none
+          nullable: true
+          type: string
         created_at:
+          description: When the user became an owner
           format: date-time
           type: string
       required:
       - created_at
+      - email
+      - name
       - user_id
+      - username
       type: object
     PlatformServiceAccountOwnerList:
       example:
         items:
         - user_id: user_id
+          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
         - user_id: user_id
+          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
       properties:
         items:
           items:
@@ -7213,6 +7479,18 @@ components:
           type: array
       required:
       - items
+      type: object
+    PlatformServiceAccountOwnerAddRequest:
+      additionalProperties: false
+      example:
+        username: username
+      properties:
+        username:
+          description: The realm username of the person to add
+          minLength: 1
+          type: string
+      required:
+      - username
       type: object
     PlatformServiceAccountGateway:
       example:
@@ -7561,6 +7839,7 @@ components:
         - workspaces
         service_account_id: service_account_id
         email: email
+        client_id: client_id
         username: username
       properties:
         role_binding_id:
@@ -7579,6 +7858,9 @@ components:
           $ref: "#/components/schemas/GatewayAccessRole"
         service_account_id:
           description: Set when the grant belongs to a PlatformServiceAccount
+          type: string
+        client_id:
+          description: The client ID of the PlatformServiceAccount; absent for people
           type: string
         granted_at:
           format: date-time
@@ -7611,6 +7893,7 @@ components:
         - workspaces
         service_account_id: service_account_id
         email: email
+        client_id: client_id
         username: username
     GatewayAccessCapabilities:
       example:
@@ -7655,6 +7938,7 @@ components:
           - workspaces
           service_account_id: service_account_id
           email: email
+          client_id: client_id
           username: username
         - granted_at: 2000-01-23T04:56:07.000+00:00
           role: null
@@ -7666,6 +7950,7 @@ components:
           - workspaces
           service_account_id: service_account_id
           email: email
+          client_id: client_id
           username: username
       properties:
         page:
@@ -7719,6 +8004,42 @@ components:
           description: "Human-readable reason, present when status is unavailable"
           type: string
       required:
+      - status
+      type: object
+    GatewayAccessServiceAccountLookup:
+      example:
+        role: owner
+        name: name
+        id: id
+        has_access: true
+        status: provisioning
+      properties:
+        id:
+          description: The PlatformServiceAccount ID; the service_account_id of a
+            grant request
+          type: string
+        name:
+          description: The current name of the PlatformServiceAccount
+          type: string
+        status:
+          enum:
+          - provisioning
+          - ready
+          - degraded
+          - disabled
+          - deleting
+          - error
+          type: string
+        has_access:
+          description: True when the account holds a role on this gateway; role is
+            then set
+          type: boolean
+        role:
+          $ref: "#/components/schemas/GatewayAccessRole"
+      required:
+      - has_access
+      - id
+      - name
       - status
       type: object
     GatewaySandboxEvent:
