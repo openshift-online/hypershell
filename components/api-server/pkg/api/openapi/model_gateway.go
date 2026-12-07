@@ -58,6 +58,8 @@ type Gateway struct {
 	DeployedBundle *string `json:"deployed_bundle,omitempty"`
 	// Release bundle a platform administrator wants this gateway to run, \"<bundle>[#<token>]\"; the token only forces a reapply, and \"current\" means the controller's own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only.
 	TargetBundle *string `json:"target_bundle,omitempty"`
+	// Sandbox Pod label allowlist for this gateway: the label keys or \"<prefix>/_*\" patterns a gateway client may set on the sandbox Pods it creates here (PLAT-DATA-37, OSG-CORE-21). Absent means \"inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS\"; an operator gateway's GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top. Set through GatewayPatchRequest by platform:admin only.
+	AllowedPodLabels []string `json:"allowed_pod_labels,omitempty"`
 	// JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning)
 	Oidc *string `json:"oidc,omitempty"`
 	// JSON-encoded route configuration; platform-managed, control-plane-only (PLAT-DATA-23). The optional certificate sub-key (an empty object) marks a gateway opted in to dedicated per-gateway certificate provisioning; it is provision-time only and cannot be added, removed, or changed after creation.
@@ -758,6 +760,38 @@ func (o *Gateway) SetTargetBundle(v string) {
 	o.TargetBundle = &v
 }
 
+// GetAllowedPodLabels returns the AllowedPodLabels field value if set, zero value otherwise.
+func (o *Gateway) GetAllowedPodLabels() []string {
+	if o == nil || IsNil(o.AllowedPodLabels) {
+		var ret []string
+		return ret
+	}
+	return o.AllowedPodLabels
+}
+
+// GetAllowedPodLabelsOk returns a tuple with the AllowedPodLabels field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetAllowedPodLabelsOk() ([]string, bool) {
+	if o == nil || IsNil(o.AllowedPodLabels) {
+		return nil, false
+	}
+	return o.AllowedPodLabels, true
+}
+
+// HasAllowedPodLabels returns a boolean if a field has been set.
+func (o *Gateway) HasAllowedPodLabels() bool {
+	if o != nil && !IsNil(o.AllowedPodLabels) {
+		return true
+	}
+
+	return false
+}
+
+// SetAllowedPodLabels gets a reference to the given []string and assigns it to the AllowedPodLabels field.
+func (o *Gateway) SetAllowedPodLabels(v []string) {
+	o.AllowedPodLabels = v
+}
+
 // GetOidc returns the Oidc field value if set, zero value otherwise.
 func (o *Gateway) GetOidc() string {
 	if o == nil || IsNil(o.Oidc) {
@@ -1272,6 +1306,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.TargetBundle) {
 		toSerialize["target_bundle"] = o.TargetBundle
+	}
+	if !IsNil(o.AllowedPodLabels) {
+		toSerialize["allowed_pod_labels"] = o.AllowedPodLabels
 	}
 	if !IsNil(o.Oidc) {
 		toSerialize["oidc"] = o.Oidc

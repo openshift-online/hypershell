@@ -36,6 +36,17 @@ HAND_MAINTAINED=(
   # hand-maintain this create command until the generator learns to read the
   # create request body schema.
   cmd/hsctl/create/gateway/cmd.go
+  # The generator emits an array-valued PATCH field as one string flag. The
+  # Gateway's allowed_pod_labels is a list in the REST contract
+  # (PLAT-DATA-37), so this command repeats --allowed-pod-labels and sends a
+  # JSON array; a single string flag would be rejected by the API server.
+  cmd/hsctl/update/gateway/cmd.go
+  # The generator's default list columns are id + the first four
+  # alphabetically-sorted schema fields + created_at. allowed_pod_labels sorts
+  # ahead of cluster_id and would push the gateway's target cluster out of
+  # `hsctl list gateways`. We hand-maintain this one list command to keep
+  # cluster_id in the default view (the same reason as managedClusters above).
+  cmd/hsctl/list/gateways/cmd.go
   # PlatformServiceAccount create returns the client secret once, so it needs
   # --output-file and must send only the create request fields. Its list takes
   # this API's own filters (status, cost_center, sort, order) and not the

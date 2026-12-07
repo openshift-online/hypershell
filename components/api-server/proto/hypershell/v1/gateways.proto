@@ -75,6 +75,15 @@ message Gateway {
   // gateway to run, "<bundle>[#<token>]" (PLAT-DATA-33). Set through REST PATCH
   // by platform:admin only; not writable through UpdateGateway.
   optional string target_bundle = 34;
+  // allowed_pod_labels is this gateway's own sandbox Pod label allowlist: the
+  // label keys or "<prefix>/*" patterns a gateway client may set on the sandbox
+  // Pods it creates on THIS gateway (data-model.spec.md PLAT-DATA-37,
+  // OSG-CORE-21). Platform-admin desired state: accepted only from a
+  // platform:admin REST PATCH, never from UpdateGateway, a user gRPC write, or
+  // the declarative import. Absent (or empty) means "inherit the deployment-wide
+  // GATEWAY_ALLOWED_POD_LABELS"; an operator gateway's
+  // GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top.
+  repeated string allowed_pod_labels = 35;
 }
 
 message CreateGatewayRequest {

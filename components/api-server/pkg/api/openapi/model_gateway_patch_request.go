@@ -17,11 +17,13 @@ import (
 // checks if the GatewayPatchRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &GatewayPatchRequest{}
 
-// GatewayPatchRequest The only user-writable gateway field on update is name (rename). Every other gateway field is platform-managed and control-plane-only; it is not part of the update contract and is rejected if a user or import caller changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle (PLAT-DATA-33, SEC-RBAC-36); an empty string clears it.
+// GatewayPatchRequest The only user-writable gateway field on update is name (rename). Every other gateway field is platform-managed and control-plane-only; it is not part of the update contract and is rejected if a user or import caller changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle (PLAT-DATA-33, SEC-RBAC-36) and allowed_pod_labels (PLAT-DATA-37); an empty string clears target_bundle and an empty array clears allowed_pod_labels.
 type GatewayPatchRequest struct {
 	Name *string `json:"name,omitempty"`
 	// Release bundle to run, \"<bundle>[#<token>]\". platform:admin only. The token is ignored for matching and only forces a reapply; \"current\" means the bundle the gateway's controller runs.
 	TargetBundle *string `json:"target_bundle,omitempty"`
+	// This gateway's sandbox Pod label allowlist: label keys or \"<prefix>/_*\" patterns (at most 32). platform:admin only. Replaces the deployment-wide GATEWAY_ALLOWED_POD_LABELS for this gateway; an operator gateway's trust configuration is still unioned in; an empty array clears it.
+	AllowedPodLabels []string `json:"allowed_pod_labels,omitempty"`
 }
 
 // NewGatewayPatchRequest instantiates a new GatewayPatchRequest object
@@ -105,6 +107,38 @@ func (o *GatewayPatchRequest) SetTargetBundle(v string) {
 	o.TargetBundle = &v
 }
 
+// GetAllowedPodLabels returns the AllowedPodLabels field value if set, zero value otherwise.
+func (o *GatewayPatchRequest) GetAllowedPodLabels() []string {
+	if o == nil || IsNil(o.AllowedPodLabels) {
+		var ret []string
+		return ret
+	}
+	return o.AllowedPodLabels
+}
+
+// GetAllowedPodLabelsOk returns a tuple with the AllowedPodLabels field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayPatchRequest) GetAllowedPodLabelsOk() ([]string, bool) {
+	if o == nil || IsNil(o.AllowedPodLabels) {
+		return nil, false
+	}
+	return o.AllowedPodLabels, true
+}
+
+// HasAllowedPodLabels returns a boolean if a field has been set.
+func (o *GatewayPatchRequest) HasAllowedPodLabels() bool {
+	if o != nil && !IsNil(o.AllowedPodLabels) {
+		return true
+	}
+
+	return false
+}
+
+// SetAllowedPodLabels gets a reference to the given []string and assigns it to the AllowedPodLabels field.
+func (o *GatewayPatchRequest) SetAllowedPodLabels(v []string) {
+	o.AllowedPodLabels = v
+}
+
 func (o GatewayPatchRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -120,6 +154,9 @@ func (o GatewayPatchRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.TargetBundle) {
 		toSerialize["target_bundle"] = o.TargetBundle
+	}
+	if !IsNil(o.AllowedPodLabels) {
+		toSerialize["allowed_pod_labels"] = o.AllowedPodLabels
 	}
 	return toSerialize, nil
 }

@@ -129,7 +129,34 @@ func TestFieldPolicyTargetBundleNeedsPlatformAdmin(t *testing.T) {
 			t.Fatalf("%s resend of stored target_bundle rejected: %v", kind, err)
 		}
 	}
-	if err := enforceGatewayFieldPolicyUpdate(withTargetBundleWriter(context.Background()), rbac.GatewayWriterUser, stored, changed); err != nil {
+	if err := enforceGatewayFieldPolicyUpdate(withPlatformAdminWriter(context.Background()), rbac.GatewayWriterUser, stored, changed); err != nil {
 		t.Fatalf("platform:admin target_bundle change rejected: %v", err)
+	}
+}
+
+// allowed_pod_labels takes the same write path as target_bundle: only a request
+// the REST PATCH handler marked as a platform:admin caller may change it, for
+// every writer class, and re-sending the stored value is a no-op.
+// Verifies: PLAT-DATA-37.05, PLAT-DATA-37.06, SEC-RBAC-36.04, SEC-RBAC-36.05
+func TestFieldPolicyAllowedPodLabelsNeedsPlatformAdmin(t *testing.T) {
+	stored := &Gateway{Name: "gw", ClusterId: "c1", AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}
+	changed := &Gateway{Name: "gw", ClusterId: "c1", AllowedPodLabels: encodeAllowedPodLabels([]string{"app.kubernetes.io/name"})}
+	cleared := &Gateway{Name: "gw", ClusterId: "c1"}
+	for _, kind := range []rbac.GatewayWriterKind{rbac.GatewayWriterUser, rbac.GatewayWriterImport, rbac.GatewayWriterControlPlane} {
+		err := enforceGatewayFieldPolicyUpdate(context.Background(), kind, stored, changed)
+		assertFieldPolicy(t, err, "allowed_pod_labels")
+		if err := enforceGatewayFieldPolicyUpdate(context.Background(), kind, stored, cleared); err == nil {
+			t.Fatalf("%s clear of allowed_pod_labels accepted", kind)
+		}
+		if err := enforceGatewayFieldPolicyUpdate(context.Background(), kind, stored, stored); err != nil {
+			t.Fatalf("%s resend of stored allowed_pod_labels rejected: %v", kind, err)
+		}
+	}
+	if err := enforceGatewayFieldPolicyUpdate(withPlatformAdminWriter(context.Background()), rbac.GatewayWriterUser, stored, changed); err != nil {
+		t.Fatalf("platform:admin allowed_pod_labels change rejected: %v", err)
+	}
+	// The field is graded in the same class as target_bundle by the census map.
+	if got := gatewayFieldOwnership["allowed_pod_labels"]; got != fieldPlatformAdmin {
+		t.Fatalf("allowed_pod_labels ownership = %v, want fieldPlatformAdmin", got)
 	}
 }

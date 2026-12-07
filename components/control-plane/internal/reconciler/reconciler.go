@@ -167,9 +167,12 @@ type GatewayReconciler struct {
 	sandboxRuntimeClass string
 	// allowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
-	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
+	// (GATEWAY_ALLOWED_POD_LABELS). It is the default for every gateway that sets no
+	// allowed_pod_labels of its own, and it applies to every workspace mode, so an
 	// integration labeling its own sandbox Pods works on a managed gateway; empty
-	// allows none (the OpenShell driver default).
+	// allows none (the OpenShell driver default). A gateway's own
+	// allowed_pod_labels (PLAT-DATA-37) is read from the watched Gateway, not from
+	// this deployment setting.
 	allowedPodLabels []string
 	// operatorNamespaceLabelKey is the administrator-approved label KEY used to
 	// scope operator-mode gateways to their own tenant namespaces
@@ -840,6 +843,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		GatewayResources:            r.gatewayResources,
 		SandboxRuntimeClass:         r.sandboxRuntimeClass,
 		AllowedPodLabels:            r.allowedPodLabels,
+		GatewayAllowedPodLabels:     gw.GetAllowedPodLabels(),
 		OperatorWorkspace:           r.operatorWorkspace,
 		OperatorNamespaceLabelKey:   r.operatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: r.operatorSandboxRuntimeClass,

@@ -298,9 +298,18 @@ type Gateway struct {
 	// target_bundle is the release bundle a platform administrator wants this
 	// gateway to run, "<bundle>[#<token>]" (PLAT-DATA-33). Set through REST PATCH
 	// by platform:admin only; not writable through UpdateGateway.
-	TargetBundle  *string `protobuf:"bytes,34,opt,name=target_bundle,json=targetBundle,proto3,oneof" json:"target_bundle,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TargetBundle *string `protobuf:"bytes,34,opt,name=target_bundle,json=targetBundle,proto3,oneof" json:"target_bundle,omitempty"`
+	// allowed_pod_labels is this gateway's own sandbox Pod label allowlist: the
+	// label keys or "<prefix>/*" patterns a gateway client may set on the sandbox
+	// Pods it creates on THIS gateway (data-model.spec.md PLAT-DATA-37,
+	// OSG-CORE-21). Platform-admin desired state: accepted only from a
+	// platform:admin REST PATCH, never from UpdateGateway, a user gRPC write, or
+	// the declarative import. Absent (or empty) means "inherit the deployment-wide
+	// GATEWAY_ALLOWED_POD_LABELS"; an operator gateway's
+	// GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top.
+	AllowedPodLabels []string `protobuf:"bytes,35,rep,name=allowed_pod_labels,json=allowedPodLabels,proto3" json:"allowed_pod_labels,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Gateway) Reset() {
@@ -520,6 +529,13 @@ func (x *Gateway) GetTargetBundle() string {
 		return *x.TargetBundle
 	}
 	return ""
+}
+
+func (x *Gateway) GetAllowedPodLabels() []string {
+	if x != nil {
+		return x.AllowedPodLabels
+	}
+	return nil
 }
 
 type CreateGatewayRequest struct {
@@ -1998,7 +2014,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xbd\v\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xeb\v\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2031,7 +2047,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x0eworkspace_mode\x18\x1f \x01(\tH\x10R\rworkspaceMode\x88\x01\x01\x12,\n" +
 	"\x0fdedicated_route\x18  \x01(\bH\x11R\x0ededicatedRoute\x88\x01\x01\x12,\n" +
 	"\x0fdeployed_bundle\x18! \x01(\tH\x12R\x0edeployedBundle\x88\x01\x01\x12(\n" +
-	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01B\x0f\n" +
+	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01\x12,\n" +
+	"\x12allowed_pod_labels\x18# \x03(\tR\x10allowedPodLabelsB\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +

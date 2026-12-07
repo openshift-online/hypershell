@@ -364,8 +364,10 @@ func (s *sqlGatewayService) SetGatewayVersion(ctx context.Context, id, version s
 
 // desiredStateChanged reports whether any workload-altering (desired-spec) field
 // differs between the persisted Gateway and the incoming update. A changed
-// target_bundle (PLAT-DATA-33) also counts; deployed_bundle (PLAT-DATA-34)
-// never does. Observed fields
+// target_bundle (PLAT-DATA-33) or allowed_pod_labels (PLAT-DATA-37) also counts -
+// the latter is what re-renders and rolls one gateway after a platform:admin sets
+// its own sandbox Pod label allowlist; deployed_bundle (PLAT-DATA-34) never does.
+// Observed fields
 // (status, phase, route_address, generation, observed_generation) and identity
 // fields (name, namespace) are excluded: they do not alter the live
 // workload and must not advance generation. See data-model.spec.md.
@@ -382,7 +384,8 @@ func desiredStateChanged(current, next *Gateway) bool {
 		!jsonEq(current.Route, next.Route) ||
 		!strEq(current.CredentialDriver, next.CredentialDriver) ||
 		!strEq(current.WorkspaceMode, next.WorkspaceMode) ||
-		!strEq(current.TargetBundle, next.TargetBundle)
+		!strEq(current.TargetBundle, next.TargetBundle) ||
+		!jsonEq(current.AllowedPodLabels, next.AllowedPodLabels)
 }
 
 // jsonEq compares two optional JSON documents semantically. Oidc and Route are

@@ -131,12 +131,20 @@ type ValuesBuilder struct {
 	SandboxRuntimeClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods
-	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
-	// integration that labels its own sandbox Pods (for example OCE's Harness
-	// labels) works on a `managed` gateway, not only on an operator gateway. Empty
-	// omits the value entirely, leaving the OpenShell driver default: no
-	// client-settable Pod labels (OSG-CORE-21).
+	// (GATEWAY_ALLOWED_POD_LABELS). It is the default for every gateway that does
+	// not set its own GatewayAllowedPodLabels, and it applies to every workspace
+	// mode, so an integration that labels its own sandbox Pods (for example OCE's
+	// Harness labels) works on a `managed` gateway, not only on an operator
+	// gateway. Empty omits the value entirely, leaving the OpenShell driver
+	// default: no client-settable Pod labels (OSG-CORE-21).
 	AllowedPodLabels []string
+	// GatewayAllowedPodLabels is this gateway's own sandbox Pod label allowlist,
+	// from the Gateway's allowed_pod_labels field (PLAT-DATA-37). When set it
+	// replaces the deployment-wide AllowedPodLabels for this gateway; an operator
+	// gateway's trust-configuration patterns are still unioned on top
+	// (OSG-CORE-21, OSG-OPWS-08). Empty means "inherit the deployment-wide
+	// setting".
+	GatewayAllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY the external
 	// operator stamps on an operator-mode gateway's tenant namespaces. The driver's
 	// operatorNamespaceLabel selector is built as <key>=<namespace> so a gateway
@@ -297,12 +305,19 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 		setNestedValue(values, b.OperatorWorkspace.MTLSAuth, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
 	}
 
-	// Which Pod labels a gateway client may set on its sandbox Pods is a
-	// deployment-owned trust decision, never caller input, and it is not specific
-	// to one workspace mode: an integration labeling its own sandbox Pods (OCE's
-	// Harness labels, for example) needs the same allowance on a `managed` gateway.
-	// Unset everywhere renders nothing, leaving the driver default of no
-	// client-settable Pod labels.
+	// Which Pod labels a gateway client may set on its sandbox Pods is an
+	// administrator-owned trust decision, never a tenant caller's input, and it is
+	// not specific to one workspace mode: an integration labeling its own sandbox
+	// Pods (OCE's Harness labels, for example) needs the same allowance on a
+	// `managed` gateway. The gateway's own field wins when set; the deployment-wide
+	// setting is its default. Unset everywhere renders nothing, leaving the driver
+	// default of no client-settable Pod labels.
+	if err := validateAllowedPodLabels(b.GatewayAllowedPodLabels); err != nil {
+		// A value that reaches the controller without passing the API server's
+		// write-time validation fails the pass closed rather than rendering a
+		// label the driver would refuse or silently drop (PLAT-DATA-37).
+		return fmt.Errorf("gateway allowed_pod_labels: %w", err)
+	}
 	if allowedPodLabels := b.allowedPodLabels(); len(allowedPodLabels) > 0 {
 		setNestedValue(values, allowedPodLabels, "gatewayConfig", "openshell.drivers.kubernetes", "allowed_pod_labels")
 	}
@@ -366,14 +381,20 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 }
 
 // allowedPodLabels resolves the sandbox Pod label patterns an administrator
-// allows for this gateway: the deployment-wide GATEWAY_ALLOWED_POD_LABELS
-// setting (every workspace mode), plus, for an operator gateway, the patterns in
-// its GATEWAY_OPERATOR_WORKSPACE trust configuration (OSG-OPWS-08). Both are
-// administrator-owned, so the effective set is their union; the operator
-// configuration keeps working whether or not the deployment-wide setting is
-// also used.
+// allows for this gateway (OSG-CORE-21). The gateway's own allowed_pod_labels
+// field, when set, is the whole list: it replaces the deployment-wide
+// GATEWAY_ALLOWED_POD_LABELS setting rather than adding to it, so one gateway's
+// list can never widen another's. When the gateway sets no field, the
+// deployment-wide setting applies. On top of that, an operator gateway's
+// GATEWAY_OPERATOR_WORKSPACE trust configuration (OSG-OPWS-08) is unioned in, so
+// existing operator configuration keeps working whichever source supplied the
+// base list.
 func (b *ValuesBuilder) allowedPodLabels() []string {
-	allowed := slices.Clone(b.AllowedPodLabels)
+	base := b.AllowedPodLabels
+	if len(b.GatewayAllowedPodLabels) > 0 {
+		base = b.GatewayAllowedPodLabels
+	}
+	allowed := slices.Clone(base)
 	if b.Gateway.WorkspaceMode != "operator" || b.OperatorWorkspace == nil {
 		return allowed
 	}

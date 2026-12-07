@@ -38,8 +38,9 @@ const (
 	// fieldServerOwned is owned by the API server/DB and written by no caller.
 	fieldServerOwned
 	// fieldPlatformAdmin is desired state that only a platform:admin REST
-	// caller may change (target_bundle, PLAT-DATA-33 / SEC-RBAC-36); every
-	// other writer class, the control plane included, is rejected.
+	// caller may change (target_bundle, allowed_pod_labels; PLAT-DATA-33,
+	// PLAT-DATA-37, SEC-RBAC-36); every other writer class, the control plane
+	// included, is rejected.
 	fieldPlatformAdmin
 )
 
@@ -54,7 +55,8 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"workspace_mode":  fieldUserWritable,
 
 	// Platform-admin desired state.
-	"target_bundle": fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
+	"target_bundle":      fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
+	"allowed_pod_labels": fieldPlatformAdmin, // platform:admin REST PATCH only (PLAT-DATA-37); absent inherits GATEWAY_ALLOWED_POD_LABELS
 
 	// Platform-managed (control-plane-only desired workload spec).
 	"external_dns":      fieldPlatformManaged,
@@ -133,11 +135,15 @@ func enforceGatewayFieldPolicyCreate(kind rbac.GatewayWriterKind, incoming *Gate
 // so idempotent clients that resend the whole object still work (PLAT-DATA-23.03). A
 // control-plane internal write retains full access.
 func enforceGatewayFieldPolicyUpdate(ctx context.Context, kind rbac.GatewayWriterKind, current, incoming *Gateway) *errors.ServiceError {
-	// target_bundle is checked before the control-plane bypass: only a
-	// platform:admin REST caller, marked by the handler, may change it
-	// (SEC-RBAC-36). Re-sending the stored value is a no-op.
-	if !strEq(current.TargetBundle, incoming.TargetBundle) && !targetBundleWriterFromContext(ctx) {
+	// target_bundle and allowed_pod_labels are checked before the control-plane
+	// bypass: only a platform:admin REST caller, marked by the handler, may
+	// change them (SEC-RBAC-36). Re-sending the stored value is a no-op.
+	platformAdminWrite := platformAdminWriteFromContext(ctx)
+	if !strEq(current.TargetBundle, incoming.TargetBundle) && !platformAdminWrite {
 		return errors.Forbidden("field %q can be changed only by a platform:admin caller", "target_bundle")
+	}
+	if !jsonEq(current.AllowedPodLabels, incoming.AllowedPodLabels) && !platformAdminWrite {
+		return errors.Forbidden("field %q can be changed only by a platform:admin caller", "allowed_pod_labels")
 	}
 	if kind.Privileged() {
 		return nil
@@ -284,16 +290,17 @@ func enforceGatewayWorkspaceUpdateSemantics(current, next *Gateway) *errors.Serv
 	return nil
 }
 
-type targetBundleWriterKey struct{}
+type platformAdminWriteKey struct{}
 
-// withTargetBundleWriter marks a request whose caller holds platform:admin, so
-// the update funnel accepts a target_bundle change (PLAT-DATA-33,
-// SEC-RBAC-36). Only the REST PATCH handler sets it, after its role check.
-func withTargetBundleWriter(ctx context.Context) context.Context {
-	return context.WithValue(ctx, targetBundleWriterKey{}, true)
+// withPlatformAdminWriter marks a request whose caller holds platform:admin, so
+// the update funnel accepts a change of the platform-admin desired fields -
+// target_bundle (PLAT-DATA-33) and allowed_pod_labels (PLAT-DATA-37) - under
+// SEC-RBAC-36. Only the REST PATCH handler sets it, after its role check.
+func withPlatformAdminWriter(ctx context.Context) context.Context {
+	return context.WithValue(ctx, platformAdminWriteKey{}, true)
 }
 
-func targetBundleWriterFromContext(ctx context.Context) bool {
-	allowed, _ := ctx.Value(targetBundleWriterKey{}).(bool)
+func platformAdminWriteFromContext(ctx context.Context) bool {
+	allowed, _ := ctx.Value(platformAdminWriteKey{}).(bool)
 	return allowed
 }

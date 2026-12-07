@@ -648,3 +648,23 @@ func migrationAddTargetAndDeployedBundle() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddAllowedPodLabels adds the platform-admin desired
+// allowed_pod_labels JSONB column (PLAT-DATA-37): a JSON array of the Pod label
+// keys, or `<prefix>/*` patterns, a gateway client may set on the sandbox Pods it
+// creates on this gateway. NULL means "inherit the deployment-wide
+// GATEWAY_ALLOWED_POD_LABELS" (OSG-CORE-21), which every existing gateway keeps,
+// so no gateway changes behavior at migration time.
+func migrationAddAllowedPodLabels() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026120712000001",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`ALTER TABLE gateways
+  ADD COLUMN IF NOT EXISTS allowed_pod_labels JSONB`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`ALTER TABLE gateways
+  DROP COLUMN IF EXISTS allowed_pod_labels`).Error
+		},
+	}
+}

@@ -349,9 +349,16 @@ type ReconcileOpts struct {
 	SandboxRuntimeClass string
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, a gateway client may set on its sandbox Pods
-	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It applies to every workspace mode.
+	// (GATEWAY_ALLOWED_POD_LABELS, OSG-CORE-21). It is the default for every gateway
+	// that sets no GatewayAllowedPodLabels, and it applies to every workspace mode.
 	// Empty allows none, the OpenShell driver default.
 	AllowedPodLabels []string
+	// GatewayAllowedPodLabels is this gateway's own allowlist, from its
+	// allowed_pod_labels field (PLAT-DATA-37). When set it replaces the
+	// deployment-wide AllowedPodLabels for this gateway; an operator gateway's
+	// trust-configuration patterns are still unioned on top (OSG-OPWS-08). Empty
+	// means "inherit the deployment-wide setting".
+	GatewayAllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY used to
 	// scope an operator-mode gateway to its own tenant namespaces, via the selector
 	// <key>=<gateway-namespace> (GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY, OSG-OPWS-02).
