@@ -813,9 +813,13 @@ cmd_doctor() {
   for d in "${DEPLOYMENTS[@]}"; do
     if ! kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy "${d}" >/dev/null 2>&1; then
       no "Deployment ${d} not found"
+    # Argo CD and Flux revert a swap. A managed-by label alone does not:
+    # `make openshift-up` stamps managed-by=hypershell-lifecycle to mark what
+    # it owns, and nothing reconciles from it.
     elif kubectl -n "${HYPERSHELL_NAMESPACE}" get deploy "${d}" -o json | jq -e '
-        ((.metadata.labels // {}) + (.metadata.annotations // {})) | keys
-        | any(test("argocd.argoproj.io|kustomize.toolkit.fluxcd.io|app.kubernetes.io/managed-by"))' >/dev/null; then
+        ((.metadata.labels // {}) + (.metadata.annotations // {}))
+        | (keys | any(test("argocd.argoproj.io|fluxcd.io")))
+          or ((.["app.kubernetes.io/managed-by"] // "") | test("(?i)argo|flux"))' >/dev/null; then
       no "Deployment ${d} is owned by a GitOps or packaging tool, which would revert the swap; use a cluster nobody else reconciles"
     else
       ok "Deployment ${d} exists and nothing else reconciles it"
