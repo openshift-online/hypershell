@@ -91,7 +91,7 @@ The masthead and browser page titles SHALL use HyperShell product branding and t
 
 Resource collections SHALL use a shared PatternFly table pattern with client-side search, sortable data columns, result counts, pagination, responsive row presentation, and explicit empty and no-match states. API-backed pagination and filtering SHALL be used for the gateway collection to support platform:admin users viewing all gateways across the platform. The gateway list SHALL default to 20 items per page and allow selection up to 100 items per page. Selecting an items-per-page value SHALL reset the collection to its first page and request the selected page size from the authoritative data source. The gateway search input SHALL filter by gateway name or ID, be debounced for 300 milliseconds, and cancel in-flight requests when a new search is initiated.
 
-The gateway collection SHALL expose the Created by column as an authoritative sortable column only to users with the `platform:admin` role. The console SHALL preserve this sort in URL collection state and request creator username ordering from the API. The API SHALL apply creator ordering before pagination so that each page is part of one globally ordered result set. For platform admins, generic gateway-list search SHALL also match the creator username; the API SHALL apply that search before pagination and return an accurate total.
+The gateway collection SHALL expose the Created by column as an authoritative sortable column only to users with the `platform:admin` role. The console SHALL preserve this sort in URL collection state and request creator ordering from the API. The API SHALL order by the `created_by` value (a username, or a PlatformServiceAccount name; `platform/data-model.spec.md`, PLAT-DATA-36) before pagination so that each page is part of one globally ordered result set. For platform admins, generic gateway-list search SHALL also match the `created_by` value; the API SHALL apply that search before pagination and return an accurate total.
 
 The gateway collection SHALL default to newest-first ordering. When the user has not chosen a sort, the API SHALL order the complete visible collection by creation time descending, with a stable secondary order by gateway identifier so that equal creation timestamps produce a deterministic order across pages. This default SHALL be applied before pagination so the first page contains the newest accessible gateways overall. A user-chosen sort (such as the Created by column) SHALL override the default while it is active, and clearing it SHALL restore newest-first. The API contract for this default order and its stable tiebreak is defined in WEB-API-01.
 
@@ -100,7 +100,7 @@ The gateway collection SHALL default to newest-first ordering. When the user has
 - GIVEN the gateway collection contains gateways created by different users
 - WHEN the user sorts the Created by column
 - THEN the console SHALL request the corresponding creator sort direction
-- AND the API SHALL order the complete visible gateway collection by creator username before selecting the requested page
+- AND the API SHALL order the complete visible gateway collection by the `created_by` value before selecting the requested page
 - AND the console SHALL preserve the creator sort field and direction in the collection URL
 
 #### Scenario: WEB-ARCH-02.02 -- Gateways default to newest first across pages

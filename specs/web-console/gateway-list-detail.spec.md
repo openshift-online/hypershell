@@ -70,7 +70,7 @@ The gateway list table SHALL use this column order:
 4. **Version**
 5. **Connect** (CLI connection command copy action)
 6. **Created** (timestamp)
-7. **Created by** (creator username)
+7. **Created by** (creator name from `created_by`)
 8. **Cluster type** (derived placement category)
 9. **Gateway endpoint** (copy action)
 10. **Actions** (row action menu)
@@ -79,7 +79,7 @@ The console SHALL remove the raw cluster name column. It SHALL keep the **Versio
 
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
-The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the creator's username and use the localized not-available fallback when `created_by` is absent. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway. Generic gateway-list search SHALL match the creator username for platform admins.
+The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized not-available fallback when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). The gateway details page SHALL continue to show **Created by** to all users who can access that gateway. Generic gateway-list search SHALL match the `created_by` value for platform admins.
 
 Column widths SHALL be rebalanced so long values do not crowd out short values. The console SHALL keep pagination at the top and add a bottom pagination control for long lists.
 
@@ -106,7 +106,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 
 - GIVEN a user with the `platform:admin` role opens the gateway list
 - WHEN the table renders
-- THEN the **Created by** column SHALL appear and display each creator username
+- THEN the **Created by** column SHALL appear and display each gateway's `created_by` value
 - AND a gateway without `created_by` SHALL display the localized not-available fallback
 
 - GIVEN a user without the `platform:admin` role opens the gateway list
@@ -116,8 +116,8 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 #### Scenario: WEB-GLIS-02.05 -- Generic search matches gateway creators for admins
 
 - GIVEN a platform admin is viewing the gateway list
-- WHEN the admin enters a creator username in the generic gateway search
-- THEN the list SHALL include gateways whose `created_by` username matches that search
+- WHEN the admin enters a creator name in the generic gateway search
+- THEN the list SHALL include gateways whose `created_by` value matches that search
 
 ---
 
@@ -318,7 +318,7 @@ The **Details** tab SHALL show an **Overview** card as the primary landing card.
 - **Cluster type**
 - **Version**
 - **Created** (timestamp)
-- **Created by** (creator username)
+- **Created by** (creator name from `created_by`)
 - **Gateway endpoint** (copy control)
 
 **Cluster type** SHALL appear below **Active sandboxes**. **Created by** SHALL appear below **Created**. The console SHALL use a longer gateway endpoint copy control so the endpoint is less likely to be visually truncated. The **Open gateway console** button SHALL be bottom-aligned with the endpoint copy control to avoid odd vertical centering against the label and control.

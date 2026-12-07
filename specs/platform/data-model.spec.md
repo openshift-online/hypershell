@@ -2276,6 +2276,59 @@ rule (SDLC-CONF-02), and ship under a new migration id.
 - WHEN the policy is read
 - THEN `status.rollout` SHALL report `applied` 4, `pending` 0, and `total` 4
 
+### Requirement: PLAT-DATA-36 -- Gateway Creator Fields
+
+A Gateway response SHALL carry two read-only creator fields. The API server SHALL compute them at read time and SHALL NOT store them on the Gateway. The get, list, create, and update responses SHALL compute them by the same rule. No caller SHALL be able to set either field; they are outside the write allowlist of PLAT-DATA-23.
+
+The creator is the user of the oldest live `gateway:owner` binding of the gateway, ordered by the binding's creation time and then by binding ID. This is the same owner that the billing-owner rule selects (`web-console/cost-dashboard.spec.md`). When that owner's binding is revoked, the creator becomes the user of the next-oldest live `gateway:owner` binding.
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `created_by` | string | The display name of the creator. For a human user, the username. For the account user of a PlatformServiceAccount, the current `name` of that PlatformServiceAccount (`platform-service-accounts.spec.md`). Absent when the gateway has no live `gateway:owner` binding. |
+| `created_by_service_account_id` | string | The ID of the PlatformServiceAccount when the creator is its account user. Absent when the creator is a human user or there is no creator. |
+
+The API server SHALL read the PlatformServiceAccount name from the PlatformServiceAccount record that the account user belongs to, not from the username or display name of the account user record. A rename of the PlatformServiceAccount SHALL therefore show in `created_by` on the next read.
+
+A deleted PlatformServiceAccount holds no live binding (`platform-service-accounts.spec.md`, PLAT-PSA-13), so it is never the creator. The creator of a gateway it created is the next-oldest live owner.
+
+Sort and search SHALL use the same display name. A gateway list sorted by `created_by` SHALL order by the `created_by` value, then by gateway ID ascending, before pagination. Where the gateway list search matches the creator (`web-console/architecture.spec.md`, WEB-ARCH-02), it SHALL match the `created_by` value, so a search for a PlatformServiceAccount name finds the gateways that account created.
+
+#### Scenario: PLAT-DATA-36.01 -- Human creator
+
+- GIVEN user-a created `gw-alpha` and is still its oldest owner
+- WHEN a caller reads `gw-alpha`
+- THEN `created_by` SHALL be the username of user-a
+- AND `created_by_service_account_id` SHALL be absent
+
+#### Scenario: PLAT-DATA-36.02 -- PlatformServiceAccount creator
+
+- GIVEN the PlatformServiceAccount `fleet-bot` created `gw-auto` and is still its oldest owner
+- WHEN a caller reads or lists `gw-auto`
+- THEN `created_by` SHALL be `fleet-bot`
+- AND `created_by_service_account_id` SHALL be the ID of `fleet-bot`
+- AND `created_by` SHALL NOT be the username of the account user
+
+#### Scenario: PLAT-DATA-36.03 -- Renamed PlatformServiceAccount
+
+- GIVEN `fleet-bot` created `gw-auto`
+- WHEN an owner renames `fleet-bot` to `release-bot`
+- THEN the next read of `gw-auto` SHALL return `created_by` `release-bot`
+- AND `created_by_service_account_id` SHALL be unchanged
+
+#### Scenario: PLAT-DATA-36.04 -- Sort and search use the account name
+
+- GIVEN `fleet-bot` created `gw-auto`, and users `alice` and `zoe` created `gw-a` and `gw-z`
+- WHEN a `platform:admin` lists gateways sorted by `created_by` ascending
+- THEN the order SHALL be `gw-a`, `gw-auto`, `gw-z`
+- AND a gateway list search for `fleet-bot` by the `platform:admin` SHALL return `gw-auto`
+
+#### Scenario: PLAT-DATA-36.05 -- Deleted PlatformServiceAccount
+
+- GIVEN `fleet-bot` created `gw-auto`, and user-a was later granted `gateway:owner` on `gw-auto`
+- WHEN `fleet-bot` is deleted
+- THEN the next read of `gw-auto` SHALL return the username of user-a in `created_by`
+- AND `created_by_service_account_id` SHALL be absent
+
 ---
 
 ## API Reference
