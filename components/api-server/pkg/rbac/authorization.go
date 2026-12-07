@@ -848,6 +848,15 @@ func CanDeleteGateway(bindings []BindingSummary, gatewayID string) bool {
 	return isGatewayAuthorized(http.MethodDelete, gatewayID, bindings)
 }
 
+// CanReadGateway reports whether a caller holding bindings may read (GET) the
+// gateway. It mirrors the enforced check (isGatewayAuthorized), so it is the
+// gateway visibility rule: a per-gateway binding, or a fleet-wide read role.
+// Views that report other gateways, such as the gateways of a platform service
+// account (PLAT-PSA-19), use it to decide which gateways the caller may see.
+func CanReadGateway(bindings []BindingSummary, gatewayID string) bool {
+	return isGatewayAuthorized(http.MethodGet, gatewayID, bindings)
+}
+
 // CanEditGateway reports whether a caller holding bindings may modify (PATCH) the
 // gateway, e.g. rename it. Like CanDeleteGateway it mirrors the enforced check
 // (isGatewayAuthorized) so the Gateway.can_edit capability the REST API advertises

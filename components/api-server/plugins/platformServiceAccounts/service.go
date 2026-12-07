@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -43,6 +44,9 @@ type APIError struct {
 	Status  int
 	Code    string
 	Message string
+	// Fields are extra response fields beside code and reason, such as the
+	// gateway_ids and hidden_count of a deletion refusal (PLAT-PSA-13).
+	Fields map[string]any
 }
 
 func (e *APIError) Error() string { return e.Message }
@@ -90,6 +94,22 @@ type UpdateInput struct {
 	CostCenter  *string
 }
 
+// GatewayListOptions selects a page of the account's gateways (PLAT-PSA-19).
+type GatewayListOptions struct {
+	Page      int
+	Size      int
+	SoleOwner bool
+}
+
+// GatewayPage is one page of the gateways the caller can access. HiddenCount
+// counts the matching gateways the caller cannot access; nothing else about
+// them is returned.
+type GatewayPage struct {
+	Items       []AccountGateway
+	Total       int64
+	HiddenCount int64
+}
+
 type SecretResult struct {
 	Account    *PlatformServiceAccount
 	Credential Credential
@@ -106,6 +126,9 @@ type Service interface {
 	SetEnabled(ctx context.Context, userID, id string, enabled bool) (account *PlatformServiceAccount, complete bool, problem *APIError)
 	Delete(ctx context.Context, userID, id string) (account *PlatformServiceAccount, complete bool, problem *APIError)
 	Owners(ctx context.Context, userID, id string) ([]PlatformServiceAccountOwner, *APIError)
+	// Gateways lists the gateways of the account that the caller can access
+	// and counts the others (PLAT-PSA-19).
+	Gateways(ctx context.Context, userID, id string, options GatewayListOptions) (*GatewayPage, *APIError)
 	AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError)
 	RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError
 	// AccountForUser returns the account whose account user is userID, or nil.
@@ -135,6 +158,28 @@ type caller struct {
 	creator bool
 	// self is the PlatformServiceAccount the caller is, or nil for a human.
 	self *PlatformServiceAccount
+	// bindings decide which gateways the caller can access (PLAT-PSA-19).
+	bindings []rbac.BindingSummary
+}
+
+// splitGateways keeps the gateways the caller can access under the gateway
+// visibility rule and counts the others. With soleOwner it first drops the
+// gateways the account does not solely own, so the split and the count use
+// the same filter.
+func (c caller) splitGateways(gateways []AccountGateway, soleOwner bool) ([]AccountGateway, int64) {
+	visible := []AccountGateway{}
+	var hidden int64
+	for _, gateway := range gateways {
+		if soleOwner && !gateway.SoleOwner {
+			continue
+		}
+		if rbac.CanReadGateway(c.bindings, gateway.ID) {
+			visible = append(visible, gateway)
+		} else {
+			hidden++
+		}
+	}
+	return visible, hidden
 }
 
 func (s *service) caller(ctx context.Context, userID string) (caller, *APIError) {
@@ -145,7 +190,7 @@ func (s *service) caller(ctx context.Context, userID string) (caller, *APIError)
 	if err != nil {
 		return caller{}, internalProblem()
 	}
-	c := caller{userID: userID}
+	c := caller{userID: userID, bindings: summaries}
 	for _, binding := range summaries {
 		switch binding.RoleName {
 		case "platform:admin":
@@ -191,18 +236,24 @@ func (s *service) visible(ctx context.Context, c caller, id string) (*PlatformSe
 // manageable is visible plus the right to change the account. The account
 // itself may read its record but never manage it.
 func (s *service) manageable(ctx context.Context, userID, id string) (*PlatformServiceAccount, *APIError) {
+	account, _, problem := s.manageableBy(ctx, userID, id)
+	return account, problem
+}
+
+// manageableBy is manageable that also returns the caller.
+func (s *service) manageableBy(ctx context.Context, userID, id string) (*PlatformServiceAccount, caller, *APIError) {
 	c, problem := s.caller(ctx, userID)
 	if problem != nil {
-		return nil, problem
+		return nil, caller{}, problem
 	}
 	account, canManage, problem := s.visible(ctx, c, id)
 	if problem != nil {
-		return nil, problem
+		return nil, caller{}, problem
 	}
 	if !canManage {
-		return nil, &APIError{Status: http.StatusForbidden, Code: "service_account_cannot_manage_itself", Message: "A service account cannot manage itself"}
+		return nil, caller{}, &APIError{Status: http.StatusForbidden, Code: "service_account_cannot_manage_itself", Message: "A service account cannot manage itself"}
 	}
-	return account, nil
+	return account, c, nil
 }
 
 func (s *service) lock(ctx context.Context, id string) (func(), *APIError) {
@@ -492,7 +543,8 @@ func (s *service) converge(ctx context.Context, account *PlatformServiceAccount)
 }
 
 func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServiceAccount, bool, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	_, c, problem := s.manageableBy(ctx, userID, id)
+	if problem != nil {
 		return nil, false, problem
 	}
 	if problem := s.provisionerReady(); problem != nil {
@@ -508,15 +560,12 @@ func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServi
 		return nil, false, notFoundProblem()
 	}
 	if account.Status != StatusDeleting && account.UserID != nil {
-		gatewayIDs, err := s.dao.SolelyOwnedGatewayIDs(ctx, *account.UserID)
+		gateways, err := s.dao.AccountGateways(ctx, *account.UserID)
 		if err != nil {
 			return nil, false, internalProblem()
 		}
-		if len(gatewayIDs) > 0 {
-			return nil, false, &APIError{
-				Status: http.StatusConflict, Code: "service_account_sole_gateway_owner",
-				Message: "The service account is the only owner of these gateways: " + strings.Join(gatewayIDs, ", ") + ". Add another owner to each gateway, or delete the gateway, then try again",
-			}
+		if visible, hidden := c.splitGateways(gateways, true); len(visible) > 0 || hidden > 0 {
+			return nil, false, soleGatewayOwnerProblem(visible, hidden)
 		}
 	}
 	account.Status = StatusDeleting
@@ -598,6 +647,33 @@ func (s *service) Owners(ctx context.Context, userID, id string) ([]PlatformServ
 		return nil, internalProblem()
 	}
 	return owners, nil
+}
+
+func (s *service) Gateways(ctx context.Context, userID, id string, options GatewayListOptions) (*GatewayPage, *APIError) {
+	c, problem := s.caller(ctx, userID)
+	if problem != nil {
+		return nil, problem
+	}
+	account, _, problem := s.visible(ctx, c, id)
+	if problem != nil {
+		return nil, problem
+	}
+	page := &GatewayPage{Items: []AccountGateway{}}
+	if account.UserID == nil {
+		return page, nil
+	}
+	gateways, err := s.dao.AccountGateways(ctx, *account.UserID)
+	if err != nil {
+		return nil, internalProblem()
+	}
+	// The split and the filter come before paging and totals.
+	visible, hidden := c.splitGateways(gateways, options.SoleOwner)
+	page.Total = int64(len(visible))
+	page.HiddenCount = hidden
+	if offset := (options.Page - 1) * options.Size; offset < len(visible) {
+		page.Items = visible[offset:min(offset+options.Size, len(visible))]
+	}
+	return page, nil
 }
 
 func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError) {
@@ -760,6 +836,32 @@ func forbiddenProblem() *APIError {
 
 func nameExistsProblem() *APIError {
 	return &APIError{Status: http.StatusConflict, Code: "service_account_name_exists", Message: "A platform service account already uses this name"}
+}
+
+// soleGatewayOwnerProblem is the deletion refusal (PLAT-PSA-13). It names
+// only the gateways the caller can access, in gateway_ids and in the reason,
+// and counts the others.
+func soleGatewayOwnerProblem(visible []AccountGateway, hidden int64) *APIError {
+	ids := make([]string, 0, len(visible))
+	for _, gateway := range visible {
+		ids = append(ids, gateway.ID)
+	}
+	sort.Strings(ids)
+	var reason strings.Builder
+	reason.WriteString("The service account is the only owner of ")
+	switch {
+	case len(ids) > 0 && hidden > 0:
+		fmt.Fprintf(&reason, "these gateways: %s, and of %d other gateways that you cannot access", strings.Join(ids, ", "), hidden)
+	case len(ids) > 0:
+		fmt.Fprintf(&reason, "these gateways: %s", strings.Join(ids, ", "))
+	default:
+		fmt.Fprintf(&reason, "%d gateways that you cannot access", hidden)
+	}
+	reason.WriteString(". Add another owner to each gateway, or delete the gateway, then try again")
+	return &APIError{
+		Status: http.StatusConflict, Code: "service_account_sole_gateway_owner", Message: reason.String(),
+		Fields: map[string]any{"gateway_ids": ids, "hidden_count": hidden},
+	}
 }
 
 func notMutableProblem() *APIError {

@@ -6062,8 +6062,17 @@ components:
             readOnly: true
             type: array
           created_by:
-            description: "Username of the user who provisioned this gateway, resolved\
-              \ from RBAC role bindings"
+            description: "Display name of the gateway creator, computed at read time\
+              \ from the oldest live gateway:owner binding (PLAT-DATA-36). The username\
+              \ for a human creator, or the current PlatformServiceAccount name when\
+              \ the creator is a platform service account. Absent when the gateway\
+              \ has no live owner."
+            readOnly: true
+            type: string
+          created_by_service_account_id:
+            description: ID of the PlatformServiceAccount when the creator is a platform
+              service account (PLAT-DATA-36). Absent for a human creator or when there
+              is no creator.
             readOnly: true
             type: string
           generation:
@@ -6145,6 +6154,7 @@ components:
         route: route
         name: name
         namespace: namespace
+        created_by_service_account_id: created_by_service_account_id
         status: status
     GatewayList:
       allOf:
@@ -6217,6 +6227,7 @@ components:
           route: route
           name: name
           namespace: namespace
+          created_by_service_account_id: created_by_service_account_id
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -6259,6 +6270,7 @@ components:
           route: route
           name: name
           namespace: namespace
+          created_by_service_account_id: created_by_service_account_id
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:

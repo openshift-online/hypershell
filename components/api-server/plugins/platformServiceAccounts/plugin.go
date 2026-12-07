@@ -99,6 +99,7 @@ func init() {
 		router.HandleFunc("/{id}/regenerate_secret", handler.RegenerateSecret).Methods(http.MethodPost)
 		router.HandleFunc("/{id}/disable", handler.Disable).Methods(http.MethodPost)
 		router.HandleFunc("/{id}/enable", handler.Enable).Methods(http.MethodPost)
+		router.HandleFunc("/{id}/gateways", handler.ListGateways).Methods(http.MethodGet)
 		router.HandleFunc("/{id}/owners", handler.ListOwners).Methods(http.MethodGet)
 		router.HandleFunc("/{id}/owners/{user_id}", handler.AddOwner).Methods(http.MethodPut)
 		router.HandleFunc("/{id}/owners/{user_id}", handler.RemoveOwner).Methods(http.MethodDelete)
