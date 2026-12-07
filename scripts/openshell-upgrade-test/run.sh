@@ -488,16 +488,20 @@ cmd_after() {
   load_env
   snapshot after
   verify after
-  local d="${UPGRADE_TEST_DIR}" ns out dbb dba
+  local d="${UPGRADE_TEST_DIR}" ns out dbb dba changed
   ns=$(gwfield "${GW_MAIN}" .namespace)
   dbb="${d}/snap-before/db-${GW_MAIN}.txt" dba="${d}/snap-after/db-${GW_MAIN}.txt"
 
   check after "users see the same sandboxes, providers and data" \
     "$(diff -q "${d}/verify-before.txt" "${d}/verify-after.txt" >/dev/null; echo $?)" \
     "$(diff "${d}/verify-before.txt" "${d}/verify-after.txt" | grep -c '^[<>]') changed lines"
-  check after "secrets were not regenerated" \
-    "$(diff -q <(grep "^${ns}" "${d}/snap-before/secrets.tsv") <(grep "^${ns}" "${d}/snap-after/secrets.tsv") >/dev/null; echo $?)" \
-    "$(grep -c "^${ns}" "${d}/snap-after/secrets.tsv") secrets"
+  # The gateway's own namespace only; the sandbox namespace gains secrets with
+  # every new sandbox. The detail names each secret that changed, with its type.
+  changed=$(diff <(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-before/secrets.tsv") \
+    <(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-after/secrets.tsv") \
+    | awk -F'\t' '/^[<>]/ {sub(/^[<>] /, ""); print $2 " (" $4 ")"}' | sort -u | paste -sd, -)
+  check after "secrets were not regenerated" "$([[ -z "${changed}" ]]; echo $?)" \
+    "$(awk -F'\t' -v ns="${ns}" '$1==ns' "${d}/snap-after/secrets.tsv" | wc -l | tr -d ' ') secrets${changed:+; changed: ${changed}}"
   check after "gateway pod runs the new image without restarts" \
     "$(awk -F'\t' -v ns="${ns}" -v t=":${NEW_TAG}" '$1==ns && $2 ~ /^openshell-gateway-/ && $4=="0" && index($5,t) {ok=1} END {exit !ok}' "${d}/snap-after/pods.tsv"; echo $?)" \
     "$(awk -F'\t' -v ns="${ns}" '$1==ns && $2 ~ /^openshell-gateway-/ {print "restarts=" $4, $5}' "${d}/snap-after/pods.tsv")"

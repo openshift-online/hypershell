@@ -368,7 +368,7 @@ snapshot() {
   done | sort > "${d}/pods.tsv"
   for ns in $(env_namespaces all); do
     kubectl -n "${ns}" get secret -o json | jq -r '.items[] | select(.type!="helm.sh/release.v1")
-      | [.metadata.namespace,.metadata.name,.metadata.resourceVersion] | @tsv'
+      | [.metadata.namespace,.metadata.name,.metadata.resourceVersion,.type] | @tsv'
   done | sort > "${d}/secrets.tsv"
   for ns in $(env_namespaces gateways); do
     kubectl -n "${ns}" get secret -l owner=helm -o json | jq -r '.items[]
