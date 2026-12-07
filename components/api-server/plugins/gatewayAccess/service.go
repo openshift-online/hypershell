@@ -2,16 +2,21 @@ package gatewayAccess
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
+	trexerrors "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 )
 
 // Console access tiers. The management plane distinguishes three per-gateway
@@ -59,19 +64,24 @@ var tierRank = map[string]int{TierUser: 1, TierAdmin: 2, TierOwner: 3}
 // ListOptions follows the shared list contract. Role is a console tier filter
 // (owner/admin/user); Search is a literal substring over username and name.
 type ListOptions struct {
-	Page   int
-	Size   int
-	Search string
-	Role   string
-	Sort   string
-	Order  string
+	Page      int
+	Size      int
+	Search    string
+	Role      string
+	Workspace string
+	Sort      string
+	Order     string
 }
 
 // GrantInput identifies the target of a grant by directory identity (GTW-ACC-04).
 type GrantInput struct {
 	Username string
 	Subject  string
-	Role     string
+	// ServiceAccountID names a PlatformServiceAccount as the target, in place
+	// of Username (PLAT-PSA-09).
+	ServiceAccountID              string
+	Role                          string
+	SkipDefaultWorkspaceBootstrap bool
 }
 
 // GrantItem is the enriched access grant returned to callers (GTW-ACC-03 shape).
@@ -83,6 +93,10 @@ type GrantItem struct {
 	Email         *string
 	Role          string
 	GrantedAt     time.Time
+	Workspaces    []string
+	// ServiceAccountID is set when the grant belongs to a
+	// PlatformServiceAccount. It is the service-account marker (PLAT-PSA-09).
+	ServiceAccountID *string
 }
 
 // Capabilities tells the console what the caller may do, so it can gate controls
@@ -101,27 +115,63 @@ type DirectoryCandidate struct {
 	Subject  string
 }
 
+type bindingService interface {
+	FindBindingsByUserID(context.Context, string) ([]rbac.BindingSummary, error)
+	SetGatewayRole(context.Context, string, string, string) (*roleBindings.RoleBinding, *trexerrors.ServiceError)
+	RevokeGatewayAccess(context.Context, string, string) (int, *trexerrors.ServiceError)
+}
+
+type userDirectory interface {
+	Get(context.Context, string) (*users.User, *trexerrors.ServiceError)
+	UpsertByUsername(context.Context, string, *string, *string) (string, error)
+}
+
+type gatewayLookup interface {
+	Get(context.Context, string) (*gateways.Gateway, *trexerrors.ServiceError)
+}
+
+type daoService interface {
+	list(context.Context, string, ListOptions) ([]accessRow, int64, error)
+	getForUser(context.Context, string, string) (accessRow, bool, error)
+	ownerUserIDs(context.Context, string) ([]string, error)
+}
+
 type Service interface {
-	List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, int64, Capabilities, *APIError)
+	List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, WorkspaceSummary, int64, Capabilities, *APIError)
 	Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError)
 	ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError)
 	Revoke(ctx context.Context, gatewayID, callerUserID, targetUserID string) *APIError
 	SearchDirectory(ctx context.Context, gatewayID, callerUserID, query string) ([]DirectoryCandidate, *APIError)
 }
 
-type service struct {
-	dao       *dao
-	bindings  roleBindings.RoleBindingService
-	users     users.UserService
-	directory DirectoryResolver
-	locks     db.LockFactory
+var (
+	defaultWorkspaceBootstrapOverride defaultWorkspaceBootstrap.Service
+	gatewayLookupOverride             gatewayLookup
+)
+
+func SetDefaultWorkspaceBootstrapForTest(service defaultWorkspaceBootstrap.Service) {
+	defaultWorkspaceBootstrapOverride = service
 }
 
-func NewService(d *dao, bindings roleBindings.RoleBindingService, userService users.UserService, directory DirectoryResolver, locks db.LockFactory) Service {
+func SetGatewayLookupForTest(lookup gatewayLookup) {
+	gatewayLookupOverride = lookup
+}
+
+type service struct {
+	dao       daoService
+	bindings  bindingService
+	users     userDirectory
+	directory DirectoryResolver
+	locks     db.LockFactory
+	gateways  gatewayLookup
+	bootstrap defaultWorkspaceBootstrap.Service
+}
+
+func NewService(d daoService, bindings bindingService, userService userDirectory, directory DirectoryResolver, locks db.LockFactory, gatewayService gatewayLookup, bootstrap defaultWorkspaceBootstrap.Service) Service {
 	if directory == nil {
 		directory = unconfiguredResolver{}
 	}
-	return &service{dao: d, bindings: bindings, users: userService, directory: directory, locks: locks}
+	return &service{dao: d, bindings: bindings, users: userService, directory: directory, locks: locks, gateways: gatewayService, bootstrap: bootstrap}
 }
 
 var _ Service = &service{}
@@ -176,57 +226,126 @@ func (s *service) callerTier(ctx context.Context, userID, gatewayID string) (str
 	return highestGatewayTier(summaries, gatewayID), nil
 }
 
-func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, int64, Capabilities, *APIError) {
-	rows, total, err := s.dao.list(ctx, gatewayID, opts)
+func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, WorkspaceSummary, int64, Capabilities, *APIError) {
+	allRowsOptions := opts
+	allRowsOptions.Page = 1
+	allRowsOptions.Size = 0
+	rows, _, err := s.dao.list(ctx, gatewayID, allRowsOptions)
 	if err != nil {
-		return nil, 0, Capabilities{}, serverError("unable to list gateway access")
+		return nil, WorkspaceSummary{}, 0, Capabilities{}, serverError("unable to list gateway access")
 	}
 	items := make([]GrantItem, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, grantItemFromRow(r))
+		item := grantItemFromRow(r)
+		item.Workspaces = []string{}
+		items = append(items, item)
+	}
+	summary := WorkspaceSummary{Names: []string{}, Visibility: defaultWorkspaceBootstrap.AvailableVisibility()}
+	if len(items) > 0 || opts.Workspace != "" {
+		visibility, aerr := s.enrichWorkspaceVisibility(ctx, gatewayID, items)
+		if aerr != nil {
+			// Without a workspace filter the access rows are still correct, so
+			// show them and mark workspace data unavailable (GTW-BOOT-08.03).
+			// A filtered request cannot be answered without workspace data.
+			degraded, ok := defaultWorkspaceBootstrap.DegradedVisibility(aerr.Status, aerr.Code, aerr.Message)
+			if !ok || opts.Workspace != "" {
+				return nil, WorkspaceSummary{}, 0, Capabilities{}, aerr
+			}
+			for index := range items {
+				items[index].Workspaces = []string{}
+			}
+			summary.Visibility = degraded
+		} else {
+			summary.Names = uniqueSortedWorkspaces(visibility.Workspaces)
+			if opts.Workspace != "" && !containsWorkspace(summary.Names, opts.Workspace) {
+				return nil, WorkspaceSummary{}, 0, Capabilities{}, validationProblem("workspace filter is not valid")
+			}
+			if opts.Workspace != "" {
+				items = filterItemsByWorkspace(items, opts.Workspace)
+			}
+		}
 	}
 	tier, aerr := s.callerTier(ctx, callerUserID, gatewayID)
 	if aerr != nil {
-		return nil, 0, Capabilities{}, aerr
+		return nil, WorkspaceSummary{}, 0, Capabilities{}, aerr
 	}
 	caps := Capabilities{
 		CallerRole:      tier,
 		CanManageAccess: tier == TierOwner || tier == TierAdmin,
 		CanManageOwners: tier == TierOwner,
 	}
-	return items, total, caps, nil
+	total := int64(len(items))
+	if opts.Size > 0 {
+		start := (opts.Page - 1) * opts.Size
+		if start < 0 || start >= len(items) {
+			items = []GrantItem{}
+		} else {
+			end := start + opts.Size
+			if end > len(items) {
+				end = len(items)
+			}
+			items = items[start:end]
+		}
+	}
+	return items, summary, total, caps, nil
+}
+
+// WorkspaceSummary carries the gateway-level workspace names for an access
+// list and whether workspace data could be read.
+type WorkspaceSummary struct {
+	Names      []string
+	Visibility defaultWorkspaceBootstrap.VisibilityStatus
 }
 
 func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError) {
 	if tierToRoleName(input.Role) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
 	}
-	if strings.TrimSpace(input.Username) == "" {
-		return GrantItem{}, validationProblem("username is required")
+	serviceAccountID := strings.TrimSpace(input.ServiceAccountID)
+	if serviceAccountID != "" && strings.TrimSpace(input.Username) != "" {
+		return GrantItem{}, validationProblem("give either username or service_account_id, not both")
+	}
+	if serviceAccountID == "" && strings.TrimSpace(input.Username) == "" {
+		return GrantItem{}, validationProblem("username or service_account_id is required")
 	}
 	if aerr := s.authorizeManage(ctx, callerUserID, gatewayID, input.Role, ""); aerr != nil {
 		return GrantItem{}, aerr
 	}
 
-	// Resolve the identity against the Keycloak realm before any write (GTW-ACC-04).
-	// Unknown -> 404, no pre-provision and no binding.
-	dirUser, found, derr := s.directory.Resolve(ctx, input.Username)
-	if derr != nil {
-		if errors.Is(derr, ErrDirectoryUnavailable) {
-			return GrantItem{}, serviceUnavailable("the identity directory is not available")
+	var targetUserID, subject string
+	subjectType := defaultWorkspaceBootstrap.SubjectTypeUser
+	if serviceAccountID != "" {
+		// The account user already exists, and Keycloak holds its identity, so
+		// the realm directory is not asked (PLAT-PSA-09).
+		identity, aerr := resolvePlatformAccount(ctx, serviceAccountID)
+		if aerr != nil {
+			return GrantItem{}, aerr
 		}
-		return GrantItem{}, serviceUnavailable("directory lookup failed")
-	}
-	if !found {
-		return GrantItem{}, notFound(fmt.Sprintf("user %q was not found in the identity directory and cannot be granted access", input.Username))
-	}
+		targetUserID, subject = identity.UserID, identity.Subject
+		subjectType = defaultWorkspaceBootstrap.SubjectTypeServiceAccount
+	} else {
+		// Resolve the identity against the Keycloak realm before any write (GTW-ACC-04).
+		// Unknown -> 404, no pre-provision and no binding.
+		dirUser, found, derr := s.directory.Resolve(ctx, input.Username)
+		if derr != nil {
+			if errors.Is(derr, ErrDirectoryUnavailable) {
+				return GrantItem{}, serviceUnavailable("the identity directory is not available")
+			}
+			return GrantItem{}, serviceUnavailable("directory lookup failed")
+		}
+		if !found {
+			return GrantItem{}, notFound(fmt.Sprintf("user %q was not found in the identity directory and cannot be granted access", input.Username))
+		}
 
-	// Pre-provision the HyperShell User from the directory record (upsert by
-	// username), so the binding references a real user_id and the control plane
-	// can resolve the Keycloak user by username.
-	targetUserID, uerr := s.users.UpsertByUsername(ctx, strings.ToLower(dirUser.Username), optStr(dirUser.Email), optStr(dirUser.Name))
-	if uerr != nil {
-		return GrantItem{}, serverError("unable to provision user record")
+		// Pre-provision the HyperShell User from the directory record (upsert by
+		// username), so the binding references a real user_id and the control plane
+		// can resolve the Keycloak user by username.
+		var uerr error
+		targetUserID, uerr = s.users.UpsertByUsername(ctx, strings.ToLower(dirUser.Username), optStr(dirUser.Email), optStr(dirUser.Name))
+		if uerr != nil {
+			return GrantItem{}, serverError("unable to provision user record")
+		}
+		subject = dirUser.Subject
 	}
 
 	release, aerr := s.lock(ctx, gatewayID)
@@ -250,6 +369,11 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	// (GTW-ACC-10); apply last-owner protection.
 	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, input.Role); aerr != nil {
 		return GrantItem{}, aerr
+	}
+	if input.Role == TierUser && current != TierUser && !input.SkipDefaultWorkspaceBootstrap {
+		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, subject, subjectType); aerr != nil {
+			return GrantItem{}, aerr
+		}
 	}
 	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(input.Role)); serr != nil {
 		return GrantItem{}, fromServiceError(serr)
@@ -279,6 +403,15 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 	}
 	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, tier); aerr != nil {
 		return GrantItem{}, aerr
+	}
+	if tier == TierUser && current != TierUser {
+		subject, subjectType, aerr := s.subjectForUser(ctx, targetUserID)
+		if aerr != nil {
+			return GrantItem{}, aerr
+		}
+		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, subject, subjectType); aerr != nil {
+			return GrantItem{}, aerr
+		}
 	}
 	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(tier)); serr != nil {
 		return GrantItem{}, fromServiceError(serr)
@@ -337,6 +470,227 @@ func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, 
 	return out, nil
 }
 
+// resolvePlatformAccount returns the identity of an active
+// PlatformServiceAccount. An unknown or deleted account is 404.
+func resolvePlatformAccount(ctx context.Context, serviceAccountID string) (rbac.PlatformAccountIdentity, *APIError) {
+	accounts := rbac.PlatformAccounts()
+	if accounts == nil {
+		return rbac.PlatformAccountIdentity{}, serviceUnavailable("platform service accounts are not available")
+	}
+	identity, found, err := accounts.ByAccountID(ctx, serviceAccountID)
+	if err != nil {
+		return rbac.PlatformAccountIdentity{}, serverError("unable to resolve the platform service account")
+	}
+	if !found {
+		return rbac.PlatformAccountIdentity{}, notFound(fmt.Sprintf("platform service account %q was not found and cannot be granted access", serviceAccountID))
+	}
+	if !identity.Active {
+		return rbac.PlatformAccountIdentity{}, conflictErr("the platform service account is not ready or is disabled")
+	}
+	return identity, nil
+}
+
+// subjectForUser returns the OIDC subject of a grant target and whether it is
+// a user or a service account. The realm directory holds no service accounts,
+// so an account user is resolved from its PlatformServiceAccount.
+func (s *service) subjectForUser(ctx context.Context, userID string) (string, string, *APIError) {
+	user, svcErr := s.users.Get(ctx, userID)
+	if svcErr != nil {
+		return "", "", serverError("unable to resolve target user")
+	}
+	if rbac.IsPlatformServiceAccountUsername(user.Username) {
+		accounts := rbac.PlatformAccounts()
+		if accounts == nil {
+			return "", "", serviceUnavailable("platform service accounts are not available")
+		}
+		identity, found, err := accounts.ByUserID(ctx, userID)
+		if err != nil || !found || identity.Subject == "" {
+			return "", "", serviceUnavailable("unable to resolve the service account's OIDC subject")
+		}
+		return identity.Subject, defaultWorkspaceBootstrap.SubjectTypeServiceAccount, nil
+	}
+	dirUser, found, err := s.directory.Resolve(ctx, user.Username)
+	if err != nil || !found || dirUser.Subject == "" {
+		return "", "", serviceUnavailable("unable to resolve the target user's OIDC subject")
+	}
+	return dirUser.Subject, defaultWorkspaceBootstrap.SubjectTypeUser, nil
+}
+
+func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subject, subjectType string) *APIError {
+	if s.bootstrap == nil || s.gateways == nil {
+		return serviceUnavailable("default-workspace bootstrap is unavailable")
+	}
+	gateway, svcErr := s.gateways.Get(ctx, gatewayID)
+	if svcErr != nil {
+		return fromGatewayServiceError(svcErr)
+	}
+	if !gateways.IsProvisioningConditionComplete(
+		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
+	) {
+		return nil
+	}
+	var oidc struct {
+		Issuer   string `json:"issuer"`
+		ClientID string `json:"client_id"`
+		Audience string `json:"audience"`
+	}
+	if gateway.Oidc == nil || json.Unmarshal([]byte(*gateway.Oidc), &oidc) != nil ||
+		oidc.Issuer == "" || oidc.ClientID == "" || oidc.Audience == "" {
+		return conflictErr("gateway OIDC client is not ready")
+	}
+	endpoint := ""
+	if gateway.RouteAddress != nil {
+		endpoint = gatewayEndpoint(*gateway.RouteAddress)
+	}
+	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
+		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
+		SubjectType: subjectType, Role: "user",
+	})
+	return fromBootstrapProblem(problem)
+}
+
+func (s *service) enrichWorkspaceVisibility(ctx context.Context, gatewayID string, items []GrantItem) (defaultWorkspaceBootstrap.WorkspaceVisibility, *APIError) {
+	if s.bootstrap == nil || s.gateways == nil {
+		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("workspace visibility is unavailable")
+	}
+	gateway, svcErr := s.gateways.Get(ctx, gatewayID)
+	if svcErr != nil {
+		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, fromGatewayServiceError(svcErr)
+	}
+	if !gateways.IsProvisioningConditionComplete(
+		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
+	) {
+		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("workspace visibility is unavailable")
+	}
+	var oidc struct {
+		Issuer   string `json:"issuer"`
+		ClientID string `json:"client_id"`
+		Audience string `json:"audience"`
+	}
+	if gateway.Oidc == nil || json.Unmarshal([]byte(*gateway.Oidc), &oidc) != nil ||
+		oidc.Issuer == "" || oidc.ClientID == "" || oidc.Audience == "" {
+		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, conflictErr("gateway OIDC client is not ready")
+	}
+	endpoint := ""
+	if gateway.RouteAddress != nil {
+		endpoint = gatewayEndpoint(*gateway.RouteAddress)
+	}
+
+	usernames := make([]string, 0)
+	subjectsByUsername := make(map[string]string, len(items))
+	for index := range items {
+		if items[index].Role != TierUser {
+			continue
+		}
+		// A service account is not in the user directory; its subject is
+		// stored with the account (PLAT-PSA-10).
+		if items[index].ServiceAccountID != nil {
+			accounts := rbac.PlatformAccounts()
+			if accounts == nil {
+				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
+			}
+			identity, found, err := accounts.ByAccountID(ctx, *items[index].ServiceAccountID)
+			if err != nil || !found || identity.Subject == "" {
+				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
+			}
+			subjectsByUsername[strings.ToLower(items[index].Username)] = identity.Subject
+			continue
+		}
+		usernames = append(usernames, items[index].Username)
+	}
+	if len(usernames) > 0 {
+		users, err := s.directory.ResolveMany(ctx, usernames)
+		if err != nil {
+			return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
+		}
+		for _, user := range users {
+			if user.Subject != "" {
+				subjectsByUsername[strings.ToLower(user.Username)] = user.Subject
+			}
+		}
+		for _, username := range usernames {
+			if _, found := subjectsByUsername[strings.ToLower(username)]; !found {
+				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
+			}
+		}
+	}
+
+	visibility, problem := s.bootstrap.ListWorkspaceVisibility(ctx, defaultWorkspaceBootstrap.Input{
+		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
+	})
+	if problem != nil {
+		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, fromBootstrapProblem(problem)
+	}
+	workspacesBySubject := make(map[string][]string)
+	for _, membership := range visibility.Memberships {
+		workspacesBySubject[membership.Subject] = append(workspacesBySubject[membership.Subject], membership.Workspace)
+	}
+	for index := range items {
+		if items[index].Role != TierUser {
+			continue
+		}
+		subject := subjectsByUsername[strings.ToLower(items[index].Username)]
+		workspaces := append([]string(nil), workspacesBySubject[subject]...)
+		sort.Strings(workspaces)
+		items[index].Workspaces = workspaces
+	}
+	return visibility, nil
+}
+
+func uniqueSortedWorkspaces(workspaces []string) []string {
+	unique := make(map[string]struct{}, len(workspaces))
+	for _, workspace := range workspaces {
+		if workspace != "" {
+			unique[workspace] = struct{}{}
+		}
+	}
+	result := make([]string, 0, len(unique))
+	for workspace := range unique {
+		result = append(result, workspace)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func containsWorkspace(workspaces []string, workspace string) bool {
+	for _, candidate := range workspaces {
+		if candidate == workspace {
+			return true
+		}
+	}
+	return false
+}
+
+func filterItemsByWorkspace(items []GrantItem, workspace string) []GrantItem {
+	filtered := make([]GrantItem, 0, len(items))
+	for _, item := range items {
+		if item.Role != TierUser || containsWorkspace(item.Workspaces, workspace) {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
+}
+
+func fromBootstrapProblem(problem *defaultWorkspaceBootstrap.APIError) *APIError {
+	if problem == nil {
+		return nil
+	}
+	return &APIError{Status: problem.Status, Code: problem.Code, Message: problem.Message}
+}
+
+func gatewayEndpoint(routeAddress string) string {
+	endpoint := strings.TrimSpace(routeAddress)
+	if strings.HasPrefix(endpoint, "grpcs://") {
+		return "https://" + strings.TrimPrefix(endpoint, "grpcs://")
+	}
+	if strings.HasPrefix(endpoint, "grpc://") {
+		return "http://" + strings.TrimPrefix(endpoint, "grpc://")
+	}
+	return endpoint
+}
+
 // authorizeManage enforces GTW-ACC-08: the caller must be owner or admin, and any
 // operation touching the Owner tier (assigning owner, or changing/revoking a
 // user who currently holds owner) requires the caller to be an owner.
@@ -358,6 +712,9 @@ func (s *service) authorizeManage(ctx context.Context, callerUserID, gatewayID, 
 // guardLastOwner rejects an operation (demote or revoke) that would remove the
 // last remaining owner (GTW-ACC-07). newTier is "" for revoke.
 func (s *service) guardLastOwner(ctx context.Context, gatewayID, targetUserID, newTier string) *APIError {
+	if newTier == TierOwner {
+		return nil
+	}
 	owners, err := s.dao.ownerUserIDs(ctx, gatewayID)
 	if err != nil {
 		return serverError("unable to evaluate gateway owners")
@@ -391,13 +748,15 @@ func (s *service) grantItem(ctx context.Context, gatewayID, userID string) (Gran
 
 func grantItemFromRow(r accessRow) GrantItem {
 	return GrantItem{
-		RoleBindingID: r.RoleBindingID,
-		UserID:        r.UserID,
-		Username:      r.Username,
-		Name:          r.Name,
-		Email:         r.Email,
-		Role:          roleNameToTier(r.RoleName),
-		GrantedAt:     r.GrantedAt,
+		RoleBindingID:    r.RoleBindingID,
+		UserID:           r.UserID,
+		Username:         r.Username,
+		Name:             r.Name,
+		Email:            r.Email,
+		Role:             roleNameToTier(r.RoleName),
+		GrantedAt:        r.GrantedAt,
+		Workspaces:       []string{},
+		ServiceAccountID: r.ServiceAccountID,
 	}
 }
 

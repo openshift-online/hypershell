@@ -150,6 +150,7 @@ help:
 	@echo "    build-cli                Regenerate the generated commands, then build the CLI binary"
 	@echo "    build-controller         Build control plane container image"
 	@echo "    build-web-console        Build web console container image"
+	@echo "    hsctl-wasm               Build the hsctl browser module for the web console terminal"
 	@echo ""
 	@echo "  Test & Lint"
 	@echo "    unit-test-all            Run all unit test suites (Go, frontend, shell)"
@@ -234,6 +235,14 @@ build-controller:
 # pinned rh-trex-ai generators (the first run needs network access).
 build-cli: generate-cli
 	cd components/cli && CGO_ENABLED=0 go build -ldflags="-s -w" -o hsctl ./cmd/hsctl
+
+.PHONY: hsctl-wasm
+# Build the hsctl browser module (hsctl.wasm + wasm_exec.js) for the web console
+# terminal into $(HSCTL_RUNTIME_DIR), default components/web-console/.hsctl-runtime,
+# and check its compressed size (specs/platform/hsctl-browser-build.spec.md).
+hsctl-wasm:
+	sh scripts/build-hsctl-wasm.sh
+	sh scripts/check-hsctl-wasm-size.sh
 
 .PHONY: build-web-console
 build-web-console:
@@ -327,7 +336,6 @@ vendor-openshell-chart:
 	  rm -rf charts/openshell && \
 	  cp -r /tmp/openshell-chart-vendor/deploy/helm/openshell charts/openshell && \
 	  rm -rf /tmp/openshell-chart-vendor && \
-	  grep -rl $$'\xe2\x80\x94' charts/openshell/ | xargs -r perl -pi -e 's/\xe2\x80\x94/-/g' && \
 	  echo "Vendored charts/openshell/ at $$OPENSHELL_TAG"
 	$(MAKE) apply-openshell-chart-patches
 	$(MAKE) sync-openshell-version
@@ -458,7 +466,14 @@ lint-cli:
 		exit 1; \
 	fi
 	cd components/cli && go vet ./...
+	cd components/cli && GOOS=js GOARCH=wasm go vet ./...
 	cd components/cli && go run $(GOLANGCI_LINT_PACKAGE) run --timeout=5m
+	@# The js/wasm-only files of the browser module (CLI-WASM-05). The linter is
+	@# built for the host, then loads the packages for js/wasm.
+	@lint_dir="$$(mktemp -d)"; \
+	GOBIN="$$lint_dir" go install $(GOLANGCI_LINT_PACKAGE) && \
+	(cd components/cli && GOOS=js GOARCH=wasm "$$lint_dir/golangci-lint" run --timeout=5m ./cmd/hsctl-wasm/... ./cmd/hsctl/commands/...); \
+	status=$$?; rm -rf "$$lint_dir"; exit $$status
 
 .PHONY: lint-control-plane
 lint-control-plane:

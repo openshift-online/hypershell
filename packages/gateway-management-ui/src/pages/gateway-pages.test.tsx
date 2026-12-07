@@ -128,6 +128,7 @@ const serviceAccountCreateResult = {
     status: "ready" as const,
     subject: "service-subject",
     updatedAt: "2026-08-21T12:00:00Z",
+    workspaces: [],
   },
 };
 
@@ -147,6 +148,7 @@ function mockServiceAccountCollection() {
     page: 1,
     size: 20,
     total: 0,
+    workspaceVisibility: { status: "available" },
   });
 }
 
@@ -526,6 +528,31 @@ describe("gateway shell pages", () => {
     ).not.toContain("pf-m-secondary");
   });
 
+  // Verifies: GTW-PROG-06.02
+  it("hides the provisioning timeline while only the bootstrap marker is pending", () => {
+    renderPage(() => (
+      <GatewayPage
+        gateway={{
+          ...gatewayResponse("gateway-1", "Team gateway"),
+          provisioningConditions: [
+            ...completedProvisioningConditions,
+            {
+              conditionStatus: "Pending" as const,
+              message: "",
+              type: "DefaultWorkspaceBootstrapReady",
+            },
+          ],
+          status: "Healthy",
+        }}
+        gatewayId="gateway-1"
+      />
+    ));
+
+    expect(
+      screen.queryByRole("list", { name: "Provisioning progress" }),
+    ).toBeNull();
+  });
+
   it("keeps the provisioning timeline for the provisioning session", () => {
     renderPage(() => (
       <GatewayPage
@@ -615,11 +642,13 @@ describe("gateway shell pages", () => {
           status: "ready",
           subject: "service-subject",
           updatedAt: "2026-08-21T12:00:00Z",
+          workspaces: [],
         },
       ],
       page: 1,
       size: 20,
       total: 1,
+      workspaceVisibility: { status: "available" },
     });
     renderPage(() => (
       <GatewayPage

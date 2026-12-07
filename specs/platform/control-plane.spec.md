@@ -1422,9 +1422,18 @@ PLAT-PGP-15). It SHALL:
   update-or-create, labeled with the gateway id and the bundle schema version. This
   write does not go through Helm, so the gateway reconciler's convergence gate
   (CTRL-CORE-13) does not apply and a policy change does not restart the gateway.
-- Copy each sidecar's applied bundle revision and the policy conditions
-  (`Applied`, `Pending`, `Unsupported`) into `PlatformGatewayPolicy` status as a
-  bounded status-only write-back (mirroring CTRL-CORE-13 and SEC-RBAC-27).
+- Write each managed gateway's sidecar-applied bundle revision and policy
+  condition (`Applied`, `Pending`, `Unsupported`) as that gateway's rollout entry
+  (PLAT-PGP-22) through the status-only write-back (mirroring CTRL-CORE-13 and
+  SEC-RBAC-27). Each entry SHALL carry the true total count of non-compliant
+  running sandboxes in its own field and a sorted sample of at most 20 of their
+  names (PLAT-PGP-16); a change in the count alone is a change of the entry. The
+  watched policy carries no rollout entries, so the control plane
+  SHALL remember the entries it wrote and SHALL send an entry only when it differs
+  from the entry it last wrote; after a restart it MAY send every entry once. It
+  SHALL send at most 100 entries in one request and SHALL write entries only for
+  gateways it manages. The api-server removes the entries of a deleted gateway and
+  of a gateway that the policy no longer targets (PLAT-PGP-22, GTW-DEL-11).
 - Host the in-cluster gRPC endpoint `ReportPolicyEvents`: it SHALL verify the
   reporting sidecar's projected service-account token with `TokenReview`, reject an
   event whose token namespace does not belong to the reporting gateway, and forward
@@ -1456,7 +1465,8 @@ ConfigMap without a spurious revision bump.
 
 - GIVEN a sidecar has applied a bundle revision
 - WHEN the control plane observes the applied revision
-- THEN it SHALL copy the revision and per-gateway condition into `PlatformGatewayPolicy` status as a status-only write-back
+- THEN it SHALL write the revision and condition as the gateway's rollout entry through the status-only write-back
+- AND an unchanged entry SHALL NOT be sent again
 
 #### Scenario: CTRL-CORE-22.04 -- Defaults Come From Settings, Never From a Fallback
 

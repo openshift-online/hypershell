@@ -26,6 +26,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/secretstore"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/auth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/directory"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/exposure"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
@@ -383,8 +384,17 @@ func main() {
 		})
 	}
 
+	var defaultWorkspaceBootstrapper *defaultworkspace.Manager
 	if cfg.ServiceAccountProvisionerAddress != "" {
-		provisionerServer := serviceaccountprovisioner.NewServer(serviceAccountProvider)
+		if serviceAccountProvider != nil && clientset != nil {
+			defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
+				serviceAccountProvider, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
+			)
+		}
+		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
+		// PlatformServiceAccounts share the Keycloak client and the channel
+		// (specs/platform/platform-service-accounts.spec.md).
+		platformProvisionerServer := serviceaccountprovisioner.NewPlatformServer(serviceAccountProvider)
 		transportConfig := serviceaccountprovisioner.TransportConfig{
 			Address: cfg.ServiceAccountProvisionerAddress,
 		}
@@ -399,7 +409,7 @@ func main() {
 			supervise("keycloak directory projection", projection.Run)
 		}
 		supervise("service-account provisioner", func(ctx context.Context) error {
-			return serviceaccountprovisioner.ListenAndServe(ctx, transportConfig, provisionerServer, directorySvc)
+			return serviceaccountprovisioner.ListenAndServe(ctx, transportConfig, provisionerServer, platformProvisionerServer, directorySvc)
 		})
 		slog.InfoContext(ctx, "Service-account provisioner launched (in-cluster, NetworkPolicy-restricted)", "addr", cfg.ServiceAccountProvisionerAddress)
 	} else {
@@ -421,6 +431,11 @@ func main() {
 			return
 		}
 		fatal("Managed-cluster registration failed", "error", regErr)
+	}
+	if defaultWorkspaceBootstrapper != nil {
+		// Workspace calls for gateways on other clusters go through their public
+		// route; this tells the bootstrapper which gateways are local.
+		defaultWorkspaceBootstrapper.SetLocalClusterID(clusterID)
 	}
 	slog.InfoContext(ctx, "Registered managed cluster, scoping gateway watch, seed, health, sandbox counts, and namespace GC to it",
 		"cluster_id", clusterID,
@@ -455,10 +470,12 @@ func main() {
 			clusterID,
 			cfg.GatewayResources,
 			cfg.SandboxRuntimeClass,
+			cfg.AllowedPodLabels,
 			cfg.ClusterPlatform,
 			cfg.OperatorWorkspace,
 			cfg.OperatorNamespaceLabelKey,
 			cfg.OperatorSandboxRuntimeClass,
+			defaultWorkspaceBootstrapper,
 		)
 		if grErr != nil {
 			slog.WarnContext(ctx, "Gateway reconciler disabled", "error", grErr)
@@ -477,6 +494,7 @@ func main() {
 			}
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
 			gr.SetDeployedBundle(deployedBundle)
+			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
 				if imgErr != nil {

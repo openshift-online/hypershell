@@ -34,6 +34,11 @@ export interface GatewayRecord {
 }
 
 export interface GatewayPlacement {
+  /**
+   * Registration-owned capability labels of the managed cluster (for example
+   * `network/vpn`). Absent when the cluster reports none.
+   */
+  capabilities?: readonly string[];
   id: string;
   name: string;
   status?: string;
@@ -159,6 +164,7 @@ export interface OpenShellGatewayServiceAccountRecord {
   status: OpenShellGatewayServiceAccountStatus;
   subject: string;
   updatedAt: string;
+  workspaces: readonly string[];
 }
 
 export interface OpenShellGatewayServiceAccountConnection {
@@ -188,12 +194,21 @@ export interface OpenShellGatewayServiceAccountCapabilities {
   expirationPolicy: OpenShellGatewayServiceAccountExpirationPolicy;
 }
 
+/**
+ * Whether per-row workspace lists are real data. When unavailable, the rows
+ * are still correct but HyperShell could not read workspace memberships from
+ * OpenShell, so every row's workspace list is an empty placeholder.
+ */
+export type WorkspaceVisibility =
+  { status: "available" } | { detail?: string; status: "unavailable" };
+
 export interface OpenShellGatewayServiceAccountPage {
   capabilities: OpenShellGatewayServiceAccountCapabilities;
   items: readonly OpenShellGatewayServiceAccountRecord[];
   page: number;
   size: number;
   total: number;
+  workspaceVisibility: WorkspaceVisibility;
 }
 
 export interface OpenShellGatewayServiceAccountDetail {
@@ -211,6 +226,7 @@ export interface OpenShellGatewayServiceAccountCreateInput {
   expiresAt: string;
   name: string;
   role: OpenShellGatewayServiceAccountRole;
+  skipDefaultWorkspaceBootstrap?: boolean;
 }
 
 export interface OpenShellGatewayServiceAccountRoleUpdateInput {
@@ -253,6 +269,7 @@ export interface GatewayAccessGrantRecord {
   roleBindingId: string;
   userId: string;
   username: string;
+  workspaces: readonly string[];
 }
 
 export interface GatewayAccessCapabilities {
@@ -267,6 +284,8 @@ export interface GatewayAccessPage {
   page: number;
   size: number;
   total: number;
+  workspaceVisibility: WorkspaceVisibility;
+  workspaces: readonly string[];
 }
 
 export interface GatewayDirectoryUser {
@@ -277,6 +296,7 @@ export interface GatewayDirectoryUser {
 }
 
 export interface GatewayAccessGrantInput {
+  skipDefaultWorkspaceBootstrap?: boolean;
   role: GatewayAccessRole;
   subject?: string;
   username: string;
@@ -292,6 +312,7 @@ export interface GatewayAccessListRequest {
   search: string;
   size: number;
   sort: GatewayAccessSortField;
+  workspace?: string;
 }
 
 export const gatewayAccessPageSizes = [10, 20, 50, 100] as const;
@@ -309,10 +330,14 @@ export type GatewayFailureKind =
   "cancelled" | "conflict" | "denied" | "not-found" | "unavailable" | "unknown";
 
 export type GatewayFailureCode =
-  "role-not-allowed" | "service-account-name-exists";
+  | "default-workspace-bootstrap-failed"
+  | "default-workspace-bootstrap-cleanup-failed"
+  | "role-not-allowed"
+  | "service-account-name-exists";
 
 export class GatewayOperationError extends Error {
   readonly code?: GatewayFailureCode;
+  readonly detail?: string;
   readonly kind: GatewayFailureKind;
   readonly operationId?: string;
 
@@ -320,12 +345,14 @@ export class GatewayOperationError extends Error {
     kind: GatewayFailureKind,
     options: ErrorOptions & {
       code?: GatewayFailureCode;
+      detail?: string;
       operationId?: string;
     } = {},
   ) {
     super(`Gateway operation failed: ${kind}`, options);
     this.name = "GatewayOperationError";
     this.code = options.code;
+    this.detail = options.detail;
     this.kind = kind;
     this.operationId = options.operationId;
   }

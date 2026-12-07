@@ -224,6 +224,18 @@ func runWorkerContext(ctx context.Context, job Job, a Adapter, root string, lock
 		}
 		env["LOCAL_DISPATCH_JIRA_CREDENTIALS_FILE"] = file.Name()
 	}
+	if job.Agent != "ingest" && job.Agent != "reconcile" {
+		// Private per-worker folder for issue images staged by the lifecycle
+		// pre-script (.fullsend/scripts/lib/issue-images.sh) and mounted into
+		// the sandbox via host_files. Concurrent workers must not share it.
+		images, err := os.MkdirTemp("", "fullsend-issue-images-*")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "create issue image directory:", err)
+			return 127
+		}
+		defer os.RemoveAll(images)
+		env["FULLSEND_ISSUE_IMAGES_DIR"] = images
+	}
 	if len(job.Command) == 0 {
 		fmt.Fprintln(os.Stderr, "missing worker command")
 		return 127

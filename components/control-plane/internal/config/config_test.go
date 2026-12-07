@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -251,6 +252,45 @@ func TestLoadGatewayResources(t *testing.T) {
 	})
 }
 
+// TestLoadMutationAdmissionLimit checks GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER:
+// unset gives HyperShell's default of 50000, a valid value is parsed, and an
+// invalid one fails startup instead of being dropped.
+// Verifies: OSG-CORE-21.02, OSG-CORE-21.03
+func TestLoadMutationAdmissionLimit(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		setRequiredEnv(t)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.MutationAdmissionLimitPerCaller != 50000 {
+			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 50000", cfg.MutationAdmissionLimitPerCaller)
+		}
+	})
+
+	t.Run("valid", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER", "10000")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.MutationAdmissionLimitPerCaller != 10000 {
+			t.Errorf("MutationAdmissionLimitPerCaller = %d, want 10000", cfg.MutationAdmissionLimitPerCaller)
+		}
+	})
+
+	for _, raw := range []string{"0", "2000000", "lots"} {
+		t.Run("invalid "+raw, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER", raw)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER") {
+				t.Fatalf("Load() error = %v, want GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER error", err)
+			}
+		})
+	}
+}
+
 // TestLoadOperatorWorkspaceSettings covers the administrator-owned operator
 // settings (OSG-OPWS-02/03): both default to empty and are read from their env
 // vars. They are control-plane configuration, never caller input.
@@ -320,6 +360,42 @@ func TestLoadCITokenExchangeMode(t *testing.T) {
 		t.Setenv("HYPERSHELL_CI_TOKEN_EXCHANGE_MODE", "v3-magic")
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HYPERSHELL_CI_TOKEN_EXCHANGE_MODE") {
 			t.Fatalf("Load() error = %v, want HYPERSHELL_CI_TOKEN_EXCHANGE_MODE error", err)
+		}
+	})
+}
+
+// Verifies: OSG-CORE-21.01, OSG-CORE-21.03
+func TestLoadAllowedPodLabels(t *testing.T) {
+	t.Run("unset allows nothing", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if len(cfg.AllowedPodLabels) != 0 {
+			t.Fatalf("AllowedPodLabels = %v, want none", cfg.AllowedPodLabels)
+		}
+	})
+
+	t.Run("parses a comma-separated list", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "openclaw.dev/*, app.kubernetes.io/name,app.kubernetes.io/name")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		want := []string{"openclaw.dev/*", "app.kubernetes.io/name"}
+		if !slices.Equal(cfg.AllowedPodLabels, want) {
+			t.Fatalf("AllowedPodLabels = %v, want %v", cfg.AllowedPodLabels, want)
+		}
+	})
+
+	t.Run("an invalid pattern fails startup", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("GATEWAY_ALLOWED_POD_LABELS", "openclaw.dev/*,*")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GATEWAY_ALLOWED_POD_LABELS") {
+			t.Fatalf("Load() error = %v, want GATEWAY_ALLOWED_POD_LABELS error", err)
 		}
 	})
 }

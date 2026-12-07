@@ -17,6 +17,7 @@ import type {
   OpenShellGatewayServiceAccountRecord,
   ProvisioningCondition,
   ProvisioningConditionStatus,
+  WorkspaceVisibility,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
   defaultGatewayListRequest,
@@ -76,6 +77,13 @@ const gatewaySortFields = {
   status: "status",
   version: "gateway_version",
 } as const satisfies Record<GatewayListRequest["sortField"], string>;
+
+/**
+ * Declared batch size of the ManagedCluster capability lookup (UIS-PERF-02
+ * rule 3, WEB-UDOC-07). 25 quoted ids keep every request URL under 2 KiB, and
+ * a gateway page of at most 100 gateways needs at most 4 batches.
+ */
+export const MANAGED_CLUSTER_LOOKUP_BATCH_SIZE = 25;
 
 function escapeIlikeLiteral(value: string): string {
   // Escape backslashes first so the escapes added for SQL wildcards remain
@@ -227,6 +235,32 @@ function optionalString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function workspaceNames(value: unknown): string[] {
+  return Array.isArray(value) && value.every((name) => typeof name === "string")
+    ? value
+    : [];
+}
+
+function toWorkspaceVisibility(value: unknown): WorkspaceVisibility {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "status" in value &&
+    value.status === "unavailable"
+  ) {
+    const detail =
+      "message" in value && typeof value.message === "string" && value.message
+        ? value.message
+        : undefined;
+    return detail === undefined
+      ? { status: "unavailable" }
+      : { detail, status: "unavailable" };
+  }
+  // An API server that predates workspace_visibility fails the whole list
+  // when memberships are unavailable, so a missing value means available.
+  return { status: "available" };
+}
+
 type ApiServiceAccountRecord =
   | OpenShellGatewayServiceAccountCreateResponse
   | OpenShellGatewayServiceAccountGetResponse
@@ -245,6 +279,7 @@ function toAccessGrantRecord(
     roleBindingId: item.role_binding_id,
     userId: item.user_id,
     username: item.username,
+    workspaces: workspaceNames(item.workspaces),
   };
 }
 
@@ -293,6 +328,7 @@ function toServiceAccountRecord(
     status: account.status,
     subject: account.subject,
     updatedAt: account.updated_at,
+    workspaces: workspaceNames(account.workspaces),
   };
 }
 
@@ -344,7 +380,13 @@ const registeredPlacementFilter = "oidc_subject <> ''";
 
 function toGatewayPlacement(cluster: ManagedCluster): GatewayPlacement {
   const status = optionalString(cluster.status);
+  const capabilities = Array.isArray(cluster.capabilities)
+    ? cluster.capabilities.filter(
+        (label): label is string => typeof label === "string",
+      )
+    : [];
   return {
+    ...(capabilities.length > 0 ? { capabilities } : {}),
     id: cluster.id,
     name: cluster.name,
     ...(status ? { status } : {}),
@@ -368,6 +410,15 @@ function gatewayFailureKind(statusCode: number): GatewayFailureKind {
 }
 
 function gatewayFailureCode(code: string): GatewayFailureCode | undefined {
+  if (
+    code === "default_workspace_bootstrap_failed" ||
+    code === "default_workspace_bootstrap_unavailable"
+  ) {
+    return "default-workspace-bootstrap-failed";
+  }
+  if (code === "default_workspace_bootstrap_cleanup_failed") {
+    return "default-workspace-bootstrap-cleanup-failed";
+  }
   if (code === "service_account_name_exists") {
     return "service-account-name-exists";
   }
@@ -382,9 +433,15 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
     return await task();
   } catch (error) {
     if (error instanceof SDKAPIError) {
+      const code = gatewayFailureCode(error.code);
       throw new GatewayOperationError(gatewayFailureKind(error.statusCode), {
         cause: error,
-        code: gatewayFailureCode(error.code),
+        code,
+        detail:
+          code === "default-workspace-bootstrap-failed" ||
+          code === "default-workspace-bootstrap-cleanup-failed"
+            ? error.reason
+            : undefined,
         operationId: error.operationId || undefined,
       });
     }
@@ -437,6 +494,12 @@ export function createGatewayControlPlaneAdapter(
         ).gatewayAccesses.create(
           gatewayId,
           {
+            ...(input.skipDefaultWorkspaceBootstrap === undefined
+              ? {}
+              : {
+                  skip_default_workspace_bootstrap:
+                    input.skipDefaultWorkspaceBootstrap,
+                }),
             role: input.role,
             ...(input.subject === undefined ? {} : { subject: input.subject }),
             username: input.username,
@@ -460,6 +523,7 @@ export function createGatewayControlPlaneAdapter(
             ...(request.search ? { search: request.search } : {}),
             size: request.size,
             sort: request.sort,
+            ...(request.workspace ? { workspace: request.workspace } : {}),
           },
           { signal: context.signal },
         );
@@ -469,6 +533,10 @@ export function createGatewayControlPlaneAdapter(
           page: response.page,
           size: response.size,
           total: response.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            response.workspace_visibility,
+          ),
+          workspaces: workspaceNames(response.workspaces),
         };
       });
     },
@@ -506,6 +574,12 @@ export function createGatewayControlPlaneAdapter(
             expires_at: input.expiresAt,
             name: input.name,
             role: input.role,
+            ...(input.skipDefaultWorkspaceBootstrap === undefined
+              ? {}
+              : {
+                  skip_default_workspace_bootstrap:
+                    input.skipDefaultWorkspaceBootstrap,
+                }),
           },
           { signal: context.signal },
         );
@@ -602,35 +676,57 @@ export function createGatewayControlPlaneAdapter(
           return [];
         }
 
-        const requestedClusterIds = new Set(normalizedClusterIds);
-        const result = await apiClient(
-          apiFactory,
-          context,
-        ).managedClusters.list(
-          {
-            orderBy: "id asc",
-            page: 1,
-            search: `id in (${normalizedClusterIds
-              .map((clusterId) => `'${escapeSearchLiteral(clusterId)}'`)
-              .join(", ")})`,
-            size: normalizedClusterIds.length,
-          },
-          { signal: context.signal },
-        );
-        const returnedClusterIds = result.items.map(({ id }) => id);
-        if (
-          result.page !== 1 ||
-          result.total < 0 ||
-          result.total > normalizedClusterIds.length ||
-          result.items.length !== result.total ||
-          new Set(returnedClusterIds).size !== returnedClusterIds.length ||
-          returnedClusterIds.some(
-            (clusterId) => !requestedClusterIds.has(clusterId),
-          )
+        // Deduplicated, declared batches (UIS-PERF-02 rule 3, WEB-UDOC-07.02):
+        // each request carries at most MANAGED_CLUSTER_LOOKUP_BATCH_SIZE ids
+        // and the constant page size, so its URL stays under 2 KiB.
+        const uniqueClusterIds = [...new Set(normalizedClusterIds)];
+        const batches: string[][] = [];
+        for (
+          let start = 0;
+          start < uniqueClusterIds.length;
+          start += MANAGED_CLUSTER_LOOKUP_BATCH_SIZE
         ) {
-          throw new GatewayOperationError("unavailable");
+          batches.push(
+            uniqueClusterIds.slice(
+              start,
+              start + MANAGED_CLUSTER_LOOKUP_BATCH_SIZE,
+            ),
+          );
         }
-        return result.items.map(toGatewayPlacement);
+        const client = apiClient(apiFactory, context);
+        const results = await Promise.all(
+          batches.map(async (batch) => {
+            const requestedClusterIds = new Set(batch);
+            // eslint-disable-next-line no-restricted-syntax -- UIS-PERF-02: the id list is bounded by MANAGED_CLUSTER_LOOKUP_BATCH_SIZE (25).
+            const search = `id in (${batch
+              .map((clusterId) => `'${escapeSearchLiteral(clusterId)}'`)
+              .join(", ")})`;
+            const result = await client.managedClusters.list(
+              {
+                orderBy: "id asc",
+                page: 1,
+                search,
+                size: MANAGED_CLUSTER_LOOKUP_BATCH_SIZE,
+              },
+              { signal: context.signal },
+            );
+            const returnedClusterIds = result.items.map(({ id }) => id);
+            if (
+              result.page !== 1 ||
+              result.total < 0 ||
+              result.total > batch.length ||
+              result.items.length !== result.total ||
+              new Set(returnedClusterIds).size !== returnedClusterIds.length ||
+              returnedClusterIds.some(
+                (clusterId) => !requestedClusterIds.has(clusterId),
+              )
+            ) {
+              throw new GatewayOperationError("unavailable");
+            }
+            return result.items;
+          }),
+        );
+        return results.flat().map(toGatewayPlacement);
       });
     },
     async getGateway(gatewayId, context) {
@@ -737,6 +833,9 @@ export function createGatewayControlPlaneAdapter(
           page: result.page,
           size: result.size,
           total: result.total,
+          workspaceVisibility: toWorkspaceVisibility(
+            result.workspace_visibility,
+          ),
         };
       });
     },

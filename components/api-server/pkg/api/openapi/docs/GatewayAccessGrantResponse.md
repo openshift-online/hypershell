@@ -10,13 +10,15 @@ Name | Type | Description | Notes
 **Name** | Pointer to **NullableString** |  | [optional]
 **Email** | Pointer to **NullableString** |  | [optional]
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
+**ServiceAccountId** | Pointer to **string** | Set when the grant belongs to a PlatformServiceAccount | [optional]
 **GrantedAt** | **time.Time** |  |
+**Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
 
 ## Methods
 
 ### NewGatewayAccessGrantResponse
 
-`func NewGatewayAccessGrantResponse(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, ) *GatewayAccessGrantResponse`
+`func NewGatewayAccessGrantResponse(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, workspaces []string, ) *GatewayAccessGrantResponse`
 
 NewGatewayAccessGrantResponse instantiates a new GatewayAccessGrantResponse object
 This constructor will assign default values to properties that have it defined,
@@ -181,6 +183,31 @@ and a boolean to check if the value has been set.
 SetRole sets Role field to given value.
 
 
+### GetServiceAccountId
+
+`func (o *GatewayAccessGrantResponse) GetServiceAccountId() string`
+
+GetServiceAccountId returns the ServiceAccountId field if non-nil, zero value otherwise.
+
+### GetServiceAccountIdOk
+
+`func (o *GatewayAccessGrantResponse) GetServiceAccountIdOk() (*string, bool)`
+
+GetServiceAccountIdOk returns a tuple with the ServiceAccountId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetServiceAccountId
+
+`func (o *GatewayAccessGrantResponse) SetServiceAccountId(v string)`
+
+SetServiceAccountId sets ServiceAccountId field to given value.
+
+### HasServiceAccountId
+
+`func (o *GatewayAccessGrantResponse) HasServiceAccountId() bool`
+
+HasServiceAccountId returns a boolean if a field has been set.
+
 ### GetGrantedAt
 
 `func (o *GatewayAccessGrantResponse) GetGrantedAt() time.Time`
@@ -199,6 +226,26 @@ and a boolean to check if the value has been set.
 `func (o *GatewayAccessGrantResponse) SetGrantedAt(v time.Time)`
 
 SetGrantedAt sets GrantedAt field to given value.
+
+
+### GetWorkspaces
+
+`func (o *GatewayAccessGrantResponse) GetWorkspaces() []string`
+
+GetWorkspaces returns the Workspaces field if non-nil, zero value otherwise.
+
+### GetWorkspacesOk
+
+`func (o *GatewayAccessGrantResponse) GetWorkspacesOk() (*[]string, bool)`
+
+GetWorkspacesOk returns a tuple with the Workspaces field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkspaces
+
+`func (o *GatewayAccessGrantResponse) SetWorkspaces(v []string)`
+
+SetWorkspaces sets Workspaces field to given value.
 
 
 

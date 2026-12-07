@@ -10,6 +10,7 @@ paths:
         - $ref: '#/components/parameters/size'
         - $ref: '#/components/parameters/role'
         - $ref: '#/components/parameters/search'
+        - $ref: '#/components/parameters/workspace'
         - $ref: '#/components/parameters/sort'
         - $ref: '#/components/parameters/order'
       responses:
@@ -170,6 +171,14 @@ components:
       description: Case-insensitive literal substring over username and name
       schema:
         type: string
+    workspace:
+      name: workspace
+      in: query
+      required: false
+      description: Filter rows to identities with access to a gateway workspace
+      schema:
+        type: string
+        minLength: 1
     sort:
       name: sort
       in: query
@@ -220,16 +229,25 @@ components:
     GatewayAccessGrantRequest:
       type: object
       additionalProperties: false
-      required: [username, role]
+      required: [role]
+      description: Give exactly one of username and service_account_id.
       properties:
         username:
           type: string
           minLength: 1
+        service_account_id:
+          type: string
+          minLength: 1
+          description: ID of a PlatformServiceAccount to grant the role to, in place of username
         subject:
           type: string
           description: Optional Keycloak subject reference returned by the directory search
         role:
           $ref: '#/components/schemas/GatewayAccessRole'
+        skip_default_workspace_bootstrap:
+          type: boolean
+          default: false
+          description: Skip adding an eligible user to the gateway's OpenShell default workspace
     GatewayAccessChangeRoleRequest:
       type: object
       additionalProperties: false
@@ -245,6 +263,7 @@ components:
         - username
         - role
         - granted_at
+        - workspaces
       properties:
         role_binding_id:
           type: string
@@ -260,9 +279,17 @@ components:
           nullable: true
         role:
           $ref: '#/components/schemas/GatewayAccessRole'
+        service_account_id:
+          type: string
+          description: Set when the grant belongs to a PlatformServiceAccount
         granted_at:
           type: string
           format: date-time
+        workspaces:
+          type: array
+          items:
+            type: string
+          description: Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
     GatewayAccessGrantResponse:
       allOf:
         - $ref: '#/components/schemas/GatewayAccessListItem'
@@ -276,9 +303,27 @@ components:
           type: boolean
         can_manage_owners:
           type: boolean
+    GatewayAccessWorkspaceVisibility:
+      type: object
+      description: >-
+        Whether the per-item workspaces arrays are real data. When status is
+        unavailable, HyperShell could not read workspace memberships from
+        OpenShell; the arrays are empty placeholders and code and message
+        explain why. Retry the request later.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [available, unavailable]
+        code:
+          type: string
+          description: Stable machine-readable reason, present when status is unavailable
+        message:
+          type: string
+          description: Human-readable reason, present when status is unavailable
     GatewayAccessList:
       type: object
-      required: [page, size, total, capabilities, items]
+      required: [page, size, total, workspaces, workspace_visibility, capabilities, items]
       properties:
         page:
           type: integer
@@ -286,6 +331,13 @@ components:
           type: integer
         total:
           type: integer
+        workspaces:
+          type: array
+          items:
+            type: string
+          description: All workspace names on the gateway, sorted alphabetically; empty when workspace_visibility is unavailable
+        workspace_visibility:
+          $ref: '#/components/schemas/GatewayAccessWorkspaceVisibility'
         capabilities:
           $ref: '#/components/schemas/GatewayAccessCapabilities'
         items:

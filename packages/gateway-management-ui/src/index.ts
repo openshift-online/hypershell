@@ -24,6 +24,7 @@ export type {
   GatewayPlacement,
   GatewayPlacementAvailability,
   GatewayPlacementAvailabilityItem,
+  GatewayPlacementIntent,
   GatewayPlacementOptions,
   GatewayProvisionInput,
   ProvisioningCondition,
@@ -45,10 +46,12 @@ export type {
   OpenShellGatewayServiceAccountRole,
   OpenShellGatewayServiceAccountSortField,
   OpenShellGatewayServiceAccountStatus,
+  WorkspaceVisibility,
 } from "./application/gateway-types";
 export { externalLinkUrls } from "./application/external-links";
 export {
   kataRuntimeSelector,
+  kindPlacementSelector,
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
   defaultGatewayListRequest,
@@ -154,6 +157,15 @@ export {
   type PolicyBoundSide,
   type PolicyRowBound,
 } from "./policies/policy-quantities";
+export { CedarCodeBlock, CedarSource } from "./policies/cedar-code-block";
+export {
+  cedarKeywords,
+  cedarLiterals,
+  cedarVariables,
+  tokenizeCedar,
+  type CedarToken,
+  type CedarTokenKind,
+} from "./policies/cedar-highlight";
 export {
   formatPolicyTime,
   PolicyCedarRule,
@@ -177,3 +189,25 @@ export {
   gatewayEffectivePoliciesStaleMilliseconds,
 } from "./policies/policy-data";
 export { GatewayStatus } from "./gateways/gateway-status";
+
+// Shared connection commands and presentation reused by the console docs
+// runbooks (WEB-UDOC-06, WEB-UDOC-10): one command block, one highlighter, and
+// one set of command builders across the console.
+export { CommandBlock } from "./gateways/editable-command";
+export {
+  buildGatewayAddCommand,
+  buildGatewaySelectCommand,
+  buildOpenShellInstallCommand,
+  buildSandboxDriverConfigJson,
+  isGatewayReadyToConnect,
+  sandboxResourceDefaults,
+  shellArgument,
+} from "./gateways/gateway-connections";
+export {
+  gatewayNeedsStatusPolling,
+  gatewayStatusPollMilliseconds,
+} from "./gateways/gateway-data";
+export {
+  useConsoleWaitTracker,
+  type ConsoleWaitTracker,
+} from "./gateways/console-wait-tracker";

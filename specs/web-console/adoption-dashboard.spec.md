@@ -1,5 +1,7 @@
 # Adoption Dashboard
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Active
 **Version:** 0.2.0
 **Created:** 2026-10-16
@@ -55,7 +57,7 @@ The trend response SHALL retain one point per UTC calendar day for the trailing 
 
 ### Requirement: ADO-DASH-03 -- Presentation and Application Boundary
 
-The `@openshift-online/hypershell-operational-dashboard-ui` package SHALL host `AdoptionDashboardPage` and export it for the web console host. The page SHALL render the three widget areas represented by the approved mockup:
+The `@openshift-online/hypershell-operational-dashboard-ui` package SHALL host `AdoptionDashboardPage` and export it for the web console host. The page SHALL render these three widget areas:
 
 1. Adoption summary
 2. Registration to first resource

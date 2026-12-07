@@ -5,7 +5,11 @@ import path from "node:path";
 
 import type { FastifyInstance } from "fastify";
 
-import { buildApp } from "../src/app.js";
+import {
+  buildApp,
+  SERVER_CONNECTION_TIMEOUT_MS,
+  SERVER_REQUEST_TIMEOUT_MS,
+} from "../src/app.js";
 import type { ServerConfig } from "../src/config.js";
 
 async function waitFor(
@@ -149,6 +153,12 @@ describe("web-console BFF", () => {
     expect(ready.statusCode).toBe(200);
   });
 
+  it("keeps proxy sockets open long enough for request timeouts", () => {
+    expect(SERVER_CONNECTION_TIMEOUT_MS).toBeGreaterThan(
+      SERVER_REQUEST_TIMEOUT_MS,
+    );
+  });
+
   it("serves known application routes with an enforcing CSP and no-store HTML", async () => {
     const routeContract = JSON.parse(
       await readFile(
@@ -170,6 +180,17 @@ describe("web-console BFF", () => {
       );
       expect(response.headers["content-security-policy"], route).not.toContain(
         "upgrade-insecure-requests",
+      );
+      // WEB-SEC-01 reviewed exception: Monaco needs inline styles, scripts
+      // stay hash-only.
+      expect(response.headers["content-security-policy"], route).toContain(
+        "style-src 'self' 'unsafe-inline'",
+      );
+      expect(response.headers["content-security-policy"], route).toContain(
+        "style-src-attr 'unsafe-inline'",
+      );
+      expect(response.headers["content-security-policy"], route).not.toMatch(
+        /script-src[^;]*'unsafe-inline'/u,
       );
       expect(response.headers["permissions-policy"], route).toContain(
         "camera=()",
@@ -454,6 +475,73 @@ describe("web-console BFF", () => {
     expect(asset.headers["cache-control"]).toContain("immutable");
     expect(unknown.statusCode).toBe(404);
     expect(obsolete.statusCode).toBe(404);
+  });
+
+  // Verifies: CLI-WASM-05
+  it("serves the hsctl runtime as immutable, compressed application/wasm", async () => {
+    // Highly compressible bytes stand in for the module.
+    await writeFile(
+      path.join(staticRoot, "assets", "hsctl-0a1b2c3d.wasm"),
+      Buffer.alloc(64 * 1024, 0x61),
+    );
+
+    const response = await app.inject({
+      headers: { "accept-encoding": "gzip" },
+      method: "GET",
+      url: "/assets/hsctl-0a1b2c3d.wasm",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toBe("application/wasm");
+    expect(response.headers["cache-control"]).toContain("immutable");
+    expect(response.headers["content-encoding"]).toBe("gzip");
+    expect(response.rawPayload.length).toBeLessThan(64 * 1024);
+  });
+
+  // Verifies: CLI-WASM-05
+  it("serves a build-time precompressed hsctl runtime when one exists", async () => {
+    const precompressed = Buffer.from("precompressed-gzip-bytes");
+    await writeFile(
+      path.join(staticRoot, "assets", "hsctl-9f8e7d6c.wasm"),
+      Buffer.alloc(64 * 1024, 0x62),
+    );
+    await writeFile(
+      path.join(staticRoot, "assets", "hsctl-9f8e7d6c.wasm.gz"),
+      precompressed,
+    );
+
+    const response = await app.inject({
+      headers: { "accept-encoding": "gzip" },
+      method: "GET",
+      url: "/assets/hsctl-9f8e7d6c.wasm",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-encoding"]).toBe("gzip");
+    expect(response.headers["content-type"]).toBe("application/wasm");
+    expect(response.rawPayload).toEqual(precompressed);
+    // A shared cache must not hand the gzip body to a client without gzip.
+    expect(String(response.headers.vary)).toMatch(/accept-encoding/i);
+
+    const identity = await app.inject({
+      headers: { "accept-encoding": "identity" },
+      method: "GET",
+      url: "/assets/hsctl-9f8e7d6c.wasm",
+    });
+    expect(identity.statusCode).toBe(200);
+    expect(identity.headers["content-encoding"]).toBeUndefined();
+    expect(identity.rawPayload.length).toBe(64 * 1024);
+    expect(String(identity.headers.vary)).toMatch(/accept-encoding/i);
+  });
+
+  // Verifies: WEB-TERM-11
+  it("returns 404 for the web app manifest when the build has none", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/manifest.webmanifest",
+    });
+
+    expect(response.statusCode).toBe(404);
   });
 
   it("proxies API reads and mutations to the configured origin", async () => {

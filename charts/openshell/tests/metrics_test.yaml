@@ -51,10 +51,11 @@ tests:
         matchRegex:
           path: data["gateway.toml"]
           pattern: '(?m)^health_bind_address = "0\.0\.0\.0:8081"$'
+      # HyperShell: 2 = grpc + http (service.httpPort, OSG-ROUT-13); no metrics port.
       - template: templates/service.yaml
         lengthEqual:
           path: spec.ports
-          count: 1
+          count: 2
       - template: templates/statefulset.yaml
         lengthEqual:
           path: spec.template.spec.containers[0].ports

@@ -318,6 +318,38 @@ ensure_gateway_database_admin_secret() {
   success "Admin Secret hypershell-gateway-database-admin staged (sslmode=verify-full)"
 }
 
+# ensure_web_console_session_db_secret provisions the web console's session
+# database on the bundled PostgreSQL server and stages its Secret,
+# hypershell-web-console-session-db, in the platform project
+# (oidc-integration.spec.md "Session Store", SEC-OIDC-13/14). The web console
+# Deployment (deploy/base/applications/web-console.yaml) mounts it at
+# /etc/hypershell/session-database, and the BFF refuses to start with OIDC
+# without it, so it runs after the server is ready and before the overlay that
+# deploys the web console. It connects over the pod's local socket as the
+# server's superuser (hypershell-db-app user), creates a login role that owns
+# only the hypershell_console_sessions database, has no privileges on the
+# platform database and cannot connect to gateway databases, and reuses the password already in the Secret
+# (scripts/cluster/console-session-db.sh). The Secret carries the same host and
+# CA as hypershell-gateway-database-admin, with sslmode=verify-full. The bundled
+# server keeps its data in an emptyDir, so this runs on every openshift-up.
+ensure_web_console_session_db_secret() {
+  local ns="${OPENSHIFT_NAMESPACE}"
+  local host="hypershell-postgres.${ns}.svc.cluster.local"
+  local ca_file rc=0
+  ca_file="$(mktemp)"
+  oc_cli get secret hypershell-postgres-tls -n "${ns}" \
+    -o go-template='{{index .data "ca.crt" | base64decode}}' > "${ca_file}" 2>/dev/null || true
+  if [[ ! -s "${ca_file}" ]]; then
+    rm -f "${ca_file}"
+    error "Secret hypershell-postgres-tls in ${ns} has no ca.crt; delete it and re-run openshift-up"
+    return 1
+  fi
+  ensure_console_session_database oc_cli "${ns}" "${ns}" hypershell-postgres hypershell hypershell \
+    "${host}" "${ca_file}" || rc=$?
+  rm -f "${ca_file}"
+  return "${rc}"
+}
+
 discover_gateway_base_domain() {
   local gw_name="$1"
   local gw_ns="$2"
@@ -747,6 +779,13 @@ apply_overlay() {
   info "Applying HyperShell in project ${OPENSHIFT_NAMESPACE}..."
   use_project "${OPENSHIFT_NAMESPACE}"
   apply_postgres_fallback
+  # The web console mounts hypershell-web-console-session-db, which points at a
+  # database on this server, so the server must be up and the database, role,
+  # and Secret in place before the overlay below deploys the web console.
+  wait_for_named_rollout hypershell-postgres "${OPENSHIFT_NAMESPACE}" 300s
+  if ! ensure_web_console_session_db_secret; then
+    exit 1
+  fi
   # hypershell-postgres (Deployment + Service) is omitted here because
   # apply_postgres_fallback already applied it with the pinned uid/fsGroup
   # stripped; re-applying the unstripped base manifest would roll the
@@ -1387,6 +1426,7 @@ delete_hypershell_resources() {
   oc_cli delete deploy,svc,secret \
     -n "${ns}" \
     hypershell-postgres hypershell-db-app hypershell-postgres-tls hypershell-gateway-database-admin \
+    hypershell-web-console-session-db \
     --ignore-not-found --wait=true --timeout=180s >/dev/null 2>&1 || true
   oc_cli delete secret \
     -n "${ns}" \

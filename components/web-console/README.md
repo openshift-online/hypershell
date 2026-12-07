@@ -49,7 +49,7 @@ Mockups in `specs/web-console/mockups/` have their own Storybook configuration. 
 pnpm --dir components/web-console storybook:mockups
 ```
 
-Then open <http://127.0.0.1:6007>. Full-shell design-review stories are under `Mockups/...`; shell-free `Parity/...` stories are used for production screenshot comparison. To build the mockups without starting a server, run:
+Then open <http://127.0.0.1:6007>. Mockup stories are under `Mockups/...`. Use the `mockup-builder` skill (`skills/web-console/mockup-builder/`) to create or change them. To build the mockups without starting a server, run:
 
 ```sh
 pnpm --dir components/web-console build:storybook:mockups
@@ -66,6 +66,14 @@ pnpm test:e2e:chromium
 ```
 
 The complete browser matrix is available through `pnpm test:e2e` after installing Chromium, Firefox, and WebKit.
+
+The BFF session store's PostgreSQL adapter (row locks, rollback, migrations, and connection pools) has integration tests that need a real PostgreSQL server. Point `SESSION_STORE_TEST_DATABASE_URL` at a role that can create databases; each test creates and drops its own database:
+
+```sh
+podman run -d --rm --name console-session-it -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5432:5432 postgres:18
+SESSION_STORE_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres \
+  pnpm --filter @openshift-online/hypershell-web-console-bff test:integration
+```
 
 The deployed-cluster user journey runs with `make e2e-console`. Its shell
 launcher only discovers the Kind or OpenShift console route; all browser

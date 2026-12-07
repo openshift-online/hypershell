@@ -27,7 +27,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `API-OBS` | `platform/api-server-observability.spec.md` | 11 |
+| `API-OBS` | `platform/api-server-observability.spec.md` | 13 |
 
 ### CICD
 
@@ -50,6 +50,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `CLI-PLC` | `platform/hsctl-placement.spec.md` | 5 |
 | `CLI-REL` | `platform/hsctl-release.spec.md` | 6 |
 | `CLI-TUI` | `platform/hsctl-terminal-ui.spec.md` | 4 |
+| `CLI-WASM` | `platform/hsctl-browser-build.spec.md` | 6 |
 
 ### CTRL
 
@@ -72,7 +73,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `E2E-CORE` | `platform/e2e-testing.spec.md` | 46 |
+| `E2E-CORE` | `platform/e2e-testing.spec.md` | 51 |
 | `E2E-COV` | `platform/e2e-feature-coverage.spec.md` | 7 |
 | `E2E-LOG` | `platform/e2e-run-log-visibility.spec.md` | 26 |
 
@@ -93,9 +94,10 @@ listed in `specs/id-rename-map.md`, not here.
 |--------|------|--------------|
 | `GTW-ACC` | `platform/gateway-access-management.spec.md` | 15 |
 | `GTW-ATTR` | `platform/gateway-managed-cluster-attribution.spec.md` | 6 |
+| `GTW-BOOT` | `platform/default-workspace-membership-bootstrap.spec.md` | 8 |
 | `GTW-CFG` | `platform/generated-gateway-config-validation.spec.md` | 4 |
 | `GTW-CONC` | `platform/gateway-reconcile-concurrency.spec.md` | 3 |
-| `GTW-DEL` | `platform/gateway-deletion-finalization.spec.md` | 10 |
+| `GTW-DEL` | `platform/gateway-deletion-finalization.spec.md` | 11 |
 | `GTW-PHS` | `platform/gateway-phase-vocabulary.spec.md` | 5 |
 | `GTW-PROG` | `platform/gateway-provisioning-progress.spec.md` | 5 |
 
@@ -150,10 +152,11 @@ listed in `specs/id-rename-map.md`, not here.
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
 | `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 16 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
-| `PLAT-DATA` | `platform/data-model.spec.md` | 32 |
+| `PLAT-DATA` | `platform/data-model.spec.md` | 36 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
-| `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 21 |
+| `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 24 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 19 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL
@@ -168,7 +171,7 @@ listed in `specs/id-rename-map.md`, not here.
 |--------|------|--------------|
 | `SDLC-AGT` | `platform/sdlc-agent-runtime-telemetry.spec.md` | 17 |
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
-| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 14 |
+| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
@@ -178,7 +181,8 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
-| `SEC-OIDC` | `platform/oidc-integration.spec.md` | 11 |
+| `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
+| `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
 | `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 33 |
 | `SEC-STD` | `standards/security/security.spec.md` | 4 |
 
@@ -186,6 +190,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
+| `STD-API` | `standards/platform/api-conventions.spec.md` | 3 |
 | `STD-IDS` | `standards/platform/spec-identifiers.spec.md` | 9 |
 | `STD-RCON` | `standards/control-plane/reconciliation-contract.spec.md` | 13 |
 
@@ -219,6 +224,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
 | `WEB-AUTH` | `web-console/architecture.spec.md` | 4 |
 | `WEB-BFF` | `web-console/architecture.spec.md` | 1 |
+| `WEB-COST` | `web-console/cost-dashboard.spec.md` | 10 |
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
@@ -227,13 +233,15 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
 | `WEB-OPS` | `web-console/operational-dashboard.spec.md` | 29 |
-| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 12 |
+| `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 13 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
+| `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 14 |
 | `WEB-TRC` | `web-console/tracing.spec.md` | 11 |
+| `WEB-UDOC` | `web-console/user-documentation.spec.md` | 13 |
 | `WEB-UIEX` | `web-console/architecture.spec.md` | 8 |
 | `WEB-USE` | `web-console/usage-dashboard.spec.md` | 11 |
 | `WEB-VER` | `web-console/gateway-version-visibility.spec.md` | 4 |

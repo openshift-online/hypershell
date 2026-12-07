@@ -7,6 +7,10 @@ specs/platform/openshell-gateway-routing.spec.md). The control plane uses the
 port by number (gatewayServiceHTTPPort in
 components/control-plane/internal/gateway/reconciler.go).
 
+Adds tests/service_test.yaml for the new port. Also raises the Service port
+count in upstream's tests/metrics_test.yaml "disables metrics" case from 1 to 2,
+because the http port is present by default.
+
 Drop this patch when upstream ships an equivalent port, after checking that
 its port number, name and appProtocol match what the reconciler expects.
 
@@ -35,6 +39,23 @@ index c0a9048..2185983 100644
      {{- if include "openshell.metricsEnabled" . }}
      - port: {{ .Values.service.metricsPort }}
        targetPort: metrics
+diff --git a/tests/metrics_test.yaml b/tests/metrics_test.yaml
+index 54f0c9ff..2697f7de 100644
+--- a/tests/metrics_test.yaml
++++ b/tests/metrics_test.yaml
+@@ -51,10 +51,11 @@ tests:
+         matchRegex:
+           path: data["gateway.toml"]
+           pattern: '(?m)^health_bind_address = "0\.0\.0\.0:8081"$'
++      # HyperShell: 2 = grpc + http (service.httpPort, OSG-ROUT-13); no metrics port.
+       - template: templates/service.yaml
+         lengthEqual:
+           path: spec.ports
+-          count: 1
++          count: 2
+       - template: templates/statefulset.yaml
+         lengthEqual:
+           path: spec.template.spec.containers[0].ports
 diff --git a/tests/service_test.yaml b/tests/service_test.yaml
 new file mode 100644
 index 0000000..9321dd5

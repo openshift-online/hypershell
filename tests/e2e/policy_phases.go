@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -52,9 +53,18 @@ const (
 	// 1100m; allowed: at most 1)"). The "allowed: " part matters: the canary's user
 	// message itself says "at most 1 CPU", so the bare phrase proves nothing.
 	canaryCPUBound = "allowed: at most 1"
-	// collateralSandboxCPU is the CPU request of the P2.1 sandbox that does NOT
-	// use the reserved prefix; the canary must not reject it (E2E-CORE-49.02).
-	collateralSandboxCPU = "1100m"
+	// overBoundSandboxCPU is a CPU request just above the canary's 1 CPU bound.
+	// The reserved-prefix deny sandbox uses it and must be rejected
+	// (E2E-CORE-49.01). The collateral sandbox, which has no reserved prefix,
+	// uses it too and must be admitted (E2E-CORE-49.02).
+	overBoundSandboxCPU = "1100m"
+	// collateralAdmissionTimeout bounds how long the collateral check waits for
+	// the gateway to admit and list its sandbox. Admission happens before any pod
+	// is scheduled, so it does not depend on a node with spare CPU.
+	collateralAdmissionTimeout = 60 * time.Second
+	// collateralCreateExitTimeout bounds how long the collateral check waits for
+	// its blocked `sandbox create` to return after the sandbox is deleted.
+	collateralCreateExitTimeout = 60 * time.Second
 	// policyPropagationSLO bounds how long an enforcement-mode change may take to
 	// reach a running gateway's interceptor, measured from the PATCH to the first
 	// rejected create (PLAT-PGP-06, PLAT-PGP-12, E2E-CORE-50.01).
@@ -186,38 +196,36 @@ func classifyCanary(ep effectivePolicies) (effectivePolicy, canaryState) {
 	}
 }
 
-// policyGatewayStatusMessage returns the per-gateway status message from a
-// PlatformGatewayPolicy GET body. status.gateways is a list of
-// {gateway_id, message, ...}; a map keyed by gateway id is accepted too.
+// policyGatewayStatusMessage returns the gateway's rollout entry message from
+// a page of the policy gateways sub-collection
+// (GET /platform_gateway_policies/{id}/gateways, PLAT-PGP-23), whose items are
+// {gateway_id, message, ...}.
 func policyGatewayStatusMessage(body []byte, gatewayID string) (string, bool) {
-	var doc struct {
-		Status struct {
-			Gateways json.RawMessage `json:"gateways"`
-		} `json:"status"`
+	var page struct {
+		Items []struct {
+			GatewayID string `json:"gateway_id"`
+			Message   string `json:"message"`
+		} `json:"items"`
 	}
-	if err := json.Unmarshal(body, &doc); err != nil || len(doc.Status.Gateways) == 0 {
+	if err := json.Unmarshal(body, &page); err != nil {
 		return "", false
 	}
-	type entry struct {
-		GatewayID string `json:"gateway_id"`
-		Message   string `json:"message"`
-	}
-	var list []entry
-	if err := json.Unmarshal(doc.Status.Gateways, &list); err == nil {
-		for _, e := range list {
-			if e.GatewayID == gatewayID {
-				return e.Message, true
-			}
-		}
-		return "", false
-	}
-	var byID map[string]entry
-	if err := json.Unmarshal(doc.Status.Gateways, &byID); err == nil {
-		if e, ok := byID[gatewayID]; ok {
+	for _, e := range page.Items {
+		if e.GatewayID == gatewayID {
 			return e.Message, true
 		}
 	}
 	return "", false
+}
+
+// policyGatewayRolloutPath is the gateways sub-collection request for one
+// gateway's rollout entry: a fixed-size search, never a list of ids
+// (UIS-PERF-02 rule 1, PLAT-PGP-23).
+func policyGatewayRolloutPath(policyID, gatewayID string) string {
+	q := url.Values{}
+	q.Set("size", "1")
+	q.Set("search", "gateway_id = '"+strings.ReplaceAll(gatewayID, "'", "''")+"'")
+	return "/platform_gateway_policies/" + url.PathEscape(policyID) + "/gateways?" + q.Encode()
 }
 
 // canaryDisabledByMessage reports whether a canary status message says the
@@ -511,11 +519,9 @@ func (s *E2ESuite) deleteSandboxIfPresent(t *testing.T, local, name string) {
 // named subtest, so a disabled canary reports skipped, never passed. It acts as
 // the run's own identity only, uses only the API and the CLI (the pod-spec
 // read-back is a long-only sub-check), and mutates no shared policy setting.
-// collateral is the P2.1 sandbox created without the reserved prefix and with a
-// CPU request of collateralSandboxCPU.
 //
 // Verifies: E2E-CORE-49.01, E2E-CORE-49.02, E2E-CORE-49.03, PLAT-PGP-20.01, PLAT-PGP-20.02
-func (s *E2ESuite) policyCanaryChecks(t *testing.T, gw *sdktypes.Gateway, local, collateral string) {
+func (s *E2ESuite) policyCanaryChecks(t *testing.T, gw *sdktypes.Gateway, local string) {
 	s.Run("policy-canary", func() {
 		t := s.T()
 		ctx := t.Context()
@@ -556,8 +562,8 @@ func (s *E2ESuite) policyCanaryChecks(t *testing.T, gw *sdktypes.Gateway, local,
 		// mask the denial.
 		denyName := canarySandboxName(token, "deny")
 		defer s.deleteSandboxIfPresent(t, local, denyName)
-		out, err := s.cli(t, local, "sandbox", "create", "--from", s.sandboxImage, "--name", denyName, "--cpu", collateralSandboxCPU)
-		s.Require().Errorf(err, "E2E-CORE-49.01: %s with --cpu %s must be rejected by %s; output:\n%s", denyName, collateralSandboxCPU, canaryPolicyName, out)
+		out, err := s.cli(t, local, "sandbox", "create", "--from", s.sandboxImage, "--name", denyName, "--cpu", overBoundSandboxCPU)
+		s.Require().Errorf(err, "E2E-CORE-49.01: %s with --cpu %s must be rejected by %s; output:\n%s", denyName, overBoundSandboxCPU, canaryPolicyName, out)
 		s.Require().NoErrorf(checkPolicyDenial(out, []policyDenialExpectation{{
 			Name: canaryPolicyName, UserMessage: canary.UserMessage, Bound: canaryCPUBound,
 		}}), "E2E-CORE-49.01: denial text for %s; output:\n%s", denyName, out)
@@ -568,10 +574,75 @@ func (s *E2ESuite) policyCanaryChecks(t *testing.T, gw *sdktypes.Gateway, local,
 		// PLAT-PGP-08).
 		s.assertCanaryAllowsDefaults(t, gw, local, canarySandboxName(token, "allow"), ep.Defaults)
 
-		// 4. No collateral rejection: asserted when P2.1 created the collateral
-		// sandbox (--cpu 2, no reserved prefix) and reached it with exec.
-		s.Logf("sandbox %s (no reserved prefix, --cpu %s) was admitted and reached with exec; the canary did not reject it", collateral, collateralSandboxCPU)
+		// 4. No collateral rejection: a sandbox above the CPU bound without the
+		// reserved prefix is admitted.
+		s.assertCollateralAdmitted(t, local, collateralSandboxName(token))
 	})
+}
+
+// collateralSandboxName returns the name of the collateral sandbox: no
+// reserved prefix, short enough for the gateway's sandbox-name limit.
+func collateralSandboxName(token string) string {
+	return "e2ecol-" + token
+}
+
+// assertCollateralAdmitted creates a sandbox without the reserved prefix that
+// asks for more than the canary's CPU bound, and checks that the gateway admits
+// it: the create is not rejected by a platform policy and the sandbox is listed
+// (E2E-CORE-49.02, PLAT-PGP-20.01). The interceptor decides at CreateSandbox,
+// before any pod exists, so admission is the whole check. The sandbox is
+// deleted as soon as it is listed, without waiting for it to become Ready, so
+// the check never needs a node with more than 1 CPU free.
+//
+// `sandbox create` blocks until the sandbox is Ready, so it runs in the
+// background. A rejected create returns at once with the denial; an admitted
+// one appears in the sandbox list and returns once the sandbox is deleted.
+func (s *E2ESuite) assertCollateralAdmitted(t *testing.T, local, name string) {
+	s.Require().Falsef(strings.HasPrefix(name, canarySandboxPrefix), "collateral sandbox %q must not use the reserved prefix %q", name, canarySandboxPrefix)
+	s.Require().Truef(fitsGatewaySandboxName(name), "collateral sandbox name %q exceeds the %d-character gateway limit", name, gatewaySandboxNameMax)
+	defer s.deleteSandboxIfPresent(t, local, name)
+
+	type createResult struct {
+		out string
+		err error
+	}
+	done := make(chan createResult, 1)
+	go func() {
+		out, err := s.cli(t, local, "sandbox", "create", "--from", s.sandboxImage, "--name", name, "--cpu", overBoundSandboxCPU)
+		done <- createResult{out: out, err: err}
+	}()
+
+	var finished *createResult
+	listed := pollNoCtx(collateralAdmissionTimeout, 3*time.Second, func() bool {
+		select {
+		case r := <-done:
+			finished = &r
+		default:
+		}
+		ok, err := s.sandboxListed(t, local, name)
+		return (err == nil && ok) || finished != nil
+	}) == nil
+	if finished != nil {
+		s.Require().Falsef(isPolicyRejection(finished.out),
+			"E2E-CORE-49.02: %s (no reserved prefix, --cpu %s) was rejected by a platform policy; the canary must only apply to %s* names:\n%s",
+			name, overBoundSandboxCPU, canarySandboxPrefix, finished.out)
+		s.Require().Falsef(isInterceptorFailedClosed(finished.out),
+			"E2E-CORE-49.02: the policy interceptor failed closed for %s:\n%s", name, finished.out)
+		listed = s.waitSandboxListed(t, local, name, 10*time.Second)
+	}
+	s.Require().Truef(listed, "E2E-CORE-49.02: %s (no reserved prefix, --cpu %s) was not admitted and listed within %s",
+		name, overBoundSandboxCPU, collateralAdmissionTimeout)
+	s.Logf("%s (no reserved prefix, --cpu %s) was admitted; the canary did not reject it. Deleting it without waiting for Ready.", name, overBoundSandboxCPU)
+
+	s.deleteSandboxIfPresent(t, local, name)
+	if finished == nil {
+		select {
+		case r := <-done:
+			s.Logf("sandbox create %s returned after the delete (expected): err=%v", name, r.err)
+		case <-time.After(collateralCreateExitTimeout):
+			s.Logf("sandbox create %s had not returned %s after the delete; it ends with the test context", name, collateralCreateExitTimeout)
+		}
+	}
 }
 
 // skipOrFailPendingCanary decides a canary that never reached Applied: skipped
@@ -580,7 +651,7 @@ func (s *E2ESuite) policyCanaryChecks(t *testing.T, gw *sdktypes.Gateway, local,
 // failure when the status is readable and does not say disabled. It never
 // returns normally (E2E-CORE-49.03).
 func (s *E2ESuite) skipOrFailPendingCanary(t *testing.T, canary effectivePolicy, gatewayID string, timeout time.Duration) {
-	status, body, err := s.admin.RawExtJSON(t.Context(), http.MethodGet, "/platform_gateway_policies/"+canary.ID, nil)
+	status, body, err := s.admin.RawExtJSON(t.Context(), http.MethodGet, policyGatewayRolloutPath(canary.ID, gatewayID), nil)
 	if err != nil || status != http.StatusOK {
 		t.Skipf("E2E-CORE-49.03: %s is listed on gateway %s but not Applied within %s (condition %q); this identity cannot read its status (HTTP %d, err %v), so a disabled canary cannot be told apart from a broken bundle path; the policy check is reported skipped, not passed",
 			canaryPolicyName, gatewayID, timeout, canary.Condition, status, err)

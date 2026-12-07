@@ -28,7 +28,11 @@ type GatewayAccessListItem struct {
 	Name          NullableString    `json:"name,omitempty"`
 	Email         NullableString    `json:"email,omitempty"`
 	Role          GatewayAccessRole `json:"role"`
-	GrantedAt     time.Time         `json:"granted_at"`
+	// Set when the grant belongs to a PlatformServiceAccount
+	ServiceAccountId *string   `json:"service_account_id,omitempty"`
+	GrantedAt        time.Time `json:"granted_at"`
+	// Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
+	Workspaces []string `json:"workspaces"`
 }
 
 type _GatewayAccessListItem GatewayAccessListItem
@@ -37,13 +41,14 @@ type _GatewayAccessListItem GatewayAccessListItem
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time) *GatewayAccessListItem {
+func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, workspaces []string) *GatewayAccessListItem {
 	this := GatewayAccessListItem{}
 	this.RoleBindingId = roleBindingId
 	this.UserId = userId
 	this.Username = username
 	this.Role = role
 	this.GrantedAt = grantedAt
+	this.Workspaces = workspaces
 	return &this
 }
 
@@ -237,6 +242,38 @@ func (o *GatewayAccessListItem) SetRole(v GatewayAccessRole) {
 	o.Role = v
 }
 
+// GetServiceAccountId returns the ServiceAccountId field value if set, zero value otherwise.
+func (o *GatewayAccessListItem) GetServiceAccountId() string {
+	if o == nil || IsNil(o.ServiceAccountId) {
+		var ret string
+		return ret
+	}
+	return *o.ServiceAccountId
+}
+
+// GetServiceAccountIdOk returns a tuple with the ServiceAccountId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessListItem) GetServiceAccountIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ServiceAccountId) {
+		return nil, false
+	}
+	return o.ServiceAccountId, true
+}
+
+// HasServiceAccountId returns a boolean if a field has been set.
+func (o *GatewayAccessListItem) HasServiceAccountId() bool {
+	if o != nil && !IsNil(o.ServiceAccountId) {
+		return true
+	}
+
+	return false
+}
+
+// SetServiceAccountId gets a reference to the given string and assigns it to the ServiceAccountId field.
+func (o *GatewayAccessListItem) SetServiceAccountId(v string) {
+	o.ServiceAccountId = &v
+}
+
 // GetGrantedAt returns the GrantedAt field value
 func (o *GatewayAccessListItem) GetGrantedAt() time.Time {
 	if o == nil {
@@ -261,6 +298,30 @@ func (o *GatewayAccessListItem) SetGrantedAt(v time.Time) {
 	o.GrantedAt = v
 }
 
+// GetWorkspaces returns the Workspaces field value
+func (o *GatewayAccessListItem) GetWorkspaces() []string {
+	if o == nil {
+		var ret []string
+		return ret
+	}
+
+	return o.Workspaces
+}
+
+// GetWorkspacesOk returns a tuple with the Workspaces field value
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessListItem) GetWorkspacesOk() ([]string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Workspaces, true
+}
+
+// SetWorkspaces sets field value
+func (o *GatewayAccessListItem) SetWorkspaces(v []string) {
+	o.Workspaces = v
+}
+
 func (o GatewayAccessListItem) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -281,7 +342,11 @@ func (o GatewayAccessListItem) ToMap() (map[string]interface{}, error) {
 		toSerialize["email"] = o.Email.Get()
 	}
 	toSerialize["role"] = o.Role
+	if !IsNil(o.ServiceAccountId) {
+		toSerialize["service_account_id"] = o.ServiceAccountId
+	}
 	toSerialize["granted_at"] = o.GrantedAt
+	toSerialize["workspaces"] = o.Workspaces
 	return toSerialize, nil
 }
 
@@ -295,6 +360,7 @@ func (o *GatewayAccessListItem) UnmarshalJSON(data []byte) (err error) {
 		"username",
 		"role",
 		"granted_at",
+		"workspaces",
 	}
 
 	allProperties := make(map[string]interface{})

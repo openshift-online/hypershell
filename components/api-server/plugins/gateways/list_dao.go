@@ -2,30 +2,23 @@ package gateways
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
-	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	trexdao "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/dao"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 )
 
-const gatewayCreatorJoinTemplate = `LEFT JOIN (
-	SELECT DISTINCT ON (role_bindings.gateway_id)
-		role_bindings.gateway_id,
-		role_bindings.id,
-		users.username,
-		NULL::timestamptz AS deleted_at
-	FROM role_bindings
-	JOIN roles ON roles.id = role_bindings.role_id AND roles.deleted_at IS NULL
-	JOIN users ON users.id = role_bindings.user_id AND users.deleted_at IS NULL
-	WHERE role_bindings.deleted_at IS NULL AND roles.name = '%s'
-	ORDER BY role_bindings.gateway_id, role_bindings.created_at ASC, role_bindings.id ASC
+// gatewayCreatorJoin joins the created_by value of each gateway as
+// gateway_creators, so sort and search use the same rule as the responses
+// (PLAT-DATA-36). gateway_creators.username is the username of a human creator
+// or the current PlatformServiceAccount name.
+var gatewayCreatorJoin = `LEFT JOIN (
+	SELECT gateway_creators_source.*, NULL::timestamptz AS deleted_at
+	FROM (` + roleBindings.GatewayCreatorsSQL + `) gateway_creators_source
 ) gateway_creators ON gateway_creators.gateway_id = gateways.id`
-
-var gatewayCreatorJoin = fmt.Sprintf(gatewayCreatorJoinTemplate, roles.RoleGatewayOwner)
 
 type gatewayListDao struct {
 	trexdao.GenericDao
