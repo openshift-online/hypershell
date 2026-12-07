@@ -12,6 +12,6 @@ package backup
 // fails when OPENSHELL_TAG no longer equals PinnedOpenShellTag, so a bump
 // cannot land without re-reading the new tag's highest migration file name.
 const (
-	PinnedOpenShellTag       = "v0.1.10-rhaiv.0"
+	PinnedOpenShellTag       = "v0.1.11-rhaiv.0"
 	PinnedOpenShellMigration = int64(10)
 )
