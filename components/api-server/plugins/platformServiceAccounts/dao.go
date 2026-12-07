@@ -47,9 +47,22 @@ type Dao interface {
 	// user records, in one query, ordered by account, then created_at and
 	// user ID (PLAT-PSA-20).
 	Owners(ctx context.Context, accountIDs ...string) ([]Owner, error)
-	// AddOwner adds the owner. added is false when the user already was one;
-	// nothing changes then.
-	AddOwner(ctx context.Context, accountID, userID string) (added bool, err error)
+	// FirstOwners is Owners with at most perAccount owners for each account:
+	// the first ones in owner order. The account representation uses it, so
+	// its owners array never exceeds the owner maximum (PLAT-PSA-20).
+	FirstOwners(ctx context.Context, perAccount int, accountIDs ...string) ([]Owner, error)
+	// CountOwners returns the number of owners of the account.
+	CountOwners(ctx context.Context, accountID string) (int64, error)
+	// IsOwnerUsername reports whether the user with this username
+	// (case-insensitive) owns the account.
+	IsOwnerUsername(ctx context.Context, accountID, username string) (bool, error)
+	// AddOwner adds the owner when the account has fewer than maxOwners
+	// owners. added is false when the user already was an owner; nothing
+	// changes then, even at the maximum. full is true when the add was refused
+	// because the account is at the maximum (PLAT-PSA-05). The check and the
+	// insert are one statement; callers hold the account lock so that two
+	// concurrent adds cannot both pass the check.
+	AddOwner(ctx context.Context, accountID, userID string, maxOwners int) (added bool, full bool, err error)
 	// IsAccountUsername reports whether username is the username of the
 	// account user of any PlatformServiceAccount, including a deleted one
 	// (PLAT-PSA-05, PLAT-PSA-22).
@@ -287,14 +300,66 @@ func (d *sqlDao) Owners(ctx context.Context, accountIDs ...string) ([]Owner, err
 	return owners, err
 }
 
-func (d *sqlDao) AddOwner(ctx context.Context, accountID, userID string) (bool, error) {
-	owner := &PlatformServiceAccountOwner{ServiceAccountID: accountID, UserID: userID, CreatedAt: time.Now().UTC()}
-	result := d.session(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(owner)
+func (d *sqlDao) FirstOwners(ctx context.Context, perAccount int, accountIDs ...string) ([]Owner, error) {
+	owners := []Owner{}
+	if len(accountIDs) == 0 {
+		return owners, nil
+	}
+	// The same rows and order as Owners, cut to the first perAccount owners
+	// of each account in the database, so the response never carries more.
+	err := d.session(ctx).Raw(`
+		SELECT service_account_id, user_id, username, name, email, created_at
+		FROM (
+			SELECT o.service_account_id, o.user_id, COALESCE(u.username, '') AS username, u.name, u.email, o.created_at,
+			       ROW_NUMBER() OVER (PARTITION BY o.service_account_id ORDER BY o.created_at ASC, o.user_id ASC) AS owner_rank
+			FROM platform_service_account_owners o
+			LEFT JOIN users u ON u.id = o.user_id
+			WHERE o.service_account_id IN ?
+		) ranked
+		WHERE owner_rank <= ?
+		ORDER BY service_account_id ASC, created_at ASC, user_id ASC`, accountIDs, perAccount).
+		Scan(&owners).Error
+	return owners, err
+}
+
+func (d *sqlDao) CountOwners(ctx context.Context, accountID string) (int64, error) {
+	var count int64
+	err := d.session(ctx).Model(&PlatformServiceAccountOwner{}).
+		Where("service_account_id = ?", accountID).Count(&count).Error
+	return count, err
+}
+
+func (d *sqlDao) IsOwnerUsername(ctx context.Context, accountID, username string) (bool, error) {
+	var count int64
+	err := d.session(ctx).Raw(`
+		SELECT count(*)
+		FROM platform_service_account_owners o
+		JOIN users u ON u.id = o.user_id
+		WHERE o.service_account_id = ? AND lower(u.username) = lower(?)`, accountID, username).Scan(&count).Error
+	return count > 0, err
+}
+
+func (d *sqlDao) AddOwner(ctx context.Context, accountID, userID string, maxOwners int) (bool, bool, error) {
+	// The insert happens only below the maximum. An existing owner conflicts
+	// on the primary key and is left unchanged.
+	result := d.session(ctx).Exec(`
+		INSERT INTO platform_service_account_owners (service_account_id, user_id, created_at)
+		SELECT CAST(? AS text), CAST(? AS text), CAST(? AS timestamptz)
+		WHERE (SELECT count(*) FROM platform_service_account_owners WHERE service_account_id = ?) < ?
+		ON CONFLICT DO NOTHING`,
+		accountID, userID, time.Now().UTC(), accountID, maxOwners)
 	if result.Error != nil {
 		db.MarkForRollback(ctx, result.Error)
-		return false, result.Error
+		return false, false, result.Error
 	}
-	return result.RowsAffected > 0, nil
+	if result.RowsAffected > 0 {
+		return true, false, nil
+	}
+	isOwner, err := d.IsOwner(ctx, accountID, userID)
+	if err != nil {
+		return false, false, err
+	}
+	return false, !isOwner, nil
 }
 
 func (d *sqlDao) IsAccountUsername(ctx context.Context, username string) (bool, error) {
@@ -309,8 +374,9 @@ func (d *sqlDao) IsAccountUsername(ctx context.Context, username string) (bool, 
 }
 
 func (d *sqlDao) RemoveOwner(ctx context.Context, accountID, userID string) (bool, bool, error) {
-	// One statement, so two concurrent removals cannot both pass a separate
-	// count check and leave the account with no owner.
+	// The count check and the delete are one statement. Callers also hold the
+	// account lock: under READ COMMITTED, two removals of different owners
+	// could otherwise both see two owners and leave the account with none.
 	result := d.session(ctx).Exec(`
 		DELETE FROM platform_service_account_owners
 		WHERE service_account_id = ? AND user_id = ?

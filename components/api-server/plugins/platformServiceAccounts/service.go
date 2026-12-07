@@ -27,6 +27,11 @@ const (
 
 	AccessTokenLifetimeSeconds = 300
 
+	// MaxOwners is the owner maximum of an account (PLAT-PSA-05). It is also
+	// the most owners an account representation carries (PLAT-PSA-20), which
+	// keeps that embedded array bounded (STD-API-01).
+	MaxOwners = 20
+
 	lockType db.LockType = "platform-service-accounts"
 
 	// provisioningReclaimAfter is how long a record may stay in provisioning
@@ -360,8 +365,10 @@ func (s *service) finishCreate(ctx context.Context, account *PlatformServiceAcco
 	if err != nil {
 		return fmt.Errorf("create account user: %w", err)
 	}
-	if _, err := s.dao.AddOwner(ctx, account.ID, creatorUserID); err != nil {
+	if _, full, err := s.dao.AddOwner(ctx, account.ID, creatorUserID, MaxOwners); err != nil {
 		return fmt.Errorf("add first owner: %w", err)
+	} else if full {
+		return errors.New("add first owner: the new account already has the maximum number of owners")
 	}
 	now := s.now().UTC()
 	account.UserID = &accountUserID
@@ -406,13 +413,15 @@ func (s *service) List(ctx context.Context, userID string, options ListOptions) 
 
 // attachOwners loads the owners of every account on a page in one query, so
 // the query count does not grow with the page size (PLAT-PSA-20). Every
-// account gets a non-nil Owners slice.
+// account gets a non-nil Owners slice with at most MaxOwners owners: an
+// account with more owners from before the maximum shows its first ones, and
+// the owners list returns all of them.
 func (s *service) attachOwners(ctx context.Context, accounts []PlatformServiceAccount) error {
 	ids := make([]string, 0, len(accounts))
 	for i := range accounts {
 		ids = append(ids, accounts[i].ID)
 	}
-	owners, err := s.dao.Owners(ctx, ids...)
+	owners, err := s.dao.FirstOwners(ctx, MaxOwners, ids...)
 	if err != nil {
 		return err
 	}
@@ -739,14 +748,22 @@ func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) 
 		}
 		return nil, internalProblem()
 	}
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, problem
+	}
+	defer unlock()
 	owner, _, problem := s.addHumanOwner(ctx, id, ownerUserID)
 	return owner, problem
 }
 
 // AddOwnerByUsername follows the steps of a gateway grant: reject an account
-// user, resolve the username in the realm directory, create the user record
-// when needed, then add the owner (PLAT-PSA-22). Every check runs before the
-// first write, so a rejected request changes no user record and no owner.
+// user, resolve the username in the realm directory, check the owner maximum,
+// create the user record when needed, then add the owner (PLAT-PSA-22). The
+// checks run before the first write, and the owner maximum is checked again
+// under the account lock. A refusal at that second check comes after the
+// upsert; the 409 rolls back the request transaction, so a rejected request
+// changes no user record and no owner.
 func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username string) (*Owner, bool, *APIError) {
 	if _, problem := s.manageable(ctx, userID, id); problem != nil {
 		return nil, false, problem
@@ -775,6 +792,11 @@ func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username s
 	if !found {
 		return nil, false, &APIError{Status: http.StatusNotFound, Code: "user_not_found", Message: fmt.Sprintf("User %q does not exist in the identity directory; the person must exist in the realm to become an owner", username)}
 	}
+	// A full account refuses a new person before a user record is written
+	// (PLAT-PSA-05).
+	if problem := s.ownerLimitReached(ctx, id, person.Username); problem != nil {
+		return nil, false, problem
+	}
 	// The same upsert keyed on username that a gateway grant uses
 	// (GTW-ACC-04). It never touches an account user record: those were
 	// rejected above.
@@ -783,11 +805,43 @@ func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username s
 		slog.ErrorContext(ctx, "owner user record could not be provisioned", "service_account_id", id, "error", err)
 		return nil, false, internalProblem()
 	}
+	// The account lock is taken after the upsert, which may take the user
+	// profile lock: the request authorizer takes that lock first too, so the
+	// two locks are always taken in the same order. The add re-checks the
+	// maximum under the account lock; when a concurrent add filled the last
+	// place, the 409 rolls back the request transaction with the upsert.
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, false, problem
+	}
+	defer unlock()
 	return s.addHumanOwner(ctx, id, ownerUserID)
 }
 
-// addHumanOwner adds ownerUserID as an owner unless it is an account user,
-// and returns the owner with its user details.
+// ownerLimitReached refuses a person who is not yet an owner of a full
+// account. An existing owner passes, so re-adding one changes nothing. It is
+// an early check without the lock; dao.AddOwner enforces the maximum.
+func (s *service) ownerLimitReached(ctx context.Context, id, username string) *APIError {
+	count, err := s.dao.CountOwners(ctx, id)
+	if err != nil {
+		slog.ErrorContext(ctx, "owner count failed", "service_account_id", id, "error", err)
+		return internalProblem()
+	}
+	if count < MaxOwners {
+		return nil
+	}
+	if owner, err := s.dao.IsOwnerUsername(ctx, id, username); err != nil {
+		slog.ErrorContext(ctx, "owner lookup by username failed", "service_account_id", id, "error", err)
+		return internalProblem()
+	} else if owner {
+		return nil
+	}
+	return ownerLimitProblem()
+}
+
+// addHumanOwner adds ownerUserID as an owner unless it is an account user or
+// the account is at the owner maximum, and returns the owner with its user
+// details. The caller holds the account lock.
 func (s *service) addHumanOwner(ctx context.Context, id, ownerUserID string) (*Owner, bool, *APIError) {
 	// Owners are humans. A service account that owned accounts could keep
 	// itself or others alive with no person responsible (PLAT-PSA-05).
@@ -796,9 +850,12 @@ func (s *service) addHumanOwner(ctx context.Context, id, ownerUserID string) (*O
 	} else if other != nil {
 		return nil, false, serviceAccountOwnerProblem()
 	}
-	added, err := s.dao.AddOwner(ctx, id, ownerUserID)
+	added, full, err := s.dao.AddOwner(ctx, id, ownerUserID, MaxOwners)
 	if err != nil {
 		return nil, false, internalProblem()
+	}
+	if full {
+		return nil, false, ownerLimitProblem()
 	}
 	owners, err := s.dao.Owners(ctx, id)
 	if err != nil {
@@ -831,6 +888,14 @@ func (s *service) RemoveOwner(ctx context.Context, userID, id, ownerUserID strin
 	if _, problem := s.manageable(ctx, userID, id); problem != nil {
 		return problem
 	}
+	// Under READ COMMITTED, two removals of different owners could both see
+	// two owners in the one-statement check; the account lock serializes them
+	// so the account always keeps an owner (PLAT-PSA-05).
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return problem
+	}
+	defer unlock()
 	removed, lastOwner, err := s.dao.RemoveOwner(ctx, id, ownerUserID)
 	if err != nil {
 		return internalProblem()
@@ -985,6 +1050,12 @@ func soleGatewayOwnerProblem(visible []AccountGateway, hidden int64) *APIError {
 		Status: http.StatusConflict, Code: "service_account_sole_gateway_owner", Message: reason.String(),
 		Fields: map[string]any{"gateway_ids": ids, "hidden_count": hidden},
 	}
+}
+
+// ownerLimitProblem is the refusal of a new owner for a full account
+// (PLAT-PSA-05).
+func ownerLimitProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_owner_limit", Message: fmt.Sprintf("A service account can have at most %d owners; remove an owner before you add another", MaxOwners)}
 }
 
 func serviceAccountOwnerProblem() *APIError {

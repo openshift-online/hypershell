@@ -1533,7 +1533,7 @@ paths:
       summary: List the owners of a platform service account
     post:
       description: |
-        Resolve the username in the Keycloak realm directory, create the user record when the person has none, and add the person as an owner. Adding a user who is already an owner succeeds with 200 and changes nothing. The username of a service account is rejected with 400.
+        Resolve the username in the Keycloak realm directory, create the user record when the person has none, and add the person as an owner. Adding a user who is already an owner succeeds with 200 and changes nothing. The username of a service account is rejected with 400. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
       operationId: addPlatformServiceAccountOwnerByUsername
       parameters:
       - description: The id of record
@@ -1579,6 +1579,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
         "503":
           content:
             application/json:
@@ -1667,7 +1673,7 @@ paths:
       summary: Remove an owner
     put:
       description: |
-        Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user.
+        Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
       operationId: addPlatformServiceAccountOwner
       parameters:
       - description: The id of record
@@ -1705,6 +1711,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
       summary: Add an owner
   /api/hypershell/v1/roles:
     get:
@@ -7175,10 +7187,11 @@ components:
           format: date-time
           type: string
         owners:
-          description: The current owners. Present on list items and on the single-account
-            response; the other responses omit it.
+          description: The current owners in owner order, at most 20. Present on list
+            items and on the single-account response; the other responses omit it.
           items:
             $ref: "#/components/schemas/PlatformServiceAccountOwner"
+          maxItems: 20
           type: array
       required:
       - client_id

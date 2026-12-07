@@ -37,6 +37,9 @@ type memoryDao struct {
 	users *fakeUsers
 	// ownerQueries counts owner reads, to show that a page is one read.
 	ownerQueries int
+	// addOwnerFull makes AddOwner report a full account, as when a
+	// concurrent add took the last place after the early limit check.
+	addOwnerFull bool
 }
 
 func newMemoryDao() *memoryDao {
@@ -194,12 +197,44 @@ func (d *memoryDao) Owners(_ context.Context, accountIDs ...string) ([]Owner, er
 	return owners, nil
 }
 
-func (d *memoryDao) AddOwner(ctx context.Context, accountID, userID string) (bool, error) {
+func (d *memoryDao) FirstOwners(ctx context.Context, perAccount int, accountIDs ...string) ([]Owner, error) {
+	all, err := d.Owners(ctx, accountIDs...)
+	if err != nil {
+		return nil, err
+	}
+	kept := []Owner{}
+	perID := map[string]int{}
+	for _, owner := range all {
+		if perID[owner.ServiceAccountID] < perAccount {
+			kept = append(kept, owner)
+			perID[owner.ServiceAccountID]++
+		}
+	}
+	return kept, nil
+}
+
+func (d *memoryDao) CountOwners(_ context.Context, accountID string) (int64, error) {
+	return int64(len(d.owners[accountID])), nil
+}
+
+func (d *memoryDao) IsOwnerUsername(_ context.Context, accountID, username string) (bool, error) {
+	for _, owner := range d.owners[accountID] {
+		if strings.EqualFold(d.users.record(owner.UserID).Username, username) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (d *memoryDao) AddOwner(ctx context.Context, accountID, userID string, maxOwners int) (bool, bool, error) {
 	if owner, _ := d.IsOwner(ctx, accountID, userID); owner {
-		return false, nil
+		return false, false, nil
+	}
+	if d.addOwnerFull || len(d.owners[accountID]) >= maxOwners {
+		return false, true, nil
 	}
 	d.owners[accountID] = append(d.owners[accountID], PlatformServiceAccountOwner{ServiceAccountID: accountID, UserID: userID, CreatedAt: time.Now().UTC()})
-	return true, nil
+	return true, false, nil
 }
 
 func (d *memoryDao) IsAccountUsername(_ context.Context, username string) (bool, error) {

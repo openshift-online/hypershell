@@ -99,12 +99,18 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 }
 
 // presentItemWithOwners is presentItem plus the owners array of list items
-// and the single-account response (PLAT-PSA-20).
+// and the single-account response (PLAT-PSA-20). The array never holds more
+// than MaxOwners owners, the bound STD-API-01 requires; the service already
+// loads at most that many.
 func presentItemWithOwners(account *PlatformServiceAccount) itemResponse {
 	item := presentItem(account)
-	owners := make([]ownerResponse, 0, len(account.Owners))
-	for i := range account.Owners {
-		owners = append(owners, presentOwner(&account.Owners[i]))
+	shown := account.Owners
+	if len(shown) > MaxOwners {
+		shown = shown[:MaxOwners]
+	}
+	owners := make([]ownerResponse, 0, len(shown))
+	for i := range shown {
+		owners = append(owners, presentOwner(&shown[i]))
 	}
 	item.Owners = &owners
 	return item

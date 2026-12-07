@@ -2,15 +2,20 @@ package platformServiceAccounts_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	. "github.com/onsi/gomega"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	psa "github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 )
 
 // realmDirectory stands in for the control-plane Keycloak directory
@@ -258,4 +263,159 @@ func TestAddOwnerByUsername(t *testing.T) {
 	_, _, problem = w.service.AddOwnerByUsername(ctx, *account.UserID, account.ID, "psa-add-dana")
 	Expect(problem).NotTo(BeNil())
 	Expect(problem.Status).To(Equal(http.StatusForbidden))
+}
+
+// Verifies: PLAT-PSA-05.03, PLAT-PSA-20.05
+func TestOwnerMaximumOnTheRealDatabase(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	owner := w.human("psa-max-owner", true)
+	root := w.human("psa-max-root", false)
+	Expect(w.bindings.SyncJWTRoles(ctx, root, []string{"platform:admin"})).To(Succeed())
+	w.directory.users = []directory.User{{Username: "psa-max-by-name", Subject: "sub-by-name"}, {Username: "psa-max-newcomer", Subject: "sub-newcomer"}}
+	created, problem := w.service.Create(ctx, owner, psa.CreateInput{Name: "max-fleet-bot"})
+	Expect(problem).To(BeNil())
+	id := created.Account.ID
+
+	_, isNew, problem := w.service.AddOwnerByUsername(ctx, owner, id, "psa-max-by-name")
+	Expect(problem).To(BeNil())
+	Expect(isNew).To(BeTrue())
+	for i := 1; i <= psa.MaxOwners-7; i++ {
+		_, problem = w.service.AddOwner(ctx, owner, id, w.human(fmt.Sprintf("psa-max-seq-%02d", i), false))
+		Expect(problem).To(BeNil())
+	}
+	// 15 owners. Eight concurrent adds of new people, each in its own request
+	// transaction as over HTTP: the account lock lets exactly five through and
+	// refuses the others.
+	candidates := make([]string, 8)
+	for i := range candidates {
+		candidates[i] = w.human(fmt.Sprintf("psa-max-race-%02d", i), false)
+	}
+	results := make([]*psa.APIError, len(candidates))
+	var wg sync.WaitGroup
+	for i := range candidates {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			requestCtx, err := db.NewContext(context.Background(), environments.Environment().Database.SessionFactory)
+			if err != nil {
+				results[i] = &psa.APIError{Code: err.Error()}
+				return
+			}
+			defer db.Resolve(requestCtx)
+			_, results[i] = w.service.AddOwner(requestCtx, owner, id, candidates[i])
+		}(i)
+	}
+	wg.Wait()
+	accepted, refused := 0, 0
+	acceptedID := ""
+	for i, result := range results {
+		switch {
+		case result == nil:
+			accepted++
+			acceptedID = candidates[i]
+		case result.Status == http.StatusConflict && result.Code == "service_account_owner_limit":
+			refused++
+		default:
+			t.Fatalf("concurrent add %d = %#v", i, result)
+		}
+	}
+	Expect(accepted).To(Equal(5))
+	Expect(refused).To(Equal(3))
+	owners, problem := w.service.Owners(ctx, owner, id)
+	Expect(problem).To(BeNil())
+	Expect(owners).To(HaveLen(psa.MaxOwners))
+
+	// A new person is refused by username before a user record is written.
+	_, _, problem = w.service.AddOwnerByUsername(ctx, owner, id, "psa-max-newcomer")
+	Expect(problem).NotTo(BeNil())
+	Expect(problem.Status).To(Equal(http.StatusConflict))
+	Expect(problem.Code).To(Equal("service_account_owner_limit"))
+	_, svcErr := w.users.GetByUsername(ctx, "psa-max-newcomer")
+	Expect(svcErr).NotTo(BeNil(), "a refused add creates no user record")
+
+	// Current owners can be added again at the maximum, with no change.
+	_, isNew, problem = w.service.AddOwnerByUsername(ctx, owner, id, "PSA-MAX-BY-NAME")
+	Expect(problem).To(BeNil())
+	Expect(isNew).To(BeFalse())
+	_, problem = w.service.AddOwner(ctx, owner, id, acceptedID)
+	Expect(problem).To(BeNil())
+	unchanged, problem := w.service.Owners(ctx, owner, id)
+	Expect(problem).To(BeNil())
+	Expect(unchanged).To(Equal(owners))
+
+	// An account with more owners from before the maximum keeps them all in
+	// the owners list; the list item and the Get response carry the first 20.
+	base := owners[len(owners)-1].CreatedAt
+	for i := 1; i <= 3; i++ {
+		legacy := w.human(fmt.Sprintf("psa-max-legacy-%02d", i), false)
+		Expect(w.session().Create(&psa.PlatformServiceAccountOwner{ServiceAccountID: id, UserID: legacy, CreatedAt: base.Add(time.Duration(i) * time.Second)}).Error).NotTo(HaveOccurred())
+	}
+	all, problem := w.service.Owners(ctx, owner, id)
+	Expect(problem).To(BeNil())
+	Expect(all).To(HaveLen(psa.MaxOwners + 3))
+	items, _, problem := w.service.List(ctx, root, psa.ListOptions{Page: 1, Size: 20, Search: "max-fleet-bot"})
+	Expect(problem).To(BeNil())
+	Expect(items).To(HaveLen(1))
+	Expect(items[0].Owners).To(Equal(all[:psa.MaxOwners]))
+	account, problem := w.service.Get(ctx, owner, id)
+	Expect(problem).To(BeNil())
+	Expect(account.Owners).To(Equal(all[:psa.MaxOwners]))
+
+	// It takes no new owner until removals bring it below the maximum.
+	for _, removed := range all[len(all)-4:] {
+		Expect(w.service.RemoveOwner(ctx, owner, id, removed.UserID)).To(BeNil())
+	}
+	added, isNew, problem := w.service.AddOwnerByUsername(ctx, owner, id, "psa-max-newcomer")
+	Expect(problem).To(BeNil())
+	Expect(isNew).To(BeTrue())
+	Expect(added.Username).To(Equal("psa-max-newcomer"))
+}
+
+// Verifies: PLAT-PSA-05.02
+func TestConcurrentRemovalsKeepAnOwner(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	userA := w.human("psa-remove-race-a", true)
+	userB := w.human("psa-remove-race-b", false)
+	created, problem := w.service.Create(ctx, userA, psa.CreateInput{Name: "remove-race-bot"})
+	Expect(problem).To(BeNil())
+	id := created.Account.ID
+	_, problem = w.service.AddOwner(ctx, userA, id, userB)
+	Expect(problem).To(BeNil())
+
+	// Each owner removes themself at the same time, each in a request
+	// transaction: exactly one removal succeeds.
+	results := make([]*psa.APIError, 2)
+	var wg sync.WaitGroup
+	for i, userID := range []string{userA, userB} {
+		wg.Add(1)
+		go func(i int, userID string) {
+			defer wg.Done()
+			requestCtx, err := db.NewContext(context.Background(), environments.Environment().Database.SessionFactory)
+			if err != nil {
+				results[i] = &psa.APIError{Code: err.Error()}
+				return
+			}
+			defer db.Resolve(requestCtx)
+			results[i] = w.service.RemoveOwner(requestCtx, userID, id, userID)
+		}(i, userID)
+	}
+	wg.Wait()
+	removed, refused := 0, 0
+	for i, result := range results {
+		switch {
+		case result == nil:
+			removed++
+		case result.Status == http.StatusConflict && result.Code == "service_account_last_owner":
+			refused++
+		default:
+			t.Fatalf("concurrent removal %d = %#v", i, result)
+		}
+	}
+	Expect(removed).To(Equal(1))
+	Expect(refused).To(Equal(1))
+	var count int64
+	Expect(w.session().Model(&psa.PlatformServiceAccountOwner{}).Where("service_account_id = ?", id).Count(&count).Error).NotTo(HaveOccurred())
+	Expect(count).To(Equal(int64(1)))
 }

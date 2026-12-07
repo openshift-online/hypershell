@@ -22,7 +22,7 @@ Version 1 covers the API and `hsctl`. The web console page is specified separate
 | --- | --- |
 | Is the account tied to a gateway? | No. It is a top-level resource. |
 | Who may create one? | A caller with `gateway:creator`, or a `platform:admin`. |
-| Who owns it? | A list of human owners. The creator is the first owner. The account always keeps at least one owner. |
+| Who owns it? | A list of human owners. The creator is the first owner. The account always keeps at least one owner and takes at most 20 owners. |
 | What can a new account do? | Create gateways (`gateway:creator`). It sees no existing gateway until it is granted access. |
 | Can it hold `platform:admin`? | No. |
 | Can it grant gateway access to others? | Yes, on gateways where its own role permits it, like a user. |
@@ -230,6 +230,10 @@ The operation SHALL be accepted while the status is `ready`, `degraded`, or `dis
 
 Each PlatformServiceAccount SHALL have one or more owners. The creator SHALL be the first owner. An owner SHALL be a human user; both add operations (by user ID, and by username under PLAT-PSA-22) SHALL reject an account user as owner with `400 Bad Request`. Adding a user who is already an owner SHALL succeed and SHALL change nothing.
 
+**Owner maximum.** A PlatformServiceAccount SHALL have at most 20 owners. This fixed maximum does not depend on the size of the fleet; it is the bound that lets the account representation carry its owners (PLAT-PSA-20, `standards/platform/api-conventions.spec.md` STD-API-01). Both add operations SHALL refuse to add a user who is not yet an owner when the account already has 20 or more owners, with `409 Conflict` and `service_account_owner_limit`, and SHALL change no owner. Adding a user who is already an owner SHALL still succeed and change nothing when the account is at the maximum. The API SHALL count the owners and add the new owner while it holds the account lock, so that concurrent adds cannot take an account above the maximum.
+
+An account that has more than 20 owners from before the maximum existed SHALL keep all of them. The API SHALL refuse new owners for it until removals take the count below 20. Removal SHALL work as usual.
+
 An owner or a `platform:admin` MAY add or remove owners. The API SHALL reject the removal of the only remaining owner with `409 Conflict` and `service_account_last_owner`.
 
 A PlatformServiceAccount SHALL remain usable when an owner leaves the platform or loses `gateway:creator`. A change in an owner's roles SHALL NOT change the roles of the PlatformServiceAccount.
@@ -246,6 +250,15 @@ A PlatformServiceAccount SHALL remain usable when an owner leaves the platform o
 - GIVEN user-a is the only owner of `fleet-bot`
 - WHEN user-a removes themself as owner
 - THEN the API SHALL return `409 Conflict` with `service_account_last_owner`
+
+#### Scenario: PLAT-PSA-05.03 -- Owner maximum
+
+- GIVEN `fleet-bot` has 20 owners and user-u is not one of them
+- WHEN an owner adds user-u as owner by user ID or by username
+- THEN the API SHALL return `409 Conflict` with `service_account_owner_limit`
+- AND the owners of `fleet-bot` SHALL be unchanged
+- AND adding one of the 20 current owners again SHALL succeed and change nothing
+- AND after an owner is removed, adding user-u SHALL succeed
 
 ### Requirement: PLAT-PSA-06 -- Visibility and Management Authorization
 
@@ -594,7 +607,7 @@ The owners list (`GET .../{id}/owners`), both add operations, and the `owners` a
 
 Owners SHALL be ordered by `created_at` ascending, then by `user_id` ascending, so the creator comes first while it is still an owner.
 
-**Owners in the account list.** Each item of `GET /api/hypershell/v1/platform_service_accounts` SHALL contain an `owners` array with every current owner of that account. The array SHALL be present for every caller who can see the item (PLAT-PSA-06). The API SHALL load the owners of all items on a page together: the number of database queries for one list request SHALL NOT grow with the page size. The `owners` array SHALL NOT change paging, `total`, `search`, filters, or sort. The single-account response (`GET .../platform_service_accounts/{id}`) SHALL contain the same `owners` array, so the list item and the Get response share one schema.
+**Owners in the account list.** Each item of `GET /api/hypershell/v1/platform_service_accounts` SHALL contain an `owners` array with the current owners of that account, in the owner order above. The array SHALL hold at most 20 owners, the owner maximum of PLAT-PSA-05, and the server SHALL enforce this length when it builds the response. When an account has more than 20 owners from before the maximum existed, the array SHALL hold the first 20 in owner order, and the owners list (`GET .../{id}/owners`) SHALL still return every owner. The array SHALL be present for every caller who can see the item (PLAT-PSA-06). The API SHALL load the owners of all items on a page together: the number of database queries for one list request SHALL NOT grow with the page size. The `owners` array SHALL NOT change paging, `total`, `search`, filters, or sort. The single-account response (`GET .../platform_service_accounts/{id}`) SHALL contain the same `owners` array, so the list item and the Get response share one schema.
 
 Owner `name` and `email` are always present and are `null` when absent, unlike the directory candidates (GTW-ACC-09), which omit absent fields. This is intentional: the owner object reflects a stored user record with fixed columns, while a candidate reflects whatever the directory returns.
 
@@ -618,7 +631,7 @@ Owner `name` and `email` are always present and are `null` when absent, unlike t
 - GIVEN `fleet-bot` is owned by user-a and `ci-bot` is owned by user-b
 - WHEN a `platform:admin` who owns neither account lists PlatformServiceAccounts
 - THEN each item SHALL contain its owners
-- AND the owners SHALL be the same as the owners list of each account returns
+- AND for an account with at most 20 owners, the owners SHALL be the same as the owners list of that account returns
 
 #### Scenario: PLAT-PSA-20.04 -- Owner without a display name
 
@@ -626,6 +639,13 @@ Owner `name` and `email` are always present and are `null` when absent, unlike t
 - WHEN an owner lists the owners of `fleet-bot`
 - THEN the owner object of user-b SHALL contain its `username`
 - AND `name` and `email` SHALL be `null`
+
+#### Scenario: PLAT-PSA-20.05 -- The account representation carries at most 20 owners
+
+- GIVEN `fleet-bot` has 23 owners from before the owner maximum existed
+- WHEN a caller lists PlatformServiceAccounts or gets `fleet-bot`
+- THEN the `owners` array of `fleet-bot` SHALL hold the first 20 owners in owner order
+- AND the owners list of `fleet-bot` SHALL return all 23 owners
 
 ### Requirement: PLAT-PSA-21 -- Owner Directory Search
 
@@ -669,10 +689,11 @@ The API SHALL process an authorized request in this order:
 
 1. Reject the request with `400 Bad Request` when the username belongs to the account user of any PlatformServiceAccount (PLAT-PSA-05): the username of an existing account user record, or any username that `rbac.IsPlatformServiceAccountUsername` recognizes (the `service-account-hs-psa-` prefix). This check SHALL run before the directory lookup, because the realm directory holds no service-account users and would otherwise return `404`.
 2. Resolve the username against the Keycloak realm directory, with the same re-validation at request time as a gateway grant (`gateway-access-management.spec.md`, GTW-ACC-04 and GTW-ACC-09). An unknown username SHALL return `404 Not Found` with a message that the person must exist in the realm. When the directory is not available, the API SHALL return `503 Service Unavailable`.
-3. When the person has no HyperShell user record, create one from the directory record with the upsert keyed on `username` that a gateway grant uses (GTW-ACC-04). The public users API SHALL stay read-only (`registered-users.spec.md`).
-4. Add the user as an owner.
+3. Refuse the request with `409 Conflict` and `service_account_owner_limit` when the person is not yet an owner and the account is at the owner maximum (PLAT-PSA-05).
+4. When the person has no HyperShell user record, create one from the directory record with the upsert keyed on `username` that a gateway grant uses (GTW-ACC-04). The public users API SHALL stay read-only (`registered-users.spec.md`).
+5. Add the user as an owner while the API holds the account lock, and check the owner maximum again there. When a concurrent add has filled the last place, the API SHALL return `409 Conflict` with `service_account_owner_limit`.
 
-A rejected request SHALL create or change no user record and no owner. The response SHALL be `201 Created` with the owner object (PLAT-PSA-20) when the user became an owner, and `200 OK` with the existing owner object when the user was already an owner.
+The API SHALL take the account lock after step 4, because the upsert may take the user profile lock that the request authorizer also takes first; taking the two locks in one order prevents a deadlock. A rejected request SHALL create or change no user record and no owner: when step 5 refuses the add, the API SHALL roll back the user record of step 4 with the request. The response SHALL be `201 Created` with the owner object (PLAT-PSA-20) when the user became an owner, and `200 OK` with the existing owner object when the user was already an owner.
 
 `PUT .../owners/{user_id}` SHALL stay available for callers who already know the HyperShell user ID.
 
@@ -823,7 +844,7 @@ For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl 
 
 ### Requirement: PLAT-PSA-18 -- Verification
 
-The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
+The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, the owner maximum for both add operations (refusal above the maximum, an existing owner re-added at the maximum, and at most 20 owners in the account list and the Get response), owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
 
 CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17.
 

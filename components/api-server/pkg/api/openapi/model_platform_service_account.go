@@ -37,7 +37,7 @@ type PlatformServiceAccount struct {
 	LastError         NullableString `json:"last_error,omitempty"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
-	// The current owners. Present on list items and on the single-account response; the other responses omit it.
+	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
 	Owners []PlatformServiceAccountOwner `json:"owners,omitempty"`
 }
 

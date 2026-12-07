@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
@@ -177,6 +179,162 @@ func TestAddOwnerByUsernameHandlerStatusAndBody(t *testing.T) {
 		if recorder := post(body); recorder.Code != http.StatusBadRequest {
 			t.Fatalf("body %s status = %d, want 400", body, recorder.Code)
 		}
+	}
+}
+
+// Verifies: PLAT-PSA-05.03
+func TestOwnerMaximumForBothAddOperations(t *testing.T) {
+	f := newFixture()
+	f.directory.users = []directory.User{{Username: "lee"}, {Username: "newcomer"}}
+	account := f.create(t, "dana", "fleet-bot").Account
+	ctx := context.Background()
+
+	// dana, lee by username, and 18 more by user ID: 20 owners.
+	if _, added, problem := f.service.AddOwnerByUsername(ctx, "dana", account.ID, "lee"); problem != nil || !added {
+		t.Fatalf("add lee: %v, %#v", added, problem)
+	}
+	for i := 1; i <= MaxOwners-2; i++ {
+		if _, problem := f.service.AddOwner(ctx, "dana", account.ID, fmt.Sprintf("owner-%02d", i)); problem != nil {
+			t.Fatalf("add owner %d: %#v", i, problem)
+		}
+	}
+	countOwners := func() int {
+		t.Helper()
+		owners, problem := f.service.Owners(ctx, "dana", account.ID)
+		if problem != nil {
+			t.Fatalf("Owners() = %#v", problem)
+		}
+		return len(owners)
+	}
+	if got := countOwners(); got != MaxOwners {
+		t.Fatalf("owners = %d, want %d", got, MaxOwners)
+	}
+
+	// A new owner is refused by both operations, before any user record is written.
+	_, problem := f.service.AddOwner(ctx, "dana", account.ID, "extra")
+	wantProblem(t, problem, http.StatusConflict, "service_account_owner_limit")
+	upserts := f.users.upserts
+	_, _, problem = f.service.AddOwnerByUsername(ctx, "dana", account.ID, "newcomer")
+	wantProblem(t, problem, http.StatusConflict, "service_account_owner_limit")
+	if f.users.upserts != upserts {
+		t.Fatalf("a refused add wrote %d user records", f.users.upserts-upserts)
+	}
+	if got := countOwners(); got != MaxOwners {
+		t.Fatalf("owners after refusals = %d, want %d", got, MaxOwners)
+	}
+
+	// Re-adding a current owner still succeeds and changes nothing.
+	if _, problem := f.service.AddOwner(ctx, "dana", account.ID, "owner-05"); problem != nil {
+		t.Fatalf("re-add by user ID at the maximum: %#v", problem)
+	}
+	if _, added, problem := f.service.AddOwnerByUsername(ctx, "dana", account.ID, "LEE"); problem != nil || added {
+		t.Fatalf("re-add by username at the maximum = %v, %#v, want unchanged", added, problem)
+	}
+	if got := countOwners(); got != MaxOwners {
+		t.Fatalf("owners after re-adds = %d, want %d", got, MaxOwners)
+	}
+
+	// After a removal there is room again.
+	if problem := f.service.RemoveOwner(ctx, "dana", account.ID, "owner-01"); problem != nil {
+		t.Fatalf("remove owner: %#v", problem)
+	}
+	if _, added, problem := f.service.AddOwnerByUsername(ctx, "dana", account.ID, "newcomer"); problem != nil || !added {
+		t.Fatalf("add after removal = %v, %#v", added, problem)
+	}
+}
+
+// Verifies: PLAT-PSA-05.03, PLAT-PSA-20.05
+func TestAccountRepresentationCarriesAtMostTheOwnerMaximum(t *testing.T) {
+	f := newFixture()
+	account := f.create(t, "dana", "fleet-bot").Account
+	ctx := context.Background()
+	// An account with more owners than the maximum, from before it existed.
+	base := f.dao.owners[account.ID][0].CreatedAt
+	for i := 1; i <= MaxOwners+4; i++ {
+		f.dao.owners[account.ID] = append(f.dao.owners[account.ID], PlatformServiceAccountOwner{
+			ServiceAccountID: account.ID, UserID: fmt.Sprintf("legacy-%02d", i), CreatedAt: base.Add(time.Duration(i) * time.Second),
+		})
+	}
+	all, problem := f.service.Owners(ctx, "dana", account.ID)
+	if problem != nil || len(all) != MaxOwners+5 {
+		t.Fatalf("Owners() = %d owners, %#v, want every owner", len(all), problem)
+	}
+
+	items, _, problem := f.service.List(ctx, "root", ListOptions{Page: 1, Size: 20})
+	if problem != nil || len(items) != 1 {
+		t.Fatalf("List() = %d items, %#v", len(items), problem)
+	}
+	got, problem := f.service.Get(ctx, "dana", account.ID)
+	if problem != nil {
+		t.Fatalf("Get() = %#v", problem)
+	}
+	for name, owners := range map[string][]Owner{"list": items[0].Owners, "get": got.Owners} {
+		if len(owners) != MaxOwners {
+			t.Fatalf("%s owners = %d, want %d", name, len(owners), MaxOwners)
+		}
+		for i := range owners {
+			if owners[i].UserID != all[i].UserID {
+				t.Fatalf("%s owner %d = %s, want the first owners in owner order (%s)", name, i, owners[i].UserID, all[i].UserID)
+			}
+		}
+	}
+
+	// It keeps its owners but takes no new one.
+	_, problem = f.service.AddOwner(ctx, "dana", account.ID, "extra")
+	wantProblem(t, problem, http.StatusConflict, "service_account_owner_limit")
+	if _, problem := f.service.AddOwner(ctx, "dana", account.ID, "legacy-24"); problem != nil {
+		t.Fatalf("re-add a legacy owner: %#v", problem)
+	}
+}
+
+// Verifies: PLAT-PSA-05.03
+func TestAddOwnerByUsernameRefusesWhenTheLastPlaceIsTakenUnderTheLock(t *testing.T) {
+	f := newFixture()
+	f.directory.users = []directory.User{{Username: "newcomer"}}
+	account := f.create(t, "dana", "fleet-bot").Account
+	// The early check sees room; the locked add finds the account full.
+	f.dao.addOwnerFull = true
+	_, _, problem := f.service.AddOwnerByUsername(context.Background(), "dana", account.ID, "newcomer")
+	wantProblem(t, problem, http.StatusConflict, "service_account_owner_limit")
+	if owners, _ := f.dao.Owners(context.Background(), account.ID); len(owners) != 1 {
+		t.Fatalf("owners = %#v, want only the creator", owners)
+	}
+}
+
+func TestPresenterCapsTheOwnersArray(t *testing.T) {
+	account := &PlatformServiceAccount{Name: "fleet-bot"}
+	for i := 0; i < MaxOwners+3; i++ {
+		account.Owners = append(account.Owners, Owner{UserID: fmt.Sprintf("owner-%02d", i)})
+	}
+	item := presentItemWithOwners(account)
+	if item.Owners == nil || len(*item.Owners) != MaxOwners || (*item.Owners)[MaxOwners-1].UserID != "owner-19" {
+		t.Fatalf("presented owners = %v, want the first %d", item.Owners, MaxOwners)
+	}
+}
+
+func TestAddOwnerHandlersAnswer409AtTheOwnerMaximum(t *testing.T) {
+	f := newFixture()
+	f.directory.users = []directory.User{{Username: "newcomer"}}
+	account := f.create(t, "dana", "fleet-bot").Account
+	for i := 1; i < MaxOwners; i++ {
+		if _, problem := f.service.AddOwner(context.Background(), "dana", account.ID, fmt.Sprintf("owner-%02d", i)); problem != nil {
+			t.Fatalf("add owner %d: %#v", i, problem)
+		}
+	}
+	handler := NewHandler(f.service)
+	put := mux.SetURLVars(httptest.NewRequest(http.MethodPut, "/platform_service_accounts/"+account.ID+"/owners/extra", nil).WithContext(contextFor("dana")),
+		map[string]string{"id": account.ID, "user_id": "extra"})
+	recorder := httptest.NewRecorder()
+	handler.AddOwner(recorder, put)
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "service_account_owner_limit") {
+		t.Fatalf("PUT status = %d, body %s, want 409 service_account_owner_limit", recorder.Code, recorder.Body.String())
+	}
+	post := mux.SetURLVars(httptest.NewRequest(http.MethodPost, "/platform_service_accounts/"+account.ID+"/owners", strings.NewReader(`{"username":"newcomer"}`)).WithContext(contextFor("dana")),
+		map[string]string{"id": account.ID})
+	recorder = httptest.NewRecorder()
+	handler.AddOwnerByUsername(recorder, post)
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "service_account_owner_limit") {
+		t.Fatalf("POST status = %d, body %s, want 409 service_account_owner_limit", recorder.Code, recorder.Body.String())
 	}
 }
 

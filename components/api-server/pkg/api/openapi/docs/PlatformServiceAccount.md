@@ -18,7 +18,7 @@ Name | Type | Description | Notes
 **LastError** | Pointer to **NullableString** |  | [optional]
 **CreatedAt** | **time.Time** |  |
 **UpdatedAt** | **time.Time** |  |
-**Owners** | Pointer to [**[]PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md) | The current owners. Present on list items and on the single-account response; the other responses omit it. | [optional]
+**Owners** | Pointer to [**[]PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md) | The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it. | [optional]
 
 ## Methods
 
