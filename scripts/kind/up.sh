@@ -501,9 +501,9 @@ success "Admin Secret '${GATEWAY_DB_ADMIN_SECRET}' created"
 # hypershell-web-console-session-db Secret mounted at
 # /etc/hypershell/session-database (deploy/base/applications/web-console.yaml).
 # Create the database, its login role (owns only that database, no privileges on
-# the API server's or gateway databases) and the Secret BEFORE the kustomize
-# apply below. Same host and CA as the admin Secret so verify-full succeeds;
-# re-runs reuse the password already in the Secret
+# the API server's database, cannot connect to gateway databases) and the Secret
+# BEFORE the kustomize apply below. Same host and CA as the admin Secret so
+# verify-full succeeds; re-runs reuse the password already in the Secret
 # (scripts/cluster/console-session-db.sh).
 if ! ensure_console_session_database kube "${KIND_NAMESPACE}" "${EXTERNAL_PG_NS}" postgres postgres \
   hypershell "${EXTERNAL_PG_HOST}" "${_pg_ca_file}"; then

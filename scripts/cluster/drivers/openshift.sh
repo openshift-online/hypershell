@@ -327,8 +327,8 @@ ensure_gateway_database_admin_secret() {
 # without it, so it runs after the server is ready and before the overlay that
 # deploys the web console. It connects over the pod's local socket as the
 # server's superuser (hypershell-db-app user), creates a login role that owns
-# only the hypershell_console_sessions database and has no privileges on the
-# platform or gateway databases, and reuses the password already in the Secret
+# only the hypershell_console_sessions database, has no privileges on the
+# platform database and cannot connect to gateway databases, and reuses the password already in the Secret
 # (scripts/cluster/console-session-db.sh). The Secret carries the same host and
 # CA as hypershell-gateway-database-admin, with sslmode=verify-full. The bundled
 # server keeps its data in an emptyDir, so this runs on every openshift-up.
