@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
+	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/backupcontract"
@@ -48,6 +50,12 @@ type RestoreEngine struct {
 	// RoleBindings is nil only in tests that do not exercise the Role Bridge.
 	RoleBindings RoleBindingQueue
 	Hold         Hold
+
+	// redriveSince records, per restore, when re-driving its role bindings
+	// first failed, so a binding whose delete never completes fails the
+	// restore after the step timeout instead of holding it forever.
+	redriveMu    sync.Mutex
+	redriveSince map[string]time.Time
 }
 
 var _ watcher.Handler[*pb.GatewayRestore] = (*RestoreEngine)(nil)
@@ -274,6 +282,30 @@ func (e *RestoreEngine) checkLeftovers(ctx context.Context, run *restoreRun) err
 	return nil
 }
 
+// redriveExpired records the first failed re-drive of restoreID and reports
+// whether the step timeout has passed since then.
+func (e *RestoreEngine) redriveExpired(restoreID string) bool {
+	e.redriveMu.Lock()
+	defer e.redriveMu.Unlock()
+	now := e.Settings.now()
+	if e.redriveSince == nil {
+		e.redriveSince = map[string]time.Time{}
+	}
+	since, ok := e.redriveSince[restoreID]
+	if !ok {
+		e.redriveSince[restoreID] = now
+		return false
+	}
+	return !now.Before(since.Add(e.Settings.stepTimeout()))
+}
+
+// redriveDone forgets the re-drive failures of restoreID.
+func (e *RestoreEngine) redriveDone(restoreID string) {
+	e.redriveMu.Lock()
+	defer e.redriveMu.Unlock()
+	delete(e.redriveSince, restoreID)
+}
+
 // resume applies the restore from the first incomplete step (GTW-BKP-11).
 func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) error {
 	r := run.r
@@ -300,8 +332,13 @@ func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) e
 			// The bindings' assignments retry until step 4 creates the
 			// gateway client.
 			if err := e.RoleBindings.ReactivateGateway(ctx, gatewayID); err != nil {
+				if e.redriveExpired(restoreID) {
+					e.redriveDone(restoreID)
+					return e.failAfterReactivation(ctx, run, "re-driving the role bindings", err)
+				}
 				return fmt.Errorf("re-drive the role bindings of gateway %s: %w", gatewayID, err)
 			}
+			e.redriveDone(restoreID)
 		}
 	}
 	gw, err := e.gateway(ctx, gatewayID)

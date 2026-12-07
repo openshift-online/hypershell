@@ -646,7 +646,7 @@ left in its RoleBinding reconcile queue; a tombstone drops every later event for
 ID. So, right after the reactivation and before step 1, the destination controller
 SHALL supersede the tombstone of each live RoleBinding of the gateway and enqueue
 the binding, as GTW-DEL-12 does for the gateway; a binding whose delete is still
-being reconciled is retried. Tombstones of other gateways' bindings stay in place. After the gateway is ready, the controller SHALL apply
+being reconciled is retried, and if re-driving still fails after the step timeout the restore fails with the gateway held (GTW-BKP-02). Tombstones of other gateways' bindings stay in place. After the gateway is ready, the controller SHALL apply
 GTW-BKP-12 and GTW-BKP-13.
 
 **Restart.** A controller that restarts during a restore SHALL resume it from the

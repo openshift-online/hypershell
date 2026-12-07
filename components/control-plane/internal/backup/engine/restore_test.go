@@ -816,6 +816,33 @@ func TestRestoreReDrivesTheGatewayRoleBindings(t *testing.T) {
 	}
 }
 
+// Verifies: GTW-BKP-11.05
+// A role binding whose delete never completes cannot hold the restore
+// forever: once re-driving has failed for the step timeout, the restore fails
+// and keeps holding its reactivated gateway.
+func TestRestoreFailsWhenRoleBindingsStayUnrecoverable(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	now := time.Now()
+	e.Settings.Now = func() time.Time { return now }
+	e.Settings.StepTimeout = time.Minute
+	h.bindings.onReact = func() error { return errors.New("role binding rb-1 still has a pending delete") }
+	if err := e.Handle(t.Context(), restoreEvent()); err == nil {
+		t.Fatal("the first failure to re-drive the role bindings must be retried")
+	}
+	now = now.Add(2 * time.Minute)
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "re-driving the role bindings") {
+		t.Fatalf("restore = %s %q, want Failed at re-driving the role bindings", r.GetPhase(), r.GetMessage())
+	}
+	if !r.GetHoldsGateway() {
+		t.Fatal("the failed restore must hold its reactivated gateway")
+	}
+}
+
 // Verifies: GTW-BKP-14.01
 // The gateway-clients check fails while the console client normal
 // provisioning should have created is missing.
