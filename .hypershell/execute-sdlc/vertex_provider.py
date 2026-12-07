@@ -26,6 +26,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -117,15 +118,20 @@ def ensure_provider(openshell, creds, project, region):
 
 
 def refresh_status(openshell, key):
-    result = openshell('provider', 'refresh', 'status', PROVIDER, '-o', 'json', check=False)
+    """Status of `key` from `openshell provider refresh status` (a table; no JSON form)."""
+    result = openshell('provider', 'refresh', 'status', PROVIDER, check=False)
+    lines = [line for line in (result.stdout or '').splitlines() if line.strip()]
+    if not lines:
+        return ''
+    header = re.split(r'\s{2,}', lines[0].strip())
     try:
-        rows = json.loads(result.stdout or '[]')
+        key_col, status_col = header.index('CREDENTIAL_KEY'), header.index('STATUS')
     except ValueError:
         return ''
-    rows = rows if isinstance(rows, list) else rows.get('items', rows.get('credentials', []))
-    for row in rows or []:
-        if isinstance(row, dict) and row.get('credential_key', row.get('credentialKey')) == key:
-            return str(row.get('status', '')).lower()
+    for line in lines[1:]:
+        cells = re.split(r'\s{2,}', line.strip())
+        if len(cells) > max(key_col, status_col) and cells[key_col] == key:
+            return cells[status_col].lower()
     return ''
 
 

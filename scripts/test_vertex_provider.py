@@ -31,7 +31,9 @@ class FakeOpenShell:
         elif args[:3] == ['provider', 'refresh', 'status']:
             status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
             key = 'GCP_SA_ACCESS_TOKEN' if any('GCP_SA' in ' '.join(a) for a, _ in self.calls) else 'GCP_ADC_ACCESS_TOKEN'
-            out = json.dumps([dict(credential_key=key, status=status)])
+            # Real 0.1.11 output: a whitespace-aligned table (no JSON option).
+            out = ('PROVIDER                  CREDENTIAL_KEY                STRATEGY                      STATUS                    RECOVERY\n'
+                   f'hypershell-vertex         {key:<30}google_service_account_jwt    {status:<26}-\n')
         return subprocess.CompletedProcess(argv, rc, out, '')
 
 
