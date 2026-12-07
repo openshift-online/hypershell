@@ -329,4 +329,18 @@ rules:
   path: ".fullsend/profiles/google-cloud.yaml"
   reason: "OpenShell provider profile data describing gateway-held Vertex refresh material; it keeps credentials out of sandboxes and contains no agent instructions."
 
+# Provider credential path false positives (SDLC-HOST-09/10, PR #1245).
+- id: "TT2"
+  path: ".hypershell/execute-sdlc/vertex_provider.py"
+  reason: "XDG_STATE_HOME only locates a host-side lock file that serializes gateway provider updates; no credential or code flows from the environment into the write."
+- id: "E1"
+  path: ".fullsend/profiles/hypershell-jira.yaml"
+  reason: "Provider profile comments and endpoint name the Atlassian API gateway that the supervisor allows; the profile transmits nothing and keeps the token out of the sandbox."
+- id: "E1"
+  path: ".fullsend/scripts/tests/jira_request_test.mjs"
+  reason: "Offline unit test with fixture URLs and placeholder strings; it performs no network request."
+- id: "E1"
+  path: ".hypershell/execute-sdlc/hosted-keys.sh"
+  reason: "Runner-side staging reads the site's public tenant_info cloud ID; secret values are written only to mode-0600 files and never transmitted or printed."
+
 fingerprints: []
