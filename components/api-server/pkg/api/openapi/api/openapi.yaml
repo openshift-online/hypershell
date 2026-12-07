@@ -7128,6 +7128,21 @@ components:
           created_at: 2000-01-23T04:56:07.000+00:00
           email: email
           username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -7306,6 +7321,21 @@ components:
           created_at: 2000-01-23T04:56:07.000+00:00
           email: email
           username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -7338,6 +7368,21 @@ components:
         description: description
         created_at: 2000-01-23T04:56:07.000+00:00
         owners:
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
+        - user_id: user_id
+          name: name
+          created_at: 2000-01-23T04:56:07.000+00:00
+          email: email
+          username: username
         - user_id: user_id
           name: name
           created_at: 2000-01-23T04:56:07.000+00:00
@@ -7387,6 +7432,21 @@ components:
             created_at: 2000-01-23T04:56:07.000+00:00
             email: email
             username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
           created_by_user_id: created_by_user_id
           client_id: client_id
           secret_generated_at: 2000-01-23T04:56:07.000+00:00
@@ -7402,6 +7462,21 @@ components:
           description: description
           created_at: 2000-01-23T04:56:07.000+00:00
           owners:
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
+          - user_id: user_id
+            name: name
+            created_at: 2000-01-23T04:56:07.000+00:00
+            email: email
+            username: username
           - user_id: user_id
             name: name
             created_at: 2000-01-23T04:56:07.000+00:00
