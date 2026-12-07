@@ -640,7 +640,13 @@ in the gateway namespace (`openshell-gateway-console.spec.md`). The OIDC Role Br
 users of the undeleted RoleBindings their gateway client roles
 (`openshell-gateway-keycloak.spec.md`): reactivation emits a create event for each
 binding, and an assignment that finds the gateway client missing is retried until
-provisioning creates it. After the gateway is ready, the controller SHALL apply
+step 4 creates it. The bindings come back under their original IDs, for which the
+destination controller may still hold the delete tombstones the gateway's deletion
+left in its RoleBinding reconcile queue; a tombstone drops every later event for its
+ID. So, right after the reactivation and before step 1, the destination controller
+SHALL supersede the tombstone of each live RoleBinding of the gateway and enqueue
+the binding, as GTW-DEL-12 does for the gateway; a binding whose delete is still
+being reconciled is retried. Tombstones of other gateways' bindings stay in place. After the gateway is ready, the controller SHALL apply
 GTW-BKP-12 and GTW-BKP-13.
 
 **Restart.** A controller that restarts during a restore SHALL resume it from the
@@ -690,6 +696,14 @@ defines for such a cluster.
 - AND after provisioning, the gateway client and, where the destination has a console host, the console client SHALL exist under the client IDs derived from G's ID
 - AND the console client SHALL have a new secret, held only by Secret `openshell-console-oauth2` in G's namespace
 - AND O and D SHALL receive gateway tokens carrying the client roles of their bindings and use G with them
+
+#### Scenario: GTW-BKP-11.05 -- Restored RoleBindings supersede their delete tombstones
+
+- GIVEN a destination controller that reconciled the deletion of G's RoleBindings and holds their delete tombstones
+- WHEN G's backup is restored and the API server undeletes the bindings under their original IDs
+- THEN the controller SHALL enqueue each of G's live bindings in its RoleBinding reconcile queue despite its tombstone, before step 1
+- AND the OIDC Role Bridge SHALL assign their users the gateway client roles once step 4 creates the gateway client
+- AND stale events for bindings of a gateway that was not restored SHALL stay blocked
 
 ---
 

@@ -88,6 +88,14 @@ type GatewayQueue interface {
 	Reactivate(gw *pb.Gateway) bool
 }
 
+// RoleBindingQueue re-drives the OIDC Role Bridge for the RoleBindings a
+// reactivation undeleted under their original IDs, superseding the delete
+// tombstones the gateway's deletion left, so the users get their client roles
+// on the recreated gateway client (GTW-BKP-11).
+type RoleBindingQueue interface {
+	ReactivateGateway(ctx context.Context, gatewayID string) error
+}
+
 // Hold is the provisioning hold (GTW-BKP-11).
 type Hold interface {
 	Hold(gatewayID, restoreID string)

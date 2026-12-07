@@ -776,6 +776,46 @@ func TestRestoreCreatesGatewayClientBeforeServiceAccounts(t *testing.T) {
 	}
 }
 
+// Verifies: GTW-BKP-11.05
+// Right after the reactivation, before step 1, the restore re-drives the
+// gateway's undeleted RoleBindings through the Role Bridge queue, whose delete
+// tombstones would otherwise drop every event for them; without it the owners
+// never get their roles on the gateway client step 4 creates. A failure to
+// re-drive them is retried, not a failed restore.
+func TestRestoreReDrivesTheGatewayRoleBindings(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	var reactivatedFirst, namespaceLater bool
+	h.bindings.onReact = func() error {
+		h.restores.mu.Lock()
+		reactivatedFirst = len(h.restores.reactivate) == 1
+		h.restores.mu.Unlock()
+		exists, _ := h.cluster.NamespaceExists(t.Context(), testGateway("Running").GetNamespace())
+		namespaceLater = !exists
+		return errors.New("role binding rb-1 still has a pending delete")
+	}
+	if err := e.Handle(t.Context(), restoreEvent()); err == nil {
+		t.Fatal("a failure to re-drive the role bindings must be retried")
+	}
+	if !reactivatedFirst || !namespaceLater {
+		t.Fatalf("role bindings re-driven after the reactivation %v, before step 1 %v; want both", reactivatedFirst, namespaceLater)
+	}
+	if r := h.restores.last(); r.GetPhase() == RestorePhaseFailed {
+		t.Fatalf("restore = %s %q, want it retried", r.GetPhase(), r.GetMessage())
+	}
+
+	h.bindings.onReact = nil
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.restores.last(); r.GetPhase() != RestorePhaseSucceeded {
+		t.Fatalf("restore = %s %q", r.GetPhase(), r.GetMessage())
+	}
+	if got := h.bindings.reactivated; len(got) != 2 || got[0] != testGatewayID || got[1] != testGatewayID {
+		t.Fatalf("role bindings re-driven for %v, want %s on both passes", got, testGatewayID)
+	}
+}
+
 // Verifies: GTW-BKP-14.01
 // The gateway-clients check fails while the console client normal
 // provisioning should have created is missing.

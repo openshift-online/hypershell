@@ -375,7 +375,6 @@ func main() {
 	// known after registration below; the Keycloak client is built here and the
 	// reconciler once the id is in hand. kcClient is nil only out-of-cluster.
 	var kcClient *keycloak.Client
-	var roleBindingReconciler watcher.Handler[*pb.RoleBinding]
 	var serviceAccountProvider *serviceaccountkeycloak.Client
 	if keycloakConfig != nil {
 		kcClient = keycloak.NewClient(
@@ -637,8 +636,13 @@ func main() {
 		}
 	}()
 
+	// The RoleBinding queue is shared by the RoleBinding watch and the restore
+	// engine, which re-drives the bindings a restore undeletes (GTW-BKP-11).
+	var roleBindingQueue *watcher.RoleBindingReconcileQueue
 	if kcClient != nil {
-		roleBindingReconciler = reconciler.NewRoleBindingReconciler(kcClient, conn, clusterID)
+		roleBindingReconciler := reconciler.NewRoleBindingReconciler(kcClient, conn, clusterID)
+		roleBindingQueue = watcher.NewRoleBindingReconcileQueue(ctx, roleBindingReconciler, conn, clusterID)
+		defer roleBindingQueue.Stop()
 	}
 
 	supervise("ManagedCluster watch", func(ctx context.Context) error {
@@ -647,9 +651,9 @@ func main() {
 	supervise("Gateway watch", func(ctx context.Context) error {
 		return watcher.WatchGateways(ctx, conn, gatewayQueue, clusterID, cfg.WatchIdleTimeout)
 	})
-	if roleBindingReconciler != nil {
+	if roleBindingQueue != nil {
 		supervise("RoleBinding watch", func(ctx context.Context) error {
-			return watcher.WatchRoleBindings(ctx, conn, roleBindingReconciler, clusterID, cfg.WatchIdleTimeout, cfg.RoleBindingResyncInterval)
+			return watcher.WatchRoleBindings(ctx, conn, roleBindingQueue, clusterID, cfg.WatchIdleTimeout, cfg.RoleBindingResyncInterval)
 		})
 	}
 
@@ -778,7 +782,7 @@ func main() {
 			Settings: settings, Restores: restoreClient,
 			Gateways: pb.NewGatewayServiceClient(conn), Cluster: backupCluster, Keycloak: backupKeycloak,
 			Database: backupDatabases, Vault: &engine.TenantVault{Kube: clientset, ControlPlaneNamespace: cfg.Namespace},
-			Agent: agentRunner, Queue: gatewayQueue, Hold: restoreHold,
+			Agent: agentRunner, Queue: gatewayQueue, RoleBindings: roleBindingQueue, Hold: restoreHold,
 		}
 		if defaultWorkspaceBootstrapper != nil {
 			restoreEngine.Workspaces = &engine.BootstrapWorkspaces{Manager: defaultWorkspaceBootstrapper}

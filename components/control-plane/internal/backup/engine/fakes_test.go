@@ -530,6 +530,25 @@ func (q *fakeQueue) Reactivate(*pb.Gateway) bool {
 	return true
 }
 
+// fakeRoleBindings records the gateways whose RoleBindings the restore
+// re-drove through the Role Bridge queue.
+type fakeRoleBindings struct {
+	mu          sync.Mutex
+	reactivated []string
+	onReact     func() error
+}
+
+func (b *fakeRoleBindings) ReactivateGateway(_ context.Context, gatewayID string) error {
+	b.mu.Lock()
+	b.reactivated = append(b.reactivated, gatewayID)
+	hook := b.onReact
+	b.mu.Unlock()
+	if hook != nil {
+		return hook()
+	}
+	return nil
+}
+
 // --- fixtures ---
 
 func ptr[T any](v T) *T { return &v }
@@ -602,6 +621,7 @@ type harness struct {
 	agent     *fakeAgent
 	session   *fakeSession
 	queue     *fakeQueue
+	bindings  *fakeRoleBindings
 	hold      *restorehold.Registry
 	settings  Settings
 	now       time.Time
@@ -620,6 +640,7 @@ func newHarness() *harness {
 		vault:    &fakeVault{mounts: map[string]bool{}},
 		session:  &fakeSession{sandboxes: map[string]*openshellv1.Sandbox{}},
 		queue:    &fakeQueue{},
+		bindings: &fakeRoleBindings{},
 		hold:     restorehold.New(nil),
 		gateways: &fakeGateways{gw: testGateway("Running")},
 		now:      time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC),
@@ -704,7 +725,8 @@ func (h *harness) restoreEngine(cluster string) *RestoreEngine {
 	}
 	h.restore = &RestoreEngine{
 		Settings: s, Restores: h.restores, Gateways: h.gateways, Cluster: h.cluster, Keycloak: h.keycloak,
-		Database: h.db, Vault: h.vault, Agent: h.agent, Workspaces: &fakeWorkspaces{session: h.session}, Queue: h.queue, Hold: h.hold,
+		Database: h.db, Vault: h.vault, Agent: h.agent, Workspaces: &fakeWorkspaces{session: h.session}, Queue: h.queue,
+		RoleBindings: h.bindings, Hold: h.hold,
 	}
 	return h.restore
 }

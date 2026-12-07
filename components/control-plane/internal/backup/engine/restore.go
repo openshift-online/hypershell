@@ -45,7 +45,9 @@ type RestoreEngine struct {
 	Agent      Agent
 	Workspaces Workspaces
 	Queue      GatewayQueue
-	Hold       Hold
+	// RoleBindings is nil only in tests that do not exercise the Role Bridge.
+	RoleBindings RoleBindingQueue
+	Hold         Hold
 }
 
 var _ watcher.Handler[*pb.GatewayRestore] = (*RestoreEngine)(nil)
@@ -293,6 +295,13 @@ func (e *RestoreEngine) resume(ctx context.Context, run *restoreRun, done int) e
 		}
 		if err := e.reactivateInQueue(ctx, gatewayID); err != nil {
 			return err
+		}
+		if e.RoleBindings != nil {
+			// The bindings' assignments retry until step 4 creates the
+			// gateway client.
+			if err := e.RoleBindings.ReactivateGateway(ctx, gatewayID); err != nil {
+				return fmt.Errorf("re-drive the role bindings of gateway %s: %w", gatewayID, err)
+			}
 		}
 	}
 	gw, err := e.gateway(ctx, gatewayID)
