@@ -73,7 +73,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `E2E-CORE` | `platform/e2e-testing.spec.md` | 46 |
+| `E2E-CORE` | `platform/e2e-testing.spec.md` | 51 |
 | `E2E-COV` | `platform/e2e-feature-coverage.spec.md` | 7 |
 | `E2E-LOG` | `platform/e2e-run-log-visibility.spec.md` | 26 |
 
@@ -97,7 +97,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `GTW-BOOT` | `platform/default-workspace-membership-bootstrap.spec.md` | 8 |
 | `GTW-CFG` | `platform/generated-gateway-config-validation.spec.md` | 4 |
 | `GTW-CONC` | `platform/gateway-reconcile-concurrency.spec.md` | 3 |
-| `GTW-DEL` | `platform/gateway-deletion-finalization.spec.md` | 10 |
+| `GTW-DEL` | `platform/gateway-deletion-finalization.spec.md` | 11 |
 | `GTW-PHS` | `platform/gateway-phase-vocabulary.spec.md` | 5 |
 | `GTW-PROG` | `platform/gateway-provisioning-progress.spec.md` | 5 |
 
@@ -153,10 +153,11 @@ listed in `specs/id-rename-map.md`, not here.
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
 | `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 16 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
-| `PLAT-DATA` | `platform/data-model.spec.md` | 32 |
+| `PLAT-DATA` | `platform/data-model.spec.md` | 36 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
-| `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 21 |
+| `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 24 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 19 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL
@@ -171,7 +172,7 @@ listed in `specs/id-rename-map.md`, not here.
 |--------|------|--------------|
 | `SDLC-AGT` | `platform/sdlc-agent-runtime-telemetry.spec.md` | 17 |
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
-| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 15 |
+| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
@@ -190,6 +191,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
+| `STD-API` | `standards/platform/api-conventions.spec.md` | 3 |
 | `STD-IDS` | `standards/platform/spec-identifiers.spec.md` | 9 |
 | `STD-RCON` | `standards/control-plane/reconciliation-contract.spec.md` | 13 |
 

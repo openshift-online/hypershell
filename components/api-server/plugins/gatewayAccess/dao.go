@@ -22,6 +22,9 @@ type accessRow struct {
 	Email         *string   `gorm:"column:email"`
 	RoleName      string    `gorm:"column:role_name"`
 	GrantedAt     time.Time `gorm:"column:granted_at"`
+	// ServiceAccountID is set when the user is the account user of a
+	// PlatformServiceAccount (PLAT-PSA-09).
+	ServiceAccountID *string `gorm:"column:service_account_id"`
 }
 
 type dao struct {
@@ -45,6 +48,7 @@ func (d *dao) filtered(ctx context.Context, gatewayID string, opts ListOptions) 
 		Table("role_bindings AS rb").
 		Joins("JOIN roles r ON r.id = rb.role_id AND r.deleted_at IS NULL").
 		Joins("JOIN users u ON u.id = rb.user_id AND u.deleted_at IS NULL").
+		Joins("LEFT JOIN platform_service_accounts psa ON psa.user_id = rb.user_id AND psa.deleted_at IS NULL").
 		Where("rb.gateway_id = ? AND rb.scope = ? AND rb.deleted_at IS NULL", gatewayID, roleBindings.ScopeGateway)
 
 	if roleName := tierToRoleName(opts.Role); roleName != "" {
@@ -76,7 +80,7 @@ func (d *dao) list(ctx context.Context, gatewayID string, opts ListOptions) ([]a
 
 	rows := []accessRow{}
 	q := d.filtered(ctx, gatewayID, opts).
-		Select("rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, u.name AS name, u.email AS email, r.name AS role_name, rb.created_at AS granted_at").
+		Select("rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, u.name AS name, u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id").
 		Order(sortCol + " " + order).
 		Order("rb.id ASC")
 	if opts.Size > 0 {
@@ -96,8 +100,9 @@ func (d *dao) getForUser(ctx context.Context, gatewayID, userID string) (accessR
 		Table("role_bindings AS rb").
 		Joins("JOIN roles r ON r.id = rb.role_id AND r.deleted_at IS NULL").
 		Joins("JOIN users u ON u.id = rb.user_id AND u.deleted_at IS NULL").
+		Joins("LEFT JOIN platform_service_accounts psa ON psa.user_id = rb.user_id AND psa.deleted_at IS NULL").
 		Where("rb.gateway_id = ? AND rb.scope = ? AND rb.user_id = ? AND rb.deleted_at IS NULL", gatewayID, roleBindings.ScopeGateway, userID).
-		Select("rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, u.name AS name, u.email AS email, r.name AS role_name, rb.created_at AS granted_at").
+		Select("rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, u.name AS name, u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id").
 		Order("rb.created_at ASC").
 		Order("rb.id ASC").
 		Limit(1).

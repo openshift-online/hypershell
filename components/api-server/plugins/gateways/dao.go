@@ -2,6 +2,7 @@ package gateways
 
 import (
 	"context"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -156,9 +157,35 @@ func (d *sqlGatewayDao) Replace(ctx context.Context, gateway *Gateway) (*Gateway
 	return gateway, nil
 }
 
+// Delete soft-deletes the gateway row and, in the same transaction, deletes
+// the gateway's platform gateway policy rollout entries from every policy
+// (GTW-DEL-11, PLAT-DATA-35): the foreign key acts only on a hard delete, and
+// a rollout entry SHALL NOT outlive its gateway. The rollout table is addressed
+// with raw SQL so this plugin does not import the policies plugin.
 func (d *sqlGatewayDao) Delete(ctx context.Context, id string) error {
 	g2 := (*d.sessionFactory).New(ctx)
-	if err := g2.Omit(clause.Associations).Delete(&Gateway{Meta: api.Meta{ID: id}}).Error; err != nil {
+	err := g2.Transaction(func(tx *gorm.DB) error {
+		// Soft-delete first: the row lock waits for any status write-back that
+		// holds the gateway row FOR SHARE, so the entries it committed are seen
+		// and deleted below, and a later write-back finds the gateway deleted.
+		if err := tx.Omit(clause.Associations).Delete(&Gateway{Meta: api.Meta{ID: id}}).Error; err != nil {
+			return err
+		}
+		// A binary that does not link the policies plugin (some test binaries)
+		// has no rollout table and therefore no entries to delete.
+		var hasRollout bool
+		if err := tx.Raw(`SELECT to_regclass('platform_gateway_policy_gateway_status') IS NOT NULL`).Scan(&hasRollout).Error; err != nil {
+			return fmt.Errorf("check policy rollout table: %w", err)
+		}
+		if !hasRollout {
+			return nil
+		}
+		if err := tx.Exec(`DELETE FROM platform_gateway_policy_gateway_status WHERE gateway_id = ?`, id).Error; err != nil {
+			return fmt.Errorf("delete policy rollout entries of gateway %s: %w", id, err)
+		}
+		return nil
+	})
+	if err != nil {
 		db.MarkForRollback(ctx, err)
 		return err
 	}

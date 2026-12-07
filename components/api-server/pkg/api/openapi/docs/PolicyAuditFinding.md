@@ -7,6 +7,7 @@ Name | Type | Description | Notes
 **Id** | Pointer to **string** |  | [optional]
 **OccurredAt** | Pointer to **time.Time** |  | [optional]
 **GatewayId** | Pointer to **string** |  | [optional]
+**GatewayName** | Pointer to **string** | Joined on the server in the per-policy findings; omitted when the caller may not read the gateway (SEC-RBAC-30) | [optional]
 **PolicyNames** | Pointer to **[]string** |  | [optional]
 **BundleRevision** | Pointer to **string** |  | [optional]
 **PrincipalSubject** | Pointer to **string** |  | [optional]
@@ -107,6 +108,31 @@ SetGatewayId sets GatewayId field to given value.
 `func (o *PolicyAuditFinding) HasGatewayId() bool`
 
 HasGatewayId returns a boolean if a field has been set.
+
+### GetGatewayName
+
+`func (o *PolicyAuditFinding) GetGatewayName() string`
+
+GetGatewayName returns the GatewayName field if non-nil, zero value otherwise.
+
+### GetGatewayNameOk
+
+`func (o *PolicyAuditFinding) GetGatewayNameOk() (*string, bool)`
+
+GetGatewayNameOk returns a tuple with the GatewayName field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetGatewayName
+
+`func (o *PolicyAuditFinding) SetGatewayName(v string)`
+
+SetGatewayName sets GatewayName field to given value.
+
+### HasGatewayName
+
+`func (o *PolicyAuditFinding) HasGatewayName() bool`
+
+HasGatewayName returns a boolean if a field has been set.
 
 ### GetPolicyNames
 

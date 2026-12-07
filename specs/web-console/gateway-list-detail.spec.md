@@ -5,7 +5,7 @@
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
 **Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- service account lifecycle; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
-**Source mockups:** `specs/web-console/mockups/gateways/gateway-list.parity.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.parity.stories.tsx`
+**Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
 **Source design:** `specs/web-console/gateway-list-detail-visual-changes.md`, `specs/web-console/gateway-list-detail-behavior-data-changes.md`
 
 ---
@@ -70,7 +70,7 @@ The gateway list table SHALL use this column order:
 4. **Version**
 5. **Connect** (CLI connection command copy action)
 6. **Created** (timestamp)
-7. **Created by** (creator username)
+7. **Created by** (creator name from `created_by`)
 8. **Cluster type** (derived placement category)
 9. **Gateway endpoint** (copy action)
 10. **Actions** (row action menu)
@@ -79,7 +79,7 @@ The console SHALL remove the raw cluster name column. It SHALL keep the **Versio
 
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
-The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the creator's username and use the localized not-available fallback when `created_by` is absent. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway. Generic gateway-list search SHALL match the creator username for platform admins.
+The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized not-available fallback when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). The gateway details page SHALL continue to show **Created by** to all users who can access that gateway. Generic gateway-list search SHALL match the `created_by` value for platform admins.
 
 Column widths SHALL be rebalanced so long values do not crowd out short values. The console SHALL keep pagination at the top and add a bottom pagination control for long lists.
 
@@ -106,7 +106,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 
 - GIVEN a user with the `platform:admin` role opens the gateway list
 - WHEN the table renders
-- THEN the **Created by** column SHALL appear and display each creator username
+- THEN the **Created by** column SHALL appear and display each gateway's `created_by` value
 - AND a gateway without `created_by` SHALL display the localized not-available fallback
 
 - GIVEN a user without the `platform:admin` role opens the gateway list
@@ -116,8 +116,8 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 #### Scenario: WEB-GLIS-02.05 -- Generic search matches gateway creators for admins
 
 - GIVEN a platform admin is viewing the gateway list
-- WHEN the admin enters a creator username in the generic gateway search
-- THEN the list SHALL include gateways whose `created_by` username matches that search
+- WHEN the admin enters a creator name in the generic gateway search
+- THEN the list SHALL include gateways whose `created_by` value matches that search
 
 ---
 
@@ -318,7 +318,7 @@ The **Details** tab SHALL show an **Overview** card as the primary landing card.
 - **Cluster type**
 - **Version**
 - **Created** (timestamp)
-- **Created by** (creator username)
+- **Created by** (creator name from `created_by`)
 - **Gateway endpoint** (copy control)
 
 **Cluster type** SHALL appear below **Active sandboxes**. **Created by** SHALL appear below **Created**. The console SHALL use a longer gateway endpoint copy control so the endpoint is less likely to be visually truncated. The **Open gateway console** button SHALL be bottom-aligned with the endpoint copy control to avoid odd vertical centering against the label and control.
@@ -1033,9 +1033,7 @@ The gateway management UI package SHALL include unit/component tests (running th
 
 The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention).
 
-The production pages SHALL preserve the approved mockup's icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment.
-
-The repository UI completion gate SHALL be executed per `skills/build/ui-build-gate/SKILL.md`. When visual comparison is unavailable in the current run, the gate SHALL complete without visual review, skip screenshot capture and comparison, record that capability reason, and continue all non-parity checks.
+The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
 #### Scenario: WEB-GLIS-25.01 -- CI exercises gateway list table state
 
@@ -1064,14 +1062,6 @@ The repository UI completion gate SHALL be executed per `skills/build/ui-build-g
 - THEN it SHALL assert that Delete gateway, Revoke service account, and Delete service account use danger styling with warning icons
 - AND Remove access and Change your own gateway role use primary styling without warning icons
 
-#### Scenario: WEB-GLIS-25.05 -- Visual comparison capability is recorded
-
-- GIVEN the current runtime is prohibited from taking or comparing snapshots
-- WHEN the UI completion gate runs
-- THEN screenshot capture and comparison SHALL be skipped
-- AND the handoff SHALL record that visual review was unavailable
-- AND all non-parity checks SHALL still run
-
 ---
 
 ### Requirement: WEB-GLIS-26 -- Read-Only Policies Tab
@@ -1096,17 +1086,21 @@ read-only: a gateway user never authors, edits, or changes the mode of a policy
 
 Because the endpoint masks policy targets and exclusions from gateway users
 (SEC-RBAC-31), the tab SHALL NOT display any other gateway's identity. The tab SHALL
+NOT list built-in policies (`builtIn: true`, for example the e2e enforcement canary
+of PLAT-PGP-20): they only exercise the release gate on sandboxes they name, so they
+are not restrictions gateway users need to plan around. The platform policy admin
+panel still lists them. Fleet default values SHALL appear in the limits table's
+Default column without a per-value source label, because the column header names
+their source. Cedar source SHALL render with the shared Cedar syntax highlighting
+(WEB-PADM-05). The tab SHALL
 follow the detail page's hexagonal boundary and domain probes (WEB-GLIS-22),
 server-state freshness and localization (WEB-GLIS-23), and per-tab polling and refresh
 (WEB-GLIS-21, WEB-GLIS-24). The Connection tab's guided `openshell sandbox create`
 command (WEB-GLIS-11) SHALL use the fleet defaults in place of hard-coded
-`--cpu`/`--memory` values. The tab's design-review states SHALL be covered by the
-mockup `specs/web-console/mockups/gateways/gateway-policies-tab.tsx` and its stories,
-with the shared rendered-rule presentation in
-`specs/web-console/mockups/common/policy-rules.tsx` (stories `PoliciesAuditOnly`,
-`PoliciesEnforced`, and `PolicyDetailsDrawer` of `Mockups/Gateways/Gateway detail`
-and `Parity/Gateways/Gateway detail`), and the production page SHALL pass the
-mandatory web-console completion gate.
+`--cpu`/`--memory` values. The design reference for the tab is the mockup
+`specs/web-console/mockups/gateways/gateway-policies-tab.tsx` (stories
+`PoliciesAuditOnly`, `PoliciesEnforced`, and `PolicyDetailsDrawer` of
+`Mockups/Gateways/Gateway detail`); it is design intent, not a contract.
 
 #### Scenario: WEB-GLIS-26.01 -- Viewer Sees Limits, Rules, and Findings Without Targets
 
@@ -1126,6 +1120,13 @@ mandatory web-console completion gate.
 - GIVEN the Policies tab with audit findings for this gateway
 - WHEN the user switches "My operations / All operations" and the outcome filter
 - THEN the findings list SHALL update to match the selected scope and outcome
+
+#### Scenario: WEB-GLIS-26.04 -- Built-in Policies Are Hidden
+
+- GIVEN the effective policies for a gateway include the built-in `e2e-enforcement-canary` policy and a custom platform policy
+- WHEN a gateway user opens the Policies tab
+- THEN the limits table, additional rules, and policy list SHALL show the custom policy
+- AND they SHALL NOT show the built-in policy
 
 ---
 

@@ -392,6 +392,9 @@ func main() {
 			)
 		}
 		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
+		// PlatformServiceAccounts share the Keycloak client and the channel
+		// (specs/platform/platform-service-accounts.spec.md).
+		platformProvisionerServer := serviceaccountprovisioner.NewPlatformServer(serviceAccountProvider)
 		transportConfig := serviceaccountprovisioner.TransportConfig{
 			Address: cfg.ServiceAccountProvisionerAddress,
 		}
@@ -406,7 +409,7 @@ func main() {
 			supervise("keycloak directory projection", projection.Run)
 		}
 		supervise("service-account provisioner", func(ctx context.Context) error {
-			return serviceaccountprovisioner.ListenAndServe(ctx, transportConfig, provisionerServer, directorySvc)
+			return serviceaccountprovisioner.ListenAndServe(ctx, transportConfig, provisionerServer, platformProvisionerServer, directorySvc)
 		})
 		slog.InfoContext(ctx, "Service-account provisioner launched (in-cluster, NetworkPolicy-restricted)", "addr", cfg.ServiceAccountProvisionerAddress)
 	} else {
@@ -467,6 +470,7 @@ func main() {
 			clusterID,
 			cfg.GatewayResources,
 			cfg.SandboxRuntimeClass,
+			cfg.AllowedPodLabels,
 			cfg.ClusterPlatform,
 			cfg.OperatorWorkspace,
 			cfg.OperatorNamespaceLabelKey,

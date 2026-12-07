@@ -4,8 +4,8 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway detail pages, application ports, probes), `components/web-console` (host routes, API adapter, composition root, BFF)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, and last-owner protection this surface consumes; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `web-console/user_flows.md` -- "Sharing a team gateway"; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
-**Source mockups:** `specs/web-console/mockups/gateways/gateway-detail.parity.stories.tsx` -- `ManageAccess`, `ManageAccessWorkspaceFilter`, and `ManageAccessAddUser`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, and last-owner protection this surface consumes; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Design reference:** `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` -- `UserAccess`, `UserAccessWorkspaceFilter`, and `AddUsers` (design intent, not a contract)
 
 ---
 
@@ -52,7 +52,7 @@ The table SHALL show localized empty, loading, no-results, and error states and 
 
 For a `user` row, the **Workspaces** column SHALL show every gateway-scoped workspace name returned by GTW-ACC-03, regardless of the user's OpenShell workspace-level role. For `owner` and `admin` rows, the console SHALL show **All workspaces** and SHALL NOT list workspace memberships; admin-scope presentation takes precedence over user-scope membership.
 
-When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden, and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. This state has no approved mockup; it reuses the inline alert pattern of the table's error state.
+When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden, and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
 
 #### Scenario: WEB-ACC-02.01 -- Access rows render user name, user ID, and role
 

@@ -252,7 +252,9 @@ func waitPostgresReady(t *testing.T, cli, cid string) {
 	deadline := time.Now().Add(30 * time.Second)
 	var last string
 	for time.Now().Before(deadline) {
-		out, err := exec.Command(cli, "exec", cid, "pg_isready", "-U", "postgres").CombinedOutput()
+		// Probe over TCP: the image's init-time server listens only on the
+		// local socket and restarts, so a socket probe can pass too early.
+		out, err := exec.Command(cli, "exec", cid, "pg_isready", "-h", "127.0.0.1", "-U", "postgres").CombinedOutput()
 		last = string(out)
 		if err == nil {
 			return
@@ -277,4 +279,68 @@ func mustRead(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(b)
+}
+
+// TestGatewayDatabaseRejectsUnrelatedRoles provisions a gateway database on a
+// real PostgreSQL server and checks that a role other than the gateway's own
+// cannot connect to it. PUBLIC keeps its default TEMPORARY right on the
+// database, which is harmless without CONNECT; the console session role check
+// in scripts/cluster/console-session-db.sh relies on that.
+// Verifies: SEC-OIDC-14.03
+func TestGatewayDatabaseRejectsUnrelatedRoles(t *testing.T) {
+	cli, ok := containerCLI()
+	if !ok {
+		t.Skip("docker/podman is not available")
+	}
+	root := findRepoRoot(t)
+	tlsDir := t.TempDir()
+	runCmd(t, exec.Command("bash", filepath.Join(root, "scripts/gen-postgres-tls.sh"),
+		tlsDir, "localhost", "127.0.0.1"))
+	if err := os.Chmod(filepath.Join(tlsDir, "tls.key"), 0o600); err != nil {
+		t.Fatalf("chmod tls.key: %v", err)
+	}
+	cid := startTLSPostgres(t, cli, tlsDir)
+	hostPort := postgresHostPort(t, cli, cid)
+	waitPostgresReady(t, cli, cid)
+
+	const gatewayID = "2abCdefGhijkLmNoPqrStuVwxyz"
+	ns := "openshell-e2e-db-isolation"
+	client := fake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})
+	cfg := DatabaseConfig{AdminCredentialsDir: writeAdminDir(t, map[string]string{
+		"host":        "localhost",
+		"port":        hostPort,
+		"user":        "postgres",
+		"password":    "test",
+		"dbname":      "postgres",
+		"sslmode":     "verify-full",
+		"sslrootcert": mustRead(t, filepath.Join(tlsDir, "ca.crt")),
+	})}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := ReconcileGatewayDatabase(ctx, client, ns, gatewayID, cfg); err != nil {
+		t.Fatalf("provision gateway database: %v", err)
+	}
+	dbName := gatewayDBName(gatewayID)
+
+	runCmd(t, exec.Command(cli, "exec", cid, "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
+		"-c", "CREATE ROLE unrelated LOGIN PASSWORD 'unrelated'"))
+
+	privOut, err := exec.Command(cli, "exec", cid, "psql", "-U", "postgres", "-d", "postgres", "-tA",
+		"-c", fmt.Sprintf("SELECT has_database_privilege('unrelated', '%s', 'CONNECT')", dbName)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("check CONNECT privilege: %v\n%s", err, privOut)
+	}
+	if got := strings.TrimSpace(string(privOut)); got != "f" {
+		t.Fatalf("unrelated role has CONNECT on %s: has_database_privilege = %q, want f", dbName, got)
+	}
+
+	// Log in over TCP with a password, as a real client would.
+	connOut, err := exec.Command(cli, "exec", "-e", "PGPASSWORD=unrelated", cid,
+		"psql", "-h", "127.0.0.1", "-U", "unrelated", "-d", dbName, "-c", "SELECT 1").CombinedOutput()
+	if err == nil {
+		t.Fatalf("unrelated role connected to gateway database %s:\n%s", dbName, connOut)
+	}
+	if !strings.Contains(string(connOut), "permission denied for database") {
+		t.Fatalf("unexpected connection error for unrelated role on %s:\n%s", dbName, connOut)
+	}
 }

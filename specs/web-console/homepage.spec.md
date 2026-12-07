@@ -1,5 +1,7 @@
 # Homepage
 
+> **Dashboard-operator access (WEB-OPS-04, SEC-RBAC-37):** wherever this document uses `platform:admin` as the gate for a dashboard page, metric route, fleet-wide aggregate, navigation item, or badge, the gate SHALL admit a dashboard operator: a user with `dashboard:viewer` or `platform:admin` (`platform:admin` implies `dashboard:viewer`). Gateway-administration capabilities outside the dashboard keep requiring `platform:admin`.
+
 **Status:** Active
 **Version:** 1.1.0
 **Applies to:** `components/web-console` SPA and BFF, `packages/gateway-management-ui`, `packages/operational-dashboard-ui`, `components/api-server` placement contract
@@ -7,7 +9,7 @@
 
 ## Purpose
 
-Define the authenticated HyperShell homepage, its route relationship to the gateway list, the authorized data sources for every dynamic value, optional user-facing announcements, and the route and external-link registries used by the page. The homepage is the normal entry point for the web console. It gives users a concise gateway-health view, entry to gateway creation and dashboards, configured support contact, and curated external learning links. The production surface follows the approved design at `specs/web-console/mockups/homepage/homepage.tsx`, reviewed through the `Mockups/Homepage` and `Parity/Homepage` Storybook stories.
+Define the authenticated HyperShell homepage, its route relationship to the gateway list, the authorized data sources for every dynamic value, optional user-facing announcements, and the route and external-link registries used by the page. The homepage is the normal entry point for the web console. It gives users a concise gateway-health view, entry to gateway creation and dashboards, configured support contact, and curated external learning links. A design reference mockup is at `specs/web-console/mockups/homepage/homepage.tsx` (`Mockups/Homepage` stories; design intent, not a contract).
 
 ## Requirements
 
@@ -63,17 +65,19 @@ A static or unit check SHALL reject new hard-coded production path literals for 
 
 ### Requirement: WEB-HOME-03 -- Homepage Layout
 
-The homepage SHALL follow the approved `Parity/Homepage` surface. On extra-large viewports it SHALL use a two-column grid whose first column is twice as wide as the second. Column one SHALL contain the primary CTA card, Gateway health, and the configured support-channel card. Column two SHALL contain the role-dependent dashboard or platform-overview card and Learn and explore. Learn and explore SHALL list HyperShell repository, OpenShell docs, and OpenShell CLI links in one column.
+On extra-large viewports it SHALL use a two-column grid whose first column is twice as wide as the second. Column one SHALL contain the primary CTA card, Gateway health, and the configured support-channel card. Column two SHALL contain the role-dependent dashboard or platform-overview card and Learn and explore. Learn and explore SHALL list HyperShell repository, OpenShell docs, and OpenShell CLI links in one column.
+
+The page-owned surface SHALL begin with a default PatternFly page-section header containing the visible `HyperShell homepage` title and its page description, followed by a filled secondary PatternFly body section that owns the homepage content and background.
 
 When an announcement is configured, the homepage SHALL render an inline PatternFly info alert above the two-column grid. When no announcement is configured, the homepage SHALL render no alert.
 
-The production page SHALL preserve the approved mockup's icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment.
+The production page SHALL keep its established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
-#### Scenario: WEB-HOME-03.01 -- Cards follow the approved hierarchy
+#### Scenario: WEB-HOME-03.01 -- Cards follow the defined hierarchy
 
 - GIVEN the homepage renders with all data available
 - WHEN the page is inspected
-- THEN the CTA, Gateway health, support channel, role-dependent card, and Learn and explore cards SHALL appear in the approved order and proportions
+- THEN the CTA, Gateway health, support channel, role-dependent card, and Learn and explore cards SHALL appear in the order and proportions defined above
 
 #### Scenario: WEB-HOME-03.02 -- Narrow viewports stack cards
 
@@ -243,12 +247,12 @@ Each data-backed card SHALL render a stable loading state that avoids layout shi
 
 ### Requirement: WEB-HOME-11 -- Homepage Actions
 
-Create a gateway SHALL navigate to `/gateways/new`. View gateways and View my gateways SHALL navigate to `/gateways`. Dashboard links SHALL navigate to `/dashboard`. Every action SHALL use the internal route registry and preserve normal browser behavior for modifier keys and middle-click navigation.
+The gateway-creation action SHALL navigate to `/gateways/new`. Gateway-list actions, including role-specific variants, SHALL navigate to `/gateways`. Dashboard actions SHALL navigate to `/dashboard`. Every action SHALL use the internal route registry and preserve normal browser behavior for modifier keys and middle-click navigation. Localized action wording SHALL identify the destination without binding the spec to exact link text.
 
 #### Scenario: WEB-HOME-11.01 -- Primary actions navigate correctly
 
 - GIVEN the homepage is rendered
-- WHEN the user activates Create a gateway, View gateways, or a dashboard link
+- WHEN the user activates a gateway-creation, gateway-list, or dashboard action
 - THEN the SPA SHALL navigate to the corresponding registry-backed route
 
 ### Requirement: WEB-HOME-12 -- Quick Create Gateway
@@ -366,27 +370,17 @@ The command SHALL be documented in the existing command documentation and covere
 
 The implementation SHALL include focused tests for route changes, route-registry usage, role-dependent rendering, query gating, API-backed values, isolated unavailable states, Quick create, name generation, homepage announcements, external-link registry integrity, and link-checker status handling. The web-console format, architecture, lint, typecheck, unit-test, build, i18n, and Storybook checks SHALL pass.
 
-The homepage is a production page with an approved mockup. The repository UI completion gate SHALL be executed. When visual comparison is unavailable in the current run, the gate SHALL complete without visual review, skip screenshot capture and comparison, record that capability reason, and continue all non-parity checks.
-
 #### Scenario: WEB-HOME-16.01 -- Required checks pass
 
 - GIVEN the implementation is complete
 - WHEN the web-console check command runs
 - THEN format, architecture, lint, typecheck, unit-test, build, i18n, and Storybook checks SHALL pass
 
-#### Scenario: WEB-HOME-16.02 -- Visual comparison capability is recorded
-
-- GIVEN the current runtime is prohibited from taking or comparing snapshots
-- WHEN the UI completion gate runs
-- THEN screenshot capture and comparison SHALL be skipped
-- AND the handoff SHALL record that visual review was unavailable
-- AND all non-parity checks SHALL still run
-
 ### Requirement: WEB-HOME-17 -- Homepage Announcement
 
 The homepage announcement SHALL be controlled by an explicit application-owned static source. The source SHALL remain `null` when no announcement is needed, and publishing an announcement SHALL require assigning localized title and body message descriptors to that source. The source SHALL include maintainable instructions that explain how to publish and later hide an announcement.
 
-The production Storybook story for the announcement SHALL use the same approved scheduled-downtime example as the corresponding mockup story.
+The production Storybook story for the announcement SHALL use a scheduled-downtime example.
 
 #### Scenario: WEB-HOME-17.01 -- No announcement is hidden
 

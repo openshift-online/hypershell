@@ -133,6 +133,14 @@ type ValuesBuilder struct {
 	// Set to "kata" or "kata-remote" to run sandboxes inside lightweight VMs.
 	// For an operator-mode gateway it is overridden by OperatorSandboxRuntimeClass.
 	SandboxRuntimeClass string
+	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods
+	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
+	// integration that labels its own sandbox Pods (for example OCE's Harness
+	// labels) works on a `managed` gateway, not only on an operator gateway. Empty
+	// omits the value entirely, leaving the OpenShell driver default: no
+	// client-settable Pod labels (OSG-CORE-21).
+	AllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY the external
 	// operator stamps on an operator-mode gateway's tenant namespaces. The driver's
 	// operatorNamespaceLabel selector is built as <key>=<namespace> so a gateway
@@ -290,8 +298,17 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 		// Wider operator access requires explicit administrator opt-in.
 		setNestedValue(values, b.OperatorWorkspace.AllowDriverConfig, "server", "drivers", "kubernetes", "allowDriverConfig")
 		setNestedValue(values, !b.OperatorWorkspace.DisableResourceAdmission, "server", "drivers", "kubernetes", "resourceAdmission", "enabled")
-		setNestedValue(values, b.OperatorWorkspace.AllowedPodLabels, "gatewayConfig", "openshell.drivers.kubernetes", "allowed_pod_labels")
 		setNestedValue(values, b.OperatorWorkspace.MTLSAuth, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
+	}
+
+	// Which Pod labels a gateway client may set on its sandbox Pods is a
+	// deployment-owned trust decision, never caller input, and it is not specific
+	// to one workspace mode: an integration labeling its own sandbox Pods (OCE's
+	// Harness labels, for example) needs the same allowance on a `managed` gateway.
+	// Unset everywhere renders nothing, leaving the driver default of no
+	// client-settable Pod labels.
+	if allowedPodLabels := b.allowedPodLabels(); len(allowedPodLabels) > 0 {
+		setNestedValue(values, allowedPodLabels, "gatewayConfig", "openshell.drivers.kubernetes", "allowed_pod_labels")
 	}
 
 	// Server DNS names for TLS certificate SANs
@@ -350,6 +367,26 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	}
 
 	return nil
+}
+
+// allowedPodLabels resolves the sandbox Pod label patterns an administrator
+// allows for this gateway: the deployment-wide GATEWAY_ALLOWED_POD_LABELS
+// setting (every workspace mode), plus, for an operator gateway, the patterns in
+// its GATEWAY_OPERATOR_WORKSPACE trust configuration (OSG-OPWS-08). Both are
+// administrator-owned, so the effective set is their union; the operator
+// configuration keeps working whether or not the deployment-wide setting is
+// also used.
+func (b *ValuesBuilder) allowedPodLabels() []string {
+	allowed := slices.Clone(b.AllowedPodLabels)
+	if b.Gateway.WorkspaceMode != "operator" || b.OperatorWorkspace == nil {
+		return allowed
+	}
+	for _, label := range b.OperatorWorkspace.AllowedPodLabels {
+		if !slices.Contains(allowed, label) {
+			allowed = append(allowed, label)
+		}
+	}
+	return allowed
 }
 
 // buildOIDCValues builds OIDC-related Helm chart values.

@@ -47,7 +47,7 @@ concurrency:
 
 env:
   FULLSEND_VERSION: v0.55.0
-  OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.10-rhaiv.0' }}
+  OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.11-rhaiv.0' }}
   HYPERSHELL_API_URL: ${{ vars.FULLSEND_API_URL || 'https://api.hyp0.infra.hypershell.app' }}
   KEYCLOAK_URL: ${{ vars.FULLSEND_KEYCLOAK_URL || 'https://keycloak.hyp0.infra.hypershell.app' }}
   REALM: ${{ vars.FULLSEND_REALM || 'hypershell' }}
@@ -257,6 +257,9 @@ jobs:
           rc=0
           for agent in ${{ steps.select.outputs.agents }}; do
             echo "::group::fullsend run ${agent} (DRY_RUN=${DRY_RUN})"
+            # Per-agent folder for issue images staged by the pre-script
+            # (.fullsend/scripts/lib/issue-images.sh) and mounted via host_files.
+            export FULLSEND_ISSUE_IMAGES_DIR="${RUNNER_TEMP}/fullsend-issue-images-${agent}"
             if fullsend run "${agent}" --fullsend-dir .fullsend --target-repo .; then
               echo "agent ${agent}: OK"
             else

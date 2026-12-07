@@ -29,6 +29,11 @@ var LocalOnlyCommands = []string{
 	"apply",
 	// upload needs --value-file or --value-stdin (CLI-EXT-05).
 	"secret-source upload",
+	// connect writes openshell gateway files and can start a local command.
+	"connect",
+	// A gateway token is issued from the saved platform service account login
+	// (PLAT-PSA-17), which the browser terminal does not have.
+	"create gatewayToken",
 }
 
 // signInCommands are the local-only commands that the console sign-in replaces.

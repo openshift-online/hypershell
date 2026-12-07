@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -195,38 +196,36 @@ func classifyCanary(ep effectivePolicies) (effectivePolicy, canaryState) {
 	}
 }
 
-// policyGatewayStatusMessage returns the per-gateway status message from a
-// PlatformGatewayPolicy GET body. status.gateways is a list of
-// {gateway_id, message, ...}; a map keyed by gateway id is accepted too.
+// policyGatewayStatusMessage returns the gateway's rollout entry message from
+// a page of the policy gateways sub-collection
+// (GET /platform_gateway_policies/{id}/gateways, PLAT-PGP-23), whose items are
+// {gateway_id, message, ...}.
 func policyGatewayStatusMessage(body []byte, gatewayID string) (string, bool) {
-	var doc struct {
-		Status struct {
-			Gateways json.RawMessage `json:"gateways"`
-		} `json:"status"`
+	var page struct {
+		Items []struct {
+			GatewayID string `json:"gateway_id"`
+			Message   string `json:"message"`
+		} `json:"items"`
 	}
-	if err := json.Unmarshal(body, &doc); err != nil || len(doc.Status.Gateways) == 0 {
+	if err := json.Unmarshal(body, &page); err != nil {
 		return "", false
 	}
-	type entry struct {
-		GatewayID string `json:"gateway_id"`
-		Message   string `json:"message"`
-	}
-	var list []entry
-	if err := json.Unmarshal(doc.Status.Gateways, &list); err == nil {
-		for _, e := range list {
-			if e.GatewayID == gatewayID {
-				return e.Message, true
-			}
-		}
-		return "", false
-	}
-	var byID map[string]entry
-	if err := json.Unmarshal(doc.Status.Gateways, &byID); err == nil {
-		if e, ok := byID[gatewayID]; ok {
+	for _, e := range page.Items {
+		if e.GatewayID == gatewayID {
 			return e.Message, true
 		}
 	}
 	return "", false
+}
+
+// policyGatewayRolloutPath is the gateways sub-collection request for one
+// gateway's rollout entry: a fixed-size search, never a list of ids
+// (UIS-PERF-02 rule 1, PLAT-PGP-23).
+func policyGatewayRolloutPath(policyID, gatewayID string) string {
+	q := url.Values{}
+	q.Set("size", "1")
+	q.Set("search", "gateway_id = '"+strings.ReplaceAll(gatewayID, "'", "''")+"'")
+	return "/platform_gateway_policies/" + url.PathEscape(policyID) + "/gateways?" + q.Encode()
 }
 
 // canaryDisabledByMessage reports whether a canary status message says the
@@ -652,7 +651,7 @@ func (s *E2ESuite) assertCollateralAdmitted(t *testing.T, local, name string) {
 // failure when the status is readable and does not say disabled. It never
 // returns normally (E2E-CORE-49.03).
 func (s *E2ESuite) skipOrFailPendingCanary(t *testing.T, canary effectivePolicy, gatewayID string, timeout time.Duration) {
-	status, body, err := s.admin.RawExtJSON(t.Context(), http.MethodGet, "/platform_gateway_policies/"+canary.ID, nil)
+	status, body, err := s.admin.RawExtJSON(t.Context(), http.MethodGet, policyGatewayRolloutPath(canary.ID, gatewayID), nil)
 	if err != nil || status != http.StatusOK {
 		t.Skipf("E2E-CORE-49.03: %s is listed on gateway %s but not Applied within %s (condition %q); this identity cannot read its status (HTTP %d, err %v), so a disabled canary cannot be told apart from a broken bundle path; the policy check is reported skipped, not passed",
 			canaryPolicyName, gatewayID, timeout, canary.Condition, status, err)

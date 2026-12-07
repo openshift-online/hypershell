@@ -1,0 +1,284 @@
+package platformServiceAccounts
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+
+	"github.com/gorilla/mux"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+)
+
+type handler struct{ service Service }
+
+func NewHandler(service Service) *handler { return &handler{service: service} }
+
+type createRequest struct {
+	Name        string  `json:"name"`
+	Description *string `json:"description"`
+	CostCenter  *string `json:"cost_center"`
+}
+
+type updateRequest struct {
+	Name        *string `json:"name"`
+	Description *string `json:"description"`
+	CostCenter  *string `json:"cost_center"`
+}
+
+const invalidBody = "The request body is not valid JSON or contains an unknown field"
+
+func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
+	var request createRequest
+	if err := decodeStrictJSON(r, &request); err != nil {
+		writeProblem(w, validationProblem(invalidBody))
+		return
+	}
+	input := CreateInput{Name: request.Name, Description: emptyToNil(request.Description), CostCenter: emptyToNil(request.CostCenter)}
+	result, problem := h.service.Create(r.Context(), rbac.GetUserIDFromContext(r.Context()), input)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	writeSecret(w, http.StatusCreated, result)
+}
+
+func (h *handler) List(w http.ResponseWriter, r *http.Request) {
+	options, problem := parseListOptions(r)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	items, total, problem := h.service.List(r.Context(), rbac.GetUserIDFromContext(r.Context()), options)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	response := listResponse{Page: options.Page, Size: options.Size, Total: total, Items: make([]itemResponse, 0, len(items))}
+	for i := range items {
+		response.Items = append(response.Items, presentItem(&items[i]))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
+	account, problem := h.service.Get(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"])
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	writeJSON(w, http.StatusOK, getResponse{itemResponse: presentItem(account), Connection: h.service.ConnectionFor(account)})
+}
+
+func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
+	var request updateRequest
+	if err := decodeStrictJSON(r, &request); err != nil {
+		writeProblem(w, validationProblem(invalidBody))
+		return
+	}
+	account, problem := h.service.Update(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], UpdateInput(request))
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	writeJSON(w, http.StatusOK, presentItem(account))
+}
+
+func (h *handler) RegenerateSecret(w http.ResponseWriter, r *http.Request) {
+	result, problem := h.service.RegenerateSecret(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"])
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	writeSecret(w, http.StatusOK, result)
+}
+
+func (h *handler) Disable(w http.ResponseWriter, r *http.Request) { h.setEnabled(w, r, false) }
+
+func (h *handler) Enable(w http.ResponseWriter, r *http.Request) { h.setEnabled(w, r, true) }
+
+func (h *handler) setEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
+	account, complete, problem := h.service.SetEnabled(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], enabled)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	status := http.StatusAccepted
+	if complete {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, presentItem(account))
+}
+
+func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
+	account, complete, problem := h.service.Delete(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"])
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	if complete {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, presentItem(account))
+}
+
+func (h *handler) ListOwners(w http.ResponseWriter, r *http.Request) {
+	owners, problem := h.service.Owners(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"])
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	response := ownerListResponse{Items: make([]ownerResponse, 0, len(owners))}
+	for i := range owners {
+		response.Items = append(response.Items, presentOwner(&owners[i]))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *handler) ListGateways(w http.ResponseWriter, r *http.Request) {
+	options, problem := parseGatewayListOptions(r)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	page, problem := h.service.Gateways(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], options)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	response := gatewayListResponse{
+		Page: options.Page, Size: options.Size, Total: page.Total, HiddenCount: page.HiddenCount,
+		Items: make([]gatewayResponse, 0, len(page.Items)),
+	}
+	for i := range page.Items {
+		response.Items = append(response.Items, presentGateway(&page.Items[i]))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (h *handler) AddOwner(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	owner, problem := h.service.AddOwner(r.Context(), rbac.GetUserIDFromContext(r.Context()), vars["id"], vars["user_id"])
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	writeJSON(w, http.StatusOK, presentOwner(owner))
+}
+
+func (h *handler) RemoveOwner(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	if problem := h.service.RemoveOwner(r.Context(), rbac.GetUserIDFromContext(r.Context()), vars["id"], vars["user_id"]); problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func parseListOptions(r *http.Request) (ListOptions, *APIError) {
+	query := r.URL.Query()
+	page, size, problem := parsePaging(query.Get("page"), query.Get("size"))
+	if problem != nil {
+		return ListOptions{}, problem
+	}
+	options := ListOptions{
+		Page: page, Size: size, Sort: "created_at", Order: "desc",
+		Status: query.Get("status"), Search: query.Get("search"), CostCenter: query.Get("cost_center"),
+	}
+	if value := query.Get("sort"); value != "" {
+		options.Sort = value
+	}
+	if value := query.Get("order"); value != "" {
+		options.Order = value
+	}
+	validStatus := map[string]bool{"": true, StatusProvisioning: true, StatusReady: true, StatusDegraded: true, StatusDisabled: true, StatusDeleting: true, StatusError: true}
+	validSort := map[string]bool{"name": true, "status": true, "created_at": true}
+	if !validStatus[options.Status] {
+		return ListOptions{}, validationProblem("status is not valid")
+	}
+	if !validSort[options.Sort] {
+		return ListOptions{}, validationProblem("sort is not valid")
+	}
+	if options.Order != "asc" && options.Order != "desc" {
+		return ListOptions{}, validationProblem("order must be asc or desc")
+	}
+	return options, nil
+}
+
+// parseGatewayListOptions reads the query of the account gateways list
+// (PLAT-PSA-19).
+func parseGatewayListOptions(r *http.Request) (GatewayListOptions, *APIError) {
+	query := r.URL.Query()
+	page, size, problem := parsePaging(query.Get("page"), query.Get("size"))
+	if problem != nil {
+		return GatewayListOptions{}, problem
+	}
+	options := GatewayListOptions{Page: page, Size: size}
+	switch query.Get("sole_owner") {
+	case "", "false":
+	case "true":
+		options.SoleOwner = true
+	default:
+		return GatewayListOptions{}, validationProblem("sole_owner must be true or false")
+	}
+	return options, nil
+}
+
+// parsePaging applies the shared page and size contract: page 1 or more
+// (default 1), size 1 to 100 (default 20).
+func parsePaging(pageValue, sizeValue string) (int, int, *APIError) {
+	page, size := 1, 20
+	var err error
+	if pageValue != "" {
+		page, err = strconv.Atoi(pageValue)
+		if err != nil || page < 1 {
+			return 0, 0, validationProblem("page must be an integer greater than zero")
+		}
+	}
+	if sizeValue != "" {
+		size, err = strconv.Atoi(sizeValue)
+		if err != nil || size < 1 || size > 100 {
+			return 0, 0, validationProblem("size must be between 1 and 100")
+		}
+	}
+	return page, size, nil
+}
+
+func decodeStrictJSON(r *http.Request, target any) error {
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return errors.New("multiple JSON values")
+	}
+	return nil
+}
+
+// writeSecret writes the only responses that carry a client secret. They must
+// never be cached (PLAT-PSA-03).
+func writeSecret(w http.ResponseWriter, status int, result *SecretResult) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	writeJSON(w, status, secretResponse{itemResponse: presentItem(result.Account), Credential: result.Credential})
+}
+
+func writeProblem(w http.ResponseWriter, problem *APIError) {
+	body := map[string]any{}
+	for key, value := range problem.Fields {
+		body[key] = value
+	}
+	body["code"] = problem.Code
+	body["reason"] = problem.Message
+	writeJSON(w, problem.Status, body)
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

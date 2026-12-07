@@ -51,11 +51,56 @@ Critical tasks SHALL have product-specific response and completion budgets for r
 
 Paginated collection views SHALL request only the page needed for the current view unless an explicit bounded bulk workflow requires more. Search, filtering, and sorting that affect the collection SHALL execute at the authoritative data source for high-volume views, and their normalized state SHALL participate in request identity and reproducible navigation.
 
-Collection views SHALL NOT issue one network request per visible item to resolve related display data. For every supported page size, cold-load request count SHALL remain within a declared bound that does not grow with the number of visible items. Related data SHALL be embedded by the authoritative API, included through a compound response, or resolved through a deduplicated bounded batch lookup. Cache freshness, request deduplication, and warm-cache behavior MAY reduce subsequent traffic but SHALL NOT satisfy the cold-load request bound by themselves.
+Collection views SHALL NOT issue one network request per visible item to resolve related display data. For every supported page size, cold-load request count SHALL remain within a declared bound that does not grow with the number of visible items. Related data SHALL be embedded by the authoritative API, included through a compound response, or resolved through a deduplicated bounded batch lookup (rule 3 below). Cache freshness, request deduplication, and warm-cache behavior MAY reduce subsequent traffic but SHALL NOT satisfy the cold-load request bound by themselves.
+
+The size of every request and the amount of data a view transfers SHALL be bounded independently of the size of the fleet. A bounded request follows these rules:
+
+1. **Fixed request size.** A request URL and its headers SHALL have a maximum size that the client code fixes and that does not grow with the number of records, identifiers, or related items. Every request URL SHALL be shorter than 2 KiB. A client SHALL NOT put an unbounded list of identifiers or other values into a query string or a header.
+2. **Constant page size.** The page `size` of a request SHALL be a declared constant, or one value from a declared constant set such as the page-size options of a PatternFly `Pagination`. Each value SHALL be at most 100 and at or below the API's maximum page size. A client SHALL NOT compute a page size from the data (for example `size: ids.length`).
+3. **Declared batch limit.** A batch lookup of related data SHALL deduplicate its input, SHALL declare its maximum batch size, and SHALL split larger input into consecutive batches of at most that size. The maximum batch size SHALL be at most 100, at or below the API's maximum page size, and small enough that every batch request meets rule 1. The number of batches for the largest supported page SHALL be part of the view's declared cold-load request bound. Related data that the authoritative API embeds or joins on the server SHALL be preferred over a client batch lookup.
+4. **Server-computed summaries.** A summary or collection view SHALL show counts and aggregates that the server computes. It SHALL NOT fetch fan-out rows (one per gateway, sandbox, finding, member, or similar related item) to compute a count, a total, or a summary.
+5. **Paginated relationships.** A one-to-many relationship that can grow with the fleet SHALL reach the client as a paginated sub-collection (`standards/platform/api-conventions.spec.md` STD-API-01), not as an array inside a resource representation. A view that shows such a relationship SHALL page, search, and sort it on the server.
+
+A UI spec for a collection or summary view SHALL name the data source of every count and list that the view shows and the page size of every collection in the view.
 
 Incremental server-backed search and filtering SHALL coalesce rapid input with a documented, task-appropriate debounce and cancel obsolete requests. Text typeaheads SHOULD use 250 milliseconds unless task evidence or an external contract supports a different value. A rapid input burst SHALL NOT issue one upstream request per keystroke.
 
-**Verification:** Benchmark cold, warm, throttled, degraded, and high-volume conditions against thresholds declared before final evaluation. Record upstream request count and transferred rows for initial load, page change, search, filter, and sort; test slow typing and a rapid multi-character burst against the declared debounce; and fail an ordinary paginated view that exhausts the collection before first render or an incremental search that requests every intermediate value. Cold-render one row and the maximum supported page with distinct related identifiers; fail when related-data request count grows per row. Verify duplicate identifiers are deduplicated, batch limits are honored, and missing, partial, or failed related-data resolution preserves the primary collection with truthful unavailable states.
+**Verification:** Benchmark cold, warm, throttled, degraded, and high-volume conditions against thresholds declared before final evaluation. Record upstream request count and transferred rows for initial load, page change, search, filter, and sort; test slow typing and a rapid multi-character burst against the declared debounce; and fail an ordinary paginated view that exhausts the collection before first render or an incremental search that requests every intermediate value. Cold-render one row and the maximum supported page with distinct related identifiers; fail when related-data request count grows per row. Verify duplicate identifiers are deduplicated, batch limits are honored, and missing, partial, or failed related-data resolution preserves the primary collection with truthful unavailable states. Each collection view and each detail view SHALL have a high-volume test fixture with at least 500 related items (for example 500 gateways targeted by one policy). The test SHALL assert the cold-load request count, the rows transferred, and that the longest request URL is shorter than 2 KiB. Static analysis SHOULD reject a page `size` whose value is a `.length` expression and a template literal that builds an `in (` list from an array; a documented exception SHALL name the declared bound that keeps the request within rules 1 to 3.
+
+#### Scenario: UIS-PERF-02.01 -- Request URL does not grow with the data
+
+- GIVEN a view that shows related data for 500 items
+- WHEN the view loads cold
+- THEN every request URL SHALL be shorter than 2 KiB
+- AND no query string or header SHALL carry a list of identifiers whose length depends on the number of items
+
+#### Scenario: UIS-PERF-02.02 -- Page size is a declared constant
+
+- GIVEN a view that resolves related records for a set of identifiers
+- WHEN the view builds the request
+- THEN the page `size` SHALL be a declared constant of at most 100
+- AND the request SHALL NOT set `size` to the number of identifiers
+
+#### Scenario: UIS-PERF-02.03 -- Large lookup input is split into declared batches
+
+- GIVEN a batch lookup with a declared maximum batch size of 25 and 101 distinct identifiers, some repeated
+- WHEN the lookup runs
+- THEN it SHALL send 5 requests, each with at most 25 distinct identifiers and a URL shorter than 2 KiB
+- AND no identifier SHALL be requested twice
+
+#### Scenario: UIS-PERF-02.04 -- Summary counts come from the server
+
+- GIVEN a collection view that shows "Applied on 7 of 13" for each row
+- WHEN the view loads
+- THEN it SHALL read the counts from server-computed fields of the row
+- AND it SHALL NOT request the per-gateway rows behind the counts
+
+#### Scenario: UIS-PERF-02.05 -- A growing relationship is paged on the server
+
+- GIVEN a detail view of a resource related to 500 gateways
+- WHEN the view shows the related gateways
+- THEN it SHALL request one page of a paginated sub-collection with a declared page size
+- AND search, sort, and page changes SHALL each request one new page from the server
 
 ### Requirement: UIS-PERF-03 -- Stable and Accurate Progress
 

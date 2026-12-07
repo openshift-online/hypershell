@@ -577,23 +577,6 @@ desktop and narrow layouts, and deployed-style SPA fallback and base-path behavi
 - WHEN they run
 - THEN they SHALL assert exactly one stream per visible run and correct teardown when navigating, closing, or switching runs
 
-### Requirement: FLT-NAV-21 -- No Approved Mockup
-
-No approved mockup exists for URL-addressable navigation; it changes addressing and
-browser behavior, not page composition. Per the repository no-mockup rule, the work
-SHALL be built against the UI standards and the existing Glass views without
-inventing an approval block or placeholder mockup, and the `ui-build-gate`
-mockup-to-production parity checks SHALL be skipped while all non-parity checks
-(PatternFly 6 usage, hexagonal boundary, accessibility, localization, tests) still
-run.
-
-#### Scenario: FLT-NAV-21.01 -- Built without a fabricated mockup
-
-- GIVEN no approved mockup for URL-addressable navigation
-- WHEN the work is built and verified
-- THEN no mockup or approval block SHALL be fabricated
-- AND the non-parity UI checks SHALL still be run
-
 ## Non-Goals
 
 - Changing the BFF data planes, the Loki or GitHub sources, or the promotion verdict

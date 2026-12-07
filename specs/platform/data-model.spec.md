@@ -14,6 +14,7 @@ Current model:
  **ManagedCluster** - a Kubernetes cluster whose control plane has registered into the platform (`oidc_subject`, `last_seen_at`; see [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)). Its self-declared, namespaced `capabilities` set is the source of truth for placement. It also carries a spoke-reported `health` verdict from the cluster's on-cluster self-check (see [`managed-cluster-self-healthcheck.spec.md`](./managed-cluster-self-healthcheck.spec.md), and PLAT-DATA-32 below), distinct from `last_seen_at` liveness and from the reconciler-owned `status`. It also tracks API server URL and a kubeconfig secret reference, which are informational: no component consumes `kubeconfig_secret`, because each control plane reconciles its own cluster with in-cluster credentials.
 - **Gateway** - an API gateway instance deployed onto a cluster within an API-assigned namespace. Its target cluster MAY be pinned explicitly through `cluster_id`, or left absent and late-bound to a matching `ManagedCluster` through a capability-label `placement` selector (see "Gateway Placement and Late Binding" below). Its PostgreSQL database is not modelled in the API: the control plane provisions one database and login role per gateway on the platform's gateway database server (see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md)). Its only user-writable fields are `name` (create and update), placement (create only), and the create-only `dedicated_route` request flag (see "Requirement: Gateway Dedicated Route Request Field", PLAT-DATA-26), and `additional_ca_bundle` (create and update; user-authored trust material -- see [`openshell-gateway-additional-ca.spec.md`](./openshell-gateway-additional-ca.spec.md)); TLS mode, service type, external DNS, image, OIDC, routing, and lifecycle phase are all control-plane-managed and read-only to users and to the GitOps import (see "Requirement: Gateway Field Ownership and Write Policy", PLAT-DATA-23).
 - **OpenShellGatewayServiceAccount** - a creator-bound automation identity for one Gateway. It stores an OpenShell role and non-secret Keycloak lifecycle metadata.
+- **PlatformServiceAccount** - a platform-wide automation identity that acts like a user: it calls the management API, creates and owns Gateways, and can be granted access to other Gateways. It stores non-secret Keycloak lifecycle metadata and a list of human owners (see [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)).
 - **AgentRuntime** - a scheduled autonomous AI agent, referencing a ManagedCluster, Gateway, and SandboxTemplate, and optionally a Repository. Owns exactly one AgentWorkspace and one or more SecretSources. An optional `selector` (a list of labels) turns the runtime into a repository scanner: it queries the referenced Repository for items carrying any selected label and fans out one sandbox per match.
 - **Repository** - a registered git repository (e.g. `https://github.com/openshift-online/hypershell`) paired with the provider credential HyperShell uses to reach it. The control-plane declarative-import reconciler discovers a `.hypershell/` directory in each registered Repository and renders the declarative HyperShell resources it finds into the API.
 - **SandboxTemplate** - reusable OCI image + filesystem/network/process policy for agent worker sandboxes.
@@ -531,7 +532,7 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 
 | Field | Type | Description |
 |---|---|---|
-| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.10-rhaiv.0@sha256:...`) |
+| `image` | string | Gateway container image reference (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.0@sha256:...`) |
 | `supervisor_image` | string | Supervisor sidecar container image (default supplied by `GATEWAY_SUPERVISOR_IMAGE` env var on the control-plane deployment; see `deploy/base/platform-resources/controller.yaml`) |
 | `server_dns_names` | string[] | DNS names for TLS certificate SANs |
 | `oidc` | JSONB | OIDC authentication config: `{issuer, audience, jwks_ttl, roles_claim, admin_role, user_role, scopes_claim}` |
@@ -2131,7 +2132,7 @@ user-facing metadata. It carries no tenant secret. It is authored only by the
 gateway role; see [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 (SEC-RBAC-30). Its behavior, validation, enforcement mode, defaults, denial text,
 and the display renderer are specified in
-[`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md) (PLAT-PGP-01..21).
+[`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md) (PLAT-PGP-01..24).
 
 `PlatformGatewayPolicy` fields:
 
@@ -2145,7 +2146,7 @@ and the display renderer are specified in
 | `documentation_url` | string | Link to more information shown with the rule |
 | `cedar` | text | One or more Cedar `forbid` statements, validated at write time (PLAT-PGP-04) |
 | `built_in` | bool | `true` for a seeded built-in policy (for example the e2e enforcement canary, PLAT-PGP-20). A built-in policy SHALL NOT be deletable over the API |
-| `status` | jsonb | Validation result; per-gateway applied bundle revision and condition (`Applied`, `Pending`, `Unsupported`); and 24-hour audit-finding counts |
+| `status` | jsonb | Server-owned status. Holds no per-gateway entries: per-gateway rollout entries live in `platform_gateway_policy_gateway_status` (PLAT-DATA-35). The API representation adds the validation result, the rollout counts computed from that table (`status.rollout`, PLAT-PGP-22), and the 24-hour audit-finding counts |
 
 The `cedar` text SHALL contain only `forbid` statements and SHALL validate against
 the HyperShell Cedar schema; the API server SHALL reject a write that fails
@@ -2235,6 +2236,115 @@ gateway only.
 
 ---
 
+### Requirement: PLAT-DATA-35 -- PolicyGatewayStatus Storage
+
+Per-gateway policy rollout entries (PLAT-PGP-22) SHALL be stored in a
+`platform_gateway_policy_gateway_status` table with one row per policy and gateway:
+
+| Column | Type | Description |
+|---|---|---|
+| `policy_id` | text | The policy. Part of the primary key. Foreign key to the policies table with `ON DELETE CASCADE` |
+| `gateway_id` | text | The gateway. Part of the primary key and indexed on its own. Foreign key to the gateways table with `ON DELETE CASCADE` |
+| `condition` | text | `Applied`, `Pending`, or `Unsupported` |
+| `revision` | text | The bundle revision the control plane built for the gateway |
+| `applied_revision` | text | The bundle revision the gateway's sidecar reported as applied |
+| `effective_mode` | text | `audit` or `enforce` on that gateway (PLAT-PGP-06) |
+| `message` | text | Control-plane message, for example the reason a gateway is `Unsupported` |
+| `non_compliant_sandbox_count` | integer | The true total of running sandboxes on the gateway that do not comply with an enforced policy (PLAT-PGP-16), as the control plane wrote it. Not capped and not derived from `non_compliant_sandboxes` |
+| `non_compliant_sandboxes` | text array | A sample of at most 20 of those sandbox names; it can hold fewer names than the count |
+| `observed_at` | timestamptz | When the control plane observed the entry |
+| `updated_at` | timestamptz | When the api-server last changed the row |
+
+Gateways and policies are soft-deleted, so the foreign keys act only on a hard
+delete. The api-server SHALL therefore also delete a gateway's rows in the same
+transaction that soft-deletes the gateway row (GTW-DEL-11), and a policy's rows in
+the same transaction that deletes the policy. Rollout counts (`status.rollout`,
+PLAT-PGP-22) SHALL be computed from this table with a count grouped by `condition`,
+joined to live gateways only.
+
+The policy `status` column (PLAT-DATA-28) SHALL NOT hold per-gateway entries. A
+migration SHALL move each existing entry from the `status` column into the table
+when both its policy and its gateway are live, SHALL drop every entry whose
+gateway or policy is not live, and SHALL remove the per-gateway map from the
+`status` column. The migration SHALL be idempotent, follow the raw-SQL migration
+rule (SDLC-CONF-02), and ship under a new migration id.
+
+#### Scenario: PLAT-DATA-35.01 -- Gateway Delete Removes Its Rows From Every Policy
+
+- GIVEN gateway G has rows for policies P1 and P2, and gateway H has a row for P1
+- WHEN G is deleted
+- THEN the rows for (P1, G) and (P2, G) SHALL be gone in the same transaction as G's soft delete
+- AND the row for (P1, H) SHALL remain
+
+#### Scenario: PLAT-DATA-35.02 -- The Migration Drops Entries of Deleted Gateways
+
+- GIVEN a policy whose `status` column holds 487 per-gateway entries, of which 16 name live gateways
+- WHEN the migration runs
+- THEN the table SHALL hold exactly 16 rows for that policy, one for each live gateway
+- AND the policy's `status` column SHALL no longer hold per-gateway entries
+- AND running the migration again SHALL change nothing
+
+#### Scenario: PLAT-DATA-35.03 -- Counts Include Only Live Gateways
+
+- GIVEN a policy with 4 `Applied` rows and 1 `Pending` row, where the `Pending` row's gateway was soft-deleted without its row being removed
+- WHEN the policy is read
+- THEN `status.rollout` SHALL report `applied` 4, `pending` 0, and `total` 4
+
+### Requirement: PLAT-DATA-36 -- Gateway Creator Fields
+
+A Gateway response SHALL carry two read-only creator fields. The API server SHALL compute them at read time and SHALL NOT store them on the Gateway. The get, list, create, and update responses SHALL compute them by the same rule. No caller SHALL be able to set either field; they are outside the write allowlist of PLAT-DATA-23.
+
+The creator is the user of the oldest live `gateway:owner` binding of the gateway, ordered by the binding's creation time and then by binding ID. This is the same owner that the billing-owner rule selects (`web-console/cost-dashboard.spec.md`). When that owner's binding is revoked, the creator becomes the user of the next-oldest live `gateway:owner` binding.
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `created_by` | string | The display name of the creator. For a human user, the username. For the account user of a PlatformServiceAccount, the current `name` of that PlatformServiceAccount (`platform-service-accounts.spec.md`). Absent when the gateway has no live `gateway:owner` binding. |
+| `created_by_service_account_id` | string | The ID of the PlatformServiceAccount when the creator is its account user. Absent when the creator is a human user or there is no creator. |
+
+The API server SHALL read the PlatformServiceAccount name from the PlatformServiceAccount record that the account user belongs to, not from the username or display name of the account user record. A rename of the PlatformServiceAccount SHALL therefore show in `created_by` on the next read.
+
+A deleted PlatformServiceAccount holds no live binding (`platform-service-accounts.spec.md`, PLAT-PSA-13), so it is never the creator. The creator of a gateway it created is the next-oldest live owner.
+
+Sort and search SHALL use the same display name. A gateway list sorted by `created_by` SHALL order by the `created_by` value, then by gateway ID ascending, before pagination. Where the gateway list search matches the creator (`web-console/architecture.spec.md`, WEB-ARCH-02), it SHALL match the `created_by` value, so a search for a PlatformServiceAccount name finds the gateways that account created.
+
+#### Scenario: PLAT-DATA-36.01 -- Human creator
+
+- GIVEN user-a created `gw-alpha` and is still its oldest owner
+- WHEN a caller reads `gw-alpha`
+- THEN `created_by` SHALL be the username of user-a
+- AND `created_by_service_account_id` SHALL be absent
+
+#### Scenario: PLAT-DATA-36.02 -- PlatformServiceAccount creator
+
+- GIVEN the PlatformServiceAccount `fleet-bot` created `gw-auto` and is still its oldest owner
+- WHEN a caller reads or lists `gw-auto`
+- THEN `created_by` SHALL be `fleet-bot`
+- AND `created_by_service_account_id` SHALL be the ID of `fleet-bot`
+- AND `created_by` SHALL NOT be the username of the account user
+
+#### Scenario: PLAT-DATA-36.03 -- Renamed PlatformServiceAccount
+
+- GIVEN `fleet-bot` created `gw-auto`
+- WHEN an owner renames `fleet-bot` to `release-bot`
+- THEN the next read of `gw-auto` SHALL return `created_by` `release-bot`
+- AND `created_by_service_account_id` SHALL be unchanged
+
+#### Scenario: PLAT-DATA-36.04 -- Sort and search use the account name
+
+- GIVEN `fleet-bot` created `gw-auto`, and users `alice` and `zoe` created `gw-a` and `gw-z`
+- WHEN a `platform:admin` lists gateways sorted by `created_by` ascending
+- THEN the order SHALL be `gw-a`, `gw-auto`, `gw-z`
+- AND a gateway list search for `fleet-bot` by the `platform:admin` SHALL return `gw-auto`
+
+#### Scenario: PLAT-DATA-36.05 -- Deleted PlatformServiceAccount
+
+- GIVEN `fleet-bot` created `gw-auto`, and user-a was later granted `gateway:owner` on `gw-auto`
+- WHEN `fleet-bot` is deleted
+- THEN the next read of `gw-auto` SHALL return the username of user-a in `created_by`
+- AND `created_by_service_account_id` SHALL be absent
+
+---
+
 ## API Reference
 
 ### Standard kinds - `/api/hypershell/v1/`
@@ -2276,6 +2386,11 @@ gateway only.
 | GET/PATCH/DELETE | `/ci_trusts/{id}` | Get/Update/Delete |
 | GET/POST | `/platform_gateway_policies` | List/Create (authored by `platform-policy:admin`, SEC-RBAC-30) |
 | GET/PATCH/DELETE | `/platform_gateway_policies/{id}` | Get/Update/Delete (a `built_in` policy cannot be deleted, PLAT-DATA-28) |
+| POST | `/platform_gateway_policies/evaluate` | Validate and evaluate a draft policy without saving it (PLAT-PGP-21) |
+| GET | `/platform_gateway_policies/{id}/gateways` | List the policy's per-gateway rollout entries, paginated, with server-joined gateway names (PLAT-PGP-23) |
+| GET | `/platform_gateway_policies/{id}/findings` | List the policy's audit findings, paginated (PLAT-PGP-21) |
+| GET | `/platform_gateway_policies/enforcement_impact` | Read the impact summary of the global enforcement toggle (PLAT-PGP-24) |
+| GET | `/platform_gateway_policies/{id}/enforcement_impact` | Read the impact summary of one policy's mode change (PLAT-PGP-24) |
 | GET/PATCH | `/platform_policy_settings` | Read the singleton (toggle and read-only accepted fleet defaults); update the global enforcement toggle (PLAT-DATA-29) |
 
 ## CLI Reference (`hsctl`)

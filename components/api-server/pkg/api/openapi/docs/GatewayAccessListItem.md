@@ -10,6 +10,7 @@ Name | Type | Description | Notes
 **Name** | Pointer to **NullableString** |  | [optional]
 **Email** | Pointer to **NullableString** |  | [optional]
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
+**ServiceAccountId** | Pointer to **string** | Set when the grant belongs to a PlatformServiceAccount | [optional]
 **GrantedAt** | **time.Time** |  |
 **Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
 
@@ -181,6 +182,31 @@ and a boolean to check if the value has been set.
 
 SetRole sets Role field to given value.
 
+
+### GetServiceAccountId
+
+`func (o *GatewayAccessListItem) GetServiceAccountId() string`
+
+GetServiceAccountId returns the ServiceAccountId field if non-nil, zero value otherwise.
+
+### GetServiceAccountIdOk
+
+`func (o *GatewayAccessListItem) GetServiceAccountIdOk() (*string, bool)`
+
+GetServiceAccountIdOk returns a tuple with the ServiceAccountId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetServiceAccountId
+
+`func (o *GatewayAccessListItem) SetServiceAccountId(v string)`
+
+SetServiceAccountId sets ServiceAccountId field to given value.
+
+### HasServiceAccountId
+
+`func (o *GatewayAccessListItem) HasServiceAccountId() bool`
+
+HasServiceAccountId returns a boolean if a field has been set.
 
 ### GetGrantedAt
 

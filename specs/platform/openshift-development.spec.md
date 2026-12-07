@@ -233,7 +233,8 @@ CA the scripts generate, and `make openshift-up` SHALL create the
 admin connection, `sslmode: verify-full` and that CA as `sslrootcert`, before the
 controller starts. On the same server, `make openshift-up` SHALL create a database
 and login role dedicated to web console sessions (the role owns only that
-database), and SHALL create the `hypershell-web-console-session-db` Secret in the
+database, has no privileges on the platform database and cannot connect to
+gateway databases), and SHALL create the `hypershell-web-console-session-db` Secret in the
 platform project (`host`, `port`, `dbname`, `user`, `password`,
 `sslmode: verify-full`, and the same CA as `sslrootcert`) before the web console
 starts. Only the web console Deployment mounts it, at

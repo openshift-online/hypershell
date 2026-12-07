@@ -1,0 +1,698 @@
+# PlatformServiceAccount Specification
+
+**ID prefix:** PLAT-PSA
+
+**Status:** Draft
+**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md`, `data-model.spec.md`
+**Upstream:** [Keycloak service accounts](https://www.keycloak.org/docs/latest/server_admin/#_service_accounts), [Keycloak client scopes](https://www.keycloak.org/docs/latest/server_admin/#_client_scopes)
+
+---
+
+## Purpose
+
+This specification defines PlatformServiceAccounts: automation identities that belong to the HyperShell platform and not to one gateway. A PlatformServiceAccount acts like a user. It calls the HyperShell management API, creates gateways that it then owns, and can be granted access to gateways that other users or other PlatformServiceAccounts created. A gateway role also lets it work inside that gateway through the OpenShell CLI.
+
+A PlatformServiceAccount authenticates with OAuth 2.0 Client Credentials. It holds one client ID and one client secret. It exchanges them for short-lived access tokens. Each access token is valid for exactly one resource server: the management API, or one named gateway.
+
+Version 1 covers the API and `hsctl`. The web console page is specified separately.
+
+## Product Decisions
+
+| Question | Decision |
+| --- | --- |
+| Is the account tied to a gateway? | No. It is a top-level resource. |
+| Who may create one? | A caller with `gateway:creator`, or a `platform:admin`. |
+| Who owns it? | A list of human owners. The creator is the first owner. The account always keeps at least one owner. |
+| What can a new account do? | Create gateways (`gateway:creator`). It sees no existing gateway until it is granted access. |
+| Can it hold `platform:admin`? | No. |
+| Can it grant gateway access to others? | Yes, on gateways where its own role permits it, like a user. |
+| Can it create service accounts? | No. It creates neither PlatformServiceAccounts nor OpenShellGatewayServiceAccounts. |
+| Does a gateway role give access inside the gateway? | Yes. The same role mapping as for a human user applies. |
+| How many gateways fit in one access token? | One. The account requests a separate access token for each gateway. |
+| Is the account added to the `default` workspace? | Yes, under the same rule as a human user granted the gateway `user` tier. |
+| Do the account or its client secret expire? | No. They stay valid until the secret is regenerated or the account is disabled or deleted. |
+| How many client secrets does an account have? | One. An owner can regenerate it; the previous secret stops working at once. |
+| How is an account stopped? | Disable it. An owner can enable it again with the same client secret. |
+| Can an account that solely owns a gateway be deleted? | No. The delete is refused until each such gateway has another owner or is deleted. |
+| Can an owner see the gateways of the account? | Yes, the gateways the owner can also access. Other gateways show only as a count. |
+| What does "Created by" show for a gateway the account created? | The current account name, with a marker that identifies a service account. |
+| Who is the billing owner of a gateway the account created? | The PlatformServiceAccount. |
+| How are the costs of an account grouped? | By its optional cost center. An owner sets it and can change it. |
+| What happens to OpenShellGatewayServiceAccounts? | They are unchanged and remain available. |
+
+## Terminology
+
+- **PlatformServiceAccount** is a HyperShell resource for one platform-wide automation identity. It is not a human user, an OpenShellGatewayServiceAccount, or a Kubernetes ServiceAccount.
+- **Account user** is the HyperShell `User` record that represents the PlatformServiceAccount in RoleBindings, gateway access lists, and gateway ownership.
+- **Owner** is a human user who manages the PlatformServiceAccount.
+- **Service-account client** is the confidential Keycloak client that holds the client credentials of one PlatformServiceAccount.
+- **Management scope** is the optional Keycloak client scope that adds the `hypershell-api` audience to an access token.
+- **Gateway scope** is the optional Keycloak client scope of one gateway. It adds that gateway's audience and that gateway's OpenShell roles to an access token.
+- **Management token** is an access token requested with the management scope.
+- **Gateway token** is an access token requested with one gateway scope.
+
+## Architecture
+
+```text
+Owner (management OIDC session)
+    | POST /api/hypershell/v1/platform_service_accounts
+    v
+HyperShell API  -- in-cluster gRPC -->  Control-plane provisioner  -->  Keycloak
+    |                                    creates the service-account client,
+    | 201 Created                        the account user, and the management scope link
+    | client_id + client_secret (once)
+    v
+Automation
+    | POST {token_endpoint}  grant_type=client_credentials
+    |   scope = hypershell-api-access          -> management token (aud = hypershell-api)
+    |   scope = hs-gw-{gateway client ID}      -> gateway token    (aud = that gateway)
+    v
+HyperShell management API   or   OpenShell gateway
+```
+
+Provisioning uses the internal provisioner path that `openshell-gateway-service-accounts.spec.md` defines (OSG-SACC-01, OSG-SACC-02). The control plane remains the only holder of the Keycloak administrator credential.
+
+## Data Model
+
+```text
+PlatformServiceAccount {
+    string ID PK
+    string name
+    string description nullable
+    string cost_center nullable  "groups the costs of this account"
+    string status                "provisioning | ready | degraded | disabled | deleting | error"
+    string user_id FK            "the account user"
+    string created_by_user_id FK
+    string keycloak_client_id
+    string keycloak_client_uuid
+    string subject               "Keycloak service-account user ID / JWT sub"
+    time   secret_generated_at
+    time   disabled_at nullable
+    string last_error nullable
+    time   created_at
+    time   updated_at
+    time   deleted_at nullable
+}
+
+PlatformServiceAccountOwner {
+    string service_account_id FK
+    string user_id FK            "a human user"
+    time   created_at
+}
+```
+
+`name` SHALL be unique among PlatformServiceAccounts that are not deleted. The table SHALL contain no client secret, no access token, and no value that Keycloak accepts as a client secret.
+
+`cost_center` SHALL be optional. When set, it SHALL have 1 to 64 characters and SHALL contain only ASCII letters, digits, `.`, `_`, and `-`. Several PlatformServiceAccounts MAY share one cost center. HyperShell SHALL NOT check the value against an external list.
+
+## REST API Contract
+
+| Method | Path | Operation |
+| --- | --- | --- |
+| `POST` | `/api/hypershell/v1/platform_service_accounts` | Create an account and return its client secret once |
+| `GET` | `/api/hypershell/v1/platform_service_accounts` | List visible accounts |
+| `GET` | `/api/hypershell/v1/platform_service_accounts/{id}` | Get one visible account, including its non-secret `connection` object |
+| `PATCH` | `/api/hypershell/v1/platform_service_accounts/{id}` | Change `name`, `description`, or `cost_center` |
+| `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret` | Replace the client secret and return the new one once |
+| `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/disable` | Stop access-token issuance |
+| `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/enable` | Resume access-token issuance |
+| `DELETE` | `/api/hypershell/v1/platform_service_accounts/{id}` | Remove the identity |
+| `GET` | `/api/hypershell/v1/platform_service_accounts/{id}/gateways` | List the gateways on which the account holds a role |
+| `GET` | `/api/hypershell/v1/platform_service_accounts/{id}/owners` | List owners |
+| `PUT` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}` | Add an owner |
+| `DELETE` | `/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}` | Remove an owner |
+
+The list operation SHALL follow the paging, `search`, `status`, `sort`, and `order` contract of the OpenShellGatewayServiceAccount list (`openshell-gateway-service-accounts.spec.md`, "REST API Contract"). The supported sort fields SHALL be `name`, `status`, and `created_at`. The list SHALL accept a `cost_center` filter that returns only the accounts with that exact cost center.
+
+The `connection` object SHALL have this form and SHALL contain no secret:
+
+```json
+{
+  "issuer": "https://keycloak.example.com/realms/hypershell",
+  "token_endpoint": "https://keycloak.example.com/realms/hypershell/protocol/openid-connect/token",
+  "grant_type": "client_credentials",
+  "client_id": "hs-psa-35GtY7ExamplePlatformServiceAccount",
+  "management_scope": "hypershell-api-access",
+  "access_token_lifetime_seconds": 300
+}
+```
+
+The name of a gateway's gateway scope SHALL be `hs-gw-` followed by the `client_id` of the Gateway resource's read-only `oidc` object. The `oidc` object SHALL NOT gain a field for it: the object is part of the gateway's reconciled state, and a new field would redeploy every existing gateway.
+
+## Requirements
+
+### Requirement: PLAT-PSA-01 -- Platform-Wide Identity
+
+A PlatformServiceAccount SHALL be a top-level resource with no gateway reference. HyperShell SHALL create one confidential Keycloak service-account client with the `clientId` `hs-psa-{service-account-id}` for each PlatformServiceAccount. PlatformServiceAccounts SHALL NOT share a client or a client secret.
+
+HyperShell SHALL create the account user during the create request. The account user SHALL carry the Keycloak service-account subject as its OIDC subject, and SHALL be marked as a service account so that API responses and audit records distinguish it from a human user.
+
+The service-account client SHALL have `publicClient = false`, `serviceAccountsEnabled = true`, `fullScopeAllowed = false`, and browser login, password grant, device flow, and refresh tokens disabled. Its access-token lifetime SHALL be 300 seconds by default and SHALL NOT exceed 900 seconds.
+
+#### Scenario: PLAT-PSA-01.01 -- Account is created without a gateway
+
+- GIVEN user-a holds `gateway:creator`
+- WHEN user-a creates a PlatformServiceAccount named `fleet-bot`
+- THEN HyperShell SHALL create one confidential Keycloak client `hs-psa-{id}`
+- AND it SHALL create an account user whose subject is that client's service-account user ID
+- AND the PlatformServiceAccount SHALL reference no gateway
+
+### Requirement: PLAT-PSA-02 -- Creation Authorization and Starting Permissions
+
+The API SHALL accept a create request from a caller that holds `gateway:creator` or `platform:admin`. It SHALL reject a create request from a PlatformServiceAccount with `403 Forbidden`.
+
+A new PlatformServiceAccount SHALL hold `gateway:creator` and no other role. It SHALL hold no per-gateway RoleBinding. HyperShell SHALL NOT grant `platform:admin`, or any other global role except `gateway:creator`, to a PlatformServiceAccount, and the RoleBinding API SHALL reject such a grant with `403 Forbidden`.
+
+#### Scenario: PLAT-PSA-02.01 -- New account can create a gateway and sees no other
+
+- GIVEN a new PlatformServiceAccount `fleet-bot`
+- AND gateway `gw-alpha` exists and `fleet-bot` has no binding on it
+- WHEN `fleet-bot` lists gateways with a management token
+- THEN the list SHALL NOT contain `gw-alpha`
+- AND a create-gateway request from `fleet-bot` SHALL be authorized
+
+#### Scenario: PLAT-PSA-02.02 -- Caller without gateway:creator cannot create an account
+
+- GIVEN user-b holds neither `gateway:creator` nor `platform:admin`
+- WHEN user-b creates a PlatformServiceAccount
+- THEN the API SHALL return `403 Forbidden`
+- AND it SHALL create neither a record nor a Keycloak client
+
+#### Scenario: PLAT-PSA-02.03 -- Platform administration cannot be granted
+
+- GIVEN a `platform:admin` caller
+- WHEN the caller grants `platform:admin` to the account user of a PlatformServiceAccount
+- THEN the API SHALL return `403 Forbidden`
+
+### Requirement: PLAT-PSA-03 -- One-Time Client Secret Delivery
+
+The create operation SHALL provision and verify the service-account client before it returns `201 Created`. The response SHALL contain the client secret once, inside a `credential` object that also holds the `connection` fields. The response SHALL include `Cache-Control: no-store` and `Pragma: no-cache`.
+
+List, get, and every other response except a successful create or regenerate response SHALL omit the client secret. HyperShell SHALL NOT be able to return a client secret that was already delivered.
+
+The client secret MUST NOT enter the PostgreSQL record, a gRPC watch, an event, a Kubernetes object, a work queue, an audit field, a metric label, a trace attribute, or an application log.
+
+The client credentials SHALL stay valid until the client secret is regenerated or the PlatformServiceAccount is disabled or deleted.
+
+#### Scenario: PLAT-PSA-03.01 -- Secret is returned once
+
+- GIVEN user-a creates a PlatformServiceAccount
+- WHEN the create request succeeds
+- THEN the `201` response SHALL contain `credential.client_secret`
+- AND a later GET of the same account SHALL contain no client secret
+
+#### Scenario: PLAT-PSA-03.02 -- Provisioning fails before delivery
+
+- GIVEN Keycloak returns an error while the service-account client is being configured
+- WHEN the create request cannot verify the client
+- THEN the API SHALL return no client secret
+- AND HyperShell SHALL remove or disable every partial Keycloak object
+
+### Requirement: PLAT-PSA-04 -- Client Secret Regeneration
+
+`POST .../regenerate_secret` SHALL make Keycloak generate a new client secret for the same service-account client and SHALL return it once, under the delivery rules of PLAT-PSA-03. The client ID, the subject, the account user, every RoleBinding, and every gateway scope link SHALL stay unchanged.
+
+The previous client secret SHALL stop working when the operation succeeds. An access token issued before the operation MAY remain valid until its `exp`.
+
+The operation SHALL be accepted while the status is `ready`, `degraded`, or `disabled`. Regenerating the secret of a disabled account SHALL leave it disabled. The operation SHALL update `secret_generated_at`.
+
+#### Scenario: PLAT-PSA-04.01 -- Old secret stops working
+
+- GIVEN a ready PlatformServiceAccount with client secret S1
+- WHEN an owner regenerates the client secret and receives S2
+- THEN a Client Credentials grant with S1 SHALL fail with `invalid_client` or `unauthorized_client`
+- AND a Client Credentials grant with S2 SHALL succeed
+- AND the account's gateway roles SHALL be unchanged
+
+### Requirement: PLAT-PSA-05 -- Owners
+
+Each PlatformServiceAccount SHALL have one or more owners. The creator SHALL be the first owner. An owner SHALL be a human user; the API SHALL reject an account user as owner with `400 Bad Request`.
+
+An owner or a `platform:admin` MAY add or remove owners. The API SHALL reject the removal of the only remaining owner with `409 Conflict` and `service_account_last_owner`.
+
+A PlatformServiceAccount SHALL remain usable when an owner leaves the platform or loses `gateway:creator`. A change in an owner's roles SHALL NOT change the roles of the PlatformServiceAccount.
+
+#### Scenario: PLAT-PSA-05.01 -- Account survives its creator
+
+- GIVEN user-a created `fleet-bot` and added user-b as owner
+- WHEN user-a is removed as owner
+- THEN `fleet-bot` SHALL stay `ready` with the same client credentials and roles
+- AND user-b SHALL be able to manage it
+
+#### Scenario: PLAT-PSA-05.02 -- Last owner cannot be removed
+
+- GIVEN user-a is the only owner of `fleet-bot`
+- WHEN user-a removes themself as owner
+- THEN the API SHALL return `409 Conflict` with `service_account_last_owner`
+
+### Requirement: PLAT-PSA-06 -- Visibility and Management Authorization
+
+| Caller | List/Get | Update, regenerate, disable, enable, delete, manage owners |
+| --- | --- | --- |
+| Owner of the account | Yes | Yes |
+| `platform:admin` | All accounts | Yes |
+| The PlatformServiceAccount itself | Its own record | No |
+| Any other caller | No | No |
+
+The API SHALL return `404 Not Found` for an account that is not visible to the caller. It SHALL apply authorization filters before it calculates pages and totals.
+
+#### Scenario: PLAT-PSA-06.01 -- Account cannot manage itself
+
+- GIVEN `fleet-bot` holds a management token
+- WHEN `fleet-bot` requests `regenerate_secret` on its own record
+- THEN the API SHALL return `403 Forbidden`
+
+#### Scenario: PLAT-PSA-06.02 -- Non-owner cannot see the account
+
+- GIVEN user-c is neither an owner of `fleet-bot` nor a `platform:admin`
+- WHEN user-c gets `fleet-bot` by ID
+- THEN the API SHALL return `404 Not Found`
+
+### Requirement: PLAT-PSA-07 -- One Resource Server per Access Token
+
+The service-account client SHALL have no default client scope that adds an audience or a role. An access token requested without a scope SHALL carry no `aud` claim that the management API or a gateway accepts.
+
+The `hypershell-api` audience SHALL come only from the management scope `hypershell-api-access`, linked to the service-account client as an optional client scope. A gateway's audience and OpenShell roles SHALL come only from that gateway's gateway scope, linked as an optional client scope while the PlatformServiceAccount holds a role on that gateway.
+
+A management token SHALL be rejected by every gateway. A gateway token SHALL be rejected by the management API and by every other gateway. The size of an access token SHALL NOT depend on the number of gateways the PlatformServiceAccount can access.
+
+HyperShell SHALL NOT depend on a Keycloak preview or experimental feature for this behavior.
+
+#### Scenario: PLAT-PSA-07.01 -- Token without a scope is accepted nowhere
+
+- GIVEN a ready PlatformServiceAccount with access to `gw-alpha`
+- WHEN it performs a Client Credentials grant without a `scope` parameter
+- THEN the management API SHALL reject the access token
+- AND `gw-alpha` SHALL reject the access token
+
+#### Scenario: PLAT-PSA-07.02 -- Gateway token is limited to one gateway
+
+- GIVEN a ready PlatformServiceAccount with a role on `gw-alpha` and on `gw-beta`
+- WHEN it requests an access token with the gateway scope of `gw-alpha`
+- THEN the `aud` claim SHALL contain only the `gw-alpha` audience
+- AND `hypershell.roles` SHALL contain only its roles on `gw-alpha`
+- AND `gw-beta` and the management API SHALL reject the access token
+
+#### Scenario: PLAT-PSA-07.03 -- Management token carries no gateway
+
+- GIVEN a ready PlatformServiceAccount with a role on `gw-alpha`
+- WHEN it requests an access token with the scope `hypershell-api-access`
+- THEN the `aud` claim SHALL contain `hypershell-api` and no gateway audience
+- AND `gw-alpha` SHALL reject the access token
+
+### Requirement: PLAT-PSA-08 -- Management API Access as a User
+
+The management API SHALL authorize a management token through the account user and its RoleBindings, by the same rules as for a human user (`security/rbac-enforcement.spec.md`). A gateway created by a PlatformServiceAccount SHALL have the account user as its first `gateway:owner`.
+
+#### Scenario: PLAT-PSA-08.01 -- Account creates and owns a gateway
+
+- GIVEN a ready PlatformServiceAccount `fleet-bot`
+- WHEN `fleet-bot` creates gateway `gw-auto` with a management token
+- THEN `gw-auto` SHALL have a `gateway:owner` binding for the account user of `fleet-bot`
+- AND `fleet-bot` SHALL be able to read, update, and delete `gw-auto`
+
+#### Scenario: PLAT-PSA-08.02 -- Gateway shows the account as its creator
+
+- GIVEN `fleet-bot` created `gw-auto` and is still its oldest owner
+- WHEN any caller who can access `gw-auto` reads it
+- THEN `created_by` SHALL be `fleet-bot`
+- AND `created_by_service_account_id` SHALL be the ID of `fleet-bot` (`data-model.spec.md`, PLAT-DATA-36)
+
+### Requirement: PLAT-PSA-09 -- Gateway Access Grants and the Gateway Scope
+
+The gateway access facade (`gateway-access-management.spec.md`) SHALL accept the account user of a PlatformServiceAccount as the subject of a grant, role change, or revoke, under the same authorization and last-owner rules as for a human user. The grant request SHALL identify the subject by PlatformServiceAccount ID. An access list entry for an account user SHALL carry a marker that identifies it as a service account.
+
+When an account user holds a role on a gateway, the control plane SHALL:
+
+1. Ensure the gateway scope `hs-gw-{gateway client ID}` exists. The scope SHALL contain an audience mapper for the gateway client, a client-role mapper that writes the gateway client roles to `hypershell.roles`, and role scope mappings for `openshell-user` and `openshell-admin` of the gateway client only.
+2. Link the gateway scope to the service-account client as an optional client scope.
+3. Assign the gateway client roles to the Keycloak service-account user according to the role mapping in `gateway-access-management.spec.md` (GTW-ACC-02).
+
+When the account user's last role on a gateway is removed, the control plane SHALL remove the role assignment and unlink the gateway scope from the service-account client. When a gateway is deleted, the control plane SHALL delete its gateway scope.
+
+The control plane SHALL treat these Keycloak objects as desired state and SHALL converge them on every reconciliation.
+
+#### Scenario: PLAT-PSA-09.01 -- Granted account works inside the gateway
+
+- GIVEN user-a owns `gw-alpha`
+- WHEN user-a grants `gateway:admin` on `gw-alpha` to `fleet-bot`
+- THEN `fleet-bot` SHALL obtain a gateway token for `gw-alpha` whose `hypershell.roles` contains `openshell-admin` and `openshell-user`
+- AND `gw-alpha` SHALL accept that token
+
+#### Scenario: PLAT-PSA-09.02 -- Revoked account loses the gateway
+
+- GIVEN `fleet-bot` holds `gateway:viewer` on `gw-alpha`
+- WHEN an owner revokes that access
+- THEN a Client Credentials grant with the gateway scope of `gw-alpha` SHALL return no `gw-alpha` audience and no `gw-alpha` role
+- AND a gateway token issued earlier MAY remain valid only until its `exp`
+
+#### Scenario: PLAT-PSA-09.03 -- Account that created a gateway works inside it
+
+- GIVEN `fleet-bot` created `gw-auto`
+- WHEN the gateway's Keycloak client is provisioned
+- THEN `fleet-bot` SHALL obtain a gateway token for `gw-auto` that contains `openshell-admin`
+
+### Requirement: PLAT-PSA-10 -- Default Workspace Membership
+
+A PlatformServiceAccount granted the gateway `user` tier (`gateway:viewer`) SHALL be an eligible identity for the one-shot default-workspace bootstrap, under the same rules, opt-out, and failure behavior as an eligible human user (`default-workspace-membership-bootstrap.spec.md`). The bootstrap SHALL use the Keycloak service-account subject as the member subject.
+
+#### Scenario: PLAT-PSA-10.01 -- User-tier grant adds the account to the default workspace
+
+- GIVEN `gw-alpha` has a ready gateway bootstrap admin
+- WHEN an owner grants `gateway:viewer` on `gw-alpha` to `fleet-bot` without opting out
+- THEN HyperShell SHALL add the subject of `fleet-bot` to the `default` workspace of `gw-alpha`
+- AND `fleet-bot` SHALL be able to list sandboxes in the `default` workspace with a gateway token
+
+### Requirement: PLAT-PSA-11 -- Delegation Limits
+
+A PlatformServiceAccount MAY grant, change, and revoke gateway access for users and for other PlatformServiceAccounts where its own gateway role permits it.
+
+The API SHALL reject, with `403 Forbidden`, a request from a PlatformServiceAccount to create a PlatformServiceAccount or an OpenShellGatewayServiceAccount.
+
+#### Scenario: PLAT-PSA-11.01 -- Account hands a gateway to a user
+
+- GIVEN `fleet-bot` owns `gw-auto`
+- WHEN `fleet-bot` grants `gateway:owner` on `gw-auto` to user-a
+- THEN the grant SHALL succeed
+
+#### Scenario: PLAT-PSA-11.02 -- Account cannot create a gateway service account
+
+- GIVEN `fleet-bot` owns `gw-auto`
+- WHEN `fleet-bot` creates an OpenShellGatewayServiceAccount on `gw-auto`
+- THEN the API SHALL return `403 Forbidden`
+
+### Requirement: PLAT-PSA-12 -- Disable and Enable
+
+`POST .../disable` SHALL disable the service-account client and then set the status `disabled`. A disabled PlatformServiceAccount SHALL obtain no access token. Its RoleBindings, gateway ownership, gateway scope links, and client secret SHALL stay unchanged.
+
+`POST .../enable` SHALL enable the service-account client and restore the status `ready`. The same client secret SHALL work again.
+
+Both operations SHALL be idempotent. The API SHALL persist the request before it calls Keycloak. It SHALL return `200` after it observes the requested client state, or `202 Accepted` while convergence is pending, and background reconciliation SHALL complete the operation. The management API SHALL refuse every request of a disabled, deleting, or deleted PlatformServiceAccount with `403 Forbidden`, even while an access token issued earlier has not reached its `exp`. A gateway verifies a gateway token without the management API, so a gateway token issued before a disable MAY remain valid on its gateway until its `exp`.
+
+#### Scenario: PLAT-PSA-12.01 -- Disabled account obtains no token
+
+- GIVEN a ready PlatformServiceAccount
+- WHEN an owner disables it
+- THEN every Client Credentials grant SHALL fail
+- AND its gateway bindings SHALL be unchanged
+
+#### Scenario: PLAT-PSA-12.02 -- Enabled account resumes with the same secret
+
+- GIVEN a disabled PlatformServiceAccount
+- WHEN an owner enables it
+- THEN a Client Credentials grant with the unchanged client secret SHALL succeed
+
+#### Scenario: PLAT-PSA-12.03 -- Earlier management token is refused at once
+
+- GIVEN a PlatformServiceAccount that holds an unexpired management token
+- WHEN an owner disables or deletes the account
+- THEN the management API SHALL answer the next request with that token with `403 Forbidden`
+
+### Requirement: PLAT-PSA-13 -- Deletion and Sole Gateway Ownership
+
+The API SHALL reject the deletion of a PlatformServiceAccount whose account user is the only `gateway:owner` of one or more gateways. The response SHALL be `409 Conflict` with the code `service_account_sole_gateway_owner`.
+
+The 409 body SHALL use the same split between visible and hidden gateways as the account gateways list (PLAT-PSA-19). In addition to `code` and `reason`, it SHALL contain:
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `gateway_ids` | array of strings | The IDs of the solely owned gateways that the caller can access, sorted by gateway ID. Empty when the caller can access none of them. |
+| `hidden_count` | integer | The number of solely owned gateways that the caller cannot access. `0` when there are none. |
+
+The `reason` text SHALL name no gateway that the caller cannot access. A client SHALL be able to show the refusal from `gateway_ids` and `hidden_count` alone, without parsing `reason`.
+
+An accepted deletion SHALL disable the service-account client, remove every RoleBinding of the account user, delete the service-account client and its service-account user, and soft-delete the PlatformServiceAccount record. HyperShell SHALL keep the account user record so that audit records and historical billing attribution stay resolvable. The API SHALL return `204` after it observes that the client is absent, or `202 Accepted` with status `deleting` while removal is pending.
+
+#### Scenario: PLAT-PSA-13.01 -- Sole owner cannot be deleted
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto`
+- WHEN an owner deletes `fleet-bot`
+- THEN the API SHALL return `409 Conflict` with `service_account_sole_gateway_owner`
+- AND `gateway_ids` SHALL contain the ID of `gw-auto` when the caller can access `gw-auto`
+
+#### Scenario: PLAT-PSA-13.02 -- Deletion succeeds after ownership is shared
+
+- GIVEN `fleet-bot` owns `gw-auto` and user-a is also an owner of `gw-auto`
+- WHEN an owner deletes `fleet-bot`
+- THEN HyperShell SHALL remove its bindings and its Keycloak client
+- AND `gw-auto` SHALL keep user-a as owner
+
+#### Scenario: PLAT-PSA-13.03 -- Refusal counts the gateways the caller cannot access
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto` and of `gw-ci`
+- AND user-a owns `fleet-bot`, holds `gateway:viewer` on `gw-auto`, holds no role on `gw-ci`, and is not a `platform:admin`
+- WHEN user-a deletes `fleet-bot`
+- THEN the API SHALL return `409 Conflict` with `service_account_sole_gateway_owner`
+- AND `gateway_ids` SHALL contain only the ID of `gw-auto`
+- AND `hidden_count` SHALL be `1`
+- AND no field of the response, including `reason`, SHALL contain the ID or name of `gw-ci`
+
+#### Scenario: PLAT-PSA-13.04 -- Platform admin sees every blocking gateway
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto` and of `gw-ci`
+- WHEN a `platform:admin` deletes `fleet-bot`
+- THEN `gateway_ids` SHALL contain the IDs of `gw-auto` and `gw-ci`
+- AND `hidden_count` SHALL be `0`
+
+### Requirement: PLAT-PSA-14 -- Billing Attribution
+
+A gateway created by a PlatformServiceAccount SHALL have that PlatformServiceAccount as its billing owner. Cost views and the billing-owner metric SHALL show the PlatformServiceAccount name.
+
+The create request SHALL accept an optional `cost_center`. An owner or a `platform:admin` SHALL be able to set, change, or clear it with `PATCH`. A value that breaks the format rule in "Data Model" SHALL return `400 Bad Request`. The PlatformServiceAccount itself SHALL NOT be able to change its cost center (PLAT-PSA-06).
+
+The API server SHALL expose the gauge `hypershell_platform_service_account_info` on its Prometheus `/metrics` endpoint, with value `1` and the labels `owner_id` and `cost_center`. It SHALL emit one series for each PlatformServiceAccount that is not deleted and has a cost center. `owner_id` SHALL be the account user's ID, so that a consumer can join this metric to `hypershell_gateway_billing_owner_info` (`api-server-observability.spec.md`, API-OBS-12) on `owner_id`. The metric SHALL NOT carry the account name.
+
+The API server SHALL read the cost centers from the database on every scrape. A change of cost center SHALL apply to costs from the next scrape on. HyperShell SHALL NOT rewrite the attribution of past costs. The costs of an account with no cost center SHALL stay attributed to the account only.
+
+#### Scenario: PLAT-PSA-14.01 -- Costs show under the account
+
+- GIVEN `fleet-bot` created `gw-auto`
+- WHEN the billing owner of `gw-auto` is reported
+- THEN it SHALL be `fleet-bot`
+
+#### Scenario: PLAT-PSA-14.02 -- Gateway cost is joined to the cost center
+
+- GIVEN `fleet-bot` has the cost center `cc-1042` and is the billing owner of `gw-auto`
+- WHEN the metrics endpoint is scraped
+- THEN it SHALL contain `hypershell_platform_service_account_info{owner_id="<fleet-bot user ID>",cost_center="cc-1042"} 1`
+- AND the `owner_id` SHALL equal the `owner_id` of the `hypershell_gateway_billing_owner_info` series of `gw-auto`
+
+#### Scenario: PLAT-PSA-14.03 -- Owner changes the cost center
+
+- GIVEN `fleet-bot` has the cost center `cc-1042`
+- WHEN an owner sets its cost center to `cc-2000`
+- THEN the next scrape SHALL report `cost_center="cc-2000"` for `fleet-bot`
+- AND it SHALL report no series with `cost_center="cc-1042"` for `fleet-bot`
+
+#### Scenario: PLAT-PSA-14.04 -- Invalid cost center is rejected
+
+- GIVEN an owner of `fleet-bot`
+- WHEN the owner sets the cost center to `cc 1042/eu`
+- THEN the API SHALL return `400 Bad Request`
+- AND the stored cost center SHALL NOT change
+
+### Requirement: PLAT-PSA-19 -- Account Gateways
+
+`GET /api/hypershell/v1/platform_service_accounts/{id}/gateways` SHALL list the gateways on which the account user holds a live per-gateway role (`gateway:owner`, `gateway:admin`, or `gateway:viewer`). A gateway that is soft-deleted SHALL NOT appear and SHALL NOT be counted.
+
+**Authorization.** The endpoint SHALL use the visibility rule of a get of the same account (PLAT-PSA-06): an owner, a `platform:admin`, and the PlatformServiceAccount itself may call it. Every other caller SHALL receive `404 Not Found`.
+
+**Visible and hidden gateways.** A gateway is visible to the caller when the caller can access it under the gateway visibility rule (`security/rbac-enforcement.spec.md`; `web-console/architecture.spec.md`, WEB-API-01): the caller holds a live `gateway:owner`, `gateway:admin`, or `gateway:viewer` binding on it, or holds `platform:admin`. The response SHALL contain an item for each visible gateway. It SHALL report each other gateway only in `hidden_count`, and SHALL disclose no ID, name, role, or ownership detail of a hidden gateway. A `platform:admin` therefore receives every gateway and `hidden_count` `0`. The PlatformServiceAccount itself holds a role on each listed gateway, so it also receives every gateway.
+
+**Query parameters.**
+
+| Parameter | Accepted values | Default | Effect |
+| --- | --- | --- | --- |
+| `page` | Integer, 1 or more | `1` | Page of visible items to return |
+| `size` | Integer, 1 to 100 | `20` | Number of visible items per page |
+| `sole_owner` | `true` or `false` | `false` | When `true`, only gateways on which the account user is the only owner are returned and counted |
+
+The API SHALL return `400 Bad Request` for a value outside the accepted values. The API SHALL apply the authorization split and the `sole_owner` filter before it calculates pages, `total`, and `hidden_count`. Items SHALL be ordered by gateway name ascending, then by gateway ID ascending.
+
+**Response.**
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `page` | integer | The returned page |
+| `size` | integer | The page size used |
+| `total` | integer | The number of visible gateways that match the filter |
+| `hidden_count` | integer | The number of gateways that match the filter and are not visible to the caller |
+| `items[].id` | string | The gateway ID |
+| `items[].name` | string | The gateway name |
+| `items[].role` | `owner`, `admin`, or `user` | The account's role on the gateway, in the vocabulary of the gateway access list (`gateway-access-management.spec.md`) |
+| `items[].sole_owner` | boolean | `true` when the account user holds `gateway:owner` and no other live user holds `gateway:owner` on the gateway |
+
+`sole_owner` SHALL use the same rule as the deletion refusal (PLAT-PSA-13). For a given account and caller, the set of gateways with `sole_owner` `true` plus the hidden count under `sole_owner=true` SHALL match the `gateway_ids` and `hidden_count` of a deletion refusal made at the same moment.
+
+The endpoint SHALL change nothing. It SHALL be available while the account has any status except deleted.
+
+#### Scenario: PLAT-PSA-19.01 -- Owner sees the gateways they can access
+
+- GIVEN `fleet-bot` owns `gw-auto` and holds `gateway:viewer` on `gw-alpha` and on `gw-beta`
+- AND user-a owns `fleet-bot`, holds `gateway:admin` on `gw-alpha`, holds no role on `gw-auto` or `gw-beta`, and is not a `platform:admin`
+- WHEN user-a lists the gateways of `fleet-bot`
+- THEN `items` SHALL contain only `gw-alpha`, with its ID, its name, and role `user`
+- AND `total` SHALL be `1`
+- AND `hidden_count` SHALL be `2`
+- AND the response SHALL contain no ID or name of `gw-auto` or `gw-beta`
+
+#### Scenario: PLAT-PSA-19.02 -- Platform admin sees every gateway
+
+- GIVEN `fleet-bot` holds a role on `gw-auto`, `gw-alpha`, and `gw-beta`
+- WHEN a `platform:admin` lists the gateways of `fleet-bot`
+- THEN `items` SHALL contain all three gateways
+- AND `hidden_count` SHALL be `0`
+
+#### Scenario: PLAT-PSA-19.03 -- Sole ownership is flagged
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto`
+- AND `fleet-bot` and user-b are both owners of `gw-shared`
+- WHEN a `platform:admin` lists the gateways of `fleet-bot`
+- THEN the `gw-auto` item SHALL have role `owner` and `sole_owner` `true`
+- AND the `gw-shared` item SHALL have role `owner` and `sole_owner` `false`
+
+#### Scenario: PLAT-PSA-19.04 -- The sole-owner filter counts hidden gateways
+
+- GIVEN `fleet-bot` is the only owner of `gw-auto` and of `gw-ci`, and holds `gateway:viewer` on `gw-alpha`
+- AND user-a owns `fleet-bot`, holds `gateway:viewer` on `gw-auto`, and holds no role on `gw-ci` or `gw-alpha`
+- WHEN user-a lists the gateways of `fleet-bot` with `sole_owner=true`
+- THEN `items` SHALL contain only `gw-auto`
+- AND `hidden_count` SHALL be `1`
+
+#### Scenario: PLAT-PSA-19.05 -- Caller who cannot read the account
+
+- GIVEN user-c is neither an owner of `fleet-bot` nor a `platform:admin`
+- AND user-c owns a gateway on which `fleet-bot` holds a role
+- WHEN user-c lists the gateways of `fleet-bot`
+- THEN the API SHALL return `404 Not Found`
+
+#### Scenario: PLAT-PSA-19.06 -- Account without gateways
+
+- GIVEN a new PlatformServiceAccount `fleet-bot` with no per-gateway role
+- WHEN an owner lists its gateways
+- THEN `items` SHALL be empty, `total` SHALL be `0`, and `hidden_count` SHALL be `0`
+
+### Requirement: PLAT-PSA-15 -- hsctl Account Management
+
+`hsctl` SHALL provide these commands. The resource name SHALL be `platformServiceAccount`, with the alias `platform-service-account`.
+
+| Command | Operation |
+| --- | --- |
+| `hsctl create platformServiceAccount --name <name> [--description <text>] [--cost-center <value>] [--output-file <path>]` | Create an account |
+| `hsctl list platformServiceAccounts [--cost-center <value>]` | List visible accounts |
+| `hsctl get platformServiceAccount <id>` | Get one account |
+| `hsctl update platformServiceAccount <id> [--name <name>] [--description <text>] [--cost-center <value>]` | Change name, description, or cost center. An empty `--cost-center` value clears it |
+| `hsctl regenerate platformServiceAccountSecret <id> [--output-file <path>]` | Regenerate the client secret |
+| `hsctl disable platformServiceAccount <id>` | Disable the account |
+| `hsctl enable platformServiceAccount <id>` | Enable the account |
+| `hsctl delete platformServiceAccount <id>` | Delete the account |
+| `hsctl list platformServiceAccountOwners --service-account-id <id>` | List owners |
+| `hsctl create platformServiceAccountOwner --service-account-id <id> --user-id <user>` | Add an owner |
+| `hsctl delete platformServiceAccountOwner --service-account-id <id> --user-id <user>` | Remove an owner |
+| `hsctl list platformServiceAccountGateways --service-account-id <id> [--sole-owner]` | List the gateways of the account (PLAT-PSA-19) |
+
+The create and regenerate commands SHALL write the credential bundle only to the selected output. With `--output-file`, the command SHALL create a new file with mode `0600` and SHALL fail if the file exists. No command SHALL write a client secret to a log, to standard error, or to the `hsctl` configuration file.
+
+`hsctl create gatewayAccess` (`gateway-access-management.spec.md`, GTW-ACC-13) SHALL accept `--service-account-id <id>` in place of `--user <username>`. `hsctl update gatewayAccess` and `hsctl delete gatewayAccess` SHALL accept the account user's ID as their positional argument.
+
+#### Scenario: PLAT-PSA-15.01 -- Credential bundle goes to a private file
+
+- GIVEN a logged-in owner
+- WHEN the owner runs `hsctl create platformServiceAccount --name fleet-bot --output-file ./fleet-bot.json`
+- THEN `./fleet-bot.json` SHALL exist with mode `0600` and contain the client ID and client secret
+- AND standard output and standard error SHALL contain no client secret
+
+### Requirement: PLAT-PSA-16 -- hsctl Login as a PlatformServiceAccount
+
+`hsctl` SHALL authenticate as a PlatformServiceAccount in two ways.
+
+1. **Saved login.** `hsctl login --url <API URL> --client-id <client ID> --client-secret-file <path>` SHALL read the client secret from the file (`/dev/stdin` is accepted), discover the issuer (`oidc-integration.spec.md`, SEC-OIDC-12), request a management token, and save the API URL, issuer, client ID, client secret, and token to the `hsctl` configuration file with mode `0600`.
+2. **Environment.** When `HSCTL_CLIENT_ID` and `HSCTL_CLIENT_SECRET` are both set, every `hsctl` command SHALL authenticate with them and SHALL NOT read or write a saved login. `HSCTL_URL` SHALL supply the API URL in this mode.
+
+`hsctl` SHALL NOT accept the client secret as a command-line argument value.
+
+`hsctl` SHALL request the management token with the scope `hypershell-api-access` and no other scope. It SHALL request a new management token when the current one is absent or expires within 30 seconds. It SHALL NOT use a refresh token for a PlatformServiceAccount.
+
+`hsctl whoami` SHALL show the PlatformServiceAccount name and identify the identity as a service account. `hsctl logout` SHALL remove the saved client secret and token.
+
+When the token endpoint rejects the client credentials, `hsctl` SHALL report that the client secret is wrong or was regenerated, or that the account is disabled or deleted, and SHALL exit with a non-zero status.
+
+#### Scenario: PLAT-PSA-16.01 -- Login from a secret file
+
+- GIVEN a ready PlatformServiceAccount and its client secret in `./secret`
+- WHEN the user runs `hsctl login --url <API URL> --client-id <client ID> --client-secret-file ./secret`
+- THEN `hsctl whoami` SHALL show the PlatformServiceAccount as a service account
+- AND `hsctl list gateways` SHALL return the gateways the account can access
+
+#### Scenario: PLAT-PSA-16.02 -- CI runs without a saved login
+
+- GIVEN `HSCTL_URL`, `HSCTL_CLIENT_ID`, and `HSCTL_CLIENT_SECRET` are set and no `hsctl` configuration file exists
+- WHEN a CI job runs `hsctl create gateway --name gw-ci`
+- THEN the command SHALL succeed as the PlatformServiceAccount
+- AND `hsctl` SHALL create no configuration file
+
+#### Scenario: PLAT-PSA-16.03 -- Token is renewed without user action
+
+- GIVEN a saved PlatformServiceAccount login whose management token has expired
+- WHEN the user runs any `hsctl` command
+- THEN `hsctl` SHALL perform a new Client Credentials grant and complete the command
+
+#### Scenario: PLAT-PSA-16.04 -- Secret on the command line is refused
+
+- GIVEN a user passes a client secret value as an argument
+- WHEN `hsctl login` parses its arguments
+- THEN it SHALL fail and SHALL name `--client-secret-file` and `HSCTL_CLIENT_SECRET` as the supported inputs
+
+### Requirement: PLAT-PSA-17 -- hsctl Gateway Tokens and OpenShell CLI Registration
+
+The OpenShell CLI has no Client Credentials login. `hsctl` SHALL obtain gateway tokens on behalf of a PlatformServiceAccount login and SHALL hand them to the OpenShell CLI.
+
+`hsctl create gatewayToken --gateway-id <id> [--output-file <path>]` SHALL read the gateway's `oidc` object, perform a Client Credentials grant with only that gateway's gateway scope (`hs-gw-{oidc.client_id}`), and write a JSON object with `access_token`, `expires_at`, `issuer`, `audience`, and `gateway_endpoint`. It SHALL fail with a clear message when the access token lacks the gateway audience, which means the account holds no role on that gateway.
+
+`hsctl connect gateway <id> [--name <local name>]` SHALL register the gateway with the OpenShell CLI for the current operating-system user. It SHALL write the OpenShell CLI gateway metadata (endpoint, `auth_mode = oidc`, issuer, and the service-account client ID) and a token file that holds a new gateway token and its expiry. It SHALL write both files with mode `0600` and SHALL replace the token file atomically. The default local name SHALL be the gateway name.
+
+`hsctl connect gateway <id> -- <command> [args...]` SHALL register the gateway as above, renew the gateway token, and then run the command with `OPENSHELL_GATEWAY` set to the local name. It SHALL exit with the command's exit status.
+
+For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl get gateway --show-connection` (`hsctl-gateway-connection.spec.md`).
+
+`hsctl get gateway <id> --show-connection` SHALL print the `hsctl connect gateway` steps in place of the browser login steps when the current login is a PlatformServiceAccount.
+
+#### Scenario: PLAT-PSA-17.01 -- CI creates a gateway and runs a sandbox command
+
+- GIVEN `HSCTL_URL`, `HSCTL_CLIENT_ID`, and `HSCTL_CLIENT_SECRET` identify a ready PlatformServiceAccount
+- AND the account created gateway `gw-ci`, which is ready
+- WHEN the job runs `hsctl connect gateway <gw-ci id> -- openshell sandbox list`
+- THEN `hsctl` SHALL write the OpenShell CLI registration and a new gateway token
+- AND the OpenShell command SHALL be authenticated as the PlatformServiceAccount with `openshell-admin`
+
+#### Scenario: PLAT-PSA-17.02 -- Each wrapped command gets a valid token
+
+- GIVEN a gateway registered through `hsctl connect gateway` 10 minutes ago
+- WHEN the job runs `hsctl connect gateway <id> -- openshell sandbox list`
+- THEN `hsctl` SHALL replace the expired gateway token before it starts the command
+- AND the command SHALL succeed
+
+#### Scenario: PLAT-PSA-17.03 -- No role on the gateway
+
+- GIVEN a PlatformServiceAccount with no role on `gw-beta`
+- WHEN it runs `hsctl create gatewayToken --gateway-id <gw-beta id>`
+- THEN `hsctl` SHALL exit with a non-zero status and state that the account has no access to that gateway
+- AND it SHALL write no token
+
+#### Scenario: PLAT-PSA-17.04 -- Raw token for another client
+
+- GIVEN a PlatformServiceAccount with `gateway:admin` on `gw-alpha`
+- WHEN it runs `hsctl create gatewayToken --gateway-id <gw-alpha id>`
+- THEN the output SHALL contain an access token whose only audience is `gw-alpha`
+- AND `expires_at` SHALL be no more than 900 seconds in the future
+
+### Requirement: PLAT-PSA-18 -- Verification
+
+CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17.
+
+#### Scenario: PLAT-PSA-18.01 -- End-to-end run covers both planes
+
+- GIVEN the e2e suite runs with a PlatformServiceAccount
+- WHEN the suite completes
+- THEN it SHALL have called the management API with a management token
+- AND it SHALL have run an OpenShell CLI command with a gateway token obtained through `hsctl connect gateway`

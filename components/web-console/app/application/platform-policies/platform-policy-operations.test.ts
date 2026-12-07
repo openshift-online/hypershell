@@ -5,6 +5,7 @@ import type { PlatformPolicyProbe } from "./platform-policy-probes";
 import {
   PlatformPolicyOperationError,
   type PlatformPolicyControlPlane,
+  type PlatformPolicyEnforcementImpact,
   type PlatformPolicySettings,
 } from "./platform-policy-types";
 
@@ -12,6 +13,16 @@ const settings: PlatformPolicySettings = {
   defaults: { cpuRequest: "500m" },
   mode: "audit",
   schemaVersion: "v1",
+};
+
+const impact: PlatformPolicyEnforcementImpact = {
+  affectedGateways: 0,
+  gateways: 0,
+  pendingGateways: 0,
+  topGateways: [],
+  unsupportedGateways: 0,
+  wouldAddDefaults24h: 0,
+  wouldReject24h: 0,
 };
 
 function controlPlane(
@@ -32,12 +43,17 @@ function controlPlane(
         valid: false,
       }),
     ),
+    getEnforcementImpact: vi.fn(() => Promise.resolve(impact)),
     getPolicy: vi.fn(),
+    getPolicyEnforcementImpact: vi.fn(() => Promise.resolve(impact)),
     getSettings: vi.fn(() => Promise.resolve(settings)),
     listFindings: vi.fn(() =>
       Promise.resolve({ items: [], page: 1, size: 20, total: 0 }),
     ),
     listPolicies: vi.fn(() => Promise.resolve([])),
+    listPolicyGateways: vi.fn(() =>
+      Promise.resolve({ items: [], page: 1, size: 20, total: 0 }),
+    ),
     updatePolicy: vi.fn(),
     updateSettings: vi.fn(() =>
       Promise.resolve({ ...settings, mode: "enforce" as const }),

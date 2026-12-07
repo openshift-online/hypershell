@@ -884,6 +884,105 @@ func TestBuild_OperatorWorkspaceMode(t *testing.T) {
 	}
 }
 
+// TestBuild_AllowedPodLabels locks in that the allowed sandbox Pod label set is
+// deployment-wide and mode-independent (OSG-CORE-21): a `managed` gateway -
+// the default, and the mode OCE runs on - renders GATEWAY_ALLOWED_POD_LABELS just
+// as an operator gateway does, an operator gateway also keeps its
+// GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels (OSG-OPWS-08), and unset everywhere
+// renders nothing so the driver default (no client-settable Pod labels) applies.
+//
+// Verifies: OSG-CORE-21.01, OSG-CORE-21.02, OSG-CORE-21.04
+func TestBuild_AllowedPodLabels(t *testing.T) {
+	allowed := func(t *testing.T, builder ValuesBuilder) interface{} {
+		t.Helper()
+		if builder.Namespace == "" {
+			builder.Namespace = "openshell-deadbeefdeadbeef"
+		}
+		values, err := builder.Build()
+		if err != nil {
+			t.Fatalf("Build() returned error: %v", err)
+		}
+		config, _ := values["gatewayConfig"].(map[string]interface{})
+		if config == nil {
+			return nil
+		}
+		driver, _ := config["openshell.drivers.kubernetes"].(map[string]interface{})
+		if driver == nil {
+			return nil
+		}
+		return driver["allowed_pod_labels"]
+	}
+
+	operatorWorkspace := &OperatorWorkspaceConfig{
+		NamespaceLabelKey: "hypershell.io/gateway",
+		AllowedPodLabels:  []string{"openclaw.dev/*"},
+	}
+
+	tests := []struct {
+		name     string
+		builder  ValuesBuilder
+		want     []string
+		wantNone bool
+	}{
+		{
+			name:     "managed gateway, setting unset allows nothing",
+			builder:  ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "managed"}},
+			wantNone: true,
+		},
+		{
+			name: "managed gateway renders the deployment-wide labels",
+			builder: ValuesBuilder{
+				Gateway:          GatewayConfig{WorkspaceMode: "managed"},
+				AllowedPodLabels: []string{"openclaw.dev/*", "app.kubernetes.io/name"},
+			},
+			want: []string{"openclaw.dev/*", "app.kubernetes.io/name"},
+		},
+		{
+			name: "shared gateway renders the deployment-wide labels",
+			builder: ValuesBuilder{
+				Gateway:          GatewayConfig{WorkspaceMode: "shared"},
+				AllowedPodLabels: []string{"app"},
+			},
+			want: []string{"app"},
+		},
+		{
+			name: "operator gateway keeps its operator workspace labels",
+			builder: ValuesBuilder{
+				Gateway:           GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace: operatorWorkspace,
+			},
+			want: []string{"openclaw.dev/*"},
+		},
+		{
+			name: "operator gateway unions both administrator settings",
+			builder: ValuesBuilder{
+				Gateway:           GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace: operatorWorkspace,
+				AllowedPodLabels:  []string{"app.kubernetes.io/name", "openclaw.dev/*"},
+			},
+			want: []string{"app.kubernetes.io/name", "openclaw.dev/*"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := allowed(t, tc.builder)
+			if tc.wantNone {
+				if got != nil {
+					t.Fatalf("allowed_pod_labels = %v, want it omitted", got)
+				}
+				return
+			}
+			labels, ok := got.([]string)
+			if !ok {
+				t.Fatalf("allowed_pod_labels = %v, want %v", got, tc.want)
+			}
+			if !reflect.DeepEqual(labels, tc.want) {
+				t.Errorf("allowed_pod_labels = %v, want %v", labels, tc.want)
+			}
+		})
+	}
+}
+
 // TestBuild_WorkspaceModeRendersInChart guards the value path end-to-end: the
 // control-plane-built values must reach the chart's rendered gateway.toml as
 // workspace_mode = "managed" and the derived gateway_id must land in both the
@@ -921,6 +1020,7 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 				},
 				Namespace:                   "openshell-deadbeefdeadbeef",
 				HasCertManager:              true,
+				AllowedPodLabels:            []string{"app.kubernetes.io/name"},
 				OperatorNamespaceLabelKey:   "hypershell.io/gateway",
 				OperatorSandboxRuntimeClass: "openshell-sandbox",
 				OperatorWorkspace: &OperatorWorkspaceConfig{
@@ -948,11 +1048,20 @@ func TestBuild_WorkspaceModeRendersInChart(t *testing.T) {
 			if err != nil {
 				t.Fatalf("helm template: %v\n%s", err, out)
 			}
+			// Deployment-wide allowed Pod labels reach every workspace mode; an
+			// operator gateway adds its own operator-workspace patterns on top.
+			allowedPodLabels := `allowed_pod_labels = ["app.kubernetes.io/name"]`
+			if mode == "operator" {
+				allowedPodLabels = `allowed_pod_labels = ["app.kubernetes.io/name", "openclaw.dev/*"]`
+			}
 			want := []string{
 				`workspace_mode = "` + mode + `"`,
 				"quay.io/test/gateway@" + digest,
 				"quay.io/test/supervisor@" + digest,
 				"quay.io/test/runtime@" + digest,
+
+				allowedPodLabels,
+
 				// The chart defaults this to false for Kubernetes since upstream
 				// #5672; sandbox-service routing needs it on (OSG-ROUT-13).
 				"enable_gateway_service_routing = true",

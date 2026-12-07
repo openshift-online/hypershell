@@ -36,6 +36,12 @@ HAND_MAINTAINED=(
   # hand-maintain this create command until the generator learns to read the
   # create request body schema.
   cmd/hsctl/create/gateway/cmd.go
+  # PlatformServiceAccount create returns the client secret once, so it needs
+  # --output-file and must send only the create request fields. Its list takes
+  # this API's own filters (status, cost_center, sort, order) and not the
+  # generic search expression. The generated get, update and delete are used.
+  cmd/hsctl/create/platformServiceAccount/cmd.go
+  cmd/hsctl/list/platformServiceAccounts/cmd.go
 )
 
 # Resource commands that live beside the generated ones but are written by hand:
@@ -54,16 +60,29 @@ HAND_MAINTAINED_COMMANDS=(
   cmd/hsctl/list/gatewayAccess/cmd.go
   cmd/hsctl/update/gatewayAccess/cmd.go
   cmd/hsctl/delete/gatewayAccess/cmd.go
+  # A gateway token is not a REST resource: hsctl requests it from the issuer
+  # for a platform service account (PLAT-PSA-17).
+  cmd/hsctl/create/gatewayToken/cmd.go
+  # PlatformServiceAccount owners are a scoped sub-collection
+  # (/platform_service_accounts/{id}/owners), so they are hand-written.
+  cmd/hsctl/list/platformServiceAccountOwners/cmd.go
+  # The account gateways list is the same kind of scoped sub-collection
+  # (/platform_service_accounts/{id}/gateways, PLAT-PSA-19).
+  cmd/hsctl/list/platformServiceAccountGateways/cmd.go
+  cmd/hsctl/create/platformServiceAccountOwner/cmd.go
+  cmd/hsctl/delete/platformServiceAccountOwner/cmd.go
   # Repository is a read-only extension kind from the CLI: hand-written get and
   # list only, no create or delete (see hsctl-extension-commands.spec.md).
   cmd/hsctl/get/repository/cmd.go
   cmd/hsctl/list/repositories/cmd.go
   # PlatformGatewayPolicy has every verb including update, plus reads of the
-  # platform policy toggle and a gateway's effective policies and a toggle
-  # change (CLI-EXT-06 in hsctl-extension-commands.spec.md).
+  # platform policy toggle, a gateway's effective policies, and a policy's
+  # paginated gateways sub-collection, and a toggle change (CLI-EXT-06 in
+  # hsctl-extension-commands.spec.md).
   cmd/hsctl/create/platformGatewayPolicy/cmd.go
   cmd/hsctl/get/platformGatewayPolicy/cmd.go
   cmd/hsctl/list/platformGatewayPolicies/cmd.go
+  cmd/hsctl/list/platformGatewayPolicyGateways/cmd.go
   cmd/hsctl/update/platformGatewayPolicy/cmd.go
   cmd/hsctl/delete/platformGatewayPolicy/cmd.go
   cmd/hsctl/get/platformPolicySettings/cmd.go

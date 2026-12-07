@@ -329,6 +329,15 @@ facts rather than the active pin:
   verbatim, not that it matches the real pin. Found while sweeping the
   footprint on the v0.1.6-rhaiv.4 bump (the full-image-string grep flags it
   because it contains `odh-openshell-gateway:`).
+- the example tag in the chart-version stamp: the comment in
+  `components/control-plane/Dockerfile`, the `tag` constant in
+  `components/control-plane/internal/helm/chart_version_stamp_test.go`, the
+  `chart_version_for_tag` case in `scripts/test_check_controller_image_label.py`,
+  and the OSG-HELM-07 scenario in
+  `specs/platform/openshell-gateway-helm-adoption.spec.md`. They show how a tag
+  becomes `<tag without v>+hs`, and they kept `v0.1.10-rhaiv.0` while `main`
+  pinned v0.1.8. The bare-digits grep flags them. (Noted on the
+  v0.1.11-rhaiv.0 bump.)
 
 If unsure whether an occurrence is a pin or a fixture, treat it as a pin and note
 the ambiguity in the [Learnings log](#learnings-log).
@@ -790,6 +799,39 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.11-rhaiv.0 (2026-12-07, v0.1.8-rhaiv.0 -> v0.1.11-rhaiv.0, interactive
+  run after a revert):** `main` had gone back to v0.1.8 (#1240) because
+  v0.1.10 broke all sandbox egress on kernels older than 6.4, which includes
+  RHEL 9 and RHCOS nodes (upstream issue 6069, fixed by upstream PR 6076).
+  - **Start from a revert of the revert.** `git revert --no-commit <revert>`
+    brought back #1199 (routing fix, TLS spec, pins) and #1228 (mutation
+    admission limit, needs v0.1.9 or newer) with no conflicts. Then the run
+    moved the pin from v0.1.10 to v0.1.11. Check the fix is in the target:
+    the fix's merge commit must be an ancestor of the tag
+    (`gh api .../compare/<fix-sha>...<tag>` shows `behind_by` 0).
+  - **Test on a RHEL 9 or RHCOS node before release.** Kind on a recent
+    kernel passed every e2e on v0.1.10 and still missed the egress break.
+    The release and fleet clusters run kernel 5.14.
+  - **Read-only gateway root filesystem** (upstream PR 6011) is now the chart
+    default, with an emptyDir at `/tmp`. HyperShell only adds a read-only
+    projected token mount, so nothing needs changing.
+  - **Upstream's default gateway resource limits** (upstream PR 6018, a 2Gi
+    memory limit) are in the NVIDIA release notes but not in the midstream
+    chart: `values.yaml` still has `resources: {}`. Re-check on every bump,
+    because a 2Gi limit can OOM-kill busy gateways.
+  - **Mechanical.** ClusterRole narrowed the SSH NetworkPolicy rule (fewer
+    verbs, so the controller RBAC still covers it). New StorageClass
+    preflight is off by default. No migrations changed. The interceptor,
+    datamodel and extension protos and `routes.rs` are unchanged; the other
+    protos only gained fields. Both chart patches applied unchanged. Console
+    stays on v0.1.5, still the newest release on line 0.1.
+  - **Tooling.** The GitHub compare API stops at 300 files, and this range
+    had 678 commits. Compare `git/trees/<tag>?recursive=1` blob SHAs between
+    the two tags instead; it lists every changed file.
+  - **Client behaviour to announce.** The v0.1.11 CLI verifies sandbox SSH
+    host keys and refuses sandboxes without a published fingerprint until
+    they are stopped and started again (upstream PR 5703).
 
 - **v0.1.10-rhaiv.0 + console v0.1.5 (2026-11-26, v0.1.8-rhaiv.0 -> v0.1.10-rhaiv.0,
   interactive run):** Crosses two upstream base versions (v0.1.9, v0.1.10). One
