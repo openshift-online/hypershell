@@ -605,8 +605,8 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 
 	// Provisioning hold (GTW-BKP-11, GTW-DEL-12): while a restore of this
 	// gateway has not completed its steps 1-5 (namespace, Vault
-	// mount and provider secrets, database, Keycloak clients, service
-	// accounts), or after it failed past reactivation, create nothing. The
+	// mount and provider secrets, database, gateway Keycloak client,
+	// service accounts), or after it failed past reactivation, create nothing. The
 	// restore engine re-enqueues the gateway when it releases the hold.
 	// Deletes above are never held, so an administrator can delete a held
 	// gateway.

@@ -110,13 +110,9 @@ func ConsoleClientIDFor(gatewayClientID string) string {
 	return gatewayClientID + "-console"
 }
 
-// ConsoleRedirectFor returns the console URL and OAuth redirect URI
-// provisioning configures for the gateway namespace and route, or ok=false
-// when no console host can be derived.
-func ConsoleRedirectFor(namespace string, route RouteConfig) (consoleURL, redirectURI string, ok bool) {
-	url, ok := ConsoleURLFor(NamespaceConfig{Name: namespace, Gateway: GatewayConfig{Route: route}})
-	if !ok {
-		return "", "", false
-	}
-	return url, url + "/oauth2/callback", true
+// HasConsoleHost reports whether provisioning can derive a console host for
+// the gateway namespace and route, and so creates the console client.
+func HasConsoleHost(namespace string, route RouteConfig) bool {
+	_, ok := ConsoleURLFor(NamespaceConfig{Name: namespace, Gateway: GatewayConfig{Route: route}})
+	return ok
 }

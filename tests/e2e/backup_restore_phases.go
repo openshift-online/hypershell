@@ -60,6 +60,9 @@ type backupFixture struct {
 	sandbox        string
 	markerRows     []string
 	providerData   map[string]map[string]string
+	// consoleClient is whether the source gateway had a console client: the
+	// environment deploys a console only when it has a console host.
+	consoleClient bool
 }
 
 // p2_14GatewayBackupRestore runs the backup, delete, and restore round trip.
@@ -119,7 +122,7 @@ func (s *E2ESuite) p2_14GatewayBackupRestore(t *testing.T) {
 	s.Assert().True(restore.ProviderSecretsRestored, "provider_secrets_restored")
 	for _, name := range []string{
 		backupcontract.CheckDeployed, backupcontract.CheckHealthy, backupcontract.CheckDatabase,
-		backupcontract.CheckKeycloakClients, backupcontract.CheckProviderSecrets,
+		backupcontract.CheckGatewayClients, backupcontract.CheckProviderSecrets,
 		backupcontract.CheckServiceAccounts, backupcontract.CheckSandboxesListed,
 	} {
 		s.Assert().Truef(restoreCheckPassed(restore, name), "restore check %s passed (checks %+v)", name, restore.Checks)
@@ -241,7 +244,51 @@ func (s *E2ESuite) prepareBackupFixture(t *testing.T, source *sdktypes.ManagedCl
 
 	fx.jwtKID = s.gatewayJWTKID(t, running.Namespace)
 	s.Require().NotEmpty(fx.jwtKID, "gateway JWT kid")
+
+	exists, err := s.driver.KeycloakClientExists(ctx, fx.ref.ClientID)
+	s.Require().NoError(err, "look up the gateway client")
+	s.Require().True(exists, "the gateway client exists before the backup")
+	fx.consoleClient, err = s.driver.KeycloakClientExists(ctx, consoleClientID(fx.ref.ClientID))
+	s.Require().NoError(err, "look up the console client")
+	s.Require().Containsf(fx.access, s.adminCreds().Username+"="+string(sdktypes.GatewayAccessRoleOwner), "the creator owns the gateway (access list %v)", fx.access)
+	s.assertOwnersUseGateway(t, fx, "before")
 	return fx
+}
+
+// consoleClientID is the console client ID provisioning derives from the
+// gateway client ID.
+func consoleClientID(gatewayClientID string) string {
+	return gatewayClientID + "-console"
+}
+
+// assertOwnersUseGateway checks that both owners, the creator and the
+// developer, get a gateway token carrying the owner roles from their role
+// bindings and list sandboxes with it.
+func (s *E2ESuite) assertOwnersUseGateway(t *testing.T, fx *backupFixture, suffix string) {
+	ctx := t.Context()
+	endpoint, err := gatewayEndpointFromRouteAddress(fx.gateway.RouteAddress)
+	s.Require().NoError(err, "derive the gateway endpoint from route_address")
+	for _, user := range []struct {
+		label string
+		creds driver.Credentials
+	}{{"owner", s.adminCreds()}, {"developer", s.devCreds()}} {
+		tok, err := s.driver.AcquireGatewayTokenWithRole(ctx, user.creds, fx.ref.ClientID, "openshell-admin")
+		s.Require().NoErrorf(err, "%s gateway token carries openshell-admin (%s)", user.label, suffix)
+		local := cliLocalName(fx.gateway.Namespace) + "-" + user.label + "-" + suffix
+		s.registerGatewayCLI(t, cliGatewayMetadata{
+			Name:            local,
+			GatewayEndpoint: endpoint,
+			IsRemote:        true,
+			AuthMode:        "oidc",
+			OIDCIssuer:      envOrDefault("E2E_OIDC_ISSUER", "https://keycloak.hypershell.localhost/realms/hypershell"),
+			OIDCClientID:    fx.ref.ClientID,
+			GatewayInsecure: gatewayTLSInsecure(s.driver.Name()),
+		}, tok.AccessToken)
+		s.Require().NoErrorf(pollNoCtx(2*time.Minute, 5*time.Second, func() bool {
+			_, cliErr := s.cli(t, local, "sandbox", "list")
+			return cliErr == nil
+		}), "the %s lists sandboxes on the gateway (%s)", user.label, suffix)
+	}
 }
 
 // registerServiceAccountCLI mints a token with the fixture service account's
@@ -331,8 +378,7 @@ func (s *E2ESuite) runBackup(t *testing.T, padmin apiFn, fx *backupFixture) *sdk
 	}
 	for _, name := range []string{
 		backupcontract.ItemRecord, backupcontract.ItemRoleBindings, backupcontract.ItemServiceAccounts,
-		backupcontract.ItemKeycloakClients, backupcontract.ItemDatabase,
-		backupcontract.ItemProviderSecrets,
+		backupcontract.ItemDatabase, backupcontract.ItemProviderSecrets,
 	} {
 		item, ok := items[name]
 		s.Require().Truef(ok, "manifest lists item %s (items %v)", name, last.Manifest.Items)
@@ -340,6 +386,8 @@ func (s *E2ESuite) runBackup(t *testing.T, padmin apiFn, fx *backupFixture) *sdk
 	}
 	_, hasJWTKey := items["jwt-key"]
 	s.Assert().False(hasJWTKey, "the JWT signing key is not backed up")
+	_, hasClients := items["keycloak-clients"]
+	s.Assert().False(hasClients, "the gateway and console Keycloak clients are not backed up")
 	// The mount may also hold entries the gateway wrote itself, so the count is
 	// at least the entries this step wrote.
 	s.Assert().GreaterOrEqual(items[backupcontract.ItemProviderSecrets].EntryCount, int64(backupProviderSecrets),
@@ -470,13 +518,24 @@ func (s *E2ESuite) assertCorruptedBackupRejected(t *testing.T, padmin apiFn, fx 
 }
 
 // assertRestoredState compares the restored gateway with the fixture.
-// Verifies: GTW-BKP-12.01
+// Verifies: GTW-BKP-12.01, GTW-BKP-11.04
 func (s *E2ESuite) assertRestoredState(t *testing.T, fx *backupFixture, restore *sdktypes.GatewayRestore) {
 	ctx := t.Context()
 	running := s.waitBackupGatewayRunning(t, fx.gateway.ID)
 	s.Assert().Equal(fx.gateway.Namespace, running.Namespace, "same namespace")
 	s.Assert().Equal(fx.gateway.RouteAddress, running.RouteAddress, "same hostname")
 	s.Assert().Equal(fx.ref.ClientID, s.requireGatewayClientID(running), "same Keycloak client ID")
+	// The gateway and console clients are not backed up: the restore creates
+	// the gateway client and normal provisioning the console client, both with
+	// the IDs derived from the gateway ID (GTW-BKP-05). The owners' roles come
+	// back from their role bindings through the OIDC Role Bridge.
+	exists, err := s.driver.KeycloakClientExists(ctx, fx.ref.ClientID)
+	s.Require().NoError(err, "look up the restored gateway client")
+	s.Assert().True(exists, "the gateway client exists with the derived ID")
+	exists, err = s.driver.KeycloakClientExists(ctx, consoleClientID(fx.ref.ClientID))
+	s.Require().NoError(err, "look up the restored console client")
+	s.Assert().Equal(fx.consoleClient, exists, "the console client exists with the derived ID when the environment deploys a console")
+	s.assertOwnersUseGateway(t, fx, "after")
 	// The JWT signing key is not backed up: OpenShell's certificate generator
 	// creates a new one for the restored gateway (GTW-BKP-05).
 	restoredKID := s.gatewayJWTKID(t, running.Namespace)

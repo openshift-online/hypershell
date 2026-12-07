@@ -341,7 +341,7 @@ func TestVaultClientHTTP(t *testing.T) {
 func TestConfigFromEnv(t *testing.T) {
 	env := map[string]string{
 		EnvMode: "restore", EnvNamespace: "openshell-a", EnvVaultAddress: "https://v", EnvVaultTokenFile: "/t",
-		EnvGatewayID: "gw-1", EnvBackupID: "bk-1", EnvItem: "provider-secrets", EnvFormatVersion: "2",
+		EnvGatewayID: "gw-1", EnvBackupID: "bk-1", EnvItem: "provider-secrets", EnvFormatVersion: "3",
 		EnvObjectURLFile: "/u", EnvKEKProvider: "secret", EnvKEKFile: "/k",
 		EnvExpectCiphertextSize: "10", EnvExpectCiphertextSHA256: "aa", EnvExpectSHA256: "bb", EnvExpectEntryCount: "3", EnvWrappedKey: "w",
 	}

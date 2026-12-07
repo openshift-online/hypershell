@@ -59,10 +59,17 @@ You can restore a backup only when all of these conditions are true:
 - The gateway of the backup is deleted, and its deletion is finalized.
 - No other restore of the same gateway is in progress.
 
-The restored gateway keeps its gateway ID, namespace, Keycloak client IDs,
-service-account credentials, and provider secrets. It gets a new JWT signing
-key: the backup does not hold the key, because every token the gateway signs
-is short-lived and is minted again with the new key.
+The restored gateway keeps its gateway ID, namespace, gateway and console
+Keycloak client IDs, service-account credentials, and provider secrets. It gets
+a new JWT signing key: the backup does not hold the key, because every token the
+gateway signs is short-lived and is minted again with the new key.
+
+The backup does not hold the gateway and console Keycloak clients either: their
+client IDs derive from the gateway ID. The restore creates the gateway client
+before it recreates the service-account clients, which need the gateway
+client's roles. Normal provisioning then creates the console client with a new
+secret, as for a new gateway. Users get their gateway roles back from their
+restored role bindings a short time after the gateway is provisioned.
 
 1. Delete the gateway, if it still exists. Wait until its deletion is finalized. The
    restore create returns `409 Conflict` while the deletion is not finalized.
@@ -89,7 +96,7 @@ is short-lived and is minted again with the new key.
    `Succeeded` or `Failed`.
    - In `Restoring`, `completed_steps` shows how many of the 5 restore steps are
      complete: namespace, Vault mount and provider secrets, database,
-     Keycloak clients, and service accounts.
+     gateway Keycloak client, and service accounts.
    - In `Checking`, the checks must pass within 15 minutes of
      `checking_started_at`.
 4. When the phase is `Succeeded`, examine `checks`. Every check must show
@@ -234,7 +241,7 @@ nothing. The gateway stays deleted.
 | Check in the message | Cause | Action |
 |---|---|---|
 | `manifest: incomplete backup: the manifest does not exist` | The backup has no manifest. | Use another backup. |
-| `manifest: unsupported format_version` | The backup was written by a release that this controller cannot read. Format version 1 backups, which held the JWT signing key, are not supported. | Restore with a controller of a matching release, or take a new backup. |
+| `manifest: unsupported format_version` | The backup was written by a release that this controller cannot read. Format version 1 backups, which held the JWT signing key, and format version 2 backups, which held the gateway and console Keycloak clients, are not supported. | Restore with a controller of a matching release, or take a new backup. |
 | `storage key of item <item>` | The manifest points at an object of another gateway, backup, or item. | Treat the bucket as tampered with. Use another backup. |
 | `object of item <item>`, `ciphertext of item <item>` | An object is missing or its size or digest is wrong. | Treat the object as corrupted. Use another backup. |
 | `unwrap data key of item <item>`, `decrypt of item <item>` | The KEK cannot open the item, or the item belongs to another context. | Make sure that the controller uses the same root keys as the cluster that took the backup. Otherwise use another backup. |
@@ -262,6 +269,6 @@ pass within 15 minutes. Examine the `detail` of each check in `checks`:
 | Check | What to examine |
 |---|---|
 | `deployed`, `healthy` | The gateway's `GatewayDeployed` condition and its health. |
-| `keycloak-clients` | The gateway and console clients in the Keycloak realm. |
+| `gateway-clients` | The gateway client and, when the cluster deploys a console, the console client in the Keycloak realm. The detail names a missing client. A missing console client means gateway provisioning did not finish: examine the gateway's `IdentityProviderReady` and `GatewayDeployed` conditions and the controller log. |
 | `service-accounts` | Each restored account's client and its workspace grants. |
 | `sandboxes-listed` | The `sandboxes` list, and running sandboxes on the gateway when `rebuild_sandboxes` is `none`. |

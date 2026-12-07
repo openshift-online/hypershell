@@ -26,21 +26,17 @@ type Cluster interface {
 	EnsureNamespace(ctx context.Context, namespace string) error
 }
 
-// Keycloak reads and recreates the gateway's Keycloak clients.
+// Keycloak reads and recreates the gateway's Keycloak clients. The console
+// client is neither backed up nor restored: normal provisioning creates it
+// with a new secret (GTW-BKP-05).
 type Keycloak interface {
 	ClientExists(ctx context.Context, clientID string) (bool, error)
-	// ConsoleClientSecret returns the console client's secret, or found=false
-	// when the gateway has no console client.
-	ConsoleClientSecret(ctx context.Context, consoleClientID string) (secret string, found bool, err error)
 	// ServiceAccountClientSecret reads a service-account client's secret by
 	// UUID, or by client ID when the UUID is unknown.
 	ServiceAccountClientSecret(ctx context.Context, clientUUID, clientID string) (string, error)
 	// EnsureGatewayClient creates the gateway client with clientID unless it
 	// exists.
 	EnsureGatewayClient(ctx context.Context, clientID string) error
-	// EnsureConsoleClient creates the console client with its backed-up
-	// secret unless it exists.
-	EnsureConsoleClient(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret string) error
 	// ServiceAccountSubject returns the subject Keycloak assigned to a
 	// service-account client, or found=false when the client is missing.
 	ServiceAccountSubject(ctx context.Context, clientID string) (subject string, found bool, err error)

@@ -11,17 +11,16 @@ import (
 )
 
 // FormatVersion is the manifest format_version this release writes and reads
-// (GTW-BKP-05). Version 1 also held a jwt-key item; version 2 drops it, and a
-// restore refuses a version 1 manifest with an unsupported format_version
-// error.
-const FormatVersion = 2
+// (GTW-BKP-05). Version 1 also held a jwt-key item and version 2 a
+// keycloak-clients item; version 3 holds neither, and a restore refuses an
+// older manifest with an unsupported format_version error.
+const FormatVersion = 3
 
 // Item names (GTW-BKP-05).
 const (
 	ItemRecord          = "record"
 	ItemRoleBindings    = "role-bindings"
 	ItemServiceAccounts = "service-accounts"
-	ItemKeycloakClients = "keycloak-clients"
 	ItemDatabase        = "database"
 	ItemProviderSecrets = "provider-secrets"
 )
@@ -114,13 +113,6 @@ type ServiceAccountItem struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
-// KeycloakClient is one entry of the keycloak-clients item (GTW-BKP-05).
-type KeycloakClient struct {
-	Kind         string `json:"kind"` // "gateway" or "console"
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret"`
-}
-
 // ProviderSecretEntry is one entry of the provider-secrets item, sealed by the
 // backup agent: its path under the mount and the data of its latest version.
 type ProviderSecretEntry struct {
@@ -133,7 +125,7 @@ const (
 	CheckDeployed        = "deployed"
 	CheckHealthy         = "healthy"
 	CheckDatabase        = "database"
-	CheckKeycloakClients = "keycloak-clients"
+	CheckGatewayClients  = "gateway-clients"
 	CheckProviderSecrets = "provider-secrets"
 	CheckServiceAccounts = "service-accounts"
 	CheckSandboxesListed = "sandboxes-listed"

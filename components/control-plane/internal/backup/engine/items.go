@@ -23,7 +23,6 @@ var controllerItems = []string{
 	backupcontract.ItemRecord,
 	backupcontract.ItemRoleBindings,
 	backupcontract.ItemServiceAccounts,
-	backupcontract.ItemKeycloakClients,
 	backupcontract.ItemDatabase,
 }
 
@@ -179,7 +178,6 @@ type loadedBackup struct {
 	record          *gatewayRecord
 	roleBindings    []byte
 	serviceAccounts serviceAccountsItem
-	keycloakClients []backupcontract.KeycloakClient
 	db              *gatewaydb.Dump
 	providerSecrets backupcontract.ManifestItem
 }
@@ -302,9 +300,6 @@ func loadBackup(ctx context.Context, store backup.ObjectStore, kek backup.KEK, g
 	if err := json.Unmarshal(plain[backupcontract.ItemServiceAccounts], &lb.serviceAccounts); err != nil {
 		return nil, &verifyError{check: "decode", item: backupcontract.ItemServiceAccounts, err: errors.New("not valid JSON")}
 	}
-	if err := json.Unmarshal(plain[backupcontract.ItemKeycloakClients], &lb.keycloakClients); err != nil {
-		return nil, &verifyError{check: "decode", item: backupcontract.ItemKeycloakClients, err: errors.New("not valid JSON")}
-	}
 	lb.db = &gatewaydb.Dump{}
 	if err := json.Unmarshal(plain[backupcontract.ItemDatabase], lb.db); err != nil {
 		return nil, &verifyError{check: "decode", item: backupcontract.ItemDatabase, err: errors.New("not valid JSON")}
@@ -312,30 +307,23 @@ func loadBackup(ctx context.Context, store backup.ObjectStore, kek backup.KEK, g
 	return lb, nil
 }
 
-// clientByKind returns the backed-up Keycloak client of kind, if any.
-func (lb *loadedBackup) clientByKind(kind string) (backupcontract.KeycloakClient, bool) {
-	for _, c := range lb.keycloakClients {
-		if c.Kind == kind {
-			return c, true
-		}
+// restoredClientIDs lists every Keycloak client ID the restored gateway gets
+// back: the gateway client and the console client, whose IDs derive from the
+// gateway ID through the record, every backed-up service-account client, and
+// the bootstrap admin. Any of them left on the destination blocks the restore
+// (GTW-BKP-10 step 6).
+func (lb *loadedBackup) restoredClientIDs(gatewayID string) ([]string, error) {
+	clientID, err := gatewayClientID(gatewayID, lb.record)
+	if err != nil {
+		return nil, err
 	}
-	return backupcontract.KeycloakClient{}, false
-}
-
-// backedUpClientIDs lists every Keycloak client ID a restore recreates, plus
-// the bootstrap admin, which provisioning recreates; any of them left on the
-// destination blocks the restore (GTW-BKP-10 step 6).
-func (lb *loadedBackup) backedUpClientIDs(gatewayID string) []string {
-	var ids []string
-	for _, c := range lb.keycloakClients {
-		ids = append(ids, c.ClientID)
-	}
+	ids := []string{clientID, gateway.ConsoleClientIDFor(clientID)}
 	for _, a := range lb.serviceAccounts.Accounts {
 		if a.ClientID != "" {
 			ids = append(ids, a.ClientID)
 		}
 	}
-	return append(ids, bootstrapAdminClientID(gatewayID))
+	return append(ids, bootstrapAdminClientID(gatewayID)), nil
 }
 
 // itemSummary converts manifest items to the record's summary form, which

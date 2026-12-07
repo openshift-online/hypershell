@@ -256,7 +256,11 @@ func (e *RestoreEngine) checkLeftovers(ctx context.Context, run *restoreRun) err
 	} else if exists {
 		return &verifyError{check: "leftover", err: fmt.Errorf("database %s still exists", gateway.GatewayDatabaseRole(gatewayID))}
 	}
-	for _, clientID := range run.lb.backedUpClientIDs(gatewayID) {
+	clientIDs, err := run.lb.restoredClientIDs(gatewayID)
+	if err != nil {
+		return &verifyError{check: "decode", item: backupcontract.ItemRecord, err: err}
+	}
+	for _, clientID := range clientIDs {
 		exists, err := e.Keycloak.ClientExists(ctx, clientID)
 		if err != nil {
 			return fmt.Errorf("check leftover Keycloak client: %w", err)
@@ -427,29 +431,18 @@ func (e *RestoreEngine) stepDatabase(ctx context.Context, run *restoreRun, gw *p
 	return e.Database.Load(ctx, run.r.GetGatewayId(), run.lb.db)
 }
 
-// stepKeycloak is step 4: the gateway and console clients with the backed-up
-// client IDs and secrets and redirect URIs for the destination hostname.
+// stepKeycloak is step 4: the gateway client, with the client ID derived from
+// the gateway ID. Nothing comes from the backup: the client is public and has
+// no secret. It is created before step 5 because service-account provisioning
+// grants each account the gateway client's roles. The console client, with a
+// new secret, comes from normal provisioning after the hold is released
+// (GTW-BKP-05, GTW-BKP-11).
 func (e *RestoreEngine) stepKeycloak(ctx context.Context, run *restoreRun, gw *pb.Gateway) error {
-	gwClient, ok := run.lb.clientByKind("gateway")
-	if !ok {
-		return errors.New("the backup has no gateway client")
-	}
-	if err := e.Keycloak.EnsureGatewayClient(ctx, gwClient.ClientID); err != nil {
-		return err
-	}
-	console, ok := run.lb.clientByKind("console")
-	if !ok {
-		return nil
-	}
-	route, err := reconciler.EffectiveRouteConfig(gw)
+	clientID, err := reconciler.GatewayKeycloakClientID(run.r.GetGatewayId(), gw)
 	if err != nil {
-		return fmt.Errorf("route of the restored gateway: %w", err)
+		return fmt.Errorf("gateway client ID of the restored gateway: %w", err)
 	}
-	consoleURL, redirectURI, ok := gateway.ConsoleRedirectFor(gw.GetNamespace(), route)
-	if !ok {
-		return errors.New("the destination cluster has no console host (GATEWAY_API_BASE_DOMAIN is unset), so the backed-up console client cannot be recreated")
-	}
-	return e.Keycloak.EnsureConsoleClient(ctx, console.ClientID, gwClient.ClientID, redirectURI, consoleURL, console.ClientSecret)
+	return e.Keycloak.EnsureGatewayClient(ctx, clientID)
 }
 
 // stepServiceAccounts is step 5: the API server recreates each restored

@@ -146,9 +146,11 @@ func (e *BackupEngine) collect(ctx context.Context, b *pb.GatewayBackup) (*backu
 		// GTW-BKP-04: the message names the driver.
 		return nil, "provider-secrets", fmt.Errorf("the gateway uses credential driver %q; only Vault-backed gateways can be backed up, because provider secrets are read from the gateway's Vault mount", driver.Type)
 	}
-	clientID, err := gatewayClientID(gatewayID, rec)
-	if err != nil {
-		return nil, "keycloak-clients", err
+	// The gateway and console Keycloak clients are not backed up: a restore
+	// derives their client IDs from the record (GTW-BKP-05), so a record whose
+	// client identity cannot be derived fails the backup here.
+	if _, err := gatewayClientID(gatewayID, rec); err != nil {
+		return nil, "record", err
 	}
 
 	plain := map[string][]byte{
@@ -160,19 +162,6 @@ func (e *BackupEngine) collect(ctx context.Context, b *pb.GatewayBackup) (*backu
 			backup.Zero(p)
 		}
 	}()
-
-	clients := []backupcontract.KeycloakClient{{Kind: "gateway", ClientID: clientID}}
-	consoleID := gateway.ConsoleClientIDFor(clientID)
-	consoleSecret, found, err := e.Keycloak.ConsoleClientSecret(ctx, consoleID)
-	if err != nil {
-		return nil, "keycloak-clients", err
-	}
-	if found {
-		clients = append(clients, backupcontract.KeycloakClient{Kind: "console", ClientID: consoleID, ClientSecret: consoleSecret})
-	}
-	if plain[backupcontract.ItemKeycloakClients], err = json.Marshal(clients); err != nil {
-		return nil, "keycloak-clients", err
-	}
 
 	accounts, err := parseSnapshotAccounts(snap.GetServiceAccountsJson())
 	if err != nil {

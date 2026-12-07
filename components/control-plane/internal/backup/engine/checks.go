@@ -12,6 +12,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/reconciler"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -108,25 +109,10 @@ func (e *RestoreEngine) evaluate(ctx context.Context, run *restoreRun) []backupc
 	checks = append(checks, backupcontract.Check{Name: backupcontract.CheckDatabase, Passed: true,
 		Detail: fmt.Sprintf("row counts of %d tables (%d rows) matched the backup when loaded", len(counts), rows)})
 
-	var missing []string
-	var clientErr error
-	for _, c := range run.lb.keycloakClients {
-		exists, err := e.Keycloak.ClientExists(ctx, c.ClientID)
-		if err != nil {
-			clientErr = err
-			break
-		}
-		if !exists {
-			missing = append(missing, c.ClientID)
-		}
-	}
-	switch {
-	case clientErr != nil:
-		checks = append(checks, fail(backupcontract.CheckKeycloakClients, clientErr))
-	case len(missing) > 0:
-		checks = append(checks, backupcontract.Check{Name: backupcontract.CheckKeycloakClients, Detail: "missing: " + strings.Join(missing, ", ")})
-	default:
-		checks = append(checks, backupcontract.Check{Name: backupcontract.CheckKeycloakClients, Passed: true})
+	if gwErr != nil {
+		checks = append(checks, fail(backupcontract.CheckGatewayClients, gwErr))
+	} else {
+		checks = append(checks, e.checkGatewayClients(ctx, gatewayID, gw))
 	}
 
 	// Step 2 fails unless the agent wrote exactly entry_count entries.
@@ -148,6 +134,39 @@ func (e *RestoreEngine) evaluate(ctx context.Context, run *restoreRun) []backupc
 	checks = append(checks, e.checkServiceAccounts(ctx, run, session, sessionErr))
 	checks = append(checks, e.checkSandboxesListed(ctx, run, session, sessionErr))
 	return checks
+}
+
+// checkGatewayClients passes when the gateway client and, when the destination
+// has a console host, the console client exist with the client IDs derived
+// from the gateway ID. Normal provisioning creates the console client, so the
+// checks running after the gateway is ready make this a cheap lookup
+// (GTW-BKP-14).
+func (e *RestoreEngine) checkGatewayClients(ctx context.Context, gatewayID string, gw *pb.Gateway) backupcontract.Check {
+	name := backupcontract.CheckGatewayClients
+	clientID, err := reconciler.GatewayKeycloakClientID(gatewayID, gw)
+	if err != nil {
+		return backupcontract.Check{Name: name, Detail: err.Error()}
+	}
+	ids := []string{clientID}
+	if route, err := reconciler.EffectiveRouteConfig(gw); err != nil {
+		return backupcontract.Check{Name: name, Detail: "route of the restored gateway: " + err.Error()}
+	} else if gateway.HasConsoleHost(gw.GetNamespace(), route) {
+		ids = append(ids, gateway.ConsoleClientIDFor(clientID))
+	}
+	var missing []string
+	for _, id := range ids {
+		exists, err := e.Keycloak.ClientExists(ctx, id)
+		if err != nil {
+			return backupcontract.Check{Name: name, Detail: err.Error()}
+		}
+		if !exists {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		return backupcontract.Check{Name: name, Detail: "missing: " + strings.Join(missing, ", ")}
+	}
+	return backupcontract.Check{Name: name, Passed: true, Detail: "present: " + strings.Join(ids, ", ")}
 }
 
 // checkServiceAccounts passes when every restored account's client exists, it

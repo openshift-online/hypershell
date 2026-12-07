@@ -12,10 +12,10 @@
 A platform administrator can take a manual, point-in-time backup of one gateway
 and restore it later onto the ManagedCluster it came from or onto another
 ManagedCluster of the same hub. A restored gateway keeps its gateway ID, so its
-namespace, its Vault mount name, and its Keycloak client IDs are the same as
-before. Its database, its role bindings, its service accounts, and its
-provider secrets come back, so its users, its sandboxes, and its automation work
-without being set up again.
+namespace, its Vault mount name, and its gateway and console Keycloak client
+IDs, which derive from the gateway ID, are the same as before. Its database,
+its role bindings, its service accounts, and its provider secrets come back, so
+its users, its sandboxes, and its automation work without being set up again.
 
 Two API kinds carry the work. `GatewayBackup` requests a backup of one gateway; the
 controller that owns the gateway writes the archive. `GatewayRestore` requests a
@@ -35,7 +35,7 @@ No control-plane process sees a provider secret in plaintext.
 | On-demand backup of one gateway on any IBM hub or spoke unit whose controller has a backup store configured | Scheduled backups and retention policy |
 | | Restore when the source cluster is lost and its deletion can never finalize (rebuild the cluster under the same spoke identity instead) |
 | Restore of a deleted gateway under its original ID, onto the source ManagedCluster or another ManagedCluster of the same hub | Restore while the source gateway still exists; restore as a copy under a new ID |
-| Gateway database, provider secrets, Keycloak clients, role bindings, service accounts, record snapshot, release metadata | Running sandbox processes and memory; sandbox volumes in operator workspace mode |
+| Gateway database, provider secrets, role bindings, service accounts and their Keycloak clients, record snapshot, release metadata | Running sandbox processes and memory; sandbox volumes in operator workspace mode |
 | Sandboxes rebuilt from their backed-up definitions through the gateway API, on request | Resuming running work (process checkpoint) |
 | Checks before and after restore, phase history, audit events | Restore across hubs; AWS clusters |
 | `hsctl` access through the generated kind commands | Self-service backup for gateway owners; web-console pages |
@@ -44,7 +44,7 @@ No control-plane process sees a provider secret in plaintext.
 
 ```
 Backup:  platform:admin -> GatewayBackup (API) -> owning controller
-           -> record, role bindings, service accounts, Keycloak clients
+           -> record, role bindings, service accounts with their client secrets
            -> gw_<id> in one read-only snapshot transaction
            -> backup agent Job in openshell-<id>: read the Vault mount, seal, upload
            -> controller seals its items, uploads them, writes the manifest last
@@ -54,8 +54,10 @@ Restore: platform:admin -> GatewayRestore (API, target resolved)
            -> destination controller: read manifest, unwrap, verify every item
            -> API reactivates the gateway under the same ID; provisioning is held
            -> namespace, Vault mount, backup agent writes secrets
-           -> gw_<id> schema, rows, sequences; Keycloak clients; service accounts
+           -> gw_<id> schema, rows, sequences; gateway client (derived ID);
+              service-account clients
            -> hold released: normal gateway provisioning adopts all of the above
+              and creates the console client with a new secret
            -> service-account workspace grants moved to the new subjects
            -> sandboxes listed from the backup; rebuilt only on request
            -> checks -> status Succeeded
@@ -237,17 +239,17 @@ credential driver SHALL fail with a message naming the driver.
 ### Requirement: GTW-BKP-05 -- Backup Contents and Manifest
 
 A backup SHALL contain exactly the items below. This table is the documented,
-versioned content of manifest `format_version` `2`. Format version `1` also held
-a `jwt-key` item; a restore SHALL reject a version `1` manifest as an unsupported
-`format_version` (GTW-BKP-10 step 1) rather than read it. No version `1` backup
-was taken in production.
+versioned content of manifest `format_version` `3`. Format version `1` also held
+a `jwt-key` item and format version `2` a `keycloak-clients` item; a restore
+SHALL reject a version `1` or `2` manifest as an unsupported `format_version`
+(GTW-BKP-10 step 1) rather than read it. No version `1` or `2` backup was taken
+in production.
 
 | Item | Sealed by | Content |
 |---|---|---|
 | `record` | controller | The Gateway record: `id`, `name`, `namespace`, placement selector and excluded selector, `target_bundle`, `deployed_bundle`, `oidc`, every user- and admin-writable field, and the gateway's owner |
 | `role-bindings` | controller | Every platform RoleBinding scoped to the gateway |
 | `service-accounts` | controller | Every OpenShellGatewayServiceAccount record of the gateway that is not revoked or being deleted, with its Keycloak client ID, client secret, and subject |
-| `keycloak-clients` | controller | The gateway client and the console client: client ID and client secret |
 | `database` | controller | The schema of database `gw_<gatewayID>` (tables, columns, defaults, constraints, indexes, and sequences) as DDL, every row of every table including the OpenShell migration history table, and the current value of every sequence, all read in one `REPEATABLE READ READ ONLY` transaction so the copy is consistent at one point in time |
 | `provider-secrets` | backup agent | Every entry under `openshell/provider-credentials/` in the gateway's Vault mount `openshell-gw/<namespace>`: its path and the data of its latest version |
 
@@ -258,8 +260,16 @@ inherited table, an extension, or a column with a non-default collation), the ba
 SHALL fail at the `database` step with a message naming each such object, rather than
 store a copy that would restore incompletely.
 
-These are not items, because provisioning recreates them:
+These are not items, because their identity derives from the gateway ID or
+provisioning recreates them:
 
+- the gateway Keycloak client, whose client ID derives from the gateway ID
+  (the persisted `oidc.client_id` of the `record` item) and which is public, so
+  it has no secret; the restore creates it (GTW-BKP-11 step 4);
+- the console Keycloak client, whose client ID derives from the gateway client
+  ID; normal provisioning creates it with a new secret and writes that secret to
+  Secret `openshell-console-oauth2` in the gateway namespace, the only place
+  that holds it;
 - users' client-role assignments on the gateway's Keycloak clients, derived from the
   restored RoleBindings by the role assignment lifecycle
   (`openshell-gateway-keycloak.spec.md`);
@@ -525,9 +535,11 @@ anything, in phase `Verifying`. It SHALL:
    bundle, the restore SHALL clear it and say so in the restore's `message`
    (`data-model.spec.md` PLAT-DATA-33);
 6. check that no leftover of the gateway exists on the destination: its namespace,
-   its Vault mount `openshell-gw/<namespace>`, database `gw_<gatewayID>`, every
-   Keycloak client with one of the backed-up client IDs, and the gateway bootstrap
-   admin client, which provisioning recreates. A deletion can finalize
+   its Vault mount `openshell-gw/<namespace>`, database `gw_<gatewayID>`, the
+   gateway and console Keycloak clients with the client IDs derived from the
+   gateway ID through the `record` item, every service-account client with a
+   backed-up client ID, and the gateway bootstrap admin client, which
+   provisioning recreates. A deletion can finalize
    while a namespace or a Keycloak client is handed to a recovery path
    (`gateway-deletion-finalization.spec.md` GTW-DEL-06).
 
@@ -555,9 +567,9 @@ unchanged. A missing manifest SHALL be reported as an incomplete backup.
 - WHEN a restore of its backup is verified
 - THEN the restore SHALL be `Failed` with a message naming the leftover client
 
-#### Scenario: GTW-BKP-10.04 -- A format version 1 backup is rejected without change
+#### Scenario: GTW-BKP-10.04 -- An older format version backup is rejected without change
 
-- GIVEN a backup whose manifest has `format_version` `1` and lists a `jwt-key` item
+- GIVEN a backup whose manifest has `format_version` `1` and lists a `jwt-key` item, or `format_version` `2` and lists a `keycloak-clients` item
 - WHEN a restore of it is verified
 - THEN the restore SHALL be `Failed` with a message naming the unsupported `format_version`
 - AND the gateway SHALL remain deleted, with nothing created on the destination
@@ -587,8 +599,9 @@ so it SHALL be the same as before the deletion.
 
 **Provisioning hold.** While a GatewayRestore of the gateway is in phase `Restoring`
 and steps 1-5 below are not complete, gateway reconciliation SHALL hold provisioning
-of that gateway: it SHALL NOT create its database, its Keycloak clients, or its
-workload (`gateway-deletion-finalization.spec.md` GTW-DEL-12).
+of that gateway: it SHALL NOT create its database, its gateway or console Keycloak
+client, or its workload (`gateway-deletion-finalization.spec.md` GTW-DEL-12). Only
+the restore steps create resources of the gateway while it is held.
 
 The destination controller SHALL then:
 
@@ -601,8 +614,12 @@ The destination controller SHALL then:
 3. provision database `gw_<gatewayID>` and its login role on its cluster's gateway
    database server (`openshell-gateway-database.spec.md`), apply the backed-up
    schema, load every row, and set every sequence to its backed-up value;
-4. create the gateway and console Keycloak clients with the client IDs and secrets
-   from the `keycloak-clients` item and redirect URIs for the destination hostname;
+4. create the gateway Keycloak client, with its client roles and mappers, under
+   the client ID derived from the gateway ID (the reactivated gateway's
+   `oidc.client_id`). Nothing comes from the backup: the client is public and has
+   no secret. It is created before step 5 because the service-account provisioner
+   grants each service account the gateway client's roles. The restore SHALL NOT
+   create the console client;
 5. call `GatewayRestoreService/RestoreServiceAccountClients(restore_id)`. The API
    server SHALL create each restored service account's Keycloak client through its
    service-account provisioner (`openshell-gateway-service-accounts.spec.md`), with
@@ -615,9 +632,16 @@ The destination controller SHALL then:
    GTW-BOOT-09.
 
 It SHALL then release the hold, and gateway reconciliation SHALL provision the
-gateway, adopting the database, Vault mount, and Keycloak clients
-created above rather than creating new ones. After the gateway is ready, the
-controller SHALL apply GTW-BKP-12 and GTW-BKP-13.
+gateway as for a new gateway, adopting the database, Vault mount, gateway client,
+and service-account clients created above rather than creating new ones. It
+creates the console client with a new secret and redirect URIs for the
+destination hostname, and writes the secret to Secret `openshell-console-oauth2`
+in the gateway namespace (`openshell-gateway-console.spec.md`). The OIDC Role Bridge assigns the
+users of the undeleted RoleBindings their gateway client roles
+(`openshell-gateway-keycloak.spec.md`): reactivation emits a create event for each
+binding, and an assignment that finds the gateway client missing is retried until
+provisioning creates it. After the gateway is ready, the controller SHALL apply
+GTW-BKP-12 and GTW-BKP-13.
 
 **Restart.** A controller that restarts during a restore SHALL resume it from the
 first incomplete step; every step SHALL be idempotent. A step that fails with a
@@ -640,7 +664,7 @@ defines for such a cluster.
 - GIVEN gateway G on cluster A was backed up, then deleted and finalized
 - WHEN G's backup is restored with `target_cluster` A
 - THEN G SHALL be live again under its original ID, namespace, and hostname
-- AND its Keycloak client IDs, service-account client IDs and secrets, and provider secrets SHALL equal those in the backup
+- AND its gateway and console client IDs SHALL equal those before the deletion, and its service-account client IDs and secrets and provider secrets SHALL equal those in the backup
 - AND its JWT `kid` SHALL be a new one, created when it was provisioned
 
 #### Scenario: GTW-BKP-11.02 -- Restore onto another cluster of the same hub
@@ -657,6 +681,15 @@ defines for such a cluster.
 - WHEN the controller receives the gateway's update event
 - THEN it SHALL NOT create database `gw_<gatewayID>` or the gateway workload
 - AND it SHALL provision the gateway after steps 1-5 complete
+
+#### Scenario: GTW-BKP-11.04 -- Users keep their access through the recreated clients
+
+- GIVEN gateway G whose owner O and developer D hold RoleBindings on it, backed up, then deleted and finalized
+- WHEN G's backup is restored
+- THEN the gateway client SHALL exist before the service-account clients are created
+- AND after provisioning, the gateway client and, where the destination has a console host, the console client SHALL exist under the client IDs derived from G's ID
+- AND the console client SHALL have a new secret, held only by Secret `openshell-console-oauth2` in G's namespace
+- AND O and D SHALL receive gateway tokens carrying the client roles of their bindings and use G with them
 
 ---
 
@@ -768,7 +801,7 @@ and record each check in `checks`:
 | `deployed` | The gateway's `GatewayDeployed` condition is `True` |
 | `healthy` | The gateway's health check passes (`openshell-gateway-health.spec.md`) |
 | `database` | The row count of each table, counted in the transaction that loads the rows (GTW-BKP-11 step 3), equals the count in the backup. The count is taken there because the gateway may change its own rows once it runs |
-| `keycloak-clients` | The gateway and console clients exist with the backed-up client IDs |
+| `gateway-clients` | The gateway client and, when the destination has a console host, the console client exist with the client IDs derived from the gateway ID. Normal provisioning has created the console client by the time the gateway is ready, so this is a lookup |
 | `provider-secrets` | The backup agent wrote exactly the manifest's entry count |
 | `service-accounts` | Every restored service account's client exists, its workspace grants were moved, and it is `ready` or `expired` (GTW-BKP-12) |
 | `sandboxes-listed` | Every sandbox in the backup is listed in `sandboxes`; when `rebuild_sandboxes` is `none`, none of them has been created on the restored gateway |
@@ -873,7 +906,8 @@ policy, so backup and restore run there
 through the same code paths as on IBM Cloud. The end-to-end suite SHALL cover:
 backup, delete, and restore onto the source cluster; restore onto a second cluster
 with `target_cluster`; provider secrets and a service account working after
-restore; rejection of a corrupted backup without change; and denial for a caller
+restore; the gateway and console clients recreated under their derived client
+IDs, and the gateway's owners using it after restore; rejection of a corrupted backup without change; and denial for a caller
 without `platform:admin`.
 
 #### Scenario: GTW-BKP-18.01 -- Backup and restore round trip in end-to-end
@@ -884,6 +918,7 @@ without `platform:admin`.
 - AND the database rows, role binding, and provider secret SHALL equal those before the backup
 - AND the gateway SHALL have a new JWT `kid`
 - AND the service account SHALL be able to use its workspace with its original client ID and secret
+- AND the gateway and console clients SHALL exist under the client IDs derived from the gateway ID, and the gateway's owners SHALL use the gateway with their restored roles
 
 ## Configuration Reference
 
@@ -898,6 +933,7 @@ See GTW-BKP-04 and GTW-BKP-06.
 | Provider secrets move through an in-namespace backup agent with its own root key | Only a gateway's own namespace can read its Vault mount. Running the copy inside that namespace keeps Vault's per-namespace isolation, an admission policy keeps the agent identity to the controller, and a separate root key keeps every control-plane identity from decrypting provider secrets. It needs no OpenShell change |
 | Pre-signed URLs for the agent | The agent can write or read exactly one object for a few minutes and holds no bucket credential |
 | Restore keeps the original gateway ID | The namespace, Vault mount name, client IDs, and RoleBindings follow from the ID |
+| Gateway and console Keycloak clients are not backed up | Their client IDs derive from the gateway ID, the gateway client is public and has no secret, and only Secret `openshell-console-oauth2` in the gateway namespace holds the console secret. The restore creates the gateway client before the service-account clients because service-account provisioning grants each account the gateway client's roles; the console client and its new secret come from normal provisioning, as for a new gateway; users' client roles come back from the undeleted RoleBindings through the OIDC Role Bridge. Service-account clients stay in the backup because callers outside the gateway hold their client IDs and secrets |
 | Restore only after deletion is finalized, then check for leftovers | Two live gateways cannot share an ID. Finalization guarantees the database is dropped, but a namespace or a Keycloak client can pass to a recovery path (GTW-DEL-06), so verification checks that none is left |
 | Service-account grants are moved to the new subject | Keycloak assigns a new service-account user to a recreated client; moving the grants through the gateway's workspace API keeps callers working without rewriting OpenShell data |
 | Sandboxes are rebuilt through the gateway API, on request | OpenShell does not recreate a stored sandbox's missing compute, and has no stopped create. Rebuilding through its public create API from the backed-up definition needs no OpenShell change and no rewrite of OpenShell data, and making it an explicit request keeps agents from repeating actions they already took |

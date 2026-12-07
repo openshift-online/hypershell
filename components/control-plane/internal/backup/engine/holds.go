@@ -38,7 +38,7 @@ var stepNames = [totalRestoreSteps + 1]string{
 	"namespace",
 	"Vault mount and provider secrets",
 	"database",
-	"Keycloak clients",
+	"gateway Keycloak client",
 	"service accounts",
 }
 

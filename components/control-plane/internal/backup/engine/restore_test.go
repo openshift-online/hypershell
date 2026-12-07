@@ -73,11 +73,17 @@ func TestRestoreOntoSourceClusterSucceeds(t *testing.T) {
 	if len(checksOf(t, r)) != 7 {
 		t.Fatalf("want 7 checks, got %d", len(checksOf(t, r)))
 	}
-	if h.keycloak.clients[testGatewayID+"-console"] != secretConsole {
-		t.Fatal("the console client must keep its backed-up secret")
+	// Step 4 creates the gateway client with the derived ID, before the
+	// service-account clients that need its roles; normal provisioning then
+	// creates the console client with a new secret.
+	if want := []string{testGatewayID, testGatewayID + "-console"}; strings.Join(h.keycloak.created, ",") != strings.Join(want, ",") {
+		t.Fatalf("created clients = %v, want %v", h.keycloak.created, want)
 	}
-	if !strings.HasPrefix(h.keycloak.consoleRU, "https://console-"+testNamespace+".apps.test") {
-		t.Fatalf("console redirect = %q, want the destination hostname", h.keycloak.consoleRU)
+	if got := h.keycloak.clients[testGatewayID+"-console"]; got != newConsoleSecret {
+		t.Fatal("the console client must get a new secret from normal provisioning, not the source's secret")
+	}
+	if c := checksOf(t, r)[backupcontract.CheckGatewayClients]; !strings.Contains(c.Detail, testGatewayID+"-console") {
+		t.Fatalf("gateway-clients check = %+v, want both clients named", c)
 	}
 	if h.db.loaded == nil || h.db.loaded.OpenShellMigration != 10 {
 		t.Fatal("the database dump must be loaded")
@@ -320,43 +326,53 @@ func TestBackupNewerThanDestinationOpenShellIsRejected(t *testing.T) {
 }
 
 // Verifies: GTW-BKP-10.03
+// The gateway and console client IDs derive from the gateway ID, so either
+// left on the destination blocks the restore although neither is backed up.
 func TestLeftoverKeycloakClientBlocksRestore(t *testing.T) {
-	h := backedUpAndDeleted(t)
-	h.keycloak.clients[testGatewayID+"-console"] = "orphan"
-	e := h.restoreEngine(testClusterA)
-	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
-		t.Fatal(err)
-	}
-	r := h.restores.last()
-	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), testGatewayID+"-console") {
-		t.Fatalf("restore = %s %q, want Failed naming the leftover client", r.GetPhase(), r.GetMessage())
-	}
-	if len(h.restores.reactivate) != 0 {
-		t.Fatal("the gateway must stay deleted")
+	for _, leftover := range []string{testGatewayID, testGatewayID + "-console", "hs-sa-1"} {
+		t.Run(leftover, func(t *testing.T) {
+			h := backedUpAndDeleted(t)
+			h.keycloak.clients[leftover] = "orphan"
+			e := h.restoreEngine(testClusterA)
+			if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+				t.Fatal(err)
+			}
+			r := h.restores.last()
+			if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "Keycloak client "+leftover+" still exists") {
+				t.Fatalf("restore = %s %q, want Failed naming the leftover client", r.GetPhase(), r.GetMessage())
+			}
+			if len(h.restores.reactivate) != 0 {
+				t.Fatal("the gateway must stay deleted")
+			}
+		})
 	}
 }
 
 // Verifies: GTW-BKP-10.04
-// A format_version 1 manifest still lists the jwt-key item, which this release
-// neither writes nor restores: the restore refuses it before it changes
-// anything.
-func TestFormatVersion1ManifestIsRejected(t *testing.T) {
-	h := backedUpAndDeleted(t)
-	rewriteManifest(t, h, func(m *backupcontract.Manifest) {
-		m.FormatVersion = 1
-		m.Items = append(m.Items, backupcontract.ManifestItem{
-			Name: "jwt-key", Type: "json", StorageKey: backupcontract.ItemKey(testGatewayID, testBackupID, "jwt-key"),
+// A format_version 1 manifest still lists the jwt-key item and a version 2
+// manifest the keycloak-clients item, which this release neither writes nor
+// restores: the restore refuses either before it changes anything.
+func TestOlderFormatVersionManifestIsRejected(t *testing.T) {
+	for version, item := range map[int]string{1: "jwt-key", 2: "keycloak-clients"} {
+		t.Run(item, func(t *testing.T) {
+			h := backedUpAndDeleted(t)
+			rewriteManifest(t, h, func(m *backupcontract.Manifest) {
+				m.FormatVersion = version
+				m.Items = append(m.Items, backupcontract.ManifestItem{
+					Name: item, Type: "json", StorageKey: backupcontract.ItemKey(testGatewayID, testBackupID, item),
+				})
+			})
+			e := h.restoreEngine(testClusterA)
+			if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+				t.Fatal(err)
+			}
+			r := h.restores.last()
+			if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), fmt.Sprintf("unsupported format_version %d", version)) {
+				t.Fatalf("restore = %s %q, want Failed naming the unsupported format_version", r.GetPhase(), r.GetMessage())
+			}
+			assertNothingChanged(t, h)
 		})
-	})
-	e := h.restoreEngine(testClusterA)
-	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
-		t.Fatal(err)
 	}
-	r := h.restores.last()
-	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), "unsupported format_version 1") {
-		t.Fatalf("restore = %s %q, want Failed naming the unsupported format_version", r.GetPhase(), r.GetMessage())
-	}
-	assertNothingChanged(t, h)
 }
 
 func TestMissingManifestIsAnIncompleteBackup(t *testing.T) {
@@ -418,12 +434,14 @@ func TestRestoreResumesAtFirstIncompleteStep(t *testing.T) {
 	h.db.onProvision = func() {
 		_, heldDuringDatabase, _ = h.hold.Held(context.Background(), testGatewayID)
 	}
+	provision := h.queue.onReact
 	h.queue.onReact = func() {
 		if _, held, _ := h.hold.Held(context.Background(), testGatewayID); !held {
 			h.gateways.mu.Lock()
 			h.gateways.gw = testGateway("Running")
 			h.gateways.mu.Unlock()
 		}
+		provision()
 	}
 	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
 		t.Fatal(err)
@@ -692,7 +710,7 @@ func TestChecksTimeOutFromCheckingStartedAt(t *testing.T) {
 	h2.restores.record.CompletedSteps = totalRestoreSteps
 	h2.restores.record.CheckingStartedAt = timestamppb.New(h2.now.Add(-time.Hour))
 	h2.gateways.gw = testGateway("Running")
-	// A check that cannot pass: the Keycloak clients are missing.
+	// A check that cannot pass: the gateway and console clients are missing.
 	if err := e2.Handle(t.Context(), restoreEvent()); err != nil {
 		t.Fatal(err)
 	}
@@ -711,14 +729,14 @@ func TestRestoreRetriesServiceAccountClients(t *testing.T) {
 	e := h.restoreEngine(testClusterA)
 	calls := 0
 	created := h.restores.onRestore
-	h.restores.onRestore = func() {
+	h.restores.onRestore = func() bool {
 		calls++
 		if calls == 1 {
 			h.restores.accounts = []*pb.RestoredServiceAccount{{Id: "sa-1", OldSubject: "old-subject", Status: "error"}}
-			return
+			return true
 		}
 		h.restores.accounts = []*pb.RestoredServiceAccount{{Id: "sa-1", OldSubject: "old-subject", NewSubject: "new-subject", Status: "restoring"}}
-		created()
+		return created()
 	}
 	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
 		t.Fatal(err)
@@ -728,5 +746,70 @@ func TestRestoreRetriesServiceAccountClients(t *testing.T) {
 	}
 	if r := h.restores.last(); r.GetPhase() != RestorePhaseSucceeded {
 		t.Fatalf("restore = %s %q", r.GetPhase(), r.GetMessage())
+	}
+}
+
+// Verifies: GTW-BKP-11.04
+// Step 4 creates only the gateway client, before step 5, because the
+// service-account provisioner grants each account the gateway client's
+// roles; the console client does not exist until normal provisioning runs.
+func TestRestoreCreatesGatewayClientBeforeServiceAccounts(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	provision := h.restores.onRestore
+	var gatewayClient, consoleClient bool
+	h.restores.onRestore = func() bool {
+		h.keycloak.mu.Lock()
+		_, gatewayClient = h.keycloak.clients[testGatewayID]
+		_, consoleClient = h.keycloak.clients[testGatewayID+"-console"]
+		h.keycloak.mu.Unlock()
+		return provision()
+	}
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	if !gatewayClient || consoleClient {
+		t.Fatalf("at step 5: gateway client %v, console client %v; want only the gateway client", gatewayClient, consoleClient)
+	}
+	if r := h.restores.last(); r.GetPhase() != RestorePhaseSucceeded {
+		t.Fatalf("restore = %s %q", r.GetPhase(), r.GetMessage())
+	}
+}
+
+// Verifies: GTW-BKP-14.01
+// The gateway-clients check fails while the console client normal
+// provisioning should have created is missing.
+func TestGatewayClientsCheckNeedsTheConsoleClient(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	e := h.restoreEngine(testClusterA)
+	h.queue.onReact = nil
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseFailed || !strings.Contains(r.GetMessage(), backupcontract.CheckGatewayClients) {
+		t.Fatalf("restore = %s %q, want Failed by the gateway-clients check", r.GetPhase(), r.GetMessage())
+	}
+	if c := checksOf(t, r)[backupcontract.CheckGatewayClients]; c.Passed || !strings.Contains(c.Detail, "missing: "+testGatewayID+"-console") {
+		t.Fatalf("gateway-clients check = %+v, want the console client missing", c)
+	}
+}
+
+// A destination without a console host deploys no console, so the restore
+// needs and checks only the gateway client.
+func TestRestoreWithoutConsoleHostSucceeds(t *testing.T) {
+	h := backedUpAndDeleted(t)
+	t.Setenv("GATEWAY_API_BASE_DOMAIN", "")
+	e := h.restoreEngine(testClusterA)
+	h.queue.onReact = nil
+	if err := e.Handle(t.Context(), restoreEvent()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.restores.last()
+	if r.GetPhase() != RestorePhaseSucceeded {
+		t.Fatalf("restore = %s %q", r.GetPhase(), r.GetMessage())
+	}
+	if c := checksOf(t, r)[backupcontract.CheckGatewayClients]; !c.Passed || c.Detail != "present: "+testGatewayID {
+		t.Fatalf("gateway-clients check = %+v, want only the gateway client", c)
 	}
 }

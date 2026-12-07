@@ -3,7 +3,6 @@ package keycloak
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1141,34 +1140,8 @@ func (c *Client) doRequestRaw(ctx context.Context, method, path string, body []b
 // web console, wires it to the given gateway client for audience and role
 // mappers, and returns the new client's UUID and generated client secret.
 func (c *Client) ProvisionConsoleClient(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin string) (clientUUID string, clientSecret string, err error) {
-	return c.provisionConsoleClient(ctx, consoleClientID, gatewayClientID, redirectURI, webOrigin, "")
-}
-
-// ProvisionConsoleClientWithSecret creates the console client like
-// ProvisionConsoleClient, but with the given client secret, so a restored
-// gateway keeps its backed-up console credential
-// (gateway-backup-restore.spec.md GTW-BKP-11 step 4). The secret is never
-// logged.
-func (c *Client) ProvisionConsoleClientWithSecret(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret string) (string, error) {
-	if secret == "" {
-		return "", fmt.Errorf("console client %s: a restored console client needs its backed-up secret", consoleClientID)
-	}
-	clientUUID, actual, err := c.provisionConsoleClient(ctx, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret)
-	if err != nil {
-		return "", err
-	}
-	if subtle.ConstantTimeCompare([]byte(actual), []byte(secret)) != 1 {
-		if rollbackErr := c.deleteClientByUUID(ctx, clientUUID); rollbackErr != nil {
-			return "", fmt.Errorf("keycloak did not keep the console client %s secret, and deleting the client failed: %w", consoleClientID, rollbackErr)
-		}
-		return "", fmt.Errorf("keycloak did not keep the console client %s secret", consoleClientID)
-	}
-	return clientUUID, nil
-}
-
-func (c *Client) provisionConsoleClient(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret string) (clientUUID string, clientSecret string, err error) {
 	slog.InfoContext(ctx, "Creating confidential Keycloak console client", "client_id", consoleClientID, "realm", c.realm)
-	clientUUID, err = c.createConsoleClient(ctx, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret)
+	clientUUID, err = c.createConsoleClient(ctx, consoleClientID, gatewayClientID, redirectURI, webOrigin)
 	if err != nil {
 		return "", "", fmt.Errorf("create console keycloak client: %w", err)
 	}
@@ -1277,7 +1250,7 @@ func (c *Client) GatewayClientSynced(ctx context.Context, clientID string) (bool
 	return true, nil
 }
 
-func (c *Client) createConsoleClient(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret string) (string, error) {
+func (c *Client) createConsoleClient(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin string) (string, error) {
 	payload := map[string]interface{}{
 		"clientId":                  consoleClientID,
 		"name":                      consoleClientID,
@@ -1294,9 +1267,6 @@ func (c *Client) createConsoleClient(ctx context.Context, consoleClientID, gatew
 		"defaultClientScopes": []string{
 			"profile", "email", "roles", "web-origins", "acr",
 		},
-	}
-	if secret != "" {
-		payload["secret"] = secret
 	}
 
 	body, _ := json.Marshal(payload)

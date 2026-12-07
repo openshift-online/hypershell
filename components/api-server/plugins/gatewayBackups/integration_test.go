@@ -160,7 +160,7 @@ func TestGatewayBackupStatusAndSnapshotOverGRPC(t *testing.T) {
 	Expect(bindings[0]["gateway_id"]).To(Equal(gatewayID))
 	Expect(snapshot.GetServiceAccountsJson()).To(Equal("[]"))
 
-	manifest := `{"format_version":2,"deployed_bundle":"b1","openshell_migration":9,"object_prefix":"gateways/x/y","items":[{"name":"record","type":"json","size":10,"sha256":"aa","ciphertext_size":38,"ciphertext_sha256":"bb"}]}`
+	manifest := `{"format_version":3,"deployed_bundle":"b1","openshell_migration":9,"object_prefix":"gateways/x/y","items":[{"name":"record","type":"json","size":10,"sha256":"aa","ciphertext_size":38,"ciphertext_sha256":"bb"}]}`
 	updated, err := bc.UpdateGatewayBackupStatus(ctx, &pb.UpdateGatewayBackupStatusRequest{Id: backup.ID, Phase: gatewayBackups.PhaseSucceeded, ManifestJson: &manifest})
 	Expect(err).NotTo(HaveOccurred())
 	Expect(updated.GetGatewayBackup().GetPhase()).To(Equal(gatewayBackups.PhaseSucceeded))

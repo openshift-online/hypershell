@@ -50,18 +50,6 @@ func (k *KeycloakClients) ClientExists(ctx context.Context, clientID string) (bo
 	return uuid != "", nil
 }
 
-func (k *KeycloakClients) ConsoleClientSecret(ctx context.Context, consoleClientID string) (string, bool, error) {
-	secret, err := k.Gateway.GetConsoleClientSecret(ctx, consoleClientID)
-	var notFound *keycloak.ClientNotFoundError
-	if errors.As(err, &notFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("read console client %s secret: %w", consoleClientID, err)
-	}
-	return secret, true, nil
-}
-
 func (k *KeycloakClients) ServiceAccountClientSecret(ctx context.Context, clientUUID, clientID string) (string, error) {
 	if clientUUID == "" {
 		uuid, err := k.ServiceAccounts.LookupClientUUID(ctx, clientID)
@@ -87,19 +75,6 @@ func (k *KeycloakClients) EnsureGatewayClient(ctx context.Context, clientID stri
 	}
 	if _, err := k.Gateway.ProvisionGatewayClient(ctx, clientID); err != nil {
 		return fmt.Errorf("create gateway client %s: %w", clientID, err)
-	}
-	return nil
-}
-
-func (k *KeycloakClients) EnsureConsoleClient(ctx context.Context, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret string) error {
-	exists, err := k.ClientExists(ctx, consoleClientID)
-	if err != nil || exists {
-		// An existing console client is reconciled (redirect URIs, mappers)
-		// by normal provisioning after the hold is released.
-		return err
-	}
-	if _, err := k.Gateway.ProvisionConsoleClientWithSecret(ctx, consoleClientID, gatewayClientID, redirectURI, webOrigin, secret); err != nil {
-		return fmt.Errorf("create console client %s: %w", consoleClientID, err)
 	}
 	return nil
 }

@@ -77,8 +77,8 @@ func TestOpenRejectsAnItemMovedToAnotherContext(t *testing.T) {
 			t.Errorf("%s: Open error = %v, want ErrIntegrity", name, err)
 		}
 	}
-	if got := string(own.AAD()); got != "2|gw-1|bk-1|record" {
-		t.Fatalf("AAD = %q, want 2|gw-1|bk-1|record", got)
+	if got := string(own.AAD()); got != "3|gw-1|bk-1|record" {
+		t.Fatalf("AAD = %q, want 3|gw-1|bk-1|record", got)
 	}
 	if err := (ItemBinding{FormatVersion: 1, GatewayID: "gw-1", Item: "record"}).Validate(); err == nil {
 		t.Fatal("a binding without a backup ID must not validate")

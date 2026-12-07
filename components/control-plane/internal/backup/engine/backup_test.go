@@ -100,7 +100,7 @@ func TestBackupWritesEveryItemThenTheManifest(t *testing.T) {
 	if err := json.Unmarshal([]byte(u.GetManifestJson()), &summary); err != nil {
 		t.Fatalf("manifest summary: %v", err)
 	}
-	if summary.FormatVersion != 2 || summary.OpenShellMigration != 10 || len(summary.Items) != 6 {
+	if summary.FormatVersion != 3 || summary.OpenShellMigration != 10 || len(summary.Items) != 5 {
 		t.Fatalf("summary = %+v", summary)
 	}
 	if strings.Contains(u.GetManifestJson(), "wrapped_key") {
@@ -113,6 +113,9 @@ func TestBackupWritesEveryItemThenTheManifest(t *testing.T) {
 	for _, it := range manifest.Items {
 		if it.Name == "jwt-key" {
 			t.Error("the JWT signing key must not be backed up")
+		}
+		if it.Name == "keycloak-clients" {
+			t.Error("the gateway and console Keycloak clients must not be backed up")
 		}
 		if it.WrappedKey == "" || it.Algorithm != backupcontract.AlgorithmAES256GCM {
 			t.Errorf("item %s lacks a wrapped key or algorithm", it.Name)

@@ -32,10 +32,13 @@ const (
 	testClusterA  = "cluster-a"
 	testClusterB  = "cluster-b"
 
-	secretConsole   = "console-secret-value"
-	secretAccount   = "account-secret-value"
-	secretRowValue  = "row-secret-value"
-	secretProviderV = "provider-secret-value"
+	secretConsole = "console-secret-value"
+	// newConsoleSecret is the secret normal provisioning gives the console
+	// client it creates for a restored gateway.
+	newConsoleSecret = "new-console-secret-value"
+	secretAccount    = "account-secret-value"
+	secretRowValue   = "row-secret-value"
+	secretProviderV  = "provider-secret-value"
 )
 
 // --- API fakes ---
@@ -122,8 +125,10 @@ type fakeRestores struct {
 	complete   []*pb.CompleteRestoredServiceAccountsRequest
 	accounts   []*pb.RestoredServiceAccount
 	onReact    func()
-	onRestore  func()
-	reactErr   error
+	// onRestore stands in for the API server's service-account provisioner;
+	// returning false reports every account in error.
+	onRestore func() bool
+	reactErr  error
 }
 
 func (f *fakeRestores) GetGatewayRestore(context.Context, *pb.GetGatewayRestoreRequest, ...grpc.CallOption) (*pb.GetGatewayRestoreResponse, error) {
@@ -189,8 +194,12 @@ func (f *fakeRestores) RestoreServiceAccountClients(_ context.Context, in *pb.Re
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.restoreSA = append(f.restoreSA, proto.Clone(in).(*pb.RestoreServiceAccountClientsRequest))
-	if f.onRestore != nil {
-		f.onRestore()
+	if f.onRestore != nil && !f.onRestore() {
+		failed := make([]*pb.RestoredServiceAccount, 0, len(f.accounts))
+		for _, a := range f.accounts {
+			failed = append(failed, &pb.RestoredServiceAccount{Id: a.GetId(), OldSubject: a.GetOldSubject(), Status: accountError})
+		}
+		return &pb.RestoreServiceAccountClientsResponse{ServiceAccounts: failed}, nil
 	}
 	return &pb.RestoreServiceAccountClientsResponse{ServiceAccounts: f.accounts}, nil
 }
@@ -239,11 +248,10 @@ func (c *fakeCluster) EnsureNamespace(_ context.Context, ns string) error {
 }
 
 type fakeKeycloak struct {
-	mu        sync.Mutex
-	clients   map[string]string // clientID -> secret
-	subjects  map[string]string
-	created   []string
-	consoleRU string
+	mu       sync.Mutex
+	clients  map[string]string // clientID -> secret
+	subjects map[string]string
+	created  []string
 }
 
 func newFakeKeycloak() *fakeKeycloak { return &fakeKeycloak{clients: map[string]string{}} }
@@ -253,13 +261,6 @@ func (k *fakeKeycloak) ClientExists(_ context.Context, id string) (bool, error) 
 	defer k.mu.Unlock()
 	_, ok := k.clients[id]
 	return ok, nil
-}
-
-func (k *fakeKeycloak) ConsoleClientSecret(_ context.Context, id string) (string, bool, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	s, ok := k.clients[id]
-	return s, ok, nil
 }
 
 func (k *fakeKeycloak) ServiceAccountClientSecret(_ context.Context, _, id string) (string, error) {
@@ -278,17 +279,6 @@ func (k *fakeKeycloak) EnsureGatewayClient(_ context.Context, id string) error {
 	if _, ok := k.clients[id]; !ok {
 		k.clients[id] = ""
 		k.created = append(k.created, id)
-	}
-	return nil
-}
-
-func (k *fakeKeycloak) EnsureConsoleClient(_ context.Context, id, _, redirect, _, secret string) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if _, ok := k.clients[id]; !ok {
-		k.clients[id] = secret
-		k.created = append(k.created, id)
-		k.consoleRU = redirect
 	}
 	return nil
 }
@@ -682,11 +672,29 @@ func (h *harness) restoreEngine(cluster string) *RestoreEngine {
 		h.gateways.gw = testGateway("Running")
 		h.gateways.mu.Unlock()
 	}
-	// The API server's provisioner recreates the service-account clients.
-	h.restores.onRestore = func() {
+	// The API server's provisioner recreates the service-account clients. Like
+	// the real provisioner, it needs the gateway client and its roles.
+	h.restores.onRestore = func() bool {
 		h.keycloak.mu.Lock()
+		defer h.keycloak.mu.Unlock()
+		if _, ok := h.keycloak.clients[testGatewayID]; !ok {
+			return false
+		}
 		h.keycloak.clients["hs-sa-1"] = secretAccount
-		h.keycloak.mu.Unlock()
+		return true
+	}
+	// Normal provisioning of the released gateway creates the console client
+	// with a new secret when it is missing.
+	h.queue.onReact = func() {
+		if _, held, _ := h.hold.Held(context.Background(), testGatewayID); held {
+			return
+		}
+		h.keycloak.mu.Lock()
+		defer h.keycloak.mu.Unlock()
+		if _, ok := h.keycloak.clients[testGatewayID+"-console"]; !ok {
+			h.keycloak.clients[testGatewayID+"-console"] = newConsoleSecret
+			h.keycloak.created = append(h.keycloak.created, testGatewayID+"-console")
+		}
 	}
 	h.agent.requests = nil
 	h.session.members = []defaultworkspace.WorkspaceMember{

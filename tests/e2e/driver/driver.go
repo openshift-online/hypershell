@@ -81,6 +81,8 @@ type E2EInfraDriver interface {
 	// Keycloak role helpers (idempotent).
 	AssignGatewayClientRole(ctx context.Context, user, clientID, role string) error
 	AssignRealmRole(ctx context.Context, user, role string) error
+	// KeycloakClientExists reports whether the realm has a client with clientID.
+	KeycloakClientExists(ctx context.Context, clientID string) (bool, error)
 	CreateTestUser(ctx context.Context, username, password string) error
 	DeleteTestUser(ctx context.Context, username string) error
 
