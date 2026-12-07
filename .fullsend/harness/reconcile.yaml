@@ -17,7 +17,7 @@ host_files:
   - src: ${GOOGLE_APPLICATION_CREDENTIALS}
     dest: /tmp/.gcp-credentials.json
     optional: true
-model: claude-sonnet-5
+model: claude-opus-5-5
 effort: high
 env:
   runner:

@@ -49,7 +49,7 @@ host_files:
   - src: ${FULLSEND_ISSUE_IMAGES_DIR}/image-10
     dest: /tmp/issue-images/image-10
     optional: true
-model: claude-sonnet-5
+model: claude-opus-5-5
 effort: high
 # Lifecycle hooks (SDLC-HOOK): the pre-script records starting state (including
 # the PR head commit) and may skip the run; the agent writes only a validated
