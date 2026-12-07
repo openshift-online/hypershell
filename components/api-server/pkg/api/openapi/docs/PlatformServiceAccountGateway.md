@@ -6,7 +6,7 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Id** | **string** |  |
 **Name** | **string** |  |
-**Role** | **string** | The account's highest role on the gateway, in the gateway access list vocabulary |
+**Role** | **string** | The account&#39;s highest role on the gateway, in the gateway access list vocabulary |
 **SoleOwner** | **bool** | True when the account is the only owner of the gateway |
 
 ## Methods
