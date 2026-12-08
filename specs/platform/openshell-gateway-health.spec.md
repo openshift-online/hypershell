@@ -305,7 +305,13 @@ health reconciler promotes a Gateway to `phase` `Running` with a healthy status,
 it SHALL also set every provisioning condition to `Complete`, so that a
 `Running` Gateway never reports an unfinished `GatewayHealthy` (or earlier)
 condition even though its `observed_generation` was acknowledged at manifest
-apply, before workload and route readiness were observed.
+apply, before workload and route readiness were observed. The one exception is
+the `DefaultWorkspaceBootstrapReady` marker: a healthy workload does not prove
+that the gateway bootstrap admin exists, so the health reconciler SHALL leave
+that condition as it finds it, and only the provisioning path publishes it
+(default-workspace-membership-bootstrap.spec.md GTW-BOOT-01). It also SHALL NOT
+count that condition when it decides whether a write is needed, so a gateway
+whose marker stays `Pending` adds no update traffic.
 
 The gate SHALL NOT, in any case, prevent `phase`/`status` updates that reflect
 observed workload health: a `Running` Gateway SHALL still be able to transition
@@ -384,6 +390,17 @@ to `Degraded`, and a `Degraded` Gateway SHALL still be able to return to
 - WHEN the control plane processes a retry, resync, or startup seed for it
 - THEN it SHALL re-run provisioning rather than take the lightweight path
 - AND once the pass succeeds it SHALL report the provisioning conditions `Complete`
+
+#### Scenario: OSG-HLTH-03.09 -- Promotion to Running leaves the bootstrap marker to provisioning
+
+- GIVEN a Gateway with `observed_generation == generation` whose workload and
+  route are ready, `GatewayHealthy` `InProgress`, and
+  `DefaultWorkspaceBootstrapReady` `Pending` because its provisioning pass has
+  not yet ensured the gateway bootstrap admin
+- WHEN the health reconciler promotes it to `phase` `Running`
+- THEN it SHALL set `GatewayHealthy` to `Complete`
+- AND it SHALL leave `DefaultWorkspaceBootstrapReady` `Pending`, so the API
+  server does not call OpenShell `AddMember` before the bootstrap admin exists
 
 ### Requirement: OSG-HLTH-04 -- Gateway Runtime Version Is Reconciled
 

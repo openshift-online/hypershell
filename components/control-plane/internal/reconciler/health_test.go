@@ -375,6 +375,10 @@ func TestAllConditionsComplete(t *testing.T) {
 		{"empty is not complete", nil, false},
 		{"all complete", []*pb.ProvisioningCondition{cond(complete), cond(complete)}, true},
 		{"one unfinished", []*pb.ProvisioningCondition{cond(complete), cond(inProgress)}, false},
+		{"pending bootstrap marker is not the health loop's to finish", []*pb.ProvisioningCondition{
+			cond(complete),
+			{Type: gateway.ConditionDefaultWorkspaceBootstrapReady, ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_PENDING},
+		}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -408,6 +412,63 @@ func TestCompletedConditions_PreservesSetAndMarksComplete(t *testing.T) {
 	}
 	if !allConditionsComplete(out) {
 		t.Error("completedConditions output must satisfy allConditionsComplete")
+	}
+}
+
+// Verifies: OSG-HLTH-03.09
+func TestCompletedConditions_LeavesBootstrapMarker(t *testing.T) {
+	in := []*pb.ProvisioningCondition{
+		{Type: gateway.ConditionGatewayDeployed, ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE},
+		{Type: gateway.ConditionDefaultWorkspaceBootstrapReady, ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_PENDING},
+		{Type: gateway.ConditionGatewayHealthy, ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_IN_PROGRESS},
+	}
+	out := completedConditions(in)
+	if got := out[1].GetConditionStatus(); got != pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_PENDING {
+		t.Errorf("bootstrap marker status = %v, want Pending: only the provisioning path publishes it", got)
+	}
+	if got := out[2].GetConditionStatus(); got != pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE {
+		t.Errorf("GatewayHealthy status = %v, want Complete", got)
+	}
+}
+
+// Verifies: OSG-HLTH-03.09
+func TestReconcileGatewayHealth_PromotionLeavesBootstrapMarkerPending(t *testing.T) {
+	const namespace = "openshell-bootstrap-marker"
+	clientset := k8sfake.NewSimpleClientset(
+		healthGatewayDeployment(namespace, 1, 2, 2, 1, 1, 1),
+	)
+	h := newSettledHealthRec(clientset, "gw-1")
+
+	var update *pb.UpdateGatewayRequest
+	client := &fakeGatewayClient{updateFn: func(_ context.Context, in *pb.UpdateGatewayRequest, _ ...grpc.CallOption) (*pb.UpdateGatewayResponse, error) {
+		update = in
+		return &pb.UpdateGatewayResponse{}, nil
+	}}
+
+	gw := settledGateway("gw-1", namespace, "Provisioning", "")
+	observed := int64(1)
+	gw.Generation = 1
+	gw.ObservedGeneration = &observed
+	gw.ProvisioningConditions = []*pb.ProvisioningCondition{
+		{Type: gateway.ConditionGatewayDeployed, ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE},
+		{Type: gateway.ConditionDefaultWorkspaceBootstrapReady, ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_PENDING},
+		{Type: gateway.ConditionGatewayHealthy, ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_IN_PROGRESS},
+	}
+	h.reconcileGatewayHealth(context.Background(), client, gw)
+
+	if update == nil || update.GetPhase() != "Running" {
+		t.Fatalf("update = %v, want a promotion to Running", update)
+	}
+	statuses := map[string]pb.ProvisioningConditionStatus{}
+	for _, c := range update.GetProvisioningConditions() {
+		statuses[c.GetType()] = c.GetConditionStatus()
+	}
+	if statuses[gateway.ConditionGatewayHealthy] != pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE {
+		t.Errorf("GatewayHealthy = %v, want Complete", statuses[gateway.ConditionGatewayHealthy])
+	}
+	if statuses[gateway.ConditionDefaultWorkspaceBootstrapReady] != pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_PENDING {
+		t.Errorf("DefaultWorkspaceBootstrapReady = %v, want Pending until the bootstrap admin exists",
+			statuses[gateway.ConditionDefaultWorkspaceBootstrapReady])
 	}
 }
 
