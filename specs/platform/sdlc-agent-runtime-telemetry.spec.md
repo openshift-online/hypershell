@@ -684,12 +684,15 @@ token as a bearer token to the cluster collector's authenticated OTLP/HTTP
 endpoint (hyp0: `https://otlp.hyp0.infra.hypershell.app/v1/metrics`). The job
 SHALL NOT send its CI token to a Keycloak token endpoint (PLAT-CITR-22). The
 collector SHALL accept only tokens from that realm whose audience is
-`hypershell-sdlc-telemetry`. The platform federation configuration SHALL let the
-broker obtain that audience only for a CI token whose `repository` claim is an
-allowed repository (hyp0: `openshift-online/hypershell` and
-`openshift-online/hypershell-gitops`), and the endpoint's pipeline SHALL accept
-only metrics named `sdlc_*`. The ingest configuration lives in hypershell-gitops
-(`22-ci-federation` `telemetry_push`, the hyp0 collector and Route).
+`hypershell-sdlc-telemetry`. The broker SHALL issue that audience only for an
+imported account whose `Repository` is on the broker's telemetry allowlist,
+`HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` (PLAT-CITR-19, PLAT-PSA-25; hyp0:
+`https://github.com/openshift-online/hypershell` and
+`https://github.com/openshift-online/hypershell-gitops`). The allowlist follows the
+account, not a claim of the CI token. Each allowed repository that pushes telemetry
+therefore needs a registered `Repository` and an imported account. The endpoint's
+pipeline SHALL accept only metrics named `sdlc_*`. The collector configuration lives
+in hypershell-gitops (the hyp0 collector and Route).
 
 The push is best-effort. A telemetry failure SHALL print a warning and SHALL
 NOT change an agent's outcome, and no token SHALL be printed.
@@ -705,7 +708,7 @@ NOT change an agent's outcome, and no token SHALL be printed.
 
 #### Scenario: SDLC-AGT-18.02 -- Only allowed repositories and sdlc_* metrics are accepted
 
-- GIVEN a GitHub Actions token from a repository outside the allowed list
+- GIVEN a GitHub Actions token that matches an imported account whose `Repository` is not on the telemetry allowlist
 - WHEN it is sent to the CI token broker for the telemetry audience
 - THEN the broker SHALL return no token with the telemetry audience
 - AND the collector SHALL reject any token that lacks the telemetry audience

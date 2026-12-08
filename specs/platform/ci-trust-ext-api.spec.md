@@ -763,7 +763,8 @@ For a valid request the API server SHALL:
    status, the code, and the body SHALL be the same for every cause: an unknown
    provider, a token that fails any check of step 1, no matching `CITrust` or
    federated credential, an unknown, disabled, or REST-created account, an unknown
-   gateway, no role on the gateway, or an `audience` that the trust does not allow.
+   gateway, no role on the gateway, an `audience` that the trust does not allow, or
+   the telemetry audience for an account outside the telemetry allowlist (PLAT-PSA-25).
    The response SHALL name no resource, so that it reveals no resource of another
    tenant and does not show whether a named account or gateway exists.
 4. **Exchange on a match.** For a `CITrust`, it SHALL send the token-exchange grant
@@ -830,7 +831,7 @@ SHALL carry:
 | `repository` | The CI token's `repository` claim (`github`, `forgejo`) or `project_path` claim (`gitlab`); absent when the token did not verify |
 | `audience_kind` | `management`, `gateway`, or `telemetry`, and the gateway ID for `gateway` |
 | `matched_kind` and `matched_id` | `CITrust` or `PlatformServiceAccount` and its ID, on `allowed` only |
-| `reason` | The internal denial or failure category, for example `no_match`, `account_not_imported`, `account_disabled`, `no_gateway_role`, `signature`, `audience`, `expired`, `keycloak_error` |
+| `reason` | The internal denial or failure category, for example `no_match`, `account_not_imported`, `account_disabled`, `no_gateway_role`, `telemetry_not_allowed`, `signature`, `audience`, `expired`, `keycloak_error` |
 
 The fact SHALL NOT carry the CI token, the issued token, or a client secret. The
 internal `reason` SHALL NOT be returned to the caller (PLAT-CITR-17).
@@ -857,12 +858,23 @@ The API server SHALL read the broker settings from its deployment configuration:
 | --- | --- | --- | --- |
 | `HYPERSHELL_CI_BROKER_CLIENT_ID` | No | `ci-federation` | The client ID of the confidential federation client |
 | `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` | No | none | The path of a file, mounted from a Kubernetes Secret, that holds the federation client's secret |
+| `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` | No | empty | A comma-separated list of repository URLs whose imported PlatformServiceAccounts may get a token for the `hypershell-sdlc-telemetry` audience (PLAT-PSA-25). When it is empty, no account gets that audience |
 
 When `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is unset, the broker SHALL be disabled:
 every request SHALL return `503 Service Unavailable` with the code
 `ci_broker_unavailable`, and the API server SHALL log once at start that the broker is
 disabled. When it is set to a file that is missing or empty, the API server SHALL fail
-to start and name the setting. The API server SHALL derive the Keycloak token endpoint
+to start and name the setting.
+
+The API server SHALL read `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` at start. It
+SHALL ignore spaces around each entry and empty entries, and SHALL normalize each entry
+as a `Repository` `url` (`data-model.spec.md`, PLAT-DATA-10). When an entry is not an
+`https` URL with a host and a path, the API server SHALL fail to start and name the
+setting. The broker SHALL use this list as the only telemetry allowlist (PLAT-PSA-25);
+the list SHALL NOT be in code. The hyp0 value is
+`https://github.com/openshift-online/hypershell,https://github.com/openshift-online/hypershell-gitops`.
+
+The API server SHALL derive the Keycloak token endpoint
 from its configured JWT issuer. A new secret written to the file SHALL take effect
 without a restart. The broker setting that the move to a confidential client needs is
 defined in [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md)
@@ -878,6 +890,12 @@ it.
 - GIVEN an API server with `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` unset
 - WHEN a CI run posts a token to the broker
 - THEN the broker SHALL return `503 Service Unavailable` with `ci_broker_unavailable`
+
+#### Scenario: PLAT-CITR-19.02 -- Invalid telemetry allowlist entry
+
+- GIVEN `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` is `openshift-online/hypershell`
+- WHEN the API server starts
+- THEN it SHALL fail to start and name `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES`
 
 ---
 
@@ -1040,7 +1058,8 @@ same body as for the other cases, and no Keycloak call:
 
 The tests SHALL run each subject case on both the `CITrust` path and the
 PlatformServiceAccount path. They SHALL also cover a successful exchange on both
-paths, the `503 ci_broker_unavailable` response (PLAT-CITR-19), the decision fact
+paths, the telemetry audience for an account inside and outside the telemetry
+allowlist (PLAT-PSA-25), the `503 ci_broker_unavailable` response (PLAT-CITR-19), the decision fact
 (PLAT-CITR-18), and the absence of the CI token and the issued token from logs.
 
 The control-plane tests SHALL cover each condition of PLAT-CITR-21 in both

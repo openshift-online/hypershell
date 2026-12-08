@@ -1253,9 +1253,9 @@ Fields:
 | `url` | string | Git remote URL (e.g. `https://github.com/openshift-online/hypershell`) |
 | `provider` | string | Provider type the credential targets: `github` (extensible) |
 | `secret_source_id` | string (FK, OPTIONAL) | OPTIONAL reference to a `SecretSource` holding the durable import credential material. A `Repository` MAY be registered with NO `secret_source_id`: a PUBLIC repository needs no credential and is read anonymously. When set, for a GitHub `Repository` the referenced material is the GitHub App PEM (plus `app_id` / `installation_id`), not a static installation token; the `RepositoryReconciler` mints the short-lived installation token from the PEM when it reads the subtree (see [`agent-secret-late-binding.spec.md`](./agent-secret-late-binding.spec.md), "GitHub App Credentials via app-installation-token"). The abstract secret model keeps material in a backend, not in the database |
-| `default_branch` | string | Branch the import process reads when none is otherwise specified |
-| `import_path` | string | Directory within the repository to import (default `.hypershell`) |
-| `status` | string | Registration/import health |
+| `default_branch` | string | Branch the import process reads when none is otherwise specified. It does not select `PlatformServiceAccount` declarations (see "Default branch and root for PlatformServiceAccounts" below) |
+| `import_path` | string | Directory within the repository to import (default `.hypershell`). It does not select `PlatformServiceAccount` declarations (see below) |
+| `status` | string | Registration/import health, including each `PlatformServiceAccount` import refusal (PLAT-PSA-27) |
 
 `provider` SHALL be validated against the supported provider set. `secret_source_id`
 is OPTIONAL. When `secret_source_id` is set it SHALL reference an existing
@@ -1284,6 +1284,17 @@ SHALL keep them, and the `RepositoryReconciler` SHALL import no
 caller no right on the resources that the `Repository` imports. In particular, the
 owners of an imported `PlatformServiceAccount` come only from its manifest
 (PLAT-PSA-27).
+
+**Default branch and root for PlatformServiceAccounts.** `default_branch` and
+`import_path` SHALL NOT select which `PlatformServiceAccount` declarations are
+imported. The `RepositoryReconciler` SHALL import a `PlatformServiceAccount` only from
+the `.hypershell` root of the default branch that the forge reports at import time.
+When `default_branch` names another branch, or `import_path` is not `.hypershell`, it
+SHALL refuse each declared `PlatformServiceAccount` and report the reason in `status`
+(`platform-service-accounts.spec.md`, PLAT-PSA-27, refusal 7). The other importable
+Kinds keep the `default_branch` and `import_path` behavior of PLAT-DATA-11. The
+registrant sets both fields, so this rule keeps the registrant from choosing the
+content that declares a repository's CI identity.
 
 `SecretSource` ownership is UNCHANGED by this optionality: a `SecretSource` stays
 owned by its `agent_runtime_id` and `agent_runtime_id` stays required (see
@@ -1328,6 +1339,14 @@ way to support an anonymous public read.
 - WHEN a caller creates a `Repository` with `url` `https://GitHub.com/OpenShift-Online/HyperShell.git/`
 - THEN the API server SHALL return `409 Conflict` with `repository_url_conflict`
 - AND no second `Repository` SHALL be created
+
+#### Scenario: PLAT-DATA-10.06 -- default_branch does not select PlatformServiceAccount declarations
+
+- GIVEN the forge reports `main` as the default branch of the repository of `Repository` R1
+- AND R1 has `default_branch` `release-1`, whose `.hypershell` root declares a `Gateway` and a `PlatformServiceAccount`
+- WHEN the `RepositoryReconciler` imports R1
+- THEN it SHALL import the `Gateway` from `release-1`
+- AND it SHALL refuse the `PlatformServiceAccount` and report `not_default_branch_root` in the `status` of R1
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the
@@ -1447,6 +1466,9 @@ the control plane SHALL:
    when one is configured, otherwise the default platform GitHub App credential. The
    import SHALL fetch only that subtree, NOT the whole repository, and SHALL NOT
    perform a git clone or checkout and SHALL NOT create any on-disk working copy.
+   A `PlatformServiceAccount` in that subtree is imported only when the subtree is
+   the `.hypershell` root of the forge-reported default branch (PLAT-DATA-10,
+   "Default branch and root for PlatformServiceAccounts"; PLAT-PSA-27, refusal 7).
 3. Render the Kustomize root at `import_path` IN MEMORY through the shared kustomize
    library: the exported `Build` of the `pkg/kustomize` package that lives in
    `components/cli` and is consumed by exactly two callers, `hsctl` and the control
@@ -1589,6 +1611,7 @@ found in the repository.
 - THEN it SHALL upsert the account owned by the `Repository` (`repository_id` set server-side), with `jsell-rh` as its only owner and no client secret
 - AND the importer SHALL NOT log `ignoring non-importable kind kind=PlatformServiceAccount`
 - AND a declared account whose credential trusts a different repository SHALL be refused (PLAT-PSA-27)
+- AND a declared account SHALL be refused when the `Repository`'s `default_branch` is not the forge default branch or its `import_path` is not `.hypershell` (PLAT-PSA-27, refusal 7)
 
 ---
 

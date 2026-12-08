@@ -2499,8 +2499,10 @@ NOT change what `platform:admin` can do.
 ### Requirement: SEC-RBAC-38 -- Imported PlatformServiceAccounts: Import-Only Federation, Self-Trust, and Manifest Owners
 
 Only the repository can consent that its CI acts as a PlatformServiceAccount, through a
-declaration in its own `.hypershell` root. The API server SHALL enforce these rules
-(`platform/platform-service-accounts.spec.md`, PLAT-PSA-23 to PLAT-PSA-27):
+declaration in the `.hypershell` root of its own default branch. The API server SHALL
+enforce these rules (`platform/platform-service-accounts.spec.md`, PLAT-PSA-23 to
+PLAT-PSA-27). The control-plane import enforces rule 7, because only it reads the
+forge:
 
 1. **Federated credentials are import-only.** Only an import-marked
    `PlatformServiceAccount` create or update by the control-plane import identity
@@ -2534,6 +2536,14 @@ declaration in its own `.hypershell` root. The API server SHALL enforce these ru
    It SHALL be refused for an account that was created over REST or that another
    `Repository` imported. Account names are unique platform-wide, so the import
    reports a conflict for such a declaration.
+7. **Consent from the default branch and root only.** The import SHALL write a
+   `PlatformServiceAccount` only from the `.hypershell` root of the default branch
+   that the forge reports at import time. `Repository.default_branch` and
+   `Repository.import_path`, which the registrant sets, SHALL NOT select which
+   declarations are imported. When the content that the import read is another
+   branch, a tag, a pull request ref, or another directory, or when the forge default
+   branch cannot be read, the import SHALL refuse each declared account and report
+   the reason on the `Repository` `status` (PLAT-PSA-27, refusal 7).
 
 An import-marked delete SHALL be authorized only for an account owned by the same
 `Repository`, and SHALL keep the sole-gateway-ownership refusal of PLAT-PSA-13.
@@ -2582,6 +2592,13 @@ refused prune (PLAT-PSA-27).
 - AND R1 imported `fullsend-hosted` with `spec.owners` `[jsell-rh]`
 - WHEN user-r reads or disables `fullsend-hosted`
 - THEN the API server SHALL return `404 Not Found`
+
+#### Scenario: SEC-RBAC-38.07 -- The registrant cannot choose the declaring branch
+
+- GIVEN user-x registered `Repository` R1 for `https://github.com/openshift-online/hypershell`, whose forge default branch is `main`
+- WHEN user-x sets `default_branch` to a branch or `import_path` to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
+- THEN the import SHALL refuse that account and write no PlatformServiceAccount for it
+- AND the `status` of R1 SHALL report `not_default_branch_root`
 
 ### Requirement: SEC-RBAC-39 -- CI Identities and Platform Roles
 

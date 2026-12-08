@@ -66,11 +66,17 @@ moves to the broker before the client becomes confidential. The rollout order is
    `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` (PLAT-CITT-02). The direct exchange still
    works at Keycloak.
 2. The `.hypershell` root of this repository declares `fullsend-hosted`, and every
-   user above moves to the broker (PLAT-CITR-22).
+   user above moves to the broker (PLAT-CITR-22). Each API server sets the telemetry
+   allowlist `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` (PLAT-CITR-19). Each other
+   allowed telemetry repository (hyp0: `openshift-online/hypershell-gitops`) that
+   pushes telemetry registers its `Repository` and declares its own account in its
+   `.hypershell` root before it moves to the broker.
 3. The platform federation configuration makes the federation client confidential,
    delivers its secret to each API server (`HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE`),
-   and removes `gateway:creator` from brokered CI identities (PLAT-CITR-20). The
-   direct exchange then fails closed.
+   and removes `gateway:creator` from brokered CI identities (PLAT-CITR-20). It also
+   removes the `telemetry_push` mapper keyed on the CI token's repository claim,
+   because the broker enforces the telemetry allowlist (PLAT-PSA-25). The direct
+   exchange then fails closed.
 4. Stale brokered `gh:*` and `gl:*` Keycloak users that no longer sign in are deleted.
 
 ## Requirements

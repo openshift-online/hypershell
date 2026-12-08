@@ -568,7 +568,13 @@ For each registered `Repository` the control plane SHALL:
    the default platform GitHub App credential.
    The reconciler SHALL fetch only that subtree, NOT the whole repository, and
    SHALL NOT perform a git clone or checkout, SHALL NOT create a working directory,
-   and SHALL NOT use any persistent disk or PVC.
+   and SHALL NOT use any persistent disk or PVC. For `PlatformServiceAccount`
+   declarations the reconciler SHALL also read the default branch that the forge
+   reports, and SHALL import them only when the subtree is the `.hypershell` root of
+   that branch ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+   PLAT-PSA-27, refusal 7). It SHALL read the forge default branch on each pass of a
+   `Repository` that owns an imported account or whose content declares one, also
+   when the conditional fetch finds no change on the branch it reads.
 3. Render that subtree IN MEMORY using the shared kustomize library: the exported
    `Build` of the `pkg/kustomize` package that lives in `components/cli` and is
    consumed by exactly two callers, `hsctl` and the control plane's
@@ -623,7 +629,11 @@ did not create
 ([`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
 SEC-RBAC-38, [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
 PLAT-PSA-27). The writer SHALL resolve each federated credential's `provider` to the
-`CIProvider` of that `name`, and SHALL refuse the account when it does not resolve.
+`CIProvider` of that `name`, and SHALL refuse the account when it does not resolve. The
+writer SHALL write a `PlatformServiceAccount` only from the `.hypershell` root of the
+forge-reported default branch, whatever the `Repository`'s `default_branch` and
+`import_path` say, and SHALL write each refusal reason to the `Repository` `status`
+(PLAT-PSA-27).
 The remaining importable Kinds, `Gateway` and `AgentRuntime`
 (see the canonical importable-Kinds list in
 [`data-model.spec.md`](./data-model.spec.md)), are cluster-assigned: their gRPC
