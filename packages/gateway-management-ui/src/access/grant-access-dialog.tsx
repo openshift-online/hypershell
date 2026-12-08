@@ -237,6 +237,13 @@ function DirectoryTypeahead({
 
 type SubjectChoice = "person" | "platform-service-account";
 
+/** The subject a grant succeeded for, kept for the result step. */
+interface GrantedSubject {
+  addToDefault: boolean;
+  serviceAccountName?: string;
+  subject: string | undefined;
+}
+
 /**
  * Looks up the account the finder points at on this gateway: a pasted client
  * ID (debounced, one request per distinct value) or the client ID of a selected
@@ -368,10 +375,14 @@ export function GrantAccessDialog({
     [gatewayId, queryClient],
   );
 
+  const accountSubject =
+    grantableAccount && accountOption?.id === grantableAccount.id
+      ? accountOption.subject
+      : undefined;
+
   const mutation = useMutation({
-    mutationFn: async (addToDefault: boolean) => {
+    mutationFn: async (addToDefault: boolean): Promise<GrantedSubject> => {
       const base = { skipDefaultWorkspaceBootstrap: !addToDefault, role };
-      let input: GatewayAccessGrantInput;
       if (isServiceAccount) {
         if (!grantableAccount) {
           throw new GatewayOperationError("unknown", {
@@ -380,20 +391,30 @@ export function GrantAccessDialog({
         }
         // The grant uses the ID that the lookup returned; it is never derived
         // from the client ID (WEB-ACC-12, WEB-ACC-13).
-        input = { ...base, serviceAccountId: grantableAccount.id };
-      } else {
-        if (!selected) {
-          throw new GatewayOperationError("unknown", {
-            cause: new Error("no person selected"),
-          });
-        }
-        input = {
+        await gateways.grantGatewayAccess(gatewayId, {
           ...base,
-          ...(selected.subject ? { subject: selected.subject } : {}),
-          username: selected.username,
+          serviceAccountId: grantableAccount.id,
+        });
+        // Keep the granted account so the result does not depend on the
+        // lookup cache, which reports has_access once it refetches.
+        return {
+          addToDefault,
+          serviceAccountName: grantableAccount.name,
+          subject: accountSubject,
         };
       }
+      if (!selected) {
+        throw new GatewayOperationError("unknown", {
+          cause: new Error("no person selected"),
+        });
+      }
+      const input: GatewayAccessGrantInput = {
+        ...base,
+        ...(selected.subject ? { subject: selected.subject } : {}),
+        username: selected.username,
+      };
       await gateways.grantGatewayAccess(gatewayId, input);
+      return { addToDefault, subject: selected.subject };
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({
@@ -413,11 +434,9 @@ export function GrantAccessDialog({
 
   // After a successful "user" grant, swap the form for the workspace-access
   // command (the directory selection still holds the resolved subject).
-  const showWorkspaceStep = mutation.isSuccess && role === "user";
-  const accountSubject =
-    grantableAccount && accountOption?.id === grantableAccount.id
-      ? accountOption.subject
-      : undefined;
+  const grantedForWorkspace =
+    mutation.isSuccess && role === "user" ? mutation.data : undefined;
+  const showWorkspaceStep = grantedForWorkspace !== undefined;
 
   const close = () => {
     mutation.reset();
@@ -463,13 +482,13 @@ export function GrantAccessDialog({
         )}
       />
       <ModalBody>
-        {showWorkspaceStep ? (
+        {grantedForWorkspace ? (
           <WorkspaceAccessCommand
-            isDefaultWorkspaceMembershipSkipped={!mutation.variables}
-            serviceAccountName={
-              isServiceAccount ? grantableAccount?.name : undefined
+            isDefaultWorkspaceMembershipSkipped={
+              !grantedForWorkspace.addToDefault
             }
-            subject={isServiceAccount ? accountSubject : selected?.subject}
+            serviceAccountName={grantedForWorkspace.serviceAccountName}
+            subject={grantedForWorkspace.subject}
           />
         ) : (
           <Form>

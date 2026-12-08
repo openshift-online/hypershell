@@ -151,7 +151,7 @@ function renderPage(currentUser?: { username?: string }) {
       queries: { retry: false },
     },
   });
-  return render(
+  const view = render(
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
         <GatewayUiProvider
@@ -172,6 +172,7 @@ function renderPage(currentUser?: { username?: string }) {
       </QueryClientProvider>
     </IntlProvider>,
   );
+  return { ...view, queryClient };
 }
 
 describe("AccessPage", () => {
@@ -756,7 +757,7 @@ describe("AccessPage", () => {
 
     async function openAccountChoice() {
       const user1 = userEvent.setup();
-      renderPage();
+      const { queryClient } = renderPage();
       await screen.findByText("Olivia Owner");
       await user1.click(screen.getByRole("button", { name: "Grant access" }));
       const dialog = screen.getByRole("dialog", { name: "Grant access" });
@@ -768,7 +769,7 @@ describe("AccessPage", () => {
       const finder = within(dialog).getByRole("combobox", {
         name: "Find a platform service account",
       });
-      return { dialog, finder, user1 };
+      return { dialog, finder, queryClient, user1 };
     }
 
     // Verifies: WEB-ACC-02.02, WEB-ACC-02.03
@@ -806,6 +807,40 @@ describe("AccessPage", () => {
       await screen.findByText("fleet-bot");
       expect(screen.getByText("Not available")).toBeTruthy();
       expect(screen.queryByText("hs-psa-35GtY7")).toBeNull();
+    });
+
+    // Verifies: WEB-ACC-03.03
+    it("searches by client ID on the server", async () => {
+      const user1 = userEvent.setup();
+      renderPage();
+      await screen.findByText("Olivia Owner");
+      mocks.list.mockImplementation(
+        (_gatewayId: string, request: { search?: string }) =>
+          Promise.resolve(
+            accessPage(
+              request.search === "hs-psa-35GtY7" ? [fleetBot] : [creator],
+              ownerCapabilities,
+            ),
+          ),
+      );
+
+      await user1.type(
+        screen.getByRole("textbox", {
+          name: "Find people or service accounts...",
+        }),
+        "hs-psa-35GtY7",
+      );
+      await waitFor(
+        () => {
+          expect(mocks.list).toHaveBeenLastCalledWith(
+            "gateway-1",
+            expect.objectContaining({ search: "hs-psa-35GtY7" }),
+            expect.any(AbortSignal),
+          );
+        },
+        { timeout: 2_000 },
+      );
+      expect(await screen.findByText("fleet-bot")).toBeTruthy();
     });
 
     // Verifies: WEB-ACC-03.02
@@ -1137,6 +1172,46 @@ describe("AccessPage", () => {
       ).toBeTruthy();
     });
 
+    // Verifies: WEB-ACC-13.01
+    it("keeps the account result when the lookup refetches after the grant", async () => {
+      mocks.lookup.mockResolvedValue({
+        hasAccess: false,
+        id: "psa-8Tr5",
+        name: "ml-training-scheduler",
+        status: "ready",
+      });
+      const { dialog, finder, queryClient, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-8Tr5xx");
+      await within(dialog).findByText("Found ml-training-scheduler");
+      await user1.click(
+        within(dialog).getByRole("button", { name: "Grant access" }),
+      );
+      const result = await screen.findByRole("dialog", {
+        name: "Access granted",
+      });
+
+      // The account now has access; a refetch (for example on reconnect)
+      // must not turn the result into the person wording.
+      mocks.lookup.mockResolvedValue({
+        hasAccess: true,
+        id: "psa-8Tr5",
+        name: "ml-training-scheduler",
+        role: "user",
+        status: "ready",
+      });
+      await queryClient.invalidateQueries();
+      await waitFor(() => {
+        expect(mocks.lookup).toHaveBeenCalledTimes(2);
+      });
+      expect(
+        within(result).getByText(
+          "Access granted. The account ml-training-scheduler can now use the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+      expect(within(result).queryByText(/This user can now use/u)).toBeNull();
+    });
+
     // Verifies: WEB-ACC-13.02
     it("keeps the selection and explains a 409 grant refusal", async () => {
       mocks.grant.mockRejectedValue(new GatewayOperationError("conflict"));
@@ -1197,7 +1272,7 @@ describe("AccessPage", () => {
       });
     });
 
-    // Verifies: WEB-ACC-02
+    // Verifies: WEB-ACC-02, WEB-ACC-02.04
     it("reads a viewable account's subject for its workspace command", async () => {
       const user1 = userEvent.setup();
       const viewableUserAccount: GatewayAccessGrantRecord = {

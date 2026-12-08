@@ -13,7 +13,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import type { GatewayConnection } from "../gateways/gateway-connections";
-import { GatewayPage, GatewaysPage } from "./gateway-pages";
+import { GatewayPage, GatewaysPage, toGatewayDetailTab } from "./gateway-pages";
 
 const previewGateway: GatewayConnection = {
   clusterId: "cluster-east",
@@ -2572,6 +2572,25 @@ describe("gateway shell pages", () => {
       }),
     ).toBeTruthy();
     expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-28.04
+  it("opens the renamed tab from an existing ?tab=service-accounts link", () => {
+    mockServiceAccountCollection();
+    renderPage(() => (
+      <GatewayPage
+        activeTab={toGatewayDetailTab("service-accounts")}
+        gateway={gatewayResponse("gateway-1", "Team gateway")}
+        gatewayId="gateway-1"
+      />
+    ));
+
+    expect(
+      screen.getByRole("tab", {
+        name: "Gateway service accounts",
+        selected: true,
+      }),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-GLIS-12.01

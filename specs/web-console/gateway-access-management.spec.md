@@ -81,6 +81,8 @@ A row is a **platform service account row** when it carries `service_account_id`
 
 The **Gateway role**, **Workspaces**, the user workspace command (WEB-GLIS-16), and the **Remove access** action SHALL behave for a platform service account row exactly as for a person with the same role and the same caller capabilities, including the owner-tier and last-owner rules (WEB-ACC-07, WEB-ACC-08).
 
+The workspace command needs the account's subject, which the realm directory does not hold. The console SHALL read the subject from the account record (PLAT-PSA-06) only when the row's `can_view_service_account` is `true`, with one request when the user opens the command. When it is `false` or absent, the command dialog SHALL show an informational inline alert saying that the command is not available for this account and that an owner of the account can find its subject on the account page. This follows how the console already reports a person whose subject cannot be resolved. A `user` grant to an account found by a pasted client ID SHALL show the same alert after its grant result (WEB-ACC-05), because the caller may not be able to read that account.
+
 A row's role control and remove action SHALL be disabled with an accessible explanation when the server would reject the action (WEB-ACC-08): the user is the last remaining owner, or the current caller is not an owner and the row is an owner.
 
 The table SHALL show localized empty, loading, no-results, and error states and SHALL expose a manual refresh consistent with other gateway resource tables.
@@ -111,6 +113,13 @@ When the access list reports `workspace_visibility.status` `unavailable` (`defau
 - WHEN the table renders
 - THEN `fleet-bot` SHALL be a link to `/platform-service-accounts/{fleet-bot service_account_id}`
 - AND `security-scanner` SHALL be plain text with its "Service account" label
+
+#### Scenario: WEB-ACC-02.04 -- Workspace command for an account the caller cannot open
+
+- GIVEN `security-scanner` is a `user` row with `can_view_service_account` `false`
+- WHEN the user opens its workspace command
+- THEN the console SHALL NOT request the account record
+- AND the dialog SHALL show an informational alert that the command is not available for this account and that an owner of the account can find its subject on the account page
 
 ---
 
