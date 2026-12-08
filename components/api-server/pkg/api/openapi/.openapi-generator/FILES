@@ -42,6 +42,9 @@ docs/GatewayDirectoryUser.md
 docs/GatewayDirectoryUserList.md
 docs/GatewayEffectivePolicies.md
 docs/GatewayList.md
+docs/GatewayOwnedWorkspace.md
+docs/GatewayOwnedWorkspaceCreateRequest.md
+docs/GatewayOwnedWorkspaceList.md
 docs/GatewayPatchRequest.md
 docs/GatewayPlacementAvailability.md
 docs/GatewayPlacementAvailabilityItem.md
@@ -174,6 +177,9 @@ model_gateway_directory_user.go
 model_gateway_directory_user_list.go
 model_gateway_effective_policies.go
 model_gateway_list.go
+model_gateway_owned_workspace.go
+model_gateway_owned_workspace_create_request.go
+model_gateway_owned_workspace_list.go
 model_gateway_patch_request.go
 model_gateway_placement_availability.go
 model_gateway_placement_availability_item.go

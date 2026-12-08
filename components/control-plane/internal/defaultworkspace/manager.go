@@ -62,9 +62,11 @@ type Provider interface {
 }
 
 type OpenShellClient interface {
-	AddMember(ctx context.Context, target GatewayTarget, accessToken, subject, role string) error
+	AddMember(ctx context.Context, target GatewayTarget, accessToken, workspace, subject, role string) error
 	HasWorkspaceMember(ctx context.Context, target GatewayTarget, accessToken, workspace, subject string) (bool, error)
 	ListWorkspaceVisibility(ctx context.Context, target GatewayTarget, accessToken string) (WorkspaceVisibility, error)
+	WorkspaceExists(ctx context.Context, target GatewayTarget, accessToken, workspace string) (bool, error)
+	CreateWorkspace(ctx context.Context, target GatewayTarget, accessToken, workspace string) error
 }
 
 type WorkspaceMembership struct {
@@ -103,6 +105,29 @@ type VisibilityRequest struct {
 	Endpoint string
 	// GatewayClusterID is the managed cluster that hosts the gateway.
 	GatewayClusterID string
+}
+
+// OwnedWorkspaceResult reports whether the workspace the caller asked for
+// already existed on the gateway. The API server fails a request closed when it
+// did, so an automation identity never gains admin membership in a workspace it
+// did not create.
+type OwnedWorkspaceResult struct {
+	AlreadyExists bool
+}
+
+// OwnedWorkspaceRequest asks the manager to create one workspace with the
+// gateway bootstrap admin and make Subject its workspace admin (GTW-ACC-17).
+type OwnedWorkspaceRequest struct {
+	AdminSpec
+	// Endpoint is the gateway's public route, used when the gateway runs on
+	// another managed cluster.
+	Endpoint string
+	// GatewayClusterID is the managed cluster that hosts the gateway.
+	GatewayClusterID string
+	// Workspace is the validated workspace name to create.
+	Workspace string
+	// Subject is the OIDC subject that becomes the workspace admin member.
+	Subject string
 }
 
 type bootstrapAdmin struct {
@@ -145,7 +170,7 @@ func (m *Manager) AddMember(ctx context.Context, request MemberRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := m.openShell.AddMember(ctx, target, accessToken, request.Subject, request.Role); err != nil {
+	if err := m.openShell.AddMember(ctx, target, accessToken, "default", request.Subject, request.Role); err != nil {
 		if status.Code(err) == codes.AlreadyExists {
 			return nil
 		}
@@ -180,6 +205,53 @@ func gatewayCallError(err error) error {
 		reason = pb.BootstrapGatewayConnection
 	}
 	return &BootstrapError{Reason: reason, Cause: err}
+}
+
+// EnsureOwnedWorkspace creates a workspace on the gateway with the gateway
+// bootstrap admin identity and adds the requesting subject to it with workspace
+// role admin, so an automation identity can own workspaces without holding the
+// gateway's admin role (GTW-ACC-17). It is idempotent for the membership it
+// writes, but it never adopts an existing workspace: a name that already exists
+// on the gateway is reported back with AlreadyExists and left untouched.
+func (m *Manager) EnsureOwnedWorkspace(ctx context.Context, request OwnedWorkspaceRequest) (OwnedWorkspaceResult, error) {
+	if !m.Configured() {
+		return OwnedWorkspaceResult{}, errors.New("default-workspace bootstrap manager is not configured")
+	}
+	if err := validateOwnedWorkspaceRequest(request); err != nil {
+		return OwnedWorkspaceResult{}, err
+	}
+	target, accessToken, err := m.gatewayAccess(ctx, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
+	if err != nil {
+		return OwnedWorkspaceResult{}, err
+	}
+	exists, err := m.openShell.WorkspaceExists(ctx, target, accessToken, request.Workspace)
+	if err != nil {
+		return OwnedWorkspaceResult{}, gatewayCallError(fmt.Errorf("check workspace %q: %w", request.Workspace, err))
+	}
+	if exists {
+		return OwnedWorkspaceResult{AlreadyExists: true}, nil
+	}
+	if err := m.openShell.CreateWorkspace(ctx, target, accessToken, request.Workspace); err != nil {
+		if status.Code(err) == codes.AlreadyExists {
+			return OwnedWorkspaceResult{AlreadyExists: true}, nil
+		}
+		return OwnedWorkspaceResult{}, gatewayCallError(fmt.Errorf("create workspace %q: %w", request.Workspace, err))
+	}
+	if err := m.openShell.AddMember(ctx, target, accessToken, request.Workspace, request.Subject, "admin"); err != nil {
+		if status.Code(err) == codes.FailedPrecondition {
+			alreadyMember, checkErr := m.openShell.HasWorkspaceMember(
+				ctx, target, accessToken, request.Workspace, request.Subject,
+			)
+			if checkErr != nil {
+				return OwnedWorkspaceResult{}, gatewayCallError(checkErr)
+			}
+			if alreadyMember {
+				return OwnedWorkspaceResult{}, nil
+			}
+		}
+		return OwnedWorkspaceResult{}, gatewayCallError(fmt.Errorf("add workspace admin %q to %q: %w", request.Subject, request.Workspace, err))
+	}
+	return OwnedWorkspaceResult{}, nil
 }
 
 func (m *Manager) ListWorkspaceMemberships(ctx context.Context, request VisibilityRequest) ([]WorkspaceMembership, error) {
@@ -387,6 +459,18 @@ func validateVisibilityRequest(request VisibilityRequest) error {
 	}
 	if strings.TrimSpace(request.Endpoint) == "" {
 		return fmt.Errorf("%w: gateway endpoint is required", ErrInvalidRequest)
+	}
+	return nil
+}
+
+func validateOwnedWorkspaceRequest(request OwnedWorkspaceRequest) error {
+	if err := validateVisibilityRequest(VisibilityRequest{
+		AdminSpec: request.AdminSpec, Endpoint: request.Endpoint, GatewayClusterID: request.GatewayClusterID,
+	}); err != nil {
+		return err
+	}
+	if strings.TrimSpace(request.Workspace) == "" || strings.TrimSpace(request.Subject) == "" {
+		return fmt.Errorf("%w: workspace and subject are required", ErrInvalidRequest)
 	}
 	return nil
 }

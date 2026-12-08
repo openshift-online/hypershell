@@ -14,12 +14,13 @@ Name | Type | Description | Notes
 **ClientId** | Pointer to **string** | The client ID of the PlatformServiceAccount; absent for people | [optional]
 **GrantedAt** | **time.Time** |  |
 **Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
+**WorkspaceCreator** | **bool** | Whether the row may create workspaces on the gateway and own the ones it created (GTW-ACC-17). Always false for people and for owner and admin rows.  |
 
 ## Methods
 
 ### NewGatewayAccessListItem
 
-`func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, workspaces []string, ) *GatewayAccessListItem`
+`func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, workspaces []string, workspaceCreator bool, ) *GatewayAccessListItem`
 
 NewGatewayAccessListItem instantiates a new GatewayAccessListItem object
 This constructor will assign default values to properties that have it defined,
@@ -272,6 +273,26 @@ and a boolean to check if the value has been set.
 `func (o *GatewayAccessListItem) SetWorkspaces(v []string)`
 
 SetWorkspaces sets Workspaces field to given value.
+
+
+### GetWorkspaceCreator
+
+`func (o *GatewayAccessListItem) GetWorkspaceCreator() bool`
+
+GetWorkspaceCreator returns the WorkspaceCreator field if non-nil, zero value otherwise.
+
+### GetWorkspaceCreatorOk
+
+`func (o *GatewayAccessListItem) GetWorkspaceCreatorOk() (*bool, bool)`
+
+GetWorkspaceCreatorOk returns a tuple with the WorkspaceCreator field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkspaceCreator
+
+`func (o *GatewayAccessListItem) SetWorkspaceCreator(v bool)`
+
+SetWorkspaceCreator sets WorkspaceCreator field to given value.
 
 
 

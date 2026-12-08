@@ -109,6 +109,92 @@ paths:
           $ref: 'openapi.yaml#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+  /api/hypershell/v1/gateways/{gateway_id}/access/workspaces:
+    parameters:
+      - $ref: '#/components/parameters/gatewayId'
+    get:
+      operationId: listOwnedWorkspaces
+      summary: List the workspaces the calling automation identity created
+      description: >
+        Returns the workspaces the caller created on the gateway through the
+        workspace creator grant. A caller that owns none gets an empty list.
+      responses:
+        '200':
+          description: Owned workspaces
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayOwnedWorkspaceList'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+    post:
+      operationId: createOwnedWorkspace
+      summary: Create a workspace the calling automation identity owns
+      description: >
+        Creates the workspace on the gateway with the gateway bootstrap admin and
+        makes the caller its workspace admin, so the caller never holds the
+        gateway admin role. Requires the workspace creator grant. Re-sending a
+        name the caller already owns returns 200 and creates nothing. A name
+        owned by another identity returns 403, and a name that exists on the
+        gateway without an ownership record returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayOwnedWorkspaceCreateRequest'
+      responses:
+        '201':
+          description: Workspace created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayOwnedWorkspace'
+        '200':
+          description: The caller already owned the workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayOwnedWorkspace'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+  /api/hypershell/v1/gateways/{gateway_id}/access/workspaces/{workspace}:
+    parameters:
+      - $ref: '#/components/parameters/gatewayId'
+      - $ref: '#/components/parameters/ownedWorkspace'
+    get:
+      operationId: getOwnedWorkspace
+      summary: Get one workspace the calling automation identity created
+      description: >
+        Returns the workspace when the caller owns it. A workspace owned by
+        another identity returns 403; an unknown name returns 404.
+      responses:
+        '200':
+          description: The owned workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayOwnedWorkspace'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     parameters:
       - $ref: '#/components/parameters/gatewayId'
@@ -168,6 +254,13 @@ components:
       in: path
       required: true
       description: HyperShell User ID
+      schema:
+        type: string
+    ownedWorkspace:
+      name: workspace
+      in: path
+      required: true
+      description: OpenShell workspace name owned by the calling automation identity
       schema:
         type: string
     page:
@@ -293,13 +386,24 @@ components:
           type: boolean
           default: false
           description: Skip adding an eligible user to the gateway's OpenShell default workspace
+        workspace_creator:
+          type: boolean
+          description: >
+            Grant the automation workspace creation of GTW-ACC-17. Accepted only
+            for a user-role grant whose target is a PlatformServiceAccount.
     GatewayAccessChangeRoleRequest:
       type: object
       additionalProperties: false
-      required: [role]
+      description: Give a role, workspace_creator, or both.
       properties:
         role:
           $ref: '#/components/schemas/GatewayAccessRole'
+        workspace_creator:
+          type: boolean
+          description: >
+            Set or clear the automation workspace creation of GTW-ACC-17. Absent
+            leaves it unchanged; accepted only on the user tier with a
+            PlatformServiceAccount target.
     GatewayAccessListItem:
       type: object
       required:
@@ -309,6 +413,7 @@ components:
         - role
         - granted_at
         - workspaces
+        - workspace_creator
       properties:
         role_binding_id:
           type: string
@@ -338,6 +443,12 @@ components:
           items:
             type: string
           description: Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
+        workspace_creator:
+          type: boolean
+          description: >
+            Whether the row may create workspaces on the gateway and own the ones
+            it created (GTW-ACC-17). Always false for people and for owner and
+            admin rows.
     GatewayAccessGrantResponse:
       allOf:
         - $ref: '#/components/schemas/GatewayAccessListItem'
@@ -410,6 +521,39 @@ components:
           description: True when the account holds a role on this gateway; role is then set
         role:
           $ref: '#/components/schemas/GatewayAccessRole'
+    GatewayOwnedWorkspace:
+      type: object
+      required: [gateway_id, user_id, workspace, created_at]
+      properties:
+        gateway_id:
+          type: string
+        user_id:
+          type: string
+          description: The owning automation identity's account user
+        workspace:
+          type: string
+          description: The OpenShell workspace name
+        created_at:
+          type: string
+          format: date-time
+    GatewayOwnedWorkspaceCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: >
+            Workspace name: a lowercase DNS-1123 label of at most 19 characters,
+            never the reserved name default
+    GatewayOwnedWorkspaceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GatewayOwnedWorkspace'
     GatewayDirectoryUser:
       type: object
       required: [username]

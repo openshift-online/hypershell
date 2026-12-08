@@ -86,6 +86,10 @@ paths:
     $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1directory'
   /api/hypershell/v1/gateways/{gateway_id}/access/service_account:
     $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1service_account'
+  /api/hypershell/v1/gateways/{gateway_id}/access/workspaces:
+    $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1workspaces'
+  /api/hypershell/v1/gateways/{gateway_id}/access/workspaces/{workspace}:
+    $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1workspaces~1{workspace}'
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1{user_id}'
   /api/hypershell/ext/agent_runtimes:
@@ -298,6 +302,12 @@ components:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessWorkspaceVisibility'
     GatewayAccessServiceAccountLookup:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessServiceAccountLookup'
+    GatewayOwnedWorkspace:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayOwnedWorkspace'
+    GatewayOwnedWorkspaceCreateRequest:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayOwnedWorkspaceCreateRequest'
+    GatewayOwnedWorkspaceList:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayOwnedWorkspaceList'
     GatewaySandboxEvent:
       $ref: 'openapi.sandboxEvents.yaml#/components/schemas/GatewaySandboxEvent'
     GatewaySandboxEventGroup:

@@ -88,3 +88,7 @@ func (f *fakeProvisionerClient) BootstrapDefaultWorkspace(context.Context, *pb.B
 func (f *fakeProvisionerClient) ListWorkspaceMemberships(context.Context, *pb.ListWorkspaceMembershipsRequest, ...grpc.CallOption) (*pb.ListWorkspaceMembershipsResponse, error) {
 	return &pb.ListWorkspaceMembershipsResponse{}, nil
 }
+
+func (f *fakeProvisionerClient) EnsureOwnedWorkspace(context.Context, *pb.EnsureOwnedWorkspaceRequest, ...grpc.CallOption) (*pb.EnsureOwnedWorkspaceResponse, error) {
+	return &pb.EnsureOwnedWorkspaceResponse{}, nil
+}

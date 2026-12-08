@@ -9,6 +9,7 @@ Name | Type | Description | Notes
 **Subject** | Pointer to **string** | Optional Keycloak subject reference returned by the directory search | [optional]
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
 **SkipDefaultWorkspaceBootstrap** | Pointer to **bool** | Skip adding an eligible user to the gateway&#39;s OpenShell default workspace | [optional] [default to false]
+**WorkspaceCreator** | Pointer to **bool** | Grant the automation workspace creation of GTW-ACC-17. Accepted only for a user-role grant whose target is a PlatformServiceAccount.  | [optional]
 
 ## Methods
 
@@ -148,6 +149,31 @@ SetSkipDefaultWorkspaceBootstrap sets SkipDefaultWorkspaceBootstrap field to giv
 `func (o *GatewayAccessGrantRequest) HasSkipDefaultWorkspaceBootstrap() bool`
 
 HasSkipDefaultWorkspaceBootstrap returns a boolean if a field has been set.
+
+### GetWorkspaceCreator
+
+`func (o *GatewayAccessGrantRequest) GetWorkspaceCreator() bool`
+
+GetWorkspaceCreator returns the WorkspaceCreator field if non-nil, zero value otherwise.
+
+### GetWorkspaceCreatorOk
+
+`func (o *GatewayAccessGrantRequest) GetWorkspaceCreatorOk() (*bool, bool)`
+
+GetWorkspaceCreatorOk returns a tuple with the WorkspaceCreator field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkspaceCreator
+
+`func (o *GatewayAccessGrantRequest) SetWorkspaceCreator(v bool)`
+
+SetWorkspaceCreator sets WorkspaceCreator field to given value.
+
+### HasWorkspaceCreator
+
+`func (o *GatewayAccessGrantRequest) HasWorkspaceCreator() bool`
+
+HasWorkspaceCreator returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

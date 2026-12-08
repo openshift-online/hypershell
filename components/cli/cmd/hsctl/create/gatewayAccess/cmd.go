@@ -14,11 +14,12 @@ import (
 )
 
 var args struct {
-	gatewayID string
-	user      string
-	account   string
-	role      string
-	output    string
+	gatewayID        string
+	user             string
+	account          string
+	role             string
+	workspaceCreator bool
+	output           string
 }
 
 var Cmd = &cobra.Command{
@@ -27,7 +28,10 @@ var Cmd = &cobra.Command{
 	Short:   "Grant a user or a platform service account access to a gateway",
 	Long: "Grant owner, admin, or user access to a gateway.\n\n" +
 		"Name a user with --user. The user must exist in the identity directory.\n" +
-		"Name a platform service account with --service-account-id.",
+		"Name a platform service account with --service-account-id.\n" +
+		"--workspace-creator lets that account create workspaces on the gateway and own\n" +
+		"the ones it created; it is accepted only with --role user and a platform\n" +
+		"service account.",
 	Args: cobra.NoArgs,
 	RunE: run,
 }
@@ -38,6 +42,7 @@ func init() {
 	flags.StringVar(&args.user, "user", "", "Target username from the identity directory.")
 	flags.StringVar(&args.account, "service-account-id", "", "Target platform service account ID, in place of --user.")
 	flags.StringVar(&args.role, "role", "user", "Access role: owner, admin, or user.")
+	flags.BoolVar(&args.workspaceCreator, "workspace-creator", false, "Let a user-role platform service account create and own workspaces on the gateway.")
 	flags.StringVarP(&args.output, "output", "o", "json", "Structured output format (json).")
 }
 
@@ -59,6 +64,9 @@ func run(cmd *cobra.Command, _ []string) error {
 		request["service_account_id"] = args.account
 	} else {
 		request["username"] = args.user
+	}
+	if args.workspaceCreator {
+		request["workspace_creator"] = true
 	}
 	body, err := json.Marshal(request)
 	if err != nil {

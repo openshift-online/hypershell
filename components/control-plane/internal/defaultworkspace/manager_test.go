@@ -295,13 +295,30 @@ type fakeOpenShellClient struct {
 	public                      bool
 	accessToken                 string
 	subject                     string
+	workspace                   string
+	createCalls                 int
+	existsCalls                 int
+	workspaceExists             bool
+	createErr                   error
 	err                         error
 }
 
-func (f *fakeOpenShellClient) AddMember(_ context.Context, target GatewayTarget, accessToken, subject, _ string) error {
+func (f *fakeOpenShellClient) AddMember(_ context.Context, target GatewayTarget, accessToken, workspace, subject, _ string) error {
 	f.addCalls++
-	f.endpoint, f.public, f.accessToken, f.subject = target.Endpoint, target.Public, accessToken, subject
+	f.endpoint, f.public, f.accessToken, f.subject, f.workspace = target.Endpoint, target.Public, accessToken, subject, workspace
 	return f.err
+}
+
+func (f *fakeOpenShellClient) WorkspaceExists(_ context.Context, target GatewayTarget, accessToken, workspace string) (bool, error) {
+	f.existsCalls++
+	f.endpoint, f.public, f.accessToken, f.workspace = target.Endpoint, target.Public, accessToken, workspace
+	return f.workspaceExists, f.err
+}
+
+func (f *fakeOpenShellClient) CreateWorkspace(_ context.Context, target GatewayTarget, accessToken, workspace string) error {
+	f.createCalls++
+	f.endpoint, f.public, f.accessToken, f.workspace = target.Endpoint, target.Public, accessToken, workspace
+	return f.createErr
 }
 
 func (f *fakeOpenShellClient) HasWorkspaceMember(
@@ -318,4 +335,73 @@ func (f *fakeOpenShellClient) HasWorkspaceMember(
 func (f *fakeOpenShellClient) ListWorkspaceVisibility(_ context.Context, target GatewayTarget, accessToken string) (WorkspaceVisibility, error) {
 	f.endpoint, f.public, f.accessToken = target.Endpoint, target.Public, accessToken
 	return WorkspaceVisibility{}, f.err
+}
+
+func validOwnedWorkspaceRequest(issuer string) OwnedWorkspaceRequest {
+	member := validMemberRequest(issuer)
+	return OwnedWorkspaceRequest{
+		AdminSpec: member.AdminSpec, Endpoint: member.Endpoint,
+		Workspace: "oce-team-a", Subject: "account-subject",
+	}
+}
+
+// Verifies: GTW-ACC-17.04
+func TestManagerEnsureOwnedWorkspaceCreatesAndMakesTheSubjectAdmin(t *testing.T) {
+	tokenServer := newTokenServer(t)
+	defer tokenServer.Close()
+	openShell := &fakeOpenShellClient{}
+	manager := NewManager(&fakeProvider{issuer: tokenServer.URL}, fake.NewSimpleClientset(), openShell)
+
+	result, err := manager.EnsureOwnedWorkspace(t.Context(), validOwnedWorkspaceRequest(tokenServer.URL))
+	if err != nil {
+		t.Fatalf("EnsureOwnedWorkspace() error = %v", err)
+	}
+	if result.AlreadyExists {
+		t.Fatal("EnsureOwnedWorkspace() reported an existing workspace for a fresh name")
+	}
+	if openShell.existsCalls != 1 || openShell.createCalls != 1 || openShell.addCalls != 1 {
+		t.Fatalf("exists = %d, create = %d, add = %d; want 1, 1, 1",
+			openShell.existsCalls, openShell.createCalls, openShell.addCalls)
+	}
+	if openShell.workspace != "oce-team-a" || openShell.subject != "account-subject" {
+		t.Fatalf("workspace = %q, subject = %q", openShell.workspace, openShell.subject)
+	}
+	if openShell.accessToken != "bootstrap-token" {
+		t.Fatalf("access token = %q, want the bootstrap admin token", openShell.accessToken)
+	}
+}
+
+// Verifies: GTW-ACC-17.07
+func TestManagerEnsureOwnedWorkspaceNeverAdoptsAnExistingWorkspace(t *testing.T) {
+	tokenServer := newTokenServer(t)
+	defer tokenServer.Close()
+	openShell := &fakeOpenShellClient{workspaceExists: true}
+	manager := NewManager(&fakeProvider{issuer: tokenServer.URL}, fake.NewSimpleClientset(), openShell)
+
+	result, err := manager.EnsureOwnedWorkspace(t.Context(), validOwnedWorkspaceRequest(tokenServer.URL))
+	if err != nil {
+		t.Fatalf("EnsureOwnedWorkspace() error = %v", err)
+	}
+	if !result.AlreadyExists {
+		t.Fatal("EnsureOwnedWorkspace() did not report the existing workspace")
+	}
+	if openShell.createCalls != 0 || openShell.addCalls != 0 {
+		t.Fatalf("create = %d, add = %d; want 0, 0", openShell.createCalls, openShell.addCalls)
+	}
+}
+
+func TestManagerEnsureOwnedWorkspaceReportsACreateFailure(t *testing.T) {
+	tokenServer := newTokenServer(t)
+	defer tokenServer.Close()
+	openShell := &fakeOpenShellClient{createErr: status.Error(codes.PermissionDenied, "denied")}
+	manager := NewManager(&fakeProvider{issuer: tokenServer.URL}, fake.NewSimpleClientset(), openShell)
+
+	_, err := manager.EnsureOwnedWorkspace(t.Context(), validOwnedWorkspaceRequest(tokenServer.URL))
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("EnsureOwnedWorkspace() error = %v, want PermissionDenied", err)
+	}
+	var bootstrapErr *BootstrapError
+	if !errors.As(err, &bootstrapErr) {
+		t.Fatalf("EnsureOwnedWorkspace() error = %#v, want a BootstrapError", err)
+	}
 }

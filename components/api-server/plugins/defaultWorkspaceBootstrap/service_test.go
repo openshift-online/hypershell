@@ -110,7 +110,10 @@ func (f *fakeDao) Create(_ context.Context, attempt *Attempt) error {
 }
 
 type fakeProvisioner struct {
-	err error
+	err           error
+	workspace     string
+	workspaceCall int
+	alreadyExists bool
 }
 
 func (f *fakeProvisioner) Configured() bool { return true }
@@ -125,6 +128,59 @@ func (f *fakeProvisioner) ListWorkspaceMemberships(context.Context, Input) ([]Wo
 
 func (f *fakeProvisioner) ListWorkspaceVisibility(context.Context, Input) (WorkspaceVisibility, error) {
 	return WorkspaceVisibility{}, f.err
+}
+
+func (f *fakeProvisioner) EnsureOwnedWorkspace(_ context.Context, _ Input, workspace string) (bool, error) {
+	f.workspaceCall++
+	f.workspace = workspace
+	return f.alreadyExists, f.err
+}
+
+// Verifies: GTW-ACC-17.05
+func TestEnsureOwnedWorkspaceIsIdempotentForTheCaller(t *testing.T) {
+	provisioner := &fakeProvisioner{}
+	service := NewService(&fakeDao{}, provisioner)
+	if problem := service.EnsureOwnedWorkspace(t.Context(), validInput(), "oce-team-a"); problem != nil {
+		t.Fatalf("EnsureOwnedWorkspace() problem = %#v", problem)
+	}
+	if provisioner.workspaceCall != 1 || provisioner.workspace != "oce-team-a" {
+		t.Fatalf("provisioner calls = %d, workspace = %q", provisioner.workspaceCall, provisioner.workspace)
+	}
+}
+
+// Verifies: GTW-ACC-17.07
+func TestEnsureOwnedWorkspaceFailsClosedWhenTheWorkspaceAlreadyExists(t *testing.T) {
+	provisioner := &fakeProvisioner{alreadyExists: true}
+	problem := NewService(&fakeDao{}, provisioner).EnsureOwnedWorkspace(t.Context(), validInput(), "oce-team-a")
+	if problem == nil || problem.Status != 409 || problem.Code != "workspace_already_exists" {
+		t.Fatalf("EnsureOwnedWorkspace() problem = %#v", problem)
+	}
+}
+
+func TestEnsureOwnedWorkspaceRejectsAnInvalidNameBeforeAnyGatewayCall(t *testing.T) {
+	provisioner := &fakeProvisioner{}
+	problem := NewService(&fakeDao{}, provisioner).EnsureOwnedWorkspace(t.Context(), validInput(), "Not A Name")
+	if problem == nil || problem.Status != 400 || problem.Code != "workspace_name_invalid" {
+		t.Fatalf("EnsureOwnedWorkspace() problem = %#v", problem)
+	}
+	if provisioner.workspaceCall != 0 {
+		t.Fatalf("provisioner calls = %d, want 0", provisioner.workspaceCall)
+	}
+}
+
+func TestEnsureOwnedWorkspaceFailsClosedWhenTheProvisionerIsUnavailable(t *testing.T) {
+	problem := NewService(&fakeDao{}, nil).EnsureOwnedWorkspace(t.Context(), validInput(), "oce-team-a")
+	if problem == nil || problem.Status != 503 || problem.Code != "workspace_creation_unavailable" {
+		t.Fatalf("EnsureOwnedWorkspace() problem = %#v", problem)
+	}
+}
+
+func TestEnsureOwnedWorkspaceMapsAGatewayFailureTo503(t *testing.T) {
+	provisioner := &fakeProvisioner{err: pb.BootstrapFailureStatus(pb.BootstrapGatewayDenied)}
+	problem := NewService(&fakeDao{}, provisioner).EnsureOwnedWorkspace(t.Context(), validInput(), "oce-team-a")
+	if problem == nil || problem.Status != 503 || problem.Code != "workspace_creation_failed" {
+		t.Fatalf("EnsureOwnedWorkspace() problem = %#v", problem)
+	}
 }
 
 func TestWorkspaceVisibilityReportsRecognizedFailureDetails(t *testing.T) {

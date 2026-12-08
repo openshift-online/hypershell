@@ -31,7 +31,7 @@ func NewGRPCOpenShellClient(kube kubernetes.Interface) *GRPCOpenShellClient {
 	return &GRPCOpenShellClient{kube: kube}
 }
 
-func (c *GRPCOpenShellClient) AddMember(ctx context.Context, gateway GatewayTarget, accessToken, subject, role string) error {
+func (c *GRPCOpenShellClient) AddMember(ctx context.Context, gateway GatewayTarget, accessToken, workspace, subject, role string) error {
 	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
 	if err != nil {
 		return err
@@ -48,9 +48,9 @@ func (c *GRPCOpenShellClient) AddMember(ctx context.Context, gateway GatewayTarg
 	}
 	callCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
 	_, err = openshellv1.NewOpenShellClient(connection).AddWorkspaceMember(callCtx, &openshellv1.AddWorkspaceMemberRequest{
-		WorkspaceScope:   &datamodelv1.WorkspaceSelector{Selection: &datamodelv1.WorkspaceSelector_Workspace{Workspace: "default"}},
+		WorkspaceScope:   &datamodelv1.WorkspaceSelector{Selection: &datamodelv1.WorkspaceSelector_Workspace{Workspace: workspace}},
 		PrincipalSubject: subject, Role: workspaceRole,
-		RequestId: bootstrapRequestID(gateway.Namespace, subject, role),
+		RequestId: workspaceRequestID("member", gateway.Namespace, workspace, subject, role),
 	})
 	if status.Code(err) == codes.AlreadyExists {
 		return nil
@@ -93,6 +93,51 @@ func (c *GRPCOpenShellClient) HasWorkspaceMember(
 			return false, nil
 		}
 	}
+}
+
+// WorkspaceExists reports whether the gateway already has the named workspace.
+func (c *GRPCOpenShellClient) WorkspaceExists(ctx context.Context, gateway GatewayTarget, accessToken, workspace string) (bool, error) {
+	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
+	if err != nil {
+		return false, err
+	}
+	connection, err := grpc.NewClient(target, grpc.WithTransportCredentials(transportCredentials))
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = connection.Close() }()
+
+	callCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
+	_, err = openshellv1.NewOpenShellClient(connection).GetWorkspace(callCtx, &openshellv1.GetWorkspaceRequest{Name: workspace})
+	switch status.Code(err) {
+	case codes.OK:
+		return true, nil
+	case codes.NotFound:
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
+// CreateWorkspace creates the named workspace with the gateway bootstrap admin
+// identity. The caller must have checked that it does not already exist.
+func (c *GRPCOpenShellClient) CreateWorkspace(ctx context.Context, gateway GatewayTarget, accessToken, workspace string) error {
+	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
+	if err != nil {
+		return err
+	}
+	connection, err := grpc.NewClient(target, grpc.WithTransportCredentials(transportCredentials))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = connection.Close() }()
+
+	callCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
+	_, err = openshellv1.NewOpenShellClient(connection).CreateWorkspace(callCtx, &openshellv1.CreateWorkspaceRequest{
+		Name:      workspace,
+		RequestId: workspaceRequestID("create", gateway.Namespace, workspace, "", ""),
+	})
+	return err
 }
 
 func (c *GRPCOpenShellClient) ListWorkspaceVisibility(ctx context.Context, gateway GatewayTarget, accessToken string) (WorkspaceVisibility, error) {
@@ -151,8 +196,23 @@ func (c *GRPCOpenShellClient) ListWorkspaceVisibility(ctx context.Context, gatew
 	return visibility, nil
 }
 
+// bootstrapRequestID is the replay-protection UUID of the reserved default
+// workspace's one-shot membership add. Its derivation is unchanged from the
+// original so a retry across a control-plane upgrade still replays as success.
 func bootstrapRequestID(namespace, subject, role string) string {
 	digest := sha256.Sum256([]byte("hypershell:default-workspace:" + namespace + ":" + subject + ":" + role))
+	return formatRequestID(digest)
+}
+
+// workspaceRequestID derives the stable replay-protection UUID for an OpenShell
+// workspace mutation. OpenShell replays a matching ID and payload as success for
+// 24 hours, so a retried create or membership add stays idempotent.
+func workspaceRequestID(kind, namespace, workspace, subject, role string) string {
+	digest := sha256.Sum256([]byte("hypershell:" + kind + ":" + namespace + ":" + workspace + ":" + subject + ":" + role))
+	return formatRequestID(digest)
+}
+
+func formatRequestID(digest [32]byte) string {
 	id := digest[:16]
 	id[6] = (id[6] & 0x0f) | 0x50
 	id[8] = (id[8] & 0x3f) | 0x80

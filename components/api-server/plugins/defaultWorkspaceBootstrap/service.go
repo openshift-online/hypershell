@@ -3,6 +3,7 @@ package defaultWorkspaceBootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -41,12 +42,20 @@ type Provisioner interface {
 	BootstrapDefaultWorkspace(context.Context, Input) error
 	ListWorkspaceMemberships(context.Context, Input) ([]WorkspaceMembership, error)
 	ListWorkspaceVisibility(context.Context, Input) (WorkspaceVisibility, error)
+	// EnsureOwnedWorkspace creates the workspace on the gateway and adds the
+	// input subject to it with workspace role admin (GTW-ACC-17). It reports
+	// whether the workspace already existed, in which case it writes nothing and
+	// the caller fails the request closed.
+	EnsureOwnedWorkspace(context.Context, Input, string) (bool, error)
 }
 
 type Service interface {
 	Bootstrap(context.Context, Input) *APIError
 	ListWorkspaceMemberships(context.Context, Input) ([]WorkspaceMembership, *APIError)
 	ListWorkspaceVisibility(context.Context, Input) (WorkspaceVisibility, *APIError)
+	// EnsureOwnedWorkspace realizes an automation identity's own workspace
+	// through the control plane's gateway bootstrap admin (GTW-ACC-17).
+	EnsureOwnedWorkspace(context.Context, Input, string) *APIError
 }
 
 type APIError struct {
@@ -141,6 +150,43 @@ func (s *service) ListWorkspaceVisibility(ctx context.Context, input Input) (Wor
 		return WorkspaceVisibility{}, &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: pb.WorkspaceVisibilityFailureMessage(err)}
 	}
 	return visibility, nil
+}
+
+// EnsureOwnedWorkspace creates one workspace for an automation identity and
+// makes that identity the workspace's admin member (GTW-ACC-17). The create and
+// the membership are both idempotent, so a retry of an interrupted request
+// converges instead of failing.
+func (s *service) EnsureOwnedWorkspace(ctx context.Context, input Input, workspace string) *APIError {
+	if err := validate(input); err != nil {
+		return &APIError{Status: http.StatusBadRequest, Code: "default_workspace_bootstrap_invalid", Message: err.Error()}
+	}
+	if err := ValidateWorkspaceName(workspace); err != nil {
+		return &APIError{Status: http.StatusBadRequest, Code: "workspace_name_invalid", Message: err.Error()}
+	}
+	if s.provisioner == nil || !s.provisioner.Configured() {
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_creation_unavailable", Message: "Workspace creation is unavailable"}
+	}
+	alreadyExists, err := s.provisioner.EnsureOwnedWorkspace(ctx, input, workspace)
+	if errors.Is(err, errUnsupportedControlPlane) {
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_creation_unavailable", Message: "Workspace creation is unavailable because the control plane does not support it"}
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "Owned workspace creation failed",
+			"gateway_id", input.GatewayID,
+			"gateway_cluster_id", input.GatewayClusterID,
+			"subject_type", input.SubjectType,
+			"reason", pb.BootstrapFailureReason(err),
+		)
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_creation_failed", Message: pb.BootstrapFailureMessage(err)}
+	}
+	if alreadyExists {
+		return &APIError{
+			Status:  http.StatusConflict,
+			Code:    "workspace_already_exists",
+			Message: fmt.Sprintf("workspace %q already exists on the gateway and is not owned by this identity", workspace),
+		}
+	}
+	return nil
 }
 
 func validate(input Input) error {

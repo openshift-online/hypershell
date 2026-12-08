@@ -11,28 +11,25 @@ API version: 1.0.0
 package openapi
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
 )
 
 // checks if the GatewayAccessChangeRoleRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &GatewayAccessChangeRoleRequest{}
 
-// GatewayAccessChangeRoleRequest struct for GatewayAccessChangeRoleRequest
+// GatewayAccessChangeRoleRequest Give a role, workspace_creator, or both.
 type GatewayAccessChangeRoleRequest struct {
-	Role GatewayAccessRole `json:"role"`
+	Role *GatewayAccessRole `json:"role,omitempty"`
+	// Set or clear the automation workspace creation of GTW-ACC-17. Absent leaves it unchanged; accepted only on the user tier with a PlatformServiceAccount target.
+	WorkspaceCreator *bool `json:"workspace_creator,omitempty"`
 }
-
-type _GatewayAccessChangeRoleRequest GatewayAccessChangeRoleRequest
 
 // NewGatewayAccessChangeRoleRequest instantiates a new GatewayAccessChangeRoleRequest object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewGatewayAccessChangeRoleRequest(role GatewayAccessRole) *GatewayAccessChangeRoleRequest {
+func NewGatewayAccessChangeRoleRequest() *GatewayAccessChangeRoleRequest {
 	this := GatewayAccessChangeRoleRequest{}
-	this.Role = role
 	return &this
 }
 
@@ -44,28 +41,68 @@ func NewGatewayAccessChangeRoleRequestWithDefaults() *GatewayAccessChangeRoleReq
 	return &this
 }
 
-// GetRole returns the Role field value
+// GetRole returns the Role field value if set, zero value otherwise.
 func (o *GatewayAccessChangeRoleRequest) GetRole() GatewayAccessRole {
-	if o == nil {
+	if o == nil || IsNil(o.Role) {
 		var ret GatewayAccessRole
 		return ret
 	}
-
-	return o.Role
+	return *o.Role
 }
 
-// GetRoleOk returns a tuple with the Role field value
+// GetRoleOk returns a tuple with the Role field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *GatewayAccessChangeRoleRequest) GetRoleOk() (*GatewayAccessRole, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.Role) {
 		return nil, false
 	}
-	return &o.Role, true
+	return o.Role, true
 }
 
-// SetRole sets field value
+// HasRole returns a boolean if a field has been set.
+func (o *GatewayAccessChangeRoleRequest) HasRole() bool {
+	if o != nil && !IsNil(o.Role) {
+		return true
+	}
+
+	return false
+}
+
+// SetRole gets a reference to the given GatewayAccessRole and assigns it to the Role field.
 func (o *GatewayAccessChangeRoleRequest) SetRole(v GatewayAccessRole) {
-	o.Role = v
+	o.Role = &v
+}
+
+// GetWorkspaceCreator returns the WorkspaceCreator field value if set, zero value otherwise.
+func (o *GatewayAccessChangeRoleRequest) GetWorkspaceCreator() bool {
+	if o == nil || IsNil(o.WorkspaceCreator) {
+		var ret bool
+		return ret
+	}
+	return *o.WorkspaceCreator
+}
+
+// GetWorkspaceCreatorOk returns a tuple with the WorkspaceCreator field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessChangeRoleRequest) GetWorkspaceCreatorOk() (*bool, bool) {
+	if o == nil || IsNil(o.WorkspaceCreator) {
+		return nil, false
+	}
+	return o.WorkspaceCreator, true
+}
+
+// HasWorkspaceCreator returns a boolean if a field has been set.
+func (o *GatewayAccessChangeRoleRequest) HasWorkspaceCreator() bool {
+	if o != nil && !IsNil(o.WorkspaceCreator) {
+		return true
+	}
+
+	return false
+}
+
+// SetWorkspaceCreator gets a reference to the given bool and assigns it to the WorkspaceCreator field.
+func (o *GatewayAccessChangeRoleRequest) SetWorkspaceCreator(v bool) {
+	o.WorkspaceCreator = &v
 }
 
 func (o GatewayAccessChangeRoleRequest) MarshalJSON() ([]byte, error) {
@@ -78,45 +115,13 @@ func (o GatewayAccessChangeRoleRequest) MarshalJSON() ([]byte, error) {
 
 func (o GatewayAccessChangeRoleRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["role"] = o.Role
+	if !IsNil(o.Role) {
+		toSerialize["role"] = o.Role
+	}
+	if !IsNil(o.WorkspaceCreator) {
+		toSerialize["workspace_creator"] = o.WorkspaceCreator
+	}
 	return toSerialize, nil
-}
-
-func (o *GatewayAccessChangeRoleRequest) UnmarshalJSON(data []byte) (err error) {
-	// This validates that all required properties are included in the JSON object
-	// by unmarshalling the object into a generic map with string keys and checking
-	// that every required field exists as a key in the generic map.
-	requiredProperties := []string{
-		"role",
-	}
-
-	allProperties := make(map[string]interface{})
-
-	err = json.Unmarshal(data, &allProperties)
-
-	if err != nil {
-		return err
-	}
-
-	for _, requiredProperty := range requiredProperties {
-		if _, exists := allProperties[requiredProperty]; !exists {
-			return fmt.Errorf("no value given for required property %v", requiredProperty)
-		}
-	}
-
-	varGatewayAccessChangeRoleRequest := _GatewayAccessChangeRoleRequest{}
-
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	err = decoder.Decode(&varGatewayAccessChangeRoleRequest)
-
-	if err != nil {
-		return err
-	}
-
-	*o = GatewayAccessChangeRoleRequest(varGatewayAccessChangeRoleRequest)
-
-	return err
 }
 
 type NullableGatewayAccessChangeRoleRequest struct {

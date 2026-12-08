@@ -19,6 +19,22 @@ type grantItemResponse struct {
 	ServiceAccountID *string `json:"service_account_id,omitempty"`
 	// ClientID is the account's client ID; absent for people (GTW-ACC-03).
 	ClientID *string `json:"client_id,omitempty"`
+	// WorkspaceCreator reports the automation workspace creation grant
+	// (GTW-ACC-17).
+	WorkspaceCreator bool `json:"workspace_creator"`
+}
+
+// ownedWorkspaceResponse is one workspace an automation identity created on the
+// gateway (GTW-ACC-17).
+type ownedWorkspaceResponse struct {
+	GatewayID string    `json:"gateway_id"`
+	UserID    string    `json:"user_id"`
+	Workspace string    `json:"workspace"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type ownedWorkspaceListResponse struct {
+	Items []ownedWorkspaceResponse `json:"items"`
 }
 
 type capabilitiesResponse struct {
@@ -85,4 +101,8 @@ func presentCandidate(c DirectoryCandidate) directoryCandidateResponse {
 
 func presentServiceAccountLookup(l ServiceAccountLookup) serviceAccountLookupResponse {
 	return serviceAccountLookupResponse(l)
+}
+
+func presentOwnedWorkspace(item OwnedWorkspaceItem) ownedWorkspaceResponse {
+	return ownedWorkspaceResponse(item)
 }

@@ -15,6 +15,7 @@ Method | HTTP request | Description
 [**CreateGatewayServiceAccount**](DefaultAPI.md#CreateGatewayServiceAccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts | Create an OpenShell gateway service account
 [**CreateInferenceRoute**](DefaultAPI.md#CreateInferenceRoute) | **Post** /api/hypershell/ext/inference_routes | Create a new inference route
 [**CreateManagedCluster**](DefaultAPI.md#CreateManagedCluster) | **Post** /api/hypershell/v1/managed_clusters | Create a new managedCluster
+[**CreateOwnedWorkspace**](DefaultAPI.md#CreateOwnedWorkspace) | **Post** /api/hypershell/v1/gateways/{gateway_id}/access/workspaces | Create a workspace the calling automation identity owns
 [**CreatePlatformGatewayPolicy**](DefaultAPI.md#CreatePlatformGatewayPolicy) | **Post** /api/hypershell/ext/platform_gateway_policies | Create a platform gateway policy (always stored in audit mode)
 [**CreatePlatformServiceAccount**](DefaultAPI.md#CreatePlatformServiceAccount) | **Post** /api/hypershell/v1/platform_service_accounts | Create a platform service account
 [**CreateProviderBinding**](DefaultAPI.md#CreateProviderBinding) | **Post** /api/hypershell/ext/provider_bindings | Create a new provider binding
@@ -55,6 +56,7 @@ Method | HTTP request | Description
 [**GetInferenceRoute**](DefaultAPI.md#GetInferenceRoute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 [**GetManagedCluster**](DefaultAPI.md#GetManagedCluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 [**GetMetadata**](DefaultAPI.md#GetMetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
+[**GetOwnedWorkspace**](DefaultAPI.md#GetOwnedWorkspace) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/workspaces/{workspace} | Get one workspace the calling automation identity created
 [**GetPlatformGatewayPoliciesEnforcementImpact**](DefaultAPI.md#GetPlatformGatewayPoliciesEnforcementImpact) | **Get** /api/hypershell/ext/platform_gateway_policies/enforcement_impact | Read the server-computed impact summary of the global enforcement toggle
 [**GetPlatformGatewayPolicy**](DefaultAPI.md#GetPlatformGatewayPolicy) | **Get** /api/hypershell/ext/platform_gateway_policies/{id} | Get a platform gateway policy by ID
 [**GetPlatformGatewayPolicyEnforcementImpact**](DefaultAPI.md#GetPlatformGatewayPolicyEnforcementImpact) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact | Read the server-computed impact summary of one policy&#39;s mode change
@@ -80,6 +82,7 @@ Method | HTTP request | Description
 [**ListGateways**](DefaultAPI.md#ListGateways) | **Get** /api/hypershell/v1/gateways | Returns a list of gateways
 [**ListInferenceRoutes**](DefaultAPI.md#ListInferenceRoutes) | **Get** /api/hypershell/ext/inference_routes | Returns a list of inference routes
 [**ListManagedClusters**](DefaultAPI.md#ListManagedClusters) | **Get** /api/hypershell/v1/managed_clusters | Returns a list of managedClusters
+[**ListOwnedWorkspaces**](DefaultAPI.md#ListOwnedWorkspaces) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/workspaces | List the workspaces the calling automation identity created
 [**ListPlatformGatewayPolicies**](DefaultAPI.md#ListPlatformGatewayPolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 [**ListPlatformGatewayPolicyFindings**](DefaultAPI.md#ListPlatformGatewayPolicyFindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
 [**ListPlatformGatewayPolicyGateways**](DefaultAPI.md#ListPlatformGatewayPolicyGateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
@@ -289,7 +292,7 @@ import (
 func main() {
 	gatewayId := "gatewayId_example" // string | Selected Gateway ID
 	userId := "userId_example" // string | User ID of the owner
-	gatewayAccessChangeRoleRequest := *openapiclient.NewGatewayAccessChangeRoleRequest(openapiclient.GatewayAccessRole("owner")) // GatewayAccessChangeRoleRequest |
+	gatewayAccessChangeRoleRequest := *openapiclient.NewGatewayAccessChangeRoleRequest() // GatewayAccessChangeRoleRequest |
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
@@ -844,6 +847,78 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**ManagedCluster**](ManagedCluster.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## CreateOwnedWorkspace
+
+> GatewayOwnedWorkspace CreateOwnedWorkspace(ctx, gatewayId).GatewayOwnedWorkspaceCreateRequest(gatewayOwnedWorkspaceCreateRequest).Execute()
+
+Create a workspace the calling automation identity owns
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	gatewayId := "gatewayId_example" // string | Selected Gateway ID
+	gatewayOwnedWorkspaceCreateRequest := *openapiclient.NewGatewayOwnedWorkspaceCreateRequest("Name_example") // GatewayOwnedWorkspaceCreateRequest |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.CreateOwnedWorkspace(context.Background(), gatewayId).GatewayOwnedWorkspaceCreateRequest(gatewayOwnedWorkspaceCreateRequest).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.CreateOwnedWorkspace``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `CreateOwnedWorkspace`: GatewayOwnedWorkspace
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.CreateOwnedWorkspace`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**gatewayId** | **string** | Selected Gateway ID |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiCreateOwnedWorkspaceRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **gatewayOwnedWorkspaceCreateRequest** | [**GatewayOwnedWorkspaceCreateRequest**](GatewayOwnedWorkspaceCreateRequest.md) |  |
+
+### Return type
+
+[**GatewayOwnedWorkspace**](GatewayOwnedWorkspace.md)
 
 ### Authorization
 
@@ -3508,6 +3583,79 @@ Other parameters are passed through a pointer to a apiGetMetadataRequest struct 
 [[Back to README]](../README.md)
 
 
+## GetOwnedWorkspace
+
+> GatewayOwnedWorkspace GetOwnedWorkspace(ctx, gatewayId, workspace).Execute()
+
+Get one workspace the calling automation identity created
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	gatewayId := "gatewayId_example" // string | Selected Gateway ID
+	workspace := "workspace_example" // string | OpenShell workspace name owned by the calling automation identity
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetOwnedWorkspace(context.Background(), gatewayId, workspace).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetOwnedWorkspace``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetOwnedWorkspace`: GatewayOwnedWorkspace
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetOwnedWorkspace`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**gatewayId** | **string** | Selected Gateway ID |
+**workspace** | **string** | OpenShell workspace name owned by the calling automation identity |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetOwnedWorkspaceRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+
+### Return type
+
+[**GatewayOwnedWorkspace**](GatewayOwnedWorkspace.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## GetPlatformGatewayPoliciesEnforcementImpact
 
 > PolicyEnforcementImpact GetPlatformGatewayPoliciesEnforcementImpact(ctx).Execute()
@@ -5239,6 +5387,76 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**ManagedClusterList**](ManagedClusterList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## ListOwnedWorkspaces
+
+> GatewayOwnedWorkspaceList ListOwnedWorkspaces(ctx, gatewayId).Execute()
+
+List the workspaces the calling automation identity created
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	gatewayId := "gatewayId_example" // string | Selected Gateway ID
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListOwnedWorkspaces(context.Background(), gatewayId).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListOwnedWorkspaces``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListOwnedWorkspaces`: GatewayOwnedWorkspaceList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListOwnedWorkspaces`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**gatewayId** | **string** | Selected Gateway ID |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListOwnedWorkspacesRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**GatewayOwnedWorkspaceList**](GatewayOwnedWorkspaceList.md)
 
 ### Authorization
 

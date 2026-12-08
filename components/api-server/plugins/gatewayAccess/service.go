@@ -93,6 +93,16 @@ type GrantInput struct {
 	ServiceAccountID              string
 	Role                          string
 	SkipDefaultWorkspaceBootstrap bool
+	// WorkspaceCreator grants the automation workspace creation described in
+	// GTW-ACC-17. Nil leaves an existing flag unchanged.
+	WorkspaceCreator *bool
+}
+
+// ChangeRoleInput is one access change (GTW-ACC-05). Role is empty when the
+// caller changes only the workspace creator flag (GTW-ACC-17).
+type ChangeRoleInput struct {
+	Role             string
+	WorkspaceCreator *bool
 }
 
 // GrantItem is the enriched access grant returned to callers (GTW-ACC-03 shape).
@@ -111,6 +121,18 @@ type GrantItem struct {
 	// ClientID is the stored client ID of the PlatformServiceAccount. It is
 	// nil for people (GTW-ACC-03).
 	ClientID *string
+	// WorkspaceCreator reports the automation workspace creation grant
+	// (GTW-ACC-17). Always false for people and for owner and admin rows.
+	WorkspaceCreator bool
+}
+
+// OwnedWorkspaceItem is one workspace an automation identity created on the
+// gateway (GTW-ACC-17).
+type OwnedWorkspaceItem struct {
+	GatewayID string
+	UserID    string
+	Workspace string
+	CreatedAt time.Time
 }
 
 // Capabilities tells the console what the caller may do, so it can gate controls
@@ -161,15 +183,30 @@ type daoService interface {
 	getForUser(context.Context, string, string) (accessRow, bool, error)
 	ownerUserIDs(context.Context, string) ([]string, error)
 	serviceAccountByClientID(context.Context, string) (serviceAccountRow, bool, error)
+	workspaceCreatorGrant(context.Context, string, string) (bool, error)
+	workspaceCreators(context.Context, string) (map[string]bool, error)
+	setWorkspaceCreator(context.Context, string, string) error
+	clearWorkspaceCreator(context.Context, string, string) error
+	ownedWorkspaceByUser(context.Context, string, string) ([]OwnedWorkspace, error)
+	ownedWorkspaceByName(context.Context, string, string) (OwnedWorkspace, bool, error)
+	recordOwnedWorkspace(context.Context, string, string, string) (OwnedWorkspace, error)
 }
 
 type Service interface {
 	List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, WorkspaceSummary, int64, Capabilities, *APIError)
 	Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError)
-	ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError)
+	ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID string, input ChangeRoleInput) (GrantItem, *APIError)
 	Revoke(ctx context.Context, gatewayID, callerUserID, targetUserID string) *APIError
 	SearchDirectory(ctx context.Context, gatewayID, callerUserID, query string) ([]DirectoryCandidate, *APIError)
 	LookupServiceAccount(ctx context.Context, gatewayID, callerUserID, clientID string) (ServiceAccountLookup, *APIError)
+	// CreateOwnedWorkspace creates one workspace for the calling automation
+	// identity and records its ownership (GTW-ACC-17). Created is false when the
+	// caller already owned the name, which makes the request idempotent.
+	CreateOwnedWorkspace(ctx context.Context, gatewayID, callerUserID, workspace string) (OwnedWorkspaceItem, bool, *APIError)
+	// ListOwnedWorkspaces lists the workspaces the caller created on the gateway.
+	ListOwnedWorkspaces(ctx context.Context, gatewayID, callerUserID string) ([]OwnedWorkspaceItem, *APIError)
+	// GetOwnedWorkspace returns one workspace the caller created.
+	GetOwnedWorkspace(ctx context.Context, gatewayID, callerUserID, workspace string) (OwnedWorkspaceItem, *APIError)
 }
 
 var (
@@ -262,10 +299,15 @@ func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts
 	if err != nil {
 		return nil, WorkspaceSummary{}, 0, Capabilities{}, serverError("unable to list gateway access")
 	}
+	creators, err := s.dao.workspaceCreators(ctx, gatewayID)
+	if err != nil {
+		return nil, WorkspaceSummary{}, 0, Capabilities{}, serverError("unable to list gateway access")
+	}
 	items := make([]GrantItem, 0, len(rows))
 	for _, r := range rows {
 		item := grantItemFromRow(r)
 		item.Workspaces = []string{}
+		item.WorkspaceCreator = r.RoleName == roles.RoleGatewayViewer && creators[r.UserID]
 		items = append(items, item)
 	}
 	summary := WorkspaceSummary{Names: []string{}, Visibility: defaultWorkspaceBootstrap.AvailableVisibility()}
@@ -335,6 +377,16 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	}
 	if serviceAccountID == "" && strings.TrimSpace(input.Username) == "" {
 		return GrantItem{}, validationProblem("username or service_account_id is required")
+	}
+	if input.WorkspaceCreator != nil && *input.WorkspaceCreator {
+		// GTW-ACC-17: only a user-tier service account can hold the flag. The
+		// service-account half is checked below, once the target is resolved.
+		if input.Role != TierUser {
+			return GrantItem{}, validationProblem("workspace_creator requires the user role")
+		}
+		if serviceAccountID == "" {
+			return GrantItem{}, validationProblem("workspace_creator requires a platform service account target")
+		}
 	}
 	if aerr := s.authorizeManage(ctx, callerUserID, gatewayID, input.Role, ""); aerr != nil {
 		return GrantItem{}, aerr
@@ -406,12 +458,19 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(input.Role)); serr != nil {
 		return GrantItem{}, fromServiceError(serr)
 	}
+	if aerr := s.applyWorkspaceCreator(ctx, gatewayID, targetUserID, input.Role, input.WorkspaceCreator); aerr != nil {
+		return GrantItem{}, aerr
+	}
 	return s.grantItem(ctx, gatewayID, targetUserID)
 }
 
-func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError) {
-	if tierToRoleName(tier) == "" {
+func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID string, input ChangeRoleInput) (GrantItem, *APIError) {
+	tier := input.Role
+	if tier != "" && tierToRoleName(tier) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
+	}
+	if tier == "" && input.WorkspaceCreator == nil {
+		return GrantItem{}, validationProblem("give a role, workspace_creator, or both")
 	}
 	release, aerr := s.lock(ctx, gatewayID)
 	if aerr != nil {
@@ -426,8 +485,25 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 	if current == "" {
 		return GrantItem{}, notFound("user has no access to this gateway")
 	}
+	// A request that changes only the flag keeps the current tier for both
+	// authorization and the write.
+	if tier == "" {
+		tier = current
+	}
 	if aerr := s.authorizeManage(ctx, callerUserID, gatewayID, tier, current); aerr != nil {
 		return GrantItem{}, aerr
+	}
+	if input.WorkspaceCreator != nil && *input.WorkspaceCreator {
+		if tier != TierUser {
+			return GrantItem{}, validationProblem("workspace_creator requires the user role")
+		}
+		isAccount, aerr := s.isServiceAccountTarget(ctx, targetUserID)
+		if aerr != nil {
+			return GrantItem{}, aerr
+		}
+		if !isAccount {
+			return GrantItem{}, validationProblem("workspace_creator requires a platform service account target")
+		}
 	}
 	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, tier); aerr != nil {
 		return GrantItem{}, aerr
@@ -441,8 +517,13 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 			return GrantItem{}, aerr
 		}
 	}
-	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(tier)); serr != nil {
-		return GrantItem{}, fromServiceError(serr)
+	if input.Role != "" && tier != current {
+		if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(tier)); serr != nil {
+			return GrantItem{}, fromServiceError(serr)
+		}
+	}
+	if aerr := s.applyWorkspaceCreator(ctx, gatewayID, targetUserID, tier, input.WorkspaceCreator); aerr != nil {
+		return GrantItem{}, aerr
 	}
 	return s.grantItem(ctx, gatewayID, targetUserID)
 }
@@ -471,6 +552,12 @@ func (s *service) Revoke(ctx context.Context, gatewayID, callerUserID, targetUse
 	}
 	if _, serr := s.bindings.RevokeGatewayAccess(ctx, targetUserID, gatewayID); serr != nil {
 		return fromServiceError(serr)
+	}
+	// The account loses any workspace creator grant and its ownership records;
+	// the workspaces themselves stay on the gateway (GTW-ACC-17).
+	if err := s.dao.clearWorkspaceCreator(ctx, gatewayID, targetUserID); err != nil {
+		slog.ErrorContext(ctx, "Unable to release workspace ownership after revoke", "gateway_id", gatewayID, "error", err)
+		return serverError("unable to release the account's workspace ownership")
 	}
 	return nil
 }
@@ -578,6 +665,189 @@ func (s *service) subjectForUser(ctx context.Context, userID string) (string, st
 		return "", "", serviceUnavailable("unable to resolve the target user's OIDC subject")
 	}
 	return dirUser.Subject, defaultWorkspaceBootstrap.SubjectTypeUser, nil
+}
+
+// isServiceAccountTarget reports whether the target user is a
+// PlatformServiceAccount's account user, which is the only kind of identity that
+// may hold the workspace creator grant (GTW-ACC-17).
+func (s *service) isServiceAccountTarget(ctx context.Context, userID string) (bool, *APIError) {
+	user, svcErr := s.users.Get(ctx, userID)
+	if svcErr != nil {
+		return false, serverError("unable to resolve target user")
+	}
+	return rbac.IsPlatformServiceAccountUsername(user.Username), nil
+}
+
+// applyWorkspaceCreator converges one grant's workspace creator flag
+// (GTW-ACC-17). A tier other than user clears the flag and releases the
+// account's ownership records; a nil request leaves the flag as it is.
+func (s *service) applyWorkspaceCreator(ctx context.Context, gatewayID, userID, tier string, requested *bool) *APIError {
+	if tier != TierUser {
+		if err := s.dao.clearWorkspaceCreator(ctx, gatewayID, userID); err != nil {
+			slog.ErrorContext(ctx, "Unable to clear workspace creator grant", "gateway_id", gatewayID, "error", err)
+			return serverError("unable to clear the workspace creator grant")
+		}
+		return nil
+	}
+	if requested == nil {
+		return nil
+	}
+	if *requested {
+		if err := s.dao.setWorkspaceCreator(ctx, gatewayID, userID); err != nil {
+			slog.ErrorContext(ctx, "Unable to store workspace creator grant", "gateway_id", gatewayID, "error", err)
+			return serverError("unable to store the workspace creator grant")
+		}
+		return nil
+	}
+	// Clearing the flag also releases the names the account owned, so a later
+	// grant does not inherit them (GTW-ACC-17).
+	if err := s.dao.clearWorkspaceCreator(ctx, gatewayID, userID); err != nil {
+		slog.ErrorContext(ctx, "Unable to clear workspace creator grant", "gateway_id", gatewayID, "error", err)
+		return serverError("unable to clear the workspace creator grant")
+	}
+	return nil
+}
+
+// gatewayWorkspaceInput assembles the gateway details the control plane needs to
+// act on the gateway as its bootstrap admin. It returns false when the gateway
+// has not completed the bootstrap admin condition, so a caller can refuse rather
+// than call a gateway that cannot serve the request.
+func (s *service) gatewayWorkspaceInput(ctx context.Context, gatewayID string) (defaultWorkspaceBootstrap.Input, bool, *APIError) {
+	if s.bootstrap == nil || s.gateways == nil {
+		return defaultWorkspaceBootstrap.Input{}, false, serviceUnavailable("workspace operations are unavailable")
+	}
+	gateway, svcErr := s.gateways.Get(ctx, gatewayID)
+	if svcErr != nil {
+		return defaultWorkspaceBootstrap.Input{}, false, fromGatewayServiceError(svcErr)
+	}
+	if !gateways.IsProvisioningConditionComplete(
+		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
+	) {
+		return defaultWorkspaceBootstrap.Input{}, false, nil
+	}
+	var oidc struct {
+		Issuer   string `json:"issuer"`
+		ClientID string `json:"client_id"`
+		Audience string `json:"audience"`
+	}
+	if gateway.Oidc == nil || json.Unmarshal([]byte(*gateway.Oidc), &oidc) != nil ||
+		oidc.Issuer == "" || oidc.ClientID == "" || oidc.Audience == "" {
+		return defaultWorkspaceBootstrap.Input{}, false, conflictErr("gateway OIDC client is not ready")
+	}
+	endpoint := ""
+	if gateway.RouteAddress != nil {
+		endpoint = gatewayEndpoint(*gateway.RouteAddress)
+	}
+	return defaultWorkspaceBootstrap.Input{
+		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
+	}, true, nil
+}
+
+// CreateOwnedWorkspace creates one workspace for the calling automation identity
+// and records the ownership (GTW-ACC-17). HyperShell performs the create with the
+// gateway bootstrap admin, so the account itself never holds the gateway admin
+// role; the account becomes the workspace's admin member instead.
+func (s *service) CreateOwnedWorkspace(ctx context.Context, gatewayID, callerUserID, workspace string) (OwnedWorkspaceItem, bool, *APIError) {
+	if err := defaultWorkspaceBootstrap.ValidateWorkspaceName(workspace); err != nil {
+		return OwnedWorkspaceItem{}, false, validationProblem(err.Error())
+	}
+	tier, aerr := s.callerTier(ctx, callerUserID, gatewayID)
+	if aerr != nil {
+		return OwnedWorkspaceItem{}, false, aerr
+	}
+	if tier != TierUser {
+		return OwnedWorkspaceItem{}, false, forbidden("workspace creation requires the user tier and the workspace creator grant")
+	}
+	granted, err := s.dao.workspaceCreatorGrant(ctx, gatewayID, callerUserID)
+	if err != nil {
+		return OwnedWorkspaceItem{}, false, serverError("unable to resolve the workspace creator grant")
+	}
+	if !granted {
+		return OwnedWorkspaceItem{}, false, forbidden("workspace creation requires the workspace creator grant")
+	}
+
+	release, aerr := s.lock(ctx, gatewayID)
+	if aerr != nil {
+		return OwnedWorkspaceItem{}, false, aerr
+	}
+	defer release()
+
+	existing, found, err := s.dao.ownedWorkspaceByName(ctx, gatewayID, workspace)
+	if err != nil {
+		return OwnedWorkspaceItem{}, false, serverError("unable to resolve workspace ownership")
+	}
+	if found {
+		if existing.UserID != callerUserID {
+			return OwnedWorkspaceItem{}, false, forbidden(fmt.Sprintf("workspace %q is owned by another identity", workspace))
+		}
+		return ownedWorkspaceItem(existing), false, nil
+	}
+
+	subject, subjectType, aerr := s.subjectForUser(ctx, callerUserID)
+	if aerr != nil {
+		return OwnedWorkspaceItem{}, false, aerr
+	}
+	if subjectType != defaultWorkspaceBootstrap.SubjectTypeServiceAccount {
+		return OwnedWorkspaceItem{}, false, forbidden("workspace creation requires a platform service account")
+	}
+	input, ready, aerr := s.gatewayWorkspaceInput(ctx, gatewayID)
+	if aerr != nil {
+		return OwnedWorkspaceItem{}, false, aerr
+	}
+	if !ready {
+		return OwnedWorkspaceItem{}, false, conflictErr("the gateway is not ready to create workspaces")
+	}
+	input.Subject = subject
+	input.SubjectType = subjectType
+	input.Role = TierUser
+	if problem := s.bootstrap.EnsureOwnedWorkspace(ctx, input, workspace); problem != nil {
+		return OwnedWorkspaceItem{}, false, fromBootstrapProblem(problem)
+	}
+	owned, err := s.dao.recordOwnedWorkspace(ctx, gatewayID, callerUserID, workspace)
+	if err != nil {
+		slog.ErrorContext(ctx, "Workspace was created on the gateway but its ownership could not be recorded",
+			"gateway_id", gatewayID, "workspace", workspace, "error", err)
+		return OwnedWorkspaceItem{}, false, serverError("unable to record workspace ownership")
+	}
+	return ownedWorkspaceItem(owned), true, nil
+}
+
+// ListOwnedWorkspaces lists the workspaces the caller created on the gateway.
+func (s *service) ListOwnedWorkspaces(ctx context.Context, gatewayID, callerUserID string) ([]OwnedWorkspaceItem, *APIError) {
+	rows, err := s.dao.ownedWorkspaceByUser(ctx, gatewayID, callerUserID)
+	if err != nil {
+		return nil, serverError("unable to list owned workspaces")
+	}
+	items := make([]OwnedWorkspaceItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, ownedWorkspaceItem(row))
+	}
+	return items, nil
+}
+
+// GetOwnedWorkspace returns one workspace the caller created. A workspace owned
+// by another identity is refused with 403 rather than disclosed with 404
+// (GTW-ACC-17).
+func (s *service) GetOwnedWorkspace(ctx context.Context, gatewayID, callerUserID, workspace string) (OwnedWorkspaceItem, *APIError) {
+	owned, found, err := s.dao.ownedWorkspaceByName(ctx, gatewayID, workspace)
+	if err != nil {
+		return OwnedWorkspaceItem{}, serverError("unable to resolve workspace ownership")
+	}
+	if !found {
+		return OwnedWorkspaceItem{}, notFound(fmt.Sprintf("workspace %q was not found", workspace))
+	}
+	if owned.UserID != callerUserID {
+		return OwnedWorkspaceItem{}, forbidden(fmt.Sprintf("workspace %q is owned by another identity", workspace))
+	}
+	return ownedWorkspaceItem(owned), nil
+}
+
+func ownedWorkspaceItem(owned OwnedWorkspace) OwnedWorkspaceItem {
+	return OwnedWorkspaceItem{
+		GatewayID: owned.GatewayID, UserID: owned.UserID,
+		Workspace: owned.Workspace, CreatedAt: owned.CreatedAt,
+	}
 }
 
 func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subject, subjectType string) *APIError {
@@ -807,7 +1077,15 @@ func (s *service) grantItem(ctx context.Context, gatewayID, userID string) (Gran
 	if !found {
 		return GrantItem{}, serverError("grant not found after write")
 	}
-	return grantItemFromRow(row), nil
+	item := grantItemFromRow(row)
+	if row.RoleName == roles.RoleGatewayViewer {
+		creator, err := s.dao.workspaceCreatorGrant(ctx, gatewayID, userID)
+		if err != nil {
+			return GrantItem{}, serverError("unable to load the workspace creator grant")
+		}
+		item.WorkspaceCreator = creator
+	}
+	return item, nil
 }
 
 func grantItemFromRow(r accessRow) GrantItem {

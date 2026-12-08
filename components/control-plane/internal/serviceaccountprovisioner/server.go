@@ -27,6 +27,7 @@ type DefaultWorkspaceBootstrapper interface {
 	AddMember(context.Context, defaultworkspace.MemberRequest) error
 	ListWorkspaceMemberships(context.Context, defaultworkspace.VisibilityRequest) ([]defaultworkspace.WorkspaceMembership, error)
 	ListWorkspaceVisibility(context.Context, defaultworkspace.VisibilityRequest) (defaultworkspace.WorkspaceVisibility, error)
+	EnsureOwnedWorkspace(context.Context, defaultworkspace.OwnedWorkspaceRequest) (defaultworkspace.OwnedWorkspaceResult, error)
 }
 
 type Provider interface {
@@ -171,6 +172,29 @@ func (s *Server) BootstrapDefaultWorkspace(ctx context.Context, request *pb.Boot
 		return nil, defaultWorkspaceError(err)
 	}
 	return &pb.BootstrapDefaultWorkspaceResponse{}, nil
+}
+
+// EnsureOwnedWorkspace creates an automation identity's own workspace with the
+// gateway bootstrap admin and makes that identity its workspace admin
+// (GTW-ACC-17).
+func (s *Server) EnsureOwnedWorkspace(ctx context.Context, request *pb.EnsureOwnedWorkspaceRequest) (*pb.EnsureOwnedWorkspaceResponse, error) {
+	if s == nil || s.bootstrapper == nil || !s.bootstrapper.Configured() {
+		return nil, status.Error(codes.Unavailable, "workspace creation is unavailable")
+	}
+	owned := defaultworkspace.OwnedWorkspaceRequest{
+		AdminSpec: defaultworkspace.AdminSpec{
+			GatewayID: request.GetGatewayId(), GatewayNamespace: request.GetGatewayNamespace(),
+			Issuer: request.GetIssuer(), GatewayClientID: request.GetGatewayClientId(),
+		},
+		Endpoint: request.GetGatewayEndpoint(), GatewayClusterID: request.GetGatewayClusterId(),
+		Workspace: request.GetWorkspace(), Subject: request.GetSubject(),
+	}
+	result, err := s.bootstrapper.EnsureOwnedWorkspace(ctx, owned)
+	if err != nil {
+		logDefaultWorkspaceFailure(ctx, "create owned workspace", request.GetGatewayId(), request.GetGatewayClusterId(), err)
+		return nil, defaultWorkspaceError(err)
+	}
+	return &pb.EnsureOwnedWorkspaceResponse{AlreadyExists: result.AlreadyExists}, nil
 }
 
 func (s *Server) ListWorkspaceMemberships(ctx context.Context, request *pb.ListWorkspaceMembershipsRequest) (*pb.ListWorkspaceMembershipsResponse, error) {

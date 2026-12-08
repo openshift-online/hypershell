@@ -246,7 +246,7 @@ func TestChangeRoleToUserBootstrapsDefaultWorkspace(t *testing.T) {
 	deps := newBootstrapTestDeps()
 	deps.dao.roleName = roles.RoleGatewayViewer
 	deps.bindings.setRole("target", "gateway-id", roles.RoleGatewayAdmin)
-	if _, problem := deps.service.ChangeRole(context.Background(), "gateway-id", "owner", "target", TierUser); problem != nil {
+	if _, problem := deps.service.ChangeRole(context.Background(), "gateway-id", "owner", "target", ChangeRoleInput{Role: TierUser}); problem != nil {
 		t.Fatalf("ChangeRole() problem = %#v", problem)
 	}
 	if deps.bootstrap.input != expectedBootstrapInput("gateway-id") {
@@ -326,14 +326,16 @@ type fakeAccessDao struct {
 	rows            []accessRow
 	serviceAccounts map[string]serviceAccountRow
 	lookups         int
+	creators        map[string]bool
+	owned           []OwnedWorkspace
 }
 
 func (f *fakeAccessDao) list(_ context.Context, _ string, _ ListOptions) ([]accessRow, int64, error) {
 	return f.rows, int64(len(f.rows)), nil
 }
 
-func (f *fakeAccessDao) getForUser(_ context.Context, _, _ string) (accessRow, bool, error) {
-	return accessRow{UserID: "target", Username: "target", RoleName: f.roleName}, true, nil
+func (f *fakeAccessDao) getForUser(_ context.Context, _, userID string) (accessRow, bool, error) {
+	return accessRow{UserID: userID, Username: userID, RoleName: f.roleName}, true, nil
 }
 
 func (f *fakeAccessDao) ownerUserIDs(_ context.Context, _ string) ([]string, error) {
@@ -344,6 +346,59 @@ func (f *fakeAccessDao) serviceAccountByClientID(_ context.Context, clientID str
 	f.lookups++
 	row, found := f.serviceAccounts[clientID]
 	return row, found, nil
+}
+
+func (f *fakeAccessDao) workspaceCreatorGrant(_ context.Context, _, userID string) (bool, error) {
+	return f.creators[userID], nil
+}
+
+func (f *fakeAccessDao) workspaceCreators(_ context.Context, _ string) (map[string]bool, error) {
+	return f.creators, nil
+}
+
+func (f *fakeAccessDao) setWorkspaceCreator(_ context.Context, _, userID string) error {
+	if f.creators == nil {
+		f.creators = map[string]bool{}
+	}
+	f.creators[userID] = true
+	return nil
+}
+
+func (f *fakeAccessDao) clearWorkspaceCreator(_ context.Context, _, userID string) error {
+	delete(f.creators, userID)
+	kept := make([]OwnedWorkspace, 0, len(f.owned))
+	for _, owned := range f.owned {
+		if owned.UserID != userID {
+			kept = append(kept, owned)
+		}
+	}
+	f.owned = kept
+	return nil
+}
+
+func (f *fakeAccessDao) ownedWorkspaceByUser(_ context.Context, _, userID string) ([]OwnedWorkspace, error) {
+	out := []OwnedWorkspace{}
+	for _, owned := range f.owned {
+		if owned.UserID == userID {
+			out = append(out, owned)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAccessDao) ownedWorkspaceByName(_ context.Context, _, workspace string) (OwnedWorkspace, bool, error) {
+	for _, owned := range f.owned {
+		if owned.Workspace == workspace {
+			return owned, true, nil
+		}
+	}
+	return OwnedWorkspace{}, false, nil
+}
+
+func (f *fakeAccessDao) recordOwnedWorkspace(_ context.Context, gatewayID, userID, workspace string) (OwnedWorkspace, error) {
+	owned := OwnedWorkspace{GatewayID: gatewayID, UserID: userID, Workspace: workspace}
+	f.owned = append(f.owned, owned)
+	return owned, nil
 }
 
 type fakeBindingService struct {
@@ -399,11 +454,14 @@ func (f *fakeUserDirectory) UpsertByUsername(_ context.Context, username string,
 }
 
 type fakeBootstrapService struct {
-	input       defaultWorkspaceBootstrap.Input
-	problem     *defaultWorkspaceBootstrap.APIError
-	memberships []defaultWorkspaceBootstrap.WorkspaceMembership
-	workspaces  []string
-	listProblem *defaultWorkspaceBootstrap.APIError
+	input            defaultWorkspaceBootstrap.Input
+	createdWorkspace string
+	createCalls      int
+	createProblem    *defaultWorkspaceBootstrap.APIError
+	problem          *defaultWorkspaceBootstrap.APIError
+	memberships      []defaultWorkspaceBootstrap.WorkspaceMembership
+	workspaces       []string
+	listProblem      *defaultWorkspaceBootstrap.APIError
 }
 
 type recordingGrantService struct {
@@ -427,6 +485,13 @@ func (f *fakeBootstrapService) ListWorkspaceMemberships(_ context.Context, _ def
 
 func (f *fakeBootstrapService) ListWorkspaceVisibility(_ context.Context, _ defaultWorkspaceBootstrap.Input) (defaultWorkspaceBootstrap.WorkspaceVisibility, *defaultWorkspaceBootstrap.APIError) {
 	return defaultWorkspaceBootstrap.WorkspaceVisibility{Workspaces: f.workspaces, Memberships: f.memberships}, f.listProblem
+}
+
+func (f *fakeBootstrapService) EnsureOwnedWorkspace(_ context.Context, input defaultWorkspaceBootstrap.Input, workspace string) *defaultWorkspaceBootstrap.APIError {
+	f.input = input
+	f.createdWorkspace = workspace
+	f.createCalls++
+	return f.createProblem
 }
 
 type fakeDirectoryResolver struct {

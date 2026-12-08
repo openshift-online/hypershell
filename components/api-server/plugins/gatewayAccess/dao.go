@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
@@ -183,4 +184,99 @@ func (d *dao) serviceAccountByClientID(ctx context.Context, clientID string) (se
 
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// workspaceCreatorGrant reports whether the user holds the automation workspace
+// creator grant on the gateway (GTW-ACC-17).
+func (d *dao) workspaceCreatorGrant(ctx context.Context, gatewayID, userID string) (bool, error) {
+	var count int64
+	err := (*d.sessionFactory).New(ctx).
+		Model(&WorkspaceCreatorGrant{}).
+		Where("gateway_id = ? AND user_id = ?", gatewayID, userID).
+		Count(&count).Error
+	return count > 0, err
+}
+
+// workspaceCreators returns the user IDs holding the grant on the gateway, so a
+// list can flag each row without a per-row query.
+func (d *dao) workspaceCreators(ctx context.Context, gatewayID string) (map[string]bool, error) {
+	var userIDs []string
+	err := (*d.sessionFactory).New(ctx).
+		Model(&WorkspaceCreatorGrant{}).
+		Where("gateway_id = ?", gatewayID).
+		Pluck("user_id", &userIDs).Error
+	if err != nil {
+		return nil, err
+	}
+	grants := make(map[string]bool, len(userIDs))
+	for _, userID := range userIDs {
+		grants[userID] = true
+	}
+	return grants, nil
+}
+
+// setWorkspaceCreator creates the grant if it is absent. It is idempotent, so a
+// repeated grant of the same flag writes nothing.
+func (d *dao) setWorkspaceCreator(ctx context.Context, gatewayID, userID string) error {
+	grant := &WorkspaceCreatorGrant{GatewayID: gatewayID, UserID: userID}
+	return (*d.sessionFactory).New(ctx).
+		Clauses(clause.OnConflict{DoNothing: true}).
+		Create(grant).Error
+}
+
+// clearWorkspaceCreator removes the grant and every ownership record the account
+// holds on the gateway. The workspaces themselves stay on the gateway; only
+// HyperShell's record of who owns them is released (GTW-ACC-17).
+func (d *dao) clearWorkspaceCreator(ctx context.Context, gatewayID, userID string) error {
+	if err := (*d.sessionFactory).New(ctx).
+		Where("gateway_id = ? AND user_id = ?", gatewayID, userID).
+		Delete(&WorkspaceCreatorGrant{}).Error; err != nil {
+		return err
+	}
+	return d.deleteOwnedWorkspaces(ctx, gatewayID, userID)
+}
+
+// deleteOwnedWorkspaces releases the account's ownership records on the gateway.
+func (d *dao) deleteOwnedWorkspaces(ctx context.Context, gatewayID, userID string) error {
+	return (*d.sessionFactory).New(ctx).
+		Where("gateway_id = ? AND user_id = ?", gatewayID, userID).
+		Delete(&OwnedWorkspace{}).Error
+}
+
+// ownedWorkspaceByUser lists one account's owned workspaces on the gateway.
+func (d *dao) ownedWorkspaceByUser(ctx context.Context, gatewayID, userID string) ([]OwnedWorkspace, error) {
+	rows := []OwnedWorkspace{}
+	err := (*d.sessionFactory).New(ctx).
+		Where("gateway_id = ? AND user_id = ?", gatewayID, userID).
+		Order("created_at ASC").
+		Order("workspace ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+// ownedWorkspaceByName returns the ownership record of a workspace name on the
+// gateway, whichever identity owns it.
+func (d *dao) ownedWorkspaceByName(ctx context.Context, gatewayID, workspace string) (OwnedWorkspace, bool, error) {
+	rows := []OwnedWorkspace{}
+	err := (*d.sessionFactory).New(ctx).
+		Where("gateway_id = ? AND workspace = ?", gatewayID, workspace).
+		Limit(1).
+		Find(&rows).Error
+	if err != nil {
+		return OwnedWorkspace{}, false, err
+	}
+	if len(rows) == 0 {
+		return OwnedWorkspace{}, false, nil
+	}
+	return rows[0], true, nil
+}
+
+// recordOwnedWorkspace stores that the account owns the workspace on the
+// gateway (GTW-ACC-17).
+func (d *dao) recordOwnedWorkspace(ctx context.Context, gatewayID, userID, workspace string) (OwnedWorkspace, error) {
+	owned := &OwnedWorkspace{GatewayID: gatewayID, UserID: userID, Workspace: workspace}
+	if err := (*d.sessionFactory).New(ctx).Create(owned).Error; err != nil {
+		return OwnedWorkspace{}, err
+	}
+	return *owned, nil
 }

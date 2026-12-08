@@ -23,10 +23,20 @@ type grantRequest struct {
 	ServiceAccountID              string `json:"service_account_id"`
 	Role                          string `json:"role"`
 	SkipDefaultWorkspaceBootstrap bool   `json:"skip_default_workspace_bootstrap"`
+	// WorkspaceCreator grants the automation workspace creation described in
+	// GTW-ACC-17.
+	WorkspaceCreator *bool `json:"workspace_creator"`
 }
 
 type changeRoleRequest struct {
 	Role string `json:"role"`
+	// WorkspaceCreator sets or clears the automation workspace creation grant
+	// (GTW-ACC-17). Absent leaves it unchanged.
+	WorkspaceCreator *bool `json:"workspace_creator"`
+}
+
+type createWorkspaceRequest struct {
+	Name string `json:"name"`
 }
 
 func (h *handler) List(w http.ResponseWriter, r *http.Request) {
@@ -74,12 +84,61 @@ func (h *handler) ChangeRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vars := mux.Vars(r)
-	item, problem := h.service.ChangeRole(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()), vars["user_id"], request.Role)
+	item, problem := h.service.ChangeRole(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()), vars["user_id"], ChangeRoleInput(request))
 	if problem != nil {
 		writeProblem(w, problem)
 		return
 	}
 	writeJSON(w, http.StatusOK, presentGrant(item))
+}
+
+// CreateOwnedWorkspace creates one workspace for the calling automation identity
+// (GTW-ACC-17). The account calls this with its own token; HyperShell performs
+// the create with the gateway bootstrap admin.
+func (h *handler) CreateOwnedWorkspace(w http.ResponseWriter, r *http.Request) {
+	var request createWorkspaceRequest
+	if err := decodeStrictJSON(r, &request); err != nil {
+		writeProblem(w, validationProblem("The request body is not valid JSON or contains an unknown field"))
+		return
+	}
+	vars := mux.Vars(r)
+	item, created, problem := h.service.CreateOwnedWorkspace(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()), request.Name)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, presentOwnedWorkspace(item))
+}
+
+// ListOwnedWorkspaces lists the workspaces the caller created on the gateway
+// (GTW-ACC-17).
+func (h *handler) ListOwnedWorkspaces(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	items, problem := h.service.ListOwnedWorkspaces(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()))
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	response := ownedWorkspaceListResponse{Items: make([]ownedWorkspaceResponse, 0, len(items))}
+	for _, item := range items {
+		response.Items = append(response.Items, presentOwnedWorkspace(item))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// GetOwnedWorkspace returns one workspace the caller created (GTW-ACC-17).
+func (h *handler) GetOwnedWorkspace(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	item, problem := h.service.GetOwnedWorkspace(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()), vars["workspace"])
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	writeJSON(w, http.StatusOK, presentOwnedWorkspace(item))
 }
 
 func (h *handler) Revoke(w http.ResponseWriter, r *http.Request) {

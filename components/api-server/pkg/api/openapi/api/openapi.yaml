@@ -2410,6 +2410,135 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Gateway or service account was not found or is not visible
       summary: Find a platform service account by its client ID before a grant
+  /api/hypershell/v1/gateways/{gateway_id}/access/workspaces:
+    get:
+      description: |
+        Returns the workspaces the caller created on the gateway through the workspace creator grant. A caller that owns none gets an empty list.
+      operationId: listOwnedWorkspaces
+      parameters:
+      - description: Selected Gateway ID
+        in: path
+        name: gateway_id
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayOwnedWorkspaceList"
+          description: Owned workspaces
+        "401":
+          description: Access token is missing or invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+      summary: List the workspaces the calling automation identity created
+    post:
+      description: |
+        Creates the workspace on the gateway with the gateway bootstrap admin and makes the caller its workspace admin, so the caller never holds the gateway admin role. Requires the workspace creator grant. Re-sending a name the caller already owns returns 200 and creates nothing. A name owned by another identity returns 403, and a name that exists on the gateway without an ownership record returns 409.
+      operationId: createOwnedWorkspace
+      parameters:
+      - description: Selected Gateway ID
+        in: path
+        name: gateway_id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayOwnedWorkspaceCreateRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayOwnedWorkspace"
+          description: Workspace created
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayOwnedWorkspace"
+          description: The caller already owned the workspace
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Invalid request or query value
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway is not ready or the active name already exists
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Keycloak provisioning or lifecycle verification is unavailable
+      summary: Create a workspace the calling automation identity owns
+  /api/hypershell/v1/gateways/{gateway_id}/access/workspaces/{workspace}:
+    get:
+      description: |
+        Returns the workspace when the caller owns it. A workspace owned by another identity returns 403; an unknown name returns 404.
+      operationId: getOwnedWorkspace
+      parameters:
+      - description: Selected Gateway ID
+        in: path
+        name: gateway_id
+        required: true
+        schema:
+          type: string
+      - description: OpenShell workspace name owned by the calling automation identity
+        in: path
+        name: workspace
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayOwnedWorkspace"
+          description: The owned workspace
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway or service account was not found or is not visible
+      summary: Get one workspace the calling automation identity created
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     delete:
       operationId: revokeGatewayAccess
@@ -5817,6 +5946,13 @@ components:
       required: true
       schema:
         type: string
+    ownedWorkspace:
+      description: OpenShell workspace name owned by the calling automation identity
+      in: path
+      name: workspace
+      required: true
+      schema:
+        type: string
     subCollectionSize:
       description: Maximum number of records to return (STD-API-02)
       in: query
@@ -7881,6 +8017,7 @@ components:
         role: owner
         skip_default_workspace_bootstrap: false
         subject: subject
+        workspace_creator: true
         service_account_id: service_account_id
         username: username
       properties:
@@ -7903,18 +8040,26 @@ components:
           description: Skip adding an eligible user to the gateway's OpenShell default
             workspace
           type: boolean
+        workspace_creator:
+          description: |
+            Grant the automation workspace creation of GTW-ACC-17. Accepted only for a user-role grant whose target is a PlatformServiceAccount.
+          type: boolean
       required:
       - role
       type: object
     GatewayAccessChangeRoleRequest:
       additionalProperties: false
+      description: "Give a role, workspace_creator, or both."
       example:
         role: owner
+        workspace_creator: true
       properties:
         role:
           $ref: "#/components/schemas/GatewayAccessRole"
-      required:
-      - role
+        workspace_creator:
+          description: |
+            Set or clear the automation workspace creation of GTW-ACC-17. Absent leaves it unchanged; accepted only on the user tier with a PlatformServiceAccount target.
+          type: boolean
       type: object
     GatewayAccessListItem:
       example:
@@ -7926,6 +8071,7 @@ components:
         workspaces:
         - workspaces
         - workspaces
+        workspace_creator: true
         service_account_id: service_account_id
         email: email
         client_id: client_id
@@ -7960,12 +8106,17 @@ components:
           items:
             type: string
           type: array
+        workspace_creator:
+          description: |
+            Whether the row may create workspaces on the gateway and own the ones it created (GTW-ACC-17). Always false for people and for owner and admin rows.
+          type: boolean
       required:
       - granted_at
       - role
       - role_binding_id
       - user_id
       - username
+      - workspace_creator
       - workspaces
       type: object
     GatewayAccessGrantResponse:
@@ -7980,6 +8131,7 @@ components:
         workspaces:
         - workspaces
         - workspaces
+        workspace_creator: true
         service_account_id: service_account_id
         email: email
         client_id: client_id
@@ -8025,6 +8177,7 @@ components:
           workspaces:
           - workspaces
           - workspaces
+          workspace_creator: true
           service_account_id: service_account_id
           email: email
           client_id: client_id
@@ -8037,6 +8190,7 @@ components:
           workspaces:
           - workspaces
           - workspaces
+          workspace_creator: true
           service_account_id: service_account_id
           email: email
           client_id: client_id
@@ -8130,6 +8284,61 @@ components:
       - id
       - name
       - status
+      type: object
+    GatewayOwnedWorkspace:
+      example:
+        workspace: workspace
+        user_id: user_id
+        created_at: 2000-01-23T04:56:07.000+00:00
+        gateway_id: gateway_id
+      properties:
+        gateway_id:
+          type: string
+        user_id:
+          description: The owning automation identity's account user
+          type: string
+        workspace:
+          description: The OpenShell workspace name
+          type: string
+        created_at:
+          format: date-time
+          type: string
+      required:
+      - created_at
+      - gateway_id
+      - user_id
+      - workspace
+      type: object
+    GatewayOwnedWorkspaceCreateRequest:
+      additionalProperties: false
+      example:
+        name: name
+      properties:
+        name:
+          description: |
+            Workspace name: a lowercase DNS-1123 label of at most 19 characters, never the reserved name default
+          type: string
+      required:
+      - name
+      type: object
+    GatewayOwnedWorkspaceList:
+      example:
+        items:
+        - workspace: workspace
+          user_id: user_id
+          created_at: 2000-01-23T04:56:07.000+00:00
+          gateway_id: gateway_id
+        - workspace: workspace
+          user_id: user_id
+          created_at: 2000-01-23T04:56:07.000+00:00
+          gateway_id: gateway_id
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/GatewayOwnedWorkspace"
+          type: array
+      required:
+      - items
       type: object
     GatewaySandboxEvent:
       example:

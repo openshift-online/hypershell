@@ -35,6 +35,8 @@ type GatewayAccessListItem struct {
 	GrantedAt time.Time `json:"granted_at"`
 	// Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
 	Workspaces []string `json:"workspaces"`
+	// Whether the row may create workspaces on the gateway and own the ones it created (GTW-ACC-17). Always false for people and for owner and admin rows.
+	WorkspaceCreator bool `json:"workspace_creator"`
 }
 
 type _GatewayAccessListItem GatewayAccessListItem
@@ -43,7 +45,7 @@ type _GatewayAccessListItem GatewayAccessListItem
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, workspaces []string) *GatewayAccessListItem {
+func NewGatewayAccessListItem(roleBindingId string, userId string, username string, role GatewayAccessRole, grantedAt time.Time, workspaces []string, workspaceCreator bool) *GatewayAccessListItem {
 	this := GatewayAccessListItem{}
 	this.RoleBindingId = roleBindingId
 	this.UserId = userId
@@ -51,6 +53,7 @@ func NewGatewayAccessListItem(roleBindingId string, userId string, username stri
 	this.Role = role
 	this.GrantedAt = grantedAt
 	this.Workspaces = workspaces
+	this.WorkspaceCreator = workspaceCreator
 	return &this
 }
 
@@ -356,6 +359,30 @@ func (o *GatewayAccessListItem) SetWorkspaces(v []string) {
 	o.Workspaces = v
 }
 
+// GetWorkspaceCreator returns the WorkspaceCreator field value
+func (o *GatewayAccessListItem) GetWorkspaceCreator() bool {
+	if o == nil {
+		var ret bool
+		return ret
+	}
+
+	return o.WorkspaceCreator
+}
+
+// GetWorkspaceCreatorOk returns a tuple with the WorkspaceCreator field value
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessListItem) GetWorkspaceCreatorOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.WorkspaceCreator, true
+}
+
+// SetWorkspaceCreator sets field value
+func (o *GatewayAccessListItem) SetWorkspaceCreator(v bool) {
+	o.WorkspaceCreator = v
+}
+
 func (o GatewayAccessListItem) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -384,6 +411,7 @@ func (o GatewayAccessListItem) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["granted_at"] = o.GrantedAt
 	toSerialize["workspaces"] = o.Workspaces
+	toSerialize["workspace_creator"] = o.WorkspaceCreator
 	return toSerialize, nil
 }
 
@@ -398,6 +426,7 @@ func (o *GatewayAccessListItem) UnmarshalJSON(data []byte) (err error) {
 		"role",
 		"granted_at",
 		"workspaces",
+		"workspace_creator",
 	}
 
 	allProperties := make(map[string]interface{})

@@ -177,6 +177,8 @@ type fakeProvider struct {
 type fakeBootstrapper struct {
 	request           defaultworkspace.MemberRequest
 	visibilityRequest defaultworkspace.VisibilityRequest
+	ownedRequest      defaultworkspace.OwnedWorkspaceRequest
+	ownedResult       defaultworkspace.OwnedWorkspaceResult
 	err               error
 }
 
@@ -185,6 +187,11 @@ func (f *fakeBootstrapper) Configured() bool { return true }
 func (f *fakeBootstrapper) AddMember(_ context.Context, request defaultworkspace.MemberRequest) error {
 	f.request = request
 	return f.err
+}
+
+func (f *fakeBootstrapper) EnsureOwnedWorkspace(_ context.Context, request defaultworkspace.OwnedWorkspaceRequest) (defaultworkspace.OwnedWorkspaceResult, error) {
+	f.ownedRequest = request
+	return f.ownedResult, f.err
 }
 
 func (f *fakeBootstrapper) ListWorkspaceMemberships(context.Context, defaultworkspace.VisibilityRequest) ([]defaultworkspace.WorkspaceMembership, error) {
@@ -228,4 +235,44 @@ func (f *fakeProvider) DeleteManagedServiceAccount(context.Context, string, stri
 func (f *fakeProvider) DeleteGatewayServiceAccounts(context.Context, string) error { return f.err }
 func (f *fakeProvider) ListManagedClients(context.Context, string) ([]serviceaccountkeycloak.ManagedClient, error) {
 	return nil, f.err
+}
+
+// Verifies: GTW-ACC-17.04
+func TestEnsureOwnedWorkspaceForwardsRequestAndReportsAnExistingWorkspace(t *testing.T) {
+	bootstrapper := &fakeBootstrapper{ownedResult: defaultworkspace.OwnedWorkspaceResult{AlreadyExists: true}}
+	server := NewServerWithDefaultWorkspace(&fakeProvider{}, bootstrapper)
+
+	response, err := server.EnsureOwnedWorkspace(t.Context(), &pb.EnsureOwnedWorkspaceRequest{
+		GatewayId: "gateway-id", GatewayNamespace: "gateway-namespace",
+		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
+		GatewayClientId: "gateway-client", GatewayClusterId: "cluster-id",
+		Workspace: "oce-team-a", Subject: "account-subject",
+	})
+	if err != nil {
+		t.Fatalf("EnsureOwnedWorkspace() error = %v", err)
+	}
+	if !response.GetAlreadyExists() {
+		t.Fatal("EnsureOwnedWorkspace() did not report the existing workspace")
+	}
+	request := bootstrapper.ownedRequest
+	if request.GatewayID != "gateway-id" || request.GatewayClusterID != "cluster-id" ||
+		request.Workspace != "oce-team-a" || request.Subject != "account-subject" {
+		t.Fatalf("forwarded request = %#v", request)
+	}
+}
+
+func TestEnsureOwnedWorkspaceMapsAFailureToASafeStatus(t *testing.T) {
+	bootstrapper := &fakeBootstrapper{err: errors.New("client secret super-secret")}
+	server := NewServerWithDefaultWorkspace(&fakeProvider{}, bootstrapper)
+	_, err := server.EnsureOwnedWorkspace(t.Context(), &pb.EnsureOwnedWorkspaceRequest{
+		GatewayId: "gateway-id", GatewayNamespace: "gateway-namespace",
+		GatewayEndpoint: "https://gateway.example:443", Issuer: "https://issuer.example/realms/hypershell",
+		GatewayClientId: "gateway-client", Workspace: "oce-team-a", Subject: "account-subject",
+	})
+	if status.Code(err) != codes.Internal {
+		t.Fatalf("EnsureOwnedWorkspace() code = %s, want Internal", status.Code(err))
+	}
+	if strings.Contains(err.Error(), "super-secret") {
+		t.Fatalf("EnsureOwnedWorkspace() exposed details: %v", err)
+	}
 }

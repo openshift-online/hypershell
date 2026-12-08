@@ -89,6 +89,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**CreateGatewayServiceAccount**](docs/DefaultAPI.md#creategatewayserviceaccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts | Create an OpenShell gateway service account
 *DefaultAPI* | [**CreateInferenceRoute**](docs/DefaultAPI.md#createinferenceroute) | **Post** /api/hypershell/ext/inference_routes | Create a new inference route
 *DefaultAPI* | [**CreateManagedCluster**](docs/DefaultAPI.md#createmanagedcluster) | **Post** /api/hypershell/v1/managed_clusters | Create a new managedCluster
+*DefaultAPI* | [**CreateOwnedWorkspace**](docs/DefaultAPI.md#createownedworkspace) | **Post** /api/hypershell/v1/gateways/{gateway_id}/access/workspaces | Create a workspace the calling automation identity owns
 *DefaultAPI* | [**CreatePlatformGatewayPolicy**](docs/DefaultAPI.md#createplatformgatewaypolicy) | **Post** /api/hypershell/ext/platform_gateway_policies | Create a platform gateway policy (always stored in audit mode)
 *DefaultAPI* | [**CreatePlatformServiceAccount**](docs/DefaultAPI.md#createplatformserviceaccount) | **Post** /api/hypershell/v1/platform_service_accounts | Create a platform service account
 *DefaultAPI* | [**CreateProviderBinding**](docs/DefaultAPI.md#createproviderbinding) | **Post** /api/hypershell/ext/provider_bindings | Create a new provider binding
@@ -129,6 +130,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**GetInferenceRoute**](docs/DefaultAPI.md#getinferenceroute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 *DefaultAPI* | [**GetManagedCluster**](docs/DefaultAPI.md#getmanagedcluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 *DefaultAPI* | [**GetMetadata**](docs/DefaultAPI.md#getmetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
+*DefaultAPI* | [**GetOwnedWorkspace**](docs/DefaultAPI.md#getownedworkspace) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/workspaces/{workspace} | Get one workspace the calling automation identity created
 *DefaultAPI* | [**GetPlatformGatewayPoliciesEnforcementImpact**](docs/DefaultAPI.md#getplatformgatewaypoliciesenforcementimpact) | **Get** /api/hypershell/ext/platform_gateway_policies/enforcement_impact | Read the server-computed impact summary of the global enforcement toggle
 *DefaultAPI* | [**GetPlatformGatewayPolicy**](docs/DefaultAPI.md#getplatformgatewaypolicy) | **Get** /api/hypershell/ext/platform_gateway_policies/{id} | Get a platform gateway policy by ID
 *DefaultAPI* | [**GetPlatformGatewayPolicyEnforcementImpact**](docs/DefaultAPI.md#getplatformgatewaypolicyenforcementimpact) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact | Read the server-computed impact summary of one policy&#39;s mode change
@@ -154,6 +156,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListGateways**](docs/DefaultAPI.md#listgateways) | **Get** /api/hypershell/v1/gateways | Returns a list of gateways
 *DefaultAPI* | [**ListInferenceRoutes**](docs/DefaultAPI.md#listinferenceroutes) | **Get** /api/hypershell/ext/inference_routes | Returns a list of inference routes
 *DefaultAPI* | [**ListManagedClusters**](docs/DefaultAPI.md#listmanagedclusters) | **Get** /api/hypershell/v1/managed_clusters | Returns a list of managedClusters
+*DefaultAPI* | [**ListOwnedWorkspaces**](docs/DefaultAPI.md#listownedworkspaces) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/workspaces | List the workspaces the calling automation identity created
 *DefaultAPI* | [**ListPlatformGatewayPolicies**](docs/DefaultAPI.md#listplatformgatewaypolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 *DefaultAPI* | [**ListPlatformGatewayPolicyFindings**](docs/DefaultAPI.md#listplatformgatewaypolicyfindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
 *DefaultAPI* | [**ListPlatformGatewayPolicyGateways**](docs/DefaultAPI.md#listplatformgatewaypolicygateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
@@ -233,6 +236,9 @@ Class | Method | HTTP request | Description
  - [GatewayDirectoryUserList](docs/GatewayDirectoryUserList.md)
  - [GatewayEffectivePolicies](docs/GatewayEffectivePolicies.md)
  - [GatewayList](docs/GatewayList.md)
+ - [GatewayOwnedWorkspace](docs/GatewayOwnedWorkspace.md)
+ - [GatewayOwnedWorkspaceCreateRequest](docs/GatewayOwnedWorkspaceCreateRequest.md)
+ - [GatewayOwnedWorkspaceList](docs/GatewayOwnedWorkspaceList.md)
  - [GatewayPatchRequest](docs/GatewayPatchRequest.md)
  - [GatewayPlacementAvailability](docs/GatewayPlacementAvailability.md)
  - [GatewayPlacementAvailabilityItem](docs/GatewayPlacementAvailabilityItem.md)

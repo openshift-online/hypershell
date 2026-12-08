@@ -28,6 +28,7 @@ const (
 	OpenShellGatewayServiceAccountProvisionerService_ListManaged_FullMethodName               = "/hypershell.provisioner.v1.OpenShellGatewayServiceAccountProvisionerService/ListManaged"
 	OpenShellGatewayServiceAccountProvisionerService_BootstrapDefaultWorkspace_FullMethodName = "/hypershell.provisioner.v1.OpenShellGatewayServiceAccountProvisionerService/BootstrapDefaultWorkspace"
 	OpenShellGatewayServiceAccountProvisionerService_ListWorkspaceMemberships_FullMethodName  = "/hypershell.provisioner.v1.OpenShellGatewayServiceAccountProvisionerService/ListWorkspaceMemberships"
+	OpenShellGatewayServiceAccountProvisionerService_EnsureOwnedWorkspace_FullMethodName      = "/hypershell.provisioner.v1.OpenShellGatewayServiceAccountProvisionerService/EnsureOwnedWorkspace"
 )
 
 // OpenShellGatewayServiceAccountProvisionerServiceClient is the client API for OpenShellGatewayServiceAccountProvisionerService service.
@@ -47,6 +48,11 @@ type OpenShellGatewayServiceAccountProvisionerServiceClient interface {
 	ListManaged(ctx context.Context, in *ListManagedRequest, opts ...grpc.CallOption) (*ListManagedResponse, error)
 	BootstrapDefaultWorkspace(ctx context.Context, in *BootstrapDefaultWorkspaceRequest, opts ...grpc.CallOption) (*BootstrapDefaultWorkspaceResponse, error)
 	ListWorkspaceMemberships(ctx context.Context, in *ListWorkspaceMembershipsRequest, opts ...grpc.CallOption) (*ListWorkspaceMembershipsResponse, error)
+	// EnsureOwnedWorkspace creates a workspace on the gateway with the gateway
+	// bootstrap admin identity and makes the requesting subject its workspace
+	// admin, so an automation identity can own workspaces without holding the
+	// gateway admin role (GTW-ACC-17).
+	EnsureOwnedWorkspace(ctx context.Context, in *EnsureOwnedWorkspaceRequest, opts ...grpc.CallOption) (*EnsureOwnedWorkspaceResponse, error)
 }
 
 type openShellGatewayServiceAccountProvisionerServiceClient struct {
@@ -147,6 +153,16 @@ func (c *openShellGatewayServiceAccountProvisionerServiceClient) ListWorkspaceMe
 	return out, nil
 }
 
+func (c *openShellGatewayServiceAccountProvisionerServiceClient) EnsureOwnedWorkspace(ctx context.Context, in *EnsureOwnedWorkspaceRequest, opts ...grpc.CallOption) (*EnsureOwnedWorkspaceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EnsureOwnedWorkspaceResponse)
+	err := c.cc.Invoke(ctx, OpenShellGatewayServiceAccountProvisionerService_EnsureOwnedWorkspace_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // OpenShellGatewayServiceAccountProvisionerServiceServer is the server API for OpenShellGatewayServiceAccountProvisionerService service.
 // All implementations must embed UnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer
 // for forward compatibility.
@@ -164,6 +180,11 @@ type OpenShellGatewayServiceAccountProvisionerServiceServer interface {
 	ListManaged(context.Context, *ListManagedRequest) (*ListManagedResponse, error)
 	BootstrapDefaultWorkspace(context.Context, *BootstrapDefaultWorkspaceRequest) (*BootstrapDefaultWorkspaceResponse, error)
 	ListWorkspaceMemberships(context.Context, *ListWorkspaceMembershipsRequest) (*ListWorkspaceMembershipsResponse, error)
+	// EnsureOwnedWorkspace creates a workspace on the gateway with the gateway
+	// bootstrap admin identity and makes the requesting subject its workspace
+	// admin, so an automation identity can own workspaces without holding the
+	// gateway admin role (GTW-ACC-17).
+	EnsureOwnedWorkspace(context.Context, *EnsureOwnedWorkspaceRequest) (*EnsureOwnedWorkspaceResponse, error)
 	mustEmbedUnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer()
 }
 
@@ -200,6 +221,9 @@ func (UnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer) Boots
 }
 func (UnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer) ListWorkspaceMemberships(context.Context, *ListWorkspaceMembershipsRequest) (*ListWorkspaceMembershipsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListWorkspaceMemberships not implemented")
+}
+func (UnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer) EnsureOwnedWorkspace(context.Context, *EnsureOwnedWorkspaceRequest) (*EnsureOwnedWorkspaceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EnsureOwnedWorkspace not implemented")
 }
 func (UnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer) mustEmbedUnimplementedOpenShellGatewayServiceAccountProvisionerServiceServer() {
 }
@@ -385,6 +409,24 @@ func _OpenShellGatewayServiceAccountProvisionerService_ListWorkspaceMemberships_
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OpenShellGatewayServiceAccountProvisionerService_EnsureOwnedWorkspace_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EnsureOwnedWorkspaceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OpenShellGatewayServiceAccountProvisionerServiceServer).EnsureOwnedWorkspace(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OpenShellGatewayServiceAccountProvisionerService_EnsureOwnedWorkspace_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OpenShellGatewayServiceAccountProvisionerServiceServer).EnsureOwnedWorkspace(ctx, req.(*EnsureOwnedWorkspaceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // OpenShellGatewayServiceAccountProvisionerService_ServiceDesc is the grpc.ServiceDesc for OpenShellGatewayServiceAccountProvisionerService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -427,6 +469,10 @@ var OpenShellGatewayServiceAccountProvisionerService_ServiceDesc = grpc.ServiceD
 		{
 			MethodName: "ListWorkspaceMemberships",
 			Handler:    _OpenShellGatewayServiceAccountProvisionerService_ListWorkspaceMemberships_Handler,
+		},
+		{
+			MethodName: "EnsureOwnedWorkspace",
+			Handler:    _OpenShellGatewayServiceAccountProvisionerService_EnsureOwnedWorkspace_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

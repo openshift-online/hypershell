@@ -1702,6 +1702,53 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/v1/gateways/{gateway_id}/access/workspaces:#/schemas/GatewayOwnedWorkspace",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayOwnedWorkspace",
+      "label": "GatewayOwnedWorkspace",
+      "defaultSort": "created_at",
+      "columns": [
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "workspace",
+          "label": "WORKSPACE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "gateway_id"
+      ],
+      "operationIds": [
+        "createOwnedWorkspace",
+        "listOwnedWorkspaces"
+      ],
+      "capabilities": [
+        "create",
+        "list"
+      ],
+      "listOperationId": "listOwnedWorkspaces",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/v1/gateways/{gateway_id}/access:#/schemas/GatewayAccessListItem",
       "kind": "collection",
       "schemaRef": "#/schemas/GatewayAccessListItem",
@@ -1762,6 +1809,12 @@
           "label": "USERNAME",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "workspace_creator",
+          "label": "WORKSPACE CREATOR",
+          "priority": 0,
+          "type": "boolean"
         }
       ],
       "scopeParameters": [
@@ -4482,6 +4535,51 @@
       "source": {}
     },
     {
+      "id": "item:/api/hypershell/v1/gateways/{gateway_id}/access/workspaces/{workspace}:#/schemas/GatewayOwnedWorkspace",
+      "kind": "item",
+      "schemaRef": "#/schemas/GatewayOwnedWorkspace",
+      "label": "GatewayOwnedWorkspace",
+      "defaultSort": "created_at",
+      "columns": [
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "workspace",
+          "label": "WORKSPACE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "gateway_id"
+      ],
+      "operationIds": [
+        "getOwnedWorkspace"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getOwnedWorkspace",
+      "source": {}
+    },
+    {
       "id": "item:/api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:#/schemas/GatewayAccessGrantResponse",
       "kind": "item",
       "schemaRef": "#/schemas/GatewayAccessGrantResponse",
@@ -4542,6 +4640,12 @@
           "label": "USERNAME",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "workspace_creator",
+          "label": "WORKSPACE CREATOR",
+          "priority": 0,
+          "type": "boolean"
         }
       ],
       "scopeParameters": [
@@ -5551,12 +5655,18 @@
           {
             "name": "role",
             "type": "string",
-            "required": true,
+            "required": false,
             "enum": [
               "owner",
               "admin",
               "user"
             ]
+          },
+          {
+            "name": "workspace_creator",
+            "type": "boolean",
+            "required": false,
+            "description": "Set or clear the automation workspace creation of GTW-ACC-17. Absent leaves it unchanged; accepted only on the user tier with a PlatformServiceAccount target.\n"
           }
         ]
       },
@@ -6400,6 +6510,74 @@
         "create"
       ],
       "summary": "Create a new managedCluster",
+      "presentation": {}
+    },
+    {
+      "id": "createOwnedWorkspace",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "gateway_id"
+        },
+        {
+          "literal": "/access/workspaces"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "Selected Gateway ID"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Workspace name: a lowercase DNS-1123 label of at most 19 characters, never the reserved name default\n"
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200",
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Create a workspace the calling automation identity owns",
       "presentation": {}
     },
     {
@@ -9006,6 +9184,73 @@
       "presentation": {}
     },
     {
+      "id": "getOwnedWorkspace",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "gateway_id"
+        },
+        {
+          "literal": "/access/workspaces/"
+        },
+        {
+          "parameter": "workspace"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "Selected Gateway ID"
+        },
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "OpenShell workspace name owned by the calling automation identity"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Get one workspace the calling automation identity created",
+      "presentation": {}
+    },
+    {
       "id": "getPlatformGatewayPoliciesEnforcementImpact",
       "method": "GET",
       "pathParts": [
@@ -9770,6 +10015,12 @@
             "name": "username",
             "type": "string",
             "required": false
+          },
+          {
+            "name": "workspace_creator",
+            "type": "boolean",
+            "required": false,
+            "description": "Grant the automation workspace creation of GTW-ACC-17. Accepted only for a user-role grant whose target is a PlatformServiceAccount.\n"
           }
         ]
       },
@@ -10758,6 +11009,62 @@
         "list"
       ],
       "summary": "Returns a list of managedClusters",
+      "presentation": {}
+    },
+    {
+      "id": "listOwnedWorkspaces",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "gateway_id"
+        },
+        {
+          "literal": "/access/workspaces"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "Selected Gateway ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List the workspaces the calling automation identity created",
       "presentation": {}
     },
     {
@@ -14306,6 +14613,23 @@
       "targetViewId": "collection:/api/hypershell/v1/gateways/{gateway_id}/access/directory:#/schemas/GatewayDirectoryUser",
       "sourceOperationId": "getGateway",
       "targetOperationId": "searchGatewayDirectory",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "gateway_id",
+          "sourceKind": "row-property",
+          "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/v1/gateways/{id}:#/schemas/Gateway-\u003ecollection:/api/hypershell/v1/gateways/{gateway_id}/access/workspaces:#/schemas/GatewayOwnedWorkspace:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/v1/gateways/{id}:#/schemas/Gateway",
+      "targetViewId": "collection:/api/hypershell/v1/gateways/{gateway_id}/access/workspaces:#/schemas/GatewayOwnedWorkspace",
+      "sourceOperationId": "getGateway",
+      "targetOperationId": "listOwnedWorkspaces",
       "provenance": "inferred-path",
       "bindings": [
         {

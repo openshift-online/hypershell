@@ -53,6 +53,8 @@ func init() {
 		return NewServiceLocator(env.(*environments.Env))
 	})
 
+	db.RegisterMigration(migration())
+
 	pkgserver.RegisterRoutes("gatewayAccess", func(apiRouter *pkgserver.APIRouter, services pkgserver.ServicesInterface) {
 		envServices := services.(*environments.Services)
 		h := NewHandler(ServiceFrom(envServices))
@@ -63,6 +65,12 @@ func init() {
 		// the literal segments are not captured as a user id.
 		router.HandleFunc("/directory", h.SearchDirectory).Methods(http.MethodGet)
 		router.HandleFunc("/service_account", h.LookupServiceAccount).Methods(http.MethodGet)
+		// /workspaces is the automation identity's own workspace collection
+		// (GTW-ACC-17). It is registered before /{user_id} for the same reason as
+		// the literals above.
+		router.HandleFunc("/workspaces", h.ListOwnedWorkspaces).Methods(http.MethodGet)
+		router.HandleFunc("/workspaces", h.CreateOwnedWorkspace).Methods(http.MethodPost)
+		router.HandleFunc("/workspaces/{workspace}", h.GetOwnedWorkspace).Methods(http.MethodGet)
 		router.HandleFunc("/{user_id}", h.ChangeRole).Methods(http.MethodPatch)
 		router.HandleFunc("/{user_id}", h.Revoke).Methods(http.MethodDelete)
 	})

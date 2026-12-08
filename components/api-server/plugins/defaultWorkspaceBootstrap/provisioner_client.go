@@ -88,6 +88,24 @@ func (p *controlPlaneProvisioner) ListWorkspaceVisibility(ctx context.Context, i
 	return visibility, nil
 }
 
+func (p *controlPlaneProvisioner) EnsureOwnedWorkspace(ctx context.Context, input Input, workspace string) (bool, error) {
+	callCtx, cancel := provisionerCallContext(ctx)
+	defer cancel()
+	response, err := p.client.EnsureOwnedWorkspace(callCtx, &pb.EnsureOwnedWorkspaceRequest{
+		GatewayId: input.GatewayID, GatewayNamespace: input.GatewayNamespace,
+		GatewayEndpoint: input.GatewayEndpoint, Issuer: input.Issuer,
+		GatewayClientId: input.GatewayClientID, GatewayClusterId: input.GatewayClusterID,
+		Workspace: workspace, Subject: input.Subject,
+	})
+	if status.Code(err) == codes.Unimplemented {
+		return false, errUnsupportedControlPlane
+	}
+	if err != nil {
+		return false, err
+	}
+	return response.GetAlreadyExists(), nil
+}
+
 func provisionerCallContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if _, hasDeadline := ctx.Deadline(); hasDeadline {
 		return context.WithCancel(ctx)

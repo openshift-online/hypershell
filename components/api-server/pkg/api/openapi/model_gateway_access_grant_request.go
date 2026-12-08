@@ -29,6 +29,8 @@ type GatewayAccessGrantRequest struct {
 	Role    GatewayAccessRole `json:"role"`
 	// Skip adding an eligible user to the gateway's OpenShell default workspace
 	SkipDefaultWorkspaceBootstrap *bool `json:"skip_default_workspace_bootstrap,omitempty"`
+	// Grant the automation workspace creation of GTW-ACC-17. Accepted only for a user-role grant whose target is a PlatformServiceAccount.
+	WorkspaceCreator *bool `json:"workspace_creator,omitempty"`
 }
 
 type _GatewayAccessGrantRequest GatewayAccessGrantRequest
@@ -207,6 +209,38 @@ func (o *GatewayAccessGrantRequest) SetSkipDefaultWorkspaceBootstrap(v bool) {
 	o.SkipDefaultWorkspaceBootstrap = &v
 }
 
+// GetWorkspaceCreator returns the WorkspaceCreator field value if set, zero value otherwise.
+func (o *GatewayAccessGrantRequest) GetWorkspaceCreator() bool {
+	if o == nil || IsNil(o.WorkspaceCreator) {
+		var ret bool
+		return ret
+	}
+	return *o.WorkspaceCreator
+}
+
+// GetWorkspaceCreatorOk returns a tuple with the WorkspaceCreator field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessGrantRequest) GetWorkspaceCreatorOk() (*bool, bool) {
+	if o == nil || IsNil(o.WorkspaceCreator) {
+		return nil, false
+	}
+	return o.WorkspaceCreator, true
+}
+
+// HasWorkspaceCreator returns a boolean if a field has been set.
+func (o *GatewayAccessGrantRequest) HasWorkspaceCreator() bool {
+	if o != nil && !IsNil(o.WorkspaceCreator) {
+		return true
+	}
+
+	return false
+}
+
+// SetWorkspaceCreator gets a reference to the given bool and assigns it to the WorkspaceCreator field.
+func (o *GatewayAccessGrantRequest) SetWorkspaceCreator(v bool) {
+	o.WorkspaceCreator = &v
+}
+
 func (o GatewayAccessGrantRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -229,6 +263,9 @@ func (o GatewayAccessGrantRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize["role"] = o.Role
 	if !IsNil(o.SkipDefaultWorkspaceBootstrap) {
 		toSerialize["skip_default_workspace_bootstrap"] = o.SkipDefaultWorkspaceBootstrap
+	}
+	if !IsNil(o.WorkspaceCreator) {
+		toSerialize["workspace_creator"] = o.WorkspaceCreator
 	}
 	return toSerialize, nil
 }

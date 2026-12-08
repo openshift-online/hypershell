@@ -1415,6 +1415,10 @@ func (f *fakeDefaultWorkspaceBootstrap) ListWorkspaceVisibility(_ context.Contex
 	return defaultWorkspaceBootstrap.WorkspaceVisibility{Workspaces: []string{"default"}, Memberships: f.memberships}, f.listProblem
 }
 
+func (f *fakeDefaultWorkspaceBootstrap) EnsureOwnedWorkspace(context.Context, defaultWorkspaceBootstrap.Input, string) *defaultWorkspaceBootstrap.APIError {
+	return f.problem
+}
+
 func testGateway() *gateways.Gateway {
 	oidc, _ := json.Marshal(GatewayOIDC{Issuer: "https://issuer.example/realms/hypershell", ClientID: "gateway-client", Audience: "gateway-client"})
 	phase, status, route := "Running", "Healthy", "grpcs://gateway.example:443"

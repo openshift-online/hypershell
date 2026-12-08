@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	. "github.com/onsi/gomega"
@@ -69,10 +70,24 @@ func (f fakeGatewayLookup) Get(context.Context, string) (*gateways.Gateway, *tre
 	return &gateways.Gateway{Namespace: "gateway-namespace", Oidc: &oidc, RouteAddress: &route, ProvisioningConditions: &conditions}, nil
 }
 
-type fakeDefaultWorkspaceBootstrap struct{}
+// fakeDefaultWorkspaceBootstrap stands in for the control-plane workspace
+// provisioner. It records the owned-workspace creates so a test can assert what
+// the facade asked the gateway to do (GTW-ACC-17).
+type fakeDefaultWorkspaceBootstrap struct {
+	createProblem *defaultWorkspaceBootstrap.APIError
+}
 
 func (f fakeDefaultWorkspaceBootstrap) Bootstrap(context.Context, defaultWorkspaceBootstrap.Input) *defaultWorkspaceBootstrap.APIError {
 	return nil
+}
+
+func (f fakeDefaultWorkspaceBootstrap) EnsureOwnedWorkspace(_ context.Context, input defaultWorkspaceBootstrap.Input, workspace string) *defaultWorkspaceBootstrap.APIError {
+	recordedWorkspaceCreates.mu.Lock()
+	defer recordedWorkspaceCreates.mu.Unlock()
+	recordedWorkspaceCreates.creates = append(recordedWorkspaceCreates.creates, recordedWorkspaceCreate{
+		GatewayID: input.GatewayID, Subject: input.Subject, Workspace: workspace,
+	})
+	return f.createProblem
 }
 
 func (f fakeDefaultWorkspaceBootstrap) ListWorkspaceMemberships(context.Context, defaultWorkspaceBootstrap.Input) ([]defaultWorkspaceBootstrap.WorkspaceMembership, *defaultWorkspaceBootstrap.APIError) {
@@ -81,6 +96,32 @@ func (f fakeDefaultWorkspaceBootstrap) ListWorkspaceMemberships(context.Context,
 
 func (f fakeDefaultWorkspaceBootstrap) ListWorkspaceVisibility(context.Context, defaultWorkspaceBootstrap.Input) (defaultWorkspaceBootstrap.WorkspaceVisibility, *defaultWorkspaceBootstrap.APIError) {
 	return defaultWorkspaceBootstrap.WorkspaceVisibility{}, nil
+}
+
+// recordedWorkspaceCreate is one EnsureOwnedWorkspace call the facade made.
+type recordedWorkspaceCreate struct {
+	GatewayID string
+	Subject   string
+	Workspace string
+}
+
+type workspaceCreateRecorder struct {
+	mu      sync.Mutex
+	creates []recordedWorkspaceCreate
+}
+
+var recordedWorkspaceCreates = &workspaceCreateRecorder{}
+
+func (r *workspaceCreateRecorder) reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.creates = nil
+}
+
+func (r *workspaceCreateRecorder) snapshot() []recordedWorkspaceCreate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]recordedWorkspaceCreate(nil), r.creates...)
 }
 
 func withDefaultWorkspaceBootstrap() func() {
@@ -284,7 +325,7 @@ func TestChangeRole_PromoteInPlaceKeepsBindingID(t *testing.T) {
 	}
 	Expect(beforeID).NotTo(BeEmpty())
 
-	item, aerr := svc.ChangeRole(context.Background(), gw, owner, target, gatewayAccess.TierAdmin)
+	item, aerr := svc.ChangeRole(context.Background(), gw, owner, target, gatewayAccess.ChangeRoleInput{Role: gatewayAccess.TierAdmin})
 	Expect(aerr).To(BeNil())
 	Expect(item.Role).To(Equal(gatewayAccess.TierAdmin))
 	// In-place update (GTW-ACC-05): same binding id, no delete-then-create.
@@ -311,7 +352,7 @@ func TestChangeRole_AdminCannotPromoteToOwner(t *testing.T) {
 	target := seed(t, gw, "viewer-ap2", roles.RoleGatewayViewer)
 
 	svc := accessSvc(realm())
-	_, aerr := svc.ChangeRole(context.Background(), gw, admin, target, gatewayAccess.TierOwner)
+	_, aerr := svc.ChangeRole(context.Background(), gw, admin, target, gatewayAccess.ChangeRoleInput{Role: gatewayAccess.TierOwner})
 	Expect(aerr).NotTo(BeNil())
 	Expect(aerr.Status).To(Equal(http.StatusForbidden))
 }
@@ -324,7 +365,7 @@ func TestLastOwner_SoleOwnerCannotDemote(t *testing.T) {
 	owner := seed(t, gw, "sole-owner-d", roles.RoleGatewayOwner)
 
 	svc := accessSvc(realm())
-	_, aerr := svc.ChangeRole(context.Background(), gw, owner, owner, gatewayAccess.TierUser)
+	_, aerr := svc.ChangeRole(context.Background(), gw, owner, owner, gatewayAccess.ChangeRoleInput{Role: gatewayAccess.TierUser})
 	Expect(aerr).NotTo(BeNil())
 	Expect(aerr.Status).To(Equal(http.StatusConflict))
 	Expect(aerr.Message).NotTo(BeEmpty())
