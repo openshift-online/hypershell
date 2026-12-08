@@ -593,8 +593,8 @@ created directly through the REST API or `hsctl apply`.
 control-plane path that writes HyperShell API desired-state resources. Outside it
 the control plane remains a reader of desired state: it writes back only derived
 resource `status` and realizes gateway-side objects through OpenShell's existing provisioning API.
-The `RepositoryReconciler` SHALL write ONLY ext resources owned by the originating
-`Repository`, SHALL perform only create / update / prune on those Repository-owned
+The `RepositoryReconciler` SHALL write ONLY ext resources and PlatformServiceAccounts
+owned by the originating `Repository`, SHALL perform only create / update / prune on those Repository-owned
 resources, and SHALL mark each written resource with its owning `Repository`. This
 resolves the apparent conflict with the "control plane is a reader of desired
 state" principle: the principle holds everywhere except this one named,
@@ -614,6 +614,14 @@ repository owner" without a human identity; the writer SHALL NOT import a `CITru
 onto a `Gateway` the `Repository` does not own. This tenancy-via-ownership rule is
 specified canonically in [`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
 (SEC-RBAC-26) and [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md) (PLAT-CITR-10).
+`PlatformServiceAccount` is written through `PlatformServiceAccountService` on the same
+`Repository`-scoped terms, with an ADDITIONAL self-trust and ownership gate: every
+federated credential trusts only the reconciled `Repository`'s own repository, the
+account is federation-only, and its owners are the `Repository`'s `owners`
+([`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
+SEC-RBAC-38, [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+PLAT-PSA-27). The writer SHALL resolve each federated credential's `provider` to the
+`CIProvider` of that `name`, and SHALL refuse the account when it does not resolve.
 The remaining importable Kinds, `Gateway` and `AgentRuntime`
 (see the canonical importable-Kinds list in
 [`data-model.spec.md`](./data-model.spec.md)), are cluster-assigned: their gRPC
@@ -632,7 +640,7 @@ point read is fleet-wide (it resolves any gateway by id across clusters, canonic
 [`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 SEC-RBAC-09 and [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)
 PLAT-CLUS-11); gateway writes stay own-cluster.
-The `RepositoryReconciler` upserts and prunes all eight importable Kinds under the same
+The `RepositoryReconciler` upserts and prunes all nine importable Kinds under the same
 `Repository`-scoped ownership mark.
 `Repository` is NOT on the import-write path. The `RepositoryReconciler` reconciles
 the `Repository` Kind but SHALL NEVER upsert `Repository` resources discovered in an

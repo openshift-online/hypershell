@@ -151,13 +151,14 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
-| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 16 |
+| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 20 |
+| `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 1 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
 | `PLAT-DATA` | `platform/data-model.spec.md` | 36 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
 | `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 24 |
-| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 22 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 27 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL
@@ -185,7 +186,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
 | `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
 | `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
-| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 33 |
+| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 39 |
 | `SEC-STD` | `standards/security/security.spec.md` | 4 |
 
 ### STD
@@ -238,7 +239,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 13 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
-| `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 24 |
+| `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |

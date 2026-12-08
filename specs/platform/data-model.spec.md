@@ -14,16 +14,16 @@ Current model:
 - **ManagedCluster** - a Kubernetes cluster whose control plane has registered into the platform (`oidc_subject`, `last_seen_at`; see [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)). Its self-declared, namespaced `capabilities` set is the source of truth for placement. It also carries a spoke-reported `health` verdict from the cluster's on-cluster self-check (see [`managed-cluster-self-healthcheck.spec.md`](./managed-cluster-self-healthcheck.spec.md), and PLAT-DATA-32 below), distinct from `last_seen_at` liveness and from the reconciler-owned `status`. It also tracks API server URL and a kubeconfig secret reference, which are informational: no component consumes `kubeconfig_secret`, because each control plane reconciles its own cluster with in-cluster credentials.
 - **Gateway** - an API gateway instance deployed onto a cluster within an API-assigned namespace. Its target cluster MAY be pinned explicitly through `cluster_id`, or left absent and late-bound to a matching `ManagedCluster` through a capability-label `placement` selector (see "Gateway Placement and Late Binding" below). Its PostgreSQL database is not modelled in the API: the control plane provisions one database and login role per gateway on the platform's gateway database server (see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md)). Its only user-writable fields are `name` (create and update), placement (create only), and the create-only `dedicated_route` request flag (see "Requirement: Gateway Dedicated Route Request Field", PLAT-DATA-26); TLS mode, service type, external DNS, image, OIDC, routing, and lifecycle phase are all control-plane-managed and read-only to users and to the GitOps import (see "Requirement: Gateway Field Ownership and Write Policy", PLAT-DATA-23).
 - **OpenShellGatewayServiceAccount** - a creator-bound automation identity for one Gateway. It stores an OpenShell role and non-secret Keycloak lifecycle metadata.
-- **PlatformServiceAccount** - a platform-wide automation identity that acts like a user: it calls the management API, creates and owns Gateways, and can be granted access to other Gateways. It stores non-secret Keycloak lifecycle metadata and a list of human owners (see [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)).
+- **PlatformServiceAccount** - a platform-wide automation identity that acts like a user: it calls the management API, creates and owns Gateways, and can be granted access to other Gateways. It stores non-secret Keycloak lifecycle metadata and a list of human owners. A federation-only account has no client secret and lists federated credentials that let matching CI act as it; a `Repository` can declare one in `.hypershell` (see [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md), PLAT-PSA-23 to PLAT-PSA-27).
 - **AgentRuntime** - a scheduled autonomous AI agent, referencing a ManagedCluster, Gateway, and SandboxTemplate, and optionally a Repository. Owns exactly one AgentWorkspace and one or more SecretSources. An optional `selector` (a list of labels) turns the runtime into a repository scanner: it queries the referenced Repository for items carrying any selected label and fans out one sandbox per match.
-- **Repository** - a registered git repository (e.g. `https://github.com/openshift-online/hypershell`) paired with the provider credential HyperShell uses to reach it. The control-plane declarative-import reconciler discovers a `.hypershell/` directory in each registered Repository and renders the declarative HyperShell resources it finds into the API.
+- **Repository** - a registered git repository (e.g. `https://github.com/openshift-online/hypershell`) paired with the provider credential HyperShell uses to reach it. The control-plane declarative-import reconciler discovers a `.hypershell/` directory in each registered Repository and renders the declarative HyperShell resources it finds into the API. Its optional `owners` list names the people responsible for the registration; they own the PlatformServiceAccounts the Repository declares.
 - **SandboxTemplate** - reusable OCI image + filesystem/network/process policy for agent worker sandboxes.
 - **ProviderSpec** - reusable capability definition (inference, source_control, or knowledge) shared across ProviderBindings.
 - **ProviderBinding** - wires a ProviderSpec into an AgentWorkspace with workspace-specific credential and refresh configuration.
 - **InferenceRoute** - designates the active ProviderBinding and model alias for LLM inference within an AgentWorkspace. At most one per AgentWorkspace.
 - **SecretSource** - abstract reference to durable credential material (GitHub App PEM, service-account key, gateway identity) in an external backend (Vault, AWS Secrets Manager, Kubernetes). Owned by AgentRuntime; purpose enum drives how the material is consumed (coordinator env for gateway-identity, OpenShell provider configuration for provider material).
 - **CIProvider** - a registered CI OIDC issuer (GitHub Actions, GitLab CI/CD, Forgejo) whose workload tokens may be federated into gateway access. Platform-wide; authorized by the narrow `ci-federation:admin` role (SEC-RBAC-21), not `platform:admin`; referenced by many CITrusts; holds no secret.
-- **CITrust** - a gateway owner or admin's declaration that CI runs matching a subject claim predicate may exchange their OIDC token for a workspace-scoped OpenShell token on a Gateway they manage (`gateway:owner` or `gateway:admin`, or `platform:admin`). The self-service, secret-less way to enable CI on a gateway.
+- **CITrust** - a gateway owner or admin's declaration that CI runs matching a subject claim predicate may exchange their OIDC token, through the HyperShell CI token broker, for a workspace-scoped OpenShell token on a Gateway they manage (`gateway:owner` or `gateway:admin`, or `platform:admin`). The self-service, secret-less way to enable CI on a gateway.
 - **PlatformGatewayPolicy** - a platform-scoped admission rule, written as forbid-only [Cedar](https://www.cedarpolicy.com/) plus user-facing metadata (message, documentation link, target gateways, enforcement mode), that a gateway interceptor sidecar enforces on sandbox write operations. Platform-wide; authored only by the `platform-policy:admin` role (SEC-RBAC-30), read-only to gateway users. Behavior and enforcement are specified in [`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md).
 - **PlatformPolicySettings** - a platform-wide singleton holding the global enforcement toggle (`mode` of `audit` or `enforce`, default `audit`) that sets the minimum enforcement mode for every PlatformGatewayPolicy (PLAT-PGP-06).
 - **PolicyAuditFinding** - a recorded event for an operation that an audit-only policy would reject, or that would receive fleet defaults while no policy is enforced. Written by the interceptor sidecar through the control plane; stores normalized resource values only and no denial text (PLAT-PGP-15).
@@ -127,6 +127,12 @@ erDiagram
         time created_at
         time updated_at
         time deleted_at
+    }
+
+    RepositoryOwner {
+        string repository_id FK
+        string user_id FK "a human user"
+        time created_at
     }
 
 
@@ -277,6 +283,7 @@ erDiagram
     SandboxTemplate ||--o{ AgentRuntime : "sandbox_for"
     Repository ||--o{ AgentRuntime : "scanned_by"
     SecretSource |o--o{ Repository : "authenticates"
+    Repository ||--o{ RepositoryOwner : "owned_by"
     AgentRuntime ||--|| AgentWorkspace : "owns"
     AgentRuntime ||--o{ SecretSource : "declares"
     Gateway ||--o{ AgentWorkspace : "hosts"
@@ -1255,6 +1262,7 @@ Fields:
 | `secret_source_id` | string (FK, OPTIONAL) | OPTIONAL reference to a `SecretSource` holding the durable import credential material. A `Repository` MAY be registered with NO `secret_source_id`: a PUBLIC repository needs no credential and is read anonymously. When set, for a GitHub `Repository` the referenced material is the GitHub App PEM (plus `app_id` / `installation_id`), not a static installation token; the `RepositoryReconciler` mints the short-lived installation token from the PEM when it reads the subtree (see [`agent-secret-late-binding.spec.md`](./agent-secret-late-binding.spec.md), "GitHub App Credentials via app-installation-token"). The abstract secret model keeps material in a backend, not in the database |
 | `default_branch` | string | Branch the import process reads when none is otherwise specified |
 | `import_path` | string | Directory within the repository to import (default `.hypershell`) |
+| `owners` | array of strings (OPTIONAL) | Usernames of the human users responsible for this registration: 1 to 20 distinct entries when set. They are the owners of every `PlatformServiceAccount` this `Repository` imports (PLAT-PSA-27). Default: empty |
 | `status` | string | Registration/import health |
 
 `provider` SHALL be validated against the supported provider set. `secret_source_id`
@@ -1267,6 +1275,19 @@ repository, which the `RepositoryReconciler` reads anonymously (see
 [`control-plane.spec.md`](./control-plane.spec.md), "Declarative `.hypershell` Import
 Reconciliation", and the resolver note in "Requirement: Declarative `.hypershell`
 Import" below).
+
+`owners` SHALL accept only usernames of human users that exist in the Keycloak realm
+directory; the API server SHALL resolve each one as a PlatformServiceAccount owner add
+by username does (`platform-service-accounts.spec.md`, PLAT-PSA-22), and SHALL reject
+the write with `400 Bad Request` for the username of a PlatformServiceAccount account
+user, `404 Not Found` for an unknown username, and `400 Bad Request` for more than 20
+entries or a duplicate. Responses SHALL return `owners` as usernames. Only a
+`platform:admin` or a current owner of the `Repository` SHALL set or change `owners`
+(`security/rbac-enforcement.spec.md`, SEC-RBAC-38), and the API server SHALL reject
+any other change of `owners` with `403 Forbidden`. On create, a caller who is not a
+`platform:admin` SHALL list themself in `owners` when they set it, or the API server
+SHALL reject the create with `403 Forbidden`. A `Repository` with no owners imports every
+importable Kind except `PlatformServiceAccount`.
 
 `SecretSource` ownership is UNCHANGED by this optionality: a `SecretSource` stays
 owned by its `agent_runtime_id` and `agent_runtime_id` stays required (see
@@ -1304,6 +1325,14 @@ way to support an anonymous public read.
 - WHEN a DELETE request is made for the `Repository`
 - THEN the API server SHALL reject the request with 409
 - AND the response SHALL identify the blocking `AgentRuntime`
+
+#### Scenario: PLAT-DATA-10.05 -- Register a Repository with owners
+
+- GIVEN user-a holds `gateway:creator` and `jsell-rh` is a user in the realm directory
+- WHEN user-a creates a `Repository` with `owners` `[user-a, jsell-rh]`
+- THEN the `Repository` SHALL be created with those two owners
+- AND a create by user-a with `owners` `[jsell-rh]` only SHALL be rejected with 403
+- AND an update of `owners` by a caller who is neither an owner nor a `platform:admin` SHALL be rejected with 403
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the
@@ -1346,8 +1375,9 @@ Kustomize root: the `RepositoryReconciler` SHALL build the kustomization and
 reconcile the rendered resources into the API.
 
 The Kinds the `RepositoryReconciler` imports are defined here canonically as the
-**importable Kinds**, exactly eight: `AgentRuntime`, `SandboxTemplate`, `ProviderSpec`,
-`ProviderBinding`, `InferenceRoute`, `SecretSource`, `Gateway`, and `CITrust`.
+**importable Kinds**, exactly nine: `AgentRuntime`, `SandboxTemplate`, `ProviderSpec`,
+`ProviderBinding`, `InferenceRoute`, `SecretSource`, `Gateway`, `CITrust`, and
+`PlatformServiceAccount`.
 These are the declarable HyperShell Kinds a `.hypershell` root MAY contain. They are
 a SUBSET of the Kinds `hsctl apply` accepts: `hsctl apply` also accepts
 platform-admin Kinds (for example `ManagedCluster`, `Role`, and `RoleBinding`) that
@@ -1366,7 +1396,15 @@ alongside the `Gateway` it runs on (PLAT-DATA-25, [`ci-trust-ext-api.spec.md`](.
 PLAT-CITR-10). `CIProvider` is NOT importable: it is a platform-wide registration of a
 CI OIDC issuer authored by `ci-federation:admin` over HTTP (PLAT-DATA-24, SEC-RBAC-21),
 not a per-repository declaration, so a `.hypershell` root MAY reference a `CIProvider`
-by name from a `CITrust` but SHALL NOT declare one.
+by name from a `CITrust` or a federated credential but SHALL NOT declare one.
+
+`PlatformServiceAccount` is importable so a repository can declare its own CI identity:
+a federation-only account whose federated credentials trust only that same repository,
+owned by the `Repository`'s `owners` ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+PLAT-PSA-26 and PLAT-PSA-27, `security/rbac-enforcement.spec.md` SEC-RBAC-38). Unlike
+the other importable Kinds it is a `/v1` resource, not an ext resource; the import
+writes it through its own gRPC write path, and the API server provisions it as for a
+REST create.
 
 The `RepositoryReconciler` upserts these resources into the API only; it does NOT
 provision them cluster-side. Each imported Kind is subsequently reconciled into the
@@ -1417,8 +1455,8 @@ the control plane SHALL:
    SHALL use an in-memory filesystem built from the fetched subtree. The import SHALL
    NOT invoke an external `kustomize` or `hsctl` binary and SHALL NOT embed a second,
    divergent Kustomize implementation.
-4. Reconcile (create / update / prune) the rendered ext resources into the API
-   over the generated gRPC write path, marking each written resource with its
+4. Reconcile (create / update / prune) the rendered ext resources and
+   PlatformServiceAccounts into the API over the generated gRPC write path, marking each written resource with its
    owning `Repository` (`repository_id`). For an imported `Gateway`, the writer SHALL
    map the rendered spec's `placement` (a capability-label `selector` list) into the CREATE request `placement` field so a declarative
    late-bound Gateway (placement, no `cluster_id`) satisfies the exactly-one-of create
@@ -1469,7 +1507,7 @@ derived resource `status` and provisions gateway-side objects through the gatewa
 gRPC API. The `RepositoryReconciler` is the SINGLE, clearly-bounded
 control-plane path that writes HyperShell API desired-state resources. That
 exception is scoped precisely: the `RepositoryReconciler` SHALL write ONLY ext
-resources that are owned by the originating `Repository`, SHALL perform only
+resources and PlatformServiceAccounts that are owned by the originating `Repository`, SHALL perform only
 create / update / prune on those Repository-owned resources over the generated gRPC
 write path, SHALL mark each written resource with its owning `Repository` so
 ownership is explicit, and SHALL be idempotent against unchanged repository state.
@@ -1485,8 +1523,9 @@ plane is a reader of desired state" principle: the principle holds everywhere ex
 this one named, ownership-scoped reconciler.
 
 Imported resources SHALL be owned by the originating `Repository`. Every one of the
-eight importable Kinds - `AgentRuntime`, `SandboxTemplate`, `ProviderSpec`,
-`ProviderBinding`, `InferenceRoute`, `SecretSource`, `Gateway`, and `CITrust` - SHALL carry a
+nine importable Kinds - `AgentRuntime`, `SandboxTemplate`, `ProviderSpec`,
+`ProviderBinding`, `InferenceRoute`, `SecretSource`, `Gateway`, `CITrust`, and
+`PlatformServiceAccount` - SHALL carry a
 nullable, read-only `repository_id` ownership mark for this purpose: it is NULL for a
 resource created directly through the REST API or `hsctl apply`, and set server-side to
 the originating `Repository` for an imported resource, so prune can be scoped to the
@@ -1542,6 +1581,15 @@ found in the repository.
 - WHEN that imported `CITrust` is removed from `.hypershell` and the import re-runs
 - THEN the import reconciler SHALL delete only the imported `CITrust`
 - AND it SHALL NOT delete the directly-created `CITrust`
+
+#### Scenario: PLAT-DATA-11.07 -- PlatformServiceAccount Is Imported as a Self-Trusting CI Identity
+
+- GIVEN a `Repository` with `url` `https://github.com/openshift-online/hypershell` and at least one owner
+- AND its `.hypershell` root declares a federation-only `PlatformServiceAccount` whose federated credential references the `github-actions` `CIProvider` by name and trusts `repository: openshift-online/hypershell`
+- WHEN the control-plane import reconciler runs
+- THEN it SHALL upsert the account owned by the `Repository` (`repository_id` set server-side), with the `Repository`'s owners as its owners
+- AND the importer SHALL NOT log `ignoring non-importable kind kind=PlatformServiceAccount`
+- AND a declared account whose credential trusts a different repository SHALL be refused (PLAT-PSA-27)
 
 ---
 
@@ -2039,7 +2087,7 @@ The control plane realizes a `CIProvider` as a validation-only OIDC identity pro
 - WHEN two gateway owners each create a `CITrust` referencing it
 - THEN both `CITrust` records SHALL reference the same `CIProvider`
 - AND deleting one `CITrust` SHALL NOT delete the `CIProvider`
-- AND the `CIProvider` SHALL only be deletable when no `CITrust` references it
+- AND the `CIProvider` SHALL only be deletable when no `CITrust` and no PlatformServiceAccount federated credential references it
 
 #### Scenario: PLAT-DATA-24.02 -- CIProvider Issuer Immutable After Trust
 
@@ -2076,15 +2124,29 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 
 | Forge | Required | Optional (tighter) |
 |---|---|---|
-| `github` | `repository` (`owner/name`) | `ref`, `environment` |
+| `github` | `repository` (`owner/name`) | `ref`, `environment`, `workflow_ref` |
 | `gitlab` | `project_path` (`group/project`) | `ref`, `ref_protected`, `environment` |
 | `forgejo` | `repository` | `ref` |
+
+The same matcher is the `subject` of a PlatformServiceAccount federated credential
+(`platform-service-accounts.spec.md`, PLAT-PSA-24).
+
+**Claim matching.** A CI token SHALL match a `subject` only when every key the
+`subject` sets equals the token claim of the same meaning: `repository`,
+`project_path`, `ref`, and `environment` the claims of those names; `workflow_ref` the
+GitHub `job_workflow_ref` claim (for example
+`openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main`); and
+`ref_protected` the GitLab `ref_protected` claim (`true` or `false`). Comparison SHALL
+be exact and case-sensitive. A key the `subject` sets that the token lacks SHALL NOT
+match. A key the `subject` does not set SHALL NOT restrict the match. The CI token
+broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) and the compiled Keycloak predicate
+SHALL apply this one rule.
 
 The audience is NOT a `CITrust` field; it is inherited, pinned, from the `CIProvider`. The control plane compiles `subject` into an immutable claim predicate and derives the forge-namespaced workspace (`gh-<owner>` for GitHub, `gl-<namespace>` for GitLab) so identities cannot collide across forges or tenants.
 
 The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace mapper, a token-exchange permission from the shared federation client onto the gateway audience, and a gateway RBAC binding granting `role` in the derived workspace. No raw credential or `Secret` is rendered. The realization contract is in [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md).
 
-`CITrust.status` SHALL surface `exchange_endpoint` (the cluster Keycloak token endpoint), `workspace` (the derived workspace), and `workflow_hint` (the exact CI snippet the tenant pastes to mint and exchange the token).
+`CITrust.status` SHALL surface `exchange_endpoint` (the URL of the HyperShell CI token broker, PLAT-CITR-06 and PLAT-CITR-17), `workspace` (the derived workspace), and `workflow_hint` (the exact CI snippet the tenant pastes to mint and exchange the token).
 
 #### Scenario: PLAT-DATA-25.01 -- CITrust on an Owned Gateway
 

@@ -3,7 +3,7 @@
 **ID prefix:** PLAT-PSA
 
 **Status:** Draft
-**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md`, `data-model.spec.md`, `../web-console/platform-service-accounts.spec.md` (web console area)
+**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md` (SEC-RBAC-38 imported accounts, SEC-RBAC-39 CI identities), `data-model.spec.md` (PLAT-DATA-10 `Repository.owners`, PLAT-DATA-11 importable Kinds), `ci-trust-ext-api.spec.md` (PLAT-CITR-17 CI token broker), `../web-console/platform-service-accounts.spec.md` (web console area)
 **Upstream:** [Keycloak service accounts](https://www.keycloak.org/docs/latest/server_admin/#_service_accounts), [Keycloak client scopes](https://www.keycloak.org/docs/latest/server_admin/#_client_scopes)
 
 ---
@@ -12,7 +12,12 @@
 
 This specification defines PlatformServiceAccounts: automation identities that belong to the HyperShell platform and not to one gateway. A PlatformServiceAccount acts like a user. It calls the HyperShell management API, creates gateways that it then owns, and can be granted access to gateways that other users or other PlatformServiceAccounts created. A gateway role also lets it work inside that gateway through the OpenShell CLI.
 
-A PlatformServiceAccount authenticates with OAuth 2.0 Client Credentials. It holds one client ID and one client secret. It exchanges them for short-lived access tokens. Each access token is valid for exactly one resource server: the management API, or one named gateway.
+A PlatformServiceAccount gets short-lived access tokens in one of two modes. Each access token is valid for exactly one resource server: the management API, or one named gateway.
+
+- **Client secret mode** (the default). The account holds one client ID and one client secret, and exchanges them for access tokens with OAuth 2.0 Client Credentials.
+- **Federation-only mode.** The account has no client secret. A CI run (GitHub Actions, GitLab CI/CD, Forgejo Actions) whose native OIDC token matches one of the account's federated credentials gets access tokens for the account from the HyperShell CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17). CI holds no stored secret.
+
+A registered `Repository` can declare a federation-only account in its `.hypershell` root (PLAT-PSA-27). Such an imported account can only be used by the CI of that same repository.
 
 Version 1 covers the API and `hsctl`. The web console area is specified in `../web-console/platform-service-accounts.spec.md` (WEB-PSA).
 
@@ -31,7 +36,11 @@ Version 1 covers the API and `hsctl`. The web console area is specified in `../w
 | How many gateways fit in one access token? | One. The account requests a separate access token for each gateway. |
 | Is the account added to the `default` workspace? | Yes, under the same rule as a human user granted the gateway `user` tier. |
 | Do the account or its client secret expire? | No. They stay valid until the secret is regenerated or the account is disabled or deleted. |
-| How many client secrets does an account have? | One. An owner can regenerate it; the previous secret stops working at once. |
+| How many client secrets does an account have? | One in client secret mode. An owner can regenerate it; the previous secret stops working at once. None in federation-only mode. |
+| Can CI act as the account without a secret? | Yes. A federation-only account lists up to 20 federated credentials. A CI run whose OIDC token matches one of them gets tokens for the account through the CI token broker. |
+| Can one account have both a client secret and federated credentials? | No. Federation-only is a separate mode, chosen at create time and fixed for the life of the account. |
+| Who may change federated credentials? | An owner or a `platform:admin`, like other account changes. For an imported account, only the `.hypershell` declaration. |
+| Can a repository declare an account? | Yes. `PlatformServiceAccount` is an importable Kind. An imported account is federation-only, can trust only the importing repository, and has the owners of the `Repository` registration as its owners. |
 | How is an account stopped? | Disable it. An owner can enable it again with the same client secret. |
 | Can an account that solely owns a gateway be deleted? | No. The delete is refused until each such gateway has another owner or is deleted. |
 | Can an owner see the gateways of the account? | Yes, the gateways the owner can also access. Other gateways show only as a count. |
@@ -50,6 +59,10 @@ Version 1 covers the API and `hsctl`. The web console area is specified in `../w
 - **Gateway scope** is the optional Keycloak client scope of one gateway. It adds that gateway's audience and that gateway's OpenShell roles to an access token.
 - **Management token** is an access token requested with the management scope.
 - **Gateway token** is an access token requested with one gateway scope.
+- **Federation-only account** is a PlatformServiceAccount with `client_secret_enabled` `false`. HyperShell never issues a client secret for it.
+- **Federated credential** is one entry of a federation-only account's `federated_credentials` list. It names a `CIProvider` and a forge-specific subject claim matcher. A CI token that matches it can act as the account.
+- **Federated token** is an access token for the account user that the CI token broker issues after a federated credential matches (PLAT-PSA-25).
+- **Imported account** is a PlatformServiceAccount that the `RepositoryReconciler` wrote from a `.hypershell` declaration. Its `repository_id` names the importing `Repository`.
 
 ## Architecture
 
@@ -70,6 +83,22 @@ Automation
 HyperShell management API   or   OpenShell gateway
 ```
 
+A federation-only account gets its tokens through the CI token broker instead:
+
+```text
+CI run (federation-only account)
+    | mint native OIDC token (aud = CIProvider.audience)
+    | POST /api/hypershell/v1/ci/token
+    |   { provider, subject_token, audience: hypershell-api | <gateway ID>, service_account: <name> }
+    v
+HyperShell API (CI token broker, PLAT-CITR-17)
+    | verify the CI token, match a federated credential of the enabled account
+    | no match -> 403, Keycloak is not called
+    | match    -> obtain a federated token for the account user from Keycloak
+    v
+Federated token (same subject, audience, and roles as a client-credentials token of the account)
+```
+
 Provisioning uses the internal provisioner path that `openshell-gateway-service-accounts.spec.md` defines (OSG-SACC-01, OSG-SACC-02). The control plane remains the only holder of the Keycloak administrator credential.
 
 ## Data Model
@@ -82,11 +111,13 @@ PlatformServiceAccount {
     string cost_center nullable  "groups the costs of this account"
     string status                "provisioning | ready | degraded | disabled | deleting | error"
     string user_id FK            "the account user"
-    string created_by_user_id FK
+    string created_by_user_id FK nullable  "NULL for an imported account"
+    string repository_id FK nullable       "the importing Repository; NULL when created over REST or hsctl"
+    bool   client_secret_enabled "false = federation-only; fixed at create"
     string keycloak_client_id
     string keycloak_client_uuid
     string subject               "Keycloak service-account user ID / JWT sub"
-    time   secret_generated_at
+    time   secret_generated_at nullable  "NULL for a federation-only account"
     time   disabled_at nullable
     string last_error nullable
     time   created_at
@@ -99,20 +130,32 @@ PlatformServiceAccountOwner {
     string user_id FK            "a human user"
     time   created_at
 }
+
+PlatformServiceAccountFederatedCredential {
+    string ID PK
+    string service_account_id FK
+    string name                  "unique within the account"
+    string ci_provider_id FK     "the trusted CIProvider"
+    jsonb  subject               "forge-specific claim matcher (PLAT-DATA-25)"
+    time   created_at
+    time   updated_at
+}
 ```
 
 `name` SHALL be unique among PlatformServiceAccounts that are not deleted. The table SHALL contain no client secret, no access token, and no value that Keycloak accepts as a client secret.
 
 `cost_center` SHALL be optional. When set, it SHALL have 1 to 64 characters and SHALL contain only ASCII letters, digits, `.`, `_`, and `-`. Several PlatformServiceAccounts MAY share one cost center. HyperShell SHALL NOT check the value against an external list.
 
+The federated credential table SHALL contain no CI token and no secret. Its rows SHALL be deleted with the account.
+
 ## REST API Contract
 
 | Method | Path | Operation |
 | --- | --- | --- |
-| `POST` | `/api/hypershell/v1/platform_service_accounts` | Create an account and return its client secret once |
+| `POST` | `/api/hypershell/v1/platform_service_accounts` | Create an account. In client secret mode, return its client secret once |
 | `GET` | `/api/hypershell/v1/platform_service_accounts` | List visible accounts |
-| `GET` | `/api/hypershell/v1/platform_service_accounts/{id}` | Get one visible account, including its non-secret `connection` object |
-| `PATCH` | `/api/hypershell/v1/platform_service_accounts/{id}` | Change `name`, `description`, or `cost_center` |
+| `GET` | `/api/hypershell/v1/platform_service_accounts/{id}` | Get one visible account, including its non-secret `connection` object in client secret mode |
+| `PATCH` | `/api/hypershell/v1/platform_service_accounts/{id}` | Change `name`, `description`, `cost_center`, or `federated_credentials` |
 | `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret` | Replace the client secret and return the new one once |
 | `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/disable` | Stop access-token issuance |
 | `POST` | `/api/hypershell/v1/platform_service_accounts/{id}/enable` | Resume access-token issuance |
@@ -126,7 +169,37 @@ PlatformServiceAccountOwner {
 
 The list operation SHALL follow the paging, `search`, `status`, `sort`, and `order` contract of the OpenShellGatewayServiceAccount list (`openshell-gateway-service-accounts.spec.md`, "REST API Contract"). The supported sort fields SHALL be `name`, `status`, and `created_at`. The list SHALL accept a `cost_center` filter that returns only the accounts with that exact cost center. The `search` parameter SHALL match the account name, client ID, and subject. Each list item SHALL contain the owners of the account (PLAT-PSA-20).
 
-The `connection` object SHALL have this form and SHALL contain no secret:
+The create request SHALL accept these fields in addition to `name`, `description`, and `cost_center`:
+
+| Field | Type | Required | Default | Rule |
+| --- | --- | --- | --- | --- |
+| `client_secret_enabled` | boolean | No | `true` | `false` creates a federation-only account (PLAT-PSA-23). Fixed after create. |
+| `federated_credentials` | array of federated credential objects | No | empty | A non-empty list is accepted only when `client_secret_enabled` is `false` (PLAT-PSA-24). |
+
+Every account representation (create response, get, list item) SHALL carry these fields. Only `federated_credentials` can be changed after create, through `PATCH` (PLAT-PSA-24); the others are read-only:
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `client_secret_enabled` | boolean | The account's mode |
+| `federated_credentials` | array | The federated credentials, ordered by `name`. Empty in client secret mode. At most 20 items. |
+| `repository_id` | string, nullable | The importing `Repository` of an imported account; `null` otherwise |
+| `repository_url` | string, nullable | The `url` of that `Repository`, read at response time; `null` when `repository_id` is `null` |
+
+A federated credential object SHALL have this form. `provider` is the `name` of a `CIProvider`. `subject` uses the claim matcher of the referenced provider's forge (PLAT-DATA-25):
+
+```json
+{
+  "name": "fullsend-main",
+  "provider": "github-actions",
+  "subject": {
+    "repository": "openshift-online/hypershell",
+    "environment": "fullsend",
+    "workflow_ref": "openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main"
+  }
+}
+```
+
+The `connection` object SHALL have this form and SHALL contain no secret. A federation-only account has no `connection` object, because it has no client credentials:
 
 ```json
 {
@@ -188,7 +261,7 @@ A new PlatformServiceAccount SHALL hold `gateway:creator` and no other role. It 
 
 ### Requirement: PLAT-PSA-03 -- One-Time Client Secret Delivery
 
-The create operation SHALL provision and verify the service-account client before it returns `201 Created`. The response SHALL contain the client secret once, inside a `credential` object that also holds the `connection` fields. The response SHALL include `Cache-Control: no-store` and `Pragma: no-cache`.
+The create operation SHALL provision and verify the service-account client before it returns `201 Created`. For an account in client secret mode, the response SHALL contain the client secret once, inside a `credential` object that also holds the `connection` fields. For a federation-only account, the response SHALL contain no `credential` object (PLAT-PSA-23). The response SHALL include `Cache-Control: no-store` and `Pragma: no-cache`.
 
 List, get, and every other response except a successful create or regenerate response SHALL omit the client secret. HyperShell SHALL NOT be able to return a client secret that was already delivered.
 
@@ -218,6 +291,8 @@ The previous client secret SHALL stop working when the operation succeeds. An ac
 
 The operation SHALL be accepted while the status is `ready`, `degraded`, or `disabled`. Regenerating the secret of a disabled account SHALL leave it disabled. The operation SHALL update `secret_generated_at`.
 
+For a federation-only account the operation SHALL return `409 Conflict` with the code `service_account_federation_only`, SHALL call no Keycloak operation, and SHALL change nothing (PLAT-PSA-23).
+
 #### Scenario: PLAT-PSA-04.01 -- Old secret stops working
 
 - GIVEN a ready PlatformServiceAccount with client secret S1
@@ -228,7 +303,7 @@ The operation SHALL be accepted while the status is `ready`, `degraded`, or `dis
 
 ### Requirement: PLAT-PSA-05 -- Owners
 
-Each PlatformServiceAccount SHALL have one or more owners. The creator SHALL be the first owner. An owner SHALL be a human user; both add operations (by user ID, and by username under PLAT-PSA-22) SHALL reject an account user as owner with `400 Bad Request`. Adding a user who is already an owner SHALL succeed and SHALL change nothing.
+Each PlatformServiceAccount SHALL have one or more owners. The creator SHALL be the first owner. The owners of an imported account SHALL instead follow its `Repository` registration (PLAT-PSA-27). An owner SHALL be a human user; both add operations (by user ID, and by username under PLAT-PSA-22) SHALL reject an account user as owner with `400 Bad Request`. Adding a user who is already an owner SHALL succeed and SHALL change nothing.
 
 **Owner maximum.** A PlatformServiceAccount SHALL have at most 20 owners. This fixed maximum does not depend on the size of the fleet; it is the bound that lets the account representation carry its owners (PLAT-PSA-20, `standards/platform/api-conventions.spec.md` STD-API-01). Both add operations SHALL refuse to add a user who is not yet an owner when the account already has 20 or more owners, with `409 Conflict` and `service_account_owner_limit`, and SHALL change no owner. Adding a user who is already an owner SHALL still succeed and change nothing when the account is at the maximum. The API SHALL count the owners and add the new owner while it holds the account lock, so that concurrent adds cannot take an account above the maximum.
 
@@ -269,7 +344,9 @@ A PlatformServiceAccount SHALL remain usable when an owner leaves the platform o
 | The PlatformServiceAccount itself | Its own record | No |
 | Any other caller | No | No |
 
-"Manage owners" covers listing, adding, and removing owners and the owner directory search (PLAT-PSA-21). The `owners` array in the account list (PLAT-PSA-20) follows the List/Get column instead, so every caller who sees an account also sees its owners.
+"Manage owners" covers listing, adding, and removing owners and the owner directory search (PLAT-PSA-21). The `owners` array in the account list (PLAT-PSA-20) follows the List/Get column instead, so every caller who sees an account also sees its owners. "Update" covers adding, changing, and removing federated credentials (PLAT-PSA-24).
+
+For an imported account, the `.hypershell` declaration and the `Repository` registration are the source of the declared fields and the owners. The REST API SHALL refuse a change to them with `409 Conflict` and the code `service_account_managed_by_repository` (PLAT-PSA-27). Disable and enable stay available to the owners and to a `platform:admin`.
 
 The API SHALL return `404 Not Found` for an account that is not visible to the caller. It SHALL apply authorization filters before it calculates pages and totals.
 
@@ -402,7 +479,7 @@ The API SHALL reject, with `403 Forbidden`, a request from a PlatformServiceAcco
 
 ### Requirement: PLAT-PSA-12 -- Disable and Enable
 
-`POST .../disable` SHALL disable the service-account client and then set the status `disabled`. A disabled PlatformServiceAccount SHALL obtain no access token. Its RoleBindings, gateway ownership, gateway scope links, and client secret SHALL stay unchanged.
+`POST .../disable` SHALL disable the service-account client and then set the status `disabled`. A disabled PlatformServiceAccount SHALL obtain no access token, neither by Client Credentials nor as a federated token through the CI token broker (PLAT-PSA-25). Its RoleBindings, gateway ownership, gateway scope links, client secret, and federated credentials SHALL stay unchanged.
 
 `POST .../enable` SHALL enable the service-account client and restore the status `ready`. The same client secret SHALL work again.
 
@@ -427,6 +504,14 @@ Both operations SHALL be idempotent. The API SHALL persist the request before it
 - WHEN an owner disables or deletes the account
 - THEN the management API SHALL answer the next request with that token with `403 Forbidden`
 
+#### Scenario: PLAT-PSA-12.04 -- Disabled federation-only account gets no federated token
+
+- GIVEN a ready federation-only account `fullsend-hosted` with a federated credential that matches a CI run
+- WHEN an owner disables `fullsend-hosted`
+- AND the next CI run requests a token for `fullsend-hosted` from the CI token broker
+- THEN the broker SHALL return `403 Forbidden`
+- AND it SHALL NOT call Keycloak for that request
+
 ### Requirement: PLAT-PSA-13 -- Deletion and Sole Gateway Ownership
 
 The API SHALL reject the deletion of a PlatformServiceAccount whose account user is the only `gateway:owner` of one or more gateways. The response SHALL be `409 Conflict` with the code `service_account_sole_gateway_owner`.
@@ -439,6 +524,8 @@ The 409 body SHALL use the same split between visible and hidden gateways as the
 | `hidden_count` | integer | The number of solely owned gateways that the caller cannot access. `0` when there are none. |
 
 The `reason` text SHALL name no gateway that the caller cannot access. A client SHALL be able to show the refusal from `gateway_ids` and `hidden_count` alone, without parsing `reason`.
+
+A REST delete of an imported account SHALL return `409 Conflict` with `service_account_managed_by_repository`; the import prunes it when its declaration is removed (PLAT-PSA-27). The prune SHALL apply the sole-ownership refusal above: an imported account that is the only owner of a gateway SHALL stay in place, and the import SHALL report the refusal for that account.
 
 An accepted deletion SHALL disable the service-account client, remove every RoleBinding of the account user, delete the service-account client and its service-account user, and soft-delete the PlatformServiceAccount record. HyperShell SHALL keep the account user record so that audit records and historical billing attribution stay resolvable. The API SHALL return `204` after it observes that the client is absent, or `202 Accepted` with status `deleting` while removal is pending.
 
@@ -726,16 +813,281 @@ The API SHALL take the account lock after step 4, because the upsert may take th
 - THEN the response SHALL be `404 Not Found`
 - AND no user record and no owner SHALL be created
 
+### Requirement: PLAT-PSA-23 -- Federation-Only Mode
+
+The create request SHALL accept the optional boolean `client_secret_enabled`. When it is omitted, it SHALL be `true` (client secret mode). When it is `false`, the account SHALL be federation-only.
+
+The mode SHALL be fixed at create. A `PATCH` that sets `client_secret_enabled` to a value other than the stored value SHALL return `409 Conflict` with the code `service_account_mode_immutable` and SHALL change nothing. A `PATCH` that resends the stored value SHALL be accepted and SHALL change nothing.
+
+For a federation-only account, HyperShell SHALL:
+
+1. Return no client secret, at create or later. The create response SHALL contain no `credential` object, and no response SHALL contain a `connection` object.
+2. Refuse `regenerate_secret` with `409 Conflict` and `service_account_federation_only` (PLAT-PSA-04).
+3. Keep `secret_generated_at` `null`.
+4. Still create the confidential service-account client and the account user of PLAT-PSA-01, so that the account has a stable subject, RoleBindings, and gateway scope links.
+5. Configure the service-account client so that no Client Credentials grant with a client secret succeeds for it. The CI token broker is the only way to obtain a token for the account (PLAT-PSA-25).
+
+An account in client secret mode SHALL have no federated credentials. A create or `PATCH` that sets a non-empty `federated_credentials` list on such an account SHALL return `400 Bad Request` with the code `service_account_federation_requires_federation_only` and SHALL change nothing.
+
+#### Scenario: PLAT-PSA-23.01 -- Federation-only account is created without a secret
+
+- GIVEN user-a holds `gateway:creator`
+- WHEN user-a creates the account `ci-bot` with `client_secret_enabled` `false`
+- THEN the `201` response SHALL contain no `credential` object and no `connection` object
+- AND `client_secret_enabled` SHALL be `false` and `secret_generated_at` SHALL be `null`
+- AND a Client Credentials grant for the service-account client of `ci-bot` SHALL fail
+
+#### Scenario: PLAT-PSA-23.02 -- Federation-only account has no secret to regenerate
+
+- GIVEN the federation-only account `ci-bot`
+- WHEN an owner requests `regenerate_secret`
+- THEN the API SHALL return `409 Conflict` with `service_account_federation_only`
+- AND no client secret SHALL be returned
+
+#### Scenario: PLAT-PSA-23.03 -- The mode cannot change
+
+- GIVEN `fleet-bot` is in client secret mode
+- WHEN an owner patches `fleet-bot` with `client_secret_enabled` `false`
+- THEN the API SHALL return `409 Conflict` with `service_account_mode_immutable`
+- AND the client secret of `fleet-bot` SHALL keep working
+
+#### Scenario: PLAT-PSA-23.04 -- Client secret account cannot have federated credentials
+
+- GIVEN `fleet-bot` is in client secret mode
+- WHEN an owner patches `fleet-bot` with one federated credential
+- THEN the API SHALL return `400 Bad Request` with `service_account_federation_requires_federation_only`
+- AND `fleet-bot` SHALL have no federated credentials
+
+### Requirement: PLAT-PSA-24 -- Federated Credentials
+
+A federation-only account SHALL hold zero to 20 federated credentials in `federated_credentials`. Each federated credential SHALL have these fields:
+
+| Field | Type | Required | Rule |
+| --- | --- | --- | --- |
+| `name` | string | Yes | 1 to 63 characters: lowercase ASCII letters, digits, and `-`; starts with a letter; ends with a letter or digit. Unique within the account. |
+| `provider` | string | Yes | The `name` of an existing `CIProvider` (PLAT-DATA-24). The trusted issuer and the required token audience come from that `CIProvider`. |
+| `subject` | object | Yes | The claim matcher of the provider's `forge`, with the same required and optional keys as `CITrust.subject` (PLAT-DATA-25). |
+
+The API SHALL validate the whole list on create and on `PATCH`. It SHALL return `400 Bad Request` and change nothing when the list has more than 20 entries, when two entries share a name, when `provider` names no `CIProvider`, when `subject` lacks the forge's required key or has an empty value, or when `subject` has a key that the forge does not define (for example `workflow_ref` for a `gitlab` provider).
+
+`PATCH` with `federated_credentials` SHALL replace the whole list. A `PATCH` that omits the field SHALL leave the list unchanged. An empty list SHALL be accepted; the account then gets no federated token.
+
+Adding, changing, and removing federated credentials SHALL use the "Update" authorization of PLAT-PSA-06: an owner or a `platform:admin` may do it, and the account itself SHALL receive `403 Forbidden`. For an imported account the REST API SHALL return `409 Conflict` with `service_account_managed_by_repository` (PLAT-PSA-27).
+
+A change SHALL apply from the next broker request. A federated token issued earlier MAY remain valid until its `exp`.
+
+A CI token matches a federated credential under the claim matching rule of PLAT-DATA-25. A `CIProvider` that a federated credential references SHALL NOT be deletable (`ci-trust-ext-api.spec.md`, PLAT-CITR-05).
+
+#### Scenario: PLAT-PSA-24.01 -- Owner adds a federated credential
+
+- GIVEN user-a owns the federation-only account `ci-bot`
+- AND the `CIProvider` `github-actions` has `forge` `github`
+- WHEN user-a patches `ci-bot` with a credential `main` for `github-actions` and the subject `repository: acme/app`, `ref: refs/heads/main`
+- THEN the response SHALL list that credential
+- AND a CI token of `acme/app` on `refs/heads/main` SHALL match it
+
+#### Scenario: PLAT-PSA-24.02 -- Account cannot change its own credentials
+
+- GIVEN `ci-bot` holds a management token
+- WHEN `ci-bot` patches its own `federated_credentials`
+- THEN the API SHALL return `403 Forbidden`
+
+#### Scenario: PLAT-PSA-24.03 -- Subject key from another forge is rejected
+
+- GIVEN the `CIProvider` `gitlab-cee` has `forge` `gitlab`
+- WHEN an owner adds a credential for `gitlab-cee` whose subject sets `workflow_ref`
+- THEN the API SHALL return `400 Bad Request`
+- AND the federated credentials SHALL be unchanged
+
+#### Scenario: PLAT-PSA-24.04 -- At most 20 federated credentials
+
+- GIVEN a federation-only account
+- WHEN an owner patches it with 21 federated credentials
+- THEN the API SHALL return `400 Bad Request`
+- AND the federated credentials SHALL be unchanged
+
+### Requirement: PLAT-PSA-25 -- Federated Tokens
+
+The CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) SHALL issue a federated token for a PlatformServiceAccount only when all of these hold:
+
+1. The request names the account in `service_account`, and the account is not deleted.
+2. The account is federation-only, its status is `ready` or `degraded`, and no disable is recorded for it (`disabled_at` is `null`). A disable therefore stops federated tokens as soon as the API accepts it, before Keycloak converges (PLAT-PSA-12).
+3. The CI token passes verification against the request's `CIProvider` (PLAT-CITR-17).
+4. The CI token matches at least one federated credential of the account whose `provider` is the request's `CIProvider`.
+5. The requested `audience` is `hypershell-api`, or it is the ID of a gateway on which the account user holds a live role.
+
+When any condition fails, the broker SHALL refuse the request as PLAT-CITR-17 defines and SHALL NOT call Keycloak.
+
+A federated token SHALL have the same subject, the same account user, the same audience, the same roles, and the same lifetime limit as a Client Credentials token of the same account requested with the matching scope (PLAT-PSA-01, PLAT-PSA-07). For `audience` `hypershell-api` it SHALL be a management token. For a gateway ID it SHALL be a gateway token for that gateway only. The management API SHALL authorize a federated management token through the account user, exactly as PLAT-PSA-08 defines, so a gateway that a CI run creates with it has the account user as its first `gateway:owner` and shows the account as its creator (PLAT-DATA-36).
+
+Every federated token for one account SHALL carry the account's subject, whatever the subject claim of the CI token. Obtaining a federated token SHALL NOT create a Keycloak user.
+
+The API server SHALL obtain federated tokens from Keycloak with a credential that only the API server holds, in-cluster. That credential SHALL follow the handling rules of PLAT-PSA-03: it SHALL NOT be returned by any API, and it SHALL NOT enter the PostgreSQL record, an event, a log, a metric label, or a trace attribute. The API server SHALL NOT hold the Keycloak administrator credential for this purpose.
+
+The control plane SHALL realize, as desired state that it converges on every reconciliation, the Keycloak configuration that lets the API server obtain federated tokens for each federation-only account, and SHALL remove it when the account is deleted.
+
+#### Scenario: PLAT-PSA-25.01 -- CI run creates a gateway as the account
+
+- GIVEN the federation-only account `fullsend-hosted` has a credential that matches the CI run's token
+- WHEN the run requests a token for `fullsend-hosted` with `audience` `hypershell-api` and creates gateway `fs-123` with it
+- THEN `fs-123` SHALL have a `gateway:owner` binding for the account user of `fullsend-hosted`
+- AND `created_by` of `fs-123` SHALL be `fullsend-hosted` with `created_by_service_account_id` set
+
+#### Scenario: PLAT-PSA-25.02 -- Different CI subjects use one stable identity
+
+- GIVEN two CI runs whose tokens have different `sub` claims both match a credential of `fullsend-hosted`
+- WHEN each run obtains a federated token
+- THEN both tokens SHALL carry the subject of `fullsend-hosted`
+- AND the number of users in the Keycloak realm SHALL be unchanged
+
+#### Scenario: PLAT-PSA-25.03 -- Gateway token for a gateway the account owns
+
+- GIVEN `fullsend-hosted` created gateway `fs-123`
+- WHEN a matching CI run requests a token for `fullsend-hosted` with `audience` set to the ID of `fs-123`
+- THEN the token SHALL be a gateway token whose only audience is `fs-123` and whose `hypershell.roles` contains `openshell-admin`
+- AND `fs-123` SHALL accept it
+
+#### Scenario: PLAT-PSA-25.04 -- No gateway token without a role
+
+- GIVEN `fullsend-hosted` holds no role on gateway `gw-beta`
+- WHEN a matching CI run requests a token for `fullsend-hosted` with `audience` set to the ID of `gw-beta`
+- THEN the broker SHALL return `403 Forbidden`
+- AND it SHALL NOT call Keycloak
+
+### Requirement: PLAT-PSA-26 -- Declarative Manifest and hsctl apply
+
+A PlatformServiceAccount manifest SHALL have this shape:
+
+```yaml
+apiVersion: hypershell.redhat.io/v1
+kind: PlatformServiceAccount
+metadata:
+  name: fullsend-hosted
+  description: Hosted Fullsend SDLC agents
+spec:
+  cost_center: hypershell-sdlc
+  client_secret_enabled: false
+  federated_credentials:
+    - name: fullsend-main
+      provider: github-actions
+      subject:
+        repository: openshift-online/hypershell
+        environment: fullsend
+        workflow_ref: openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main
+```
+
+`metadata.name` SHALL map to `name`, `metadata.description` to `description`, and the `spec` fields to the API fields of the same name. `spec.client_secret_enabled` SHALL be present and `false`: a manifest has no channel that can deliver a client secret. A manifest SHALL NOT declare owners or any server-managed field (status, account user, client ID, subject, `repository_id`).
+
+`hsctl apply` SHALL accept the `PlatformServiceAccount` Kind. It SHALL find the account by `name` among the accounts the caller can see, create it when absent (the caller becomes the first owner, PLAT-PSA-05), and otherwise update `description`, `cost_center`, and `federated_credentials`. It SHALL refuse, before any request, a manifest whose `spec.client_secret_enabled` is absent or `true`, or that declares owners or a server-managed field, and the message SHALL name `hsctl create platformServiceAccount` as the way to create an account with a client secret.
+
+#### Scenario: PLAT-PSA-26.01 -- Apply creates a federation-only account
+
+- GIVEN user-a holds `gateway:creator` and no account named `ci-bot` exists
+- WHEN user-a runs `hsctl apply` with a `PlatformServiceAccount` manifest named `ci-bot` that sets `client_secret_enabled: false` and one federated credential
+- THEN the account SHALL be created as federation-only with that credential
+- AND user-a SHALL be its first owner
+- AND no client secret SHALL be written anywhere
+
+#### Scenario: PLAT-PSA-26.02 -- Apply refuses a client secret account
+
+- GIVEN a `PlatformServiceAccount` manifest without `spec.client_secret_enabled`
+- WHEN a user runs `hsctl apply` with it
+- THEN `hsctl` SHALL exit with a non-zero status and send no request
+- AND the message SHALL name `hsctl create platformServiceAccount`
+
+### Requirement: PLAT-PSA-27 -- Imported Accounts
+
+`PlatformServiceAccount` SHALL be an importable Kind (`data-model.spec.md`, PLAT-DATA-11). The `RepositoryReconciler` SHALL write a declared account through the API server's gRPC write path as the control-plane import identity (`security/rbac-enforcement.spec.md`, SEC-RBAC-09 and SEC-RBAC-38). The API server SHALL provision an imported account exactly as a REST-created federation-only account (PLAT-PSA-01, PLAT-PSA-23), SHALL set `repository_id` from the reconciled `Repository`, and SHALL leave `created_by_user_id` `null`. The import SHALL create, update, and prune imported accounts per `Repository`, SHALL be idempotent against unchanged repository state, and SHALL NOT prune an account created over REST or `hsctl` or imported by another `Repository`.
+
+The import SHALL refuse a declared account, write nothing for it, and report the reason for it, when any of these holds:
+
+1. **Not federation-only.** The manifest breaks PLAT-PSA-26, for example `spec.client_secret_enabled` is absent or `true`, or the manifest declares owners.
+2. **Trust of another repository.** A federated credential's `subject.repository` (forges `github` and `forgejo`) or `subject.project_path` (forge `gitlab`) is not the importing `Repository`'s own repository path, or the referenced `CIProvider`'s `forge` is not the `Repository`'s `provider`. The repository path SHALL be the path of `Repository.url` without the leading `/` and without a trailing `.git`, compared ASCII case-insensitively. A repository can never declare an identity that another repository's CI can use.
+3. **No owner.** The `Repository` has no `owners` (PLAT-DATA-10).
+4. **Name taken.** A non-deleted account with the same `name` exists and is not owned by this `Repository`.
+5. **Invalid content.** The declared fields fail the validation of PLAT-PSA-14 or PLAT-PSA-24.
+
+A refused declaration SHALL NOT stop the import of the other declarations. When an account imported earlier is refused, it SHALL keep its last imported state and SHALL NOT be pruned.
+
+**Owners.** The owners of an imported account SHALL be the users in the `owners` list of its `Repository`. Each import pass SHALL converge the account's owners to that list. The owner maximum and the human-owner rule of PLAT-PSA-05 apply.
+
+**Managed by the repository.** For an imported account, the REST API SHALL refuse with `409 Conflict` and `service_account_managed_by_repository`: a `PATCH` of `name`, `description`, `cost_center`, or `federated_credentials`; an owner add or remove; and a delete. Disable and enable SHALL stay available to the owners and to a `platform:admin` (PLAT-PSA-12), and the import SHALL NOT change the disabled state.
+
+**Gateways.** A gateway that an imported account creates SHALL be owned by the account user, not by the `Repository` (PLAT-PSA-08). A prune of an imported account SHALL apply the sole-ownership refusal of PLAT-PSA-13.
+
+#### Scenario: PLAT-PSA-27.01 -- Repository declares its own CI identity
+
+- GIVEN `Repository` R1 has `url` `https://github.com/openshift-online/hypershell` and `owners` `[jsell-rh]`
+- AND its `.hypershell` root declares the federation-only account `fullsend-hosted` whose credential trusts `repository: openshift-online/hypershell` through the `github` `CIProvider` `github-actions`
+- WHEN the import reconciler runs
+- THEN `fullsend-hosted` SHALL exist with `repository_id` R1, `client_secret_enabled` `false`, and `jsell-rh` as its only owner
+- AND a re-run against unchanged repository state SHALL make no write
+
+#### Scenario: PLAT-PSA-27.02 -- Import cannot trust another repository
+
+- GIVEN `Repository` R1 has `url` `https://github.com/acme/app`
+- WHEN its `.hypershell` root declares an account whose credential trusts `repository: other-org/tool`
+- THEN the import SHALL refuse that account and create or change no account for it
+- AND the other declarations of R1 SHALL still be imported
+
+#### Scenario: PLAT-PSA-27.03 -- Import refuses a client secret account
+
+- GIVEN a `Repository` whose `.hypershell` root declares a `PlatformServiceAccount` without `spec.client_secret_enabled: false`
+- WHEN the import reconciler runs
+- THEN the import SHALL refuse that account
+- AND no client secret SHALL be generated
+
+#### Scenario: PLAT-PSA-27.04 -- Repository without owners
+
+- GIVEN `Repository` R1 has no `owners`
+- WHEN its `.hypershell` root declares a valid federation-only account
+- THEN the import SHALL refuse that account and report that the `Repository` has no owner
+
+#### Scenario: PLAT-PSA-27.05 -- Owners follow the Repository registration
+
+- GIVEN the imported account `fullsend-hosted` of `Repository` R1 is owned by user-a
+- WHEN R1's `owners` change to user-a and user-b and the import runs again
+- THEN user-a and user-b SHALL be the owners of `fullsend-hosted`
+
+#### Scenario: PLAT-PSA-27.06 -- REST cannot change an imported account
+
+- GIVEN the imported account `fullsend-hosted`
+- WHEN an owner patches its `federated_credentials`, adds an owner, or deletes it over REST
+- THEN the API SHALL return `409 Conflict` with `service_account_managed_by_repository`
+- AND the account SHALL be unchanged
+
+#### Scenario: PLAT-PSA-27.07 -- Owner can still stop an imported account
+
+- GIVEN the imported account `fullsend-hosted`
+- WHEN an owner disables it and the import runs again
+- THEN `fullsend-hosted` SHALL stay `disabled`
+- AND the CI token broker SHALL refuse every federated token for it
+
+#### Scenario: PLAT-PSA-27.08 -- Removed declaration is pruned
+
+- GIVEN `fullsend-hosted` was imported by R1 and solely owns no gateway
+- WHEN its declaration is removed from R1's `.hypershell` root and the import runs
+- THEN the import SHALL delete `fullsend-hosted`
+- AND an account named `fleet-bot` created over REST SHALL NOT be deleted
+
+#### Scenario: PLAT-PSA-27.09 -- Name already used by another account
+
+- GIVEN an account named `ci-bot` was created over REST
+- WHEN a `Repository` declares an account named `ci-bot`
+- THEN the import SHALL refuse that declaration
+- AND the REST-created `ci-bot` SHALL be unchanged
+
 ### Requirement: PLAT-PSA-15 -- hsctl Account Management
 
 `hsctl` SHALL provide these commands. The resource name SHALL be `platformServiceAccount`, with the alias `platform-service-account`.
 
 | Command | Operation |
 | --- | --- |
-| `hsctl create platformServiceAccount --name <name> [--description <text>] [--cost-center <value>] [--output-file <path>]` | Create an account |
+| `hsctl create platformServiceAccount --name <name> [--description <text>] [--cost-center <value>] [--output-file <path>]` | Create an account in client secret mode |
+| `hsctl create platformServiceAccount --name <name> --federation-only [--federated-credentials-file <path>] [--description <text>] [--cost-center <value>]` | Create a federation-only account (PLAT-PSA-23). `--output-file` is not accepted with `--federation-only`, because there is no secret |
 | `hsctl list platformServiceAccounts [--cost-center <value>]` | List visible accounts |
-| `hsctl get platformServiceAccount <id>` | Get one account |
-| `hsctl update platformServiceAccount <id> [--name <name>] [--description <text>] [--cost-center <value>]` | Change name, description, or cost center. An empty `--cost-center` value clears it |
+| `hsctl get platformServiceAccount <id>` | Get one account, including its mode and federated credentials |
+| `hsctl update platformServiceAccount <id> [--name <name>] [--description <text>] [--cost-center <value>] [--federated-credentials-file <path>]` | Change name, description, cost center, or federated credentials. An empty `--cost-center` value clears it. `--federated-credentials-file` replaces the whole list with the JSON or YAML array in the file (PLAT-PSA-24) |
 | `hsctl regenerate platformServiceAccountSecret <id> [--output-file <path>]` | Regenerate the client secret |
 | `hsctl disable platformServiceAccount <id>` | Disable the account |
 | `hsctl enable platformServiceAccount <id>` | Enable the account |
@@ -746,6 +1098,8 @@ The API SHALL take the account lock after step 4, because the upsert may take th
 | `hsctl list platformServiceAccountGateways --service-account-id <id> [--sole-owner]` | List the gateways of the account (PLAT-PSA-19) |
 
 The create and regenerate commands SHALL write the credential bundle only to the selected output. With `--output-file`, the command SHALL create a new file with mode `0600` and SHALL fail if the file exists. No command SHALL write a client secret to a log, to standard error, or to the `hsctl` configuration file.
+
+`hsctl apply` handles `PlatformServiceAccount` manifests as PLAT-PSA-26 defines.
 
 The owner directory search (PLAT-PSA-21) serves the web console owner picker and SHALL NOT have an `hsctl` command, in the same way as the gateway directory search (GTW-ACC-13).
 
@@ -846,7 +1200,9 @@ For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl 
 
 The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, the owner maximum for both add operations (refusal above the maximum, an existing owner re-added at the maximum, and at most 20 owners in the account list and the Get response), owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
 
-CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17.
+The API server integration tests SHALL also cover PLAT-PSA-23, PLAT-PSA-24, and the REST refusals of PLAT-PSA-27: federation-only create without a secret, the regenerate refusal, the fixed mode, the federated credential validation and authorization, and the `service_account_managed_by_repository` refusals. The control-plane tests SHALL cover the import refusals of PLAT-PSA-27 (another repository, not federation-only, no owner, name taken) and the owner convergence.
+
+CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17. It SHALL also exercise, with a CI OIDC token and the CI token broker: a federated management token that creates a gateway owned by a federation-only account, a federated gateway token accepted by that gateway, two CI token subjects that map to the one account user with no new Keycloak user, and the refusal after the account is disabled (PLAT-PSA-25).
 
 #### Scenario: PLAT-PSA-18.01 -- End-to-end run covers both planes
 

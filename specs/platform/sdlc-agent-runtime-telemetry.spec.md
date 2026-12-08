@@ -685,7 +685,9 @@ whose `repository` claim is an allowed repository (hyp0:
 `openshift-online/hypershell` and `openshift-online/hypershell-gitops`), and
 the endpoint's pipeline SHALL accept only metrics named `sdlc_*`. The ingest
 configuration lives in hypershell-gitops (`22-ci-federation` `telemetry_push`,
-the hyp0 collector and Route).
+the hyp0 collector and Route). This direct Keycloak exchange is transitional
+(`ci-trust-ext-api.transitional.spec.md`, PLAT-CITT-01): the push SHALL move
+off it before the federation client becomes confidential (PLAT-CITR-20).
 
 The push is best-effort. A telemetry failure SHALL print a warning and SHALL
 NOT change an agent's outcome, and no token SHALL be printed.
