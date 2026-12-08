@@ -43,7 +43,14 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_AWS_REGION` | variable | no | `us-east-1` | Region of the credential secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
 | `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
-| `FULLSEND_API_URL`, `FULLSEND_KEYCLOAK_URL`, `FULLSEND_REALM`, `FULLSEND_FLEET_AUDIENCE`, `FULLSEND_REQUESTER_CLIENT`, `FULLSEND_IDP_ALIAS`, `FULLSEND_GATEWAY_PLACEMENT`, `FULLSEND_OPENSHELL_VERSION` | variables | no | the hyp0 platform values | Keyless federation and gateway placement (SDLC-HOST-08) |
+| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.11-rhaiv.0` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
+| `FULLSEND_API_URL` | variable | no | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the run's gateway (SDLC-HOST-08) |
+| `FULLSEND_KEYCLOAK_URL` | variable | no | `https://keycloak.hyp0.infra.hypershell.app` | Platform Keycloak that exchanges the job's GitHub OIDC token (SDLC-HOST-08) |
+| `FULLSEND_REALM` | variable | no | `hypershell` | Keycloak realm of the token exchange |
+| `FULLSEND_FLEET_AUDIENCE` | variable | no | `openshell-fleet` | Audience the workflow requests for the job's GitHub OIDC token |
+| `FULLSEND_REQUESTER_CLIENT` | variable | no | `ci-federation` | Keycloak client that requests the token exchange |
+| `FULLSEND_IDP_ALIAS` | variable | no | `github-actions` | Keycloak identity provider alias that issues the subject token |
+| `FULLSEND_GATEWAY_PLACEMENT` | variable | no | `network/public,provider/ibm` | Comma-separated capability labels the gateway's cluster must advertise (placement selector, SDLC-HOST-08) |
 | `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | variable | no | `runtime/kata` | Comma-separated capability labels the gateway's cluster must not advertise (placement `excludedSelector`); `none` sends no exclusion |
 
 Each role in SDLC-HOST-07 (`triage`, `coder`, `review`, `dispatch`) has one
@@ -445,3 +452,29 @@ summaries, matrix data or job outputs.
 - WHEN the workflow runs
 - THEN the summary SHALL state that `triage` would run
 - AND no gateway, label, comment or failure marker SHALL be created
+
+### Requirement: SDLC-HOST-12 -- Operator guide lists every optional variable
+
+The operator guide, `docs/development/fullsend-hosted.md`, SHALL list each
+optional repository variable that `.github/workflows/fullsend.yml` reads as
+`vars.FULLSEND_*`, in one table with one row per variable. Each row SHALL name
+one variable, give as its default the literal fallback of that variable's
+`${{ vars.<name> || '<default>' }}` expression in the workflow, and state what
+the variable controls. No row SHALL group several variables or stand for
+unnamed variables. A required variable, such as `FULLSEND_AWS_ROLE_ARN`, has
+no default; the guide SHALL describe it in its setup steps, not in this table.
+When a change adds, removes, renames, or changes the default
+of an optional variable, the same change SHALL update the guide's table.
+
+#### Scenario: SDLC-HOST-12.01 -- Every optional variable has its own row
+
+- GIVEN the workflow reads `vars.FULLSEND_AWS_REGION || 'us-east-1'`
+- WHEN an operator reads the guide's optional-variables table
+- THEN the table SHALL have a row for `FULLSEND_AWS_REGION` with the default `us-east-1`
+- AND every other optional `vars.FULLSEND_*` variable the workflow reads SHALL have its own row
+
+#### Scenario: SDLC-HOST-12.02 -- Guide default follows a workflow change
+
+- GIVEN a change that sets the workflow fallback of `FULLSEND_OPENSHELL_VERSION` to a new release
+- WHEN the change is ready to merge
+- THEN the guide's row for `FULLSEND_OPENSHELL_VERSION` SHALL show the new release as its default
