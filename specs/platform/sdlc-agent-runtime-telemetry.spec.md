@@ -2,7 +2,7 @@
 
 **ID prefix:** SDLC-AGT
 
-**Applies to:** `components/fleet-dashboard` BFF (new `/api/sdlc-agents` plane, Prometheus source), `packages/fleet-dashboard-ui` (board integration, per-cluster agents tab, sparkline cap, agent activity states), the agent-infrastructure producer in hypershell-gitops (the `sdlc_agent_last_report_timestamp_seconds` freshness fact and its metric lifespan)
+**Applies to:** `components/fleet-dashboard` BFF (new `/api/sdlc-agents` plane, Prometheus source), `packages/fleet-dashboard-ui` (board integration, per-cluster agents tab, sparkline cap, agent activity states), the agent-infrastructure producer in hypershell-gitops (the `sdlc_agent_last_report_timestamp_seconds` freshness fact and its metric lifespan), the hosted Fullsend producer in `.github/workflows/fullsend.yml` and its keyless ingest (SDLC-AGT-18)
 
 ## Purpose
 
@@ -656,6 +656,62 @@ active.
 - WHEN the per-cluster Agents tab renders
 - THEN it SHALL show rows marked "Not active"
 - AND it SHALL NOT show the never-reported empty state (SDLC-AGT-11)
+
+### Requirement: SDLC-AGT-18 -- Hosted Fullsend Producer With Keyless Ingest
+
+Hosted Fullsend agents (`.github/workflows/fullsend.yml`, SDLC-HOST) run on
+GitHub Actions, not as in-cluster CronJobs. The workflow SHALL emit the same
+`sdlc_*` series the in-cluster producer emits, so the board strip and the
+per-cluster Agents tab show hosted agents without dashboard changes:
+
+- at agent start, `sdlc_agent{name, env, replica} = 1` and
+  `sdlc_agent_last_report_timestamp_seconds{name, env}`;
+- at agent finish, `sdlc_agent = 0`, the freshness fact, and
+  `sdlc_items_processed` / `sdlc_items_failed` (1/0 for success, 0/1 for
+  failure).
+
+`name` SHALL be the board's agent name for the phase (`triage` for the
+`issue-triage` harness, otherwise the harness name), and `env` SHALL be the
+scope label's suffix (`hyp0` for `agent/scope/hyp0`), as the in-cluster
+producer derives it.
+
+The push SHALL be keyless. The job exchanges its GitHub OIDC token at the
+cluster Keycloak and sends the access token as a bearer token to the cluster
+collector's authenticated OTLP/HTTP endpoint (hyp0:
+`https://otlp.hyp0.infra.hypershell.app/v1/metrics`). The collector SHALL
+accept only tokens from that realm whose audience is
+`hypershell-sdlc-telemetry`. Keycloak SHALL add that audience only to tokens
+whose `repository` claim is an allowed repository (hyp0:
+`openshift-online/hypershell` and `openshift-online/hypershell-gitops`), and
+the endpoint's pipeline SHALL accept only metrics named `sdlc_*`. The ingest
+configuration lives in hypershell-gitops (`22-ci-federation` `telemetry_push`,
+the hyp0 collector and Route).
+
+The push is best-effort. A telemetry failure SHALL print a warning and SHALL
+NOT change an agent's outcome, and no token SHALL be printed.
+
+#### Scenario: SDLC-AGT-18.01 -- A hosted run appears on the hyp0 Agents tab
+
+- GIVEN the hosted workflow runs `spec-review` for an `agent/scope/hyp0` item
+- WHEN the agent starts and finishes
+- THEN Prometheus SHALL hold `sdlc_agent{name="spec-review", env="hyp0"}` with
+  value 1 during the run and 0 after it
+- AND `sdlc_agent_last_report_timestamp_seconds{name="spec-review", env="hyp0"}`
+  SHALL hold the last push time
+
+#### Scenario: SDLC-AGT-18.02 -- Only allowed repositories and sdlc_* metrics are accepted
+
+- GIVEN a GitHub Actions token from a repository outside the allowed list,
+  exchanged through `ci-federation`
+- WHEN it is sent to the collector's authenticated endpoint
+- THEN the collector SHALL reject it (the token lacks the telemetry audience)
+- AND a metric not named `sdlc_*` from an allowed repository SHALL be dropped
+
+#### Scenario: SDLC-AGT-18.03 -- Telemetry failure does not fail the agent
+
+- GIVEN the collector or Keycloak is unreachable
+- WHEN the workflow pushes telemetry
+- THEN the step SHALL log a warning and continue with the agent's real outcome
 
 ## Non-Goals
 
