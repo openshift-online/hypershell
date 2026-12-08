@@ -1,0 +1,156 @@
+[
+  {
+    "name": "arrow-1.4.0-py3-none-any.whl",
+    "version": "1.4.0",
+    "url": "https://files.pythonhosted.org/packages/ed/c9/d7977eaacb9df673210491da99e6a247e93df98c715fc43fd136ce1d3d33/arrow-1.4.0-py3-none-any.whl",
+    "sha256": "749f0769958ebdc79c173ff0b0670d59051a535fa26e8eba02953dc19eb43205",
+    "data": true
+  },
+  {
+    "name": "attrs-26.1.0-py3-none-any.whl",
+    "version": "26.1.0",
+    "url": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
+    "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+    "data": true
+  },
+  {
+    "name": "cfgv-3.5.0-py2.py3-none-any.whl",
+    "version": "3.5.0",
+    "url": "https://files.pythonhosted.org/packages/db/3c/33bac158f8ab7f89b2e59426d5fe2e4f63f7ed25df84c036890172b412b5/cfgv-3.5.0-py2.py3-none-any.whl",
+    "sha256": "a8dc6b26ad22ff227d2634a65cb388215ce6cc96bbcc5cfde7641ae87e8dacc0",
+    "data": true
+  },
+  {
+    "name": "click-8.5.1-py3-none-any.whl",
+    "version": "8.5.1",
+    "url": "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl",
+    "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+    "data": true
+  },
+  {
+    "name": "distlib-0.4.4-py2.py3-none-any.whl",
+    "version": "0.4.4",
+    "url": "https://files.pythonhosted.org/packages/c1/2b/238f02a4927fa2e27aa995371d240a468b52e42eae44a678434aff736b38/distlib-0.4.4-py2.py3-none-any.whl",
+    "sha256": "cf09d55b1e85a89576b036aeb71550bfd68320f3f21761ca329eadadad918638",
+    "data": true
+  },
+  {
+    "name": "filelock-4.3.3-py3-none-any.whl",
+    "version": "4.3.3",
+    "url": "https://files.pythonhosted.org/packages/89/27/26e0ff3ad56081f0b33527ca308ff7ca75bbb6783013f63ba4f1f6cfa894/filelock-4.3.3-py3-none-any.whl",
+    "sha256": "a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3",
+    "data": true
+  },
+  {
+    "name": "gitlint_core-0.19.1-py3-none-any.whl",
+    "version": "0.19.1",
+    "url": "https://files.pythonhosted.org/packages/b0/57/dea471da24ceac6de8c3dc5d37e4ddde57a5c340d6bac90010898734de34/gitlint_core-0.19.1-py3-none-any.whl",
+    "sha256": "f41effd1dcbc06ffbfc56b6888cce72241796f517b46bd9fd4ab1b145056988c",
+    "data": true
+  },
+  {
+    "name": "identify-2.6.20-py2.py3-none-any.whl",
+    "version": "2.6.20",
+    "url": "https://files.pythonhosted.org/packages/fa/70/fffc9613501877c0a10a1ef73a165e6ded3e53f6e7502227fef56d973933/identify-2.6.20-py2.py3-none-any.whl",
+    "sha256": "6a16b69b93187244e0548cbfd25b3e4a6f9a7a2ad784625c3bec2b8d27b81aaa",
+    "data": true
+  },
+  {
+    "name": "jsonschema-4.23.0-py3-none-any.whl",
+    "version": "4.23.0",
+    "url": "https://files.pythonhosted.org/packages/69/4a/4f9dbeb84e8850557c02365a0eee0649abe5eb1d84af92a25731c6c0f922/jsonschema-4.23.0-py3-none-any.whl",
+    "sha256": "fbadb6f8b144a8f8cf9f0b89ba94501d143e50411a1278633f56a7acf7fd5566",
+    "data": true
+  },
+  {
+    "name": "jsonschema_specifications-2025.9.1-py3-none-any.whl",
+    "version": "2025.9.1",
+    "url": "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl",
+    "sha256": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+    "data": true
+  },
+  {
+    "name": "nodeenv-1.12.0-py3-none-any.whl",
+    "version": "1.12.0",
+    "url": "https://files.pythonhosted.org/packages/2d/6a/8a9ac7d5e2f7cf53c459bfef90ebc17a2f8cd54b665af96799d4c534840e/nodeenv-1.12.0-py3-none-any.whl",
+    "sha256": "80644d65c10cc2be12e3e4b54b3367ff288c7ad24ae75c2dcc65454fc7449d4d",
+    "data": true
+  },
+  {
+    "name": "packaging-26.4-py3-none-any.whl",
+    "version": "26.4",
+    "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+    "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+    "data": true
+  },
+  {
+    "name": "platformdirs-4.14.9-py3-none-any.whl",
+    "version": "4.14.9",
+    "url": "https://files.pythonhosted.org/packages/3b/e7/fc53dfd2f9469cce9be9c58385bdcdb5087e790c135c9dadd4cc8401bb3d/platformdirs-4.14.9-py3-none-any.whl",
+    "sha256": "d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea",
+    "data": true
+  },
+  {
+    "name": "pre_commit-4.5.1-py2.py3-none-any.whl",
+    "version": "4.5.1",
+    "url": "https://files.pythonhosted.org/packages/5d/19/fd3ef348460c80af7bb4669ea7926651d1f95c23ff2df18b9d24bab4f3fa/pre_commit-4.5.1-py2.py3-none-any.whl",
+    "sha256": "3b3afd891e97337708c1674210f8eba659b52a38ea5f822ff142d10786221f77",
+    "data": true
+  },
+  {
+    "name": "python_dateutil-4.0.0-py3-none-any.whl",
+    "version": "4.0.0",
+    "url": "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl",
+    "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+    "data": true
+  },
+  {
+    "name": "python_discovery-1.9.10-py3-none-any.whl",
+    "version": "1.9.10",
+    "url": "https://files.pythonhosted.org/packages/e7/2d/2ad82a254f697b28910aa18f461ad417c900e49d66c057b8cc8fcc72746c/python_discovery-1.9.10-py3-none-any.whl",
+    "sha256": "c58a4bdba347a890db32a2d715025aa7445436dddd117614f1199de00a3d04b9",
+    "data": true
+  },
+  {
+    "name": "pyyaml-6.0.4-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+    "version": "6.0.4",
+    "url": "https://files.pythonhosted.org/packages/b3/07/3a20ed31a60084206ac20449583b0d1a42116b3c530d6857918e4ddbe4b6/pyyaml-6.0.4-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+    "sha256": "872d2a592289061c1b987e335b3568a2616b474be02bd0608d8f551a385441cd",
+    "data": true
+  },
+  {
+    "name": "referencing-0.37.0-py3-none-any.whl",
+    "version": "0.37.0",
+    "url": "https://files.pythonhosted.org/packages/2c/58/ca301544e1fa93ed4f80d724bf5b194f6e4b945841c5bfd555878eea9fcb/referencing-0.37.0-py3-none-any.whl",
+    "sha256": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+    "data": true
+  },
+  {
+    "name": "rpds_py-2026.9.1-cp315-cp315-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+    "version": "2026.9.1",
+    "url": "https://files.pythonhosted.org/packages/7e/31/3dcd68c13d4bcc59c1f7eb33ac8e80698f06f3eb0d8a1e06419836071c20/rpds_py-2026.9.1-cp315-cp315-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+    "sha256": "ec450527cbf485e13c8d3602a54f428ab0432fdade0ede75efd74b735421c871",
+    "data": true
+  },
+  {
+    "name": "sh-2.4.0-py3-none-any.whl",
+    "version": "2.4.0",
+    "url": "https://files.pythonhosted.org/packages/23/dd/6b9aceecddbb3df894003d6a5005bd90bce3cf4743c28c406ebecc8d80f6/sh-2.4.0-py3-none-any.whl",
+    "sha256": "98eba32eeb5ecdd310668737d7461e668afc42b273550d0bc198a1c5c2b1ab36",
+    "data": true
+  },
+  {
+    "name": "tzdata-2026.6-py2.py3-none-any.whl",
+    "version": "2026.6",
+    "url": "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl",
+    "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+    "data": true
+  },
+  {
+    "name": "virtualenv-21.16.0-py3-none-any.whl",
+    "version": "21.16.0",
+    "url": "https://files.pythonhosted.org/packages/54/9e/8fdc6e0fcd22b79a51f527651db33235c377fb0e56f7f0c465da57aca472/virtualenv-21.16.0-py3-none-any.whl",
+    "sha256": "99bff8fa0105f9a18ce53d2e5e64c9c5a9014c085df3789634f794e347677623",
+    "data": true
+  }
+]

@@ -33,7 +33,7 @@ repository. Each has three pipeline files,
 | `cli` | `components/cli/Dockerfile` | Go (gomod, `components/cli`) |
 | `web-console` | `components/web-console/Dockerfile` | Node (pnpm, shared root workspace lockfile) |
 | `fleet-dashboard` | `components/fleet-dashboard/Dockerfile` | Go (gomod, `components/fleet-dashboard`) + Node (pnpm, shared root workspace lockfile) |
-| `agent-runtime` | `components/agents/Containerfile.agent-runtime` | Go (gomod: `hsctl` from `components/cli`, `fullsend` from the pinned submodule, `gh` from `components/agents/tools/gh`, `buf` from `components/agents/tools/buf`); remaining tool closure SHA-256-locked |
+| `agent-runtime` | `components/agents/Containerfile.agent-runtime` | Go (gomod: `hsctl` from `components/cli`, `fullsend` from the pinned submodule, `gh` from `components/agents/tools/gh`, `buf` from `components/agents/tools/buf`, `gitleaks` from `components/agents/tools/gitleaks`); remaining tool closure, including the Fullsend sandbox Python wheels, SHA-256-locked |
 | `agent-runtime-slim` | `components/agents/Containerfile.agent-runtime-slim` | Go (gomod: `hsctl` from `components/cli`, `fullsend` from the pinned submodule, `gh` from `components/agents/tools/gh`); remaining tool closure SHA-256-locked |
 | `fullsend-sandbox` | `components/agents/Containerfile.fullsend-sandbox` | Go (gomod: `gh` from `components/agents/tools/gh`, `gitleaks` from `components/agents/tools/gitleaks`); remaining toolchain checksum-pinned downloads |
 
@@ -256,7 +256,8 @@ remaining downloads are vendored or built from source.
 > not physically bundle the repository source (the final stages copy only the
 > assembled rootfs, the tool closure, and the built `hsctl`/`fullsend`/`gh`
 > binaries). A `gomod` tool module that an agent image does not build (for example
-> `components/agents/tools/gitleaks`, built only into `fullsend-sandbox`) is
+> `components/agents/tools/gitleaks` in `agent-runtime-slim`; only `fullsend-sandbox`
+> and the full `agent-runtime` build it) is
 > therefore still inventoried in that image's SBOM and SHALL be included in the agent
 > image `prefetch-input` so Hermeto attributes the inventoried module, exactly as a
 > built tool module is. Omitting it leaves an avoidable, source-available attribution
