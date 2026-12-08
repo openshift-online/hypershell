@@ -269,11 +269,18 @@ jobs:
             tok="$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_AUD}" | jq -r '.value')"
             echo "::add-mask::$tok"
-            access="$(curl -sS -X POST "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
+            local resp="${RUNNER_TEMP}/kc-exchange.json"
+            curl -sS -o "$resp" -X POST "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
               -d 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
               -d "client_id=${REQUESTER}" --data-urlencode "subject_token=${tok}" -d "subject_issuer=${IDP_ALIAS}" \
-              -d 'subject_token_type=urn:ietf:params:oauth:token-type:jwt' | jq -r '.access_token // empty')"
-            [ -n "$access" ] || { echo "keyless token exchange failed" >&2; return 1; }
+              -d 'subject_token_type=urn:ietf:params:oauth:token-type:jwt' || true
+            access="$(jq -r '.access_token // empty' "$resp" 2>/dev/null || true)"
+            if [ -z "$access" ]; then
+              # Only Keycloak's error fields are printed; a failed exchange carries no token.
+              echo "keyless token exchange failed: $(jq -c '{error, error_description}' "$resp" 2>/dev/null || echo 'non-JSON response')" >&2
+              rm -f "$resp"; return 1
+            fi
+            rm -f "$resp"
             echo "::add-mask::$access"
             printf '%s' "$access" | hsctl login --token-file /dev/stdin --url "${HYPERSHELL_API_URL}" >/dev/null
           }
