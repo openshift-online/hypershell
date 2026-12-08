@@ -6294,6 +6294,9 @@ components:
               inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS\"; an operator\
               \ gateway's GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned\
               \ on top. Set through GatewayPatchRequest by platform:admin only."
+            example:
+            - openclaw.dev/*
+            - app.kubernetes.io/name
             items:
               type: string
             readOnly: true
@@ -6416,8 +6419,8 @@ components:
         external_dns: external_dns
         dedicated_route: true
         allowed_pod_labels:
-        - allowed_pod_labels
-        - allowed_pod_labels
+        - openclaw.dev/*
+        - app.kubernetes.io/name
         observed_generation: 2
         phase: phase
         generation: 5
@@ -6492,8 +6495,8 @@ components:
           external_dns: external_dns
           dedicated_route: true
           allowed_pod_labels:
-          - allowed_pod_labels
-          - allowed_pod_labels
+          - openclaw.dev/*
+          - app.kubernetes.io/name
           observed_generation: 2
           phase: phase
           generation: 5
@@ -6538,8 +6541,8 @@ components:
           external_dns: external_dns
           dedicated_route: true
           allowed_pod_labels:
-          - allowed_pod_labels
-          - allowed_pod_labels
+          - openclaw.dev/*
+          - app.kubernetes.io/name
           observed_generation: 2
           phase: phase
           generation: 5
@@ -6580,8 +6583,8 @@ components:
         name: name
         target_bundle: target_bundle
         allowed_pod_labels:
-        - allowed_pod_labels
-        - allowed_pod_labels
+        - openclaw.dev/*
+        - app.kubernetes.io/name
       properties:
         name:
           type: string
@@ -6596,6 +6599,9 @@ components:
             \ the deployment-wide GATEWAY_ALLOWED_POD_LABELS for this gateway; an\
             \ operator gateway's trust configuration is still unioned in; an empty\
             \ array clears it."
+          example:
+          - openclaw.dev/*
+          - app.kubernetes.io/name
           items:
             type: string
           type: array

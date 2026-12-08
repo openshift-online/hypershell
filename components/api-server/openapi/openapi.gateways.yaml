@@ -342,6 +342,9 @@ components:
               items:
                 type: string
               readOnly: true
+              example:
+                - openclaw.dev/*
+                - app.kubernetes.io/name
               description: >-
                 Sandbox Pod label allowlist for this gateway: the label keys or
                 "<prefix>/*" patterns a gateway client may set on the sandbox Pods it
@@ -581,6 +584,9 @@ components:
           type: array
           items:
             type: string
+          example:
+            - openclaw.dev/*
+            - app.kubernetes.io/name
           description: >-
             This gateway's sandbox Pod label allowlist: label keys or "<prefix>/*"
             patterns (at most 32). platform:admin only. Replaces the deployment-wide
