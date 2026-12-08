@@ -155,7 +155,7 @@ required `FULLSEND_AWS_ROLE_ARN` is set in step 1a and has no default.
 | `FULLSEND_MAX_FAILURES` | `3` | Failures before an item is blocked |
 | `FULLSEND_AWS_REGION` | `us-east-1` | AWS region of the Secrets Manager secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | `hypershell/fullsend/github-app/` | Name prefix of the GitHub App secrets; the secret for a role is `<prefix><role>` |
-| `FULLSEND_OPENSHELL_VERSION` | `v0.1.11-rhaiv.0` | OpenShell release whose CLI the workflow installs to drive the gateway |
+| `FULLSEND_OPENSHELL_VERSION` | `v0.1.11-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the gateway |
 | `FULLSEND_API_URL` | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the gateway |
 | `FULLSEND_KEYCLOAK_URL` | `https://keycloak.hyp0.infra.hypershell.app` | Platform Keycloak that exchanges the job's GitHub OIDC token |
 | `FULLSEND_REALM` | `hypershell` | Keycloak realm of the token exchange |

@@ -298,7 +298,8 @@ grep -rn  "<OLD_VERSION>" . | grep -v '\.git/'      # must return only intention
 | `tests/e2e/cli_test.go` | `odh-openshell-cli:<TAG>` image pin used by the CLI e2e | Pin, not a fixture |
 | `DEVELOPMENT.md` | the `for example` tag in the "Controller image OpenShell release label" section | Prose doc example that is kept in sync with the real pin (it matched the current pin exactly before every prior bump); treat as a pin. Added on the v0.1.8-rhaiv.0 bump after the full-image grep missed it and the bare-digits grep caught it |
 | `components/control-plane/Dockerfile` | none | The image build stamps the packaged chart from `OPENSHELL_TAG`: version `<tag without v>+hs`, appVersion `<tag>` (OSG-HELM-07, CICD-IMG-07). Never edit `version`/`appVersion` in `charts/openshell/Chart.yaml`; it keeps upstream's placeholders. `make check` fails if the stamp wiring breaks or the new tag is not valid SemVer |
-| `.github/workflows/{fullsend-dispatch,fullsend-agent-run}.yml` | fallback `OPENSHELL_VERSION` (`vars.FULLSEND_OPENSHELL_VERSION \|\| '<TAG>'`) | Pin. Installs the CLI that drives fullsend's disposable gateway. A GitHub App token without the `workflows` permission cannot push these files (issue #1096); a run as a person can |
+| `.github/workflows/fullsend.yml` | fallback `OPENSHELL_VERSION` (`vars.FULLSEND_OPENSHELL_VERSION \|\| '<TAG>'`) | Pin. Installs the CLI that drives fullsend's disposable gateway. Before the v0.1.11-rhaiv.1 bump this pin lived in `fullsend-dispatch.yml` and `fullsend-agent-run.yml`, which no longer exist; the bare-digits grep finds it wherever it moves. A GitHub App token without the `workflows` permission cannot push workflow files (issue #1096); a run as a person can |
+| `specs/platform/hosted-sdlc-dispatch.spec.md`, `docs/development/fullsend-hosted.md` | `FULLSEND_OPENSHELL_VERSION` default in the variables table | Prose copy of the `fullsend.yml` fallback; keep them equal. Added on the v0.1.11-rhaiv.1 bump after a rebase brought them in (#1288) |
 | `.github/workflows/ci-federation-e2e-sandbox.yml` | `odh-openshell-cli:<TAG>` input default | Pin; same push limit as the row above |
 | `.tekton/hypershell-control-plane-main-{push,pull-request,merge-queue}.yaml` | `OPENSHELL_TAG` build arg | Stamped by `make sync-openshell-version`; check the stamp output lists all three |
 | `components/control-plane/internal/policyinterceptor/bindings_test.go` | the "at <TAG> (unchanged through <TAG>)" note above `routesAllowlist` | Diff upstream `crates/openshell-gateway-interceptors/src/routes.rs` between the two tags first. If the allowlist changed, update the list and the interceptor bindings, not only the note (see Contract surfaces) |
@@ -536,7 +537,8 @@ patch is present, not that it renders correctly; run
    git init -q /tmp/os && cd /tmp/os
    git fetch -q --depth 400 https://github.com/opendatahub-io/openshell.git \
      tag <CURRENT_TAG> tag <TARGET_TAG>
-   git diff --stat <CURRENT_TAG> <TARGET_TAG> -- '*.proto' deploy/helm
+   git diff --stat <CURRENT_TAG> <TARGET_TAG> -- '*.proto' deploy/helm \
+     '*migrations*' crates/openshell-gateway-interceptors/src/routes.rs
    # Removed non-comment lines in a proto = possible breaking change (Step 3b)
    git diff <CURRENT_TAG> <TARGET_TAG> -- proto/ | grep -E '^-[^-]' | grep -v '^-\s*//'
    ```
@@ -750,6 +752,7 @@ does, the item is `needs-decision`:
 | Auth (OIDC) | OIDC is the client auth mechanism (no client mTLS) | `ValidateOIDCConfig`, gateway OIDC config |
 | Chart defaults that turn a feature off | A new chart default can switch off a path HyperShell uses, with no build or test failure. Read every `values.yaml` default that changes, and every release-note line that says "no longer ... by default" | `internal/helm/values.go`; for example `enable_gateway_service_routing` (OSG-ROUT-13.04) |
 | Gateway interceptor method allowlist | The gateway rejects an interceptor binding to a method outside its allowlist, and an older gateway can crash on it | upstream `crates/openshell-gateway-interceptors/src/routes.rs`; `internal/policyinterceptor/` bindings and `bindings_test.go` |
+| Gateway database migrations | Each gateway migrates its own PostgreSQL database on start, forward only. A rollback to an older tag then runs against a newer schema | `crates/openshell-server/migrations/postgres/`; per-gateway database (`openshell-gateway-database.spec.md`). Record new migrations in the impact report so a rollback decision knows about them |
 | Image availability on Quay | A midstream tag can exist on GitHub before all its images are on Quay | Check gateway, supervisor, sandbox and CLI for the target tag (Step 1); pin the newest tag that has all four |
 
 Note: there is no `components/control-plane/manifests/gateway/` directory in
@@ -799,6 +802,36 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
+  no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.
+  `go build/vet/test` and `make check` pass.
+  - **Step 0.** The only `needs-decision` issue naming a version, #1096
+    (workflow pins to v0.1.8-rhaiv.2), has no human reply. It is also stale:
+    the workflow pins were bumped past it by later runs. Reported, not closed.
+  - **Images.** Gateway, supervisor, sandbox and CLI were all on Quay for the
+    target tag.
+  - **New gateway migration** `011_supervisor_retirement.sql`: two indexes and
+    a rewrite of retired supervisor assignments to a new object type. Additive,
+    but forward only. Added "Gateway database migrations" to Contract surfaces
+    and `*migrations*` to the triage diff.
+  - **Opt-in features, inert in HyperShell.** Gateway service authentication
+    (upstream #4963: `enable_gateway_service_auth`, `service_auth_login_origins`,
+    default off in `config.rs`) authenticates sandbox application requests
+    reached through gateway service routing. It overlaps the open sandbox
+    service URL work (#234, OSG-ROUT-13); not adopted. Also discovery-only
+    certificate readers (#4964) and template-driven sandbox warm pools (#5518).
+    `values.yaml` did not change, so none of them renders.
+  - **Chart.** Only a `role.yaml` comment and chart tests changed. All three
+    `charts/patches/` applied. `routes.rs` and the vendored protos' wire shape
+    are unchanged (proto diffs are comments plus new optional fields).
+    `OPENSHELL_SANDBOX_IMAGE` unchanged. Console stays on v0.1.5.
+  - **Footprint fix.** The fullsend workflow pin moved to
+    `.github/workflows/fullsend.yml`; the table still named two deleted files.
+  - **Rebase found new pins.** #1288 landed on `main` during review and
+    added the `FULLSEND_OPENSHELL_VERSION` default to a spec and a doc table.
+    Re-run the bare-digits grep after every rebase, not only before the first
+    commit.
 
 - **v0.1.11-rhaiv.0 (2026-12-07, v0.1.8-rhaiv.0 -> v0.1.11-rhaiv.0, interactive
   run after a revert):** `main` had gone back to v0.1.8 (#1240) because
