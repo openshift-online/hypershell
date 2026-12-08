@@ -365,6 +365,10 @@ and refresh the access token from that material for the life of the run. The
 key SHALL exist only in AWS Secrets Manager, on the runner, and on the gateway,
 never in the repository, its GitHub secrets, logs, or a sandbox. The service
 account SHALL hold only `roles/aiplatform.user` on the Vertex project.
+Fullsend refuses to start a Vertex agent under GitHub Actions unless the
+runner process names a credential file. The workflow SHALL therefore set
+`GOOGLE_APPLICATION_CREDENTIALS` to the staged key for the `fullsend run`
+process only, and no harness SHALL reference that variable.
 
 #### Scenario: SDLC-HOST-09.03 -- Sandbox holds only a placeholder
 
