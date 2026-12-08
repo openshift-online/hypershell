@@ -1715,6 +1715,12 @@
           "type": "string"
         },
         {
+          "property": "can_view_service_account",
+          "label": "CAN VIEW SERVICE ACCOUNT",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "client_id",
           "label": "CLIENT ID",
           "priority": 0,
@@ -4493,6 +4499,12 @@
           "label": "NAME",
           "priority": 0,
           "type": "string"
+        },
+        {
+          "property": "can_view_service_account",
+          "label": "CAN VIEW SERVICE ACCOUNT",
+          "priority": 0,
+          "type": "boolean"
         },
         {
           "property": "client_id",

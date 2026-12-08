@@ -326,13 +326,18 @@ type fakeAccessDao struct {
 	rows            []accessRow
 	serviceAccounts map[string]serviceAccountRow
 	lookups         int
+	// listViewer and getViewer record the viewer the service passed in.
+	listViewer accessViewer
+	getViewer  accessViewer
 }
 
-func (f *fakeAccessDao) list(_ context.Context, _ string, _ ListOptions) ([]accessRow, int64, error) {
+func (f *fakeAccessDao) list(_ context.Context, _ string, _ ListOptions, viewer accessViewer) ([]accessRow, int64, error) {
+	f.listViewer = viewer
 	return f.rows, int64(len(f.rows)), nil
 }
 
-func (f *fakeAccessDao) getForUser(_ context.Context, _, _ string) (accessRow, bool, error) {
+func (f *fakeAccessDao) getForUser(_ context.Context, _, _ string, viewer accessViewer) (accessRow, bool, error) {
+	f.getViewer = viewer
 	return accessRow{UserID: "target", Username: "target", RoleName: f.roleName}, true, nil
 }
 
