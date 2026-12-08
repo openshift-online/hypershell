@@ -8028,6 +8028,7 @@ components:
           role: null
           user_id: user_id
           name: name
+          can_view_service_account: true
           role_binding_id: role_binding_id
           workspaces:
           - workspaces
@@ -8040,6 +8041,7 @@ components:
           role: null
           user_id: user_id
           name: name
+          can_view_service_account: true
           role_binding_id: role_binding_id
           workspaces:
           - workspaces
