@@ -370,6 +370,7 @@ export function gatewayStatusAppearance(
     case "degraded":
     case "warning":
       return "warning";
+    case "disabled":
     case "expired":
     case "revoked":
       return "inactive";

@@ -189,6 +189,20 @@ export {
   gatewayEffectivePoliciesStaleMilliseconds,
 } from "./policies/policy-data";
 export { GatewayStatus } from "./gateways/gateway-status";
+export type { GatewayStatusAppearance } from "./gateways/gateway-connections";
+
+// Shared collection and dialog building blocks reused by host areas such as
+// platform service accounts (WEB-PKG-04, WEB-PSA-22).
+export {
+  ResourceTable,
+  type ResourceTableColumn,
+  type ResourceTableState,
+  type ResourceTableStateChangeReason,
+} from "./shared/resource-table";
+export { ResourceRefreshButton } from "./shared/resource-refresh-button";
+export { AlertModalHeader } from "./shared/alert-modal-header";
+export { useDebouncedValue } from "./shared/use-debounced-value";
+export { SecretValueField } from "./shared/secret-value-field";
 
 // Shared connection commands and presentation reused by the console docs
 // runbooks (WEB-UDOC-06, WEB-UDOC-10): one command block, one highlighter, and

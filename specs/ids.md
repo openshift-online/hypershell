@@ -237,6 +237,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 13 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
+| `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 24 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |

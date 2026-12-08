@@ -132,4 +132,77 @@ describe("readBrowserRuntimeConfig", () => {
 
     expect(config.hsctlDownloadBaseUrl).toBeUndefined();
   });
+
+  // Verifies: WEB-PSA-10, WEB-PSA-10.01
+  it.each([
+    "https://finance.example.com/cost-centers?team=a#top",
+    "https://finance.example.com/cost-centers/",
+    "https://finance.example.com?team=a",
+  ])("reads the cost center lookup URL %s as written", (value) => {
+    const config = readBrowserRuntimeConfig(
+      documentWithMeta(
+        JSON.stringify({
+          apiVersion: "abc1234",
+          cost_center_lookup_url: value,
+          tracing: { sampleRatio: 0 },
+          webBuildTime: "unknown",
+          webVersion: "unknown",
+        }),
+      ),
+    );
+
+    expect(config.costCenterLookupUrl).toBe(value);
+  });
+
+  // Verifies: WEB-PSA-10
+  it("keeps the lookup URL when the sample ratio is invalid", () => {
+    const config = readBrowserRuntimeConfig(
+      documentWithMeta(
+        JSON.stringify({
+          cost_center_lookup_url: "https://finance.example.com/cost-centers",
+          tracing: {},
+        }),
+      ),
+    );
+
+    expect(config).toEqual({
+      apiVersion: "unknown",
+      costCenterLookupUrl: "https://finance.example.com/cost-centers",
+      tracing: { sampleRatio: 0 },
+      webVersion: "unknown",
+      webBuildTime: "unknown",
+    });
+  });
+
+  // Verifies: WEB-PSA-10.02
+  it.each([
+    ["absent", undefined],
+    ["empty", ""],
+    ["not HTTPS", "http://finance.example.com/cost-centers"],
+    ["missing the authority slash pair", "https:finance.example.com"],
+    ["written with one authority slash", "https:/finance.example.com"],
+    ["written with three authority slashes", "https:///finance.example.com"],
+    ["carrying credentials", "https://user:pw@finance.example.com"],
+    ["written with an empty userinfo", "https://@finance.example.com"],
+    ["carrying a space", "https://finance.example.com/cost centers"],
+    ["carrying a line feed", "https://finance.example.com/cost\ncenters"],
+    [
+      "carrying a bidirectional override",
+      "https://finance.example.com/\u202Ecost",
+    ],
+    ["carrying a backslash", "https://finance.example.com/cost\\centers"],
+    ["not a URL", "cost-centers"],
+    ["not a string", 42],
+  ])("ignores a cost center lookup URL that is %s", (_label, value) => {
+    const config = readBrowserRuntimeConfig(
+      documentWithMeta(
+        JSON.stringify({
+          cost_center_lookup_url: value,
+          tracing: { sampleRatio: 0 },
+        }),
+      ),
+    );
+
+    expect(config.costCenterLookupUrl).toBeUndefined();
+  });
 });

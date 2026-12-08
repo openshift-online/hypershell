@@ -337,6 +337,79 @@ describe("HSCTL_DOWNLOAD_BASE_URL", () => {
   });
 });
 
+describe("COST_CENTER_LOOKUP_URL", () => {
+  const lookupUrl = "https://finance.example.com/cost-centers?team=a#top";
+
+  // Verifies: WEB-PSA-10, WEB-PSA-10.01
+  it("relays a valid lookup URL as written", () => {
+    const config = loadConfig({
+      COST_CENTER_LOOKUP_URL: lookupUrl,
+      STATIC_ROOT: "./public",
+    });
+
+    expect(config.costCenterLookupUrl).toBe(lookupUrl);
+    expect(browserRuntimeConfig(config)).toEqual({
+      apiVersion: "unknown",
+      cost_center_lookup_url: lookupUrl,
+      tracing: { sampleRatio: 0 },
+      webBuildTime: "unknown",
+      webVersion: "unknown",
+    });
+  });
+
+  // Verifies: WEB-PSA-10
+  it("keeps a trailing slash and a query directly after the host", () => {
+    for (const value of [
+      "https://finance.example.com/cost-centers/",
+      "https://finance.example.com?team=a",
+    ]) {
+      const config = loadConfig({
+        COST_CENTER_LOOKUP_URL: value,
+        STATIC_ROOT: "./public",
+      });
+      expect(config.costCenterLookupUrl).toBe(value);
+    }
+  });
+
+  // Verifies: WEB-PSA-10.02
+  it("omits the setting from the runtime allowlist when unset or blank", () => {
+    for (const value of [undefined, "", "   "]) {
+      const config = loadConfig({
+        ...(value === undefined ? {} : { COST_CENTER_LOOKUP_URL: value }),
+        STATIC_ROOT: "./public",
+      });
+      expect(config.costCenterLookupUrl).toBeUndefined();
+      expect(browserRuntimeConfig(config)).not.toHaveProperty(
+        "cost_center_lookup_url",
+      );
+    }
+  });
+
+  // Verifies: WEB-PSA-10, WEB-PSA-10.03
+  it.each([
+    ["an HTTP URL", "http://finance.example.com/cost-centers"],
+    ["a missing authority slash pair", "https:finance.example.com"],
+    ["a single authority slash", "https:/finance.example.com"],
+    ["three authority slashes", "https:///finance.example.com"],
+    ["credentials", "https://user:pw@finance.example.com"],
+    ["an empty userinfo", "https://@finance.example.com"],
+    ["an embedded space", "https://finance.example.com/cost centers"],
+    ["an embedded tab", "https://finance.example.com/cost\tcenters"],
+    ["an embedded line feed", "https://finance.example.com/cost\ncenters"],
+    ["a control character", "https://finance.example.com/cost\u0007"],
+    ["a bidirectional override", "https://finance.example.com/\u202Ecost"],
+    ["a zero-width space", "https://finance.example.com/\u200Bcost"],
+    ["a backslash in the path", "https://finance.example.com/cost\\centers"],
+    ["backslash separators", "https:\\\\finance.example.com\\cost"],
+    ["a relative path", "/cost-centers"],
+    ["a non-URL", "not a url"],
+  ])("fails startup for %s", (_label, value) => {
+    expect(() =>
+      loadConfig({ COST_CENTER_LOOKUP_URL: value, STATIC_ROOT: "./public" }),
+    ).toThrow(/COST_CENTER_LOOKUP_URL/u);
+  });
+});
+
 function pathIsAbsolute(value: string): boolean {
   return value.startsWith("/");
 }
