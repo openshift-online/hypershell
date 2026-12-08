@@ -14,8 +14,6 @@ name: Fullsend
 on:
   issues:
     types: [labeled, reopened]
-  pull_request_target:
-    types: [labeled, synchronize, closed, reopened]
   workflow_run:
     workflows: [Checks, Tests]
     types: [completed]

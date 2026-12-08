@@ -203,11 +203,8 @@ def candidates(forge, event_name, event, issue_input):
     if event_name == 'push':
         return [(item['number'], 'refresh') for item in forge.scoped()
                 if CODE_LABELS & set(LocalGitHub.labels(item))]
-    if event_name in ('pull_request_target', 'workflow_run'):
-        if event_name == 'pull_request_target':
-            prs = [event['pull_request']]
-        else:
-            prs = [forge.pull(pr['number']) for pr in (event.get('workflow_run') or {}).get('pull_requests') or []]
+    if event_name == 'workflow_run':
+        prs = [forge.pull(pr['number']) for pr in (event.get('workflow_run') or {}).get('pull_requests') or []]
         if not prs:
             return []
         return [(item['number'], 'refresh') for item in forge.scoped()
