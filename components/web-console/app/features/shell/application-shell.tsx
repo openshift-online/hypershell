@@ -333,9 +333,7 @@ export function ApplicationShell() {
                   className={styles.navLink}
                   to={routePaths.platformServiceAccounts}
                 >
-                  {intl.formatMessage(
-                    platformServiceAccountsMessages.navEntry,
-                  )}
+                  {intl.formatMessage(platformServiceAccountsMessages.navEntry)}
                 </Link>
               </NavItem>
             ) : null}
