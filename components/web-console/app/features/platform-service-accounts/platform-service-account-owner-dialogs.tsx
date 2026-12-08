@@ -1,0 +1,536 @@
+import {
+  Alert,
+  AlertActionLink,
+  Button,
+  Form,
+  FormGroup,
+  FormHelperText,
+  HelperText,
+  HelperTextItem,
+  MenuToggle,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalVariant,
+  Select,
+  SelectList,
+  SelectOption,
+  Stack,
+  StackItem,
+  TextInputGroup,
+  TextInputGroupMain,
+  TextInputGroupUtilities,
+  type MenuToggleElement,
+} from "@patternfly/react-core";
+import { TimesIcon } from "@patternfly/react-icons";
+import { useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { useIntl, type IntlShape } from "react-intl";
+import { useNavigate } from "react-router";
+
+import {
+  platformServiceAccountOwnerLimit,
+  type PlatformServiceAccount,
+  type PlatformServiceAccountDirectoryUser,
+  type PlatformServiceAccountOwner,
+} from "../../application/platform-service-accounts/platform-service-account-types";
+import { platformServiceAccountError } from "./platform-service-account-errors";
+import { platformServiceAccountOwnerMessages as messages } from "./platform-service-account-owner-messages";
+import { platformServiceAccountQueryKeys } from "./platform-service-account-query-keys";
+import {
+  usePlatformServiceAccountToasts,
+  type PlatformServiceAccountToastNavigationState,
+} from "./platform-service-account-toasts";
+import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
+import {
+  usePlatformServiceAccountOwnerDirectory,
+  usePlatformServiceAccountOwnerMutations,
+} from "./use-platform-service-account-detail";
+
+const loadingValue = "__loading__";
+const noResultsValue = "__no-results__";
+
+/** The display name of a person: the name, or the username without one. */
+export function platformServiceAccountPersonName(person: {
+  name?: string;
+  username: string;
+}): string {
+  return person.name?.trim() ? person.name : person.username;
+}
+
+interface OwnerFailure {
+  /** True when the account no longer exists (404 other than user_not_found). */
+  accountGone: boolean;
+  message: string;
+  /** True when the failure offers a retry (directory not available). */
+  retryable: boolean;
+}
+
+/** The Add owner response mapping (WEB-PSA-19). */
+function addOwnerFailure(intl: IntlShape, error: unknown): OwnerFailure {
+  const failure = platformServiceAccountError(error);
+  const result = (message: string, extra: Partial<OwnerFailure> = {}) => ({
+    accountGone: false,
+    message,
+    retryable: false,
+    ...extra,
+  });
+  if (!failure) {
+    return result(intl.formatMessage(messages.addError));
+  }
+  switch (failure.kind) {
+    case "invalid":
+      return result(
+        failure.reason ?? intl.formatMessage(messages.serviceAccountCannotOwn),
+      );
+    case "not-found":
+      return failure.code === "user_not_found"
+        ? result(intl.formatMessage(messages.userNotFound))
+        : result(intl.formatMessage(sharedMessages.accountGone), {
+            accountGone: true,
+          });
+    case "conflicted":
+      return failure.code === "service_account_owner_limit"
+        ? result(
+            intl.formatMessage(messages.ownerLimitError, {
+              limit: platformServiceAccountOwnerLimit,
+            }),
+          )
+        : result(intl.formatMessage(messages.addError));
+    case "unavailable":
+      return result(intl.formatMessage(messages.directoryUnavailable), {
+        retryable: true,
+      });
+    case "denied":
+      return result(intl.formatMessage(sharedMessages.deniedOperation));
+    default:
+      return result(intl.formatMessage(messages.addError));
+  }
+}
+
+function DirectoryTypeahead({
+  accountId,
+  onSelect,
+  selected,
+}: {
+  accountId: string;
+  onSelect: (user: PlatformServiceAccountDirectoryUser | undefined) => void;
+  selected: PlatformServiceAccountDirectoryUser | undefined;
+}) {
+  const intl = useIntl();
+  const [isOpen, setIsOpen] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const [searchValue, setSearchValue] = useState("");
+  const { isSearchPending, query } = usePlatformServiceAccountOwnerDirectory(
+    accountId,
+    searchValue,
+    true,
+  );
+  const candidates = isSearchPending ? [] : (query.data ?? []);
+  const showLoading = isSearchPending || query.isPending;
+  const showNoResults =
+    !showLoading && candidates.length === 0 && !query.isError;
+
+  const choose = (username: string) => {
+    const match = candidates.find(
+      (candidate) => candidate.username === username,
+    );
+    if (!match) {
+      return;
+    }
+    onSelect(match);
+    setInputValue(platformServiceAccountPersonName(match));
+    setSearchValue("");
+    setIsOpen(false);
+  };
+
+  const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
+    <MenuToggle
+      aria-label={intl.formatMessage(messages.personLabel)}
+      isExpanded={isOpen}
+      isFullWidth
+      onClick={() => {
+        setIsOpen((open) => !open);
+      }}
+      ref={toggleRef}
+      variant="typeahead"
+    >
+      <TextInputGroup isPlain>
+        <TextInputGroupMain
+          aria-label={intl.formatMessage(messages.personLabel)}
+          id="platform-service-account-owner-person"
+          inputProps={{
+            "aria-autocomplete": "list",
+            "aria-busy": isSearchPending || query.isFetching,
+            autoComplete: "off",
+          }}
+          isExpanded={isOpen}
+          onChange={(_event, value) => {
+            setInputValue(value);
+            setSearchValue(value);
+            onSelect(undefined);
+            setIsOpen(true);
+          }}
+          onClick={() => {
+            setIsOpen(true);
+          }}
+          placeholder={intl.formatMessage(messages.personPlaceholder)}
+          role="combobox"
+          value={inputValue}
+        />
+        {inputValue ? (
+          <TextInputGroupUtilities>
+            <Button
+              aria-label={intl.formatMessage(messages.directoryClear)}
+              icon={<TimesIcon />}
+              onClick={() => {
+                setInputValue("");
+                setSearchValue("");
+                onSelect(undefined);
+              }}
+              variant="plain"
+            />
+          </TextInputGroupUtilities>
+        ) : null}
+      </TextInputGroup>
+    </MenuToggle>
+  );
+
+  return (
+    <Stack hasGutter>
+      <StackItem>
+        <Select
+          id="platform-service-account-owner-select"
+          isOpen={isOpen}
+          maxMenuHeight="min(20rem, 40vh)"
+          onOpenChange={setIsOpen}
+          onSelect={(_event, value) => {
+            if (typeof value === "string") {
+              choose(value);
+            }
+          }}
+          popperProps={{ preventOverflow: true }}
+          selected={selected?.username}
+          toggle={toggle}
+          variant="typeahead"
+        >
+          <SelectList>
+            {showLoading ? (
+              <SelectOption isAriaDisabled key="loading" value={loadingValue}>
+                {intl.formatMessage(messages.directoryLoading)}
+              </SelectOption>
+            ) : showNoResults ? (
+              <SelectOption
+                isAriaDisabled
+                key="no-results"
+                value={noResultsValue}
+              >
+                {intl.formatMessage(messages.directoryNoResults)}
+              </SelectOption>
+            ) : (
+              candidates.map((candidate) => (
+                <SelectOption
+                  description={candidate.username}
+                  key={candidate.username}
+                  value={candidate.username}
+                >
+                  {platformServiceAccountPersonName(candidate)}
+                </SelectOption>
+              ))
+            )}
+          </SelectList>
+        </Select>
+      </StackItem>
+      {query.isError && !isSearchPending ? (
+        <StackItem>
+          <Alert
+            actionLinks={
+              <AlertActionLink onClick={() => void query.refetch()}>
+                {intl.formatMessage(messages.retry)}
+              </AlertActionLink>
+            }
+            isInline
+            title={intl.formatMessage(messages.directoryError)}
+            variant="warning"
+          />
+        </StackItem>
+      ) : null}
+    </Stack>
+  );
+}
+
+/** Add owner (WEB-PSA-19): a typeahead over the owner directory. */
+export function AddPlatformServiceAccountOwnerDialog({
+  account,
+  onClose,
+}: {
+  account: PlatformServiceAccount;
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+  const titleId = useId();
+  const queryClient = useQueryClient();
+  const pushToast = usePlatformServiceAccountToasts();
+  const { add } = usePlatformServiceAccountOwnerMutations(account.id);
+  const [selected, setSelected] = useState<
+    PlatformServiceAccountDirectoryUser | undefined
+  >();
+  const failure = add.isError ? addOwnerFailure(intl, add.error) : undefined;
+
+  const submit = () => {
+    if (!selected) {
+      return;
+    }
+    const personName = platformServiceAccountPersonName(selected);
+    add.mutate(selected.username, {
+      onError: (error) => {
+        const mapped = addOwnerFailure(intl, error);
+        const code = platformServiceAccountError(error)?.code;
+        if (code === "service_account_owner_limit") {
+          void queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.owners(account.id),
+          });
+        }
+        if (mapped.accountGone) {
+          void queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.lists(),
+          });
+        }
+      },
+      onSuccess: (result) => {
+        pushToast(
+          result.outcome === "added"
+            ? {
+                title: intl.formatMessage(messages.addedToast, {
+                  accountName: account.name,
+                  personName,
+                }),
+                variant: "success",
+              }
+            : {
+                title: intl.formatMessage(messages.alreadyOwnerToast, {
+                  accountName: account.name,
+                  personName,
+                }),
+                variant: "info",
+              },
+        );
+        onClose();
+      },
+    });
+  };
+
+  return (
+    <Modal
+      aria-labelledby={titleId}
+      isOpen
+      onClose={add.isPending ? undefined : onClose}
+      variant={ModalVariant.small}
+    >
+      <ModalHeader
+        labelId={titleId}
+        title={intl.formatMessage(messages.addTitle, {
+          accountName: account.name,
+        })}
+      />
+      <ModalBody>
+        <Form
+          id="platform-service-account-add-owner"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <FormGroup
+            fieldId="platform-service-account-owner-person"
+            isRequired
+            label={intl.formatMessage(messages.personLabel)}
+          >
+            <DirectoryTypeahead
+              accountId={account.id}
+              onSelect={(user) => {
+                setSelected(user);
+                add.reset();
+              }}
+              selected={selected}
+            />
+            <FormHelperText>
+              <HelperText>
+                <HelperTextItem>
+                  {intl.formatMessage(messages.personHelp)}
+                </HelperTextItem>
+              </HelperText>
+            </FormHelperText>
+          </FormGroup>
+          {failure ? (
+            <Alert
+              actionLinks={
+                failure.retryable ? (
+                  <AlertActionLink onClick={submit}>
+                    {intl.formatMessage(messages.retry)}
+                  </AlertActionLink>
+                ) : undefined
+              }
+              isInline
+              title={failure.message}
+              variant="danger"
+            />
+          ) : null}
+        </Form>
+      </ModalBody>
+      <ModalFooter>
+        <Button
+          form="platform-service-account-add-owner"
+          isDisabled={!selected || add.isPending}
+          isLoading={add.isPending}
+          spinnerAriaValueText={intl.formatMessage(messages.adding)}
+          type="submit"
+          variant="primary"
+        >
+          {intl.formatMessage(messages.submitAdd)}
+        </Button>
+        <Button isDisabled={add.isPending} onClick={onClose} variant="link">
+          {intl.formatMessage(messages.cancel)}
+        </Button>
+      </ModalFooter>
+    </Modal>
+  );
+}
+
+/** The Remove owner response mapping (WEB-PSA-19). */
+function removeOwnerFailure(intl: IntlShape, error: unknown): string {
+  const failure = platformServiceAccountError(error);
+  if (failure?.kind === "denied") {
+    return intl.formatMessage(sharedMessages.deniedOperation);
+  }
+  if (failure?.code === "service_account_last_owner") {
+    return intl.formatMessage(messages.lastOwnerError);
+  }
+  if (failure?.kind === "not-found") {
+    return intl.formatMessage(sharedMessages.accountGone);
+  }
+  return intl.formatMessage(messages.removeError);
+}
+
+/**
+ * Remove owner confirmation (WEB-PSA-19). Removing oneself warns first; a
+ * user who is not a platform admin then goes to the collection page.
+ */
+export function RemovePlatformServiceAccountOwnerDialog({
+  account,
+  collectionHref,
+  isPlatformAdmin,
+  isSelf,
+  onClose,
+  owner,
+}: {
+  account: PlatformServiceAccount;
+  collectionHref: string;
+  isPlatformAdmin: boolean;
+  isSelf: boolean;
+  onClose: () => void;
+  owner: PlatformServiceAccountOwner;
+}) {
+  const intl = useIntl();
+  const titleId = useId();
+  const descriptionId = useId();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const pushToast = usePlatformServiceAccountToasts();
+  const { remove } = usePlatformServiceAccountOwnerMutations(account.id);
+  const personName = platformServiceAccountPersonName(owner);
+  const values = { accountName: account.name, personName };
+
+  const confirm = () => {
+    remove.mutate(owner.userId, {
+      onError: (error) => {
+        const failure = platformServiceAccountError(error);
+        if (failure?.code === "service_account_last_owner") {
+          void queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.owners(account.id),
+          });
+        } else if (failure?.kind === "not-found") {
+          void queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.lists(),
+          });
+        }
+      },
+      onSuccess: () => {
+        if (isSelf && !isPlatformAdmin) {
+          const state: PlatformServiceAccountToastNavigationState = {
+            platformServiceAccountToast: {
+              title: intl.formatMessage(messages.removedSelfToast, values),
+              variant: "success",
+            },
+          };
+          void navigate(collectionHref, { state });
+          return;
+        }
+        pushToast({
+          title: intl.formatMessage(
+            isSelf ? messages.removedSelfToast : messages.removedToast,
+            values,
+          ),
+          variant: "success",
+        });
+        onClose();
+      },
+    });
+  };
+
+  return (
+    <Modal
+      aria-describedby={descriptionId}
+      aria-labelledby={titleId}
+      isOpen
+      onClose={remove.isPending ? undefined : onClose}
+      variant={ModalVariant.small}
+    >
+      <ModalHeader
+        labelId={titleId}
+        title={intl.formatMessage(
+          isSelf ? messages.removeSelfTitle : messages.removeTitle,
+          values,
+        )}
+        titleIconVariant={isSelf ? "warning" : undefined}
+      />
+      <ModalBody>
+        <Stack hasGutter id={descriptionId}>
+          <StackItem>
+            {intl.formatMessage(
+              isSelf ? messages.removeSelfBody : messages.removeBody,
+              values,
+            )}
+          </StackItem>
+          {isSelf && !isPlatformAdmin ? (
+            <StackItem>
+              {intl.formatMessage(messages.removeSelfLeavesList, values)}
+            </StackItem>
+          ) : null}
+        </Stack>
+        {remove.isError ? (
+          <Alert
+            isInline
+            title={removeOwnerFailure(intl, remove.error)}
+            variant="danger"
+          />
+        ) : null}
+      </ModalBody>
+      <ModalFooter>
+        <Button
+          isDisabled={remove.isPending}
+          isLoading={remove.isPending}
+          onClick={confirm}
+          spinnerAriaValueText={intl.formatMessage(messages.removing)}
+          variant="primary"
+        >
+          {intl.formatMessage(messages.removeOwner)}
+        </Button>
+        <Button isDisabled={remove.isPending} onClick={onClose} variant="link">
+          {intl.formatMessage(messages.cancel)}
+        </Button>
+      </ModalFooter>
+    </Modal>
+  );
+}

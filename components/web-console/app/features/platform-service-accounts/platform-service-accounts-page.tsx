@@ -1,0 +1,472 @@
+import {
+  ResourceRefreshButton,
+  ResourceTable,
+  type ResourceTableColumn,
+  type ResourceTableState,
+  type ResourceTableStateChangeReason,
+} from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  Alert,
+  AlertActionLink,
+  Button,
+  Content,
+  EmptyState,
+  EmptyStateActions,
+  EmptyStateBody,
+  EmptyStateFooter,
+  Flex,
+  FlexItem,
+  Label,
+  LabelGroup,
+  MenuToggle,
+  PageSection,
+  Select,
+  SelectList,
+  SelectOption,
+  Spinner,
+  TextInput,
+  Title,
+} from "@patternfly/react-core";
+import { useId, useRef, useState } from "react";
+import { useIntl } from "react-intl";
+import { Link } from "react-router";
+
+import {
+  platformServiceAccountFilterStatuses,
+  platformServiceAccountPageSizes,
+  platformServiceAccountSortFields,
+  type PlatformServiceAccount,
+  type PlatformServiceAccountFilterStatus,
+  type PlatformServiceAccountListRequest,
+} from "../../application/platform-service-accounts/platform-service-account-types";
+import {
+  PlatformServiceAccountDialogs,
+  useEnablePlatformServiceAccount,
+  type PlatformServiceAccountDialogRequest,
+} from "./platform-service-account-dialogs";
+import { PlatformServiceAccountRowActions } from "./platform-service-account-row-actions";
+import {
+  PlatformServiceAccountStatus,
+  platformServiceAccountStatusLabel,
+} from "./platform-service-account-status";
+import { platformServiceAccountListMessages as messages } from "./platform-service-accounts-list-messages";
+import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
+import { usePlatformServiceAccountList } from "./use-platform-service-account-list";
+
+const allStatuses = "all";
+
+export interface PlatformServiceAccountsPageProps {
+  costCenterLookupUrl?: string;
+  detailHref: (id: string) => string;
+  gatewaysHref: string;
+  /** Opens a dialog on first render; used by stories. */
+  initialDialogRequest?: PlatformServiceAccountDialogRequest;
+  isPlatformAdmin: boolean;
+  listState: PlatformServiceAccountListRequest;
+  onListStateChange: (
+    next: PlatformServiceAccountListRequest,
+    options: { replace: boolean },
+  ) => void;
+}
+
+function StatusFilter({
+  onChange,
+  value,
+}: {
+  onChange: (status: PlatformServiceAccountFilterStatus | undefined) => void;
+  value: PlatformServiceAccountFilterStatus | undefined;
+}) {
+  const intl = useIntl();
+  const [isOpen, setIsOpen] = useState(false);
+  const allLabel = intl.formatMessage(messages.statusFilterAll);
+  return (
+    <Select
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      onSelect={(_event, selection) => {
+        onChange(
+          platformServiceAccountFilterStatuses.find(
+            (status) => status === selection,
+          ),
+        );
+        setIsOpen(false);
+      }}
+      selected={value ?? allStatuses}
+      toggle={(toggleRef) => (
+        <MenuToggle
+          aria-label={intl.formatMessage(messages.statusFilterLabel)}
+          isExpanded={isOpen}
+          onClick={() => {
+            setIsOpen((open) => !open);
+          }}
+          ref={toggleRef}
+        >
+          {value ? platformServiceAccountStatusLabel(intl, value) : allLabel}
+        </MenuToggle>
+      )}
+    >
+      <SelectList>
+        <SelectOption value={allStatuses}>{allLabel}</SelectOption>
+        {platformServiceAccountFilterStatuses.map((status) => (
+          <SelectOption key={status} value={status}>
+            {platformServiceAccountStatusLabel(intl, status)}
+          </SelectOption>
+        ))}
+      </SelectList>
+    </Select>
+  );
+}
+
+/**
+ * The platform service account collection page (WEB-PSA-03 to WEB-PSA-06).
+ * Search, filters, sort, and paging run on the server through the URL state
+ * that the route owns.
+ */
+export function PlatformServiceAccountsPage({
+  costCenterLookupUrl,
+  detailHref,
+  gatewaysHref,
+  initialDialogRequest,
+  isPlatformAdmin,
+  listState,
+  onListStateChange,
+}: PlatformServiceAccountsPageProps) {
+  const intl = useIntl();
+  const headingId = useId();
+  const list = usePlatformServiceAccountList(listState);
+  const { enable } = useEnablePlatformServiceAccount();
+  const [dialogRequest, setDialogRequest] = useState(initialDialogRequest);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const hasFilters =
+    listState.search !== "" ||
+    listState.costCenter !== "" ||
+    listState.status !== undefined;
+
+  const openDialog = (request: PlatformServiceAccountDialogRequest) => {
+    openerRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setDialogRequest(request);
+  };
+  const closeDialog = () => {
+    setDialogRequest(undefined);
+    // The modal returns focus to its opener; when the opener is gone (for
+    // example a deleted row), focus the page heading (WEB-PSA-23).
+    window.setTimeout(() => {
+      if (!openerRef.current?.isConnected) {
+        document.getElementById(headingId)?.focus();
+      }
+    }, 0);
+  };
+  const changeFilters = (
+    changes: Partial<PlatformServiceAccountListRequest>,
+    replace: boolean,
+  ) => {
+    onListStateChange({ ...listState, ...changes, page: 1 }, { replace });
+  };
+  const clearFilters = () => {
+    onListStateChange(
+      { ...listState, costCenter: "", page: 1, search: "", status: undefined },
+      { replace: false },
+    );
+  };
+
+  const notSet = intl.formatMessage(sharedMessages.notSet);
+  const columns: ResourceTableColumn<PlatformServiceAccount>[] = [
+    {
+      id: "name",
+      label: intl.formatMessage(messages.columnName),
+      render: (account) => (
+        <Link to={detailHref(account.id)}>{account.name}</Link>
+      ),
+    },
+    {
+      id: "status",
+      label: intl.formatMessage(messages.columnStatus),
+      render: (account) => (
+        <PlatformServiceAccountStatus status={account.status} />
+      ),
+    },
+    {
+      id: "costCenter",
+      label: intl.formatMessage(messages.columnCostCenter),
+      render: (account) => account.costCenter ?? notSet,
+      sortable: false,
+    },
+    ...(isPlatformAdmin
+      ? [
+          {
+            id: "owners",
+            label: intl.formatMessage(messages.columnOwners),
+            render: (account: PlatformServiceAccount) =>
+              intl.formatList(
+                account.owners.map((owner) => owner.name ?? owner.username),
+              ),
+            sortable: false,
+          },
+        ]
+      : []),
+    {
+      id: "created_at",
+      label: intl.formatMessage(messages.columnCreated),
+      render: (account) =>
+        Number.isNaN(Date.parse(account.createdAt))
+          ? intl.formatMessage(sharedMessages.unknownValue)
+          : intl.formatDate(account.createdAt, { dateStyle: "medium" }),
+    },
+  ];
+
+  const tableState: ResourceTableState = {
+    page: listState.page,
+    pageSize: listState.size,
+    query: listState.search,
+    sortColumnId: listState.sort,
+    sortDirection: listState.order,
+  };
+  const changeTableState = (
+    state: ResourceTableState,
+    reason: ResourceTableStateChangeReason,
+  ) => {
+    onListStateChange(
+      {
+        ...listState,
+        order: state.sortDirection,
+        page: state.page,
+        search: state.query,
+        size:
+          platformServiceAccountPageSizes.find(
+            (size) => size === state.pageSize,
+          ) ?? listState.size,
+        sort:
+          platformServiceAccountSortFields.find(
+            (field) => field === state.sortColumnId,
+          ) ?? listState.sort,
+      },
+      { replace: reason === "filter" },
+    );
+  };
+
+  const createButton = (
+    <Button
+      onClick={() => {
+        openDialog({ kind: "create" });
+      }}
+      variant="primary"
+    >
+      {intl.formatMessage(messages.createAction)}
+    </Button>
+  );
+
+  const removeFilterLabel = (value: string) =>
+    intl.formatMessage(messages.removeFilter, { value });
+  const chips =
+    listState.status !== undefined || listState.costCenter !== "" ? (
+      <Flex
+        alignItems={{ default: "alignItemsCenter" }}
+        aria-label={intl.formatMessage(messages.activeFilters)}
+        gap={{ default: "gapSm" }}
+        role="group"
+      >
+        {listState.status !== undefined ? (
+          <FlexItem>
+            <LabelGroup categoryName={intl.formatMessage(messages.chipStatus)}>
+              <Label
+                closeBtnAriaLabel={removeFilterLabel(
+                  platformServiceAccountStatusLabel(intl, listState.status),
+                )}
+                onClose={() => {
+                  changeFilters({ status: undefined }, false);
+                }}
+              >
+                {platformServiceAccountStatusLabel(intl, listState.status)}
+              </Label>
+            </LabelGroup>
+          </FlexItem>
+        ) : null}
+        {listState.costCenter !== "" ? (
+          <FlexItem>
+            <LabelGroup
+              categoryName={intl.formatMessage(messages.chipCostCenter)}
+            >
+              <Label
+                closeBtnAriaLabel={removeFilterLabel(listState.costCenter)}
+                onClose={() => {
+                  changeFilters({ costCenter: "" }, false);
+                }}
+              >
+                {listState.costCenter}
+              </Label>
+            </LabelGroup>
+          </FlexItem>
+        ) : null}
+        <FlexItem>
+          <Button isInline onClick={clearFilters} variant="link">
+            {intl.formatMessage(messages.clearAllFilters)}
+          </Button>
+        </FlexItem>
+      </Flex>
+    ) : undefined;
+
+  const filterControls = (
+    <Flex gap={{ default: "gapSm" }} flexWrap={{ default: "wrap" }}>
+      <FlexItem>
+        <StatusFilter
+          onChange={(status) => {
+            changeFilters({ status }, false);
+          }}
+          value={listState.status}
+        />
+      </FlexItem>
+      <FlexItem>
+        <TextInput
+          aria-label={intl.formatMessage(messages.costCenterFilterLabel)}
+          onChange={(_event, value) => {
+            changeFilters({ costCenter: value }, true);
+          }}
+          placeholder={intl.formatMessage(messages.costCenterFilterPlaceholder)}
+          type="search"
+          value={listState.costCenter}
+        />
+      </FlexItem>
+    </Flex>
+  );
+
+  const loadError = list.isError ? (
+    <Alert
+      actionLinks={
+        <AlertActionLink
+          onClick={() => {
+            void list.refetch();
+          }}
+        >
+          {intl.formatMessage(messages.retry)}
+        </AlertActionLink>
+      }
+      isInline
+      title={intl.formatMessage(messages.loadErrorTitle)}
+      variant="danger"
+    >
+      {intl.formatMessage(messages.loadErrorBody)}
+    </Alert>
+  ) : null;
+
+  let body: React.ReactNode;
+  if (list.data === undefined) {
+    body = list.isError ? (
+      loadError
+    ) : (
+      <EmptyState
+        headingLevel="h2"
+        titleText={intl.formatMessage(messages.loading)}
+        variant="sm"
+      >
+        <EmptyStateBody>
+          <Spinner aria-label={intl.formatMessage(messages.loading)} />
+        </EmptyStateBody>
+      </EmptyState>
+    );
+  } else if (list.data.items.length === 0 && !hasFilters) {
+    body = (
+      <>
+        {loadError}
+        <EmptyState
+          headingLevel="h2"
+          titleText={intl.formatMessage(messages.emptyTitle)}
+          variant="sm"
+        >
+          <EmptyStateBody>
+            {intl.formatMessage(messages.emptyBody)}
+          </EmptyStateBody>
+          <EmptyStateFooter>
+            <EmptyStateActions>{createButton}</EmptyStateActions>
+          </EmptyStateFooter>
+        </EmptyState>
+      </>
+    );
+  } else {
+    const searchLabel = intl.formatMessage(messages.searchLabel);
+    body = (
+      <>
+        {loadError}
+        <ResourceTable
+          ariaLabel={intl.formatMessage(messages.tableLabel)}
+          banner={chips}
+          columns={columns}
+          filterControls={filterControls}
+          getRowKey={(account) => account.id}
+          hasActiveFilters={hasFilters}
+          id="platform-service-accounts"
+          itemCount={list.data.total}
+          labels={{
+            actions: intl.formatMessage(messages.columnActions),
+            clearFilters: intl.formatMessage(messages.clearAllFilters),
+            emptyBody: intl.formatMessage(messages.emptyBody),
+            emptyTitle: intl.formatMessage(messages.emptyTitle),
+            noResultsBody: intl.formatMessage(messages.noResultsBody),
+            noResultsTitle: intl.formatMessage(messages.noResultsTitle),
+            resultsCountContext: intl.formatMessage(
+              messages.resultsCountContext,
+            ),
+            searchAriaLabel: searchLabel,
+            searchPlaceholder: searchLabel,
+          }}
+          onClearFilters={clearFilters}
+          onStateChange={changeTableState}
+          pageSizeOptions={platformServiceAccountPageSizes}
+          primaryAction={createButton}
+          renderRowAction={(account) => (
+            <PlatformServiceAccountRowActions
+              account={account}
+              detailHref={detailHref}
+              onEnable={enable}
+              onRequest={openDialog}
+            />
+          )}
+          rows={list.data.items}
+          state={tableState}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageSection>
+        <Flex
+          alignItems={{ default: "alignItemsCenter" }}
+          justifyContent={{ default: "justifyContentSpaceBetween" }}
+        >
+          <FlexItem>
+            <Title headingLevel="h1" id={headingId} tabIndex={-1}>
+              {intl.formatMessage(sharedMessages.pageTitle)}
+            </Title>
+          </FlexItem>
+          <FlexItem>
+            <ResourceRefreshButton
+              ariaLabel={intl.formatMessage(messages.refresh)}
+              isRefreshing={list.isFetching}
+              onRefresh={() => list.refetch()}
+            />
+          </FlexItem>
+        </Flex>
+        <Content component="p">
+          {intl.formatMessage(messages.intro, {
+            link: (chunks: React.ReactNode) => (
+              <Link to={gatewaysHref}>{chunks}</Link>
+            ),
+          })}
+        </Content>
+      </PageSection>
+      <PageSection isFilled variant="secondary">
+        {body}
+      </PageSection>
+      <PlatformServiceAccountDialogs
+        costCenterLookupUrl={costCenterLookupUrl}
+        detailHref={detailHref}
+        onClose={closeDialog}
+        request={dialogRequest}
+      />
+    </>
+  );
+}

@@ -5479,6 +5479,1190 @@
     "defaultMessage": "The change was not saved",
     "description": "Alert title when a policy write fails for another reason."
   },
+  "app.platformServiceAccounts.access.deniedBody": {
+    "defaultMessage": "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
+    "description": "Body of the access-denied state."
+  },
+  "app.platformServiceAccounts.access.deniedTitle": {
+    "defaultMessage": "You cannot use platform service accounts",
+    "description": "Title of the access-denied state."
+  },
+  "app.platformServiceAccounts.access.gatewaysLink": {
+    "defaultMessage": "Go to gateways",
+    "description": "Link from the access-denied state to the gateway list."
+  },
+  "app.platformServiceAccounts.access.loading": {
+    "defaultMessage": "Checking access to platform service accounts",
+    "description": "Screen reader label of the spinner while the session loads."
+  },
+  "app.platformServiceAccounts.breadcrumb.loading": {
+    "defaultMessage": "Loading platform service account",
+    "description": "Breadcrumb current item while the account loads."
+  },
+  "app.platformServiceAccounts.breadcrumb.notFound": {
+    "defaultMessage": "Platform service account not found",
+    "description": "Breadcrumb current item when the account is not found."
+  },
+  "app.platformServiceAccounts.detail.aboutTitle": {
+    "defaultMessage": "About",
+    "description": "Heading of the About section of the Details tab."
+  },
+  "app.platformServiceAccounts.detail.actions": {
+    "defaultMessage": "Actions",
+    "description": "Visible text of the detail page Actions menu toggle."
+  },
+  "app.platformServiceAccounts.detail.actionsLabel": {
+    "defaultMessage": "Actions for {accountName}",
+    "description": "Accessible name of the detail page Actions menu toggle."
+  },
+  "app.platformServiceAccounts.detail.alertDisablePendingBody": {
+    "defaultMessage": "The disable was accepted and is still being applied. Until then, the account may still get new tokens.",
+    "description": "Body of the info alert of a pending disable."
+  },
+  "app.platformServiceAccounts.detail.alertDisablePendingTitle": {
+    "defaultMessage": "A disable is being applied",
+    "description": "Title of the info alert of a pending disable."
+  },
+  "app.platformServiceAccounts.detail.alertDisabledBody": {
+    "defaultMessage": "It cannot get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
+    "description": "Body of the info alert of a disabled account."
+  },
+  "app.platformServiceAccounts.detail.alertDisabledTitle": {
+    "defaultMessage": "{accountName} is disabled",
+    "description": "Title of the info alert of a disabled account."
+  },
+  "app.platformServiceAccounts.detail.alertEnablePendingBody": {
+    "defaultMessage": "The enable was accepted and is still being applied. Until then, the account may not get new tokens.",
+    "description": "Body of the info alert of a pending enable."
+  },
+  "app.platformServiceAccounts.detail.alertEnablePendingTitle": {
+    "defaultMessage": "An enable is being applied",
+    "description": "Title of the info alert of a pending enable."
+  },
+  "app.platformServiceAccounts.detail.alertProvisioningBody": {
+    "defaultMessage": "HyperShell is setting up the account's identity. Connection details appear when it is ready.",
+    "description": "Body of the info alert of a provisioning account."
+  },
+  "app.platformServiceAccounts.detail.alertProvisioningTitle": {
+    "defaultMessage": "Setting up {accountName}",
+    "description": "Title of the info alert of a provisioning account."
+  },
+  "app.platformServiceAccounts.detail.apiUrlField": {
+    "defaultMessage": "API URL",
+    "description": "Accessible name of the editable API URL in the command."
+  },
+  "app.platformServiceAccounts.detail.availableWhenProvisioned": {
+    "defaultMessage": "Available when provisioning finishes",
+    "description": "Value shown while the account is provisioning."
+  },
+  "app.platformServiceAccounts.detail.backToList": {
+    "defaultMessage": "Go to platform service accounts",
+    "description": "Link from the not found state to the collection page."
+  },
+  "app.platformServiceAccounts.detail.clientId": {
+    "defaultMessage": "Client ID",
+    "description": "Term for the OAuth client ID."
+  },
+  "app.platformServiceAccounts.detail.connectionIntro": {
+    "defaultMessage": "Use these values with the client secret to get short-lived tokens. HyperShell never stores or shows the secret after it is handed over.",
+    "description": "Introduction of the Connection section."
+  },
+  "app.platformServiceAccounts.detail.connectionTitle": {
+    "defaultMessage": "Connection",
+    "description": "Heading of the Connection section of the Details tab."
+  },
+  "app.platformServiceAccounts.detail.copied": {
+    "defaultMessage": "Copied",
+    "description": "Visible feedback after a value is copied."
+  },
+  "app.platformServiceAccounts.detail.copyClientId": {
+    "defaultMessage": "Copy client ID",
+    "description": "Accessible name of the control that copies the client ID."
+  },
+  "app.platformServiceAccounts.detail.copyIssuer": {
+    "defaultMessage": "Copy issuer",
+    "description": "Accessible name of the control that copies the issuer."
+  },
+  "app.platformServiceAccounts.detail.copyLoginCommand": {
+    "defaultMessage": "Copy hsctl login command",
+    "description": "Accessible name of the control that copies the command."
+  },
+  "app.platformServiceAccounts.detail.copyTokenEndpoint": {
+    "defaultMessage": "Copy token endpoint",
+    "description": "Accessible name of the control that copies the endpoint."
+  },
+  "app.platformServiceAccounts.detail.costCenter": {
+    "defaultMessage": "Cost center",
+    "description": "Term for the account cost center."
+  },
+  "app.platformServiceAccounts.detail.created": {
+    "defaultMessage": "Created",
+    "description": "Term for the account creation time."
+  },
+  "app.platformServiceAccounts.detail.delete": {
+    "defaultMessage": "Delete",
+    "description": "Actions menu item that deletes the account."
+  },
+  "app.platformServiceAccounts.detail.deletedToastBody": {
+    "defaultMessage": "Its client secret and gateway access were removed.",
+    "description": "Success toast body after the account is deleted."
+  },
+  "app.platformServiceAccounts.detail.deletedToastTitle": {
+    "defaultMessage": "{accountName} deleted",
+    "description": "Success toast title after the account is deleted."
+  },
+  "app.platformServiceAccounts.detail.deletingToastBody": {
+    "defaultMessage": "The deletion is in progress.",
+    "description": "Info toast body when the deletion was accepted."
+  },
+  "app.platformServiceAccounts.detail.deletingToastTitle": {
+    "defaultMessage": "Deleting {accountName}",
+    "description": "Info toast title when the deletion was accepted."
+  },
+  "app.platformServiceAccounts.detail.description": {
+    "defaultMessage": "Description",
+    "description": "Term for the account description."
+  },
+  "app.platformServiceAccounts.detail.disable": {
+    "defaultMessage": "Disable",
+    "description": "Actions menu item that disables the account."
+  },
+  "app.platformServiceAccounts.detail.edit": {
+    "defaultMessage": "Edit",
+    "description": "Actions menu item that edits the account."
+  },
+  "app.platformServiceAccounts.detail.enable": {
+    "defaultMessage": "Enable",
+    "description": "Actions menu item and alert action that enables the account."
+  },
+  "app.platformServiceAccounts.detail.enableCancelsDisable": {
+    "defaultMessage": "Cancels the disable that is still being applied.",
+    "description": "Description of Enable while a disable is pending."
+  },
+  "app.platformServiceAccounts.detail.headingLoading": {
+    "defaultMessage": "Loading platform service account name",
+    "description": "Screen reader label of the heading skeleton while loading."
+  },
+  "app.platformServiceAccounts.detail.issuer": {
+    "defaultMessage": "Issuer",
+    "description": "Term for the token issuer URL."
+  },
+  "app.platformServiceAccounts.detail.loadErrorTitle": {
+    "defaultMessage": "Could not load the platform service account",
+    "description": "Title of the inline alert when the account fails to load."
+  },
+  "app.platformServiceAccounts.detail.loading": {
+    "defaultMessage": "Loading platform service account",
+    "description": "Screen reader label of the spinner while the account loads."
+  },
+  "app.platformServiceAccounts.detail.loginHelp": {
+    "defaultMessage": "Replace the API URL with your HyperShell API URL. Save the client secret to a file that only you can read, and pass that file. hsctl refuses a secret on the command line.",
+    "description": "Help text of the hsctl login command."
+  },
+  "app.platformServiceAccounts.detail.loginTitle": {
+    "defaultMessage": "Log in with hsctl",
+    "description": "Heading of the hsctl login command."
+  },
+  "app.platformServiceAccounts.detail.managementScope": {
+    "defaultMessage": "Management scope",
+    "description": "Term for the token scope used for management."
+  },
+  "app.platformServiceAccounts.detail.notFoundBody": {
+    "defaultMessage": "The account may have been deleted, or you may not be one of its owners. Only owners and platform admins can see a platform service account.",
+    "description": "Body of the not found state of the detail page."
+  },
+  "app.platformServiceAccounts.detail.notFoundTitle": {
+    "defaultMessage": "Platform service account not found",
+    "description": "Title of the not found state of the detail page."
+  },
+  "app.platformServiceAccounts.detail.platformLine": {
+    "defaultMessage": "Platform service account. It belongs to the platform, not to one gateway.",
+    "description": "Line below the detail page heading."
+  },
+  "app.platformServiceAccounts.detail.platformRole": {
+    "defaultMessage": "Platform role",
+    "description": "Term for the account platform role."
+  },
+  "app.platformServiceAccounts.detail.platformRoleValue": {
+    "defaultMessage": "Can provision gateways. Its role on each gateway comes from that gateway's access list.",
+    "description": "Fixed description of the account platform role."
+  },
+  "app.platformServiceAccounts.detail.reasonDeleting": {
+    "defaultMessage": "Not available while the account is being deleted.",
+    "description": "Reason a menu item is disabled while deleting."
+  },
+  "app.platformServiceAccounts.detail.reasonProvisioning": {
+    "defaultMessage": "Available when provisioning finishes.",
+    "description": "Reason a menu item is disabled while provisioning."
+  },
+  "app.platformServiceAccounts.detail.reasonStatus": {
+    "defaultMessage": "Not available in the account's current status.",
+    "description": "Reason a menu item is disabled for any other status."
+  },
+  "app.platformServiceAccounts.detail.regenerate": {
+    "defaultMessage": "Regenerate secret",
+    "description": "Actions menu item that regenerates the client secret."
+  },
+  "app.platformServiceAccounts.detail.retry": {
+    "defaultMessage": "Retry",
+    "description": "Action that requests a failed query again."
+  },
+  "app.platformServiceAccounts.detail.secretGenerated": {
+    "defaultMessage": "Secret generated",
+    "description": "Term for the time the client secret was generated."
+  },
+  "app.platformServiceAccounts.detail.status": {
+    "defaultMessage": "Status",
+    "description": "Term for the account status."
+  },
+  "app.platformServiceAccounts.detail.tabDetails": {
+    "defaultMessage": "Details",
+    "description": "Title of the Details tab."
+  },
+  "app.platformServiceAccounts.detail.tabGateways": {
+    "defaultMessage": "Gateways",
+    "description": "Title of the Gateways tab."
+  },
+  "app.platformServiceAccounts.detail.tabOwners": {
+    "defaultMessage": "Owners",
+    "description": "Title of the Owners tab."
+  },
+  "app.platformServiceAccounts.detail.tabsLabel": {
+    "defaultMessage": "Platform service account sections",
+    "description": "Accessible name of the detail page tabs."
+  },
+  "app.platformServiceAccounts.detail.tokenEndpoint": {
+    "defaultMessage": "Token endpoint",
+    "description": "Term for the token endpoint URL."
+  },
+  "app.platformServiceAccounts.detail.tokenLifetime": {
+    "defaultMessage": "Token lifetime",
+    "description": "Term for the access token lifetime."
+  },
+  "app.platformServiceAccounts.detail.tokenLifetimeValue": {
+    "defaultMessage": "{minutes, plural, one {# minute} other {# minutes}} ({seconds, plural, one {# second} other {# seconds}})",
+    "description": "Access token lifetime in minutes, with the seconds value."
+  },
+  "app.platformServiceAccounts.dialog.apiUrlField": {
+    "defaultMessage": "HyperShell API URL (editable)",
+    "description": "Accessible name of the editable API URL in a command."
+  },
+  "app.platformServiceAccounts.dialog.blockedBody": {
+    "defaultMessage": "{name} is the only owner of {count, plural, one {# gateway} other {# gateways}}. Deleting it would leave {count, plural, one {that gateway} other {those gateways}} without an owner.",
+    "description": "Body of the Delete blocked modal."
+  },
+  "app.platformServiceAccounts.dialog.blockedGuidance": {
+    "defaultMessage": "Add another owner to each gateway, or delete the gateway. For a gateway you cannot view or do not own, ask a platform admin to add an owner.",
+    "description": "Guidance in the Delete blocked modal."
+  },
+  "app.platformServiceAccounts.dialog.blockedTitle": {
+    "defaultMessage": "{name} cannot be deleted yet",
+    "description": "Title of the Delete blocked modal."
+  },
+  "app.platformServiceAccounts.dialog.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Safe action that closes a dialog without a change."
+  },
+  "app.platformServiceAccounts.dialog.changeAcceptedBody": {
+    "defaultMessage": "The change is still being applied.",
+    "description": "Info toast body when disable or enable returns 202."
+  },
+  "app.platformServiceAccounts.dialog.changeFailedBody": {
+    "defaultMessage": "Try again in a moment.",
+    "description": "Alert body when disable or enable fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.changeFailedTitle": {
+    "defaultMessage": "The change was not made",
+    "description": "Alert title when disable or enable fails."
+  },
+  "app.platformServiceAccounts.dialog.changeNotMutable": {
+    "defaultMessage": "The account's current status does not allow this change.",
+    "description": "Message when disable or enable returns 409 not mutable."
+  },
+  "app.platformServiceAccounts.dialog.ciCopy": {
+    "defaultMessage": "Copy the CI job commands",
+    "description": "Accessible name of the copy control of the CI commands."
+  },
+  "app.platformServiceAccounts.dialog.ciSection": {
+    "defaultMessage": "Use in a CI job",
+    "description": "Toggle text of the CI job section."
+  },
+  "app.platformServiceAccounts.dialog.ciSteps": {
+    "defaultMessage": "Store the client secret in your CI secret store. In the job, set HSCTL_URL, HSCTL_CLIENT_ID, and HSCTL_CLIENT_SECRET from it, then run hsctl commands.",
+    "description": "Instructions of the CI job section."
+  },
+  "app.platformServiceAccounts.dialog.clientId": {
+    "defaultMessage": "Client ID",
+    "description": "Label of the client ID value."
+  },
+  "app.platformServiceAccounts.dialog.clientSecret": {
+    "defaultMessage": "Client secret",
+    "description": "Heading above the client secret field."
+  },
+  "app.platformServiceAccounts.dialog.close": {
+    "defaultMessage": "Close",
+    "description": "Action that closes an informational dialog."
+  },
+  "app.platformServiceAccounts.dialog.columnGateway": {
+    "defaultMessage": "Gateway",
+    "description": "Column header for the gateway name in a delete dialog."
+  },
+  "app.platformServiceAccounts.dialog.columnRole": {
+    "defaultMessage": "Role of the account",
+    "description": "Column header for the account's role in a delete dialog."
+  },
+  "app.platformServiceAccounts.dialog.copied": {
+    "defaultMessage": "Copied",
+    "description": "Feedback after a value was copied."
+  },
+  "app.platformServiceAccounts.dialog.copyClientId": {
+    "defaultMessage": "Copy client ID",
+    "description": "Accessible name of the control that copies the client ID."
+  },
+  "app.platformServiceAccounts.dialog.costCenterLookupLink": {
+    "defaultMessage": "Find a cost center",
+    "description": "Visible text of the external cost center lookup link."
+  },
+  "app.platformServiceAccounts.dialog.costCenterLookupLinkLabel": {
+    "defaultMessage": "Find a cost center (opens in a new tab)",
+    "description": "Accessible name of the external cost center lookup link."
+  },
+  "app.platformServiceAccounts.dialog.createCapabilities": {
+    "defaultMessage": "The new account can provision gateways and owns the gateways it provisions. It cannot access an existing gateway until a gateway owner or admin grants it access. You become its first owner, which gives you no access to its gateways.",
+    "description": "Explanation below the create form of what the account can do."
+  },
+  "app.platformServiceAccounts.dialog.createDescription": {
+    "defaultMessage": "A platform service account belongs to the platform, not to one gateway.",
+    "description": "Description of the create modal."
+  },
+  "app.platformServiceAccounts.dialog.createFailedBody": {
+    "defaultMessage": "The platform service account could not be created. Your entries are kept, so you can try again.",
+    "description": "Body of the alert when create fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.createFailedTitle": {
+    "defaultMessage": "Nothing was created",
+    "description": "Title of the alert when create fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.createSubmit": {
+    "defaultMessage": "Create",
+    "description": "Submit action of the create modal."
+  },
+  "app.platformServiceAccounts.dialog.createTitle": {
+    "defaultMessage": "Create platform service account",
+    "description": "Title of the create modal."
+  },
+  "app.platformServiceAccounts.dialog.createUnknownBody": {
+    "defaultMessage": "The request got no response, so the account may have been created without its secret being shown. Check the platform service accounts list. If the account exists, replace its secret with Regenerate secret.",
+    "description": "Body of the warning when create got no response."
+  },
+  "app.platformServiceAccounts.dialog.createUnknownTitle": {
+    "defaultMessage": "The account may have been created",
+    "description": "Title of the warning when create got no response."
+  },
+  "app.platformServiceAccounts.dialog.creating": {
+    "defaultMessage": "Creating the platform service account",
+    "description": "Screen reader text of the create progress indicator."
+  },
+  "app.platformServiceAccounts.dialog.deleteAcceptedBody": {
+    "defaultMessage": "The deletion is in progress.",
+    "description": "Info toast body when a delete returns 202."
+  },
+  "app.platformServiceAccounts.dialog.deleteAcceptedTitle": {
+    "defaultMessage": "{name} is being deleted",
+    "description": "Info toast title when a delete returns 202."
+  },
+  "app.platformServiceAccounts.dialog.deleteAccessBody": {
+    "defaultMessage": "The gateways and their other users are not affected.",
+    "description": "Warning alert body in the deletion modal with gateway access."
+  },
+  "app.platformServiceAccounts.dialog.deleteAccessTitle": {
+    "defaultMessage": "{name} loses access to {count, plural, one {# gateway} other {# gateways}}",
+    "description": "Warning alert title in the deletion modal with gateway access."
+  },
+  "app.platformServiceAccounts.dialog.deleteCheckFailedBody": {
+    "defaultMessage": "The account cannot be deleted until the check succeeds. Try again.",
+    "description": "Alert body when a delete check request fails."
+  },
+  "app.platformServiceAccounts.dialog.deleteCheckFailedTitle": {
+    "defaultMessage": "The gateways of this account could not be checked",
+    "description": "Alert title when a delete check request fails."
+  },
+  "app.platformServiceAccounts.dialog.deleteChecking": {
+    "defaultMessage": "Checking the gateways of this account",
+    "description": "Spinner name while the delete checks run."
+  },
+  "app.platformServiceAccounts.dialog.deleteConfirm": {
+    "defaultMessage": "Delete",
+    "description": "Danger confirm action of the deletion modals."
+  },
+  "app.platformServiceAccounts.dialog.deleteFailedBody": {
+    "defaultMessage": "The account still exists. Try again.",
+    "description": "Alert body when delete fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.deleteFailedTitle": {
+    "defaultMessage": "Nothing was deleted",
+    "description": "Alert title when delete fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.deletePermanent": {
+    "defaultMessage": "Deleting {name} is permanent. It removes the client secret and stops anything that uses the account. This cannot be undone.",
+    "description": "Body of the deletion modals."
+  },
+  "app.platformServiceAccounts.dialog.deleteTitle": {
+    "defaultMessage": "Delete {name}?",
+    "description": "Title of the deletion modals."
+  },
+  "app.platformServiceAccounts.dialog.deletedToastBody": {
+    "defaultMessage": "Its client secret and gateway access were removed.",
+    "description": "Success toast body after a delete."
+  },
+  "app.platformServiceAccounts.dialog.deletedToastTitle": {
+    "defaultMessage": "{name} was deleted",
+    "description": "Success toast title after a delete."
+  },
+  "app.platformServiceAccounts.dialog.deleting": {
+    "defaultMessage": "Deleting the account",
+    "description": "Screen reader text of the delete progress indicator."
+  },
+  "app.platformServiceAccounts.dialog.disableAcceptedTitle": {
+    "defaultMessage": "Disabling {name} was accepted",
+    "description": "Info toast title when a disable returns 202."
+  },
+  "app.platformServiceAccounts.dialog.disableBody": {
+    "defaultMessage": "A disabled account cannot get new tokens. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and client secret stay unchanged, so you can enable it again without a new secret.",
+    "description": "Body of the disable confirmation."
+  },
+  "app.platformServiceAccounts.dialog.disableConfirm": {
+    "defaultMessage": "Disable",
+    "description": "Primary confirm action of the disable confirmation."
+  },
+  "app.platformServiceAccounts.dialog.disableTitle": {
+    "defaultMessage": "Disable {name}?",
+    "description": "Title of the disable confirmation."
+  },
+  "app.platformServiceAccounts.dialog.disabledToastBody": {
+    "defaultMessage": "It cannot get new tokens until it is enabled again.",
+    "description": "Success toast body after a disable."
+  },
+  "app.platformServiceAccounts.dialog.disabledToastTitle": {
+    "defaultMessage": "{name} is disabled",
+    "description": "Success toast title after a disable."
+  },
+  "app.platformServiceAccounts.dialog.disabling": {
+    "defaultMessage": "Disabling the account",
+    "description": "Screen reader text of the disable progress indicator."
+  },
+  "app.platformServiceAccounts.dialog.done": {
+    "defaultMessage": "Done",
+    "description": "Only action of the secret dialog."
+  },
+  "app.platformServiceAccounts.dialog.editCostCenterInfo": {
+    "defaultMessage": "A cost center change applies from now on. Costs already reported stay under the previous cost center.",
+    "description": "Info alert in the edit modal about cost center changes."
+  },
+  "app.platformServiceAccounts.dialog.editFailedBody": {
+    "defaultMessage": "The platform service account could not be saved. Your entries are kept, so you can try again.",
+    "description": "Alert body when an edit fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.editNothingChanged": {
+    "defaultMessage": "Nothing was changed",
+    "description": "Alert title when an edit was refused."
+  },
+  "app.platformServiceAccounts.dialog.editSave": {
+    "defaultMessage": "Save",
+    "description": "Submit action of the edit modal."
+  },
+  "app.platformServiceAccounts.dialog.editTitle": {
+    "defaultMessage": "Edit {name}",
+    "description": "Title of the edit modal."
+  },
+  "app.platformServiceAccounts.dialog.editedToast": {
+    "defaultMessage": "{name} was updated",
+    "description": "Success toast after an edit."
+  },
+  "app.platformServiceAccounts.dialog.enableAcceptedTitle": {
+    "defaultMessage": "Enabling {name} was accepted",
+    "description": "Info toast title when an enable returns 202."
+  },
+  "app.platformServiceAccounts.dialog.enableFailedTitle": {
+    "defaultMessage": "{name} could not be enabled",
+    "description": "Danger toast title when an enable fails."
+  },
+  "app.platformServiceAccounts.dialog.enabledToastBody": {
+    "defaultMessage": "It can get tokens again with its existing client secret.",
+    "description": "Success toast body after an enable."
+  },
+  "app.platformServiceAccounts.dialog.enabledToastTitle": {
+    "defaultMessage": "{name} is enabled",
+    "description": "Success toast title after an enable."
+  },
+  "app.platformServiceAccounts.dialog.errorAccountGoneTitle": {
+    "defaultMessage": "The account no longer exists",
+    "description": "Title of the alert when the API returns 404."
+  },
+  "app.platformServiceAccounts.dialog.errorCostCenterFormat": {
+    "defaultMessage": "Use 1 to 64 characters: letters, digits, periods (.), underscores (_), and hyphens (-).",
+    "description": "Error when the cost center has a character that is not allowed."
+  },
+  "app.platformServiceAccounts.dialog.errorDeniedTitle": {
+    "defaultMessage": "You do not have permission",
+    "description": "Title of the alert when the API refuses with 403."
+  },
+  "app.platformServiceAccounts.dialog.errorDescriptionTooLong": {
+    "defaultMessage": "Use at most 1024 characters.",
+    "description": "Error when the description is longer than 1024 characters."
+  },
+  "app.platformServiceAccounts.dialog.errorNameExists": {
+    "defaultMessage": "This name is already used by another platform service account. Names are compared ignoring letter case.",
+    "description": "Error when the API reports that the name is already used."
+  },
+  "app.platformServiceAccounts.dialog.errorNameRequired": {
+    "defaultMessage": "Enter a name.",
+    "description": "Error when the Name field is empty."
+  },
+  "app.platformServiceAccounts.dialog.errorNameTooLong": {
+    "defaultMessage": "Use at most 128 characters.",
+    "description": "Error when the name is longer than 128 characters."
+  },
+  "app.platformServiceAccounts.dialog.errorSummaryTitle": {
+    "defaultMessage": "{count, plural, one {Fix # field} other {Fix # fields}} before you continue",
+    "description": "Title of the danger alert that lists the invalid fields."
+  },
+  "app.platformServiceAccounts.dialog.errorValidationTitle": {
+    "defaultMessage": "The entries were not accepted",
+    "description": "Title of the form alert for an API validation message."
+  },
+  "app.platformServiceAccounts.dialog.fieldCostCenter": {
+    "defaultMessage": "Cost center",
+    "description": "Label of the Cost center field."
+  },
+  "app.platformServiceAccounts.dialog.fieldCostCenterHelp": {
+    "defaultMessage": "Optional. Groups the costs of every gateway this account owns in cost reports. Use 1 to 64 characters: letters, digits, periods (.), underscores (_), and hyphens (-).",
+    "description": "Purpose and format rule shown under the Cost center field."
+  },
+  "app.platformServiceAccounts.dialog.fieldDescription": {
+    "defaultMessage": "Description",
+    "description": "Label of the Description field."
+  },
+  "app.platformServiceAccounts.dialog.fieldDescriptionHelp": {
+    "defaultMessage": "Optional. Up to 1024 characters.",
+    "description": "Constraint shown under the Description field."
+  },
+  "app.platformServiceAccounts.dialog.fieldName": {
+    "defaultMessage": "Name",
+    "description": "Label of the Name field."
+  },
+  "app.platformServiceAccounts.dialog.fieldNameHelp": {
+    "defaultMessage": "Up to 128 characters. Must be unique across platform service accounts, ignoring letter case.",
+    "description": "Constraint shown under the Name field."
+  },
+  "app.platformServiceAccounts.dialog.gatewaysTableLabel": {
+    "defaultMessage": "Gateways of {name}",
+    "description": "Accessible name of the gateway table in a delete dialog."
+  },
+  "app.platformServiceAccounts.dialog.hiddenGateways": {
+    "defaultMessage": "{count, plural, one {# gateway is} other {# gateways are}} not viewable to you.",
+    "description": "Count of gateways the user cannot view."
+  },
+  "app.platformServiceAccounts.dialog.loginCopy": {
+    "defaultMessage": "Copy the hsctl login command",
+    "description": "Accessible name of the copy control of the login command."
+  },
+  "app.platformServiceAccounts.dialog.loginSection": {
+    "defaultMessage": "Log in with hsctl",
+    "description": "Toggle text of the hsctl login section."
+  },
+  "app.platformServiceAccounts.dialog.loginSteps": {
+    "defaultMessage": "Save the client secret to a file that only you can read, then run this command. Replace the API URL with the HyperShell API URL. hsctl refuses a client secret on the command line.",
+    "description": "Instructions of the hsctl login section."
+  },
+  "app.platformServiceAccounts.dialog.moreVisibleGateways": {
+    "defaultMessage": "{count, plural, one {# more gateway is} other {# more gateways are}} not listed.",
+    "description": "Count of further visible gateways not listed in a dialog."
+  },
+  "app.platformServiceAccounts.dialog.regenerateConfirm": {
+    "defaultMessage": "Regenerate secret",
+    "description": "Danger confirm action of the regenerate confirmation."
+  },
+  "app.platformServiceAccounts.dialog.regenerateFailedBody": {
+    "defaultMessage": "The current secret still works. Try again.",
+    "description": "Alert body when regenerate fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.regenerateFailedTitle": {
+    "defaultMessage": "The secret was not changed",
+    "description": "Alert title when regenerate fails with a server error."
+  },
+  "app.platformServiceAccounts.dialog.regenerateFails": {
+    "defaultMessage": "Anything that uses it, such as a CI job, fails until it is updated with the new secret.",
+    "description": "Regenerate confirmation: users of the old secret fail."
+  },
+  "app.platformServiceAccounts.dialog.regenerateNotMutable": {
+    "defaultMessage": "The account's current status does not allow a new secret.",
+    "description": "Alert when regenerate returns 409 service_account_not_mutable."
+  },
+  "app.platformServiceAccounts.dialog.regenerateStops": {
+    "defaultMessage": "The current secret stops working immediately. There is no overlap period.",
+    "description": "Regenerate confirmation: the old secret stops at once."
+  },
+  "app.platformServiceAccounts.dialog.regenerateTitle": {
+    "defaultMessage": "Regenerate the secret of {name}?",
+    "description": "Title of the regenerate confirmation."
+  },
+  "app.platformServiceAccounts.dialog.regenerateUnchanged": {
+    "defaultMessage": "The client ID, owners, and gateway access do not change. Access tokens issued earlier keep working until they expire.",
+    "description": "Regenerate confirmation: what stays the same."
+  },
+  "app.platformServiceAccounts.dialog.regenerating": {
+    "defaultMessage": "Regenerating the secret",
+    "description": "Screen reader text of the regenerate progress indicator."
+  },
+  "app.platformServiceAccounts.dialog.retry": {
+    "defaultMessage": "Retry",
+    "description": "Action that repeats a failed request."
+  },
+  "app.platformServiceAccounts.dialog.saving": {
+    "defaultMessage": "Saving the platform service account",
+    "description": "Screen reader text of the save progress indicator."
+  },
+  "app.platformServiceAccounts.dialog.secretAlertBody": {
+    "defaultMessage": "This is the only time HyperShell shows the client secret. Use it with the client ID to log in.",
+    "description": "Body of the info alert in the secret dialog."
+  },
+  "app.platformServiceAccounts.dialog.secretAlertRegenerated": {
+    "defaultMessage": "The previous secret has stopped working. Update anything that still uses it.",
+    "description": "Extra alert text in the secret dialog after a regenerate."
+  },
+  "app.platformServiceAccounts.dialog.secretAlertTitle": {
+    "defaultMessage": "Save the client secret before you close this dialog",
+    "description": "Title of the info alert in the secret dialog."
+  },
+  "app.platformServiceAccounts.dialog.secretTitleCreated": {
+    "defaultMessage": "{name} was created",
+    "description": "Title of the secret dialog after a create."
+  },
+  "app.platformServiceAccounts.dialog.secretTitleRegenerated": {
+    "defaultMessage": "New client secret for {name}",
+    "description": "Title of the secret dialog after a regenerate."
+  },
+  "app.platformServiceAccounts.dialog.viewGatewaysTab": {
+    "defaultMessage": "View all gateways of {name}",
+    "description": "Link to the Gateways tab of the account."
+  },
+  "app.platformServiceAccounts.error.accountGone": {
+    "defaultMessage": "This platform service account no longer exists. It may have been deleted.",
+    "description": "Message shown when an operation returns 404 because the account was deleted."
+  },
+  "app.platformServiceAccounts.error.denied": {
+    "defaultMessage": "You do not have permission to do this. Ask a platform admin for help.",
+    "description": "Message shown when the API refuses an operation with 403."
+  },
+  "app.platformServiceAccounts.gatewayRole.admin": {
+    "defaultMessage": "Admin",
+    "description": "Gateway role of the account: admin."
+  },
+  "app.platformServiceAccounts.gatewayRole.owner": {
+    "defaultMessage": "Owner",
+    "description": "Gateway role of the account: owner."
+  },
+  "app.platformServiceAccounts.gatewayRole.user": {
+    "defaultMessage": "User",
+    "description": "Gateway role of the account: user."
+  },
+  "app.platformServiceAccounts.gateways.columnGateway": {
+    "defaultMessage": "Gateway",
+    "description": "Column header for the gateway name."
+  },
+  "app.platformServiceAccounts.gateways.columnOwnership": {
+    "defaultMessage": "Ownership",
+    "description": "Column header for the account's ownership of the gateway."
+  },
+  "app.platformServiceAccounts.gateways.columnRole": {
+    "defaultMessage": "Role",
+    "description": "Column header for the account's role on the gateway."
+  },
+  "app.platformServiceAccounts.gateways.description": {
+    "defaultMessage": "Gateways this account has a role on. Access is granted or changed on each gateway's user access tab.",
+    "description": "Description of the Gateways tab section."
+  },
+  "app.platformServiceAccounts.gateways.emptyBody": {
+    "defaultMessage": "This account can provision its own gateways. A gateway's owner or admin can grant it access to an existing gateway.",
+    "description": "Body of the empty state when the account has no gateways."
+  },
+  "app.platformServiceAccounts.gateways.emptyTitle": {
+    "defaultMessage": "No gateway access yet",
+    "description": "Title of the empty state when the account has no gateways."
+  },
+  "app.platformServiceAccounts.gateways.hiddenCount": {
+    "defaultMessage": "{count, plural, one {This account also has access to # other gateway that you cannot view.} other {This account also has access to # other gateways that you cannot view.}} A platform admin can give details.",
+    "description": "Statement below the table about gateways you cannot view."
+  },
+  "app.platformServiceAccounts.gateways.hiddenOnly": {
+    "defaultMessage": "{count, plural, one {This account has access to # gateway that you cannot view.} other {This account has access to # gateways that you cannot view.}} A platform admin can give details.",
+    "description": "Statement when every gateway of the account is hidden."
+  },
+  "app.platformServiceAccounts.gateways.loadError": {
+    "defaultMessage": "Could not load the gateways",
+    "description": "Title of the inline alert when gateways fail to load."
+  },
+  "app.platformServiceAccounts.gateways.loading": {
+    "defaultMessage": "Loading gateways",
+    "description": "Screen reader label of the spinner while gateways load."
+  },
+  "app.platformServiceAccounts.gateways.ownershipNone": {
+    "defaultMessage": "Not an owner",
+    "description": "Ownership when the account is not a gateway owner."
+  },
+  "app.platformServiceAccounts.gateways.ownershipShared": {
+    "defaultMessage": "Shared with other owners",
+    "description": "Ownership when the gateway has other owners too."
+  },
+  "app.platformServiceAccounts.gateways.ownershipSole": {
+    "defaultMessage": "Only owner",
+    "description": "Ownership when the account is the gateway's only owner."
+  },
+  "app.platformServiceAccounts.gateways.paginationBottom": {
+    "defaultMessage": "Gateways pagination, bottom",
+    "description": "Accessible name of the pagination below the table."
+  },
+  "app.platformServiceAccounts.gateways.paginationTop": {
+    "defaultMessage": "Gateways pagination, top",
+    "description": "Accessible name of the pagination above the table."
+  },
+  "app.platformServiceAccounts.gateways.refresh": {
+    "defaultMessage": "Refresh gateways",
+    "description": "Accessible name of the Gateways tab refresh control."
+  },
+  "app.platformServiceAccounts.gateways.soleOwnerBody": {
+    "defaultMessage": "It cannot be deleted until each of these gateways has another owner or is deleted.",
+    "description": "Body of the info alert about sole gateway ownership."
+  },
+  "app.platformServiceAccounts.gateways.soleOwnerHidden": {
+    "defaultMessage": "{count, plural, one {You cannot view # of these gateways.} other {You cannot view # of these gateways.}}",
+    "description": "Number of solely owned gateways the user cannot view."
+  },
+  "app.platformServiceAccounts.gateways.soleOwnerTitle": {
+    "defaultMessage": "{accountName} is the only owner of {count, plural, one {# gateway} other {# gateways}}",
+    "description": "Title of the info alert about sole gateway ownership."
+  },
+  "app.platformServiceAccounts.gateways.tableLabel": {
+    "defaultMessage": "Gateways of {accountName}",
+    "description": "Accessible name of the gateways table."
+  },
+  "app.platformServiceAccounts.gateways.title": {
+    "defaultMessage": "Gateways",
+    "description": "Heading of the Gateways tab section."
+  },
+  "app.platformServiceAccounts.list.actionDelete": {
+    "defaultMessage": "Delete",
+    "description": "Row action that deletes the account."
+  },
+  "app.platformServiceAccounts.list.actionDisable": {
+    "defaultMessage": "Disable",
+    "description": "Row action that disables the account."
+  },
+  "app.platformServiceAccounts.list.actionEdit": {
+    "defaultMessage": "Edit",
+    "description": "Row action that opens the edit modal."
+  },
+  "app.platformServiceAccounts.list.actionEnable": {
+    "defaultMessage": "Enable",
+    "description": "Row action that enables the account."
+  },
+  "app.platformServiceAccounts.list.actionManageOwners": {
+    "defaultMessage": "Manage owners",
+    "description": "Row action that opens the Owners tab of the detail page."
+  },
+  "app.platformServiceAccounts.list.actionRegenerate": {
+    "defaultMessage": "Regenerate secret",
+    "description": "Row action that replaces the client secret."
+  },
+  "app.platformServiceAccounts.list.activeFilters": {
+    "defaultMessage": "Active filters",
+    "description": "Accessible name of the group of active filter chips."
+  },
+  "app.platformServiceAccounts.list.availableAfterProvisioning": {
+    "defaultMessage": "Available when provisioning finishes",
+    "description": "Reason a row action is disabled while provisioning."
+  },
+  "app.platformServiceAccounts.list.chipCostCenter": {
+    "defaultMessage": "Cost center",
+    "description": "Category name of the cost center filter chip."
+  },
+  "app.platformServiceAccounts.list.chipSearch": {
+    "defaultMessage": "Search",
+    "description": "Category name of the search filter chip."
+  },
+  "app.platformServiceAccounts.list.chipStatus": {
+    "defaultMessage": "Status",
+    "description": "Category name of the status filter chip."
+  },
+  "app.platformServiceAccounts.list.clearAllFilters": {
+    "defaultMessage": "Clear all filters",
+    "description": "Action that removes the search and every filter."
+  },
+  "app.platformServiceAccounts.list.columnActions": {
+    "defaultMessage": "Actions",
+    "description": "Screen reader header of the row action column."
+  },
+  "app.platformServiceAccounts.list.columnCostCenter": {
+    "defaultMessage": "Cost center",
+    "description": "Column header for the account cost center."
+  },
+  "app.platformServiceAccounts.list.columnCreated": {
+    "defaultMessage": "Created",
+    "description": "Column header for the account creation date."
+  },
+  "app.platformServiceAccounts.list.columnName": {
+    "defaultMessage": "Name",
+    "description": "Column header for the account name."
+  },
+  "app.platformServiceAccounts.list.columnOwners": {
+    "defaultMessage": "Owners",
+    "description": "Column header for the account owners (platform admin only)."
+  },
+  "app.platformServiceAccounts.list.columnStatus": {
+    "defaultMessage": "Status",
+    "description": "Column header for the account status."
+  },
+  "app.platformServiceAccounts.list.costCenterFilterLabel": {
+    "defaultMessage": "Filter by exact cost center",
+    "description": "Accessible name of the cost center filter, which matches the exact value."
+  },
+  "app.platformServiceAccounts.list.costCenterFilterPlaceholder": {
+    "defaultMessage": "Exact cost center",
+    "description": "Placeholder of the cost center filter."
+  },
+  "app.platformServiceAccounts.list.createAction": {
+    "defaultMessage": "Create platform service account",
+    "description": "Primary action that opens the create modal."
+  },
+  "app.platformServiceAccounts.list.emptyBody": {
+    "defaultMessage": "Create a platform service account for automation, such as a CI job, that provisions gateways or works across gateways. It keeps working when people change teams.",
+    "description": "Body of the first-use empty state."
+  },
+  "app.platformServiceAccounts.list.emptyTitle": {
+    "defaultMessage": "No platform service accounts yet",
+    "description": "Title of the first-use empty state."
+  },
+  "app.platformServiceAccounts.list.enableCancelsPendingDisable": {
+    "defaultMessage": "Cancels the disable that is still being applied",
+    "description": "Description of Enable when a disable of the account is still pending."
+  },
+  "app.platformServiceAccounts.list.intro": {
+    "defaultMessage": "Platform service accounts belong to the platform, not to one gateway. They can provision gateways and work on any gateway they are granted access to. For automation on a single gateway, use that gateway's <link>service accounts</link>.",
+    "description": "Intro text of the collection page. The link opens the gateway list, where each gateway has a Service accounts tab."
+  },
+  "app.platformServiceAccounts.list.loadErrorBody": {
+    "defaultMessage": "Your platform service accounts are not affected. Try again in a moment.",
+    "description": "Body of the inline alert when the list request fails."
+  },
+  "app.platformServiceAccounts.list.loadErrorTitle": {
+    "defaultMessage": "Platform service accounts could not be loaded",
+    "description": "Title of the inline alert when the list request fails."
+  },
+  "app.platformServiceAccounts.list.loading": {
+    "defaultMessage": "Loading platform service accounts",
+    "description": "Title and spinner name while the first list request runs."
+  },
+  "app.platformServiceAccounts.list.noResultsBody": {
+    "defaultMessage": "Change or clear the search and filters. The cost center filter matches the exact value.",
+    "description": "Body of the filtered empty state."
+  },
+  "app.platformServiceAccounts.list.noResultsTitle": {
+    "defaultMessage": "No platform service accounts match",
+    "description": "Title of the filtered empty state."
+  },
+  "app.platformServiceAccounts.list.refresh": {
+    "defaultMessage": "Refresh platform service accounts",
+    "description": "Accessible name of the control that refetches the list."
+  },
+  "app.platformServiceAccounts.list.removeFilter": {
+    "defaultMessage": "Remove filter {value}",
+    "description": "Accessible name of the control that removes one filter chip."
+  },
+  "app.platformServiceAccounts.list.resultsCountContext": {
+    "defaultMessage": "platform service accounts",
+    "description": "Context read after the search results count."
+  },
+  "app.platformServiceAccounts.list.retry": {
+    "defaultMessage": "Retry",
+    "description": "Action that requests the list again after a failure."
+  },
+  "app.platformServiceAccounts.list.rowActions": {
+    "defaultMessage": "Actions for {name}",
+    "description": "Accessible name of a row action menu toggle."
+  },
+  "app.platformServiceAccounts.list.searchLabel": {
+    "defaultMessage": "Search by name, client ID, or subject",
+    "description": "Accessible name and placeholder of the search input."
+  },
+  "app.platformServiceAccounts.list.statusFilterAll": {
+    "defaultMessage": "All statuses",
+    "description": "Status filter option that shows every status."
+  },
+  "app.platformServiceAccounts.list.statusFilterLabel": {
+    "defaultMessage": "Filter by status",
+    "description": "Accessible name of the status filter."
+  },
+  "app.platformServiceAccounts.list.tableLabel": {
+    "defaultMessage": "Platform service accounts",
+    "description": "Accessible name of the platform service account table."
+  },
+  "app.platformServiceAccounts.list.unavailableInStatus": {
+    "defaultMessage": "Not available in the current status",
+    "description": "Reason a row action is disabled for a failed or unknown status."
+  },
+  "app.platformServiceAccounts.nav.entry": {
+    "defaultMessage": "Platform service accounts",
+    "description": "Primary navigation entry for platform service accounts."
+  },
+  "app.platformServiceAccounts.owners.addError": {
+    "defaultMessage": "Could not add the owner. Try again.",
+    "description": "Error for any other Add owner failure."
+  },
+  "app.platformServiceAccounts.owners.addOwner": {
+    "defaultMessage": "Add owner",
+    "description": "Toolbar action that opens the Add owner modal."
+  },
+  "app.platformServiceAccounts.owners.addTitle": {
+    "defaultMessage": "Add an owner to {accountName}",
+    "description": "Title of the Add owner modal."
+  },
+  "app.platformServiceAccounts.owners.addedToast": {
+    "defaultMessage": "{personName} is now an owner of {accountName}",
+    "description": "Success toast after an owner is added."
+  },
+  "app.platformServiceAccounts.owners.adding": {
+    "defaultMessage": "Adding owner",
+    "description": "Progress text of the Add owner submit action."
+  },
+  "app.platformServiceAccounts.owners.alreadyOwnerToast": {
+    "defaultMessage": "{personName} is already an owner of {accountName}",
+    "description": "Info toast when the person was already an owner."
+  },
+  "app.platformServiceAccounts.owners.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Action that closes an owner modal without a change."
+  },
+  "app.platformServiceAccounts.owners.columnActions": {
+    "defaultMessage": "Actions",
+    "description": "Screen reader header of the row action column."
+  },
+  "app.platformServiceAccounts.owners.columnAdded": {
+    "defaultMessage": "Added",
+    "description": "Column header for the date the person became an owner."
+  },
+  "app.platformServiceAccounts.owners.columnName": {
+    "defaultMessage": "Name",
+    "description": "Column header for the owner name."
+  },
+  "app.platformServiceAccounts.owners.columnUserId": {
+    "defaultMessage": "User ID",
+    "description": "Column header for the owner username."
+  },
+  "app.platformServiceAccounts.owners.description": {
+    "defaultMessage": "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning an account gives no access to its gateways. An account always keeps at least one owner.",
+    "description": "Description of the Owners tab section."
+  },
+  "app.platformServiceAccounts.owners.directoryClear": {
+    "defaultMessage": "Clear person search",
+    "description": "Accessible name of the control that clears the search."
+  },
+  "app.platformServiceAccounts.owners.directoryError": {
+    "defaultMessage": "Could not search the directory",
+    "description": "Alert title when the directory search fails."
+  },
+  "app.platformServiceAccounts.owners.directoryLoading": {
+    "defaultMessage": "Searching the directory",
+    "description": "Typeahead option shown while the directory search runs."
+  },
+  "app.platformServiceAccounts.owners.directoryNoResults": {
+    "defaultMessage": "No people found",
+    "description": "Typeahead option shown when the search finds nobody."
+  },
+  "app.platformServiceAccounts.owners.directoryUnavailable": {
+    "defaultMessage": "The directory is not available. Try again later.",
+    "description": "Error when the directory service is not available."
+  },
+  "app.platformServiceAccounts.owners.lastOwnerAlertBody": {
+    "defaultMessage": "Add another owner before you remove them.",
+    "description": "Body of the info alert when the account has one owner."
+  },
+  "app.platformServiceAccounts.owners.lastOwnerAlertTitle": {
+    "defaultMessage": "{ownerName} is the only owner",
+    "description": "Title of the info alert when the account has one owner."
+  },
+  "app.platformServiceAccounts.owners.lastOwnerError": {
+    "defaultMessage": "An account must keep at least one owner.",
+    "description": "Error when the server refuses to remove the last owner."
+  },
+  "app.platformServiceAccounts.owners.lastOwnerReason": {
+    "defaultMessage": "An account must keep at least one owner.",
+    "description": "Reason Remove owner is disabled for the last owner."
+  },
+  "app.platformServiceAccounts.owners.loadError": {
+    "defaultMessage": "Could not load the owners",
+    "description": "Title of the inline alert when owners fail to load."
+  },
+  "app.platformServiceAccounts.owners.loading": {
+    "defaultMessage": "Loading owners",
+    "description": "Screen reader label of the spinner while owners load."
+  },
+  "app.platformServiceAccounts.owners.ownMarker": {
+    "defaultMessage": "{ownerName} (you)",
+    "description": "Owner name of the signed-in user's own row."
+  },
+  "app.platformServiceAccounts.owners.ownerLimitError": {
+    "defaultMessage": "An account can have at most {limit} owners.",
+    "description": "Error when the account already has the most owners."
+  },
+  "app.platformServiceAccounts.owners.ownerLimitReason": {
+    "defaultMessage": "An account can have at most {limit} owners.",
+    "description": "Reason Add owner is disabled at the owner maximum."
+  },
+  "app.platformServiceAccounts.owners.personHelp": {
+    "defaultMessage": "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning it gives no access to its gateways. Service accounts cannot be owners.",
+    "description": "Helper text of the person field."
+  },
+  "app.platformServiceAccounts.owners.personLabel": {
+    "defaultMessage": "Person",
+    "description": "Label of the person field in the Add owner modal."
+  },
+  "app.platformServiceAccounts.owners.personPlaceholder": {
+    "defaultMessage": "Find people by name or user ID",
+    "description": "Placeholder of the person typeahead."
+  },
+  "app.platformServiceAccounts.owners.refresh": {
+    "defaultMessage": "Refresh owners",
+    "description": "Accessible name of the Owners tab refresh control."
+  },
+  "app.platformServiceAccounts.owners.removeBody": {
+    "defaultMessage": "{personName} will no longer be able to manage {accountName}. The account itself and its gateway access do not change.",
+    "description": "Body of the Remove owner confirmation."
+  },
+  "app.platformServiceAccounts.owners.removeError": {
+    "defaultMessage": "Could not remove the owner. Try again.",
+    "description": "Error for any other Remove owner failure."
+  },
+  "app.platformServiceAccounts.owners.removeOwner": {
+    "defaultMessage": "Remove owner",
+    "description": "Row action and confirm action that removes an owner."
+  },
+  "app.platformServiceAccounts.owners.removeSelfBody": {
+    "defaultMessage": "You are removing your own ability to manage {accountName}. The account itself and its gateway access do not change.",
+    "description": "Warning of the Remove owner confirmation for oneself."
+  },
+  "app.platformServiceAccounts.owners.removeSelfLeavesList": {
+    "defaultMessage": "{accountName} will no longer appear in your list of platform service accounts.",
+    "description": "Extra warning for a user who is not a platform admin."
+  },
+  "app.platformServiceAccounts.owners.removeSelfTitle": {
+    "defaultMessage": "Remove yourself as an owner of {accountName}?",
+    "description": "Title of the Remove owner confirmation for oneself."
+  },
+  "app.platformServiceAccounts.owners.removeTitle": {
+    "defaultMessage": "Remove {personName} as an owner of {accountName}?",
+    "description": "Title of the Remove owner confirmation."
+  },
+  "app.platformServiceAccounts.owners.removedSelfToast": {
+    "defaultMessage": "You are no longer an owner of {accountName}",
+    "description": "Success toast after the user removed themselves."
+  },
+  "app.platformServiceAccounts.owners.removedToast": {
+    "defaultMessage": "{personName} is no longer an owner of {accountName}",
+    "description": "Success toast after an owner is removed."
+  },
+  "app.platformServiceAccounts.owners.removing": {
+    "defaultMessage": "Removing owner",
+    "description": "Progress text of the Remove owner confirm action."
+  },
+  "app.platformServiceAccounts.owners.retry": {
+    "defaultMessage": "Retry",
+    "description": "Action that requests the owners again."
+  },
+  "app.platformServiceAccounts.owners.rowActions": {
+    "defaultMessage": "Actions for {ownerName}",
+    "description": "Accessible name of an owner row action menu."
+  },
+  "app.platformServiceAccounts.owners.serviceAccountCannotOwn": {
+    "defaultMessage": "Service accounts cannot be owners.",
+    "description": "Error when the selected person is a service account."
+  },
+  "app.platformServiceAccounts.owners.submitAdd": {
+    "defaultMessage": "Add owner",
+    "description": "Submit action of the Add owner modal."
+  },
+  "app.platformServiceAccounts.owners.tableLabel": {
+    "defaultMessage": "Owners of {accountName}",
+    "description": "Accessible name of the owners table."
+  },
+  "app.platformServiceAccounts.owners.title": {
+    "defaultMessage": "Owners",
+    "description": "Heading of the Owners tab section."
+  },
+  "app.platformServiceAccounts.owners.userNotFound": {
+    "defaultMessage": "The person must exist in the directory.",
+    "description": "Error when the selected person is not in the directory."
+  },
+  "app.platformServiceAccounts.page.description": {
+    "defaultMessage": "Create and manage automation identities that belong to the platform, not to one gateway.",
+    "description": "Browser metadata description of the collection page."
+  },
+  "app.platformServiceAccounts.page.detailDescription": {
+    "defaultMessage": "Review a platform service account's connection details, owners, and gateways.",
+    "description": "Browser metadata description of the detail page."
+  },
+  "app.platformServiceAccounts.page.detailTitle": {
+    "defaultMessage": "Platform service account",
+    "description": "Browser title of the platform service account detail page."
+  },
+  "app.platformServiceAccounts.page.title": {
+    "defaultMessage": "Platform service accounts",
+    "description": "Browser title and heading of the collection page."
+  },
+  "app.platformServiceAccounts.status.applyingChange": {
+    "defaultMessage": "Applying change",
+    "description": "Status of an account whose requested disable or enable is still being applied."
+  },
+  "app.platformServiceAccounts.status.deleting": {
+    "defaultMessage": "Deleting",
+    "description": "Status of an account that is being deleted."
+  },
+  "app.platformServiceAccounts.status.disabled": {
+    "defaultMessage": "Disabled",
+    "description": "Status of an account that cannot get new tokens."
+  },
+  "app.platformServiceAccounts.status.failed": {
+    "defaultMessage": "Failed",
+    "description": "Status of an account whose creation failed."
+  },
+  "app.platformServiceAccounts.status.provisioning": {
+    "defaultMessage": "Provisioning",
+    "description": "Status of an account whose identity is being set up."
+  },
+  "app.platformServiceAccounts.status.ready": {
+    "defaultMessage": "Ready",
+    "description": "Status of an account that can get tokens."
+  },
+  "app.platformServiceAccounts.status.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "Status shown for a status value the console does not know."
+  },
+  "app.platformServiceAccounts.toast.close": {
+    "defaultMessage": "Close notification",
+    "description": "Accessible name of the control that closes a toast."
+  },
+  "app.platformServiceAccounts.toast.region": {
+    "defaultMessage": "Platform service account notifications",
+    "description": "Accessible name of the toast notification region."
+  },
+  "app.platformServiceAccounts.value.notSet": {
+    "defaultMessage": "Not set",
+    "description": "Value shown when an optional field has no value."
+  },
+  "app.platformServiceAccounts.value.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "Value shown when a value is missing or cannot be read."
+  },
   "app.policy.additionalRule": {
     "defaultMessage": "Additional rule",
     "description": "Chip for a rule the console cannot summarize as a resource bound."

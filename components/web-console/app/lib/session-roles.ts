@@ -1,3 +1,5 @@
+import { PLATFORM_ADMIN_ROLE } from "../../shared/dashboard-roles";
+
 export {
   DASHBOARD_VIEWER_ROLE,
   HYPERSHELL_ADMIN_ROLE,
@@ -5,3 +7,19 @@ export {
   hasDashboardViewerRole,
   hasPlatformAdminRole,
 } from "../../shared/dashboard-roles";
+
+/** Keycloak realm role that may provision gateways (PLAT-PSA-06). */
+export const GATEWAY_CREATOR_ROLE = "gateway:creator";
+
+/**
+ * Reports whether the roles open the platform service accounts area: a
+ * gateway creator or a platform admin (WEB-PSA-01). Hiding the area is
+ * presentation only; the API server authorizes every request.
+ */
+export function hasPlatformServiceAccountAccess(
+  roles: readonly string[],
+): boolean {
+  return roles.some(
+    (role) => role === GATEWAY_CREATOR_ROLE || role === PLATFORM_ADMIN_ROLE,
+  );
+}

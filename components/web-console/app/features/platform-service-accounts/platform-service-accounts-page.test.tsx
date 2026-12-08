@@ -1,0 +1,486 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { IntlProvider } from "react-intl";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  defaultPlatformServiceAccountListRequest,
+  PlatformServiceAccountOperationError,
+  type PlatformServiceAccount,
+  type PlatformServiceAccountListRequest,
+  type PlatformServiceAccountPage,
+} from "../../application/platform-service-accounts/platform-service-account-types";
+import { englishMessages } from "../../i18n/catalog";
+import { PlatformServiceAccountToastProvider } from "./platform-service-account-toasts";
+import { PlatformServiceAccountsPage } from "./platform-service-accounts-page";
+
+const { operations } = vi.hoisted(() => ({
+  operations: {
+    addPlatformServiceAccountOwner: vi.fn(),
+    createPlatformServiceAccount: vi.fn(),
+    deletePlatformServiceAccount: vi.fn(),
+    disablePlatformServiceAccount: vi.fn(),
+    enablePlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccount: vi.fn(),
+    listPlatformServiceAccountGateways: vi.fn(),
+    listPlatformServiceAccountOwners: vi.fn(),
+    listPlatformServiceAccounts: vi.fn(),
+    regeneratePlatformServiceAccountSecret: vi.fn(),
+    removePlatformServiceAccountOwner: vi.fn(),
+    searchPlatformServiceAccountOwnerDirectory: vi.fn(),
+    updatePlatformServiceAccount: vi.fn(),
+  },
+}));
+
+vi.mock("../../composition/platform-service-account-composition", () => ({
+  platformServiceAccountOperations: operations,
+}));
+
+function account(
+  overrides: Partial<PlatformServiceAccount> = {},
+): PlatformServiceAccount {
+  const id = overrides.id ?? "psa-1";
+  return {
+    clientId: `client-${id}`,
+    costCenter: "cc-1042",
+    createdAt: "2026-11-02T10:00:00Z",
+    createdByUserId: "user-a",
+    id,
+    name: "fleet-bot",
+    owners: [
+      {
+        createdAt: "2026-11-02T10:00:00Z",
+        name: "Ada Admin",
+        userId: "user-a",
+        username: "ada",
+      },
+    ],
+    status: "ready",
+    subject: `service-account-${id}`,
+    updatedAt: "2026-11-02T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function page(
+  items: readonly PlatformServiceAccount[],
+  total = items.length,
+): PlatformServiceAccountPage {
+  return { items, page: 1, size: 20, total };
+}
+
+function lastListRequest(): PlatformServiceAccountListRequest {
+  const call = operations.listPlatformServiceAccounts.mock.calls.at(-1);
+  return call?.[0] as PlatformServiceAccountListRequest;
+}
+
+function listRequests(): PlatformServiceAccountListRequest[] {
+  return operations.listPlatformServiceAccounts.mock.calls.map(
+    (call) => call[0] as PlatformServiceAccountListRequest,
+  );
+}
+
+const initialListState: PlatformServiceAccountListRequest = {
+  ...defaultPlatformServiceAccountListRequest,
+};
+
+function Harness({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
+  const [listState, setListState] = useState(initialListState);
+  return (
+    <PlatformServiceAccountsPage
+      detailHref={(id) => `/platform-service-accounts/${id}`}
+      gatewaysHref="/gateways"
+      isPlatformAdmin={isPlatformAdmin}
+      listState={listState}
+      onListStateChange={(next) => {
+        setListState(next);
+      }}
+    />
+  );
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <output data-testid="location">
+      {location.pathname}
+      {location.search}
+    </output>
+  );
+}
+
+function renderPage({ isPlatformAdmin = false } = {}) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Harness isPlatformAdmin={isPlatformAdmin} />,
+        path: "/platform-service-accounts",
+      },
+      { element: <LocationProbe />, path: "/platform-service-accounts/:id" },
+      { element: <LocationProbe />, path: "/gateways" },
+    ],
+    { initialEntries: ["/platform-service-accounts"] },
+  );
+  render(
+    <IntlProvider locale="en" messages={englishMessages}>
+      <QueryClientProvider client={queryClient}>
+        <PlatformServiceAccountToastProvider>
+          <RouterProvider router={router} />
+        </PlatformServiceAccountToastProvider>
+      </QueryClientProvider>
+    </IntlProvider>,
+  );
+  return { queryClient, router };
+}
+
+async function openRowMenu(name: string) {
+  await userEvent.click(
+    await screen.findByRole("button", { name: `Actions for ${name}` }),
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  operations.listPlatformServiceAccounts.mockResolvedValue(
+    page([
+      account(),
+      account({ costCenter: undefined, id: "psa-2", name: "release-bot" }),
+    ]),
+  );
+});
+
+describe("PlatformServiceAccountsPage", () => {
+  it("shows the header, intro link, and owner columns", async () => {
+    renderPage();
+
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Platform service accounts",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "service accounts" }),
+    ).toHaveAttribute("href", "/gateways");
+    expect(
+      screen.getByRole("button", { name: "Refresh platform service accounts" }),
+    ).toBeInTheDocument();
+    const table = await screen.findByRole("grid", {
+      name: "Platform service accounts",
+    });
+    expect(
+      within(table).getByRole("link", { name: "fleet-bot" }),
+    ).toHaveAttribute("href", "/platform-service-accounts/psa-1");
+    expect(
+      within(table).queryByRole("columnheader", { name: "Owners" }),
+    ).not.toBeInTheDocument();
+    expect(within(table).getByText("Not set")).toBeInTheDocument();
+    expect(operations.listPlatformServiceAccounts).toHaveBeenCalledTimes(1);
+    expect(lastListRequest()).toMatchObject({
+      order: "desc",
+      page: 1,
+      size: 20,
+      sort: "created_at",
+    });
+  });
+
+  it("adds Owners for a platform admin without owner requests", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([
+        account({
+          owners: [
+            {
+              createdAt: "2026-11-02T10:00:00Z",
+              name: "Ada Admin",
+              userId: "user-a",
+              username: "user-a",
+            },
+            {
+              createdAt: "2026-11-02T10:00:00Z",
+              userId: "user-b",
+              username: "user-b",
+            },
+          ],
+        }),
+      ]),
+    );
+    renderPage({ isPlatformAdmin: true });
+
+    const table = await screen.findByRole("grid");
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+    expect(headers.indexOf("Owners")).toBe(headers.indexOf("Cost center") + 1);
+    expect(within(table).getByText(/Ada Admin.*user-b/u)).toBeInTheDocument();
+    expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
+  });
+
+  it("maps every status to its visible text", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([
+        account({
+          disabledAt: "2026-11-03T10:00:00Z",
+          id: "a",
+          name: "a",
+          status: "degraded",
+        }),
+        account({ id: "b", name: "b", status: "degraded" }),
+        account({ id: "c", name: "c", status: "disabled" }),
+        account({ id: "d", name: "d", status: "error" }),
+        account({ id: "e", name: "e", status: "surprising" }),
+        account({ id: "f", name: "f", status: "provisioning" }),
+      ]),
+    );
+    renderPage();
+
+    const table = await screen.findByRole("grid");
+    expect(within(table).getAllByText("Applying change")).toHaveLength(2);
+    expect(within(table).getByText("Disabled")).toBeInTheDocument();
+    expect(within(table).getByText("Failed")).toBeInTheDocument();
+    expect(within(table).getByText("Unknown")).toBeInTheDocument();
+    expect(within(table).getByText("Provisioning")).toBeInTheDocument();
+  });
+
+  it("debounces search into one server request", async () => {
+    renderPage();
+    await screen.findByRole("grid");
+
+    await userEvent.type(
+      screen.getByLabelText("Search by name, client ID, or subject"),
+      "fleet",
+    );
+
+    await waitFor(() => {
+      expect(lastListRequest().search).toBe("fleet");
+    });
+    const searched = listRequests().filter(({ search }) => search !== "");
+    expect(searched).toHaveLength(1);
+  });
+
+  it("sends status and cost center filters and shows chips", async () => {
+    renderPage();
+    await screen.findByRole("grid");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by status" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Disabled" }));
+    await userEvent.type(
+      screen.getByLabelText("Filter by exact cost center"),
+      "cc-1042",
+    );
+
+    await waitFor(() => {
+      expect(lastListRequest()).toMatchObject({
+        costCenter: "cc-1042",
+        page: 1,
+        status: "disabled",
+      });
+    });
+    expect(
+      screen.getByRole("button", { name: "Remove filter Disabled" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove filter cc-1042" }),
+    ).toBeInTheDocument();
+  });
+
+  it("sorts by name on the server", async () => {
+    renderPage();
+    const table = await screen.findByRole("grid");
+
+    await userEvent.click(within(table).getByRole("button", { name: "Name" }));
+
+    await waitFor(() => {
+      expect(lastListRequest()).toMatchObject({ order: "asc", sort: "name" });
+    });
+    expect(
+      within(table).queryByRole("button", { name: "Cost center" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the first-use empty state with the create action", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(page([]));
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "No platform service accounts yet",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create platform service account" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the filtered empty state and clears every filter", async () => {
+    renderPage();
+    await screen.findByRole("grid");
+    operations.listPlatformServiceAccounts.mockResolvedValue(page([]));
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by status" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Deleting" }));
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "No platform service accounts match",
+      }),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Active filters" })).getByRole(
+        "button",
+        { name: "Clear all filters" },
+      ),
+    );
+    await waitFor(() => {
+      expect(lastListRequest().status).toBeUndefined();
+    });
+  });
+
+  it("shows the loading state", () => {
+    operations.listPlatformServiceAccounts.mockReturnValue(
+      new Promise(() => undefined),
+    );
+    renderPage();
+
+    expect(
+      screen.getByRole("progressbar", {
+        name: "Loading platform service accounts",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the header on a load error and retries", async () => {
+    operations.listPlatformServiceAccounts.mockRejectedValue(
+      new PlatformServiceAccountOperationError("unavailable", {
+        statusCode: 503,
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "Platform service accounts could not be loaded",
+        undefined,
+        { timeout: 4000 },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    const calls = operations.listPlatformServiceAccounts.mock.calls.length;
+    operations.listPlatformServiceAccounts.mockResolvedValue(page([account()]));
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByRole("grid")).toBeInTheDocument();
+    expect(
+      operations.listPlatformServiceAccounts.mock.calls.length,
+    ).toBeGreaterThan(calls);
+  });
+
+  it("disables Regenerate and Disable while provisioning", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([account({ status: "provisioning" })]),
+    );
+    renderPage();
+
+    await openRowMenu("fleet-bot");
+
+    const regenerate = screen.getByRole("menuitem", {
+      name: /Regenerate secret/u,
+    });
+    const disable = screen.getByRole("menuitem", { name: /^Disable/u });
+    expect(regenerate).toHaveAttribute("aria-disabled", "true");
+    expect(disable).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getAllByText("Available when provisioning finishes"),
+    ).toHaveLength(2);
+  });
+
+  it("offers Enable for a disabled account without confirmation", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([account({ name: "payments-ci", status: "disabled" })]),
+    );
+    operations.enablePlatformServiceAccount.mockResolvedValue({
+      account: account({ name: "payments-ci" }),
+      outcome: "applied",
+    });
+    renderPage();
+
+    await openRowMenu("payments-ci");
+    expect(
+      screen.queryByRole("menuitem", { name: /^Disable/u }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
+
+    expect(operations.enablePlatformServiceAccount).toHaveBeenCalledWith(
+      "psa-1",
+    );
+    expect(
+      await screen.findByText("payments-ci is enabled"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "It can get tokens again with its existing client secret.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the Owners tab from Manage owners", async () => {
+    const { router } = renderPage();
+
+    await openRowMenu("fleet-bot");
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Manage owners" }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        "/platform-service-accounts/psa-1",
+      );
+    });
+    expect(router.state.location.search).toBe("?tab=owners");
+  });
+
+  it("stays bounded with 500 accounts (WEB-PSA-24)", async () => {
+    const fixture = Array.from({ length: 500 }, (_, index) =>
+      account({ id: `psa-${String(index)}`, name: `bot-${String(index)}` }),
+    );
+    operations.listPlatformServiceAccounts.mockImplementation(
+      (request: PlatformServiceAccountListRequest) => {
+        const start = (request.page - 1) * request.size;
+        return Promise.resolve({
+          items: fixture.slice(start, start + request.size),
+          page: request.page,
+          size: request.size,
+          total: fixture.length,
+        });
+      },
+    );
+    renderPage({ isPlatformAdmin: true });
+
+    const table = await screen.findByRole("grid");
+    expect(operations.listPlatformServiceAccounts).toHaveBeenCalledTimes(1);
+    const request = lastListRequest();
+    expect(request.size).toBe(20);
+    // The header row plus at most one page of rows.
+    expect(within(table).getAllByRole("row").length).toBeLessThanOrEqual(21);
+    const query = new URLSearchParams({
+      cost_center: request.costCenter,
+      order: request.order,
+      page: String(request.page),
+      search: request.search,
+      size: String(request.size),
+      sort: request.sort,
+    }).toString();
+    const url = `/api/hypershell/v1/platform_service_accounts?${query}`;
+    expect(new TextEncoder().encode(url).length).toBeLessThan(2048);
+  });
+});

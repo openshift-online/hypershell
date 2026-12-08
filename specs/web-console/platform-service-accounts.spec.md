@@ -70,6 +70,8 @@ The primary navigation SHALL show a Platform service accounts entry to a signed-
 
 For a user with neither role, the entry SHALL be hidden, and a direct navigation to any route under `/platform-service-accounts` SHALL render the full-page access-denied state of the permission gate pattern (`patterns/permission-gate.md`) in place of account data. The access-denied state SHALL explain who can use platform service accounts, SHALL point to a platform admin for help, SHALL point to gateway service accounts for automation on one gateway, and SHALL offer a link to the gateway list. While the session is loading, the route SHALL show the permission gate's loading state.
 
+In no-auth development mode the console has no session roles and needs no sign-in, so the entry SHALL appear and the routes SHALL render, as the dashboard access gate does (`features/dashboard/require-dashboard-admin.tsx`, `features/docs/use-docs-session.ts`). The API server decides what the caller may do.
+
 Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL remain the enforcement point (PLAT-PSA-06), and the console SHALL treat a `403` as a denied operation (WEB-PSA-22).
 
 #### Scenario: WEB-PSA-01.01 -- Gateway creator sees the entry
@@ -92,6 +94,13 @@ Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL r
 - THEN the Platform service accounts entry SHALL NOT appear
 - AND a direct navigation to `/platform-service-accounts` SHALL render the access-denied state with a link to the gateway list
 - AND the console SHALL NOT request the account list
+
+#### Scenario: WEB-PSA-01.04 -- No-auth development mode
+
+- GIVEN the console runs without authentication, so the session has no roles
+- WHEN the console renders the primary navigation
+- THEN the Platform service accounts entry SHALL appear
+- AND `/platform-service-accounts` SHALL render the collection page
 
 ---
 
@@ -530,7 +539,7 @@ Regenerate secret SHALL open a small confirmation modal with a warning icon besi
 - anything that uses it, such as a CI job, fails until it is updated with the new secret; and
 - the client ID, owners, and gateway access do not change, and access tokens issued earlier keep working until they expire.
 
-The confirm action SHALL use the danger treatment and SHALL name the action. Cancel SHALL be the safe action. On `200`, the console SHALL open the secret dialog with the new secret (WEB-PSA-11) and SHALL refresh the account's detail query so that the secret generation time updates. On `409 service_account_not_mutable`, the modal SHALL explain that the account's current status does not allow a new secret and SHALL refresh the account. On `503`, the modal SHALL explain that the secret was not changed and offer a retry. On `403`, it SHALL show the denied-operation message.
+The confirm action SHALL use the danger treatment and SHALL name the action. Cancel SHALL be the safe action. On `200`, the console SHALL open the secret dialog with the new secret (WEB-PSA-11) and SHALL refresh the account's detail query so that the secret generation time updates. On `409 service_account_not_mutable`, the modal SHALL explain that the account's current status does not allow a new secret and SHALL refresh the account. On `503`, the modal SHALL explain that the secret was not changed and offer a retry. On `403`, it SHALL show the denied-operation message. On `404`, it SHALL explain that the account no longer exists and SHALL refresh the list (source: the `404` handling of WEB-PSA-12 and WEB-PSA-15; the API returns `not_found` for every managed operation).
 
 #### Scenario: WEB-PSA-13.01 -- Confirmation warns that the old secret stops at once
 
@@ -562,6 +571,7 @@ For both operations, the console SHALL map responses as follows:
 | `202 Accepted` | An info toast that the change was accepted and is still being applied; refresh the queries, which then show the change-being-applied status (WEB-PSA-07) and poll until it converges |
 | `409 service_account_not_mutable` | A message that the account's current status does not allow the change; refresh the account |
 | `403` | The denied-operation message |
+| `404` | A message that the account no longer exists; refresh the list (source: the `404` handling of WEB-PSA-12 and WEB-PSA-15) |
 
 The confirm control SHALL show progress and SHALL be disabled while the request is in flight.
 
@@ -578,6 +588,14 @@ The confirm control SHALL show progress and SHALL be disabled while the request 
 - WHEN the user chooses Enable and the API returns `200`
 - THEN a success toast SHALL say that `payments-ci` is enabled and can get tokens again with its existing client secret
 - AND the row SHALL show Ready
+
+#### Scenario: WEB-PSA-14.03 -- Account deleted before the change
+
+- GIVEN the disable confirmation for `analytics-sync` is open
+- AND another owner deleted `analytics-sync`
+- WHEN the user confirms and the API returns `404`
+- THEN the console SHALL show that the account no longer exists
+- AND the account list SHALL be refreshed
 
 ---
 
@@ -600,6 +618,7 @@ On confirm, the console SHALL send the delete request and map the response:
 | `409 service_account_sole_gateway_owner` | Replace the modal content with the Delete blocked content, built from `gateway_ids` and `hidden_count` of the response; gateway names come from the rows already loaded, and an ID without a loaded row shows the gateway ID |
 | `403` | The denied-operation message |
 | `404` | Explain that the account no longer exists and refresh the list |
+| `503` | Keep the modal open, show a danger alert that nothing was deleted, and change the confirm action to a retry (source: the `503` handling of WEB-PSA-13 and `patterns/error-recovery.md`) |
 
 The `409` handling is a backstop for ownership changes between opening the modal and confirming.
 
@@ -638,6 +657,13 @@ The `409` handling is a backstop for ownership changes between opening the modal
 - AND the API returns `409 service_account_sole_gateway_owner` with `gateway_ids` containing the ID of `gw-team`
 - THEN the modal SHALL show the Delete blocked content that lists `gw-team`
 - AND the account SHALL remain in the list
+
+#### Scenario: WEB-PSA-15.05 -- Delete while the identity provider is unavailable
+
+- GIVEN the deletion modal for `nightly-eval-runner` is open
+- WHEN the user confirms and the API returns `503`
+- THEN the modal SHALL stay open with a danger alert that nothing was deleted
+- AND the confirm action SHALL become a retry
 
 ---
 
@@ -784,6 +810,8 @@ When the person is the signed-in user, the confirmation SHALL instead warn that 
 
 On `204`, the console SHALL close the modal, show a success toast, and refresh the owners query and the list query. On `409 service_account_last_owner`, it SHALL show that an account must keep at least one owner and refresh the owners query. On `403`, it SHALL show the denied-operation message.
 
+For Add owner and Remove owner, a `404` other than `user_not_found` means that the account no longer exists: the modal SHALL say so and the console SHALL refresh the list query (source: the `404` handling of WEB-PSA-12 and WEB-PSA-15).
+
 #### Scenario: WEB-PSA-19.01 -- Add a person who never signed in
 
 - GIVEN realm user `dana` has never signed in to HyperShell
@@ -826,6 +854,8 @@ When `hidden_count` is greater than 0, the tab SHALL state below the table how m
 
 The tab SHALL also request `GET .../gateways?sole_owner=true&size=20`. When its `total` plus `hidden_count` is greater than 0, the tab SHALL show an info alert above the table that the account is the only owner of that number of gateways, that it cannot be deleted until each has another owner or is deleted, and how many of them the user cannot view.
 
+When `total` is 0 and `hidden_count` is greater than 0, the tab SHALL NOT show the empty state. It SHALL show the hidden-count statement, which tells the user that a platform admin can give details (source: this requirement's empty-state condition and PLAT-PSA-19).
+
 When `total` and `hidden_count` are both 0, the tab SHALL show a small empty state that says the account has no gateway access yet, that it can provision its own gateways, and that a gateway's owner or admin can grant it access to an existing gateway. The tab SHALL show loading, load error with retry, and refresh states like the other detail tabs.
 
 #### Scenario: WEB-PSA-20.01 -- Visible gateways and a hidden count
@@ -848,6 +878,13 @@ When `total` and `hidden_count` are both 0, the tab SHALL show a small empty sta
 - GIVEN a new account with no gateway role
 - WHEN the user opens the Gateways tab
 - THEN the tab SHALL show the empty state that the account has no gateway access yet
+
+#### Scenario: WEB-PSA-20.04 -- Only hidden gateways
+
+- GIVEN `fleet-bot` holds a role only on 2 gateways the user cannot view
+- WHEN the user opens the Gateways tab
+- THEN the tab SHALL NOT show the "no gateway access" empty state
+- AND it SHALL state that the account has access to 2 gateways the user cannot view and that a platform admin can give details
 
 ---
 

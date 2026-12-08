@@ -1,0 +1,602 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { IntlProvider } from "react-intl";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  PlatformServiceAccountOperationError,
+  type PlatformServiceAccountDetail,
+  type PlatformServiceAccountGateway,
+  type PlatformServiceAccountGatewayListRequest,
+  type PlatformServiceAccountOwner,
+} from "../../application/platform-service-accounts/platform-service-account-types";
+import { englishMessages } from "../../i18n/catalog";
+import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
+import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
+
+const { enable, operations } = vi.hoisted(() => ({
+  enable: vi.fn(),
+  operations: {
+    addPlatformServiceAccountOwner: vi.fn(),
+    createPlatformServiceAccount: vi.fn(),
+    deletePlatformServiceAccount: vi.fn(),
+    disablePlatformServiceAccount: vi.fn(),
+    enablePlatformServiceAccount: vi.fn(),
+    getPlatformServiceAccount: vi.fn(),
+    listPlatformServiceAccountGateways: vi.fn(),
+    listPlatformServiceAccountOwners: vi.fn(),
+    listPlatformServiceAccounts: vi.fn(),
+    regeneratePlatformServiceAccountSecret: vi.fn(),
+    removePlatformServiceAccountOwner: vi.fn(),
+    searchPlatformServiceAccountOwnerDirectory: vi.fn(),
+    updatePlatformServiceAccount: vi.fn(),
+  },
+}));
+
+vi.mock("../../composition/platform-service-account-composition", () => ({
+  platformServiceAccountOperations: operations,
+}));
+vi.mock("./platform-service-account-dialogs", () => ({
+  PlatformServiceAccountDialogs: ({
+    request,
+  }: {
+    request: { kind: string } | undefined;
+  }) => (request ? <div role="dialog">{`dialog:${request.kind}`}</div> : null),
+  useEnablePlatformServiceAccount: () => ({ enable, isPending: false }),
+}));
+
+function account(
+  overrides: Partial<PlatformServiceAccountDetail> = {},
+): PlatformServiceAccountDetail {
+  return {
+    clientId: "psa-fleet-bot",
+    connection: {
+      accessTokenLifetimeSeconds: 300,
+      clientId: "psa-fleet-bot",
+      issuer: "https://sso.example.com/realms/hypershell",
+      managementScope: "hypershell-api-access",
+      tokenEndpoint:
+        "https://sso.example.com/realms/hypershell/protocol/openid-connect/token",
+    },
+    createdAt: "2026-11-02T10:00:00Z",
+    createdByUserId: "user-ada",
+    id: "psa-1",
+    name: "fleet-bot",
+    owners: [],
+    secretGeneratedAt: "2026-11-02T10:00:05Z",
+    status: "ready",
+    subject: "service-account-psa-fleet-bot",
+    updatedAt: "2026-11-02T10:00:05Z",
+    ...overrides,
+  };
+}
+
+function owner(
+  username: string,
+  name: string,
+  createdAt = "2026-11-03T09:00:00Z",
+): PlatformServiceAccountOwner {
+  return { createdAt, name, userId: `id-${username}`, username };
+}
+
+function gateway(
+  index: number,
+  overrides: Partial<PlatformServiceAccountGateway> = {},
+): PlatformServiceAccountGateway {
+  return {
+    id: `gw-id-${String(index)}`,
+    name: `gw-${String(index).padStart(3, "0")}`,
+    role: "user",
+    soleOwner: false,
+    ...overrides,
+  };
+}
+
+function gatewayPage(
+  items: readonly PlatformServiceAccountGateway[],
+  total = items.length,
+  hiddenCount = 0,
+) {
+  return { hiddenCount, items, page: 1, size: 20, total };
+}
+
+function Harness({
+  isPlatformAdmin,
+  tab: initialTab,
+}: {
+  isPlatformAdmin: boolean;
+  tab: PlatformServiceAccountDetailTab;
+}) {
+  const [tab, setTab] = useState(initialTab);
+  return (
+    <PlatformServiceAccountDetailPage
+      accountId="psa-1"
+      collectionHref="/platform-service-accounts"
+      currentUser={{ isPlatformAdmin, username: "alovelace" }}
+      gatewayHref={(gatewayId) => `/gateways/${gatewayId}`}
+      onTabChange={setTab}
+      tab={tab}
+    />
+  );
+}
+
+function renderPage(
+  tab: PlatformServiceAccountDetailTab = "details",
+  { isPlatformAdmin = false } = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Harness isPlatformAdmin={isPlatformAdmin} tab={tab} />,
+        path: "/platform-service-accounts/:accountId",
+      },
+      {
+        element: <h1>Collection page</h1>,
+        path: "/platform-service-accounts",
+      },
+    ],
+    { initialEntries: ["/platform-service-accounts/psa-1"] },
+  );
+  render(
+    <IntlProvider locale="en" messages={englishMessages}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </IntlProvider>,
+  );
+  return { queryClient, router };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  operations.getPlatformServiceAccount.mockResolvedValue(account());
+  operations.listPlatformServiceAccountOwners.mockResolvedValue([
+    owner("alovelace", "Ada Lovelace"),
+    owner("lokafor", "Lee Okafor"),
+  ]);
+  operations.listPlatformServiceAccountGateways.mockResolvedValue(
+    gatewayPage([]),
+  );
+  operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([]);
+});
+
+describe("PlatformServiceAccountDetailPage", () => {
+  // Verifies: WEB-PSA-16, WEB-PSA-17.01
+  it("shows the header and connection values without a secret", async () => {
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "fleet-bot" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Platform service account. It belongs to the platform, not to one gateway.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Details" })).toBeTruthy();
+    expect(screen.getByLabelText("Copy client ID")).toBeTruthy();
+    expect(screen.getByText("hypershell-api-access")).toBeTruthy();
+    expect(screen.getByText("5 minutes (300 seconds)")).toBeTruthy();
+    expect(screen.getByLabelText("Copy hsctl login command")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/secret-value/u);
+    expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
+    expect(
+      operations.listPlatformServiceAccountGateways,
+    ).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-16
+  it("shows the loading state while the account loads", () => {
+    operations.getPlatformServiceAccount.mockReturnValue(
+      new Promise(() => undefined),
+    );
+    renderPage();
+    expect(
+      screen.getByRole("progressbar", {
+        name: "Loading platform service account",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-16.02
+  it("shows the not found state with a link to the collection", async () => {
+    operations.getPlatformServiceAccount.mockRejectedValue(
+      new PlatformServiceAccountOperationError("not-found", {
+        statusCode: 404,
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("heading", {
+        name: "Platform service account not found",
+      }),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", {
+      name: "Go to platform service accounts",
+    });
+    expect(link.getAttribute("href")).toBe("/platform-service-accounts");
+  });
+
+  // Verifies: WEB-PSA-16
+  it("shows a load error with retry", async () => {
+    const failure = new PlatformServiceAccountOperationError("unknown", {
+      statusCode: 500,
+    });
+    operations.getPlatformServiceAccount
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(failure);
+    renderPage();
+    // The query retries once on its own (WEB-PSA-21) before it shows the error.
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Retry" }, { timeout: 3000 }),
+    );
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "fleet-bot" }),
+    ).toBeTruthy();
+    expect(operations.getPlatformServiceAccount).toHaveBeenCalledTimes(3);
+  });
+
+  // Verifies: WEB-PSA-16.01
+  it("offers Enable in the disabled alert", async () => {
+    const disabled = account({
+      disabledAt: "2026-11-05T00:00:00Z",
+      status: "disabled",
+    });
+    operations.getPlatformServiceAccount.mockResolvedValue(disabled);
+    renderPage();
+    expect(await screen.findByText("fleet-bot is disabled")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Enable" }));
+    expect(enable).toHaveBeenCalledWith(disabled);
+  });
+
+  // Verifies: WEB-PSA-16, WEB-PSA-17.02
+  it("explains provisioning and hides the login command", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({ secretGeneratedAt: undefined, status: "provisioning" }),
+    );
+    renderPage();
+    expect(await screen.findByText("Setting up fleet-bot")).toBeTruthy();
+    expect(
+      screen.getAllByText("Available when provisioning finishes"),
+    ).toHaveLength(2);
+    expect(screen.queryByLabelText("Copy hsctl login command")).toBeNull();
+    expect(operations.getPlatformServiceAccount).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-PSA-07.01, WEB-PSA-16
+  it("explains a pending disable and a pending enable", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({ disabledAt: "2026-11-05T00:00:00Z", status: "degraded" }),
+    );
+    renderPage();
+    expect(await screen.findByText("A disable is being applied")).toBeTruthy();
+    expect(screen.getAllByText("Applying change").length).toBeGreaterThan(0);
+  });
+
+  it("explains a pending enable", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({ status: "degraded" }),
+    );
+    renderPage();
+    expect(await screen.findByText("An enable is being applied")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-08
+  it("opens dialogs from the Actions menu", async () => {
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for fleet-bot" }),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(screen.getByRole("dialog").textContent).toBe("dialog:delete");
+  });
+
+  // Verifies: WEB-PSA-02.03, WEB-PSA-18.01
+  it("selects the Owners tab and marks the user's own row", async () => {
+    renderPage("owners");
+    const table = await screen.findByRole("grid", {
+      name: "Owners of fleet-bot",
+    });
+    expect(within(table).getByText("Ada Lovelace (you)")).toBeTruthy();
+    expect(within(table).getByText("lokafor")).toBeTruthy();
+    expect(
+      operations.listPlatformServiceAccountGateways,
+    ).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-18.02
+  it("explains the last owner and disables Remove owner", async () => {
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("lokafor", "Lee Okafor"),
+    ]);
+    renderPage("owners");
+    expect(
+      await screen.findByText("Lee Okafor is the only owner"),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    const item = screen.getByRole("menuitem", { name: /Remove owner/u });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen.getByText("An account must keep at least one owner."),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-18.03
+  it("disables Add owner at the owner maximum", async () => {
+    operations.listPlatformServiceAccountOwners.mockResolvedValue(
+      Array.from({ length: 20 }, (_, index) =>
+        owner(`user${String(index)}`, `User ${String(index)}`),
+      ),
+    );
+    renderPage("owners");
+    const add = await screen.findByRole("button", { name: "Add owner" });
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen.getByText("An account can have at most 20 owners."),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-19.01, WEB-PSA-21.01
+  it("adds an owner by username and refreshes the owners", async () => {
+    operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([
+      { name: "Dana Diaz", username: "dana" },
+    ]);
+    operations.addPlatformServiceAccountOwner.mockResolvedValue({
+      outcome: "added",
+      owner: owner("dana", "Dana Diaz"),
+    });
+    renderPage("owners");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add owner" }),
+    );
+    const modal = screen.getByRole("dialog");
+    await userEvent.type(
+      within(modal).getByRole("combobox", { name: "Person" }),
+      "da",
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: /Dana Diaz/u }),
+    );
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("alovelace", "Ada Lovelace"),
+      owner("dana", "Dana Diaz"),
+      owner("lokafor", "Lee Okafor"),
+    ]);
+    await userEvent.click(
+      within(modal).getByRole("button", { name: "Add owner" }),
+    );
+    expect(operations.addPlatformServiceAccountOwner).toHaveBeenCalledWith(
+      "psa-1",
+      "dana",
+    );
+    const table = screen.getByRole("grid", { name: "Owners of fleet-bot" });
+    expect(await within(table).findByText("dana")).toBeTruthy();
+    expect(
+      operations.searchPlatformServiceAccountOwnerDirectory,
+    ).toHaveBeenCalledWith("psa-1", "da", expect.any(AbortSignal));
+  });
+
+  // Verifies: WEB-PSA-19
+  it.each([
+    [
+      new PlatformServiceAccountOperationError("conflicted", {
+        code: "service_account_owner_limit",
+        statusCode: 409,
+      }),
+      "An account can have at most 20 owners.",
+    ],
+    [
+      new PlatformServiceAccountOperationError("not-found", {
+        code: "user_not_found",
+        statusCode: 404,
+      }),
+      "The person must exist in the directory.",
+    ],
+    [
+      new PlatformServiceAccountOperationError("not-found", {
+        statusCode: 404,
+      }),
+      "This platform service account no longer exists. It may have been deleted.",
+    ],
+  ])("keeps the Add owner modal open on %s", async (error, message) => {
+    operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([
+      { name: "Dana Diaz", username: "dana" },
+    ]);
+    operations.addPlatformServiceAccountOwner.mockRejectedValue(error);
+    renderPage("owners");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add owner" }),
+    );
+    const modal = screen.getByRole("dialog");
+    await userEvent.type(
+      within(modal).getByRole("combobox", { name: "Person" }),
+      "da",
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: /Dana Diaz/u }),
+    );
+    await userEvent.click(
+      within(modal).getByRole("button", { name: "Add owner" }),
+    );
+    expect(await within(modal).findByText(message)).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-19.02
+  it("warns on self-removal and returns to the collection", async () => {
+    operations.removePlatformServiceAccountOwner.mockResolvedValue(undefined);
+    const { router } = renderPage("owners");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Ada Lovelace" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Remove owner" }),
+    );
+    const modal = screen.getByRole("dialog");
+    expect(
+      within(modal).getByText(/You are removing your own ability to manage/u),
+    ).toBeTruthy();
+    expect(
+      within(modal).getByText(
+        "fleet-bot will no longer appear in your list of platform service accounts.",
+      ),
+    ).toBeTruthy();
+    await userEvent.click(
+      within(modal).getByRole("button", { name: "Remove owner" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Collection page" }),
+    ).toBeTruthy();
+    expect(operations.removePlatformServiceAccountOwner).toHaveBeenCalledWith(
+      "psa-1",
+      "id-alovelace",
+    );
+    expect(router.state.location.state).toEqual({
+      platformServiceAccountToast: {
+        title: "You are no longer an owner of fleet-bot",
+        variant: "success",
+      },
+    });
+  });
+
+  // Verifies: WEB-PSA-20.01, WEB-PSA-20.02
+  it("shows gateways, the hidden count, and the sole owner notice", async () => {
+    operations.listPlatformServiceAccountGateways.mockImplementation(
+      (_id: string, request: PlatformServiceAccountGatewayListRequest) =>
+        Promise.resolve(
+          request.soleOwner
+            ? gatewayPage(
+                [gateway(1, { role: "owner", soleOwner: true })],
+                1,
+                1,
+              )
+            : gatewayPage(
+                [
+                  gateway(1, {
+                    name: "gw-ci",
+                    role: "owner",
+                    soleOwner: true,
+                  }),
+                  gateway(2, { role: "owner" }),
+                  gateway(3, { role: "admin" }),
+                  gateway(4),
+                ],
+                4,
+                2,
+              ),
+        ),
+    );
+    renderPage("gateways");
+    const table = await screen.findByRole("grid", {
+      name: "Gateways of fleet-bot",
+    });
+    const ci = within(table).getByRole("link", { name: "gw-ci" });
+    expect(ci.getAttribute("href")).toBe("/gateways/gw-id-1");
+    expect(within(table).getByText("Only owner")).toBeTruthy();
+    expect(within(table).getByText("Shared with other owners")).toBeTruthy();
+    expect(within(table).getAllByText("Not an owner")).toHaveLength(2);
+    expect(
+      screen.getByText(
+        /This account also has access to 2 other gateways that you cannot view\./u,
+      ),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText("fleet-bot is the only owner of 2 gateways"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("You cannot view 1 of these gateways."),
+    ).toBeTruthy();
+    expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-20.03
+  it("shows the empty state without gateway access", async () => {
+    renderPage("gateways");
+    expect(await screen.findByText("No gateway access yet")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-20.04
+  it("shows the hidden count instead of the empty state", async () => {
+    operations.listPlatformServiceAccountGateways.mockResolvedValue(
+      gatewayPage([], 0, 2),
+    );
+    renderPage("gateways");
+    expect(
+      await screen.findByText(
+        /This account has access to 2 gateways that you cannot view\./u,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No gateway access yet")).toBeNull();
+  });
+
+  it("loads tab data only when the tab is selected", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Owners" }));
+    await screen.findByRole("grid", { name: "Owners of fleet-bot" });
+    expect(operations.listPlatformServiceAccountOwners).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(
+      operations.listPlatformServiceAccountGateways,
+    ).not.toHaveBeenCalled();
+  });
+});
+
+describe("PlatformServiceAccountDetailPage high volume", () => {
+  // Verifies: WEB-PSA-24.01
+  it("cold-loads the Gateways tab of 500 gateways with two bounded requests", async () => {
+    const all = Array.from({ length: 500 }, (_, index) =>
+      gateway(index, { role: "owner", soleOwner: index % 2 === 0 }),
+    );
+    operations.listPlatformServiceAccountGateways.mockImplementation(
+      (_id: string, request: PlatformServiceAccountGatewayListRequest) => {
+        const matching = request.soleOwner
+          ? all.filter((item) => item.soleOwner)
+          : all;
+        const start = (request.page - 1) * request.size;
+        return Promise.resolve(
+          gatewayPage(
+            matching.slice(start, start + request.size),
+            matching.length,
+          ),
+        );
+      },
+    );
+    renderPage("gateways");
+    const table = await screen.findByRole("grid", {
+      name: "Gateways of fleet-bot",
+    });
+    await waitFor(() => {
+      expect(
+        operations.listPlatformServiceAccountGateways,
+      ).toHaveBeenCalledTimes(2);
+    });
+    const requests = operations.listPlatformServiceAccountGateways.mock
+      .calls as [string, PlatformServiceAccountGatewayListRequest][];
+    expect(requests.map(([, request]) => request)).toEqual(
+      expect.arrayContaining([
+        { page: 1, size: 20 },
+        { page: 1, size: 20, soleOwner: true },
+      ]),
+    );
+    expect(within(table).getAllByRole("row").length - 1).toBeLessThanOrEqual(
+      20,
+    );
+    for (const [accountId, request] of requests) {
+      const params = new URLSearchParams({
+        page: String(request.page),
+        size: String(request.size),
+        ...(request.soleOwner ? { sole_owner: "true" } : {}),
+      });
+      const url = `/api/hypershell/v1/platform_service_accounts/${accountId}/gateways?${params.toString()}`;
+      expect(url.length).toBeLessThan(2048);
+    }
+  });
+});

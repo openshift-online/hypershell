@@ -1,0 +1,150 @@
+import { defineMessages } from "react-intl";
+
+/**
+ * Copy shared across the platform service accounts area (WEB-PSA-23):
+ * navigation, titles, status labels, and common states.
+ */
+export const platformServiceAccountsMessages = defineMessages({
+  navEntry: {
+    id: "app.platformServiceAccounts.nav.entry",
+    defaultMessage: "Platform service accounts",
+    description: "Primary navigation entry for platform service accounts.",
+  },
+  pageTitle: {
+    id: "app.platformServiceAccounts.page.title",
+    defaultMessage: "Platform service accounts",
+    description: "Browser title and heading of the collection page.",
+  },
+  pageDescription: {
+    id: "app.platformServiceAccounts.page.description",
+    defaultMessage:
+      "Create and manage automation identities that belong to the platform, not to one gateway.",
+    description: "Browser metadata description of the collection page.",
+  },
+  detailPageTitle: {
+    id: "app.platformServiceAccounts.page.detailTitle",
+    defaultMessage: "Platform service account",
+    description: "Browser title of the platform service account detail page.",
+  },
+  detailPageDescription: {
+    id: "app.platformServiceAccounts.page.detailDescription",
+    defaultMessage:
+      "Review a platform service account's connection details, owners, and gateways.",
+    description: "Browser metadata description of the detail page.",
+  },
+  breadcrumbLoading: {
+    id: "app.platformServiceAccounts.breadcrumb.loading",
+    defaultMessage: "Loading platform service account",
+    description: "Breadcrumb current item while the account loads.",
+  },
+  breadcrumbNotFound: {
+    id: "app.platformServiceAccounts.breadcrumb.notFound",
+    defaultMessage: "Platform service account not found",
+    description: "Breadcrumb current item when the account is not found.",
+  },
+  statusProvisioning: {
+    id: "app.platformServiceAccounts.status.provisioning",
+    defaultMessage: "Provisioning",
+    description: "Status of an account whose identity is being set up.",
+  },
+  statusReady: {
+    id: "app.platformServiceAccounts.status.ready",
+    defaultMessage: "Ready",
+    description: "Status of an account that can get tokens.",
+  },
+  statusApplyingChange: {
+    id: "app.platformServiceAccounts.status.applyingChange",
+    defaultMessage: "Applying change",
+    description:
+      "Status of an account whose requested disable or enable is still being applied.",
+  },
+  statusDisabled: {
+    id: "app.platformServiceAccounts.status.disabled",
+    defaultMessage: "Disabled",
+    description: "Status of an account that cannot get new tokens.",
+  },
+  statusDeleting: {
+    id: "app.platformServiceAccounts.status.deleting",
+    defaultMessage: "Deleting",
+    description: "Status of an account that is being deleted.",
+  },
+  statusFailed: {
+    id: "app.platformServiceAccounts.status.failed",
+    defaultMessage: "Failed",
+    description: "Status of an account whose creation failed.",
+  },
+  statusUnknown: {
+    id: "app.platformServiceAccounts.status.unknown",
+    defaultMessage: "Unknown",
+    description: "Status shown for a status value the console does not know.",
+  },
+  notSet: {
+    id: "app.platformServiceAccounts.value.notSet",
+    defaultMessage: "Not set",
+    description: "Value shown when an optional field has no value.",
+  },
+  unknownValue: {
+    id: "app.platformServiceAccounts.value.unknown",
+    defaultMessage: "Unknown",
+    description: "Value shown when a value is missing or cannot be read.",
+  },
+  roleOwner: {
+    id: "app.platformServiceAccounts.gatewayRole.owner",
+    defaultMessage: "Owner",
+    description: "Gateway role of the account: owner.",
+  },
+  roleAdmin: {
+    id: "app.platformServiceAccounts.gatewayRole.admin",
+    defaultMessage: "Admin",
+    description: "Gateway role of the account: admin.",
+  },
+  roleUser: {
+    id: "app.platformServiceAccounts.gatewayRole.user",
+    defaultMessage: "User",
+    description: "Gateway role of the account: user.",
+  },
+  deniedOperation: {
+    id: "app.platformServiceAccounts.error.denied",
+    defaultMessage:
+      "You do not have permission to do this. Ask a platform admin for help.",
+    description: "Message shown when the API refuses an operation with 403.",
+  },
+  accountGone: {
+    id: "app.platformServiceAccounts.error.accountGone",
+    defaultMessage:
+      "This platform service account no longer exists. It may have been deleted.",
+    description:
+      "Message shown when an operation returns 404 because the account was deleted.",
+  },
+  notifications: {
+    id: "app.platformServiceAccounts.toast.region",
+    defaultMessage: "Platform service account notifications",
+    description: "Accessible name of the toast notification region.",
+  },
+  closeNotification: {
+    id: "app.platformServiceAccounts.toast.close",
+    defaultMessage: "Close notification",
+    description: "Accessible name of the control that closes a toast.",
+  },
+  accessCheckingSession: {
+    id: "app.platformServiceAccounts.access.loading",
+    defaultMessage: "Checking access to platform service accounts",
+    description: "Screen reader label of the spinner while the session loads.",
+  },
+  accessDeniedTitle: {
+    id: "app.platformServiceAccounts.access.deniedTitle",
+    defaultMessage: "You cannot use platform service accounts",
+    description: "Title of the access-denied state.",
+  },
+  accessDeniedBody: {
+    id: "app.platformServiceAccounts.access.deniedBody",
+    defaultMessage:
+      "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
+    description: "Body of the access-denied state.",
+  },
+  accessDeniedGatewaysLink: {
+    id: "app.platformServiceAccounts.access.gatewaysLink",
+    defaultMessage: "Go to gateways",
+    description: "Link from the access-denied state to the gateway list.",
+  },
+});
