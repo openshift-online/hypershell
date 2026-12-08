@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
+import { userEvent, within } from "storybook/test";
 
 import {
   PlatformServiceAccountOperationError,
@@ -234,4 +235,44 @@ export const Loading: Story = {
 
 export const NotFound: Story = {
   args: { notFound: true, tab: "details" },
+};
+
+export const AddOwner: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Add owner" }),
+    );
+  },
+};
+
+export const RemoveOwner: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Remove owner" }),
+    );
+  },
+};
+
+export const DeleteBlocked: Story = {
+  args: {
+    account: readyAccount,
+    soleOwner: page([soleOwnedGateway], 1),
+    tab: "details",
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for fleet-bot" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: /^Delete/ }),
+    );
+  },
 };

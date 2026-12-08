@@ -4,6 +4,7 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { expect, userEvent, within } from "storybook/test";
 
+import type { BrowserSession } from "../../adapters/session/session-adapter";
 import {
   defaultPlatformServiceAccountListRequest,
   PlatformServiceAccountOperationError,
@@ -12,9 +13,11 @@ import {
   type PlatformServiceAccountListRequest,
   type PlatformServiceAccountOperations,
 } from "../../application/platform-service-accounts/platform-service-account-types";
+import { sessionQueryKey } from "../shell/use-session";
 import type { PlatformServiceAccountDialogRequest } from "./platform-service-account-dialogs";
 import { PlatformServiceAccountToastProvider } from "./platform-service-account-toasts";
 import { PlatformServiceAccountsPage } from "./platform-service-accounts-page";
+import { RequirePlatformServiceAccountAccess } from "./require-platform-service-account-access";
 import { PlatformServiceAccountOperationsContext } from "./use-platform-service-account-list";
 
 function owner(username: string, name?: string) {
@@ -76,27 +79,49 @@ const noGateways: PlatformServiceAccountGatewayPage = {
 type ListBehavior = "empty" | "error" | "loaded" | "loading";
 
 interface StoryOptions {
+  /** The API refuses create with a `400` the form did not catch. */
+  createFailure?: "invalid-cost-center";
   gateways?: PlatformServiceAccountGatewayPage;
   list: ListBehavior;
   soleOwnerGateways?: PlatformServiceAccountGatewayPage;
+  /** The API refuses edit with `409 service_account_name_exists`. */
+  updateFailure?: "name-exists";
 }
 
+/** A signed-in user with neither `gateway:creator` nor `platform:admin`. */
+const gatewayUserSession: BrowserSession = {
+  authEnabled: true,
+  authenticated: true,
+  roles: [],
+  user: { name: "Sam Rivera", preferredUsername: "srivera" },
+};
+
 function fakeOperations({
+  createFailure,
   gateways = noGateways,
   list,
   soleOwnerGateways = noGateways,
+  updateFailure,
 }: StoryOptions): PlatformServiceAccountOperations {
   const unsupported = () => Promise.reject(new Error("Not used in stories"));
   return {
     addPlatformServiceAccountOwner: unsupported,
     createPlatformServiceAccount: (input) =>
-      Promise.resolve({
-        account: account("9", input.name),
-        credential: {
-          clientId: "psa-client-9",
-          clientSecret: "story-only-secret-value",
-        },
-      }),
+      createFailure === "invalid-cost-center"
+        ? Promise.reject(
+            new PlatformServiceAccountOperationError("invalid", {
+              code: "bad_request",
+              reason: "cost_center has an invalid format",
+              statusCode: 400,
+            }),
+          )
+        : Promise.resolve({
+            account: account("9", input.name),
+            credential: {
+              clientId: "psa-client-9",
+              clientSecret: "story-only-secret-value",
+            },
+          }),
     deletePlatformServiceAccount: () => Promise.resolve("deleted"),
     disablePlatformServiceAccount: (id) =>
       Promise.resolve({
@@ -142,7 +167,14 @@ function fakeOperations({
     removePlatformServiceAccountOwner: unsupported,
     searchPlatformServiceAccountOwnerDirectory: unsupported,
     updatePlatformServiceAccount: (id, input) =>
-      Promise.resolve(account(id, input.name ?? "fleet-bot")),
+      updateFailure === "name-exists"
+        ? Promise.reject(
+            new PlatformServiceAccountOperationError("conflicted", {
+              code: "service_account_name_exists",
+              statusCode: 409,
+            }),
+          )
+        : Promise.resolve(account(id, input.name ?? "fleet-bot")),
   };
 }
 
@@ -150,31 +182,49 @@ function PlatformServiceAccountsPreview({
   initialDialogRequest,
   initialListState = defaultPlatformServiceAccountListRequest,
   isPlatformAdmin = false,
+  noAccess = false,
   ...options
 }: StoryOptions & {
   initialDialogRequest?: PlatformServiceAccountDialogRequest;
   initialListState?: PlatformServiceAccountListRequest;
   isPlatformAdmin?: boolean;
+  /** Renders the area's permission gate for a session it refuses. */
+  noAccess?: boolean;
 }) {
-  const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-  );
+  const [queryClient] = useState(() => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    if (noAccess) {
+      client.setQueryData(sessionQueryKey, gatewayUserSession);
+    }
+    return client;
+  });
   const [operations] = useState(() => fakeOperations(options));
   const [listState, setListState] = useState(initialListState);
+  const page = (
+    <PlatformServiceAccountsPage
+      costCenterLookupUrl="https://finance.example.com/cost-centers"
+      detailHref={(id) => `/platform-service-accounts/${id}`}
+      gatewaysHref="/gateways"
+      initialDialogRequest={initialDialogRequest}
+      isPlatformAdmin={isPlatformAdmin}
+      listState={listState}
+      onListStateChange={setListState}
+    />
+  );
   return (
     <MemoryRouter>
       <QueryClientProvider client={queryClient}>
         <PlatformServiceAccountOperationsContext.Provider value={operations}>
           <PlatformServiceAccountToastProvider>
-            <PlatformServiceAccountsPage
-              costCenterLookupUrl="https://finance.example.com/cost-centers"
-              detailHref={(id) => `/platform-service-accounts/${id}`}
-              gatewaysHref="/gateways"
-              initialDialogRequest={initialDialogRequest}
-              isPlatformAdmin={isPlatformAdmin}
-              listState={listState}
-              onListStateChange={setListState}
-            />
+            {noAccess ? (
+              <RequirePlatformServiceAccountAccess gatewaysHref="/gateways">
+                {page}
+              </RequirePlatformServiceAccountAccess>
+            ) : (
+              page
+            )}
           </PlatformServiceAccountToastProvider>
         </PlatformServiceAccountOperationsContext.Provider>
       </QueryClientProvider>
@@ -266,5 +316,111 @@ export const DeleteWithGatewayAccess: Story = {
     },
     initialDialogRequest: { account: releasePipeline, kind: "delete" },
     list: "loaded",
+  },
+};
+
+export const NoAccess: Story = { args: { list: "loaded", noAccess: true } };
+
+export const CreateValidationError: Story = {
+  args: { initialDialogRequest: { kind: "create" }, list: "loaded" },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("button", { name: "Create" }));
+  },
+};
+
+export const CreateApiError: Story = {
+  args: {
+    createFailure: "invalid-cost-center",
+    initialDialogRequest: { kind: "create" },
+    list: "loaded",
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.type(
+      await body.findByRole("textbox", { name: "Name" }),
+      "release-bot",
+    );
+    await userEvent.click(body.getByRole("button", { name: "Create" }));
+  },
+};
+
+export const Edit: Story = {
+  args: {
+    initialDialogRequest: { account: fleetBot, kind: "edit" },
+    list: "loaded",
+  },
+};
+
+export const EditValidationError: Story = {
+  args: {
+    initialDialogRequest: { account: fleetBot, kind: "edit" },
+    list: "loaded",
+    updateFailure: "name-exists",
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const name = await body.findByRole("textbox", { name: "Name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "release-pipeline");
+    await userEvent.click(body.getByRole("button", { name: "Save" }));
+  },
+};
+
+export const RegenerateSecret: Story = {
+  args: {
+    initialDialogRequest: { account: fleetBot, kind: "regenerate" },
+    list: "loaded",
+  },
+};
+
+export const RegeneratedSecret: Story = {
+  args: {
+    initialDialogRequest: { account: fleetBot, kind: "regenerate" },
+    list: "loaded",
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Regenerate secret" }),
+    );
+  },
+};
+
+export const Disable: Story = {
+  args: {
+    initialDialogRequest: { account: fleetBot, kind: "disable" },
+    list: "loaded",
+  },
+};
+
+export const Enabled: Story = {
+  args: { list: "loaded" },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for payments-ci" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Enable" }),
+    );
+  },
+};
+
+export const Delete: Story = {
+  args: {
+    initialDialogRequest: { account: releasePipeline, kind: "delete" },
+    list: "loaded",
+  },
+};
+
+export const Deleted: Story = {
+  args: {
+    initialDialogRequest: { account: releasePipeline, kind: "delete" },
+    list: "loaded",
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole("button", { name: "Delete" }));
   },
 };

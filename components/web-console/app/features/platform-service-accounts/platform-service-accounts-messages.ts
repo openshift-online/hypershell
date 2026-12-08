@@ -42,6 +42,12 @@ export const platformServiceAccountsMessages = defineMessages({
     defaultMessage: "Platform service account not found",
     description: "Breadcrumb current item when the account is not found.",
   },
+  breadcrumbUnavailable: {
+    id: "app.platformServiceAccounts.breadcrumb.unavailable",
+    defaultMessage: "Platform service account",
+    description:
+      "Breadcrumb current item when the account could not be loaded for a reason other than not found.",
+  },
   statusProvisioning: {
     id: "app.platformServiceAccounts.status.provisioning",
     defaultMessage: "Provisioning",

@@ -187,6 +187,24 @@ export function PlatformServiceAccountGatewaysTab({
   return (
     <Stack hasGutter>
       {header}
+      {soleOwner.isError && soleOwner.data === undefined ? (
+        <StackItem>
+          <Alert
+            actionLinks={
+              <AlertActionLink onClick={() => void soleOwner.refetch()}>
+                {intl.formatMessage(detailMessages.retry)}
+              </AlertActionLink>
+            }
+            isInline
+            title={intl.formatMessage(messages.soleOwnerLoadError, {
+              accountName: account.name,
+            })}
+            variant="warning"
+          >
+            {intl.formatMessage(messages.soleOwnerLoadErrorBody)}
+          </Alert>
+        </StackItem>
+      ) : null}
       {soleOwnerCount > 0 && soleOwner.data ? (
         <StackItem>
           <Alert

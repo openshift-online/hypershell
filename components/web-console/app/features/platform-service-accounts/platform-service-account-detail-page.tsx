@@ -53,6 +53,7 @@ import {
   parsePlatformServiceAccountDetailTab,
   type PlatformServiceAccountDetailTab,
 } from "./platform-service-account-url-state";
+import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import { usePlatformServiceAccountDetail } from "./use-platform-service-account-detail";
 
 export interface PlatformServiceAccountDetailPageProps {
@@ -229,6 +230,55 @@ function ActionsMenu({
   );
 }
 
+/**
+ * Inline alert for a failed refresh of an account that is already on screen.
+ * A `404` means the account was deleted meanwhile; any other failure keeps the
+ * last values and offers a retry.
+ */
+function RefreshErrorAlert({
+  error,
+  onRetry,
+}: {
+  error: unknown;
+  onRetry: () => void;
+}) {
+  const intl = useIntl();
+  const kind = platformServiceAccountError(error)?.kind;
+  if (kind === "not-found") {
+    return (
+      <Alert
+        isInline
+        title={intl.formatMessage(messages.notFoundTitle)}
+        variant="warning"
+      >
+        {intl.formatMessage(messages.notFoundBody)}
+      </Alert>
+    );
+  }
+  return (
+    <Alert
+      actionLinks={
+        kind === "denied" ? undefined : (
+          <AlertActionLink onClick={onRetry}>
+            {intl.formatMessage(messages.retry)}
+          </AlertActionLink>
+        )
+      }
+      isInline
+      title={intl.formatMessage(
+        kind === "denied" ? messages.deniedTitle : messages.refreshErrorTitle,
+      )}
+      variant="warning"
+    >
+      {intl.formatMessage(
+        kind === "denied"
+          ? sharedMessages.deniedOperation
+          : messages.refreshErrorBody,
+      )}
+    </Alert>
+  );
+}
+
 function LoadedDetailPage({
   account,
   collectionHref,
@@ -236,9 +286,11 @@ function LoadedDetailPage({
   currentUser,
   gatewayHref,
   onTabChange,
+  refreshError,
   tab,
 }: Omit<PlatformServiceAccountDetailPageProps, "accountId"> & {
   account: PlatformServiceAccountDetail;
+  refreshError: React.ReactNode;
 }) {
   const intl = useIntl();
   const navigate = useNavigate();
@@ -316,6 +368,9 @@ function LoadedDetailPage({
         variant="default"
       >
         <Stack hasGutter>
+          {refreshError === null ? null : (
+            <StackItem>{refreshError}</StackItem>
+          )}
           <StatusAlert
             account={account}
             isEnabling={isEnabling}
@@ -423,43 +478,83 @@ export function PlatformServiceAccountDetailPage({
       </>
     );
   }
-  if (detail.isError) {
-    if (platformServiceAccountError(detail.error)?.kind === "not-found") {
-      return (
-        <PageSection hasBodyWrapper={false} isFilled>
-          <EmptyState
-            headingLevel="h1"
-            titleText={intl.formatMessage(messages.notFoundTitle)}
-            variant={EmptyStateVariant.full}
-          >
-            <EmptyStateBody>
-              {intl.formatMessage(messages.notFoundBody)}
-            </EmptyStateBody>
-            <EmptyStateFooter>
-              <EmptyStateActions>
-                <Link to={props.collectionHref}>
-                  {intl.formatMessage(messages.backToList)}
-                </Link>
-              </EmptyStateActions>
-            </EmptyStateFooter>
-          </EmptyState>
-        </PageSection>
-      );
-    }
+  // A failed background refetch keeps the cached account on screen, so an
+  // open dialog (for example the one-time secret) is never unmounted
+  // (WEB-PSA-11, WEB-PSA-13). Only a first load without data shows the
+  // full-page states below.
+  if (detail.data !== undefined) {
+    return (
+      <LoadedDetailPage
+        account={detail.data}
+        refreshError={
+          detail.isError ? (
+            <RefreshErrorAlert
+              error={detail.error}
+              onRetry={() => void detail.refetch()}
+            />
+          ) : null
+        }
+        {...props}
+      />
+    );
+  }
+  const errorKind = platformServiceAccountError(detail.error)?.kind;
+  if (errorKind === "denied") {
     return (
       <PageSection hasBodyWrapper={false} isFilled>
-        <Alert
-          actionLinks={
-            <AlertActionLink onClick={() => void detail.refetch()}>
-              {intl.formatMessage(messages.retry)}
-            </AlertActionLink>
-          }
-          isInline
-          title={intl.formatMessage(messages.loadErrorTitle)}
-          variant="danger"
-        />
+        <EmptyState
+          headingLevel="h1"
+          titleText={intl.formatMessage(messages.deniedTitle)}
+          variant={EmptyStateVariant.full}
+        >
+          <EmptyStateBody>
+            {intl.formatMessage(sharedMessages.deniedOperation)}
+          </EmptyStateBody>
+          <EmptyStateFooter>
+            <EmptyStateActions>
+              <Link to={props.collectionHref}>
+                {intl.formatMessage(messages.backToList)}
+              </Link>
+            </EmptyStateActions>
+          </EmptyStateFooter>
+        </EmptyState>
       </PageSection>
     );
   }
-  return <LoadedDetailPage account={detail.data} {...props} />;
+  if (errorKind === "not-found") {
+    return (
+      <PageSection hasBodyWrapper={false} isFilled>
+        <EmptyState
+          headingLevel="h1"
+          titleText={intl.formatMessage(messages.notFoundTitle)}
+          variant={EmptyStateVariant.full}
+        >
+          <EmptyStateBody>
+            {intl.formatMessage(messages.notFoundBody)}
+          </EmptyStateBody>
+          <EmptyStateFooter>
+            <EmptyStateActions>
+              <Link to={props.collectionHref}>
+                {intl.formatMessage(messages.backToList)}
+              </Link>
+            </EmptyStateActions>
+          </EmptyStateFooter>
+        </EmptyState>
+      </PageSection>
+    );
+  }
+  return (
+    <PageSection hasBodyWrapper={false} isFilled>
+      <Alert
+        actionLinks={
+          <AlertActionLink onClick={() => void detail.refetch()}>
+            {intl.formatMessage(messages.retry)}
+          </AlertActionLink>
+        }
+        isInline
+        title={intl.formatMessage(messages.loadErrorTitle)}
+        variant="danger"
+      />
+    </PageSection>
+  );
 }

@@ -285,6 +285,50 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(operations.getPlatformServiceAccount).toHaveBeenCalledTimes(3);
   });
 
+  // Verifies: WEB-PSA-16
+  it("shows the denied state without retry on 403", async () => {
+    operations.getPlatformServiceAccount.mockRejectedValue(
+      new PlatformServiceAccountOperationError("denied", { statusCode: 403 }),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("heading", {
+        name: "You cannot view this platform service account",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(operations.getPlatformServiceAccount).toHaveBeenCalledTimes(1);
+  });
+
+  // Verifies: WEB-PSA-16.03, WEB-PSA-11
+  it("keeps the open dialog and warns when a refetch fails", async () => {
+    const { queryClient } = renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for fleet-bot" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Regenerate secret" }),
+    );
+    expect(screen.getByRole("dialog").textContent).toBe("dialog:regenerate");
+    operations.getPlatformServiceAccount.mockRejectedValue(
+      new PlatformServiceAccountOperationError("unavailable", {
+        statusCode: 503,
+      }),
+    );
+    await queryClient.refetchQueries();
+    expect(
+      await screen.findByText(
+        "Could not refresh the platform service account",
+        undefined,
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).toBe("dialog:regenerate");
+    expect(
+      screen.getByRole("heading", { level: 1, name: "fleet-bot" }),
+    ).toBeTruthy();
+  });
+
   // Verifies: WEB-PSA-16.01
   it("offers Enable in the disabled alert", async () => {
     const disabled = account({
@@ -603,6 +647,29 @@ describe("PlatformServiceAccountDetailPage", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText("No gateway access yet")).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-20.05
+  it("warns when the sole-owner check fails", async () => {
+    operations.listPlatformServiceAccountGateways.mockImplementation(
+      (_id: string, request: PlatformServiceAccountGatewayListRequest) =>
+        request.soleOwner
+          ? Promise.reject(
+              new PlatformServiceAccountOperationError("unavailable", {
+                statusCode: 503,
+              }),
+            )
+          : Promise.resolve(gatewayPage([gateway(1)])),
+    );
+    renderPage("gateways");
+    expect(
+      await screen.findByText(
+        "Could not check whether fleet-bot is the only owner of a gateway",
+        undefined,
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
   it("loads tab data only when the tab is selected", async () => {

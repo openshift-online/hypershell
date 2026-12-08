@@ -5503,6 +5503,10 @@
     "defaultMessage": "Platform service account not found",
     "description": "Breadcrumb current item when the account is not found."
   },
+  "app.platformServiceAccounts.breadcrumb.unavailable": {
+    "defaultMessage": "Platform service account",
+    "description": "Breadcrumb current item when the account could not be loaded for a reason other than not found."
+  },
   "app.platformServiceAccounts.detail.aboutTitle": {
     "defaultMessage": "About",
     "description": "Heading of the About section of the Details tab."
@@ -5619,6 +5623,10 @@
     "defaultMessage": "Deleting {accountName}",
     "description": "Info toast title when the deletion was accepted."
   },
+  "app.platformServiceAccounts.detail.deniedTitle": {
+    "defaultMessage": "You cannot view this platform service account",
+    "description": "Title of the detail page when the API refuses with 403."
+  },
   "app.platformServiceAccounts.detail.description": {
     "defaultMessage": "Description",
     "description": "Term for the account description."
@@ -5698,6 +5706,14 @@
   "app.platformServiceAccounts.detail.reasonStatus": {
     "defaultMessage": "Not available in the account's current status.",
     "description": "Reason a menu item is disabled for any other status."
+  },
+  "app.platformServiceAccounts.detail.refreshErrorBody": {
+    "defaultMessage": "The details shown may be out of date. Retry to load the latest values.",
+    "description": "Body of the inline alert when a refresh of an already loaded account fails."
+  },
+  "app.platformServiceAccounts.detail.refreshErrorTitle": {
+    "defaultMessage": "Could not refresh the platform service account",
+    "description": "Title of the inline alert when a refresh of an already loaded account fails."
   },
   "app.platformServiceAccounts.detail.regenerate": {
     "defaultMessage": "Regenerate secret",
@@ -6262,6 +6278,14 @@
   "app.platformServiceAccounts.gateways.soleOwnerHidden": {
     "defaultMessage": "{count, plural, one {You cannot view # of these gateways.} other {You cannot view # of these gateways.}}",
     "description": "Number of solely owned gateways the user cannot view."
+  },
+  "app.platformServiceAccounts.gateways.soleOwnerLoadError": {
+    "defaultMessage": "Could not check whether {accountName} is the only owner of a gateway",
+    "description": "Title of the inline warning when the sole-owner gateway check fails."
+  },
+  "app.platformServiceAccounts.gateways.soleOwnerLoadErrorBody": {
+    "defaultMessage": "Retry to see whether any gateway depends on this account as its only owner. Delete runs this check again and does not continue until it succeeds.",
+    "description": "Body of the inline warning when the sole-owner gateway check fails."
   },
   "app.platformServiceAccounts.gateways.soleOwnerTitle": {
     "defaultMessage": "{accountName} is the only owner of {count, plural, one {# gateway} other {# gateways}}",

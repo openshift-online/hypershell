@@ -287,6 +287,10 @@ export function ApplicationShell() {
       currentItem = intl.formatMessage(
         platformServiceAccountsMessages.breadcrumbNotFound,
       );
+    } else if (platformServiceAccountQuery.isError) {
+      currentItem = intl.formatMessage(
+        platformServiceAccountsMessages.breadcrumbUnavailable,
+      );
     } else {
       currentItem = intl.formatMessage(
         platformServiceAccountsMessages.breadcrumbLoading,

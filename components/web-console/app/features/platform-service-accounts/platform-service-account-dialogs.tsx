@@ -1178,20 +1178,11 @@ export function useEnablePlatformServiceAccount() {
   const invalidate = useInvalidatePlatformServiceAccount();
   const mutation = useTogglePlatformServiceAccount("enable");
   const enable = (account: PlatformServiceAccount) => {
-    mutation.mutate(account, {
-      onError: (error) => {
-        const alert = stateChangeFailure(intl, error, invalidate, account.id);
-        if (alert) {
-          toast({
-            body: alert.body ?? alert.title,
-            title: intl.formatMessage(messages.enableFailedTitle, {
-              name: account.name,
-            }),
-            variant: "danger",
-          });
-        }
-      },
-      onSuccess: ({ outcome }) => {
+    // `mutateAsync` settles each call on its own promise. Callbacks passed to
+    // `mutate` run only for the latest call, so enabling two rows quickly
+    // would drop the first result (WEB-PSA-14).
+    void mutation.mutateAsync(account).then(
+      ({ outcome }) => {
         toast(
           outcome === "accepted"
             ? {
@@ -1210,7 +1201,19 @@ export function useEnablePlatformServiceAccount() {
               },
         );
       },
-    });
+      (error: unknown) => {
+        const alert = stateChangeFailure(intl, error, invalidate, account.id);
+        if (alert) {
+          toast({
+            body: alert.body ?? alert.title,
+            title: intl.formatMessage(messages.enableFailedTitle, {
+              name: account.name,
+            }),
+            variant: "danger",
+          });
+        }
+      },
+    );
   };
   return { enable, isPending: mutation.isPending };
 }

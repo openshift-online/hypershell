@@ -27,7 +27,7 @@ import {
   TextInput,
   Title,
 } from "@patternfly/react-core";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { Link } from "react-router";
 
@@ -49,11 +49,18 @@ import {
   PlatformServiceAccountStatus,
   platformServiceAccountStatusLabel,
 } from "./platform-service-account-status";
+import { hasActivePlatformServiceAccountFilters } from "./platform-service-account-url-state";
 import { platformServiceAccountListMessages as messages } from "./platform-service-accounts-list-messages";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import { usePlatformServiceAccountList } from "./use-platform-service-account-list";
 
 const allStatuses = "all";
+
+/** The API's cost center limit; also bounds the filter's request URL. */
+const platformServiceAccountCostCenterMaxLength = 64;
+
+/** The table's search input, which stays mounted when filters clear. */
+const searchInputSelector = "#platform-service-accounts-toolbar input";
 
 export interface PlatformServiceAccountsPageProps {
   costCenterLookupUrl?: string;
@@ -133,7 +140,8 @@ export function PlatformServiceAccountsPage({
 }: PlatformServiceAccountsPageProps) {
   const intl = useIntl();
   const headingId = useId();
-  const list = usePlatformServiceAccountList(listState);
+  const listQuery = usePlatformServiceAccountList(listState);
+  const list = listQuery.query;
   const { enable } = useEnablePlatformServiceAccount();
   const [dialogRequest, setDialogRequest] = useState(initialDialogRequest);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -141,6 +149,35 @@ export function PlatformServiceAccountsPage({
     listState.search !== "" ||
     listState.costCenter !== "" ||
     listState.status !== undefined;
+  // The rows on screen can come from an earlier request: previous rows stay
+  // while the next request loads, and search waits for the debounce. Show the
+  // first-use empty state only when the collection itself is empty, that is
+  // the settled result of an unfiltered request has a total of 0 (WEB-PSA-06).
+  const showsEarlierResult =
+    list.isPlaceholderData ||
+    hasActivePlatformServiceAccountFilters(listQuery.request);
+  const isEmptyCollection =
+    list.data !== undefined &&
+    list.data.total === 0 &&
+    !hasFilters &&
+    !showsEarlierResult;
+  // A page after the last page (a deleted last row, or a shared link) moves to
+  // the last page instead of showing an empty table without pagination.
+  const lastPage =
+    list.data === undefined || list.data.total === 0
+      ? 1
+      : Math.ceil(list.data.total / listState.size);
+  const isPastLastPage =
+    list.data !== undefined &&
+    !list.isPlaceholderData &&
+    list.data.items.length === 0 &&
+    list.data.total > 0 &&
+    listState.page > lastPage;
+  useEffect(() => {
+    if (isPastLastPage) {
+      onListStateChange({ ...listState, page: lastPage }, { replace: true });
+    }
+  }, [isPastLastPage, lastPage, listState, onListStateChange]);
 
   const openDialog = (request: PlatformServiceAccountDialogRequest) => {
     openerRef.current =
@@ -170,6 +207,12 @@ export function PlatformServiceAccountsPage({
       { ...listState, costCenter: "", page: 1, search: "", status: undefined },
       { replace: false },
     );
+    // The clear control that had focus can unmount with the filters, so move
+    // focus to the search input that stays (WEB-PSA-23).
+    window.setTimeout(() => {
+      const search = document.querySelector<HTMLElement>(searchInputSelector);
+      search?.focus();
+    }, 0);
   };
 
   const notSet = intl.formatMessage(sharedMessages.notSet);
@@ -321,6 +364,7 @@ export function PlatformServiceAccountsPage({
       <FlexItem>
         <TextInput
           aria-label={intl.formatMessage(messages.costCenterFilterLabel)}
+          maxLength={platformServiceAccountCostCenterMaxLength}
           onChange={(_event, value) => {
             changeFilters({ costCenter: value }, true);
           }}
@@ -351,22 +395,25 @@ export function PlatformServiceAccountsPage({
     </Alert>
   ) : null;
 
+  const loading = (
+    <EmptyState
+      headingLevel="h2"
+      titleText={intl.formatMessage(messages.loading)}
+      variant="sm"
+    >
+      <EmptyStateBody>
+        <Spinner aria-label={intl.formatMessage(messages.loading)} />
+      </EmptyStateBody>
+    </EmptyState>
+  );
+
   let body: React.ReactNode;
   if (list.data === undefined) {
-    body = list.isError ? (
-      loadError
-    ) : (
-      <EmptyState
-        headingLevel="h2"
-        titleText={intl.formatMessage(messages.loading)}
-        variant="sm"
-      >
-        <EmptyStateBody>
-          <Spinner aria-label={intl.formatMessage(messages.loading)} />
-        </EmptyStateBody>
-      </EmptyState>
-    );
-  } else if (list.data.items.length === 0 && !hasFilters) {
+    body = list.isError ? loadError : loading;
+  } else if (isPastLastPage) {
+    // The effect above is moving to the last page.
+    body = loading;
+  } else if (isEmptyCollection) {
     body = (
       <>
         {loadError}
@@ -395,7 +442,9 @@ export function PlatformServiceAccountsPage({
           columns={columns}
           filterControls={filterControls}
           getRowKey={(account) => account.id}
-          hasActiveFilters={hasFilters}
+          hasActiveFilters={
+            hasFilters || (showsEarlierResult && list.data.items.length === 0)
+          }
           id="platform-service-accounts"
           itemCount={list.data.total}
           labels={{

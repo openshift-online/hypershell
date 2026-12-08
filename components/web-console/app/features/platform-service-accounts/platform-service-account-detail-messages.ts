@@ -36,6 +36,24 @@ export const platformServiceAccountDetailMessages = defineMessages({
     defaultMessage: "Could not load the platform service account",
     description: "Title of the inline alert when the account fails to load.",
   },
+  refreshErrorTitle: {
+    id: "app.platformServiceAccounts.detail.refreshErrorTitle",
+    defaultMessage: "Could not refresh the platform service account",
+    description:
+      "Title of the inline alert when a refresh of an already loaded account fails.",
+  },
+  refreshErrorBody: {
+    id: "app.platformServiceAccounts.detail.refreshErrorBody",
+    defaultMessage:
+      "The details shown may be out of date. Retry to load the latest values.",
+    description:
+      "Body of the inline alert when a refresh of an already loaded account fails.",
+  },
+  deniedTitle: {
+    id: "app.platformServiceAccounts.detail.deniedTitle",
+    defaultMessage: "You cannot view this platform service account",
+    description: "Title of the detail page when the API refuses with 403.",
+  },
   retry: {
     id: "app.platformServiceAccounts.detail.retry",
     defaultMessage: "Retry",
@@ -407,6 +425,20 @@ export const platformServiceAccountGatewaysMessages = defineMessages({
     defaultMessage:
       "{accountName} is the only owner of {count, plural, one {# gateway} other {# gateways}}",
     description: "Title of the info alert about sole gateway ownership.",
+  },
+  soleOwnerLoadError: {
+    id: "app.platformServiceAccounts.gateways.soleOwnerLoadError",
+    defaultMessage:
+      "Could not check whether {accountName} is the only owner of a gateway",
+    description:
+      "Title of the inline warning when the sole-owner gateway check fails.",
+  },
+  soleOwnerLoadErrorBody: {
+    id: "app.platformServiceAccounts.gateways.soleOwnerLoadErrorBody",
+    defaultMessage:
+      "Retry to see whether any gateway depends on this account as its only owner. Delete runs this check again and does not continue until it succeeds.",
+    description:
+      "Body of the inline warning when the sole-owner gateway check fails.",
   },
   soleOwnerBody: {
     id: "app.platformServiceAccounts.gateways.soleOwnerBody",

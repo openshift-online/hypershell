@@ -87,8 +87,14 @@ const initialListState: PlatformServiceAccountListRequest = {
   ...defaultPlatformServiceAccountListRequest,
 };
 
-function Harness({ isPlatformAdmin }: { isPlatformAdmin: boolean }) {
-  const [listState, setListState] = useState(initialListState);
+function Harness({
+  initial,
+  isPlatformAdmin,
+}: {
+  initial: PlatformServiceAccountListRequest;
+  isPlatformAdmin: boolean;
+}) {
+  const [listState, setListState] = useState(initial);
   return (
     <PlatformServiceAccountsPage
       detailHref={(id) => `/platform-service-accounts/${id}`}
@@ -112,14 +118,22 @@ function LocationProbe() {
   );
 }
 
-function renderPage({ isPlatformAdmin = false } = {}) {
+function renderPage({
+  isPlatformAdmin = false,
+  listState = initialListState,
+}: {
+  isPlatformAdmin?: boolean;
+  listState?: PlatformServiceAccountListRequest;
+} = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createMemoryRouter(
     [
       {
-        element: <Harness isPlatformAdmin={isPlatformAdmin} />,
+        element: (
+          <Harness initial={listState} isPlatformAdmin={isPlatformAdmin} />
+        ),
         path: "/platform-service-accounts",
       },
       { element: <LocationProbe />, path: "/platform-service-accounts/:id" },
@@ -345,6 +359,71 @@ describe("PlatformServiceAccountsPage", () => {
     });
   });
 
+  // Verifies: WEB-PSA-06.04, WEB-PSA-23
+  it("keeps the toolbar while filters clear and focuses search", async () => {
+    renderPage();
+    await screen.findByRole("grid");
+    operations.listPlatformServiceAccounts.mockResolvedValue(page([]));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Filter by status" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Deleting" }));
+    await screen.findByRole("heading", {
+      name: "No platform service accounts match",
+    });
+    // The unfiltered request stays in flight, so the earlier empty result is
+    // still on screen.
+    operations.listPlatformServiceAccounts.mockReturnValue(
+      new Promise(() => undefined),
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("group", { name: "Active filters" })).getByRole(
+        "button",
+        { name: "Clear all filters" },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(lastListRequest().status).toBeUndefined();
+    });
+    expect(
+      screen.queryByRole("heading", {
+        name: "No platform service accounts yet",
+      }),
+    ).toBeNull();
+    const search = screen.getByLabelText(
+      "Search by name, client ID, or subject",
+    );
+    await waitFor(() => {
+      expect(document.activeElement).toBe(search);
+    });
+  });
+
+  // Verifies: WEB-PSA-06.05
+  it("moves a page after the last page to the last page", async () => {
+    operations.listPlatformServiceAccounts.mockImplementation(
+      (request: PlatformServiceAccountListRequest) =>
+        Promise.resolve(
+          request.page === 1
+            ? page([account()], 1)
+            : { items: [], page: request.page, size: 20, total: 1 },
+        ),
+    );
+    renderPage({ listState: { ...initialListState, page: 9 } });
+
+    const table = await screen.findByRole("grid", {
+      name: "Platform service accounts",
+    });
+    expect(within(table).getByRole("link", { name: "fleet-bot" })).toBeTruthy();
+    expect(listRequests().map((request) => request.page)).toEqual([9, 1]);
+    expect(
+      screen.queryByRole("heading", {
+        name: "No platform service accounts yet",
+      }),
+    ).toBeNull();
+  });
+
   it("shows the loading state", () => {
     operations.listPlatformServiceAccounts.mockReturnValue(
       new Promise(() => undefined),
@@ -427,6 +506,40 @@ describe("PlatformServiceAccountsPage", () => {
         "It can get tokens again with its existing client secret.",
       ),
     ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-14
+  it("reports each of two quick Enable actions", async () => {
+    operations.listPlatformServiceAccounts.mockResolvedValue(
+      page([
+        account({ name: "payments-ci", status: "disabled" }),
+        account({ id: "psa-2", name: "release-bot", status: "disabled" }),
+      ]),
+    );
+    let resolveFirst: (value: unknown) => void = () => undefined;
+    operations.enablePlatformServiceAccount
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({
+        account: account({ id: "psa-2", name: "release-bot" }),
+        outcome: "applied",
+      });
+    renderPage();
+
+    await openRowMenu("payments-ci");
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
+    await openRowMenu("release-bot");
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
+    expect(await screen.findByText("release-bot is enabled")).toBeTruthy();
+
+    resolveFirst({
+      account: account({ name: "payments-ci" }),
+      outcome: "applied",
+    });
+    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
   });
 
   it("opens the Owners tab from Manage owners", async () => {

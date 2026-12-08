@@ -15,6 +15,9 @@ Mockup: specs/web-console/mockups/platform-service-accounts/platform-service-acc
 Mockup source: kdoberst/hypershell branch mockups/platform-service-accounts
 ```
 
+- **Collection:** Default, Platform admin, Empty, Filtered empty, Loading, Load error, No access, Create, Create validation error, Create API error, Secret after create, Edit, Edit validation error, Regenerate secret, Regenerated secret, Disable, Enabled, Delete, Delete with gateway access, Delete blocked, Deleted.
+- **Detail:** Details, Owners, Gateways, Last owner, Add owner, Remove owner, Gateways empty, Disabled, Provisioning, Applying change, Loading, Not found, Delete blocked.
+
 ---
 
 ## Purpose
@@ -131,7 +134,7 @@ The console SHALL omit parameters that equal their default. It SHALL replace an 
 
 The detail page SHALL keep the selected tab in the validated `tab` search parameter with the values `details`, `owners`, and `gateways`. A missing or invalid value SHALL select Details. Refresh and browser Back and Forward SHALL restore the selection.
 
-The detail page breadcrumb SHALL have the collection page as its parent and the account name as the current item. While the account loads, and when it is not found, the current item SHALL name that state instead.
+The detail page breadcrumb SHALL have the collection page as its parent and the account name as the current item. While the account loads, and when it is not found, the current item SHALL name that state instead. When the account fails to load for any other reason, the current item SHALL be the generic "Platform service account" label, never the loading text.
 
 #### Scenario: WEB-PSA-02.01 -- Collection state survives a shared URL
 
@@ -259,6 +262,10 @@ The collection page SHALL present these states (`foundations/state-coverage.md`,
 
 Empty states SHALL use the small variant without an icon, to match the shared resource table. Retained rows SHALL stay visible while a later page, sort, or filter request is in flight.
 
+The page SHALL choose the Empty state only from a settled, unfiltered response whose `total` is 0. Rows retained from an earlier request, and a search that is still waiting for its debounce, SHALL NOT switch the page to the Empty state, so the toolbar and the control that has focus stay in place. After clear-all-filters, focus SHALL move to the search input.
+
+When a page after the last page returns no rows and `total` is greater than 0 (for example after the last row of the last page is deleted, or from a shared URL with a large `page`), the page SHALL replace the URL state with the last page instead of showing an empty table.
+
 #### Scenario: WEB-PSA-06.01 -- First-use empty state offers create
 
 - GIVEN a gateway creator who owns no platform service accounts
@@ -278,6 +285,19 @@ Empty states SHALL use the small variant without an icon, to match the shared re
 - WHEN the page renders
 - THEN an inline danger alert SHALL appear with a retry action
 - AND choosing retry SHALL request the list again
+
+#### Scenario: WEB-PSA-06.04 -- Clearing filters does not show the first-use state
+
+- GIVEN a cost center filter returns no accounts and the user owns other accounts
+- WHEN the user chooses clear all filters
+- THEN the page SHALL keep the toolbar until the unfiltered list arrives
+- AND it SHALL NOT show the first-use empty state
+
+#### Scenario: WEB-PSA-06.05 -- A page after the last page moves to the last page
+
+- GIVEN the user opens the collection page with `page=9` and the user has 20 accounts
+- WHEN the API returns no rows and a `total` of 20
+- THEN the page SHALL show page 1 with the 20 accounts
 
 ---
 
@@ -561,7 +581,7 @@ The confirm action SHALL use the danger treatment and SHALL name the action. Can
 
 Disable SHALL open a small confirmation modal that names the account. It SHALL state that a disabled account cannot get new tokens, that tokens issued earlier keep working on gateways until they expire, that its gateways keep running, and that its owners, gateway access, and client secret stay unchanged so it can be enabled again without a new secret (PLAT-PSA-12). Disable is reversible, so the confirm action SHALL use the primary treatment, not the danger treatment, and SHALL name the action.
 
-Enable SHALL run without a confirmation.
+Enable SHALL run without a confirmation. Each Enable SHALL report its own result, also when the user enables a second account before the first request completes.
 
 For both operations, the console SHALL map responses as follows:
 
@@ -688,8 +708,11 @@ The page SHALL present these states:
 | --- | --- | --- |
 | Loading | The account request is in flight | A heading skeleton with a screen reader label, and a named spinner in the body |
 | Not found | The account request returns `404` | A full-page empty state that says the account may have been deleted or the user may not be one of its owners, that only owners and platform admins can see a platform service account, and that offers a link back to the collection page |
+| Denied | The account request returns `403` | A full-page state with the denied-operation message (WEB-PSA-22) and a link back to the collection page; no retry, because a `403` is not retried |
 | Load error | The account request fails otherwise | An inline danger alert with a retry action |
 | Access denied | WEB-PSA-01 | The permission gate's access-denied state |
+
+These full-page states apply only while no account data is loaded. When a background refetch fails after the account has loaded (for example the refetch after a regenerate, or the 5-second poll of a transitional account), the page SHALL keep the loaded account, its tabs, and any open dialog, and SHALL show an inline warning alert above the tabs: a retry action for a failure, or the not found text for a `404`. An open one-time secret dialog SHALL NOT close because of a refetch failure (WEB-PSA-11).
 
 #### Scenario: WEB-PSA-16.01 -- Disabled account alert offers Enable
 
@@ -705,6 +728,13 @@ The page SHALL present these states:
 - AND the API returns `404`
 - THEN the page SHALL show the not found state with a link to the collection page
 - AND it SHALL NOT reveal whether the account exists
+
+#### Scenario: WEB-PSA-16.03 -- A failed refetch keeps the one-time secret dialog open
+
+- GIVEN the user regenerated the secret of `fleet-bot` on its detail page and the secret dialog is open
+- WHEN the detail refetch fails with `503`
+- THEN the secret dialog SHALL stay open with the new secret
+- AND the page SHALL show an inline warning that the account could not be refreshed, with a retry action
 
 ---
 
@@ -856,6 +886,8 @@ The tab SHALL also request `GET .../gateways?sole_owner=true&size=20`. When its 
 
 When `total` is 0 and `hidden_count` is greater than 0, the tab SHALL NOT show the empty state. It SHALL show the hidden-count statement, which tells the user that a platform admin can give details (source: this requirement's empty-state condition and PLAT-PSA-19).
 
+When the sole-owner request fails, the tab SHALL show an inline warning alert with a retry action that says the console could not check whether the account is the only owner of a gateway. It SHALL NOT treat the failure as "no sole ownership".
+
 When `total` and `hidden_count` are both 0, the tab SHALL show a small empty state that says the account has no gateway access yet, that it can provision its own gateways, and that a gateway's owner or admin can grant it access to an existing gateway. The tab SHALL show loading, load error with retry, and refresh states like the other detail tabs.
 
 #### Scenario: WEB-PSA-20.01 -- Visible gateways and a hidden count
@@ -885,6 +917,12 @@ When `total` and `hidden_count` are both 0, the tab SHALL show a small empty sta
 - WHEN the user opens the Gateways tab
 - THEN the tab SHALL NOT show the "no gateway access" empty state
 - AND it SHALL state that the account has access to 2 gateways the user cannot view and that a platform admin can give details
+
+#### Scenario: WEB-PSA-20.05 -- Sole-owner check failure is shown
+
+- GIVEN the gateways request succeeds and the sole-owner request fails with `503`
+- WHEN the user opens the Gateways tab
+- THEN the tab SHALL show a warning that it could not check sole ownership, with a retry action
 
 ---
 

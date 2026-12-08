@@ -34,6 +34,11 @@ export function usePlatformServiceAccountOperations() {
  * One page of the account list (WEB-PSA-04/05/21): server-side search,
  * filters, sort, and paging; previous rows stay while the next page loads;
  * transitional rows poll every 5 seconds while the document is visible.
+ *
+ * Returns the query and the debounced request it runs. While
+ * `query.isPlaceholderData` is false, `query.data` is the result of that
+ * request, so the page can tell a filtered empty result from an empty
+ * collection even while the URL state has already moved on.
  */
 export function usePlatformServiceAccountList(
   request: PlatformServiceAccountListRequest,
@@ -53,7 +58,7 @@ export function usePlatformServiceAccountList(
     costCenter,
     search,
   };
-  return useQuery({
+  const query = useQuery({
     enabled,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
@@ -68,4 +73,5 @@ export function usePlatformServiceAccountList(
     refetchIntervalInBackground: false,
     retry: retryPlatformServiceAccountQuery,
   });
+  return { query, request: effectiveRequest };
 }
