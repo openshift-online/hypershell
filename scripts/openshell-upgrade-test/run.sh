@@ -19,9 +19,11 @@
 #   after         compare the state and exercise the fixtures
 #   current       upgrade the idle gateway with target_bundle=current
 #   reapply       force a reapply with a #token
+#   fresh         create a new gateway, provider and sandbox on the new stack
 #   report        write report.md (each step explained, its checks, the diffs),
 #                 comment.md (the PR comment) and report.html
-#   all           old, fixtures, before, pending, upgrade, after, current, reapply, report
+#   all           old, fixtures, before, pending, upgrade, after, current, reapply,
+#                 fresh, report
 #   cleanup       delete the fixtures and restore the original Deployments
 #   purge         cleanup, then remove the worktrees and the state directory
 #   osh <gateway> <openshell args...>    run the OpenShell CLI against a gateway
@@ -285,20 +287,33 @@ cmd_old() {
 
 # ------------------------------------------------------------- fixtures
 
-sandbox_exists() { osh "${GW_MAIN}" sandbox list 2>&1 | awk '{print $1}' | grep -qx "$1"; }
+sandbox_exists() { osh "${OSH_GW:-${GW_MAIN}}" sandbox list 2>&1 | awk '{print $1}' | grep -qx "$1"; }
 
-make_sandbox() { # make_sandbox <name> <create args...>
-  local name=$1
+make_sandbox() { # make_sandbox <name> <create args...>; on gateway OSH_GW or GW_MAIN
+  local name=$1 gw=${OSH_GW:-${GW_MAIN}}
   shift
   if ! sandbox_exists "${name}"; then
-    timeout 300 "${SELF}" osh "${GW_MAIN}" sandbox create --name "${name}" "$@" </dev/null 2>&1 | quiet | grep -i created >&2
+    timeout 300 "${SELF}" osh "${gw}" sandbox create --name "${name}" "$@" </dev/null 2>&1 | quiet | grep -i created >&2
   fi
   local i
   for i in $(seq 1 30); do
-    osh "${GW_MAIN}" sandbox exec -n "${name}" -- sh -c "echo marker-${name}-old > /sandbox/marker.txt" >/dev/null 2>&1 && return 0
+    osh "${gw}" sandbox exec -n "${name}" -- sh -c "echo marker-${name}-${MARKER_AGE:-old} > /sandbox/marker.txt" >/dev/null 2>&1 && return 0
     sleep 5
   done
   die "sandbox ${name} never accepted a command"
+}
+
+# make_provider <gateway>: the up-echo profile and the up-cred provider that
+# holds the echo secret. The profile file is written by the fixtures phase.
+make_provider() {
+  local gw=$1
+  osh "${gw}" provider list 2>&1 | awk '{print $1}' | grep -qx up-cred && return 0
+  # The CLI runs with the work directory as its current directory, in a
+  # container or locally, so a relative path works in both.
+  osh "${gw}" provider profile import --file up-echo.yaml 2>&1 | quiet >&2
+  osh "${gw}" provider create --name up-cred --type up-echo \
+    --credential "ECHO_PASSWORD=${ECHO_SECRET}" 2>&1 | quiet >&2
+  osh "${gw}" provider list 2>&1 | awk '{print $1}' | grep -qx up-cred
 }
 
 cmd_fixtures() {
@@ -366,15 +381,7 @@ endpoints:
 binaries:
   - /usr/bin/curl
 EOF
-  if ! osh "${GW_MAIN}" provider list 2>&1 | awk '{print $1}' | grep -qx up-cred; then
-    # The CLI runs with the work directory as its current directory, in a
-    # container or locally, so a relative path works in both.
-    osh "${GW_MAIN}" provider profile import --file up-echo.yaml 2>&1 | quiet >&2
-    osh "${GW_MAIN}" provider create --name up-cred --type up-echo \
-      --credential "ECHO_PASSWORD=${ECHO_SECRET}" 2>&1 | quiet >&2
-    osh "${GW_MAIN}" provider list 2>&1 | awk '{print $1}' | grep -qx up-cred \
-      || die "could not create the provider up-cred; see the CLI output above"
-  fi
+  make_provider "${GW_MAIN}" || die "could not create the provider up-cred; see the CLI output above"
 
   make_sandbox s-run --from "${SANDBOX_IMAGE_A}"
   make_sandbox s-stop --from "${SANDBOX_IMAGE_A}"
@@ -559,7 +566,7 @@ egress_checks() {
   code=$(egress_code "${sb}" "${UPGRADE_TEST_EGRESS_HOST}")
   check "${phase}" "${label} reaches ${UPGRADE_TEST_EGRESS_HOST} through its policy" \
     "$(reached "${code}"; echo $?)" "${sb}: HTTP ${code}"
-  code=$(osh "${GW_MAIN}" sandbox exec -n "${sb}" -- \
+  code=$(osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "${sb}" -- \
     curl -s -m 10 -o /dev/null -w '%{http_code}' "https://${UPGRADE_TEST_DENIED_HOST}/" 2>/dev/null | quiet | tail -1 | tr -dc '0-9')
   code=${code:-000}
   check "${phase}" "${label} is refused ${UPGRADE_TEST_DENIED_HOST}, which no policy allows" \
@@ -591,6 +598,55 @@ cmd_reapply() {
   check reapply "token forces a new Helm revision" "${ok}" "revisions ${rev0} -> $(helm_revisions "${ns}")"
   check reapply "reapply at the same version keeps the pod" \
     "$([[ "$(gateway_pod_uid "${ns}")" == "${uid0}" ]]; echo $?)" "${uid0}"
+}
+
+# A brand-new install on the upgraded stack: a gateway that never ran the old
+# version, a provider, and a sandbox that uses it.
+cmd_fresh() {
+  load_env
+  local start ok=1 ns out images gw=${GW_FRESH}
+  local OSH_GW=${GW_FRESH}   # the sandbox helpers act on this gateway
+  local MARKER_AGE=new       # and mark the workspace as written after the upgrade
+  start=${SECONDS}
+  if [[ -z "$(gwjson "${gw}")" ]]; then
+    api POST /gateways -d "$(jq -n --arg n "${gw}" --arg p "$(placement)" '{name:$n,placement:{selector:[$p]}}')" \
+      | jq -c '{name,namespace,reason}' >&2
+  fi
+  wait_gw "${gw}" ".phase==\"Running\" and .observed_generation==.generation and .gateway_version==\"$(ver "${NEW_TAG}")\"" 600 && ok=0
+  check fresh "new gateway comes up on the new version" "${ok}" \
+    "$((SECONDS - start))s, version $(gwfield "${gw}" .gateway_version)"
+  [[ ${ok} -eq 0 ]] || return 1
+  check fresh "new gateway was deployed by the new bundle" \
+    "$([[ "$(gwfield "${gw}" .deployed_bundle)" == "${NEW_BUNDLE}" ]]; echo $?)" "$(gwfield "${gw}" .deployed_bundle)"
+  ns=$(gwfield "${gw}" .namespace)
+  out=$(kubectl -n "${ns}" get pods -o json | jq -r '.items[] | select(.metadata.name|startswith("openshell-gateway-"))
+    | [.spec.containers[0].image, ([.status.containerStatuses[]?.restartCount]|add|tostring)] | @tsv' | head -1)
+  check fresh "new gateway pod runs the new image" \
+    "$([[ "${out}" == *":${NEW_TAG}"* ]]; echo $?)" "$(tr '\t' ' ' <<<"${out}") restarts"
+
+  make_provider "${gw}"
+  check fresh "provider with a stored credential can be created" "$?" "up-cred, profile up-echo"
+  make_sandbox s-fresh --from "${SANDBOX_IMAGE_B}" --provider up-cred
+  out=$(osh "${gw}" sandbox exec -n s-fresh -- cat /sandbox/marker.txt 2>&1 | quiet | tail -1)
+  check fresh "new sandbox runs and keeps a workspace file" \
+    "$([[ "${out}" == marker-s-fresh-new ]]; echo $?)" "${out}"
+  images=$(kubectl -n "${ns}-default" get pods -o json | jq -r '[.items[].spec.containers[].image | select(test("supervisor"))] | unique | join(",")')
+  check fresh "new sandbox runs the new supervisor" \
+    "$([[ -n "${images}" && "${images}" != *","* && "${images}" == *":${NEW_TAG}" ]]; echo $?)" "${images:-no supervisor pod}"
+  out=""
+  for _ in $(seq 1 30); do
+    out=$(osh "${gw}" sandbox exec -n s-fresh -- sh -c \
+      "curl -s -m 10 -H \"Authorization: Bearer \$ECHO_PASSWORD\" http://up-echo.${ECHO_NS}.svc.cluster.local:8080/" 2>&1 | quiet | tail -1)
+    [[ "${out}" == "auth=Bearer ${ECHO_SECRET}" ]] && break
+    sleep 5
+  done
+  check fresh "new sandbox gets the stored credential" "$([[ "${out}" == "auth=Bearer ${ECHO_SECRET}" ]]; echo $?)" "${out}"
+  out=$(osh "${gw}" sandbox exec -n s-fresh -- sh -c \
+    "case \"\$ECHO_PASSWORD\" in *${ECHO_SECRET}*) echo env=LEAKED ;; openshell:resolve:*) echo env=placeholder ;; *) echo env=other ;; esac" \
+    2>&1 | quiet | tail -1)
+  check fresh "sandbox sees only a placeholder" "$([[ "${out}" == env=placeholder ]]; echo $?)" "${out}"
+  allow_egress s-fresh
+  egress_checks fresh s-fresh "new sandbox"
 }
 
 # Checks of one phase as a Markdown table.
@@ -734,6 +790,20 @@ gateway pod must not restart, because nothing in it changed.
 
 $(checks_table reapply)
 
+## Step 7. Install from scratch on the new version
+
+Everything so far was born on the old version. A user who starts after the
+upgrade gets none of that history, so the test also creates gateway
+\`${GW_FRESH}\` on the new stack. On it, it creates the same credential provider
+and one sandbox, \`s-fresh\`, that uses it. The sandbox must run the new
+supervisor, get the credential injected, see only a placeholder, reach
+\`${UPGRADE_TEST_EGRESS_HOST}\` through its policy and be refused \`${UPGRADE_TEST_DENIED_HOST}\`.
+
+A failure here with steps 1 to 6 passing means the new version breaks new
+installs, not upgrades.
+
+$(checks_table fresh)
+
 ## Not covered by this test
 
 - The web console is not swapped.
@@ -789,14 +859,14 @@ cmd_report() {
 
 cmd_cleanup() {
   local n id ns namespaces=()
-  for n in "${GW_MAIN}" "${GW_IDLE}"; do
+  for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     id=$(gwfield "${n}" .id)
     [[ -n "${id}" ]] || continue
     ns=$(gwfield "${n}" .namespace)
     namespaces+=("${ns}" "${ns}-default")
     api DELETE "/gateways/${id}" >/dev/null
   done
-  for n in "${GW_MAIN}" "${GW_IDLE}"; do
+  for n in "${GW_MAIN}" "${GW_IDLE}" "${GW_FRESH}"; do
     for _ in $(seq 1 100); do [[ -z "$(gwjson "${n}")" ]] && break; sleep 3; done
     [[ -z "$(gwjson "${n}")" ]] || log "WARNING: gateway ${n} is still being deleted"
   done
@@ -977,10 +1047,11 @@ case "${phase}" in
   after) cmd_after ;;
   current) cmd_current ;;
   reapply) cmd_reapply ;;
+  fresh) cmd_fresh ;;
   report) cmd_report ;;
   all)
     cmd_doctor || die "doctor found problems; fix them before the test changes anything"
-    for p in old fixtures before pending upgrade after current reapply; do
+    for p in old fixtures before pending upgrade after current reapply fresh; do
       log "=== ${p}"
       "${SELF}" "${p}" || die "phase ${p} stopped; fix the cause and continue from ${p}"
     done
@@ -992,5 +1063,5 @@ case "${phase}" in
   db-dump) db_dump "$@" ;;
   probe-loop) cmd_probe_loop ;;
   status) gateways_table ;;
-  *) sed -n '2,31p' "${BASH_SOURCE[0]}"; exit 2 ;;
+  *) sed -n '2,33p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac

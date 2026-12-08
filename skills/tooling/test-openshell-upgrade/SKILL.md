@@ -75,11 +75,15 @@ opt-in job `OpenShell upgrade (opt-in)` in `.github/workflows/e2e.yml`.
 5. The job waits for the OpenShift e2e job, so the two never share the
    environment. It then runs `doctor`, `build` and `all` with
    `UPGRADE_TEST_PR_ENV` set, and restores the PR's Deployments at the end.
-6. Read the result. The job keeps one comment on the PR up to date: the
+6. Read the result. `publish.sh` keeps one comment on the PR up to date: the
    verdict, a line per step, and what a reviewer must judge (new migrations,
-   new gateway settings, failures). The full report is in the job summary, and
-   `report.html` in the `openshell-upgrade-test-<number>` artifact adds a
-   timeline of the client probes. Judge it as step 4 says.
+   new gateway settings, failures). `report.html`, which adds a timeline of the
+   client probes, is stored as an artifact on a closed issue titled
+   "OpenShell upgrade report for PR #<number>", because a PR cannot show one.
+   The comment's "HTML report" row links to it; select **Preview** there,
+   signed in. Each run updates the same artifact. The job summary and the
+   `openshell-upgrade-test-<number>` run artifact hold the same reports. Judge
+   it as step 4 says.
 
 The job takes the base from `UPGRADE_TEST_BASE_REF` (`origin/main`). A push to
 the PR while the job runs cancels it; the restore step still runs.
@@ -130,6 +134,7 @@ cause and continue with the single phases from that one on.
 | `upgrade` | New stack rolled in while a CLI probe polls the gateway. | The waiting gateway upgrades by itself. Clients stay connected. A gateway with no target stays behind. |
 | `after` | State compared; stopped sandbox started; new sandbox created; egress tried from an old-supervisor and a new-supervisor sandbox; old CLI used. | Data, secrets, database, credentials and egress survive, and the policy still blocks what it does not allow. |
 | `current`, `reapply` | `target_bundle=current` on the idle gateway; a `#token` on the upgraded one. | The other two ways to ask for a deploy work. |
+| `fresh` | Gateway `up-fresh` created on the new stack, with the credential provider and sandbox `s-fresh`. | A new install works on the new version: new supervisor, credential injection, egress allowed and refused. |
 
 Done when `report.md` exists in the state directory. It explains each step, lists
 the checks with their evidence, and shows the config and database diffs. `report`
@@ -163,7 +168,9 @@ gateway `up-plain`, which was born on the old version:
 scripts/openshell-upgrade-test/run.sh osh up-plain <openshell arguments>
 ```
 
-Set `CLI_TAG=<tag>` to pick the CLI version. When a probe is worth keeping for
+Run the same probe on `up-fresh`, born on the new version, to tell an upgrade
+problem from a problem of the new version itself. Set `CLI_TAG=<tag>` to pick
+the CLI version. When a probe is worth keeping for
 every future upgrade, add it to `cmd_after` in `run.sh`.
 
 Done when each changed behavior has a probe result or a stated reason it cannot
