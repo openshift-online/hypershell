@@ -7953,9 +7953,9 @@ components:
           description: The client ID of the PlatformServiceAccount; absent for people
           type: string
         can_view_service_account:
-          description: True when the caller may read the PlatformServiceAccount (an
-            owner of the account, a platform admin, or the account itself); absent
-            for people
+          description: "True when the caller may read the PlatformServiceAccount (an\
+            \ owner of the account, a platform admin, or the account itself); absent\
+            \ for people"
           type: boolean
         granted_at:
           format: date-time
