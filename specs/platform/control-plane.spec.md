@@ -615,9 +615,11 @@ onto a `Gateway` the `Repository` does not own. This tenancy-via-ownership rule 
 specified canonically in [`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
 (SEC-RBAC-26) and [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md) (PLAT-CITR-10).
 `PlatformServiceAccount` is written through `PlatformServiceAccountService` on the same
-`Repository`-scoped terms, with an ADDITIONAL self-trust and ownership gate: every
-federated credential trusts only the reconciled `Repository`'s own repository, the
-account is federation-only, and its owners are the `Repository`'s `owners`
+`Repository`-scoped terms, with an ADDITIONAL gate: the import is the only writer of
+federated credentials, every federated credential trusts only the reconciled
+`Repository`'s own repository, the account has no client secret, its owners are the
+users its manifest lists in `spec.owners`, and the import never adopts an account it
+did not create
 ([`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
 SEC-RBAC-38, [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
 PLAT-PSA-27). The writer SHALL resolve each federated credential's `provider` to the

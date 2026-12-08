@@ -14,9 +14,9 @@ Current model:
 - **ManagedCluster** - a Kubernetes cluster whose control plane has registered into the platform (`oidc_subject`, `last_seen_at`; see [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)). Its self-declared, namespaced `capabilities` set is the source of truth for placement. It also carries a spoke-reported `health` verdict from the cluster's on-cluster self-check (see [`managed-cluster-self-healthcheck.spec.md`](./managed-cluster-self-healthcheck.spec.md), and PLAT-DATA-32 below), distinct from `last_seen_at` liveness and from the reconciler-owned `status`. It also tracks API server URL and a kubeconfig secret reference, which are informational: no component consumes `kubeconfig_secret`, because each control plane reconciles its own cluster with in-cluster credentials.
 - **Gateway** - an API gateway instance deployed onto a cluster within an API-assigned namespace. Its target cluster MAY be pinned explicitly through `cluster_id`, or left absent and late-bound to a matching `ManagedCluster` through a capability-label `placement` selector (see "Gateway Placement and Late Binding" below). Its PostgreSQL database is not modelled in the API: the control plane provisions one database and login role per gateway on the platform's gateway database server (see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md)). Its only user-writable fields are `name` (create and update), placement (create only), and the create-only `dedicated_route` request flag (see "Requirement: Gateway Dedicated Route Request Field", PLAT-DATA-26); TLS mode, service type, external DNS, image, OIDC, routing, and lifecycle phase are all control-plane-managed and read-only to users and to the GitOps import (see "Requirement: Gateway Field Ownership and Write Policy", PLAT-DATA-23).
 - **OpenShellGatewayServiceAccount** - a creator-bound automation identity for one Gateway. It stores an OpenShell role and non-secret Keycloak lifecycle metadata.
-- **PlatformServiceAccount** - a platform-wide automation identity that acts like a user: it calls the management API, creates and owns Gateways, and can be granted access to other Gateways. It stores non-secret Keycloak lifecycle metadata and a list of human owners. A federation-only account has no client secret and lists federated credentials that let matching CI act as it; a `Repository` can declare one in `.hypershell` (see [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md), PLAT-PSA-23 to PLAT-PSA-27).
+- **PlatformServiceAccount** - a platform-wide automation identity that acts like a user: it calls the management API, creates and owns Gateways, and can be granted access to other Gateways. It stores non-secret Keycloak lifecycle metadata and a list of human owners. Its origin sets how it authenticates: an account created over REST holds a client secret, and an account that a `Repository` declares in `.hypershell` has no client secret and lists federated credentials that let that repository's own CI act as it (see [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md), PLAT-PSA-23 to PLAT-PSA-27).
 - **AgentRuntime** - a scheduled autonomous AI agent, referencing a ManagedCluster, Gateway, and SandboxTemplate, and optionally a Repository. Owns exactly one AgentWorkspace and one or more SecretSources. An optional `selector` (a list of labels) turns the runtime into a repository scanner: it queries the referenced Repository for items carrying any selected label and fans out one sandbox per match.
-- **Repository** - a registered git repository (e.g. `https://github.com/openshift-online/hypershell`) paired with the provider credential HyperShell uses to reach it. The control-plane declarative-import reconciler discovers a `.hypershell/` directory in each registered Repository and renders the declarative HyperShell resources it finds into the API. Its optional `owners` list names the people responsible for the registration; they own the PlatformServiceAccounts the Repository declares.
+- **Repository** - a registered git repository (e.g. `https://github.com/openshift-online/hypershell`) paired with the provider credential HyperShell uses to reach it. The control-plane declarative-import reconciler discovers a `.hypershell/` directory in each registered Repository and renders the declarative HyperShell resources it finds into the API. Its normalized `url` is unique among Repositories. Registering a Repository gives the registrant no right on the resources it imports.
 - **SandboxTemplate** - reusable OCI image + filesystem/network/process policy for agent worker sandboxes.
 - **ProviderSpec** - reusable capability definition (inference, source_control, or knowledge) shared across ProviderBindings.
 - **ProviderBinding** - wires a ProviderSpec into an AgentWorkspace with workspace-specific credential and refresh configuration.
@@ -127,12 +127,6 @@ erDiagram
         time created_at
         time updated_at
         time deleted_at
-    }
-
-    RepositoryOwner {
-        string repository_id FK
-        string user_id FK "a human user"
-        time created_at
     }
 
 
@@ -283,7 +277,6 @@ erDiagram
     SandboxTemplate ||--o{ AgentRuntime : "sandbox_for"
     Repository ||--o{ AgentRuntime : "scanned_by"
     SecretSource |o--o{ Repository : "authenticates"
-    Repository ||--o{ RepositoryOwner : "owned_by"
     AgentRuntime ||--|| AgentWorkspace : "owns"
     AgentRuntime ||--o{ SecretSource : "declares"
     Gateway ||--o{ AgentWorkspace : "hosts"
@@ -1262,7 +1255,6 @@ Fields:
 | `secret_source_id` | string (FK, OPTIONAL) | OPTIONAL reference to a `SecretSource` holding the durable import credential material. A `Repository` MAY be registered with NO `secret_source_id`: a PUBLIC repository needs no credential and is read anonymously. When set, for a GitHub `Repository` the referenced material is the GitHub App PEM (plus `app_id` / `installation_id`), not a static installation token; the `RepositoryReconciler` mints the short-lived installation token from the PEM when it reads the subtree (see [`agent-secret-late-binding.spec.md`](./agent-secret-late-binding.spec.md), "GitHub App Credentials via app-installation-token"). The abstract secret model keeps material in a backend, not in the database |
 | `default_branch` | string | Branch the import process reads when none is otherwise specified |
 | `import_path` | string | Directory within the repository to import (default `.hypershell`) |
-| `owners` | array of strings (OPTIONAL) | Usernames of the human users responsible for this registration: 1 to 20 distinct entries when set. They are the owners of every `PlatformServiceAccount` this `Repository` imports (PLAT-PSA-27). Default: empty |
 | `status` | string | Registration/import health |
 
 `provider` SHALL be validated against the supported provider set. `secret_source_id`
@@ -1276,18 +1268,22 @@ repository, which the `RepositoryReconciler` reads anonymously (see
 Reconciliation", and the resolver note in "Requirement: Declarative `.hypershell`
 Import" below).
 
-`owners` SHALL accept only usernames of human users that exist in the Keycloak realm
-directory; the API server SHALL resolve each one as a PlatformServiceAccount owner add
-by username does (`platform-service-accounts.spec.md`, PLAT-PSA-22), and SHALL reject
-the write with `400 Bad Request` for the username of a PlatformServiceAccount account
-user, `404 Not Found` for an unknown username, and `400 Bad Request` for more than 20
-entries or a duplicate. Responses SHALL return `owners` as usernames. Only a
-`platform:admin` or a current owner of the `Repository` SHALL set or change `owners`
-(`security/rbac-enforcement.spec.md`, SEC-RBAC-38), and the API server SHALL reject
-any other change of `owners` with `403 Forbidden`. On create, a caller who is not a
-`platform:admin` SHALL list themself in `owners` when they set it, or the API server
-SHALL reject the create with `403 Forbidden`. A `Repository` with no owners imports every
-importable Kind except `PlatformServiceAccount`.
+**Unique URL.** The API server SHALL normalize `url` before it stores or compares it:
+it SHALL lowercase the scheme and the host, remove a trailing `/`, and remove a
+trailing `.git` from the path. Two `Repository` records SHALL NOT have the same
+normalized `url`, compared ASCII case-insensitively. A create, or an update of `url`,
+that would give a second record the same normalized `url` SHALL return
+`409 Conflict` with the code `repository_url_conflict` and SHALL change nothing. The
+repository path that the PlatformServiceAccount self-trust check uses is the path of
+the normalized `url` (`platform-service-accounts.spec.md`, PLAT-PSA-27). When
+records with the same normalized `url` exist from before this rule, the API server
+SHALL keep them, and the `RepositoryReconciler` SHALL import no
+`PlatformServiceAccount` from any of them until only one remains.
+
+**No rights from registration.** Registering or updating a `Repository` SHALL give the
+caller no right on the resources that the `Repository` imports. In particular, the
+owners of an imported `PlatformServiceAccount` come only from its manifest
+(PLAT-PSA-27).
 
 `SecretSource` ownership is UNCHANGED by this optionality: a `SecretSource` stays
 owned by its `agent_runtime_id` and `agent_runtime_id` stays required (see
@@ -1326,13 +1322,12 @@ way to support an anonymous public read.
 - THEN the API server SHALL reject the request with 409
 - AND the response SHALL identify the blocking `AgentRuntime`
 
-#### Scenario: PLAT-DATA-10.05 -- Register a Repository with owners
+#### Scenario: PLAT-DATA-10.05 -- A repository URL can be registered once
 
-- GIVEN user-a holds `gateway:creator` and `jsell-rh` is a user in the realm directory
-- WHEN user-a creates a `Repository` with `owners` `[user-a, jsell-rh]`
-- THEN the `Repository` SHALL be created with those two owners
-- AND a create by user-a with `owners` `[jsell-rh]` only SHALL be rejected with 403
-- AND an update of `owners` by a caller who is neither an owner nor a `platform:admin` SHALL be rejected with 403
+- GIVEN a `Repository` with `url` `https://github.com/openshift-online/hypershell`
+- WHEN a caller creates a `Repository` with `url` `https://GitHub.com/OpenShift-Online/HyperShell.git/`
+- THEN the API server SHALL return `409 Conflict` with `repository_url_conflict`
+- AND no second `Repository` SHALL be created
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the
@@ -1378,7 +1373,8 @@ The Kinds the `RepositoryReconciler` imports are defined here canonically as the
 **importable Kinds**, exactly nine: `AgentRuntime`, `SandboxTemplate`, `ProviderSpec`,
 `ProviderBinding`, `InferenceRoute`, `SecretSource`, `Gateway`, `CITrust`, and
 `PlatformServiceAccount`.
-These are the declarable HyperShell Kinds a `.hypershell` root MAY contain. They are
+These are the declarable HyperShell Kinds a `.hypershell` root MAY contain. Except
+for `PlatformServiceAccount`, which only the import writes (PLAT-PSA-26), they are
 a SUBSET of the Kinds `hsctl apply` accepts: `hsctl apply` also accepts
 platform-admin Kinds (for example `ManagedCluster`, `Role`, and `RoleBinding`) that
 are NOT importable through a `Repository`. `Repository` itself is also explicitly
@@ -1399,9 +1395,12 @@ not a per-repository declaration, so a `.hypershell` root MAY reference a `CIPro
 by name from a `CITrust` or a federated credential but SHALL NOT declare one.
 
 `PlatformServiceAccount` is importable so a repository can declare its own CI identity:
-a federation-only account whose federated credentials trust only that same repository,
-owned by the `Repository`'s `owners` ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
-PLAT-PSA-26 and PLAT-PSA-27, `security/rbac-enforcement.spec.md` SEC-RBAC-38). Unlike
+an account with no client secret whose federated credentials trust only that same
+repository, owned by the users that its manifest lists in `spec.owners`
+([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+PLAT-PSA-24, PLAT-PSA-26, and PLAT-PSA-27, `security/rbac-enforcement.spec.md`
+SEC-RBAC-38). The import is the only writer of federated credentials: no REST, gRPC
+user, or `hsctl apply` write can set them. Unlike
 the other importable Kinds it is a `/v1` resource, not an ext resource; the import
 writes it through its own gRPC write path, and the API server provisions it as for a
 REST create.
@@ -1584,10 +1583,10 @@ found in the repository.
 
 #### Scenario: PLAT-DATA-11.07 -- PlatformServiceAccount Is Imported as a Self-Trusting CI Identity
 
-- GIVEN a `Repository` with `url` `https://github.com/openshift-online/hypershell` and at least one owner
-- AND its `.hypershell` root declares a federation-only `PlatformServiceAccount` whose federated credential references the `github-actions` `CIProvider` by name and trusts `repository: openshift-online/hypershell`
+- GIVEN a `Repository` with `url` `https://github.com/openshift-online/hypershell`
+- AND its `.hypershell` root declares a `PlatformServiceAccount` with `spec.owners` `[jsell-rh]` whose federated credential references the `github-actions` `CIProvider` by name and trusts `repository: openshift-online/hypershell`
 - WHEN the control-plane import reconciler runs
-- THEN it SHALL upsert the account owned by the `Repository` (`repository_id` set server-side), with the `Repository`'s owners as its owners
+- THEN it SHALL upsert the account owned by the `Repository` (`repository_id` set server-side), with `jsell-rh` as its only owner and no client secret
 - AND the importer SHALL NOT log `ignoring non-importable kind kind=PlatformServiceAccount`
 - AND a declared account whose credential trusts a different repository SHALL be refused (PLAT-PSA-27)
 
@@ -2081,6 +2080,8 @@ The control plane realizes a `CIProvider` as a validation-only OIDC identity pro
 
 `CIProvider.idp_alias` is the desired (spec) alias to adopt; `CIProvider.status.idp_alias` SHALL surface the Keycloak IdP alias the control plane actually created or adopted (e.g. `github-actions`, `gitlab-ci`). When `idp_alias` is set, `status.idp_alias` SHALL equal it once the IdP is realized; when `idp_alias` is unset, `status.idp_alias` SHALL carry the derived alias.
 
+`CIProvider.status.conditions` SHALL be a read-only list of conditions that the control plane writes. Each condition SHALL have `type`, `status` (`True`, `False`, or `Unknown`), `reason`, `message`, and `last_transition_time`, and the list SHALL hold at most one condition of each `type`. The control plane SHALL write the `BrokerOnlyExchange` condition ([`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md), PLAT-CITR-21). A condition SHALL NOT contain a secret or a token.
+
 #### Scenario: PLAT-DATA-24.01 -- CIProvider Referenced by Multiple CITrusts
 
 - GIVEN a `CIProvider` named `github-actions`
@@ -2124,20 +2125,22 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 
 | Forge | Required | Optional (tighter) |
 |---|---|---|
-| `github` | `repository` (`owner/name`) | `ref`, `environment`, `workflow_ref` |
+| `github` | `repository` (`owner/name`) | `ref`, `environment`, `workflow_ref`, `ref_protected` |
 | `gitlab` | `project_path` (`group/project`) | `ref`, `ref_protected`, `environment` |
 | `forgejo` | `repository` | `ref` |
 
-The same matcher is the `subject` of a PlatformServiceAccount federated credential
-(`platform-service-accounts.spec.md`, PLAT-PSA-24).
+The same matcher, with the same keys, is the `subject` of a PlatformServiceAccount
+federated credential (`platform-service-accounts.spec.md`, PLAT-PSA-24).
 
 **Claim matching.** A CI token SHALL match a `subject` only when every key the
 `subject` sets equals the token claim of the same meaning: `repository`,
 `project_path`, `ref`, and `environment` the claims of those names; `workflow_ref` the
 GitHub `job_workflow_ref` claim (for example
 `openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main`); and
-`ref_protected` the GitLab `ref_protected` claim (`true` or `false`). Comparison SHALL
-be exact and case-sensitive. A key the `subject` sets that the token lacks SHALL NOT
+`ref_protected` the `ref_protected` claim of GitHub and GitLab. `ref_protected` is a
+boolean: `true` requires the claim to be `true`, and `false` requires it to be
+`false`; the claim's string form `"true"` or `"false"` SHALL compare as the boolean.
+Comparison of the other keys SHALL be exact and case-sensitive. A key the `subject` sets that the token lacks SHALL NOT
 match. A key the `subject` does not set SHALL NOT restrict the match. The CI token
 broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) and the compiled Keycloak predicate
 SHALL apply this one rule.
@@ -2168,6 +2171,13 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 - GIVEN a caller whose rights on the target `Gateway` are below `role`
 - WHEN the caller creates a `CITrust` requesting that `role`
 - THEN the API server SHALL reject the request with 403
+
+#### Scenario: PLAT-DATA-25.04 -- Tighter GitHub matchers
+
+- GIVEN a `github` `subject` with `repository: openshift-online/hypershell`, `workflow_ref: openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main`, and `ref_protected: true`
+- WHEN a CI token of that repository carries that `job_workflow_ref` and `ref_protected` `"true"`
+- THEN the token SHALL match
+- AND a token of the same repository with another `job_workflow_ref`, or with `ref_protected` `"false"`, SHALL NOT match
 
 ---
 
@@ -2547,6 +2557,7 @@ their contract is in [`hsctl-extension-commands.spec.md`](hsctl-extension-comman
 | `SandboxTemplate` | `name`, `image`, `name_prefix`, `policy` | 🔲 planned |
 | `ProviderSpec` | `name`, `category`, `capability`, `profile` | 🔲 planned |
 | `Repository` | `name`, `url`, `provider`, `secret_source_id`, `default_branch`, `import_path` | 🔲 planned |
+| `PlatformServiceAccount` | None | Refused before any request: only the `.hypershell` import writes this Kind ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md), PLAT-PSA-26) |
 
 #### `-f` - File or Directory
 

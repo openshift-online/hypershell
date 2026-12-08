@@ -50,10 +50,6 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_SERVICE_ACCOUNT` | variable | no | `fullsend-hosted` | PlatformServiceAccount the run acts as through the CI token broker (SDLC-HOST-08) |
 | `FULLSEND_CI_PROVIDER` | variable | no | `github-actions` | `CIProvider` name the workflow sends to the CI token broker |
 | `FULLSEND_FLEET_AUDIENCE` | variable | no | `openshell-fleet` | Audience the workflow requests for the job's GitHub OIDC token; it equals the `CIProvider` audience |
-| `FULLSEND_KEYCLOAK_URL` | variable | no | `https://keycloak.hyp0.infra.hypershell.app` | Platform Keycloak of the direct exchange that the transitional fallback and the telemetry push use (PLAT-CITT-01) |
-| `FULLSEND_REALM` | variable | no | `hypershell` | Keycloak realm of that direct exchange |
-| `FULLSEND_REQUESTER_CLIENT` | variable | no | `ci-federation` | Keycloak client of that direct exchange |
-| `FULLSEND_IDP_ALIAS` | variable | no | `github-actions` | Keycloak identity provider alias of that direct exchange |
 | `FULLSEND_GATEWAY_PLACEMENT` | variable | no | `network/public,provider/ibm` | Comma-separated capability labels the gateway's cluster must advertise (placement selector, SDLC-HOST-08) |
 | `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | variable | no | `runtime/kata` | Comma-separated capability labels the gateway's cluster must not advertise (placement `excludedSelector`); `none` sends no exclusion |
 | `FULLSEND_TELEMETRY_URL` | variable | no | `https://otlp.hyp0.infra.hypershell.app/v1/metrics` | OTLP/HTTP endpoint that receives the workflow's `sdlc_*` agent metrics (SDLC-AGT-18); `none` disables the push |
@@ -340,12 +336,12 @@ pull request's author.
 ### Requirement: SDLC-HOST-08 -- Disposable gateway per run
 
 For each run with a non-empty agent set, the workflow SHALL act as the
-federation-only PlatformServiceAccount named by `FULLSEND_SERVICE_ACCOUNT`
+imported PlatformServiceAccount named by `FULLSEND_SERVICE_ACCOUNT`
 (default `fullsend-hosted`) and SHALL hold no stored secret. This repository
-declares that account in its `.hypershell` root (PLAT-PSA-27). Its one federated
-credential trusts only this repository, the `fullsend` GitHub environment, and
-the default-branch revision of `.github/workflows/fullsend.yml`
-(`workflow_ref`).
+declares that account in its `.hypershell` root, with its owners in
+`spec.owners` (PLAT-PSA-26, PLAT-PSA-27). Its one federated credential trusts
+only this repository, the `fullsend` GitHub environment, and the default-branch
+revision of `.github/workflows/fullsend.yml` (`workflow_ref`).
 
 The workflow SHALL:
 
@@ -369,11 +365,10 @@ The workflow SHALL request deletion of the gateway whenever one was created,
 regardless of agent outcome, with a management token from the broker. Gateway
 names SHALL be unique per run. The gateway endpoint SHALL be given to Fullsend
 as a remote OpenShell gateway, so the runner hosts no local sandbox runtime.
-When the broker refuses a token request with `401` or `403`, the workflow SHALL
-fail the run before it creates a gateway, and SHALL report that the account is
-disabled or does not trust the run. The direct Keycloak exchange that the
-workflow may use while the broker is not deployed is defined in
-`ci-trust-ext-api.transitional.spec.md` (PLAT-CITT-01).
+When the broker refuses a token request with `403`, the workflow SHALL fail
+the run before it creates a gateway, and SHALL report that the account is
+disabled or does not trust the run. The workflow SHALL NOT send a CI token to a
+Keycloak token endpoint (PLAT-CITR-22).
 
 #### Scenario: SDLC-HOST-08.01 -- Gateway removed after failure
 

@@ -585,9 +585,11 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   `PlatformServiceAccount`, PLAT-PSA-27): a registered control-plane identity MAY list
   and get the accounts owned by the `Repository` it is reconciling. Its create, update,
   and delete SHALL be authorized ONLY for the control-plane identity on the
-  `Repository`-scoped import terms below, with the additional self-trust and ownership
-  gate of SEC-RBAC-38, and SHALL be denied for every user caller. Users manage
-  PlatformServiceAccounts over HTTP (`platform/platform-service-accounts.spec.md`).
+  `Repository`-scoped import terms below, with the additional gate of SEC-RBAC-38, and
+  SHALL return `PermissionDenied` for every user caller, including a `platform:admin`.
+  It is the only write path that sets federated credentials. Users manage
+  REST-created PlatformServiceAccounts over HTTP
+  (`platform/platform-service-accounts.spec.md`).
 - With authentication on -- every deployment, because enforcement follows
   authentication (SEC-RBAC-14) -- an unauthenticated call reaches no `hypershell.v1`
   method.
@@ -627,7 +629,7 @@ SHALL be authorized for the control-plane identity and SHALL remain denied for e
 other caller. `CITrust` additionally requires the per-gateway tenancy gate of
 SEC-RBAC-26 on the import path: an import-marked `CITrust` write is authorized only when
 the referenced `Gateway` is owned by the same reconciled `Repository`.
-`PlatformServiceAccount` additionally requires the self-trust and ownership gate of
+`PlatformServiceAccount` additionally requires the import-only, self-trust, and no-adoption gate of
 SEC-RBAC-38. `Repository`
 is NOT an import-write kind: the import reconciler reconciles the `Repository` Kind but
 SHALL NEVER upsert `Repository` resources discovered in an import (it is excluded from
@@ -2494,48 +2496,57 @@ NOT change what `platform:admin` can do.
 - WHEN user A calls gRPC `ListGateways`
 - THEN the call SHALL fail with `PermissionDenied`
 
-### Requirement: SEC-RBAC-38 -- Imported PlatformServiceAccount Self-Trust and Repository Owners
+### Requirement: SEC-RBAC-38 -- Imported PlatformServiceAccounts: Import-Only Federation, Self-Trust, and Manifest Owners
 
-An import-marked `PlatformServiceAccount` create or update by the control-plane import
-identity (SEC-RBAC-09) SHALL be authorized ONLY when all of these hold, and SHALL be
-refused otherwise:
+Only the repository can consent that its CI acts as a PlatformServiceAccount, through a
+declaration in its own `.hypershell` root. The API server SHALL enforce these rules
+(`platform/platform-service-accounts.spec.md`, PLAT-PSA-23 to PLAT-PSA-27):
 
-1. **Self-trust.** Every federated credential of the account trusts the reconciled
-   `Repository`'s own repository: `subject.repository` (forges `github` and `forgejo`)
-   or `subject.project_path` (forge `gitlab`) equals the path of `Repository.url`
-   without the leading `/` and a trailing `.git`, compared ASCII case-insensitively,
-   and the referenced `CIProvider`'s `forge` equals the `Repository`'s `provider`
-   (`platform/platform-service-accounts.spec.md`, PLAT-PSA-27). A repository can never
-   create an identity that another repository's CI can use.
-2. **Federation-only.** The account has `client_secret_enabled` `false`. The import
-   has no channel to deliver a client secret.
-3. **Owners from the registration.** The account's owners are the `owners` of the
-   reconciled `Repository` (PLAT-DATA-10), and that list is not empty. The import
-   SHALL NOT take owners from the manifest.
-4. **Ownership mark.** The account is new, or is already owned by the same
-   `Repository` (same `repository_id`). An account created over REST or `hsctl`, or
-   owned by another `Repository`, SHALL NOT be written.
+1. **Federated credentials are import-only.** Only an import-marked
+   `PlatformServiceAccount` create or update by the control-plane import identity
+   (SEC-RBAC-09) SHALL set or change `federated_credentials`. Every other write that
+   sets or changes them SHALL be refused for every caller, including a
+   `platform:admin`, the account owners, and the account itself: over REST with
+   `403 Forbidden` and `federated_credentials_import_only`, over gRPC with
+   `PermissionDenied`, and in `hsctl apply` before any request (PLAT-PSA-24,
+   PLAT-PSA-26).
+2. **Self-trust.** An import-marked create or update SHALL be authorized only when
+   every federated credential of the account trusts the reconciled `Repository`'s own
+   repository: `subject.repository` (forges `github` and `forgejo`) or
+   `subject.project_path` (forge `gitlab`) equals the path of the normalized
+   `Repository.url` (`platform/data-model.spec.md`, PLAT-DATA-10), compared ASCII
+   case-insensitively, and the referenced `CIProvider`'s `forge` equals the
+   `Repository`'s `provider`. A repository can never create an identity that another
+   repository's CI can use.
+3. **Unique repository.** An import-marked create or update SHALL be refused when
+   another `Repository` record has the same normalized `url` (PLAT-DATA-10).
+4. **No client secret.** HyperShell SHALL NOT generate or deliver a client secret for
+   an imported account (PLAT-PSA-23).
+5. **Owners from the manifest.** The owners of an imported account SHALL be the human
+   users that its manifest lists in `spec.owners`. The user who registered or updated
+   the `Repository` SHALL get no right on the account from that registration. The
+   owners and a `platform:admin` MAY read the account, list its gateways, and disable
+   or enable it. The REST API SHALL refuse every other change by them with
+   `409 Conflict` (PLAT-PSA-06), and the import SHALL NOT enable an account that is
+   disabled.
+6. **No adoption.** An import-marked write SHALL be authorized only for a new account
+   or for an account already owned by the same `Repository` (same `repository_id`).
+   It SHALL be refused for an account that was created over REST or that another
+   `Repository` imported. Account names are unique platform-wide, so the import
+   reports a conflict for such a declaration.
 
 An import-marked delete SHALL be authorized only for an account owned by the same
 `Repository`, and SHALL keep the sole-gateway-ownership refusal of PLAT-PSA-13.
 
-Because the owners of an imported account follow `Repository.owners`, the right to
-change `Repository.owners` is the right to own the repository's CI identity. The API
-server SHALL therefore authorize a create or update of a `Repository` that sets or
-changes `owners` only when the caller holds `platform:admin` or is a current owner of
-that `Repository`; on create, a caller who is not a `platform:admin` SHALL be one of
-the listed owners. It SHALL reject any other such write with `403 Forbidden`. This
-gate is in addition to the ext-kind gate of SEC-RBAC-19 and does not change who may
-write the other `Repository` fields.
-
 The import identity SHALL NOT gain any other PlatformServiceAccount authority: it SHALL
-NOT regenerate a secret, disable, enable, or manage owners over REST, and it SHALL NOT
-write an account that is not import-marked.
+NOT regenerate a secret, manage owners over REST, or write an account that is not
+import-marked. The only disabled-state change it MAY make is the disable after a
+refused prune (PLAT-PSA-27).
 
 #### Scenario: SEC-RBAC-38.01 -- Import writes a self-trusting account
 
-- GIVEN the import reconciler reconciling `Repository` R1 with `url` `https://github.com/acme/app` and owners `[user-a]`
-- WHEN it calls `CreatePlatformServiceAccount` with R1's import metadata for a federation-only account whose only credential trusts `repository: acme/app` through a `github` `CIProvider`
+- GIVEN the import reconciler reconciling `Repository` R1 with `url` `https://github.com/acme/app`
+- WHEN it calls `CreatePlatformServiceAccount` with R1's import metadata for an account with `spec.owners` `[user-a]` whose only credential trusts `repository: acme/app` through a `github` `CIProvider`
 - THEN the write SHALL be authorized, `repository_id` SHALL be R1, and user-a SHALL be the only owner
 
 #### Scenario: SEC-RBAC-38.02 -- Import cannot trust another repository
@@ -2545,31 +2556,37 @@ write an account that is not import-marked.
 - THEN the write SHALL be refused
 - AND no account and no Keycloak client SHALL be created for it
 
-#### Scenario: SEC-RBAC-38.03 -- Import cannot take over a REST-created account
+#### Scenario: SEC-RBAC-38.03 -- Import cannot take over an existing account
 
 - GIVEN an account `ci-bot` created over REST by user-a
-- WHEN the import reconciler for R1 updates or deletes an account named `ci-bot`
+- WHEN the import reconciler for R1 creates, updates, or deletes an account named `ci-bot`
 - THEN the write SHALL be refused
 - AND `ci-bot` SHALL be unchanged
 
-#### Scenario: SEC-RBAC-38.04 -- Only an owner or a platform admin changes Repository owners
+#### Scenario: SEC-RBAC-38.04 -- No caller can set federated credentials outside the import
 
-- GIVEN `Repository` R1 with owners `[user-a]`
-- AND user-b holds `gateway:creator`, is not an owner of R1, and is not a `platform:admin`
-- WHEN user-b updates R1's `owners` to `[user-b]`
-- THEN the API server SHALL reject the request with `403 Forbidden`
-- AND the same update by user-a or by a `platform:admin` SHALL be accepted
+- GIVEN a `platform:admin`, an owner of the REST-created account `fleet-bot`, and an owner of the imported account `fullsend-hosted`
+- WHEN each of them sends a REST create or `PATCH` that contains `federated_credentials`
+- THEN the API server SHALL return `403 Forbidden` with `federated_credentials_import_only`
+- AND no federated credential SHALL be stored
 
 #### Scenario: SEC-RBAC-38.05 -- User caller cannot use the import write path
 
-- GIVEN a caller that is not a control-plane identity
+- GIVEN a caller that is not a control-plane identity, including a `platform:admin`
 - WHEN it calls `CreatePlatformServiceAccount`, `UpdatePlatformServiceAccount`, or `DeletePlatformServiceAccount` over gRPC
 - THEN the request SHALL return PermissionDenied
 
+#### Scenario: SEC-RBAC-38.06 -- Registering a Repository grants nothing on its accounts
+
+- GIVEN user-r registered `Repository` R1 and is not a `platform:admin`
+- AND R1 imported `fullsend-hosted` with `spec.owners` `[jsell-rh]`
+- WHEN user-r reads or disables `fullsend-hosted`
+- THEN the API server SHALL return `404 Not Found`
+
 ### Requirement: SEC-RBAC-39 -- CI Identities and Platform Roles
 
-A CI run SHALL hold `gateway:creator` only as the account user of a PlatformServiceAccount,
-through a federated token that the CI token broker issued
+A CI run SHALL hold `gateway:creator` only as the account user of an imported
+PlatformServiceAccount, through a federated token that the CI token broker issued
 (`platform/platform-service-accounts.spec.md`, PLAT-PSA-25). The management API SHALL
 authorize such a token exactly as a management token of that account (PLAT-PSA-08), so
 the account's rights, ownership, billing attribution, and disable state apply to every
@@ -2584,7 +2601,7 @@ NOT add a platform role to such an identity.
 
 #### Scenario: SEC-RBAC-39.01 -- Hosted CI creates a gateway as its account
 
-- GIVEN the federation-only account `fullsend-hosted` holds `gateway:creator`
+- GIVEN the imported account `fullsend-hosted` holds `gateway:creator`
 - AND a CI run obtained a federated management token for it
 - WHEN the run creates a gateway
 - THEN the request SHALL be authorized as the account user of `fullsend-hosted`

@@ -2,19 +2,20 @@
 
 **ID prefix:** PLAT-CITT
 **Status:** Transitional
-**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-08 confidential requester, PLAT-CITR-20 deny-by-default CI identity)
+**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-19 broker configuration, PLAT-CITR-20 deny-by-default CI identity, PLAT-CITR-21 broker-only exchange check)
 
-> **Transitional.** This file keeps the direct Keycloak token exchange that CI used
-> before the HyperShell CI token broker (PLAT-CITR-17). It lets the broker, the
-> workflows in this repository, and the platform federation configuration in
-> hypershell-gitops ship in separate releases without an outage. It is not part of
-> the desired end state.
+> **Transitional.** This file keeps the platform realm configuration that existed
+> before the HyperShell CI token broker (PLAT-CITR-17): a public federation client,
+> and the realm default role that gives brokered CI identities `gateway:creator`. It
+> lets the broker and the workflows in this repository move to the broker before the
+> platform federation configuration in hypershell-gitops makes the federation client
+> confidential. It is not part of the desired end state.
 >
-> **Remove when:** the federation client is confidential in every fleet realm, and no
-> workflow in this repository sends a token-exchange grant to a Keycloak token
-> endpoint.
+> **Remove when:** the federation client is confidential in every fleet realm, no
+> brokered CI identity gets `gateway:creator`, and every API server sets
+> `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE`.
 >
-> **Check:** both of these hold:
+> **Check:** all of these hold:
 >
 > 1. For each fleet realm, the Keycloak admin API returns `"publicClient": false`
 >    for the federation client:
@@ -23,22 +24,25 @@
 >    kcadm.sh get clients -r hypershell -q clientId=ci-federation --fields publicClient
 >    ```
 >
-> 2. This command prints nothing:
+> 2. Every `CIProvider` has the condition `BrokerOnlyExchange` with status `True`
+>    (PLAT-CITR-21):
 >
 >    ```shell
->    grep -rln 'grant-type:token-exchange' .github/workflows
+>    curl -sf -H "Authorization: Bearer ${TOKEN}" "${HYPERSHELL_API_URL}/api/hypershell/ext/ci_providers" \
+>      | jq -e 'all(.items[]; any(.status.conditions[]?; .type == "BrokerOnlyExchange" and .status == "True"))'
 >    ```
+>
+> 3. No API server deployment configuration in hypershell-gitops sets
+>    `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`.
 >
 > **On removal:**
 >
 > 1. Delete this file and its `PLAT-CITT` row in `specs/ids.md`.
 > 2. Add its IDs to the Retired IDs table in `specs/id-rename-map.md`.
 > 3. Delete the `**Transitional:**` line in `ci-trust-ext-api.spec.md` and the
->    PLAT-CITT-01 reference in PLAT-CITR-20.
-> 4. Delete the direct-exchange fallback in `.github/workflows/fullsend.yml`, and the
->    `FULLSEND_KEYCLOAK_URL`, `FULLSEND_REALM`, `FULLSEND_REQUESTER_CLIENT`, and
->    `FULLSEND_IDP_ALIAS` rows in `hosted-sdlc-dispatch.spec.md` and in
->    `docs/development/fullsend-hosted.md` when no workflow step reads them.
+>    PLAT-CITT references in PLAT-CITR-19 and PLAT-CITR-20.
+> 4. Delete the `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` setting and its code path in the
+>    API server.
 > 5. Run `make check`. It fails on every `Verifies:` marker that still names a
 >    `PLAT-CITT` ID. Delete those test cases and the ID from each marker.
 
@@ -47,47 +51,73 @@
 ## Purpose
 
 Before the broker, a CI job exchanged its OIDC token directly at the cluster
-Keycloak, with the public federation client as the requester. The realm default role
-gave every brokered CI identity `gateway:creator`. Three users of that path exist:
-the hosted Fullsend workflow (SDLC-HOST-08), the CI federation test workflow, and the
-hosted telemetry push (`sdlc-agent-runtime-telemetry.spec.md`, SDLC-AGT-18).
+Keycloak, with the public federation client as the requester, and the realm default
+role gave every brokered CI identity `gateway:creator`. These users of that path exist
+in this repository: the hosted Fullsend workflow (SDLC-HOST-08), the two CI federation
+test workflows (`ci-federation-test.yml` and `ci-federation-e2e-sandbox.yml`), the
+hosted telemetry push (`sdlc-agent-runtime-telemetry.spec.md`, SDLC-AGT-18), and the
+`CITrust` `status.workflow_hint` snippet (PLAT-CITR-06). PLAT-CITR-22 moves all of
+them to the broker. None of them falls back to the direct exchange.
 
-The rollout order is:
+The broker must work while the federation client is still public, so that every user
+moves to the broker before the client becomes confidential. The rollout order is:
 
-1. The broker and federated PlatformServiceAccounts ship. The direct exchange still
-   works.
-2. The hosted Fullsend workflow and the CI federation test workflow move to the
-   broker. The telemetry push moves to a path that does not use the direct exchange.
-3. The platform federation configuration makes the federation client confidential
+1. The broker and imported PlatformServiceAccounts ship. Each API server sets
+   `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` (PLAT-CITT-02). The direct exchange still
+   works at Keycloak.
+2. The `.hypershell` root of this repository declares `fullsend-hosted`, and every
+   user above moves to the broker (PLAT-CITR-22).
+3. The platform federation configuration makes the federation client confidential,
+   delivers its secret to each API server (`HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE`),
    and removes `gateway:creator` from brokered CI identities (PLAT-CITR-20). The
    direct exchange then fails closed.
 4. Stale brokered `gh:*` and `gl:*` Keycloak users that no longer sign in are deleted.
 
 ## Requirements
 
-### Legacy compatibility: PLAT-CITT-01 -- Direct Keycloak exchange during the move to the broker
+### Legacy compatibility: PLAT-CITT-01 -- Public federation client during the move to the broker
 
 Until this file is removed, the platform federation configuration MAY keep the
 federation client public and MAY keep `gateway:creator` in the realm default role of
 brokered CI identities. PLAT-CITR-20 items 2 and 3 do not apply while it does.
 
-A workflow in this repository MAY fall back to the direct exchange only when the
-broker is not deployed on its target API server: the broker request returns
-`404 Not Found` or `503 Service Unavailable` with `ci_broker_unavailable`. A workflow
-SHALL NOT fall back after any other broker response. In particular, a `401` or `403`
-from the broker is a final refusal, and the workflow SHALL stop without a token.
+The broker-only exchange check (PLAT-CITR-21) SHALL still run in this time. It reports
+`False` with reason `PublicRequester` while the federation client is public, which
+shows that the move is not complete.
 
-#### Scenario: PLAT-CITT-01.01 -- Fallback when the broker is not deployed
+#### Scenario: PLAT-CITT-01.01 -- The check shows the open move
 
-- GIVEN an API server that returns `404 Not Found` for `POST /api/hypershell/v1/ci/token`
+- GIVEN a platform realm whose federation client is still public
+- WHEN the control plane reconciles the `github-actions` `CIProvider`
+- THEN its `BrokerOnlyExchange` condition SHALL be `False` with reason `PublicRequester`
+- AND the `CIProvider` SHALL stay Ready
+
+### Legacy compatibility: PLAT-CITT-02 -- Broker as a public client
+
+The API server SHALL accept the optional boolean setting
+`HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`, default `false`.
+
+When it is `true` and `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is unset, the broker
+SHALL be enabled. It SHALL send its Keycloak requests with the federation client ID
+and no client secret. Every other broker rule of PLAT-CITR-17 SHALL apply unchanged:
+the broker still verifies the CI token, still refuses with `403` before it calls
+Keycloak when no trust matches, and still issues federated tokens only for imported
+accounts.
+
+When `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is set, the broker SHALL authenticate
+with the client secret and SHALL ignore `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`. The API
+server SHALL log once at start when it uses the public client.
+
+#### Scenario: PLAT-CITT-02.01 -- Broker works before the client is confidential
+
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and no client secret file
 - AND a platform realm whose federation client is still public
-- WHEN the hosted Fullsend workflow requests its token
-- THEN it SHALL obtain the token by the direct Keycloak exchange
-- AND the run SHALL continue
+- WHEN the hosted Fullsend workflow posts a matching token for `fullsend-hosted` to the broker
+- THEN the broker SHALL return a federated management token
+- AND a token that no trust matches SHALL still get `403 Forbidden` with no Keycloak call
 
-#### Scenario: PLAT-CITT-01.02 -- No fallback after a refusal
+#### Scenario: PLAT-CITT-02.02 -- The client secret takes precedence
 
-- GIVEN a deployed broker that returns `403 Forbidden` for the workflow's token
-- WHEN the workflow requests its token
-- THEN it SHALL NOT send a token-exchange grant to Keycloak
-- AND it SHALL fail before it creates a gateway
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true`
+- WHEN `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is set to a file that holds the federation client secret
+- THEN the broker SHALL authenticate to Keycloak with that secret
