@@ -64,11 +64,23 @@ case "$version" in
         # are forwarded by name only, so they reach the CLI only when set in
         # the caller's environment and their values never appear in process
         # arguments.
+        #
+        # Browser login receives its result on a local callback listener in
+        # the CLI. Inside a container that listener is only reachable when its
+        # port is fixed and published, so for "gateway login" and "gateway add"
+        # (the only commands that start a browser login) the wrapper pins the
+        # port with OPENSHELL_CALLBACK_PORT (default 18080, or the caller's
+        # value), publishes it on host loopback only, and binds the listener
+        # to 0.0.0.0 inside the container (OPENSHELL_CALLBACK_* need OpenShell
+        # v0.1.7 or later; older CLIs ignore them). Other commands publish no
+        # port, so a long-running command never blocks a login, and with
+        # OPENSHELL_NO_BROWSER set the device-code flow needs no port.
         cat > "${work_dir}/openshell" <<EOF
 #!/bin/sh
 set -eu
 
 image='$image'
+default_callback_port=18080
 engine=
 for candidate in podman docker; do
   if command -v "\$candidate" >/dev/null 2>&1 && "\$candidate" info >/dev/null 2>&1; then
@@ -86,6 +98,31 @@ openshell_config="\${config_root}/openshell"
 gcloud_config=\${CLOUDSDK_CONFIG:-"\${HOME}/.config/gcloud"}
 mkdir -p "\$openshell_config"
 
+# Find "gateway login" or "gateway add" (also "gw"), skipping global options.
+browser_login=
+seen_gateway=
+for arg in "\$@"; do
+  case "\$arg" in
+    gateway | gw) seen_gateway=1 ;;
+    login | add) if [ -n "\$seen_gateway" ]; then browser_login=1; break; fi ;;
+  esac
+done
+if [ -n "\${OPENSHELL_NO_BROWSER:-}" ]; then
+  browser_login=
+fi
+
+callback_port=
+if [ -n "\$browser_login" ]; then
+  callback_port=\${OPENSHELL_CALLBACK_PORT:-\$default_callback_port}
+  case "\$callback_port" in
+    '' | *[!0-9]* | 0*) callback_port=invalid ;;
+  esac
+  if [ "\$callback_port" = invalid ] || [ "\$callback_port" -gt 65535 ]; then
+    printf 'OPENSHELL_CALLBACK_PORT must be a port number from 1 to 65535.\n' >&2
+    exit 1
+  fi
+fi
+
 tty_flags=
 if [ -t 0 ] && [ -t 1 ]; then
   tty_flags=-it
@@ -95,26 +132,21 @@ if [ "\$engine" = podman ]; then
   userns_flag=--userns=keep-id
 fi
 
+set -- "\$image" "\$@"
 if [ -d "\$gcloud_config" ]; then
-  exec "\$engine" run --rm \
-    \${tty_flags:+"\$tty_flags"} \${userns_flag:+"\$userns_flag"} \
-    -e HOME=/home/cli \
+  set -- \
     -e CLOUDSDK_CONFIG=/home/cli/.config/gcloud \
-    -e OPENSHELL_GATEWAY \
-    -e OPENSHELL_GATEWAY_ENDPOINT \
-    -e OPENSHELL_GATEWAY_INSECURE \
-    -e OPENSHELL_WORKSPACE \
-    -e OPENSHELL_COLOR \
-    -e OPENSHELL_NO_BROWSER \
-    -e OPENSHELL_OIDC_CLIENT_SECRET \
-    -v "\${openshell_config}:/home/cli/.config/openshell" \
     -v "\${gcloud_config}:/home/cli/.config/gcloud:ro" \
-    -v "\${PWD}:\${PWD}" \
-    -w "\${PWD}" \
-    "\$image" "\$@"
+    "\$@"
 fi
-
-exec "\$engine" run --rm \
+if [ -n "\$callback_port" ]; then
+  set -- \
+    -p "127.0.0.1:\${callback_port}:\${callback_port}" \
+    -e "OPENSHELL_CALLBACK_PORT=\${callback_port}" \
+    -e OPENSHELL_CALLBACK_BIND_ADDRESS=0.0.0.0 \
+    "\$@"
+fi
+set -- run --rm \
   \${tty_flags:+"\$tty_flags"} \${userns_flag:+"\$userns_flag"} \
   -e HOME=/home/cli \
   -e OPENSHELL_GATEWAY \
@@ -127,7 +159,20 @@ exec "\$engine" run --rm \
   -v "\${openshell_config}:/home/cli/.config/openshell" \
   -v "\${PWD}:\${PWD}" \
   -w "\${PWD}" \
-  "\$image" "\$@"
+  "\$@"
+
+if [ -z "\$callback_port" ]; then
+  exec "\$engine" "\$@"
+fi
+status=0
+"\$engine" "\$@" || status=\$?
+if [ "\$status" -eq 125 ] || [ "\$status" -eq 126 ]; then
+  # The engine could not start the container (docker exits 125; rootless
+  # podman with pasta exits 126 when it cannot publish the port), most often
+  # because another program, or another OpenShell login, already uses it.
+  printf 'OpenShell CLI could not start for browser login. If port %s on 127.0.0.1 is in use, set OPENSHELL_CALLBACK_PORT to a free port, or set OPENSHELL_NO_BROWSER=1 to use the device-code flow.\n' "\$callback_port" >&2
+fi
+exit "\$status"
 EOF
         ;;
     esac

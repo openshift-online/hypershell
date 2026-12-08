@@ -88,6 +88,7 @@ case "\$1" in
     ;;
   run)
     printf 'openshell 0.0.116-rhaiv.6\n'
+    exit "\${TEST_RUN_STATUS:-0}"
     ;;
   rm) ;;
   *) echo "unexpected podman subcommand: \$1" >&2; exit 1 ;;
@@ -162,6 +163,66 @@ grep -Fq -- '-e OPENSHELL_NO_BROWSER' "$TEST_DIR/podman.log"
 grep -Fq -- '-e OPENSHELL_OIDC_CLIENT_SECRET' "$TEST_DIR/podman.log"
 if grep -Fq 'dummy-secret-value' "$TEST_DIR/podman.log"; then
   echo 'The wrapper leaked an environment variable value into the container command line'
+  exit 1
+fi
+
+# Browser login needs the CLI's callback listener to be reachable from the
+# host browser. For "gateway login" and "gateway add" only, the wrapper pins
+# the port, publishes it on host loopback, and binds 0.0.0.0 in the container.
+run_wrapper() {
+  : > "$TEST_DIR/podman.log"
+  (
+    cd "$TEST_DIR/work"
+    env HOME="$TEST_DIR/home" \
+      XDG_CONFIG_HOME="$TEST_DIR/home/.config" \
+      CLOUDSDK_CONFIG="$TEST_DIR/home/.config/gcloud" \
+      "$@"
+  )
+}
+expect_callback_port() {
+  grep -Fq -- "-p 127.0.0.1:$1:$1 -e OPENSHELL_CALLBACK_PORT=$1 -e OPENSHELL_CALLBACK_BIND_ADDRESS=0.0.0.0" "$TEST_DIR/podman.log"
+}
+expect_no_published_port() {
+  if grep -Eq -- ' -p |OPENSHELL_CALLBACK' "$TEST_DIR/podman.log"; then
+    echo 'The wrapper published a callback port for a command that does not need one'
+    exit 1
+  fi
+}
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway login
+expect_callback_port 18080
+grep -Fq -- '-v '"$TEST_DIR/home/.config/gcloud"':/home/cli/.config/gcloud:ro' "$TEST_DIR/podman.log"
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" --gateway-insecure -g dev gw login
+expect_callback_port 18080
+run_wrapper OPENSHELL_CALLBACK_PORT=19876 "$OPENSHELL_INSTALL_DIR/openshell" gateway add https://gw.example.com
+expect_callback_port 19876
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" gateway list
+expect_no_published_port
+run_wrapper "$OPENSHELL_INSTALL_DIR/openshell" sandbox connect add
+expect_no_published_port
+run_wrapper OPENSHELL_NO_BROWSER=1 "$OPENSHELL_INSTALL_DIR/openshell" gateway login
+expect_no_published_port
+grep -Fq -- '-e OPENSHELL_NO_BROWSER' "$TEST_DIR/podman.log"
+for bad_port in 0 65536 08080 abc; do
+  if run_wrapper OPENSHELL_CALLBACK_PORT="$bad_port" "$OPENSHELL_INSTALL_DIR/openshell" gateway login 2> "$TEST_DIR/error.log"; then
+    echo "The wrapper accepted OPENSHELL_CALLBACK_PORT=$bad_port"
+    exit 1
+  fi
+  grep -q 'OPENSHELL_CALLBACK_PORT must be a port number' "$TEST_DIR/error.log"
+done
+# When the engine cannot start the container because the port is in use
+# (docker exits 125, rootless podman with pasta 126), the wrapper keeps the
+# status and says how to recover.
+for engine_status in 125 126; do
+  status=0
+  run_wrapper TEST_RUN_STATUS="$engine_status" "$OPENSHELL_INSTALL_DIR/openshell" gateway login 2> "$TEST_DIR/error.log" || status=$?
+  [[ "$status" -eq "$engine_status" ]]
+  grep -q 'set OPENSHELL_CALLBACK_PORT to a free port' "$TEST_DIR/error.log"
+done
+status=0
+run_wrapper TEST_RUN_STATUS=3 "$OPENSHELL_INSTALL_DIR/openshell" gateway login 2> "$TEST_DIR/error.log" || status=$?
+[[ "$status" -eq 3 ]]
+if grep -q 'OPENSHELL_CALLBACK_PORT' "$TEST_DIR/error.log"; then
+  echo 'The wrapper blamed the callback port for a CLI failure'
   exit 1
 fi
 
