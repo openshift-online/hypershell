@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/connectivity"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -20,7 +21,7 @@ func TestGRPCOpenShellClientTLSUsesGatewaySecret(t *testing.T) {
 	secret := clientTLSSecret(t)
 	client := NewGRPCOpenShellClient(fake.NewSimpleClientset(secret))
 
-	certificate, rootCAs, err := client.clientTLS(t.Context(), "gateway-namespace")
+	certificate, rootCAs, _, err := client.clientTLS(t.Context(), "gateway-namespace")
 	if err != nil {
 		t.Fatalf("clientTLS() error = %v", err)
 	}
@@ -52,7 +53,7 @@ func TestGRPCOpenShellClientTLSFailsWithoutGatewayCA(t *testing.T) {
 	delete(secret.Data, corev1.ServiceAccountRootCAKey)
 	client := NewGRPCOpenShellClient(fake.NewSimpleClientset(secret))
 
-	_, _, err := client.clientTLS(t.Context(), "gateway-namespace")
+	_, _, _, err := client.clientTLS(t.Context(), "gateway-namespace")
 	if err == nil {
 		t.Fatal("clientTLS() error = nil, want missing CA failure")
 	}
@@ -105,7 +106,7 @@ func clientTLSSecret(t *testing.T) *corev1.Secret {
 func TestPublicGatewayTargetUsesSystemTrustWithoutReadingSecrets(t *testing.T) {
 	client := NewGRPCOpenShellClient(fake.NewSimpleClientset())
 
-	target, credentials, err := client.grpcTarget(t.Context(), GatewayTarget{
+	target, credentials, _, err := client.grpcTarget(t.Context(), GatewayTarget{
 		Endpoint: "https://gw-1.apps.aws.example.com", Namespace: "gateway-namespace", Public: true,
 	})
 	if err != nil {
@@ -122,10 +123,54 @@ func TestPublicGatewayTargetUsesSystemTrustWithoutReadingSecrets(t *testing.T) {
 func TestPublicGatewayTargetRejectsPlaintext(t *testing.T) {
 	client := NewGRPCOpenShellClient(fake.NewSimpleClientset())
 
-	_, _, err := client.grpcTarget(t.Context(), GatewayTarget{
+	_, _, _, err := client.grpcTarget(t.Context(), GatewayTarget{
 		Endpoint: "http://gw-1.apps.aws.example.com:80", Namespace: "gateway-namespace", Public: true,
 	})
 	if err == nil {
 		t.Fatal("grpcTarget() error = nil, want plaintext public route rejected")
+	}
+}
+
+func TestGRPCOpenShellClientReusesConnectionPerGateway(t *testing.T) {
+	kube := fake.NewSimpleClientset(clientTLSSecret(t))
+	client := NewGRPCOpenShellClient(kube)
+	t.Cleanup(client.Close)
+	gateway := GatewayTarget{Endpoint: clusterLocalGatewayEndpoint("gateway-namespace"), Namespace: "gateway-namespace"}
+
+	first, err := client.connection(t.Context(), gateway)
+	if err != nil {
+		t.Fatalf("connection() error = %v", err)
+	}
+	second, err := client.connection(t.Context(), gateway)
+	if err != nil {
+		t.Fatalf("connection() error = %v", err)
+	}
+	if first != second {
+		t.Fatal("connection() dialed a new connection for an unchanged gateway; want the shared one")
+	}
+}
+
+func TestGRPCOpenShellClientRedialsWhenClientCertificateRotates(t *testing.T) {
+	kube := fake.NewSimpleClientset(clientTLSSecret(t))
+	client := NewGRPCOpenShellClient(kube)
+	t.Cleanup(client.Close)
+	gateway := GatewayTarget{Endpoint: clusterLocalGatewayEndpoint("gateway-namespace"), Namespace: "gateway-namespace"}
+
+	first, err := client.connection(t.Context(), gateway)
+	if err != nil {
+		t.Fatalf("connection() error = %v", err)
+	}
+	if _, err := kube.CoreV1().Secrets("gateway-namespace").Update(t.Context(), clientTLSSecret(t), metav1.UpdateOptions{}); err != nil {
+		t.Fatalf("rotate client TLS secret: %v", err)
+	}
+	second, err := client.connection(t.Context(), gateway)
+	if err != nil {
+		t.Fatalf("connection() error = %v", err)
+	}
+	if first == second {
+		t.Fatal("connection() reused a connection after the client certificate rotated")
+	}
+	if state := first.GetState(); state != connectivity.Shutdown {
+		t.Fatalf("replaced connection state = %v, want %v", state, connectivity.Shutdown)
 	}
 }
