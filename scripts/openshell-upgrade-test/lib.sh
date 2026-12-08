@@ -110,6 +110,7 @@ CURL_TLS=()
 # Fixture names. The test owns these and nothing else.
 GW_MAIN=up-plain      # upgraded through a target bundle; carries the sandboxes
 GW_IDLE=up-idle       # no target: must stay behind until asked
+GW_FRESH=up-fresh     # created after the upgrade: a brand-new install on the new stack
 ECHO_NS=${UPGRADE_TEST_ECHO_NAMESPACE:-up-echo}
 ECHO_SECRET=upgrade-secret-123
 : "${UPGRADE_TEST_EGRESS_HOST:=www.redhat.com}"
@@ -268,8 +269,9 @@ cli_version() { # the CLI the old-client check uses
 }
 
 # allow_egress <sandbox>: let curl in that sandbox reach the egress host on 443.
+# These helpers act on gateway OSH_GW, or on GW_MAIN when it is not set.
 allow_egress() {
-  osh "${GW_MAIN}" policy update "$1" --add-endpoint "${UPGRADE_TEST_EGRESS_HOST}:443" \
+  osh "${OSH_GW:-${GW_MAIN}}" policy update "$1" --add-endpoint "${UPGRADE_TEST_EGRESS_HOST}:443" \
     --binary /usr/bin/curl --wait 2>&1 | quiet | tail -1 >&2
 }
 
@@ -279,7 +281,7 @@ allow_egress() {
 egress_code() {
   local code="" _
   for _ in 1 2 3 4 5; do
-    code=$(osh "${GW_MAIN}" sandbox exec -n "$1" -- \
+    code=$(osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "$1" -- \
       curl -s -m 15 -o /dev/null -w '%{http_code}' "https://$2/" 2>/dev/null | quiet | tail -1 | tr -dc '0-9')
     [[ "${code}" =~ ^[23] ]] && break
     sleep 3

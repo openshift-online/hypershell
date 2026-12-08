@@ -37,6 +37,8 @@ STEPS = [
      "target_bundle=current moves the idle gateway to this controller's bundle."),
     ("reapply", "Force a reapply",
      "A #token makes Helm run again; the gateway pod must stay."),
+    ("fresh", "Install from scratch",
+     "A new gateway, provider and sandbox on the new version: credential, supervisor and egress."),
 ]
 
 
@@ -117,6 +119,9 @@ def step_summary(key, rows):
     if key == "current":
         v = next(iter(ev.values()), "")
         return f"the idle gateway upgraded in {v}" if v else ""
+    if key == "fresh":
+        v = next((v for k, v in ev.items() if k.startswith("new gateway comes up")), "")
+        return f"the new gateway was Running in {v}" if v else ""
     return ""
 
 
@@ -131,13 +136,17 @@ def markdown(facts, rows, config, db, sandboxes):
         out.append(f"**Failed: {failed} of {len(rows)} checks.** See the points below and the full report.")
     else:
         out.append(f"**Passed: {passed} of {len(rows)} checks.** Existing gateways moved to the new version "
-                   "without losing sandboxes, credentials, data or egress.")
-    out += ["", "| | |", "|---|---|",
+                   "without losing sandboxes, credentials, data or egress"
+                   + (", and a new gateway works on it." if any(r[1] == "fresh" for r in rows) else "."))
+    out += ["", "| What | Value |", "|---|---|",
             f"| Environment | {facts.get('environment', '-')} |",
             f"| Old stack | `{old}`, bundle `{facts.get('old_bundle', '-')}` |",
             f"| New stack | `{new}`, bundle `{facts.get('new_bundle', '-')}` |"]
+    if facts.get("report_url"):
+        out.append(f"| HTML report | [open it, then select Preview]({facts['report_url']}) |")
     if facts.get("run_url"):
-        out.append(f"| Run | [job log and HTML report]({facts['run_url']}) |")
+        label = "job log" if facts.get("report_url") else "job log and HTML report"
+        out.append(f"| Run | [{label}]({facts['run_url']}) |")
     out += ["", "### What happened, step by step", "", "| Step | What the test did | Result |", "|---|---|---|"]
     for i, (key, title, what) in enumerate(STEPS, 1):
         rs = [r for r in rows if r[1] == key]
@@ -269,7 +278,7 @@ def page(facts, rows, probes, config, db, sandboxes):
         vcls, vtext, vsub = "fail", f"Failed: {failed} of {len(rows)} checks", "Start with the points under Review."
     else:
         vcls, vtext = "pass", f"Passed: {passed} of {len(rows)} checks"
-        vsub = "Existing gateways upgraded in place. Sandboxes, credentials, data and egress survived."
+        vsub = "Existing gateways upgraded in place. Sandboxes, credentials, data and egress survived." + (" A new gateway works on the new version." if any(r[1] == "fresh" for r in rows) else "")
     cards, sections = [], []
     for i, (key, title, what) in enumerate(STEPS, 1):
         rs = [r for r in rows if r[1] == key]
