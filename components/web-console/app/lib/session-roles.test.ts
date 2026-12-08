@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { hasDashboardViewerRole, hasPlatformAdminRole } from "./session-roles";
+import {
+  hasDashboardViewerRole,
+  hasPlatformAdminRole,
+  hasPlatformServiceAccountAccess,
+} from "./session-roles";
 
 describe("hasDashboardViewerRole", () => {
   it("does not treat legacy hypershell-admins as dashboard access", () => {
@@ -35,5 +39,21 @@ describe("hasPlatformAdminRole", () => {
 
   it("is false for dashboard:viewer alone", () => {
     expect(hasPlatformAdminRole(["dashboard:viewer"])).toBe(false);
+  });
+});
+
+describe("hasPlatformServiceAccountAccess", () => {
+  it("opens the area to gateway:creator (WEB-PSA-01.01)", () => {
+    expect(hasPlatformServiceAccountAccess(["gateway:creator"])).toBe(true);
+  });
+
+  it("opens the area to platform:admin (WEB-PSA-01.02)", () => {
+    expect(hasPlatformServiceAccountAccess(["platform:admin"])).toBe(true);
+  });
+
+  it("gates a user with neither role (WEB-PSA-01.03)", () => {
+    expect(
+      hasPlatformServiceAccountAccess(["hypershell-users", "dashboard:viewer"]),
+    ).toBe(false);
   });
 });

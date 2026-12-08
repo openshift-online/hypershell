@@ -101,6 +101,23 @@ variants by per-architecture digest (`amd64` and `arm64`). `docker`/`podman`
 
 The BFF proxies `/api/*` to the fixed `HYPERSHELL_API_ORIGIN` origin, which defaults to `http://127.0.0.1:8000` for a colocated API. Set that variable to an HTTP(S) origin reachable from the container when the API is deployed separately. Browser cookies and authorization headers are not forwarded; the current product assumption is that all gateway records are visible. `HYPERSHELL_API_TIMEOUT_MS` bounds each upstream request and defaults to 30 seconds.
 
+Optional browser-visible settings are validated at startup and relayed to the
+browser through the runtime configuration allowlist. They are unset by default,
+need no Secret, and an invalid value stops the BFF with an error that names the
+variable.
+
+- `HSCTL_DOWNLOAD_BASE_URL`: the `hsctl` release download directory for the
+  Install `hsctl` docs page, relayed as `hsctl_download_base_url`. Write it as
+  an absolute `https://host/path` URL without credentials, whitespace, control
+  or format characters, backslashes, query, or fragment. A trailing slash is
+  removed.
+- `COST_CENTER_LOOKUP_URL`: the page for finding a cost center, linked from the
+  platform service account Cost center helper text and relayed as
+  `cost_center_lookup_url`. Write it as an absolute `https://host...` URL
+  without credentials, whitespace, control or format characters, or
+  backslashes. A query and a fragment are allowed, and the value is kept as
+  written.
+
 Production external HTTPS URLs are centralized in
 `packages/gateway-management-ui/src/application/external-links.json`. Run
 `pnpm --filter @openshift-online/hypershell-web-console routes:check` to keep

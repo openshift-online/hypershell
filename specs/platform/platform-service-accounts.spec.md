@@ -3,7 +3,7 @@
 **ID prefix:** PLAT-PSA
 
 **Status:** Draft
-**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md`, `data-model.spec.md`
+**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md`, `data-model.spec.md`, `../web-console/platform-service-accounts.spec.md` (web console area)
 **Upstream:** [Keycloak service accounts](https://www.keycloak.org/docs/latest/server_admin/#_service_accounts), [Keycloak client scopes](https://www.keycloak.org/docs/latest/server_admin/#_client_scopes)
 
 ---
@@ -14,7 +14,7 @@ This specification defines PlatformServiceAccounts: automation identities that b
 
 A PlatformServiceAccount authenticates with OAuth 2.0 Client Credentials. It holds one client ID and one client secret. It exchanges them for short-lived access tokens. Each access token is valid for exactly one resource server: the management API, or one named gateway.
 
-Version 1 covers the API and `hsctl`. The web console page is specified separately.
+Version 1 covers the API and `hsctl`. The web console area is specified in `../web-console/platform-service-accounts.spec.md` (WEB-PSA).
 
 ## Product Decisions
 
