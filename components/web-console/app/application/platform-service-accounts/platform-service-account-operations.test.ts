@@ -387,9 +387,9 @@ describe("createPlatformServiceAccountOperations", () => {
     expect(error).toMatchObject({
       soleOwnerRefusal: { gatewayIds: ["gw-1"], hiddenCount: 1 },
     });
-    expect(
-      count(published, "platform-service-account.workflow.started"),
-    ).toBe(1);
+    expect(count(published, "platform-service-account.workflow.started")).toBe(
+      1,
+    );
     expect(
       count(published, "platform-service-account.workflow.completed"),
     ).toBe(1);

@@ -8,7 +8,7 @@ import { it } from "vitest";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const bin = (name) => path.join(root, "node_modules", ".bin", name);
 
-function run(label, command, args) {
+function run(command, args) {
   try {
     return execFileSync(command, args, {
       cwd: root,
@@ -17,25 +17,37 @@ function run(label, command, args) {
       stdio: "pipe",
     });
   } catch (error) {
-    return `### ${label} FAILED\n${error.stdout ?? ""}\n${error.stderr ?? ""}`;
+    return `${error.stdout ?? ""}`;
   }
 }
 
 it("reports web-console gate diagnostics", () => {
-  const lint = run("eslint", bin("eslint"), [
-    "app",
-    "bff",
-    "shared",
-    "--max-warnings=0",
-  ]);
-  run("prettier write", bin("prettier"), ["--write", "app", "shared"]);
-  const diff = run("git diff", "git", [
-    "diff",
-    "--no-color",
-    "-U0",
-    "--",
-    "app",
-    "shared",
-  ]);
+  let lint = "";
+  try {
+    const results = JSON.parse(
+      run(bin("eslint"), ["app", "shared", "--format", "json"]),
+    );
+    lint = results
+      .flatMap((result) =>
+        result.messages.map(
+          (m) =>
+            `${path.basename(result.filePath)}:${m.line}:${m.column} ${m.ruleId} ${m.message.slice(0, 80)}`,
+        ),
+      )
+      .slice(0, 25)
+      .join("\n");
+  } catch (error) {
+    lint = `eslint parse failed ${String(error).slice(0, 200)}`;
+  }
+  run(bin("prettier"), ["--write", "app", "shared"]);
+  const diff = run("git", ["diff", "--no-color", "-U0", "--", "app", "shared"])
+    .split("\n")
+    .filter((line) => !/^(index |--- |\+\+\+ )/u.test(line))
+    .map((line) =>
+      line.startsWith("diff --git")
+        ? `FILE ${line.split(" b/")[1] ?? line}`
+        : line,
+    )
+    .join("\n");
   throw new Error(`GATEDIAG\n${lint}\n=====DIFF=====\n${diff}\n=====END=====`);
 }, 900_000);

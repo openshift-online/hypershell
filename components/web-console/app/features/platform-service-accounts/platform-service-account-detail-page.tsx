@@ -149,8 +149,7 @@ function ActionsMenu({
       : account.status === "deleting"
         ? intl.formatMessage(messages.reasonDeleting)
         : intl.formatMessage(messages.reasonStatus);
-  const reasonUnless = (available: boolean) =>
-    available ? undefined : reason;
+  const reasonUnless = (available: boolean) => (available ? undefined : reason);
   const enabling = availability.toggleAction === "enable";
   const toggleDescription = !availability.canToggle
     ? reason

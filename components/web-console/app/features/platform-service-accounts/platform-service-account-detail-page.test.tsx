@@ -225,9 +225,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     ).toBe(
       "hsctl login --url https://api.example.com --client-id psa-fleet-bot --client-secret-file ./client-secret",
     );
-    expect(
-      buildPlatformServiceAccountLoginCommand("URL", "psa bot's id"),
-    ).toBe(
+    expect(buildPlatformServiceAccountLoginCommand("URL", "psa bot's id")).toBe(
       `hsctl login --url URL --client-id 'psa bot'"'"'s id' --client-secret-file ./client-secret`,
     );
   });

@@ -61,8 +61,7 @@ export type PlatformServiceAccountLoadedProbe = DomainProbe<
 >;
 
 export type PlatformServiceAccountProbe =
-  | PlatformServiceAccountLoadedProbe
-  | PlatformServiceAccountWorkflowProbe;
+  PlatformServiceAccountLoadedProbe | PlatformServiceAccountWorkflowProbe;
 
 export type PlatformServiceAccountProbeName =
   PlatformServiceAccountProbe["name"];
