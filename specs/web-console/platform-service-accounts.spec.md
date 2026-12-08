@@ -262,7 +262,7 @@ The collection page SHALL present these states (`foundations/state-coverage.md`,
 
 Empty states SHALL use the small variant without an icon, to match the shared resource table. Retained rows SHALL stay visible while a later page, sort, or filter request is in flight.
 
-The page SHALL choose the Empty state only from a settled, unfiltered response whose `total` is 0. Rows retained from an earlier request, and a search that is still waiting for its debounce, SHALL NOT switch the page to the Empty state, so the toolbar and the control that has focus stay in place. After clear-all-filters, focus SHALL move to the search input.
+The page SHALL choose the Empty state only from a settled, unfiltered response whose `total` is 0. Rows retained from an earlier request, and a search that is still waiting for its debounce, SHALL NOT switch the page to the Empty state, so the toolbar and the control that has focus stay in place. After clear-all-filters, focus SHALL move to the search input; when the unfiltered result is the Empty state, which has no toolbar, focus SHALL move to the page heading. While the next page of a non-empty collection loads behind an empty earlier page, the page SHALL show the Loading state.
 
 When a page after the last page returns no rows and `total` is greater than 0 (for example after the last row of the last page is deleted, or from a shared URL with a large `page`), the page SHALL replace the URL state with the last page instead of showing an empty table.
 
@@ -712,7 +712,7 @@ The page SHALL present these states:
 | Load error | The account request fails otherwise | An inline danger alert with a retry action |
 | Access denied | WEB-PSA-01 | The permission gate's access-denied state |
 
-These full-page states apply only while no account data is loaded. When a background refetch fails after the account has loaded (for example the refetch after a regenerate, or the 5-second poll of a transitional account), the page SHALL keep the loaded account, its tabs, and any open dialog, and SHALL show an inline warning alert above the tabs: a retry action for a failure, or the not found text for a `404`. An open one-time secret dialog SHALL NOT close because of a refetch failure (WEB-PSA-11).
+These full-page states apply only while no account data is loaded. When a background refetch fails after the account has loaded (for example the refetch after a regenerate, or the 5-second poll of a transitional account), the page SHALL keep the loaded account, its tabs, and any open dialog, and SHALL show an inline warning alert above the tabs: the not found text for a `404`, the denied-operation message without a retry for a `403`, or a retry action for any other failure. An open one-time secret dialog SHALL NOT close because of a refetch failure (WEB-PSA-11).
 
 #### Scenario: WEB-PSA-16.01 -- Disabled account alert offers Enable
 

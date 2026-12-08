@@ -361,13 +361,9 @@ describe("PlatformServiceAccountsPage", () => {
 
   // Verifies: WEB-PSA-06.04, WEB-PSA-23
   it("keeps the toolbar while filters clear and focuses search", async () => {
-    renderPage();
-    await screen.findByRole("grid");
+    // Start filtered, so the unfiltered list is not cached yet.
     operations.listPlatformServiceAccounts.mockResolvedValue(page([]));
-    await userEvent.click(
-      screen.getByRole("button", { name: "Filter by status" }),
-    );
-    await userEvent.click(screen.getByRole("option", { name: "Deleting" }));
+    renderPage({ listState: { ...initialListState, status: "deleting" } });
     await screen.findByRole("heading", {
       name: "No platform service accounts match",
     });

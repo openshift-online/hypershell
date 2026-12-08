@@ -172,6 +172,31 @@ describe("ApplicationShell", () => {
     expect(await within(breadcrumb).findByText("fleet-bot")).toBeTruthy();
   });
 
+  // Verifies: WEB-PSA-02
+  it("leaves the loading breadcrumb when the account fails to load", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["gateway:creator"],
+    });
+    getPlatformServiceAccountMock.mockRejectedValue(new Error("unavailable"));
+    renderShell("/platform-service-accounts/account-1");
+
+    // The query retries once on its own before it reports the error.
+    await waitFor(
+      () => {
+        const breadcrumb = screen.getByRole("navigation", {
+          name: "Breadcrumb",
+        });
+        expect(
+          within(breadcrumb).getByText("Platform service account"),
+        ).toBeTruthy();
+      },
+      { timeout: 3000 },
+    );
+    expect(screen.queryByText("Loading platform service account")).toBeNull();
+  });
+
   // Verifies: WEB-PSA-01.02
   it("shows platform service accounts to a platform admin", async () => {
     const user = userEvent.setup();

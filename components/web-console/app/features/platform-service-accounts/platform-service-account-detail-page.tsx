@@ -368,9 +368,7 @@ function LoadedDetailPage({
         variant="default"
       >
         <Stack hasGutter>
-          {refreshError === null ? null : (
-            <StackItem>{refreshError}</StackItem>
-          )}
+          {refreshError === null ? null : <StackItem>{refreshError}</StackItem>}
           <StatusAlert
             account={account}
             isEnabling={isEnabling}

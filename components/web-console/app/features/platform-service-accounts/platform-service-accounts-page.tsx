@@ -145,6 +145,7 @@ export function PlatformServiceAccountsPage({
   const { enable } = useEnablePlatformServiceAccount();
   const [dialogRequest, setDialogRequest] = useState(initialDialogRequest);
   const openerRef = useRef<HTMLElement | null>(null);
+  const focusCheckAfterClearRef = useRef(false);
   const hasFilters =
     listState.search !== "" ||
     listState.costCenter !== "" ||
@@ -178,6 +179,18 @@ export function PlatformServiceAccountsPage({
       onListStateChange({ ...listState, page: lastPage }, { replace: true });
     }
   }, [isPastLastPage, lastPage, listState, onListStateChange]);
+  // After clear-all, the unfiltered result can be the empty collection, which
+  // removes the toolbar; focus then moves to the page heading (WEB-PSA-23).
+  useEffect(() => {
+    if (!focusCheckAfterClearRef.current || list.isFetching) {
+      return;
+    }
+    focusCheckAfterClearRef.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      document.getElementById(headingId)?.focus();
+    }
+  }, [headingId, list.isFetching]);
 
   const openDialog = (request: PlatformServiceAccountDialogRequest) => {
     openerRef.current =
@@ -209,6 +222,7 @@ export function PlatformServiceAccountsPage({
     );
     // The clear control that had focus can unmount with the filters, so move
     // focus to the search input that stays (WEB-PSA-23).
+    focusCheckAfterClearRef.current = true;
     window.setTimeout(() => {
       const search = document.querySelector<HTMLElement>(searchInputSelector);
       search?.focus();
@@ -410,8 +424,14 @@ export function PlatformServiceAccountsPage({
   let body: React.ReactNode;
   if (list.data === undefined) {
     body = list.isError ? loadError : loading;
-  } else if (isPastLastPage) {
-    // The effect above is moving to the last page.
+  } else if (
+    isPastLastPage ||
+    (list.isPlaceholderData &&
+      list.data.items.length === 0 &&
+      list.data.total > 0)
+  ) {
+    // The effect above is moving to the last page, or the next page of a
+    // non-empty collection is loading behind an empty earlier page.
     body = loading;
   } else if (isEmptyCollection) {
     body = (
