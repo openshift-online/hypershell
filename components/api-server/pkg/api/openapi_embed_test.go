@@ -55,9 +55,9 @@ func TestGetOpenAPISpecReturnsCompleteContract(t *testing.T) {
 			operationIDs[operation.OperationID] = method + " " + path
 		}
 	}
-	// 124 includes the owner directory search, add owner by username, and the
-	// nine gateway backup and restore operations
-	// (PLAT-PSA-21, PLAT-PSA-22), and the client ID lookup (GTW-ACC-16).
+	// 124 includes the owner directory search, add owner by username
+	// (PLAT-PSA-21, PLAT-PSA-22), the client ID lookup (GTW-ACC-16), and the
+	// nine gateway backup and restore operations (PLAT-DATA-37).
 	if operationCount != 124 {
 		t.Fatalf("embedded operation count = %d, want 124", operationCount)
 	}
