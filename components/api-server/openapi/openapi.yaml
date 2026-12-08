@@ -60,6 +60,8 @@ paths:
     $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1gateways'
   /api/hypershell/v1/platform_service_accounts/{id}/owners:
     $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners'
+  /api/hypershell/v1/platform_service_accounts/{id}/owners/directory:
+    $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners~1directory'
   /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
     $ref: 'openapi.platformServiceAccounts.yaml#/paths/~1api~1hypershell~1v1~1platform_service_accounts~1{id}~1owners~1{user_id}'
   /api/hypershell/v1/roles:
@@ -82,6 +84,8 @@ paths:
     $ref: 'openapi.platformGatewayPolicies.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1effective_policies'
   /api/hypershell/v1/gateways/{gateway_id}/access/directory:
     $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1directory'
+  /api/hypershell/v1/gateways/{gateway_id}/access/service_account:
+    $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1service_account'
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     $ref: 'openapi.gatewayAccess.yaml#/paths/~1api~1hypershell~1v1~1gateways~1{gateway_id}~1access~1{user_id}'
   /api/hypershell/ext/agent_runtimes:
@@ -256,6 +260,8 @@ components:
       $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwner'
     PlatformServiceAccountOwnerList:
       $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwnerList'
+    PlatformServiceAccountOwnerAddRequest:
+      $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountOwnerAddRequest'
     PlatformServiceAccountGateway:
       $ref: 'openapi.platformServiceAccounts.yaml#/components/schemas/PlatformServiceAccountGateway'
     PlatformServiceAccountGatewayList:
@@ -290,6 +296,8 @@ components:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessList'
     GatewayAccessWorkspaceVisibility:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessWorkspaceVisibility'
+    GatewayAccessServiceAccountLookup:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessServiceAccountLookup'
     GatewaySandboxEvent:
       $ref: 'openapi.sandboxEvents.yaml#/components/schemas/GatewaySandboxEvent'
     GatewaySandboxEventGroup:

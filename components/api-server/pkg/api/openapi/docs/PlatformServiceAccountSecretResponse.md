@@ -18,6 +18,7 @@ Name | Type | Description | Notes
 **LastError** | Pointer to **NullableString** |  | [optional]
 **CreatedAt** | **time.Time** |  |
 **UpdatedAt** | **time.Time** |  |
+**Owners** | Pointer to [**[]PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md) | The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it. | [optional]
 **Credential** | [**PlatformServiceAccountCredential**](PlatformServiceAccountCredential.md) |  |
 
 ## Methods
@@ -408,6 +409,31 @@ and a boolean to check if the value has been set.
 
 SetUpdatedAt sets UpdatedAt field to given value.
 
+
+### GetOwners
+
+`func (o *PlatformServiceAccountSecretResponse) GetOwners() []PlatformServiceAccountOwner`
+
+GetOwners returns the Owners field if non-nil, zero value otherwise.
+
+### GetOwnersOk
+
+`func (o *PlatformServiceAccountSecretResponse) GetOwnersOk() (*[]PlatformServiceAccountOwner, bool)`
+
+GetOwnersOk returns a tuple with the Owners field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetOwners
+
+`func (o *PlatformServiceAccountSecretResponse) SetOwners(v []PlatformServiceAccountOwner)`
+
+SetOwners sets Owners field to given value.
+
+### HasOwners
+
+`func (o *PlatformServiceAccountSecretResponse) HasOwners() bool`
+
+HasOwners returns a boolean if a field has been set.
 
 ### GetCredential
 

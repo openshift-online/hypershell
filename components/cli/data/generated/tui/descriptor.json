@@ -1651,6 +1651,57 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/v1/gateways/{gateway_id}/access/service_account:#/schemas/GatewayAccessServiceAccountLookup",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayAccessServiceAccountLookup",
+      "label": "GatewayAccessServiceAccountLookup",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "has_access",
+          "label": "HAS ACCESS",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "role",
+          "label": "ROLE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "gateway_id"
+      ],
+      "operationIds": [
+        "lookupGatewayAccessServiceAccount"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "lookupGatewayAccessServiceAccount",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/v1/gateways/{gateway_id}/access:#/schemas/GatewayAccessListItem",
       "kind": "collection",
       "schemaRef": "#/schemas/GatewayAccessListItem",
@@ -1660,6 +1711,12 @@
         {
           "property": "name",
           "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
           "priority": 0,
           "type": "string"
         },
@@ -2785,22 +2842,33 @@
       "source": {}
     },
     {
-      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner",
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners/directory:#/schemas/GatewayDirectoryUser",
       "kind": "collection",
-      "schemaRef": "#/schemas/PlatformServiceAccountOwner",
-      "label": "PlatformServiceAccountOwner",
-      "defaultSort": "created_at",
+      "schemaRef": "#/schemas/GatewayDirectoryUser",
+      "label": "GatewayDirectoryUser",
+      "defaultSort": "name",
       "columns": [
         {
-          "property": "created_at",
-          "label": "CREATED AT",
+          "property": "name",
+          "label": "NAME",
           "priority": 0,
-          "type": "string",
-          "format": "date-time"
+          "type": "string"
         },
         {
-          "property": "user_id",
-          "label": "USER ID",
+          "property": "email",
+          "label": "EMAIL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "username",
+          "label": "USERNAME",
           "priority": 0,
           "type": "string"
         }
@@ -2809,9 +2877,62 @@
         "id"
       ],
       "operationIds": [
+        "searchPlatformServiceAccountOwnerDirectory"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "searchPlatformServiceAccountOwnerDirectory",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccountOwner",
+      "label": "PlatformServiceAccountOwner",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "email",
+          "label": "EMAIL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "username",
+          "label": "USERNAME",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "addPlatformServiceAccountOwnerByUsername",
         "listPlatformServiceAccountOwners"
       ],
       "capabilities": [
+        "create",
         "list"
       ],
       "listOperationId": "listPlatformServiceAccountOwners",
@@ -4374,6 +4495,12 @@
           "type": "string"
         },
         {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "email",
           "label": "EMAIL",
           "priority": 0,
@@ -4868,8 +4995,14 @@
       "kind": "item",
       "schemaRef": "#/schemas/PlatformServiceAccountOwner",
       "label": "PlatformServiceAccountOwner",
-      "defaultSort": "created_at",
+      "defaultSort": "name",
       "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
         {
           "property": "created_at",
           "label": "CREATED AT",
@@ -4878,8 +5011,20 @@
           "format": "date-time"
         },
         {
+          "property": "email",
+          "label": "EMAIL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "user_id",
           "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "username",
+          "label": "USERNAME",
           "priority": 0,
           "type": "string"
         }
@@ -5292,6 +5437,74 @@
         "update"
       ],
       "summary": "Add an owner",
+      "presentation": {}
+    },
+    {
+      "id": "addPlatformServiceAccountOwnerByUsername",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "username",
+            "type": "string",
+            "required": true,
+            "description": "The realm username of the person to add"
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200",
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Add an owner by realm username",
       "presentation": {}
     },
     {
@@ -9999,13 +10212,26 @@
           ]
         },
         {
+          "name": "type",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Keep only people (user) or only platform service accounts (service_account); omit for both",
+          "enum": [
+            "user",
+            "service_account"
+          ]
+        },
+        {
           "name": "search",
           "in": "query",
           "required": false,
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Case-insensitive literal substring over username and name"
+          "description": "Case-insensitive literal substring over username, name, and client_id"
         },
         {
           "name": "workspace",
@@ -11876,6 +12102,70 @@
       "presentation": {}
     },
     {
+      "id": "lookupGatewayAccessServiceAccount",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "gateway_id"
+        },
+        {
+          "literal": "/access/service_account"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "Selected Gateway ID"
+        },
+        {
+          "name": "client_id",
+          "in": "query",
+          "required": true,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "The full client ID of a platform service account (hs-psa-{id})"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Find a platform service account by its client ID before a grant",
+      "presentation": {}
+    },
+    {
       "id": "regeneratePlatformServiceAccountSecret",
       "method": "POST",
       "pathParts": [
@@ -12237,7 +12527,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Case-insensitive literal substring over username and name"
+          "description": "Case-insensitive literal substring over username, name, and client_id"
         }
       ],
       "response": {
@@ -12269,6 +12559,71 @@
         "list"
       ],
       "summary": "Search the Keycloak realm directory for candidate users",
+      "presentation": {}
+    },
+    {
+      "id": "searchPlatformServiceAccountOwnerDirectory",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners/directory"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Case-insensitive literal substring over username and name"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "Search the Keycloak realm directory for people to add as owners",
       "presentation": {}
     },
     {
@@ -14019,6 +14374,23 @@
       "targetViewId": "collection:/api/hypershell/v1/platform_service_accounts/{id}/gateways:#/schemas/PlatformServiceAccountGateway",
       "sourceOperationId": "getPlatformServiceAccount",
       "targetOperationId": "listPlatformServiceAccountGateways",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount-\u003ecollection:/api/hypershell/v1/platform_service_accounts/{id}/owners/directory:#/schemas/GatewayDirectoryUser:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "targetViewId": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners/directory:#/schemas/GatewayDirectoryUser",
+      "sourceOperationId": "getPlatformServiceAccount",
+      "targetOperationId": "searchPlatformServiceAccountOwnerDirectory",
       "provenance": "inferred-path",
       "bindings": [
         {

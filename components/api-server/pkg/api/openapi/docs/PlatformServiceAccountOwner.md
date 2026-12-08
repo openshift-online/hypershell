@@ -5,13 +5,16 @@
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **UserId** | **string** |  |
-**CreatedAt** | **time.Time** |  |
+**Username** | **string** |  |
+**Name** | **NullableString** | The display name of the owner&#39;s user record; null when it has none |
+**Email** | **NullableString** | The email of the owner&#39;s user record; null when it has none |
+**CreatedAt** | **time.Time** | When the user became an owner |
 
 ## Methods
 
 ### NewPlatformServiceAccountOwner
 
-`func NewPlatformServiceAccountOwner(userId string, createdAt time.Time, ) *PlatformServiceAccountOwner`
+`func NewPlatformServiceAccountOwner(userId string, username string, name NullableString, email NullableString, createdAt time.Time, ) *PlatformServiceAccountOwner`
 
 NewPlatformServiceAccountOwner instantiates a new PlatformServiceAccountOwner object
 This constructor will assign default values to properties that have it defined,
@@ -46,6 +49,86 @@ and a boolean to check if the value has been set.
 SetUserId sets UserId field to given value.
 
 
+### GetUsername
+
+`func (o *PlatformServiceAccountOwner) GetUsername() string`
+
+GetUsername returns the Username field if non-nil, zero value otherwise.
+
+### GetUsernameOk
+
+`func (o *PlatformServiceAccountOwner) GetUsernameOk() (*string, bool)`
+
+GetUsernameOk returns a tuple with the Username field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetUsername
+
+`func (o *PlatformServiceAccountOwner) SetUsername(v string)`
+
+SetUsername sets Username field to given value.
+
+
+### GetName
+
+`func (o *PlatformServiceAccountOwner) GetName() string`
+
+GetName returns the Name field if non-nil, zero value otherwise.
+
+### GetNameOk
+
+`func (o *PlatformServiceAccountOwner) GetNameOk() (*string, bool)`
+
+GetNameOk returns a tuple with the Name field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetName
+
+`func (o *PlatformServiceAccountOwner) SetName(v string)`
+
+SetName sets Name field to given value.
+
+
+### SetNameNil
+
+`func (o *PlatformServiceAccountOwner) SetNameNil(b bool)`
+
+ SetNameNil sets the value for Name to be an explicit nil
+
+### UnsetName
+`func (o *PlatformServiceAccountOwner) UnsetName()`
+
+UnsetName ensures that no value is present for Name, not even an explicit nil
+### GetEmail
+
+`func (o *PlatformServiceAccountOwner) GetEmail() string`
+
+GetEmail returns the Email field if non-nil, zero value otherwise.
+
+### GetEmailOk
+
+`func (o *PlatformServiceAccountOwner) GetEmailOk() (*string, bool)`
+
+GetEmailOk returns a tuple with the Email field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetEmail
+
+`func (o *PlatformServiceAccountOwner) SetEmail(v string)`
+
+SetEmail sets Email field to given value.
+
+
+### SetEmailNil
+
+`func (o *PlatformServiceAccountOwner) SetEmailNil(b bool)`
+
+ SetEmailNil sets the value for Email to be an explicit nil
+
+### UnsetEmail
+`func (o *PlatformServiceAccountOwner) UnsetEmail()`
+
+UnsetEmail ensures that no value is present for Email, not even an explicit nil
 ### GetCreatedAt
 
 `func (o *PlatformServiceAccountOwner) GetCreatedAt() time.Time`
