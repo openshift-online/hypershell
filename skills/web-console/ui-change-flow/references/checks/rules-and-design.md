@@ -20,7 +20,7 @@ For every applicable row:
 
 | ID | Run when | Authoritative source | Evidence | Fail when |
 |----|----------|----------------------|----------|-----------|
-| RD-001 | Any UI-bearing change | `specs/web-console/patterns/index.yaml` plus every selected foundation or pattern | Pattern IDs selected and search decision | An applicable pattern is ignored or a competing variant is created without evidence |
+| RD-001 | Any UI-bearing change | `specs/web-console/patterns/index.yaml`, selected as described in the pattern library README "Agent workflow": every `load: always` foundation, matching `load: when-matched` foundations, and patterns matched by `intent`, `use_when`, `tags`, and `not_when` | Foundation and pattern IDs selected, and the `not_when` decision for any close alternative | An applicable pattern is ignored, a `not_when` redirect is not followed, or a competing variant is created without evidence |
 | RD-002 | Visible text, labels, actions, errors, or empty states change | `foundations/terminology.md` | Terminology decision for changed text | Product terminology is inconsistent |
 | RD-019 | Visible text, labels, actions, helper text, tooltips, alerts, modals, errors, empty states, or accessible names change | `foundations/voice-and-tone.md` and the PatternFly content design pages it links | Copy reviewed against the PatternFly baseline and HyperShell overrides | Copy breaks a PatternFly content rule or a HyperShell override (for example spelled-out negatives where a contraction fits, em dashes, `please`, `successfully`, blaming errors, or generic `users`) |
 | RD-003 | Visible values, dates, counts, identifiers, endpoints, commands, or fixtures change | `foundations/content-and-data.md` | Data and formatting contract | Values, empty states, dates, or fixture data do not follow the foundation |
@@ -28,10 +28,11 @@ For every applicable row:
 | RD-005 | A full page, page hierarchy, section treatment, or page-owned navigation changes | `foundations/page-layout.md` | Page-region and body-treatment decision | Page structure, background, cards, or breadcrumbs violate the pattern |
 | RD-006 | A page, table, form, dashboard, modal, toolbar, or stacking behavior changes | `foundations/responsive-behavior.md` | Narrow-viewport behavior and primary-action decision | Narrow behavior is undefined, relies on horizontal scrolling, or removes required information |
 | RD-007 | Any stateful page, component, or data-backed control changes | `foundations/state-coverage.md` | Applicable-state list and Storybook coverage | A required loading, empty, error, permission, validation, partial-failure, or recovery state is missing |
-| RD-008 | A collection, table, list, toolbar, pagination, sorting, or row-action surface changes | `patterns/collection-table.md` and `patterns/filter-toolbar.md` when filtering applies | Component and interaction decisions | Table, pagination, sorting, toolbar, or row-action behavior differs from the pattern |
-| RD-009 | A destructive or irreversible action changes | `patterns/destructive-action.md` | Confirmation and danger-treatment decision | The action lacks the required confirmation or danger treatment |
-| RD-010 | An empty, error, permission, or recovery state changes | The matching `empty-state`, `error-recovery`, or `permission-gate` pattern | State treatment and recovery decision | The state is generic, unrecoverable, or replaces useful page context unnecessarily |
-| RD-011 | A detail page, tab section, dashboard, form, command, operation result, or status chart changes | The matching pattern selected from `index.yaml` | Pattern ID and composition decision | The implementation deviates from the selected pattern without an owning-spec exception |
+| RD-008 | Any pattern was selected under RD-001 | Each selected pattern document and its canonical `story` | Per pattern: ID, composition decision, required states covered, and Do/Don't result | The implementation deviates from a selected pattern without an owning-spec exception, omits a required state, or violates a Don't item |
+
+RD-009 through RD-011 are retired. They named specific pattern files; RD-008
+now covers every pattern selected from `index.yaml`, so adding a pattern needs
+only an index entry, not a new routing row here.
 
 ## Cross-cutting technical checks
 

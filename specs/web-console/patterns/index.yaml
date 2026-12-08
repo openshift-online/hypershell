@@ -1,160 +1,345 @@
-version: 1
+version: 2
+# Routing catalog for agents and checkers. Agents read this file first and open
+# only the foundations and patterns it selects; see README.md "Agent workflow".
+#
+# Foundations:
+#   load: always        - read for every UI-bearing change.
+#   load: when-matched  - read only when the change matches use_when.
+# Patterns:
+#   intent    - the user goal the pattern serves, in user terms.
+#   use_when  - one-line selection rule (condensed from "When to use").
+#   not_when  - nearby situations that belong to another pattern; `use` names
+#               the alternative when one exists (condensed from "When not to use").
+# Keep use_when and not_when consistent with the pattern document.
 foundations:
   - id: terminology
     path: foundations/terminology.md
     status: approved
+    load: always
     tags: [content, terminology, vocabulary]
-  - id: page-layout
-    path: foundations/page-layout.md
-    status: approved
-    tags: [layout, page, breadcrumbs]
-  - id: status-vocabulary
-    path: foundations/status-vocabulary.md
-    status: approved
-    tags: [status, icons, health]
-  - id: icon-status-tokens
-    path: foundations/icon-status-tokens.md
-    status: approved
-    tags: [icons, status, color, tokens, classes]
-  - id: state-coverage
-    path: foundations/state-coverage.md
-    status: approved
-    tags: [states, loading, empty, error, permissions]
-  - id: responsive-behavior
-    path: foundations/responsive-behavior.md
-    status: approved
-    tags: [responsive, breakpoints, narrow]
+    use_when: Any change adds or changes visible labels, headings, descriptions, actions, status text, errors, or empty states.
   - id: content-and-data
     path: foundations/content-and-data.md
     status: approved
+    load: always
     tags: [content, data, dates, fixtures]
+    use_when: Any change shows values, dates, counts, identifiers, endpoints, commands, empty copy, or fixture data.
   - id: voice-and-tone
     path: foundations/voice-and-tone.md
     status: approved
+    load: always
     tags: [content, voice, tone, grammar, copy, localization]
+    use_when: Any change adds or changes visible text, including labels, headings, buttons, helper text, tooltips, alerts, toasts, modals, empty states, errors, or accessible names.
+  - id: state-coverage
+    path: foundations/state-coverage.md
+    status: approved
+    load: always
+    tags: [states, loading, empty, error, permissions]
+    use_when: Any page, component, or data-backed control is designed or implemented.
+  - id: responsive-behavior
+    path: foundations/responsive-behavior.md
+    status: approved
+    load: always
+    tags: [responsive, breakpoints, narrow]
+    use_when: Any page, table, form, dashboard, modal, or toolbar is added or changed.
+  - id: page-layout
+    path: foundations/page-layout.md
+    status: approved
+    load: when-matched
+    tags: [layout, page, breadcrumbs]
+    use_when: A full page is added, or page hierarchy, section treatment, or page-owned navigation changes.
+  - id: status-vocabulary
+    path: foundations/status-vocabulary.md
+    status: approved
+    load: when-matched
+    tags: [status, icons, health]
+    use_when: The UI presents health, operational state, severity, or a summary of resource condition.
+  - id: icon-status-tokens
+    path: foundations/icon-status-tokens.md
+    status: approved
+    load: when-matched
+    tags: [icons, status, color, tokens, classes]
+    use_when: A status icon, status color, inline progress indicator, alert severity, or status label is added or changed.
 patterns:
   - id: collection-table
     path: patterns/collection-table.md
     status: approved
     story: Mockups/Gateways/Gateway list
     tags: [table, collection, list, pagination, sorting]
+    intent: Compare many resources of one kind and act on individual rows.
+    use_when: A searchable, sortable collection of homogeneous resources needs field comparison and row actions.
+    not_when:
+      - when: Summary or trend views
+        use: dashboard-section
+      - when: The primary task is inspecting one resource
+        use: detail-page
+      - when: Columns, sorting, and comparison are unnecessary (use a simple list)
   - id: filter-toolbar
     path: patterns/filter-toolbar.md
     status: approved
     story: Mockups/Gateways/Gateway list
     tags: [toolbar, filters, search, bulk-actions]
+    intent: Narrow, search, select, or bulk-act on a collection.
+    use_when: Users need to search, filter, compare, select, or perform bulk operations above a collection.
+    not_when:
+      - when: There is no collection filtering (use a page-level action area)
+      - when: Filters scope dashboard widgets rather than table rows
+        use: dashboard-page
   - id: detail-page
     path: patterns/detail-page.md
     status: approved
     story: Mockups/Gateways/Gateway detail
     tags: [detail, navigation, sections]
-  - id: create-flow
-    path: patterns/create-flow.md
-    status: approved
-    story: Mockups/Gateways/Provision gateway
-    tags: [create, form, wizard, action]
-  - id: destructive-action
-    path: patterns/destructive-action.md
-    status: approved
-    story: Mockups/Gateways/Gateway list
-    tags: [danger, delete, confirmation, modal]
-  - id: empty-state
-    path: patterns/empty-state.md
-    status: approved
-    story: Mockups/Gateways/Gateway list
-    tags: [empty, onboarding, next-action]
-  - id: error-recovery
-    path: patterns/error-recovery.md
-    status: approved
-    story: Mockups/Gateways/Gateway list
-    tags: [error, alert, retry, recovery]
-  - id: dashboard-section
-    path: patterns/dashboard-section.md
-    status: approved
-    story: Mockups/Dashboards/Operational dashboard
-    tags: [dashboard, cards, widgets]
-  - id: status-summary
-    path: patterns/status-summary.md
-    status: approved
-    story: Mockups/Dashboards/Operational dashboard
-    tags: [status, summary, health, severity]
-  - id: form-section
-    path: patterns/form-section.md
-    status: approved
-    story: Mockups/Gateways/Provision gateway
-    tags: [form, inputs, validation]
-  - id: command-output
-    path: patterns/command-output.md
-    status: approved
-    story: Mockups/Gateways/Gateway list
-    tags: [command, cli, copy, code]
-  - id: application-shell
-    path: patterns/application-shell.md
-    status: approved
-    story: HyperShell/Shell
-    tags: [shell, navigation, masthead, breadcrumb, sidebar]
-  - id: dashboard-page
-    path: patterns/dashboard-page.md
-    status: approved
-    story: Production/Dashboards/Operational
-    tags: [dashboard, navigation, filters, purpose]
-  - id: placement-choice
-    path: patterns/placement-choice.md
-    status: approved
-    story: Production/Gateways/Create gateway
-    tags: [placement, choice, recommendation, provisioning]
-  - id: provisioning-progress
-    path: patterns/provisioning-progress.md
-    status: approved
-    story: Production/Gateways/Gateway detail
-    tags: [provisioning, progress, conditions, stepper]
-  - id: command-steps
-    path: patterns/command-steps.md
-    status: approved
-    story: Production/Gateways/Gateway detail
-    tags: [commands, setup, accordion, cli]
-  - id: inline-status
-    path: patterns/inline-status.md
-    status: approved
-    story: Production/Gateways/Gateway list
-    tags: [status, inline, icons, progress]
-  - id: operation-result
-    path: patterns/operation-result.md
-    status: approved
-    story: Production/Gateways/Gateway list
-    tags: [success, toast, notification, result]
+    intent: Inspect one resource's configuration, status, relationships, and actions.
+    use_when: The user's primary task is understanding and acting on a single resource.
+    not_when:
+      - when: Comparison across resources is primary
+        use: collection-table
+      - when: Lightweight confirmation rather than full inspection (use a modal)
   - id: detail-tab-section
     path: patterns/detail-tab-section.md
     status: approved
     story: Production/Gateways/Gateway detail
     tags: [tabs, section, collection, detail]
-  - id: url-state-persistence
-    path: patterns/url-state-persistence.md
+    intent: Organize a major section, often a related collection, inside a resource detail page.
+    use_when: A detail page needs a tab or section, especially for resources related to the parent.
+    not_when:
+      - when: The overall resource page
+        use: detail-page
+      - when: A top-level collection
+        use: collection-table
+  - id: create-flow
+    path: patterns/create-flow.md
     status: approved
-    story: Production/Gateways/Gateway list
-    tags: [url, state, sharing, routes]
-  - id: one-time-secret
-    path: patterns/one-time-secret.md
+    story: Mockups/Gateways/Provision gateway
+    tags: [create, form, wizard, action]
+    intent: Create or provision a new resource from structured input.
+    use_when: Creating or provisioning a resource needs one or more structured inputs.
+    not_when:
+      - when: A small, single-purpose creation action (use a modal)
+      - when: Editing an existing resource without provisioning semantics
+        use: form-section
+  - id: form-section
+    path: patterns/form-section.md
+    status: approved
+    story: Mockups/Gateways/Provision gateway
+    tags: [form, inputs, validation]
+    intent: Enter or edit a structured set of values with validation.
+    use_when: A page form or a step of a create flow groups structured inputs.
+    not_when:
+      - when: The only purpose is narrowing a collection
+        use: filter-toolbar
+      - when: A short, low-context task (use a modal form)
+  - id: placement-choice
+    path: patterns/placement-choice.md
+    status: approved
+    story: Production/Gateways/Create gateway
+    tags: [placement, choice, recommendation, provisioning]
+    intent: Choose what a resource needs and let the platform pick where it runs.
+    use_when: The user selects an intent or capability and the platform resolves the concrete resource.
+    not_when:
+      - when: The user must choose a concrete cluster or namespace (HyperShell submits placement intent instead)
+  - id: provisioning-progress
+    path: patterns/provisioning-progress.md
     status: approved
     story: Production/Gateways/Gateway detail
-    tags: [secret, credential, guard, confirmation]
-  - id: status-chart
-    path: patterns/status-chart.md
+    tags: [provisioning, progress, conditions, stepper]
+    intent: Follow a requested resource until it is ready to use.
+    use_when: A provisioning request was accepted but the resource is not ready yet.
+    not_when:
+      - when: A stable resource status in a table or summary
+        use: inline-status
+  - id: destructive-action
+    path: patterns/destructive-action.md
     status: approved
-    story: Production/Dashboards/Operational
-    tags: [chart, donut, status, legend]
-  - id: metric-unavailable
-    path: patterns/metric-unavailable.md
+    story: Mockups/Gateways/Gateway list
+    tags: [danger, delete, confirmation, modal]
+    intent: Confirm before deleting or permanently disabling something.
+    use_when: An action deletes data or permanently disables a resource with no easy recovery.
+    not_when:
+      - when: A reversible state change (use an inline confirmation)
+      - when: Reporting an operation that already failed
+        use: error-recovery
+  - id: operation-result
+    path: patterns/operation-result.md
     status: approved
-    story: Production/Dashboards/Operational
-    tags: [metric, unavailable, empty, dashboard]
+    story: Production/Gateways/Gateway list
+    tags: [success, toast, notification, result]
+    intent: Learn that an operation succeeded or was accepted, without losing context.
+    use_when: A non-destructive operation completed, or a destructive one was accepted, and the user stays on a useful page.
+    not_when:
+      - when: A load error or an operation that failed before changing state
+        use: error-recovery
+      - when: Partial bulk-operation outcomes (use a result banner)
+  - id: empty-state
+    path: patterns/empty-state.md
+    status: approved
+    story: Mockups/Gateways/Gateway list
+    tags: [empty, onboarding, next-action]
+    intent: Understand why there is nothing here and what to do next.
+    use_when: A collection or page region has no data to display.
+    not_when:
+      - when: A request failed
+        use: error-recovery
+      - when: The user is not allowed to see or act on data
+        use: permission-gate
+      - when: One dashboard metric is absent while other widgets work
+        use: metric-unavailable
+  - id: error-recovery
+    path: patterns/error-recovery.md
+    status: approved
+    story: Mockups/Gateways/Gateway list
+    tags: [error, alert, retry, recovery]
+    intent: Understand a failure and recover from it.
+    use_when: An operation or data request fails, partially fails, or is blocked by permissions, configuration, or an external dependency.
+    not_when:
+      - when: User-input errors (use field validation messages)
+        use: form-section
+      - when: Confirming before an operation starts
+        use: destructive-action
   - id: permission-gate
     path: patterns/permission-gate.md
     status: candidate
     tags: [permissions, access, gate, empty-state]
+    intent: Learn that a whole route needs sign-in or an administrative role.
+    use_when: An entire route requires authentication or an administrative role before any content loads.
+    not_when:
+      - when: Only some controls or data are unavailable (use an inline info alert)
+  - id: application-shell
+    path: patterns/application-shell.md
+    status: approved
+    story: HyperShell/Shell
+    tags: [shell, navigation, masthead, breadcrumb, sidebar]
+    intent: Move around the console with consistent masthead, navigation, and breadcrumbs.
+    use_when: Any authenticated web-console route, or a change to the masthead, sidebar, or global navigation.
+    not_when:
+      - when: Standalone login, print output, or embedded external consoles
   - id: landing-card-grid
     path: patterns/landing-card-grid.md
     status: approved
     story: Production/Homepage
     tags: [landing, cards, overview, quick-create]
-
+    intent: Get oriented on a landing page and start the main task.
+    use_when: A non-dashboard landing page combines a primary call to action, current condition, help, and secondary information.
+    not_when:
+      - when: The page is primarily metrics and widgets
+        use: dashboard-page
+      - when: Users need to compare records
+        use: collection-table
+  - id: dashboard-page
+    path: patterns/dashboard-page.md
+    status: approved
+    story: Production/Dashboards/Operational
+    tags: [dashboard, navigation, filters, purpose]
+    intent: Monitor the platform from a dashboard route.
+    use_when: A dashboard route under the Dashboard section is added or changed.
+    not_when:
+      - when: An individual widget
+        use: dashboard-section
+      - when: Record-level comparison and actions
+        use: collection-table
+  - id: dashboard-section
+    path: patterns/dashboard-section.md
+    status: approved
+    story: Mockups/Dashboards/Operational dashboard
+    tags: [dashboard, cards, widgets]
+    intent: Scan a compact overview, trend, or prioritized signal across resources.
+    use_when: A widget or card gives an overview, comparison, trend, or prioritized signals across multiple resources.
+    not_when:
+      - when: Comparing many detailed records
+        use: collection-table
+      - when: One resource is the primary focus
+        use: detail-page
+  - id: status-summary
+    path: patterns/status-summary.md
+    status: approved
+    story: Mockups/Dashboards/Operational dashboard
+    tags: [status, summary, health, severity]
+    intent: See the overall condition of many resources and what needs attention first.
+    use_when: A page or card summarizes the condition of multiple resources or the highest-severity issue.
+    not_when:
+      - when: Users need each resource's state
+        use: inline-status
+      - when: A failed request
+        use: error-recovery
+  - id: inline-status
+    path: patterns/inline-status.md
+    status: approved
+    story: Production/Gateways/Gateway list
+    tags: [status, inline, icons, progress]
+    intent: See one resource's status where it is listed or shown.
+    use_when: Status appears inside a table row, detail header, list item, or compact summary.
+    not_when:
+      - when: Aggregate condition across resources
+        use: status-summary
+      - when: Distribution of states across many resources
+        use: status-chart
+      - when: A resource that is still being provisioned
+        use: provisioning-progress
+  - id: status-chart
+    path: patterns/status-chart.md
+    status: approved
+    story: Production/Dashboards/Operational
+    tags: [chart, donut, status, legend]
+    intent: See how resources are distributed across states to decide whether to investigate.
+    use_when: The total and proportions of resource states help the user decide what to do.
+    not_when:
+      - when: One resource's status
+        use: inline-status
+      - when: An aggregate severity
+        use: status-summary
+      - when: Change over time is the main question (use a trend chart)
+  - id: metric-unavailable
+    path: patterns/metric-unavailable.md
+    status: approved
+    story: Production/Dashboards/Operational
+    tags: [metric, unavailable, empty, dashboard]
+    intent: Understand that one metric is missing while the rest of the dashboard still works.
+    use_when: A dashboard widget's metric is absent, not configured, or cannot load while other widgets remain useful.
+    not_when:
+      - when: A whole page load failure
+        use: error-recovery
+      - when: A collection has no records
+        use: empty-state
+  - id: command-output
+    path: patterns/command-output.md
+    status: approved
+    story: Mockups/Gateways/Gateway list
+    tags: [command, cli, copy, code]
+    intent: Copy one command to run outside the console.
+    use_when: The UI gives the user a single command to run outside the web console.
+    not_when:
+      - when: Several commands must run in order
+        use: command-steps
+      - when: A safe in-product action can complete the task
+      - when: Static documentation examples (use ordinary code formatting)
+  - id: command-steps
+    path: patterns/command-steps.md
+    status: approved
+    story: Production/Gateways/Gateway detail
+    tags: [commands, setup, accordion, cli]
+    intent: Follow an ordered set of commands to finish setup outside the console.
+    use_when: Users must run several commands in order outside the web console.
+    not_when:
+      - when: A single copyable command
+        use: command-output
+  - id: one-time-secret
+    path: patterns/one-time-secret.md
+    status: approved
+    story: Production/Gateways/Gateway detail
+    tags: [secret, credential, guard, confirmation]
+    intent: Save a credential that will only be shown once.
+    use_when: The system returns a credential exactly once and the user must copy or acknowledge it.
+    not_when:
+      - when: Non-secret commands
+        use: command-output
+      - when: Recoverable input (use ordinary form confirmation)
+  - id: url-state-persistence
+    path: patterns/url-state-persistence.md
+    status: approved
+    story: Production/Gateways/Gateway list
+    tags: [url, state, sharing, routes]
+    intent: Share or bookmark a view and return to the same state.
+    use_when: Collection state, the active detail tab, or an attention deep link should survive reloads and sharing.
+    not_when:
+      - when: Secrets, unsaved form input, or transient modal state (never put these in the URL)
