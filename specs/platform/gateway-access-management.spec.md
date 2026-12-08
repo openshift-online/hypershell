@@ -206,6 +206,7 @@ Each grant item SHALL expose:
 | `role` | string | `owner`, `admin`, or `user` (the console tier) mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer` |
 | `granted_at` | date-time | Binding creation time |
 | `workspaces` | array of strings | Gateway-scoped workspace names for `user`-tier rows. The API returns an empty array for `owner` and `admin` rows; the console displays **Admin** for those roles (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08) |
+| `workspace_creator` | boolean | Whether the row may create workspaces on the gateway and own the ones it created (GTW-ACC-17). Always `false` for `owner` and `admin` rows and for rows of people |
 
 The response SHALL be assembled server-side with the user fields already joined; it SHALL NOT require the caller to perform one lookup per row. The endpoint SHALL support `search`, a `role` filter, a `type` filter, the `workspace` filter (`default-workspace-membership-bootstrap.spec.md`), pagination, and ordering, following the shared list contract:
 
@@ -292,6 +293,8 @@ The target identity SHALL be resolved against the Keycloak realm directory befor
 
 The request MAY include `skip_default_workspace_bootstrap`. The default value SHALL be `false`. For a `user` grant, setting the value to `true` SHALL suppress the reserved `default` workspace bootstrap (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03). The field SHALL have no effect for `owner` or `admin` grants.
 
+The request MAY include `workspace_creator`, which grants the automation workspace creation described in GTW-ACC-17. It SHALL be accepted only for a `user` grant whose target is a PlatformServiceAccount; anything else SHALL be rejected with `400`.
+
 When the target identity resolves to a realm user that has no existing HyperShell `User` record, the API server SHALL **pre-provision** one from the Keycloak directory record (upsert keyed on `username`, populating `username`, `email`, and `name`) before creating the binding, so the binding references a real `user_id` and the Role Bridge can resolve the Keycloak user by username. Pre-provisioning SHALL use the same upsert semantics as JWT auto-provisioning (`security/rbac-enforcement.spec.md`) and SHALL NOT expand the public users API, which remains read-only (`registered-users.spec.md`).
 
 Granting SHALL be idempotent with respect to the effective role (GTW-ACC-10). On success the endpoint SHALL return the resulting grant item (GTW-ACC-03 shape).
@@ -347,6 +350,8 @@ The change SHALL be atomic: the user SHALL NOT be left with zero gateway access 
 **Mechanism.** When the user holds a single binding on the gateway (the normal case under GTW-ACC-10), the change SHALL be implemented by updating that `RoleBinding`'s `role_id` **in place**, emitting one `RoleBinding` `UPDATED` watch event -- not delete-then-create -- so there is no window in which the user has no binding. The generic `role_bindings` REST resource remains create/delete-only publicly (`data-model.spec.md`); the in-place role change is an internal mutation performed by the access facade / service layer, and the control plane's Role Bridge handles the `UPDATED` event by reconciling to the client-role union (GTW-ACC-02, `openshell-gateway-keycloak.spec.md`). The reconcile is union-based and reads live bindings, so it remains correct even if an implementation instead converges by adjusting individual bindings.
 
 Promoting a user to `owner`, or demoting a user from `owner`, SHALL require the caller to be a `gateway:owner` (GTW-ACC-08). Demoting an owner SHALL be rejected if that owner is the last remaining owner (GTW-ACC-07). Changing to a role the user already holds SHALL be a no-op success (GTW-ACC-10).
+
+The request MAY also carry `workspace_creator` (GTW-ACC-17). `role` SHALL be optional when `workspace_creator` is present: a request carrying neither field SHALL be rejected with `400`. Omitting `workspace_creator` SHALL leave the flag unchanged. Setting it to `true` on a change to, or from, a tier other than `user` SHALL be rejected with `400`. A change away from `user` SHALL clear the flag and delete the account's workspace ownership records on the gateway.
 
 #### Scenario: GTW-ACC-05.01 -- Promote a user to admin
 
@@ -627,11 +632,13 @@ The `hsctl` CLI mirrors the REST API one-for-one (`data-model.spec.md`), as it a
 | REST operation | `hsctl` command |
 | --- | --- |
 | GTW-ACC-03 list access | `hsctl list gatewayAccess --gateway-id <id> [--role <owner\|admin\|user>] [--search <q>]` |
-| GTW-ACC-04 grant access | `hsctl create gatewayAccess --gateway-id <id> --user <username> --role <owner\|admin\|user>` |
-| GTW-ACC-05 change role | `hsctl update gatewayAccess <user_id> --gateway-id <id> --role <owner\|admin\|user>` |
+| GTW-ACC-04 grant access | `hsctl create gatewayAccess --gateway-id <id> --user <username> --role <owner\|admin\|user> [--workspace-creator=<true\|false>]` |
+| GTW-ACC-05 change role | `hsctl update gatewayAccess <user_id> --gateway-id <id> --role <owner\|admin\|user> [--workspace-creator=<true\|false>]` |
 | GTW-ACC-06 revoke access | `hsctl delete gatewayAccess <user_id> --gateway-id <id>` |
 
 The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: it serves the web console "Add users" picker and SHALL NOT have an `hsctl` command. CLI callers already supply the username to `create gatewayAccess --user <username>`. The PlatformServiceAccount lookup by client ID (GTW-ACC-16) is the same kind of exception: it serves the web console grant dialog and SHALL NOT have an `hsctl` command. CLI callers supply the account ID to `create gatewayAccess --service-account-id <id>` (PLAT-PSA-15).
+
+The workspace sub-resource (GTW-ACC-17) is a third exception: it is called by the automation identity itself, which reaches the API with its own HTTP client or the generated SDK, and `hsctl` SHALL NOT have a command for it in version 1. `hsctl create gatewayAccess` and `hsctl update gatewayAccess` SHALL accept `--workspace-creator=<true|false>` so an administrator can set and clear the flag from the CLI.
 
 `--role` SHALL accept `owner`, `admin`, or `user` (mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer`). The commands SHALL use the generated SDK and SHALL surface the same authorization and protection outcomes as the REST API -- a `403` (unauthorized management, including a non-owner touching the Owner tier) or `409` (last-owner protection) SHALL produce a non-zero exit with a clear message rather than a silent success. These commands assign only the role given by `--role`; assigning or removing the Owner tier requires the caller to be an owner (GTW-ACC-08).
 
@@ -651,6 +658,209 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 
 ---
 
+### Requirement: GTW-ACC-17 -- Automation Workspace Creator Grant
+
+An integration such as OpenClaw Enterprise creates its own OpenShell workspaces on a gateway and
+owns the ones it creates. The OpenShell gateway authorizes `CreateWorkspace` and
+`DeleteWorkspace` only for a caller holding its `platform_admin` global role, which a HyperShell
+gateway derives from the `openshell-admin` client role
+(`openshell-gateway-keycloak.spec.md`, GTW-ACC-02). Without a narrower grant such an integration
+needs `openshell-admin` on the whole gateway, which also lets it read gateway metadata and delete
+any workspace. This requirement adds the narrower grant.
+
+#### The grant
+
+A gateway access grant whose target is a PlatformServiceAccount
+(`platform-service-accounts.spec.md`) SHALL carry an optional boolean `workspace_creator`,
+defaulting to `false`. `workspace_creator` is a flag on the access grant, not a fourth tier: it
+changes neither the grant's role nor the Keycloak client roles the Role Bridge assigns
+(GTW-ACC-02), so a granted account keeps only `openshell-user` and gains no gateway-wide
+administration.
+
+#### Who may set it
+
+Setting or clearing `workspace_creator` SHALL follow the existing access-management write policy
+(GTW-ACC-08), which the facade already enforces for every other access write: a `gateway:owner`, a
+`gateway:admin` acting on a target that is not an owner, or a `platform:admin`. A `gateway:viewer`
+SHALL receive `403`. A caller with no access to the gateway SHALL receive `404`. No caller SHALL be
+able to set `workspace_creator` on a grant for itself when its own tier does not permit access
+management, so an account cannot widen its own grant.
+
+#### Valid targets
+
+`workspace_creator` SHALL be accepted only when the grant's target is a PlatformServiceAccount and
+the grant's role is `user`. A request that sets it for a person, or alongside `owner` or `admin`,
+SHALL be rejected with `400`. A PlatformServiceAccount is the only automation identity that can
+call the management API (`platform-service-accounts.spec.md`, PLAT-PSA-16); an
+OpenShellGatewayServiceAccount is gateway-scoped and is not a grant target for this flag.
+
+#### What it allows
+
+The account SHALL be able to create workspaces on that gateway and SHALL have full rights inside
+the workspaces it created:
+
+- `POST /api/hypershell/v1/gateways/{gateway_id}/access/workspaces` with `{"name": "<workspace>"}`
+  SHALL create the workspace. HyperShell performs the create with the gateway bootstrap admin
+  identity (GTW-BOOT-01) and then adds the account's OIDC subject to the new workspace with
+  workspace role `admin`. Both steps SHALL be idempotent: re-sending a name the caller already owns
+  SHALL succeed without creating a second workspace or a duplicate membership.
+- The account SHALL create sandboxes, providers, and workspace members inside that workspace
+  through the gateway with its own token, which the gateway authorizes from the workspace `admin`
+  membership (`agent-workspace-gateway-api.spec.md`, AGT-WSP-01).
+- `GET /api/hypershell/v1/gateways/{gateway_id}/access/workspaces` SHALL list the workspaces the
+  caller owns on the gateway.
+- `GET /api/hypershell/v1/gateways/{gateway_id}/access/workspaces/{workspace}` SHALL return one
+  workspace the caller owns.
+
+#### What it does not allow
+
+- **No access to another workspace.** A workspace owned by another identity SHALL return `403` to
+  this caller from the facade, and the gateway SHALL deny the caller's workspace-scoped operations
+  in any workspace where it is not a member (`403`).
+- **No gateway-wide administration.** The account SHALL NOT hold `openshell-admin`. The gateway
+  SHALL deny the account's own token on the gateway-administrator methods `GetGatewayInfo`,
+  `CreateWorkspace`, and `DeleteWorkspace`; only the gateway bootstrap admin creates workspaces.
+- **No access-management authority.** The flag SHALL NOT let the account grant, change, revoke, or
+  search access for any identity beyond what its `user` tier already allows (GTW-ACC-08).
+- **No workspace deletion.** Version 1 provides no workspace delete operation; a workspace the
+  account created is deleted only by a gateway administrator in OpenShell.
+
+#### Workspace name grammar
+
+A workspace name SHALL be a lowercase DNS-1123 label of at most 19 characters (OpenShell's
+routable-name limit, which is also its operator-mode namespace limit), starting and ending with an
+alphanumeric character, and SHALL NOT be the reserved name `default`. A name outside the grammar
+SHALL be rejected with `400` before any gateway call.
+
+#### Outcomes
+
+| Outcome | Status |
+| --- | --- |
+| Workspace created and ownership recorded | `201` |
+| Name the caller already owns, re-sent | `200` |
+| Name owned by another identity | `403` |
+| No `workspace_creator` grant, or the caller's tier is not `user` | `403` |
+| Name outside the grammar, or the reserved name `default` | `400` |
+| Name that exists on the gateway with no ownership record | `409` |
+| Gateway OIDC client not ready | `409` |
+| Gateway bootstrap admin unavailable, or the gateway rejected the create | `503` |
+
+A failed create SHALL record no ownership. A create SHALL NOT adopt an existing workspace: a name
+that already exists on the gateway without an ownership record SHALL fail closed with `409` rather
+than hand an account administrative membership in a workspace it did not create.
+
+#### Ownership record
+
+Ownership SHALL be recorded in the API server's PostgreSQL database, not inferred from the gateway
+at request time. The API server SHALL store, per owned workspace:
+
+| Column | Content |
+| --- | --- |
+| `id` | Row ID |
+| `gateway_id` | The gateway the workspace was created on |
+| `user_id` | The owning account's user |
+| `workspace` | The workspace name |
+| `created_at` | When the workspace was created |
+
+At most one row SHALL exist per `(gateway_id, workspace)`. The record SHALL survive an API server
+restart: after a restart the same workspace SHALL still be listed for its owner and still be
+readable only by its owner. The capability (`workspace_creator` on the grant) is stored the same
+way and is likewise re-read from the database after a restart.
+
+HyperShell SHALL NOT reconcile the record against the gateway and SHALL NOT delete a workspace or
+remove a workspace membership when the grant is cleared, the account's tier changes away from
+`user`, or the account's access is revoked: workspaces on a gateway are the gateway's system of
+record, the same division of ownership the default-workspace bootstrap states
+(`default-workspace-membership-bootstrap.spec.md`). Clearing `workspace_creator`, changing the
+tier away from `user`, and revoking the account's access SHALL each delete that account's
+ownership records on the gateway, so a later grant does not inherit names it no longer owns.
+
+#### Scenario: GTW-ACC-17.01 -- An owner grants workspace creation to an account
+
+- GIVEN the PlatformServiceAccount `fleet-bot` holds `gateway:viewer` on gw-1
+- WHEN an owner of gw-1 sends `PATCH /api/hypershell/v1/gateways/gw-1/access/{fleet-bot user id}` with `{"workspace_creator": true}`
+- THEN the response SHALL be `200` and its `workspace_creator` field SHALL be `true`
+- AND a `GET` of the access list on gw-1 SHALL show `workspace_creator` `true` on that row and `false` on every other row
+- AND `fleet-bot` SHALL still hold `gateway:viewer` and only `openshell-user` on gw-1
+
+#### Scenario: GTW-ACC-17.02 -- Who may set and clear the flag
+
+- GIVEN user B holds `gateway:admin` on gw-2 and `fleet-bot` holds `gateway:viewer` on gw-2
+- AND user C holds `gateway:viewer` on gw-2, and user D has no access to gw-2 and is not `platform:admin`
+- WHEN user B sets `workspace_creator` on `fleet-bot`
+- THEN the request SHALL be authorized
+- WHEN a `platform:admin` with no binding on gw-2 clears it
+- THEN the request SHALL be authorized
+- WHEN user C sets it, or `fleet-bot` sets it on itself
+- THEN the response SHALL be `403`
+- WHEN user D sets it
+- THEN the response SHALL be `404`
+
+#### Scenario: GTW-ACC-17.03 -- Only a user-tier account may hold the flag
+
+- GIVEN `fleet-bot` holds `gateway:viewer` on gw-1 and user H is a person with `gateway:viewer` on gw-1
+- WHEN an owner grants `workspace_creator` to user H
+- THEN the response SHALL be `400`
+- WHEN an owner sends `{"role": "admin", "workspace_creator": true}` for `fleet-bot`
+- THEN the response SHALL be `400` and `fleet-bot`'s tier SHALL remain `user`
+
+#### Scenario: GTW-ACC-17.04 -- The granted account creates and owns a workspace
+
+- GIVEN `fleet-bot` holds `gateway:viewer` on gw-1 with `workspace_creator` `true`
+- WHEN `fleet-bot` sends `POST /api/hypershell/v1/gateways/gw-1/access/workspaces` with `{"name": "oce-team-a"}`
+- THEN the response SHALL be `201` with the workspace name and its creation time
+- AND the workspace `oce-team-a` SHALL exist on gw-1 with `fleet-bot`'s subject as its workspace `admin` member
+- AND `GET /api/hypershell/v1/gateways/gw-1/access/workspaces` for `fleet-bot` SHALL list `oce-team-a`
+- AND `fleet-bot` SHALL be able to create a sandbox in `oce-team-a` with its own gateway token
+
+#### Scenario: GTW-ACC-17.05 -- Re-sending an owned name is idempotent
+
+- GIVEN `fleet-bot` owns `oce-team-a` on gw-1
+- WHEN `fleet-bot` sends the same create request again
+- THEN the response SHALL be `200`
+- AND gw-1 SHALL still have exactly one `oce-team-a` workspace and one ownership record for it
+
+#### Scenario: GTW-ACC-17.06 -- No flag, no creation
+
+- GIVEN `fleet-bot` holds `gateway:viewer` on gw-1 with `workspace_creator` `false`
+- WHEN `fleet-bot` sends `POST /api/hypershell/v1/gateways/gw-1/access/workspaces` with `{"name": "oce-team-a"}`
+- THEN the response SHALL be `403`
+- AND no workspace SHALL be created on gw-1 and no ownership record SHALL be written
+
+#### Scenario: GTW-ACC-17.07 -- Another identity's workspace is refused
+
+- GIVEN `fleet-bot` owns `oce-team-a` on gw-1 and `other-bot` holds `gateway:viewer` on gw-1 with `workspace_creator` `true`
+- WHEN `other-bot` sends `POST /api/hypershell/v1/gateways/gw-1/access/workspaces` with `{"name": "oce-team-a"}`
+- THEN the response SHALL be `403`
+- WHEN `other-bot` sends `GET /api/hypershell/v1/gateways/gw-1/access/workspaces/oce-team-a`
+- THEN the response SHALL be `403`
+- AND a `GET` of the workspace list for `other-bot` SHALL NOT include `oce-team-a`
+
+#### Scenario: GTW-ACC-17.08 -- The grant confers no gateway-wide administration
+
+- GIVEN `fleet-bot` holds `workspace_creator` on gw-1
+- WHEN `fleet-bot` calls the gateway's `GetGatewayInfo`, `CreateWorkspace`, or `DeleteWorkspace` with its own gateway token
+- THEN each call SHALL be denied with `403`
+- AND `fleet-bot` SHALL hold no `openshell-admin` client role on gw-1
+
+#### Scenario: GTW-ACC-17.09 -- Ownership and the flag survive an API server restart
+
+- GIVEN `fleet-bot` holds `workspace_creator` on gw-1 and owns `oce-team-a`
+- WHEN the API server restarts against the same database
+- THEN `fleet-bot`'s grant SHALL still show `workspace_creator` `true`
+- AND `GET /api/hypershell/v1/gateways/gw-1/access/workspaces` for `fleet-bot` SHALL still list `oce-team-a`
+- AND `other-bot` SHALL still receive `403` for `oce-team-a`
+
+#### Scenario: GTW-ACC-17.10 -- Revoking the grant releases the names but not the gateway state
+
+- GIVEN `fleet-bot` holds `workspace_creator` on gw-1 and owns `oce-team-a`
+- WHEN an owner revokes `fleet-bot`'s access to gw-1
+- THEN `fleet-bot`'s ownership records on gw-1 SHALL be deleted
+- AND the `oce-team-a` workspace SHALL still exist on gw-1 with its membership unchanged
+- AND re-creating `oce-team-a` by another granted account SHALL fail closed with `409`
+
+---
+
 ### Requirement: GTW-ACC-14 -- Verification
 
 The API server SHALL include integration tests covering: enriched access list with search and role filter across all three tiers; grant (owner, admin, user) to a registered user and to a never-signed-in directory user (pre-provisioning); grant to an identity absent from the realm rejected with `404` and no pre-provision/binding; atomic role change (promote and demote, including to/from owner) implemented as an in-place `role_id` update (single `UPDATED` event) with no zero-access window; revoke; last-owner-protection rejections (`409`) for demoting or revoking the sole owner, asserting the response carries a descriptive message; owner-tier authorization (a non-owner admin assigning, demoting, or revoking an owner returns `403`); management authorization (viewer `403`, admin allowed for admin/user tiers, non-member `404`); directory-search authorization and serving from the control-plane projection; and idempotent re-grant.
@@ -662,6 +872,8 @@ The access-list tests SHALL cover the gateway-scoped `workspaces` array, includi
 The control plane SHALL include tests covering the `gateway:owner` and `gateway:admin` bridge mappings and reconcile-to-union on create, update, and delete (including demotion stripping `openshell-admin` while retaining `openshell-user`), and the periodic directory-projection refresh. The control-plane tests SHALL additionally cover the confirmed-revocation guard (GTW-ACC-15): a delete event whose first `ListRoleBindings` returns empty but whose confirming read returns a surviving binding asserts no `RemoveClientRole` for the still-backed role(s) and a requeue; a delete event whose reads are consistently empty asserts both client roles are revoked; a demotion with a surviving viewer binding asserts `openshell-admin` removed and `openshell-user` kept with no extra confirmation; and a confirming read that errors asserts a retryable error with no revoke.
 
 The `hsctl` CLI SHALL include tests covering the access commands (GTW-ACC-13), including a last-owner-protection failure surfacing as a non-zero exit.
+
+The API server SHALL include integration tests covering GTW-ACC-17: the write-policy census for setting and clearing `workspace_creator` (owner, admin, viewer, platform:admin, non-member, and the account itself), the target restrictions (a person, and an owner or admin tier), workspace creation and ownership, idempotent re-creation, the missing-flag refusal, another identity's workspace refused with `403`, ownership and the flag surviving a restart against the same database, and revoke releasing ownership records without touching the gateway. The gateway-facing tests SHALL use a fake provisioner that records the create and membership calls, so no test reaches a real gateway.
 
 `make generate` SHALL regenerate the Go and TypeScript SDK clients for the new endpoints.
 
