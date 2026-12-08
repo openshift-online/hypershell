@@ -133,7 +133,7 @@ describe("create", () => {
 
     expect(operations.createPlatformServiceAccount).not.toHaveBeenCalled();
     expect(screen.getByText("Fix 1 field before you continue")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Cost center" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Cost center:/u })).toBeTruthy();
     const costCenter = screen.getByRole("textbox", { name: "Cost center" });
     expect(document.activeElement).toBe(costCenter);
     expect(costCenter.getAttribute("aria-invalid")).toBe("true");
@@ -296,9 +296,7 @@ describe("edit, regenerate, and disable", () => {
     expect(
       screen.getByText(/A cost center change applies from now on/u),
     ).toBeTruthy();
-    await userEvent.clear(
-      screen.getByRole("textbox", { name: "Cost center" }),
-    );
+    await userEvent.clear(screen.getByRole("textbox", { name: "Cost center" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {

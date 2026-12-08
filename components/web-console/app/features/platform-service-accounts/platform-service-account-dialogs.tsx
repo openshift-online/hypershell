@@ -310,9 +310,11 @@ function ErrorSummary({
                 focusField(idPrefix, field);
               }}
             >
-              {fieldLabel(intl, field)}
-            </a>{" "}
-            {errors[field]}
+              {intl.formatMessage(messages.errorSummaryEntry, {
+                error: errors[field],
+                field: fieldLabel(intl, field),
+              })}
+            </a>
           </ListItem>
         ))}
       </List>
@@ -1284,7 +1286,9 @@ function GatewayCounts({
           <Content component="p">
             {intl.formatMessage(messages.moreVisibleGateways, {
               count: more,
-            })}{" "}
+            })}
+          </Content>
+          <Content component="p">
             <Link to={`${detailHref(accountId)}?tab=gateways`}>
               {intl.formatMessage(messages.viewGatewaysTab, {
                 name: accountName,

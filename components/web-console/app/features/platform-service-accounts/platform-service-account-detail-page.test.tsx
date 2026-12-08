@@ -18,6 +18,7 @@ import { PlatformServiceAccountDetailPage } from "./platform-service-account-det
 import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
 import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
 
+const collectionHeading = "Collection page";
 const { enable, operations } = vi.hoisted(() => ({
   enable: vi.fn(),
   operations: {
@@ -45,7 +46,10 @@ vi.mock("./platform-service-account-dialogs", () => ({
     request,
   }: {
     request: { kind: string } | undefined;
-  }) => (request ? <div role="dialog">{`dialog:${request.kind}`}</div> : null),
+  }) => {
+    const text = request ? `dialog:${request.kind}` : "";
+    return request ? <div role="dialog">{text}</div> : null;
+  },
   useEnablePlatformServiceAccount: () => ({ enable, isPending: false }),
 }));
 
@@ -138,7 +142,7 @@ function renderPage(
         path: "/platform-service-accounts/:accountId",
       },
       {
-        element: <h1>Collection page</h1>,
+        element: <h1>{collectionHeading}</h1>,
         path: "/platform-service-accounts",
       },
     ],

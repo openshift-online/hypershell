@@ -271,7 +271,7 @@ export const platformServiceAccountDetailMessages = defineMessages({
   tokenLifetimeValue: {
     id: "app.platformServiceAccounts.detail.tokenLifetimeValue",
     defaultMessage:
-      "{minutes, plural, one {# minute} other {# minutes}} ({seconds, plural, one {# second} other {# seconds}})",
+      "{minutes, plural, one {# minute} other {# minutes}} ({seconds})",
     description: "Access token lifetime in minutes, with the seconds value.",
   },
   copyClientId: {

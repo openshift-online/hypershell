@@ -8,6 +8,7 @@ import { englishMessages } from "../i18n/catalog";
 import PlatformServiceAccountRoute from "./platform-service-account";
 import PlatformServiceAccountsRoute from "./platform-service-accounts";
 
+const gatewayListHeading = "Gateway list";
 const { operations, getSession } = vi.hoisted(() => ({
   getSession: vi.fn(),
   operations: {
@@ -48,7 +49,7 @@ function renderRoute(path: string) {
         element: <PlatformServiceAccountRoute />,
         path: "/platform-service-accounts/:accountId",
       },
-      { element: <h1>Gateway list</h1>, path: "/gateways" },
+      { element: <h1>{gatewayListHeading}</h1>, path: "/gateways" },
     ],
     { initialEntries: [path] },
   );

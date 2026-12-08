@@ -5740,7 +5740,7 @@
     "description": "Term for the access token lifetime."
   },
   "app.platformServiceAccounts.detail.tokenLifetimeValue": {
-    "defaultMessage": "{minutes, plural, one {# minute} other {# minutes}} ({seconds, plural, one {# second} other {# seconds}})",
+    "defaultMessage": "{minutes, plural, one {# minute} other {# minutes}} ({seconds})",
     "description": "Access token lifetime in minutes, with the seconds value."
   },
   "app.platformServiceAccounts.dialog.apiUrlField": {
@@ -5748,7 +5748,7 @@
     "description": "Accessible name of the editable API URL in a command."
   },
   "app.platformServiceAccounts.dialog.blockedBody": {
-    "defaultMessage": "{name} is the only owner of {count, plural, one {# gateway} other {# gateways}}. Deleting it would leave {count, plural, one {that gateway} other {those gateways}} without an owner.",
+    "defaultMessage": "{count, plural, one {{name} is the only owner of # gateway. Deleting it would leave that gateway without an owner.} other {{name} is the only owner of # gateways. Deleting it would leave those gateways without an owner.}}",
     "description": "Body of the Delete blocked modal."
   },
   "app.platformServiceAccounts.dialog.blockedGuidance": {
@@ -6034,6 +6034,10 @@
   "app.platformServiceAccounts.dialog.errorNameTooLong": {
     "defaultMessage": "Use at most 128 characters.",
     "description": "Error when the name is longer than 128 characters."
+  },
+  "app.platformServiceAccounts.dialog.errorSummaryEntry": {
+    "defaultMessage": "{field}: {error}",
+    "description": "One entry of the form error summary: the field label and its error. The entry links to the field."
   },
   "app.platformServiceAccounts.dialog.errorSummaryTitle": {
     "defaultMessage": "{count, plural, one {Fix # field} other {Fix # fields}} before you continue",

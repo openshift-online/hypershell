@@ -497,7 +497,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   blockedBody: {
     id: "app.platformServiceAccounts.dialog.blockedBody",
     defaultMessage:
-      "{name} is the only owner of {count, plural, one {# gateway} other {# gateways}}. Deleting it would leave {count, plural, one {that gateway} other {those gateways}} without an owner.",
+      "{count, plural, one {{name} is the only owner of # gateway. Deleting it would leave that gateway without an owner.} other {{name} is the only owner of # gateways. Deleting it would leave those gateways without an owner.}}",
     description: "Body of the Delete blocked modal.",
   },
   blockedGuidance: {
@@ -567,5 +567,11 @@ export const platformServiceAccountDialogMessages = defineMessages({
     defaultMessage:
       "The request got no response, so the account may have been deleted. Check the platform service accounts list before you try again.",
     description: "Body of the warning when delete got no response.",
+  },
+  errorSummaryEntry: {
+    id: "app.platformServiceAccounts.dialog.errorSummaryEntry",
+    defaultMessage: "{field}: {error}",
+    description:
+      "One entry of the form error summary: the field label and its error. The entry links to the field.",
   },
 });

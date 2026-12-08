@@ -187,9 +187,7 @@ export function PlatformServiceAccountDetailsTab({
             <DescriptionListTerm>
               {intl.formatMessage(messages.created)}
             </DescriptionListTerm>
-            <DescriptionListDescription>
-              {createdAt}
-            </DescriptionListDescription>
+            <DescriptionListDescription>{createdAt}</DescriptionListDescription>
           </DescriptionListGroup>
           <DescriptionListGroup>
             <DescriptionListTerm>
@@ -266,7 +264,11 @@ export function PlatformServiceAccountDetailsTab({
                 ? unknown
                 : intl.formatMessage(messages.tokenLifetimeValue, {
                     minutes: lifetime / 60,
-                    seconds: lifetime,
+                    seconds: intl.formatNumber(lifetime, {
+                      style: "unit",
+                      unit: "second",
+                      unitDisplay: "long",
+                    }),
                   })}
             </DescriptionListDescription>
           </DescriptionListGroup>
