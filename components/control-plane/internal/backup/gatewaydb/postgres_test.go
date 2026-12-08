@@ -81,11 +81,24 @@ func startTestServer() {
 	if image == "" {
 		image = defaultPostgresImage
 	}
-	c, err := postgres.Run(ctx, image,
-		postgres.WithDatabase("postgres"), postgres.WithUsername("postgres"), postgres.WithPassword("postgres"),
-		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
-			WithOccurrence(2).WithStartupTimeout(2*time.Minute)),
-	)
+	var c *postgres.PostgresContainer
+	var err error
+	// Docker can hand two containers the same ephemeral host port; a new
+	// attempt gets a new port.
+	for attempt := 1; attempt <= 3; attempt++ {
+		c, err = postgres.Run(ctx, image,
+			postgres.WithDatabase("postgres"), postgres.WithUsername("postgres"), postgres.WithPassword("postgres"),
+			testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).WithStartupTimeout(2*time.Minute)),
+		)
+		if err == nil || !strings.Contains(err.Error(), "address already in use") {
+			break
+		}
+		if c != nil {
+			_ = c.Terminate(ctx)
+			c = nil
+		}
+	}
 	if c != nil {
 		testServer.container = c
 	}
