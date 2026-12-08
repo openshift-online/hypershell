@@ -337,7 +337,7 @@ The management API SHALL authorize a management token through the account user a
 
 ### Requirement: PLAT-PSA-09 -- Gateway Access Grants and the Gateway Scope
 
-The gateway access facade (`gateway-access-management.spec.md`) SHALL accept the account user of a PlatformServiceAccount as the subject of a grant, role change, or revoke, under the same authorization and last-owner rules as for a human user. The grant request SHALL identify the subject by PlatformServiceAccount ID. An access list entry for an account user SHALL carry `service_account_id` as the marker that identifies it as a service account, the current account name as `name`, and the account's client ID as `client_id` (GTW-ACC-03). A caller who can manage access on a gateway SHALL be able to find any PlatformServiceAccount by its exact client ID before a grant (GTW-ACC-16).
+The gateway access facade (`gateway-access-management.spec.md`) SHALL accept the account user of a PlatformServiceAccount as the subject of a grant, role change, or revoke, under the same authorization and last-owner rules as for a human user. The grant request SHALL identify the subject by PlatformServiceAccount ID. A grant SHALL be refused with `409 Conflict`, and SHALL change nothing, when the account is disabled or its status is not `ready` or `degraded`. An unknown or deleted account SHALL return `404 Not Found`. An access list entry for an account user SHALL carry `service_account_id` as the marker that identifies it as a service account, the current account name as `name`, and the account's client ID as `client_id` (GTW-ACC-03). A caller who can manage access on a gateway SHALL be able to find any PlatformServiceAccount by its exact client ID before a grant (GTW-ACC-16).
 
 Every display of an account name in gateway access lists and in "Created by" (`data-model.spec.md`, PLAT-DATA-36) SHALL read the current `name` from the PlatformServiceAccount record. A rename SHALL change no field of the account user record.
 
@@ -370,6 +370,13 @@ The control plane SHALL treat these Keycloak objects as desired state and SHALL 
 - GIVEN `fleet-bot` created `gw-auto`
 - WHEN the gateway's Keycloak client is provisioned
 - THEN `fleet-bot` SHALL obtain a gateway token for `gw-auto` that contains `openshell-admin`
+
+#### Scenario: PLAT-PSA-09.04 -- Account that is not ready or is disabled cannot be granted
+
+- GIVEN `payments-ci` is disabled and `docs-preview-bot` is provisioning
+- WHEN an owner of `gw-alpha` grants either account any role on `gw-alpha`
+- THEN the API SHALL return `409 Conflict`
+- AND no RoleBinding SHALL be created
 
 ### Requirement: PLAT-PSA-10 -- Default Workspace Membership
 

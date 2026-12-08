@@ -29,7 +29,7 @@ The area is a presentation and workflow layer over the PlatformServiceAccount AP
 ## Terminology
 
 - **Platform service account** is the console name for a PlatformServiceAccount. The console SHALL use it for this area and SHALL NOT shorten it to "service account" where a gateway service account could be meant.
-- **Gateway service account** is an OpenShellGatewayServiceAccount, managed on a gateway's Service accounts tab.
+- **Gateway service account** is an OpenShellGatewayServiceAccount, managed on a gateway's Gateway service accounts tab (WEB-GLIS-28). A platform service account gets a gateway role on that gateway's User access tab (WEB-ACC-12).
 - **Owner** is a person who manages a platform service account (PLAT-PSA-05). Owning an account gives no access to the account's gateways.
 - **Gateway role** is the account's role on a gateway, in the access list vocabulary: Owner, Admin, or User (PLAT-PSA-19).
 - **Visible gateway** is a gateway the signed-in user can access. Other gateways appear only as a count (PLAT-PSA-19).
@@ -168,7 +168,7 @@ The detail page breadcrumb SHALL have the collection page as its parent and the 
 
 The collection page SHALL use the collection page layout: a header region with the page title and intro text on the default background, and the collection on the secondary background (`patterns/collection-table.md`, `foundations/page-layout.md`).
 
-The intro text SHALL explain that these accounts belong to the platform and not to one gateway, that they can provision gateways and work on any gateway they are granted access to, and that automation for a single gateway uses that gateway's service accounts. The reference to gateway service accounts SHALL be a link to the gateway list, where each gateway's Service accounts tab holds its gateway service accounts.
+The intro text SHALL explain that these accounts belong to the platform and not to one gateway, that they can provision gateways and work on any gateway they are granted access to, and that automation for a single gateway uses that gateway's service accounts. The reference to gateway service accounts SHALL be a link to the gateway list, where each gateway's Gateway service accounts tab holds its gateway service accounts.
 
 The header SHALL have a refresh control that refetches the account list. The control SHALL have an accessible name that names the platform service accounts.
 

@@ -220,7 +220,7 @@ the rest of `WEB` here for lookup convenience.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 11 |
+| `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 13 |
 | `WEB-API` | `web-console/architecture.spec.md` | 1 |
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
 | `WEB-AUTH` | `web-console/architecture.spec.md` | 4 |
@@ -229,7 +229,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
-| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 25 |
+| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 28 |
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
