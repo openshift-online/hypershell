@@ -64,7 +64,6 @@ Fullsend agents for this repository. It SHALL subscribe to:
 | Trigger | Purpose |
 |---------|---------|
 | `issues`: `labeled`, `reopened` | Phase routing (SDLC-HOST-03) |
-| `pull_request_target`: `labeled`, `synchronize`, `closed`, `reopened` | Code-state convergence (SDLC-HOST-04) |
 | `workflow_run` of `Checks` and `Tests`: `completed` | Code-state convergence after CI (SDLC-HOST-04) |
 | `push` to the default branch | Code-state convergence for conflicts caused by base movement (SDLC-HOST-04) |
 | `schedule` | Sweep (SDLC-HOST-06) |
@@ -72,7 +71,11 @@ Fullsend agents for this repository. It SHALL subscribe to:
 
 The workflow SHALL check out and execute only the default-branch revision of
 the repository. It SHALL NOT check out or execute pull-request head code on the
-runner, including under `pull_request_target`. The workflow's own
+runner. It SHALL NOT subscribe to `pull_request_target`: GitHub blocks that
+trigger on public repositories by default, and pull-request updates converge
+through `workflow_run` instead (CI runs on every pull-request push), merges
+through the default-branch `push`, and abandoned pull requests through the
+sweep. The workflow's own
 `GITHUB_TOKEN` SHALL be limited to read access plus `id-token: write`. All
 repository writes SHALL use the role identities in SDLC-HOST-07.
 
@@ -84,7 +87,7 @@ repository writes SHALL use the role identities in SDLC-HOST-07.
 
 #### Scenario: SDLC-HOST-01.02 -- Pull request head is never executed
 
-- GIVEN a `pull_request_target` event for a pull request whose head modifies `.fullsend/scripts/`
+- GIVEN a `workflow_run` event for CI on a pull request whose head modifies `.fullsend/scripts/`
 - WHEN the workflow runs
 - THEN every script and harness it executes SHALL come from the default branch
 
@@ -130,7 +133,7 @@ conditions 1-3 inside each run (SDLC-HOOK). This gate does not replace it.
 authorization gate before evaluating harness `trigger` expressions. The
 workflow SHALL NOT reimplement harness matching or bypass the gate.
 
-- For a native `issues` or `pull_request_target` label event, the workflow SHALL
+- For a native `issues` label event, the workflow SHALL
   pass the native event to `fullsend dispatch` through its GitHub Actions event
   input driver, so Fullsend normalizes the actor, labels and transition itself.
 - For a sweep or operator run, the workflow SHALL submit one normalized
@@ -141,7 +144,7 @@ workflow SHALL NOT reimplement harness matching or bypass the gate.
 
 The union of matched harnesses, excluding `ingest` and `reconcile` (scheduled
 separately, SDLC-HOST-10), is the item's agent set. Native non-label events
-(`synchronize`, `closed`, CI completion, default-branch push) SHALL NOT select
+(CI completion, default-branch push) SHALL NOT select
 phase agents directly. They converge labels through SDLC-HOST-04, and the
 resulting label events route through this requirement.
 
@@ -164,7 +167,7 @@ post-script's phase transition triggers the next phase without polling.
 
 ### Requirement: SDLC-HOST-04 -- Mechanical code-state convergence
 
-For `pull_request_target` events, `Checks`/`Tests` completion, default-branch
+For `Checks`/`Tests` completion, default-branch
 pushes, and every sweep, the workflow SHALL run the shared maintenance hook
 `.fullsend/scripts/refresh-code-state.py` (SDLC-HOOK-14). It SHALL run for each
 affected authorized, scoped, open execution record that carries a code-stage

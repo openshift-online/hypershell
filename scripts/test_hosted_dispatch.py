@@ -65,6 +65,9 @@ class FakeForge(hd.Forge):
     def classify(self, item):
         return self._classify.get(item['number'], [])
 
+    def pull(self, number):
+        return next(pr for pr in self._prs if pr['number'] == int(number))
+
     def api(self, path, method='GET', fields=None):
         self.writes.append((method, path, fields))
         if method == 'POST' and path.endswith('/comments'):
@@ -202,8 +205,14 @@ class PlanTests(unittest.TestCase):
                  issue(2, [SCOPE, hd.ALLOWED, 'agent/review-code-approved']),
                  issue(3, [SCOPE, hd.ALLOWED, 'agent/workable'])]
         forge = FakeForge(items, {n: [grant()] for n in (1, 2, 3)}, WRITER, prs=[pr])
-        result = self.plan(forge, 'pull_request_target', dict(action='synchronize', pull_request=pr))
+        result = self.plan(forge, 'workflow_run', dict(action='completed', workflow_run=dict(pull_requests=[dict(number=50)])))
         self.assertEqual(result['matrix']['include'], [dict(item=1, mode='refresh', agent='')])
+
+    def test_pull_request_target_is_not_a_trigger(self):
+        pr = dict(number=50, state='open', html_url=f'https://github.com/{REPO}/pull/50', body='Fixes #1')
+        forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED, 'agent/review-code-approved'])], {1: [grant()]}, WRITER, prs=[pr])
+        result = self.plan(forge, 'pull_request_target', dict(action='synchronize', pull_request=pr))
+        self.assertEqual(result['matrix']['include'], [])
 
     def test_ambiguous_or_closed_pr_links_are_skipped(self):
         prs = [dict(number=50, state='open', html_url=f'https://github.com/{REPO}/pull/50', body='Fixes #1'),
