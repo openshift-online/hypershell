@@ -158,21 +158,15 @@ export function PlatformServiceAccountsPage({
     list.isPlaceholderData ||
     hasActivePlatformServiceAccountFilters(listQuery.request);
   const isEmptyCollection =
-    list.data !== undefined &&
-    list.data.total === 0 &&
-    !hasFilters &&
-    !showsEarlierResult;
+    list.data?.total === 0 && !hasFilters && !showsEarlierResult;
   // A page after the last page (a deleted last row, or a shared link) moves to
   // the last page instead of showing an empty table without pagination.
-  const lastPage =
-    list.data === undefined || list.data.total === 0
-      ? 1
-      : Math.ceil(list.data.total / listState.size);
+  const total = list.data?.total ?? 0;
+  const lastPage = total === 0 ? 1 : Math.ceil(total / listState.size);
   const isPastLastPage =
-    list.data !== undefined &&
     !list.isPlaceholderData &&
-    list.data.items.length === 0 &&
-    list.data.total > 0 &&
+    list.data?.items.length === 0 &&
+    total > 0 &&
     listState.page > lastPage;
   useEffect(() => {
     if (isPastLastPage) {
