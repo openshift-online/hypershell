@@ -545,6 +545,13 @@ spec:
         value: $(tasks.build-image-index.results.IMAGE_URL)
       - name: IMAGE_DIGEST
         value: $(tasks.build-image-index.results.IMAGE_DIGEST)
+      # Stamp a floating "main" tag on every push build so Renovate can keep the
+      # digest pinned by the Fullsend harnesses (.fullsend/harness/*.yaml) current;
+      # per-commit SHA tags alone give Renovate nothing to follow. Push-only on
+      # purpose - the PR/merge-queue pipelines must never move "main".
+      - name: ADDITIONAL_TAGS
+        value:
+        - main
       runAfter:
       - build-image-index
       taskRef:

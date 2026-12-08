@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
@@ -59,6 +60,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 				roleBindings.Service(&env.Services),
 				users.Service(&env.Services),
 				provisioner,
+				directory.FromEnvironment(),
 				db.NewAdvisoryLockFactory(env.Database.SessionFactory),
 				issuer,
 			)
@@ -101,6 +103,9 @@ func init() {
 		router.HandleFunc("/{id}/enable", handler.Enable).Methods(http.MethodPost)
 		router.HandleFunc("/{id}/gateways", handler.ListGateways).Methods(http.MethodGet)
 		router.HandleFunc("/{id}/owners", handler.ListOwners).Methods(http.MethodGet)
+		router.HandleFunc("/{id}/owners", handler.AddOwnerByUsername).Methods(http.MethodPost)
+		// /owners/directory is a fixed path; no GET /owners/{user_id} exists.
+		router.HandleFunc("/{id}/owners/directory", handler.SearchOwnerDirectory).Methods(http.MethodGet)
 		router.HandleFunc("/{id}/owners/{user_id}", handler.AddOwner).Methods(http.MethodPut)
 		router.HandleFunc("/{id}/owners/{user_id}", handler.RemoveOwner).Methods(http.MethodDelete)
 	})

@@ -25,7 +25,29 @@ type accessRow struct {
 	// ServiceAccountID is set when the user is the account user of a
 	// PlatformServiceAccount (PLAT-PSA-09).
 	ServiceAccountID *string `gorm:"column:service_account_id"`
+	// ClientID is the stored client ID of that PlatformServiceAccount.
+	ClientID *string `gorm:"column:client_id"`
 }
+
+// serviceAccountRow is a PlatformServiceAccount found by its client ID
+// (GTW-ACC-16).
+type serviceAccountRow struct {
+	ID     string  `gorm:"column:id"`
+	Name   string  `gorm:"column:name"`
+	Status string  `gorm:"column:status"`
+	UserID *string `gorm:"column:user_id"`
+}
+
+// shownName is the name an access row shows: the current name of a
+// PlatformServiceAccount, read from its record, or the user's display name.
+// A rename of an account changes no field of its account user record, so
+// display, search, and sort all read the account record (GTW-ACC-03,
+// PLAT-PSA-09).
+const shownName = "COALESCE(psa.name, u.name)"
+
+// accessColumns selects one enriched access row.
+const accessColumns = "rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, " + shownName + " AS name, " +
+	"u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id, psa.keycloak_client_id AS client_id"
 
 type dao struct {
 	sessionFactory *db.SessionFactory
@@ -36,12 +58,12 @@ func newDao(sf *db.SessionFactory) *dao { return &dao{sessionFactory: sf} }
 var sortColumns = map[string]string{
 	"granted_at": "rb.created_at",
 	"username":   "u.username",
-	"name":       "u.name",
+	"name":       shownName,
 	"role":       "r.name",
 }
 
 // filtered builds a fresh query for the gateway's access grants with the role
-// filter and literal search applied. A new session is returned on every call so
+// and type filters and the literal search applied. A new session is returned on every call so
 // the count and page queries do not share mutated statement state.
 func (d *dao) filtered(ctx context.Context, gatewayID string, opts ListOptions) *gorm.DB {
 	q := (*d.sessionFactory).New(ctx).
@@ -54,11 +76,17 @@ func (d *dao) filtered(ctx context.Context, gatewayID string, opts ListOptions) 
 	if roleName := tierToRoleName(opts.Role); roleName != "" {
 		q = q.Where("r.name = ?", roleName)
 	}
+	switch opts.Type {
+	case TypeServiceAccount:
+		q = q.Where("psa.id IS NOT NULL")
+	case TypeUser:
+		q = q.Where("psa.id IS NULL")
+	}
 	if s := strings.TrimSpace(opts.Search); s != "" {
 		// Treat the search term as a literal: escape LIKE metacharacters so a
 		// user typing "%" or "_" matches those characters, not wildcards.
 		pattern := "%" + escapeLike(strings.ToLower(s)) + "%"
-		q = q.Where(`(LOWER(u.username) LIKE ? ESCAPE '\' OR LOWER(COALESCE(u.name, '')) LIKE ? ESCAPE '\')`, pattern, pattern)
+		q = q.Where(`(LOWER(u.username) LIKE ? ESCAPE '\' OR LOWER(COALESCE(`+shownName+`, '')) LIKE ? ESCAPE '\' OR LOWER(COALESCE(psa.keycloak_client_id, '')) LIKE ? ESCAPE '\')`, pattern, pattern, pattern)
 	}
 	return q
 }
@@ -79,9 +107,13 @@ func (d *dao) list(ctx context.Context, gatewayID string, opts ListOptions) ([]a
 	}
 
 	rows := []accessRow{}
+	// Rows with equal sort values are ordered by user ID, so paging is stable
+	// (GTW-ACC-03). GTW-ACC-10 gives a user one effective role on a gateway;
+	// the binding ID breaks any remaining tie.
 	q := d.filtered(ctx, gatewayID, opts).
-		Select("rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, u.name AS name, u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id").
+		Select(accessColumns).
 		Order(sortCol + " " + order).
+		Order("rb.user_id ASC").
 		Order("rb.id ASC")
 	if opts.Size > 0 {
 		q = q.Limit(opts.Size).Offset((opts.Page - 1) * opts.Size)
@@ -102,7 +134,7 @@ func (d *dao) getForUser(ctx context.Context, gatewayID, userID string) (accessR
 		Joins("JOIN users u ON u.id = rb.user_id AND u.deleted_at IS NULL").
 		Joins("LEFT JOIN platform_service_accounts psa ON psa.user_id = rb.user_id AND psa.deleted_at IS NULL").
 		Where("rb.gateway_id = ? AND rb.scope = ? AND rb.user_id = ? AND rb.deleted_at IS NULL", gatewayID, roleBindings.ScopeGateway, userID).
-		Select("rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, u.name AS name, u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id").
+		Select(accessColumns).
 		Order("rb.created_at ASC").
 		Order("rb.id ASC").
 		Limit(1).
@@ -127,6 +159,26 @@ func (d *dao) ownerUserIDs(ctx context.Context, gatewayID string) ([]string, err
 		Distinct("rb.user_id").
 		Pluck("rb.user_id", &ids).Error
 	return ids, err
+}
+
+// serviceAccountByClientID returns the live PlatformServiceAccount whose
+// stored client ID equals clientID exactly (case-sensitive). It does no partial
+// match (GTW-ACC-16).
+func (d *dao) serviceAccountByClientID(ctx context.Context, clientID string) (serviceAccountRow, bool, error) {
+	rows := []serviceAccountRow{}
+	err := (*d.sessionFactory).New(ctx).
+		Table("platform_service_accounts").
+		Select("id, name, status, user_id").
+		Where("keycloak_client_id = ? AND deleted_at IS NULL", clientID).
+		Limit(1).
+		Find(&rows).Error
+	if err != nil {
+		return serviceAccountRow{}, false, err
+	}
+	if len(rows) == 0 {
+		return serviceAccountRow{}, false, nil
+	}
+	return rows[0], true, nil
 }
 
 func escapeLike(s string) string {

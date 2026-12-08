@@ -11,6 +11,7 @@ Name | Type | Description | Notes
 **Email** | Pointer to **NullableString** |  | [optional]
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
 **ServiceAccountId** | Pointer to **string** | Set when the grant belongs to a PlatformServiceAccount | [optional]
+**ClientId** | Pointer to **string** | The client ID of the PlatformServiceAccount; absent for people | [optional]
 **GrantedAt** | **time.Time** |  |
 **Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
 
@@ -207,6 +208,31 @@ SetServiceAccountId sets ServiceAccountId field to given value.
 `func (o *GatewayAccessListItem) HasServiceAccountId() bool`
 
 HasServiceAccountId returns a boolean if a field has been set.
+
+### GetClientId
+
+`func (o *GatewayAccessListItem) GetClientId() string`
+
+GetClientId returns the ClientId field if non-nil, zero value otherwise.
+
+### GetClientIdOk
+
+`func (o *GatewayAccessListItem) GetClientIdOk() (*string, bool)`
+
+GetClientIdOk returns a tuple with the ClientId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetClientId
+
+`func (o *GatewayAccessListItem) SetClientId(v string)`
+
+SetClientId sets ClientId field to given value.
+
+### HasClientId
+
+`func (o *GatewayAccessListItem) HasClientId() bool`
+
+HasClientId returns a boolean if a field has been set.
 
 ### GetGrantedAt
 

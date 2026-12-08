@@ -106,9 +106,21 @@ func (h *handler) SearchDirectory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+// LookupServiceAccount finds a PlatformServiceAccount by its exact client ID
+// before a grant (GTW-ACC-16).
+func (h *handler) LookupServiceAccount(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	result, problem := h.service.LookupServiceAccount(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()), r.URL.Query().Get("client_id"))
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	writeJSON(w, http.StatusOK, presentServiceAccountLookup(result))
+}
+
 func parseListOptions(r *http.Request) (ListOptions, *APIError) {
 	query := r.URL.Query()
-	options := ListOptions{Page: 1, Size: 20, Sort: "granted_at", Order: "desc", Search: query.Get("search"), Role: query.Get("role"), Workspace: strings.TrimSpace(query.Get("workspace"))}
+	options := ListOptions{Page: 1, Size: 20, Sort: "granted_at", Order: "desc", Search: query.Get("search"), Role: query.Get("role"), Type: query.Get("type"), Workspace: strings.TrimSpace(query.Get("workspace"))}
 	var err error
 	if value := query.Get("page"); value != "" {
 		options.Page, err = strconv.Atoi(value)
@@ -132,6 +144,9 @@ func parseListOptions(r *http.Request) (ListOptions, *APIError) {
 	validSort := map[string]bool{"granted_at": true, "username": true, "name": true, "role": true}
 	if !validRole[options.Role] {
 		return ListOptions{}, validationProblem("role filter must be one of owner, admin, user")
+	}
+	if options.Type != "" && options.Type != TypeUser && options.Type != TypeServiceAccount {
+		return ListOptions{}, validationProblem("type filter must be user or service_account")
 	}
 	if !validSort[options.Sort] {
 		return ListOptions{}, validationProblem("sort is not valid")

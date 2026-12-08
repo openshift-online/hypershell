@@ -79,6 +79,7 @@ All URIs are relative to *http://localhost:8000*
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
 *DefaultAPI* | [**AddPlatformServiceAccountOwner**](docs/DefaultAPI.md#addplatformserviceaccountowner) | **Put** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Add an owner
+*DefaultAPI* | [**AddPlatformServiceAccountOwnerByUsername**](docs/DefaultAPI.md#addplatformserviceaccountownerbyusername) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/owners | Add an owner by realm username
 *DefaultAPI* | [**ChangeGatewayAccessRole**](docs/DefaultAPI.md#changegatewayaccessrole) | **Patch** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Change a user&#39;s access role on a gateway
 *DefaultAPI* | [**CreateAgentRuntime**](docs/DefaultAPI.md#createagentruntime) | **Post** /api/hypershell/ext/agent_runtimes | Create a new agent runtime
 *DefaultAPI* | [**CreateAgentWorkspace**](docs/DefaultAPI.md#createagentworkspace) | **Post** /api/hypershell/ext/agent_workspaces | Create a new agent workspace
@@ -176,6 +177,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**ListSecretSources**](docs/DefaultAPI.md#listsecretsources) | **Get** /api/hypershell/ext/secret_sources | Returns a list of secret sources
 *DefaultAPI* | [**ListUsers**](docs/DefaultAPI.md#listusers) | **Get** /api/hypershell/v1/users | List registered users
 *DefaultAPI* | [**ListWorkspaceMemberships**](docs/DefaultAPI.md#listworkspacememberships) | **Get** /api/hypershell/ext/workspace_memberships | Returns a list of workspace memberships
+*DefaultAPI* | [**LookupGatewayAccessServiceAccount**](docs/DefaultAPI.md#lookupgatewayaccessserviceaccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/service_account | Find a platform service account by its client ID before a grant
 *DefaultAPI* | [**RebuildGatewayRestoreSandboxes**](docs/DefaultAPI.md#rebuildgatewayrestoresandboxes) | **Post** /api/hypershell/v1/gateway_restores/{id}/rebuild_sandboxes | Rebuild sandboxes of a succeeded gateway restore
 *DefaultAPI* | [**RegeneratePlatformServiceAccountSecret**](docs/DefaultAPI.md#regenerateplatformserviceaccountsecret) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret | Replace the client secret
 *DefaultAPI* | [**RegisterManagedCluster**](docs/DefaultAPI.md#registermanagedcluster) | **Post** /api/hypershell/v1/managed_clusters/registration | Self-register a control plane as a managed cluster
@@ -183,6 +185,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**RevokeGatewayAccess**](docs/DefaultAPI.md#revokegatewayaccess) | **Delete** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Revoke a user&#39;s access to a gateway
 *DefaultAPI* | [**RevokeGatewayServiceAccount**](docs/DefaultAPI.md#revokegatewayserviceaccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/revoke | Permanently revoke an OpenShell gateway service account
 *DefaultAPI* | [**SearchGatewayDirectory**](docs/DefaultAPI.md#searchgatewaydirectory) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/directory | Search the Keycloak realm directory for candidate users
+*DefaultAPI* | [**SearchPlatformServiceAccountOwnerDirectory**](docs/DefaultAPI.md#searchplatformserviceaccountownerdirectory) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners/directory | Search the Keycloak realm directory for people to add as owners
 *DefaultAPI* | [**UpdateAgentRuntime**](docs/DefaultAPI.md#updateagentruntime) | **Patch** /api/hypershell/ext/agent_runtimes/{id} | Update an agent runtime
 *DefaultAPI* | [**UpdateAgentWorkspace**](docs/DefaultAPI.md#updateagentworkspace) | **Patch** /api/hypershell/ext/agent_workspaces/{id} | Update an agent workspace
 *DefaultAPI* | [**UpdateCIProvider**](docs/DefaultAPI.md#updateciprovider) | **Patch** /api/hypershell/ext/ci_providers/{id} | Update a CI provider
@@ -231,6 +234,7 @@ Class | Method | HTTP request | Description
  - [GatewayAccessList](docs/GatewayAccessList.md)
  - [GatewayAccessListItem](docs/GatewayAccessListItem.md)
  - [GatewayAccessRole](docs/GatewayAccessRole.md)
+ - [GatewayAccessServiceAccountLookup](docs/GatewayAccessServiceAccountLookup.md)
  - [GatewayAccessWorkspaceVisibility](docs/GatewayAccessWorkspaceVisibility.md)
  - [GatewayAllOfProvisioningConditions](docs/GatewayAllOfProvisioningConditions.md)
  - [GatewayBackup](docs/GatewayBackup.md)
@@ -302,6 +306,7 @@ Class | Method | HTTP request | Description
  - [PlatformServiceAccountGetResponse](docs/PlatformServiceAccountGetResponse.md)
  - [PlatformServiceAccountList](docs/PlatformServiceAccountList.md)
  - [PlatformServiceAccountOwner](docs/PlatformServiceAccountOwner.md)
+ - [PlatformServiceAccountOwnerAddRequest](docs/PlatformServiceAccountOwnerAddRequest.md)
  - [PlatformServiceAccountOwnerList](docs/PlatformServiceAccountOwnerList.md)
  - [PlatformServiceAccountPatchRequest](docs/PlatformServiceAccountPatchRequest.md)
  - [PlatformServiceAccountSecretResponse](docs/PlatformServiceAccountSecretResponse.md)

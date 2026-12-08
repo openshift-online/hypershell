@@ -558,9 +558,10 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 		return "effective_policies", ""
 	}
 	if strings.Contains(pathTemplate, "/gateways/{gateway_id}/access") {
-		// Collection, item (/access/{user_id}), and directory (/access/directory)
-		// all resolve to the "access" resource; user_id is empty for the
-		// collection and directory sub-paths.
+		// Collection, item (/access/{user_id}), directory (/access/directory),
+		// and client ID lookup (/access/service_account) all resolve to the
+		// "access" resource; user_id is empty for the collection, directory,
+		// and lookup sub-paths.
 		return "access", mux.Vars(r)["user_id"]
 	}
 	if strings.HasSuffix(pathTemplate, "/platform_gateway_policies/evaluate") {
@@ -645,7 +646,9 @@ func splitResourcePath(remainder string) (resource string, resourceID string) {
 	if strings.Contains(remainder, "gateways/") && strings.Contains(remainder, "/access") {
 		for i, part := range parts {
 			if part == "access" {
-				if i+1 < len(parts) && parts[i+1] != "directory" {
+				// /access/directory and /access/service_account are
+				// collection reads, not a user's grant (GTW-ACC-09, GTW-ACC-16).
+				if i+1 < len(parts) && parts[i+1] != "directory" && parts[i+1] != "service_account" {
 					return "access", parts[i+1]
 				}
 				return "access", ""

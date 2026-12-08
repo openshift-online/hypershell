@@ -92,7 +92,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `GTW-ACC` | `platform/gateway-access-management.spec.md` | 15 |
+| `GTW-ACC` | `platform/gateway-access-management.spec.md` | 16 |
 | `GTW-ATTR` | `platform/gateway-managed-cluster-attribution.spec.md` | 6 |
 | `GTW-BKP` | `platform/gateway-backup-restore.spec.md` | 18 |
 | `GTW-BOOT` | `platform/default-workspace-membership-bootstrap.spec.md` | 8 |
@@ -157,7 +157,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
 | `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 24 |
-| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 19 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 22 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL

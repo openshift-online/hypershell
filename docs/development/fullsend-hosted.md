@@ -150,6 +150,7 @@ token for the supervisor to swap.
 | `FULLSEND_MAX_FAILURES` | `3` | Failures before an item is blocked |
 | `FULLSEND_LIFECYCLE` | `github-only` | Jira lifecycle (`jira`) scheduling is not enabled yet; the credential path is ready |
 | `FULLSEND_API_URL`, `FULLSEND_KEYCLOAK_URL`, `FULLSEND_GATEWAY_PLACEMENT`, ... | hyp0 values | Gateway federation and placement |
+| `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | `runtime/kata` | Capability labels the gateway's cluster must not have. A selector alone still matches clusters with extra labels, such as the Kata spoke. `none` disables. |
 
 Gateways are created keylessly. The job's GitHub OIDC token is exchanged at
 the platform Keycloak, whose `github-actions` identity provider grants CI

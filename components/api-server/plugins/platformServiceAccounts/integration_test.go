@@ -47,6 +47,7 @@ func (p *stubProvisioner) Delete(_ context.Context, _, serviceAccountID string) 
 type world struct {
 	service     psa.Service
 	provisioner *stubProvisioner
+	directory   *realmDirectory
 	bindings    roleBindings.RoleBindingService
 	users       users.UserService
 	session     func() *gorm.DB
@@ -58,11 +59,12 @@ func newWorld(t *testing.T) *world {
 	env := environments.Environment()
 	w := &world{
 		provisioner: &stubProvisioner{},
+		directory:   &realmDirectory{},
 		bindings:    roleBindings.Service(&env.Services),
 		users:       users.Service(&env.Services),
 		session:     func() *gorm.DB { return env.Database.SessionFactory.New(context.Background()) },
 	}
-	w.service = psa.NewService(psa.NewDao(&env.Database.SessionFactory), w.bindings, w.users, w.provisioner,
+	w.service = psa.NewService(psa.NewDao(&env.Database.SessionFactory), w.bindings, w.users, w.provisioner, w.directory,
 		db.NewAdvisoryLockFactory(env.Database.SessionFactory), "https://keycloak.example/realms/hypershell")
 	return w
 }
@@ -214,4 +216,9 @@ func TestPlatformServiceAccountRoutesAreRegisteredAndGated(t *testing.T) {
 
 	Expect(status(http.MethodGet, "/api/hypershell/v1/platform_service_accounts/does-not-exist", "")).To(Equal(http.StatusNotFound))
 	Expect(status(http.MethodGet, "/api/hypershell/v1/platform_service_accounts/does-not-exist/gateways", "")).To(Equal(http.StatusNotFound))
+	// The owner directory search and add-by-username routes exist and check
+	// visibility before anything else (PLAT-PSA-21, PLAT-PSA-22).
+	Expect(status(http.MethodGet, "/api/hypershell/v1/platform_service_accounts/does-not-exist/owners/directory?search=da", "")).To(Equal(http.StatusNotFound))
+	Expect(status(http.MethodPost, "/api/hypershell/v1/platform_service_accounts/does-not-exist/owners", `{"username":"dana"}`)).To(Equal(http.StatusNotFound))
+	Expect(status(http.MethodPost, "/api/hypershell/v1/platform_service_accounts/does-not-exist/owners", `{"username":"dana","extra":true}`)).To(Equal(http.StatusBadRequest))
 }

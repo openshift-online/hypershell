@@ -37,6 +37,8 @@ type PlatformServiceAccount struct {
 	LastError         NullableString `json:"last_error,omitempty"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
+	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
+	Owners []PlatformServiceAccountOwner `json:"owners,omitempty"`
 }
 
 type _PlatformServiceAccount PlatformServiceAccount
@@ -516,6 +518,38 @@ func (o *PlatformServiceAccount) SetUpdatedAt(v time.Time) {
 	o.UpdatedAt = v
 }
 
+// GetOwners returns the Owners field value if set, zero value otherwise.
+func (o *PlatformServiceAccount) GetOwners() []PlatformServiceAccountOwner {
+	if o == nil || IsNil(o.Owners) {
+		var ret []PlatformServiceAccountOwner
+		return ret
+	}
+	return o.Owners
+}
+
+// GetOwnersOk returns a tuple with the Owners field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccount) GetOwnersOk() ([]PlatformServiceAccountOwner, bool) {
+	if o == nil || IsNil(o.Owners) {
+		return nil, false
+	}
+	return o.Owners, true
+}
+
+// HasOwners returns a boolean if a field has been set.
+func (o *PlatformServiceAccount) HasOwners() bool {
+	if o != nil && !IsNil(o.Owners) {
+		return true
+	}
+
+	return false
+}
+
+// SetOwners gets a reference to the given []PlatformServiceAccountOwner and assigns it to the Owners field.
+func (o *PlatformServiceAccount) SetOwners(v []PlatformServiceAccountOwner) {
+	o.Owners = v
+}
+
 func (o PlatformServiceAccount) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -552,6 +586,9 @@ func (o PlatformServiceAccount) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["created_at"] = o.CreatedAt
 	toSerialize["updated_at"] = o.UpdatedAt
+	if !IsNil(o.Owners) {
+		toSerialize["owners"] = o.Owners
+	}
 	return toSerialize, nil
 }
 

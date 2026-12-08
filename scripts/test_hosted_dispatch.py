@@ -271,6 +271,20 @@ class RoleTokenTests(unittest.TestCase):
             with self.assertRaisesRegex(hd.HostedError, 'FULLSEND_REVIEW_APP_KEY_FILE'):
                 hd.role_credentials('review')
 
+    def test_app_token_json_is_the_last_line_under_actions(self):
+        """Under GitHub Actions an ::add-mask:: line precedes the JSON result; callers read the last line."""
+        import io, contextlib
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'GITHUB_ACTIONS': 'true'}), \
+                patch.object(hd, 'mint', return_value=('ghs_SECRET', '2026-12-07T23:00:00Z', 'app[bot]')):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = hd.main(['app-token', '--role', 'dispatch', '--out', str(Path(tmp)/'tok')])
+            lines = out.getvalue().strip().splitlines()
+            self.assertEqual(rc, 0)
+            self.assertTrue(lines[0].startswith('::add-mask::'))
+            self.assertEqual(json.loads(lines[-1])['login'], 'app[bot]')
+            self.assertNotIn('ghs_SECRET', lines[-1])
+
     def test_token_file_is_private_and_atomic(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'tok'
