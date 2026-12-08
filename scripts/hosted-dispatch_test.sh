@@ -47,3 +47,11 @@ grep -q 'JIRA_EMAIL=bot@example.com' "${env_file}" || { echo "FAIL: jira email n
 grep -q 'JIRA_API_BASE_URL=https://api.atlassian.com/ex/jira/cloud-123' "${env_file}" || { echo "FAIL: jira API base not exported"; exit 1; }
 ! grep -q JIRATOK "${env_file}" || { echo "FAIL: jira token leaked into GITHUB_ENV"; exit 1; }
 echo "AWS key staging: ok"
+
+# SDLC-HOST-09: the runner exports GOOGLE_APPLICATION_CREDENTIALS only to satisfy
+# fullsend's host-side Vertex check. No harness may mount or forward it into a sandbox.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+! grep -n 'GOOGLE_APPLICATION_CREDENTIALS' "${root}"/.fullsend/harness/*.yaml || { echo "FAIL: a harness forwards GOOGLE_APPLICATION_CREDENTIALS into the sandbox"; exit 1; }
+# The agent's exit status must be captured immediately after fullsend run.
+grep -A1 -E '^\s+fullsend run "\$\{agent\}"' "${root}/.github/workflows/fullsend.yml" | grep -q 'agent_rc=\$?' || { echo "FAIL: agent_rc is not captured right after fullsend run"; exit 1; }
+echo "Harness credential isolation and exit status: ok"

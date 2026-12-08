@@ -383,10 +383,15 @@ jobs:
             # The Jira token reaches only the lifecycle agents' gateway provider.
             jira_token=""
             case "${agent}" in ingest|reconcile) [ -s "${HYPERSHELL_JIRA_TOKEN_FILE:-}" ] && jira_token="$(cat "${HYPERSHELL_JIRA_TOKEN_FILE}")" ;; esac
+            # Under GITHUB_ACTIONS, fullsend refuses a Vertex agent unless the runner
+            # process has GOOGLE_APPLICATION_CREDENTIALS (or WIF inputs). It only
+            # validates the file: no harness mounts it (host_files), so the sandbox
+            # still sees only the hypershell-vertex provider placeholder (SDLC-HOST-09).
             GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" HYPERSHELL_JIRA_API_TOKEN="${jira_token}" \
+              GOOGLE_APPLICATION_CREDENTIALS="${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
               fullsend run "${agent}" --fullsend-dir .fullsend --target-repo .
-            unset jira_token
             agent_rc=$?
+            unset jira_token
             set -e
             echo "::endgroup::"
             kill "${refresher}" 2>/dev/null || true
