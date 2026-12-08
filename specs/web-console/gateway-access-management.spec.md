@@ -76,7 +76,7 @@ Each row SHALL show:
 A row is a **platform service account row** when it carries `service_account_id` (GTW-ACC-03). Such a row SHALL show:
 
 - in **Name**, the account's current `name`, followed by a compact PatternFly `Label` with the text marker "Service account". The marker SHALL be text, not color or an icon alone, and SHALL be read by screen readers together with the name (`standards/ui/accessibility.spec.md`).
-- the name as a link to the account's detail page, `/platform-service-accounts/{service_account_id}` (WEB-PSA-02), only when the row's `can_view_service_account` is `true` (the caller owns the account or is a `platform:admin`, PLAT-PSA-06). When it is `false` or absent, the name SHALL be plain text, so that the console never links to a page that would answer "not found".
+- the name as a link to the account's detail page, `/platform-service-accounts/{service_account_id}` (WEB-PSA-02), only when the row's `can_view_service_account` is `true` (the caller may read the account under PLAT-PSA-06, as GTW-ACC-03 defines). When it is `false` or absent, the name SHALL be plain text, so that the console never links to a page that would answer "not found".
 - in **User ID**, the account's `client_id`. When `client_id` is absent, the column SHALL show the localized not-available fallback (`patterns/foundations/content-and-data.md`); the console SHALL NOT build a client ID from `service_account_id`.
 
 The **Gateway role**, **Workspaces**, the user workspace command (WEB-GLIS-16), and the **Remove access** action SHALL behave for a platform service account row exactly as for a person with the same role and the same caller capabilities, including the owner-tier and last-owner rules (WEB-ACC-07, WEB-ACC-08).
@@ -179,7 +179,7 @@ When the selected role is **User**, the dialog SHALL show a checkbox labeled **A
 
 After a successful **User** grant with the checkbox checked, the result SHALL state **Access granted. This user can now use the default workspace.** and include the shared-workspace note. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** For a platform service account, the result SHALL name the account and say "account" instead of "user" in the same messages. The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created.
 
-When the grant fails with `default_workspace_bootstrap_failed` or `default_workspace_bootstrap_unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the modal SHALL instead show a danger alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`, which explains the reason. When the failed request had the checkbox checked and the role is **User**, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resend the grant with `skip_default_workspace_bootstrap: true`. A failed bootstrap creates no binding, so the retry is safe.
+When the grant fails with `default_workspace_bootstrap_failed` or `default_workspace_bootstrap_unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the dialog SHALL instead show a danger alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`, which explains the reason. When the failed request had the checkbox checked and the role is **User**, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resend the grant with `skip_default_workspace_bootstrap: true`. A failed bootstrap creates no binding, so the retry is safe.
 
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
@@ -187,17 +187,17 @@ When the caller changes **their own** role (the row's user is the signed-in user
 
 Role submissions SHALL disable their confirm/select control while in flight and SHALL surface a localized error (keeping the user's selection) on failure.
 
-#### Scenario: WEB-ACC-05.01 -- Owner assigns the Owner role via the radio modal
+#### Scenario: WEB-ACC-05.01 -- Owner assigns the Owner role via the radio list
 
 - GIVEN an owner selected `dana` from the directory picker
-- WHEN the role modal shows **User**, **Admin**, and **Owner** radio options and the owner chooses **Owner** and confirms
+- WHEN the Grant access dialog shows **User**, **Admin**, and **Owner** radio options and the owner chooses **Owner** and confirms
 - THEN `dana` SHALL be granted owner access
-- AND the modal SHALL close and the access list SHALL show `dana` as Owner
+- AND the dialog SHALL close and the access list SHALL show `dana` as Owner
 
 #### Scenario: WEB-ACC-05.06 -- User grant can opt out of the default workspace
 
 - GIVEN an owner selected `dana` from the directory picker
-- WHEN the role modal shows **User** and the owner unchecks **Automatically add this user to the default workspace**
+- WHEN the Grant access dialog shows **User** and the owner unchecks **Automatically add this user to the default workspace**
 - THEN the grant request SHALL include `skip_default_workspace_bootstrap: true`
 - AND a successful result SHALL state **Access granted without default-workspace access.**
 
@@ -205,14 +205,14 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 - GIVEN an owner grants `dana` the **User** role with **Automatically add this user to the default workspace** checked
 - WHEN the grant fails with `default_workspace_bootstrap_failed`
-- THEN the modal SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
+- THEN the dialog SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
 - AND the alert SHALL offer **Retry without adding to the default workspace**
 - AND choosing it SHALL resend the grant with `skip_default_workspace_bootstrap: true`
 - AND a successful result SHALL state **Access granted without default-workspace access.**
 
 #### Scenario: WEB-ACC-05.02 -- Admin does not see the Owner option
 
-- GIVEN a non-owner admin opens the role modal or inline role control
+- GIVEN a non-owner admin opens the role radio list in the Grant access dialog or the inline role control
 - THEN only **User** and **Admin** SHALL be selectable (no Owner option)
 
 #### Scenario: WEB-ACC-05.03 -- Changing your own role requires confirmation
@@ -331,7 +331,7 @@ All user-visible strings (tab label, column headers, filter labels and options, 
 
 ### Requirement: WEB-ACC-11 -- Verification
 
-The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, including the **Workspaces** column; sole-owner disabled controls; owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role modal grant including the owner-only Owner option, user-only default-workspace checkbox, request payload, and result copy; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
+The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, including the **Workspaces** column; sole-owner disabled controls; owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role list grant in the Grant access dialog, including the owner-only Owner option, user-only default-workspace checkbox, request payload, and result copy; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
 
 The tests SHALL also cover platform service accounts: the row marker, client ID, and the name link shown only when `can_view_service_account` is `true`; the subject type filter request parameter; the Person and Platform service account choice and its reset; owned-account options, including disabled options with their reasons; a pasted client ID that is found, found but already has access, found but not grantable, and not found; the lookup on selecting an owned account; a grant that sends the looked-up `id` as `service_account_id` and no `username`; the account wording of the default-workspace checkbox and result; a `409` grant response; and the platform service account remove confirmation.
 

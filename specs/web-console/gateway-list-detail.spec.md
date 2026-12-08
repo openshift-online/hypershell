@@ -123,6 +123,12 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - WHEN the table renders
 - THEN the **Created by** column SHALL NOT appear
 
+#### Scenario: WEB-GLIS-02.05 -- Generic search matches gateway creators for admins
+
+- GIVEN a platform admin is viewing the gateway list
+- WHEN the admin enters a creator name in the generic gateway search
+- THEN the list SHALL include gateways whose `created_by` value matches that search
+
 #### Scenario: WEB-GLIS-02.06 -- Created by marks a platform service account creator
 
 - GIVEN a `platform:admin` user views the gateway list
@@ -131,12 +137,6 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 - WHEN the table renders
 - THEN the **Created by** cell of `research-gateway` SHALL show `fleet-bot` followed by a compact "Service account" label
 - AND the **Created by** cell of `gw-a` SHALL show `alice` with no label
-
-#### Scenario: WEB-GLIS-02.05 -- Generic search matches gateway creators for admins
-
-- GIVEN a platform admin is viewing the gateway list
-- WHEN the admin enters a creator name in the generic gateway search
-- THEN the list SHALL include gateways whose `created_by` value matches that search
 
 ---
 
@@ -861,7 +861,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 ### Requirement: WEB-GLIS-20 -- Dialog Treatments
 
-The console SHALL use danger styling and warning icons for destructive, irreversible actions. It SHALL use primary confirmation buttons without danger styling or warning icons for reversible actions.
+The console SHALL use a danger confirmation button and a warning icon for destructive, irreversible actions. It SHALL NOT show a warning icon for reversible actions. A reversible action SHALL use the confirmation button treatment that its item below states: the danger treatment only where the item says so, and a primary button without the danger treatment otherwise.
 
 **Destructive, irreversible actions** (danger styling + warning icon):
 
@@ -869,10 +869,10 @@ The console SHALL use danger styling and warning icons for destructive, irrevers
 - **Revoke service account**: danger button, warning icon in title
 - **Delete service account**: danger button, warning icon in title
 
-**Reversible actions** (primary button, no danger styling or warning icon):
+**Reversible actions** (no warning icon; each item states its button treatment):
 
 - **Remove access** (user access, for a person or a platform service account): primary button with the danger treatment, no warning icon. Access can be granted again, so the dialog does not use the irreversible-action warning icon; the danger treatment marks that the subject loses access at once (`web-console/gateway-access-management.spec.md`, WEB-ACC-06)
-- **Change your own gateway role**: primary button, no warning icon (consequential but reversible by another owner)
+- **Change your own gateway role**: primary button without the danger treatment, no warning icon (consequential but reversible by another owner)
 
 The console SHALL block changing or removing the final owner before a confirmation modal is needed, with an explanatory disabled state. The **Edit service account** modal SHALL remove the distracting client-credential note, shorten the role-change alert, and add spacing between the alert and description field.
 
@@ -908,7 +908,7 @@ The console SHALL block changing or removing the final owner before a confirmati
 
 - GIVEN an owner changes their own gateway role and a confirmation modal appears
 - WHEN the modal renders
-- THEN the confirm button SHALL use primary styling
+- THEN the confirm button SHALL use primary styling without the danger treatment
 - AND no warning icon SHALL appear
 
 #### Scenario: WEB-GLIS-20.06 -- Final owner controls are disabled
