@@ -271,6 +271,14 @@ test-forbidden-dom-injection-policy:
 check-forbidden-dom-injection: test-forbidden-dom-injection-policy
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_forbidden_dom_injection.py
 
+.PHONY: test-crypto-guardrails-policy
+test-crypto-guardrails-policy:
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_crypto_guardrails.py
+
+.PHONY: check-crypto-guardrails
+check-crypto-guardrails: test-crypto-guardrails-policy
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_crypto_guardrails.py
+
 .PHONY: test-kind-conformance-policy
 test-kind-conformance-policy:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_kind_conformance.py
@@ -413,7 +421,7 @@ check-ci-impact-scopes: test-ci-impact-scopes-policy
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_ci_impact_scopes.py
 
 .PHONY: check
-check: check-forbidden-terms check-openshell-chart-patches check-forbidden-dom-injection check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-inlined-skill check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-delivery-replay test-coverage-report
+check: check-forbidden-terms check-openshell-chart-patches check-forbidden-dom-injection check-crypto-guardrails check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-inlined-skill check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-delivery-replay test-coverage-report
 
 # ============================================================================
 # Git hooks
