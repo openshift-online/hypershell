@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_hosted_dispatch.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_sdlc_metrics.py
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_vertex_provider.py
 
 # SDLC-HOST-07: lifecycle hooks prefer a renewed token file over GH_TOKEN, and

@@ -187,6 +187,8 @@ jobs:
       # account key from AWS is gateway refresh material; sandboxes get placeholders.
       ANTHROPIC_VERTEX_PROJECT_ID: ${{ vars.FULLSEND_VERTEX_PROJECT_ID || 'hypershell-976970' }}
       CLOUD_ML_REGION: ${{ vars.FULLSEND_VERTEX_REGION || 'global' }}
+      # Keyless sdlc_* telemetry to the cluster collector (SDLC-AGT-18); "none" disables.
+      FULLSEND_TELEMETRY_URL: ${{ vars.FULLSEND_TELEMETRY_URL || 'https://otlp.hyp0.infra.hypershell.app/v1/metrics' }}
     steps:
       - name: Checkout default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -375,6 +377,8 @@ jobs:
             # SDLC-HOST-07: keep the role identity valid for the whole harness timeout.
             ${DISPATCH} refresh-token --role "${role}" --file "${token_file}" --gateway "${OPENSHELL_GATEWAY}" &
             refresher=$!
+            # SDLC-AGT-18: best-effort sdlc_* telemetry for the fleet dashboard (never fails the step).
+            python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 1 || true
             echo "::group::fullsend run ${agent} (role ${role})"
             # Per-agent folder for issue images staged by the pre-script
             # (.fullsend/scripts/lib/issue-images.sh) and mounted via host_files.
@@ -397,6 +401,8 @@ jobs:
             kill "${refresher}" 2>/dev/null || true
             wait "${refresher}" 2>/dev/null || true
             rm -f "${token_file}"
+            outcome=success; [ "${agent_rc}" -eq 0 ] || outcome=failure
+            python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 0 --outcome "${outcome}" || true
             if [ "${agent_rc}" -eq 0 ]; then
               results+=("${agent}=success")
             else
