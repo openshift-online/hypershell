@@ -32,8 +32,11 @@ import { useIntl } from "react-intl";
 import { Link } from "react-router";
 
 import {
+  platformServiceAccountCostCenterInvalidCharacters,
+  platformServiceAccountCostCenterMaxLength,
   platformServiceAccountFilterStatuses,
   platformServiceAccountPageSizes,
+  platformServiceAccountSearchMaxLength,
   platformServiceAccountSortFields,
   type PlatformServiceAccount,
   type PlatformServiceAccountFilterStatus,
@@ -42,6 +45,7 @@ import {
 import {
   PlatformServiceAccountDialogs,
   useEnablePlatformServiceAccount,
+  type PlatformServiceAccountDialogCloseReason,
   type PlatformServiceAccountDialogRequest,
 } from "./platform-service-account-dialogs";
 import { PlatformServiceAccountRowActions } from "./platform-service-account-row-actions";
@@ -55,9 +59,6 @@ import { platformServiceAccountsMessages as sharedMessages } from "./platform-se
 import { usePlatformServiceAccountList } from "./use-platform-service-account-list";
 
 const allStatuses = "all";
-
-/** The API's cost center limit; also bounds the filter's request URL. */
-const platformServiceAccountCostCenterMaxLength = 64;
 
 /** The table's search input, which stays mounted when filters clear. */
 const searchInputSelector = "#platform-service-accounts-toolbar input";
@@ -146,6 +147,9 @@ export function PlatformServiceAccountsPage({
   const [dialogRequest, setDialogRequest] = useState(initialDialogRequest);
   const openerRef = useRef<HTMLElement | null>(null);
   const focusCheckAfterClearRef = useRef(false);
+  // The account whose delete closed the dialog; its row leaves the table only
+  // when the list refetch completes (WEB-PSA-23).
+  const deletedAccountIdRef = useRef<string | undefined>(undefined);
   const hasFilters =
     listState.search !== "" ||
     listState.costCenter !== "" ||
@@ -185,20 +189,51 @@ export function PlatformServiceAccountsPage({
       document.getElementById(headingId)?.focus();
     }
   }, [headingId, list.isFetching]);
+  // After a row delete, the row and its action menu toggle (the dialog's
+  // opener) leave the DOM when the list refetch removes the row, which drops
+  // focus to the document body. Then focus moves to the page heading
+  // (WEB-PSA-23).
+  useEffect(() => {
+    const deletedId = deletedAccountIdRef.current;
+    if (
+      deletedId === undefined ||
+      list.isFetching ||
+      list.data?.items.some((account) => account.id === deletedId)
+    ) {
+      return;
+    }
+    deletedAccountIdRef.current = undefined;
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      document.getElementById(headingId)?.focus();
+    }
+  }, [headingId, list.data, list.isFetching]);
 
-  const openDialog = (request: PlatformServiceAccountDialogRequest) => {
+  const openDialog = (
+    request: PlatformServiceAccountDialogRequest,
+    opener?: HTMLElement | null,
+  ) => {
+    // A row action passes its menu toggle: the menu item that had focus
+    // unmounts when the menu closes (WEB-PSA-23.01).
     openerRef.current =
-      document.activeElement instanceof HTMLElement
+      opener ??
+      (document.activeElement instanceof HTMLElement
         ? document.activeElement
-        : null;
+        : null);
     setDialogRequest(request);
   };
-  const closeDialog = () => {
+  const closeDialog = (reason?: PlatformServiceAccountDialogCloseReason) => {
+    if (reason === "deleted" && dialogRequest?.kind === "delete") {
+      deletedAccountIdRef.current = dialogRequest.account.id;
+    }
     setDialogRequest(undefined);
-    // The modal returns focus to its opener; when the opener is gone (for
-    // example a deleted row), focus the page heading (WEB-PSA-23).
+    // Return focus to the opener; when the opener is gone (for example a
+    // deleted row), focus the page heading (WEB-PSA-23).
     window.setTimeout(() => {
-      if (!openerRef.current?.isConnected) {
+      const opener = openerRef.current;
+      if (opener?.isConnected) {
+        opener.focus();
+      } else {
         document.getElementById(headingId)?.focus();
       }
     }, 0);
@@ -374,7 +409,20 @@ export function PlatformServiceAccountsPage({
           aria-label={intl.formatMessage(messages.costCenterFilterLabel)}
           maxLength={platformServiceAccountCostCenterMaxLength}
           onChange={(_event, value) => {
-            changeFilters({ costCenter: value }, true);
+            // A cost center has only letters, digits, `.`, `_`, and `-`
+            // (PLAT-PSA), so other characters are dropped as they are typed
+            // or pasted, and the value is bounded (UIS-PERF-02 rule 1).
+            changeFilters(
+              {
+                costCenter: value
+                  .replace(
+                    platformServiceAccountCostCenterInvalidCharacters,
+                    "",
+                  )
+                  .slice(0, platformServiceAccountCostCenterMaxLength),
+              },
+              true,
+            );
           }}
           placeholder={intl.formatMessage(messages.costCenterFilterPlaceholder)}
           type="search"
@@ -487,6 +535,7 @@ export function PlatformServiceAccountsPage({
             />
           )}
           rows={list.data.items}
+          searchMaxLength={platformServiceAccountSearchMaxLength}
           state={tableState}
         />
       </>

@@ -459,7 +459,7 @@ describe("delete", () => {
     expect(
       await screen.findByText("nightly-eval-runner was deleted"),
     ).toBeTruthy();
-    expect(onClose).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledWith("deleted");
   });
 
   it("rebuilds the blocked content from a 409 refusal", async () => {

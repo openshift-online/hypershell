@@ -122,15 +122,15 @@ The collection page SHALL keep its table state in validated URL search parameter
 
 | Parameter | Accepted values | Default |
 | --- | --- | --- |
-| `search` | Text | Empty |
+| `search` | Text of at most 128 characters | Empty |
 | `status` | `provisioning`, `ready`, `degraded`, `disabled`, `deleting` | All statuses |
-| `cost_center` | Text | Empty |
+| `cost_center` | A cost center in the PLAT-PSA format: 1 to 64 letters, digits, `.`, `_`, and `-` | Empty |
 | `sort` | `name`, `status`, `created_at` | `created_at` |
 | `order` | `asc`, `desc` | `desc` |
-| `page` | Integer, 1 or more | `1` |
+| `page` | Integer from 1 to 999999999 | `1` |
 | `size` | `10`, `20`, `50`, `100` | `20` |
 
-The console SHALL omit parameters that equal their default. It SHALL replace an invalid value with the default. Typing in a text filter SHALL replace the history entry rather than add one per keystroke. A change to search or a filter SHALL return to page 1.
+The console SHALL omit parameters that equal their default. It SHALL replace an invalid value with the default. A `cost_center` outside the cost center format can never match an account, so it is invalid. These limits keep every request URL that the collection sends shorter than 2 KiB (UIS-PERF-02 rule 1). Typing in a text filter SHALL replace the history entry rather than add one per keystroke. A change to search or a filter SHALL return to page 1.
 
 The detail page SHALL keep the selected tab in the validated `tab` search parameter with the values `details`, `owners`, and `gateways`. A missing or invalid value SHALL select Details. Refresh and browser Back and Forward SHALL restore the selection.
 
@@ -154,6 +154,13 @@ The detail page breadcrumb SHALL have the collection page as its parent and the 
 - WHEN the page loads
 - THEN the Owners tab SHALL be selected
 - AND `?tab=unknown` SHALL select the Details tab
+
+#### Scenario: WEB-PSA-02.04 -- Over-long and malformed parameters fall back to defaults
+
+- GIVEN a shared link to `/platform-service-accounts` with a `search` of 3000 characters, `cost_center=cc 1042`, and a `page` of 20 digits
+- WHEN the collection page loads
+- THEN the console SHALL request the list with no search, no cost center filter, and page 1
+- AND a `search` of 128 characters and a 64-character `cost_center` in the cost center format SHALL be kept
 
 ---
 
@@ -215,12 +222,12 @@ The primary create action SHALL be in the table toolbar (WEB-PSA-05).
 
 The table toolbar SHALL provide, from start to end: a search input, a status filter, a cost center filter, the create action, and the top pagination control (`patterns/filter-toolbar.md`).
 
-- **Search** SHALL send the entered text as the API `search` parameter, which matches the account name, client ID, and subject (PLAT-PSA, "REST API Contract"). The search input's accessible name and placeholder SHALL describe what it matches.
+- **Search** SHALL send the entered text as the API `search` parameter, which matches the account name, client ID, and subject (PLAT-PSA, "REST API Contract"). The search input's accessible name and placeholder SHALL describe what it matches. The input SHALL accept at most 128 characters, the account name maximum.
 - **Status filter** SHALL be a single choice among all statuses, Ready, Provisioning, the change-being-applied status (`degraded`), Disabled, and Deleting, sent as the API `status` parameter. The labels SHALL match the status labels of WEB-PSA-07. The filter SHALL NOT offer `error` (WEB-PSA-07).
-- **Cost center filter** SHALL be a text input sent as the API `cost_center` parameter, which matches the exact value. Its accessible name SHALL state that it matches the exact cost center.
+- **Cost center filter** SHALL be a text input sent as the API `cost_center` parameter, which matches the exact value. Its accessible name SHALL state that it matches the exact cost center. The input SHALL accept at most 64 characters and SHALL drop typed or pasted characters that a cost center cannot contain (anything other than letters, digits, `.`, `_`, and `-`, PLAT-PSA), because a value with them can never match.
 - Active filters SHALL show as removable filter chips, with a control that clears all filters.
 
-Search and the cost center filter SHALL coalesce input with a 250 millisecond debounce, SHALL cancel superseded requests, and SHALL send the text as a literal (UIS-PERF-02). Search, filters, sort, and paging SHALL run on the server.
+Search and the cost center filter SHALL coalesce input with a 250 millisecond debounce, SHALL cancel superseded requests, and SHALL send the text as a literal (UIS-PERF-02). Search, filters, sort, and paging SHALL run on the server. The API adapter SHALL apply the same search and cost center limits to every request it sends, so every request URL is shorter than 2 KiB for any input (UIS-PERF-02 rule 1).
 
 The Name, Status, and Created columns SHALL be sortable through the API `sort` and `order` parameters. The default sort SHALL be Created, descending. Only the sorted column SHALL show its sort direction. The Cost center and Owners columns SHALL NOT be sortable, because the API does not sort by them.
 
@@ -245,6 +252,13 @@ The Name, Status, and Created columns SHALL be sortable through the API `sort` a
 - WHEN the user sorts by Name
 - THEN the console SHALL request the list with `sort=name` and `order=asc`
 - AND only the Name column SHALL show a sort direction
+
+#### Scenario: WEB-PSA-05.04 -- Cost center filter keeps only cost center characters
+
+- GIVEN the collection page is loaded
+- WHEN the user types or pastes ` cc 10/42 ` in the cost center filter
+- THEN the filter SHALL show `cc1042`
+- AND after the debounce the console SHALL request the list with `cost_center=cc1042`
 
 ---
 
@@ -714,6 +728,8 @@ The page SHALL present these states:
 
 These full-page states apply only while no account data is loaded. When a background refetch fails after the account has loaded (for example the refetch after a regenerate, or the 5-second poll of a transitional account), the page SHALL keep the loaded account, its tabs, and any open dialog, and SHALL show an inline warning alert above the tabs: the not found text for a `404`, the denied-operation message without a retry for a `403`, or a retry action for any other failure. An open one-time secret dialog SHALL NOT close because of a refetch failure (WEB-PSA-11).
 
+When a refetch returns `404` or `403`, the account is gone or no longer visible to the user, and asking again cannot change that. The console SHALL then stop the 5-second poll of WEB-PSA-07 and SHALL disable the Actions menu and the Enable action of the status alert, so the user cannot start an action on an account that no longer exists. A later successful refetch restores them.
+
 #### Scenario: WEB-PSA-16.01 -- Disabled account alert offers Enable
 
 - GIVEN `payments-ci` is disabled
@@ -735,6 +751,14 @@ These full-page states apply only while no account data is loaded. When a backgr
 - WHEN the detail refetch fails with `503`
 - THEN the secret dialog SHALL stay open with the new secret
 - AND the page SHALL show an inline warning that the account could not be refreshed, with a retry action
+
+#### Scenario: WEB-PSA-16.04 -- A deleted account stops polling
+
+- GIVEN the user has the detail page of `fleet-bot` open while its status is `deleting`
+- WHEN the delete completes and the next refetch returns `404`
+- THEN the page SHALL show the not found warning
+- AND the console SHALL stop requesting the account every 5 seconds
+- AND the Actions menu SHALL be disabled
 
 ---
 
@@ -820,7 +844,7 @@ The tab SHALL show loading, load error with retry, and refresh states like the o
 
 ### Requirement: WEB-PSA-19 -- Add and Remove Owners
 
-**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL list candidates by name and username, including people who never signed in. Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
+**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
 
 On submit, the console SHALL send `POST .../owners` with `{"username": "<selected username>"}` (PLAT-PSA-22) and map the response:
 
@@ -840,7 +864,7 @@ When the person is the signed-in user, the confirmation SHALL instead warn that 
 
 On `204`, the console SHALL close the modal, show a success toast, and refresh the owners query and the list query. On `409 service_account_last_owner`, it SHALL show that an account must keep at least one owner and refresh the owners query. On `403`, it SHALL show the denied-operation message.
 
-For Add owner and Remove owner, a `404` other than `user_not_found` means that the account no longer exists: the modal SHALL say so and the console SHALL refresh the list query (source: the `404` handling of WEB-PSA-12 and WEB-PSA-15).
+For Add owner and Remove owner, a `404` other than `user_not_found` means that the account no longer exists: the modal SHALL say so and the console SHALL refresh the list query (source: the `404` handling of WEB-PSA-12 and WEB-PSA-15). For Remove owner, the API also returns `404` when the person is no longer an owner (for example another session removed them), so the console SHALL also refresh the account and its owners query; the Owners table then drops the person, or the page shows the not found state of WEB-PSA-16. The modal text cannot tell the two cases apart until the API returns a distinct error code.
 
 #### Scenario: WEB-PSA-19.01 -- Add a person who never signed in
 
@@ -864,6 +888,14 @@ For Add owner and Remove owner, a `404` other than `user_not_found` means that t
 - THEN the modal SHALL show that an account must keep at least one owner
 - AND the owners query SHALL be refreshed
 
+#### Scenario: WEB-PSA-19.04 -- Owner already removed elsewhere
+
+- GIVEN the Owners table of `fleet-bot` lists `lokafor`
+- AND another session removed `lokafor` since the table loaded
+- WHEN the user removes `lokafor` and the API returns `404`
+- THEN the console SHALL refresh the account, its owners, and the list
+- AND the Owners table SHALL no longer list `lokafor`
+
 ---
 
 ### Requirement: WEB-PSA-20 -- Gateways Tab
@@ -878,7 +910,7 @@ The tab SHALL show one page of `GET .../gateways` (PLAT-PSA-19) in the shared re
 | Role | `items[].role`, as Owner, Admin, or User |
 | Ownership | Only owner when `items[].sole_owner` is true; shared with other owners when the role is `owner` and `sole_owner` is false; not an owner otherwise |
 
-The columns SHALL NOT be sortable, because the API does not sort this list. Pagination controls SHALL appear above and below the table, with page sizes 10, 20, 50, and 100 and a default of 20.
+The columns SHALL NOT be sortable, because the API does not sort this list. Pagination controls SHALL appear above and below the table, with page sizes 10, 20, 50, and 100 and a default of 20. When a response has no rows but a `total` above 0 (the selected page is now past the end, for example after roles were removed and the user refreshed), the tab SHALL show loading and move to the last page, as the collection page does (source: WEB-PSA-06.05).
 
 When `hidden_count` is greater than 0, the tab SHALL state below the table how many other gateways the account has access to that the user cannot view, and that a platform admin can give details. The text SHALL disclose nothing else about those gateways.
 
@@ -923,6 +955,14 @@ When `total` and `hidden_count` are both 0, the tab SHALL show a small empty sta
 - GIVEN the gateways request succeeds and the sole-owner request fails with `503`
 - WHEN the user opens the Gateways tab
 - THEN the tab SHALL show a warning that it could not check sole ownership, with a retry action
+
+#### Scenario: WEB-PSA-20.06 -- A Gateways page after the last page moves to the last page
+
+- GIVEN the user is on page 3 (20 per page) of the 45 gateways of `fleet-bot`
+- AND roles on 5 of those gateways were removed since then
+- WHEN the user selects the tab's refresh control and the API returns no rows with a `total` of 40
+- THEN the tab SHALL show page 2 with its gateways
+- AND it SHALL NOT show an empty table body
 
 ---
 
@@ -971,7 +1011,7 @@ All user-visible text in the area, including the navigation entry, titles, intro
 
 The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec.md`):
 
-- Every modal SHALL move focus into the modal when it opens and SHALL return focus to the control that opened it, or to the page heading when that control no longer exists.
+- Every modal SHALL move focus into the modal when it opens and SHALL return focus to the control that opened it, or to the page heading when that control no longer exists. For a row action, the control that opened the modal is the row's action menu toggle. When a delete removes the row only after the list refetch completes, the console SHALL move focus to the page heading at that point.
 - Every icon-only control SHALL have an accessible name. Every row action menu SHALL name its row.
 - Status SHALL never be shown by color or icon alone.
 - Toasts SHALL use a live region and SHALL NOT take focus.
@@ -984,6 +1024,13 @@ At narrow widths, the tables SHALL use the responsive table treatment with each 
 - GIVEN the user opens the row action menu of `fleet-bot` and chooses Edit
 - WHEN the user cancels the modal
 - THEN focus SHALL return to the row action menu toggle of `fleet-bot`
+
+#### Scenario: WEB-PSA-23.02 -- Focus moves to the heading after a row delete
+
+- GIVEN the user chooses Delete in the row action menu of `fleet-bot` on the collection page
+- WHEN the user confirms, the API returns `204`, and the list refetch no longer returns `fleet-bot`
+- THEN focus SHALL move to the page heading
+- AND focus SHALL NOT be left on the document body
 
 ---
 
@@ -1003,7 +1050,7 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 
 The host API adapter SHALL have contract tests for every endpoint and error code in this specification. The BFF SHALL have configuration tests for `COST_CENTER_LOOKUP_URL` (unset, valid, and invalid values).
 
-The collection page and the detail page SHALL have production Storybook stories for the states named in the design reference, and SHALL pass the web-console checks, including accessibility. The collection page and the Gateways tab SHALL each have a high-volume test with a fixture of at least 500 related items (500 accounts; an account with a role on 500 gateways) that asserts the cold-load request count, the rows transferred, and a longest request URL shorter than 2 KiB (UIS-PERF-02).
+The collection page and the detail page SHALL have production Storybook stories for the states named in the design reference, and SHALL pass the web-console checks, including accessibility. The collection page and the Gateways tab SHALL each have a high-volume test with a fixture of at least 500 related items (500 accounts; an account with a role on 500 gateways) that asserts the cold-load request count, the rows transferred, and a longest request URL shorter than 2 KiB (UIS-PERF-02). The collection test SHALL use the longest search and cost center that the console accepts and SHALL measure the URL that the API adapter builds. The adapter contract tests SHALL show that over-long search, cost center, and owner directory input still gives a URL shorter than 2 KiB.
 
 #### Scenario: WEB-PSA-24.01 -- High-volume Gateways tab stays bounded
 

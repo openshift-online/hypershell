@@ -36,15 +36,16 @@ import { useId, useState } from "react";
 import { useIntl, type IntlShape, type MessageDescriptor } from "react-intl";
 import { Link } from "react-router";
 
-import type {
-  PlatformServiceAccount,
-  PlatformServiceAccountCreateInput,
-  PlatformServiceAccountDeleteOutcome,
-  PlatformServiceAccountGateway,
-  PlatformServiceAccountGatewayRole,
-  PlatformServiceAccountSecretResult,
-  PlatformServiceAccountSoleOwnerRefusal,
-  PlatformServiceAccountUpdateInput,
+import {
+  isPlatformServiceAccountCostCenter,
+  type PlatformServiceAccount,
+  type PlatformServiceAccountCreateInput,
+  type PlatformServiceAccountDeleteOutcome,
+  type PlatformServiceAccountGateway,
+  type PlatformServiceAccountGatewayRole,
+  type PlatformServiceAccountSecretResult,
+  type PlatformServiceAccountSoleOwnerRefusal,
+  type PlatformServiceAccountUpdateInput,
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
 import { platformServiceAccountDialogMessages as messages } from "./platform-service-account-dialog-messages";
@@ -69,6 +70,12 @@ export type PlatformServiceAccountDialogRequest =
       kind: "delete" | "disable" | "edit" | "regenerate";
     };
 
+/**
+ * Why a dialog closed. `deleted` means the account was deleted or its delete
+ * was accepted, so its row can leave the list (WEB-PSA-23 focus handling).
+ */
+export type PlatformServiceAccountDialogCloseReason = "deleted";
+
 type FieldName = "costCenter" | "description" | "name";
 
 interface FormValues {
@@ -87,7 +94,6 @@ interface DialogAlert {
 
 const nameExistsCode = "service_account_name_exists";
 const notMutableCode = "service_account_not_mutable";
-const costCenterPattern = /^[A-Za-z0-9._-]{1,64}$/u;
 const fieldOrder: readonly FieldName[] = ["name", "description", "costCenter"];
 const emptyValues: FormValues = { costCenter: "", description: "", name: "" };
 const apiUrlMarker = "HYPERSHELL_API_URL";
@@ -121,7 +127,10 @@ function validateAccountForm(intl: IntlShape, values: FormValues): FieldErrors {
   if (values.description.length > 1024) {
     errors.description = intl.formatMessage(messages.errorDescriptionTooLong);
   }
-  if (values.costCenter !== "" && !costCenterPattern.test(values.costCenter)) {
+  if (
+    values.costCenter !== "" &&
+    !isPlatformServiceAccountCostCenter(values.costCenter)
+  ) {
     errors.costCenter = intl.formatMessage(messages.errorCostCenterFormat);
   }
   return errors;
@@ -1327,7 +1336,7 @@ function DeleteDialog({
 }: {
   account: PlatformServiceAccount;
   detailHref: (accountId: string) => string;
-  onClose: () => void;
+  onClose: (reason?: PlatformServiceAccountDialogCloseReason) => void;
   onDeleted?: (
     account: PlatformServiceAccount,
     outcome: PlatformServiceAccountDeleteOutcome,
@@ -1411,13 +1420,16 @@ function DeleteDialog({
             },
       );
     }
-    onClose();
+    onClose("deleted");
     void forget(account.id);
   };
 
-  const close = deletion.isPending ? undefined : onClose;
+  const closeBlocked = () => {
+    onClose();
+  };
+  const close = deletion.isPending ? undefined : closeBlocked;
   const cancelButton = (
-    <Button isDisabled={deletion.isPending} onClick={onClose} variant="link">
+    <Button isDisabled={deletion.isPending} onClick={close} variant="link">
       {intl.formatMessage(messages.cancel)}
     </Button>
   );
@@ -1452,7 +1464,7 @@ function DeleteDialog({
       <Modal
         aria-labelledby={titleId}
         isOpen
-        onClose={onClose}
+        onClose={closeBlocked}
         variant={ModalVariant.medium}
       >
         <AlertModalHeader
@@ -1486,7 +1498,7 @@ function DeleteDialog({
           </Stack>
         </ModalBody>
         <ModalFooter>
-          <Button onClick={onClose} variant="primary">
+          <Button onClick={closeBlocked} variant="primary">
             {intl.formatMessage(messages.close)}
           </Button>
         </ModalFooter>
@@ -1642,7 +1654,7 @@ export function PlatformServiceAccountDialogs({
   costCenterLookupUrl?: string;
   /** Detail page path of an account; used for the Gateways tab link. */
   detailHref?: (accountId: string) => string;
-  onClose: () => void;
+  onClose: (reason?: PlatformServiceAccountDialogCloseReason) => void;
   onDeleted?: (
     account: PlatformServiceAccount,
     outcome: PlatformServiceAccountDeleteOutcome,

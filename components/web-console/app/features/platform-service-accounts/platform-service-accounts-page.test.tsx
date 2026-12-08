@@ -6,9 +6,12 @@ import { IntlProvider } from "react-intl";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createPlatformServiceAccountControlPlaneAdapter } from "../../adapters/api/platform-service-accounts";
+import { createPolicyTransport } from "../../adapters/api/policy-transport";
 import {
   defaultPlatformServiceAccountListRequest,
   PlatformServiceAccountOperationError,
+  platformServiceAccountSearchMaxLength,
   type PlatformServiceAccount,
   type PlatformServiceAccountListRequest,
   type PlatformServiceAccountPage,
@@ -538,6 +541,89 @@ describe("PlatformServiceAccountsPage", () => {
     expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
   });
 
+  // Verifies: WEB-PSA-05.04, UIS-PERF-02
+  it("bounds the search input and keeps only cost center characters", async () => {
+    renderPage();
+    await screen.findByRole("grid");
+
+    expect(
+      screen
+        .getByLabelText("Search by name, client ID, or subject")
+        .getAttribute("maxlength"),
+    ).toBe(String(platformServiceAccountSearchMaxLength));
+    const costCenter = screen.getByRole("searchbox", {
+      name: "Filter by exact cost center",
+    });
+    expect(costCenter.getAttribute("maxlength")).toBe("64");
+    await userEvent.type(costCenter, " cc 10/42 ");
+
+    await waitFor(() => {
+      expect(lastListRequest().costCenter).toBe("cc1042");
+    });
+    expect((costCenter as HTMLInputElement).value).toBe("cc1042");
+  });
+
+  // Verifies: WEB-PSA-23.01
+  it("returns focus to the row menu toggle after a dialog", async () => {
+    renderPage();
+    await openRowMenu("fleet-bot");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Cancel" }),
+    );
+
+    const toggle = screen.getByRole("button", {
+      name: "Actions for fleet-bot",
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(toggle);
+    });
+  });
+
+  // Verifies: WEB-PSA-23.02
+  it("moves focus to the heading when the deleted row leaves", async () => {
+    operations.listPlatformServiceAccountGateways.mockResolvedValue({
+      hiddenCount: 0,
+      items: [],
+      page: 1,
+      size: 20,
+      total: 0,
+    });
+    operations.deletePlatformServiceAccount.mockResolvedValue("deleted");
+    renderPage();
+    await openRowMenu("fleet-bot");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    // The refetch after the delete no longer returns the deleted row. It
+    // completes after the dialog has closed and returned focus to the row's
+    // menu toggle, as a real request does.
+    operations.listPlatformServiceAccounts.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          window.setTimeout(() => {
+            resolve(page([account({ id: "psa-2", name: "release-bot" })]));
+          }, 100);
+        }),
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Actions for fleet-bot" }),
+      ).toBeNull();
+    });
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Platform service accounts",
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
+  });
+
   it("opens the Owners tab from Manage owners", async () => {
     const { router } = renderPage();
 
@@ -569,7 +655,17 @@ describe("PlatformServiceAccountsPage", () => {
         });
       },
     );
-    renderPage({ isPlatformAdmin: true });
+    // The longest search and cost center the console accepts, in characters
+    // with the longest percent-encoding.
+    renderPage({
+      isPlatformAdmin: true,
+      listState: {
+        ...initialListState,
+        costCenter: "c".repeat(64),
+        search: "\u{20AC}".repeat(platformServiceAccountSearchMaxLength),
+        status: "provisioning",
+      },
+    });
 
     const table = await screen.findByRole("grid");
     expect(operations.listPlatformServiceAccounts).toHaveBeenCalledTimes(1);
@@ -577,15 +673,25 @@ describe("PlatformServiceAccountsPage", () => {
     expect(request.size).toBe(20);
     // The header row plus at most one page of rows.
     expect(within(table).getAllByRole("row").length).toBeLessThanOrEqual(21);
-    const query = new URLSearchParams({
-      cost_center: request.costCenter,
-      order: request.order,
-      page: String(request.page),
-      search: request.search,
-      size: String(request.size),
-      sort: request.sort,
-    }).toString();
-    const url = `/api/hypershell/v1/platform_service_accounts?${query}`;
+    // Send the page's request through the API adapter and measure its URL.
+    const fetchImplementation = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ items: [], total: 0 }), {
+          headers: { "content-type": "application/json" },
+          status: 200,
+        }),
+      ),
+    );
+    const adapter = createPlatformServiceAccountControlPlaneAdapter(() =>
+      createPolicyTransport(fetchImplementation),
+    );
+    await adapter.listAccounts(request, { correlationId: "high-volume" });
+    const [input] = fetchImplementation.mock.calls[0] ?? [];
+    const url = typeof input === "string" ? input : "";
+    expect(url).not.toBe("");
+    expect(new URLSearchParams(url.split("?")[1]).get("search")).toBe(
+      request.search,
+    );
     expect(new TextEncoder().encode(url).length).toBeLessThan(2048);
   });
 });

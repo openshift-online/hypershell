@@ -31,3 +31,12 @@ export function retryPlatformServiceAccountQuery(
   }
   return failureCount < 1;
 }
+
+/**
+ * True when the error says the account is gone (`404`) or no longer visible
+ * to the user (`403`). Neither changes on a retry (WEB-PSA-16).
+ */
+export function isPlatformServiceAccountGone(error: unknown): boolean {
+  const kind = platformServiceAccountError(error)?.kind;
+  return kind === "not-found" || kind === "denied";
+}

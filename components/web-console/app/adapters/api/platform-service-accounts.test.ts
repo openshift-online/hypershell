@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   PlatformServiceAccountOperationError,
+  platformServiceAccountSearchMaxLength,
   type PlatformServiceAccountListRequest,
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import {
@@ -160,6 +161,13 @@ function query(url: string): URLSearchParams {
   return new URL(url, "https://console.example.com").searchParams;
 }
 
+function urlBytes(url: string): number {
+  return new TextEncoder().encode(url).length;
+}
+
+/** Characters with the longest percent-encoding per UTF-16 code unit. */
+const longestEncodedText = "\u{20AC}".repeat(3000);
+
 function path(url: string): string {
   return new URL(url, "https://console.example.com").pathname;
 }
@@ -231,6 +239,30 @@ describe("platform service account API adapter", () => {
       });
       expect(request().signal).toBe(controller.signal);
       expect(page).toEqual({ items: [], page: 2, size: 50, total: 0 });
+    });
+
+    // Verifies: WEB-PSA-24, UIS-PERF-02
+    it("bounds search and cost center so the URL stays under 2 KiB", async () => {
+      const { adapter, request } = setup(json(200, { items: [], total: 0 }));
+
+      await adapter.listAccounts(
+        {
+          ...listRequest,
+          costCenter: longestEncodedText,
+          page: 999_999_999,
+          search: longestEncodedText,
+          size: 100,
+          status: "provisioning",
+        },
+        context,
+      );
+
+      const params = query(request().url);
+      expect(params.get("search")).toBe(
+        longestEncodedText.slice(0, platformServiceAccountSearchMaxLength),
+      );
+      expect(params.get("cost_center")).toBe(longestEncodedText.slice(0, 64));
+      expect(urlBytes(request().url)).toBeLessThan(2048);
     });
 
     it("maps a partial account defensively", async () => {
@@ -769,6 +801,18 @@ describe("platform service account API adapter", () => {
         { email: "ada@example.com", name: "Ada", username: "ada" },
         { username: "adam" },
       ]);
+    });
+
+    // Verifies: WEB-PSA-19, UIS-PERF-02
+    it("bounds the owner directory search so the URL stays under 2 KiB", async () => {
+      const { adapter, request } = setup(json(200, { items: [] }));
+
+      await adapter.searchOwnerDirectory("psa-1", longestEncodedText, context);
+
+      expect(query(request().url).get("search")).toBe(
+        longestEncodedText.slice(0, platformServiceAccountSearchMaxLength),
+      );
+      expect(urlBytes(request().url)).toBeLessThan(2048);
     });
 
     it("maps a directory outage to unavailable", async () => {

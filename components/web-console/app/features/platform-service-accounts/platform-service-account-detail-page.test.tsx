@@ -16,6 +16,7 @@ import {
 import { englishMessages } from "../../i18n/catalog";
 import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
 import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
+import { platformServiceAccountQueryKeys } from "./platform-service-account-query-keys";
 import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
 
 const collectionHeading = "Collection page";
@@ -329,6 +330,47 @@ describe("PlatformServiceAccountDetailPage", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-PSA-16.04
+  it("stops polling and disables the actions when the account is gone", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      account({ status: "deleting" }),
+    );
+    const { queryClient } = renderPage();
+    const actions = await screen.findByRole("button", {
+      name: "Actions for fleet-bot",
+    });
+    expect(actions.hasAttribute("disabled")).toBe(false);
+    const pollInterval = () => {
+      const query = queryClient
+        .getQueryCache()
+        .find({ queryKey: platformServiceAccountQueryKeys.detail("psa-1") });
+      const interval = query?.observers[0]?.options.refetchInterval;
+      return typeof interval === "function" && query
+        ? interval(query)
+        : interval;
+    };
+    expect(pollInterval()).toBe(5000);
+    operations.getPlatformServiceAccount.mockRejectedValue(
+      new PlatformServiceAccountOperationError("not-found", {
+        statusCode: 404,
+      }),
+    );
+
+    await queryClient.refetchQueries();
+
+    expect(
+      await screen.findByText("Platform service account not found"),
+    ).toBeTruthy();
+    expect(pollInterval()).toBe(false);
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole("button", { name: "Actions for fleet-bot" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+  });
+
   // Verifies: WEB-PSA-16.01
   it("offers Enable in the disabled alert", async () => {
     const disabled = account({
@@ -505,6 +547,60 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
+  // Verifies: WEB-PSA-19.04
+  it("refreshes the owners and the account after a remove owner 404", async () => {
+    operations.removePlatformServiceAccountOwner.mockRejectedValue(
+      new PlatformServiceAccountOperationError("not-found", {
+        statusCode: 404,
+      }),
+    );
+    renderPage("owners");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Remove owner" }),
+    );
+    expect(
+      screen.getByRole("button", {
+        hidden: true,
+        name: "Actions for Lee Okafor",
+      }),
+    ).toBeTruthy();
+    const ownerReads =
+      operations.listPlatformServiceAccountOwners.mock.calls.length;
+    const accountReads = operations.getPlatformServiceAccount.mock.calls.length;
+    // Another session already removed Lee Okafor.
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("alovelace", "Ada Lovelace"),
+    ]);
+
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Remove owner",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(
+        operations.listPlatformServiceAccountOwners.mock.calls.length,
+      ).toBeGreaterThan(ownerReads);
+    });
+    expect(
+      operations.getPlatformServiceAccount.mock.calls.length,
+    ).toBeGreaterThan(accountReads);
+    // The modal hides the page from the accessibility tree, so include
+    // hidden elements to see the Owners table behind it.
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", {
+          hidden: true,
+          name: "Actions for Lee Okafor",
+        }),
+      ).toBeNull();
+    });
+  });
+
   // Verifies: WEB-PSA-19.02
   it("warns on self-removal and returns to the collection", async () => {
     operations.removePlatformServiceAccountOwner.mockResolvedValue(undefined);
@@ -627,6 +723,55 @@ describe("PlatformServiceAccountDetailPage", () => {
       screen.getByText("You cannot view 1 of these gateways."),
     ).toBeTruthy();
     expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-20.06
+  it("moves a Gateways page after the last page to the last page", async () => {
+    let total = 45;
+    operations.listPlatformServiceAccountGateways.mockImplementation(
+      (_id: string, request: PlatformServiceAccountGatewayListRequest) => {
+        if (request.soleOwner) {
+          return Promise.resolve(gatewayPage([], 0, 0));
+        }
+        const start = (request.page - 1) * request.size;
+        const count = Math.max(0, Math.min(request.size, total - start));
+        return Promise.resolve({
+          hiddenCount: 0,
+          items: Array.from({ length: count }, (_, index) =>
+            gateway(start + index + 1),
+          ),
+          page: request.page,
+          size: request.size,
+          total,
+        });
+      },
+    );
+    renderPage("gateways");
+    await screen.findByRole("grid", { name: "Gateways of fleet-bot" });
+    for (const expected of ["gw-021", "gw-041"]) {
+      await userEvent.click(
+        screen.getAllByRole("button", {
+          name: "Go to next page",
+        })[0] as Element,
+      );
+      expect(await screen.findByRole("link", { name: expected })).toBeTruthy();
+    }
+    // Roles were removed meanwhile: only 40 gateways remain.
+    total = 40;
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh gateways" }),
+    );
+
+    // Page 3 is now past the end, so the tab shows page 2 (here from the
+    // cache) instead of an empty table body.
+    expect(await screen.findByRole("link", { name: "gw-040" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "gw-041" })).toBeNull();
+    const pages = operations.listPlatformServiceAccountGateways.mock.calls
+      .map((call) => call[1] as PlatformServiceAccountGatewayListRequest)
+      .filter((request) => request.soleOwner !== true)
+      .map((request) => request.page);
+    expect(pages.at(-1)).toBe(3);
   });
 
   // Verifies: WEB-PSA-20.03

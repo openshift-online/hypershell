@@ -92,6 +92,26 @@ export function PlatformServiceAccountGatewaysTab({
   const isRefreshing =
     (gateways.isFetching && !gateways.isPending) ||
     (soleOwner.isFetching && !soleOwner.isPending);
+  // A page after the last page (roles removed before a refresh) moves to the
+  // last page instead of showing an empty table body (WEB-PSA-20).
+  const visibleTotal = gateways.data?.total ?? 0;
+  const lastPage = Math.max(1, Math.ceil(visibleTotal / request.size));
+  const isPastLastPage =
+    !gateways.isPlaceholderData &&
+    gateways.data?.items.length === 0 &&
+    visibleTotal > 0 &&
+    request.page > lastPage;
+  if (isPastLastPage) {
+    // Adjusting state while rendering: the next render requests the last
+    // page, and the condition no longer holds.
+    setRequest({ ...request, page: lastPage });
+  }
+  // While the corrected page loads, the earlier empty page is placeholder
+  // data; show loading rather than an empty table body.
+  const isLoadingBehindEmptyPage =
+    gateways.isPlaceholderData &&
+    gateways.data.items.length === 0 &&
+    visibleTotal > 0;
 
   const header = (
     <StackItem>
@@ -121,7 +141,7 @@ export function PlatformServiceAccountGatewaysTab({
     </StackItem>
   );
 
-  if (gateways.isPending) {
+  if (gateways.isPending || isPastLastPage || isLoadingBehindEmptyPage) {
     return (
       <Stack hasGutter>
         {header}

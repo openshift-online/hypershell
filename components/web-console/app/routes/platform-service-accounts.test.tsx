@@ -170,4 +170,50 @@ describe("platform service account routes", () => {
       expect.anything(),
     );
   });
+
+  // Verifies: WEB-PSA-02.04
+  it("drops an over-long search, a malformed cost center, and a huge page", async () => {
+    getSession.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["platform:admin"],
+    });
+    const query = new URLSearchParams({
+      cost_center: "cc 1042",
+      page: "99999999999999999999",
+      search: "x".repeat(3000),
+    });
+    renderRoute(`/platform-service-accounts?${query.toString()}`);
+
+    await waitFor(() => {
+      expect(operations.listPlatformServiceAccounts).toHaveBeenCalledWith(
+        expect.objectContaining({ costCenter: "", page: 1, search: "" }),
+        expect.anything(),
+      );
+    });
+  });
+
+  // Verifies: WEB-PSA-02.04
+  it("keeps a search and a cost center within the limits", async () => {
+    getSession.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["platform:admin"],
+    });
+    const query = new URLSearchParams({
+      cost_center: "c".repeat(64),
+      search: "x".repeat(128),
+    });
+    renderRoute(`/platform-service-accounts?${query.toString()}`);
+
+    await waitFor(() => {
+      expect(operations.listPlatformServiceAccounts).toHaveBeenCalledWith(
+        expect.objectContaining({
+          costCenter: "c".repeat(64),
+          search: "x".repeat(128),
+        }),
+        expect.anything(),
+      );
+    });
+  });
 });

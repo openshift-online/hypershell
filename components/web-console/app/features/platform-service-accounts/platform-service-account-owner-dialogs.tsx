@@ -30,7 +30,9 @@ import { useIntl, type IntlShape } from "react-intl";
 import { useNavigate } from "react-router";
 
 import {
+  boundPlatformServiceAccountSearch,
   platformServiceAccountOwnerLimit,
+  platformServiceAccountSearchMaxLength,
   type PlatformServiceAccount,
   type PlatformServiceAccountDirectoryUser,
   type PlatformServiceAccountOwner,
@@ -165,11 +167,15 @@ function DirectoryTypeahead({
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || query.isFetching,
             autoComplete: "off",
+            maxLength: platformServiceAccountSearchMaxLength,
           }}
           isExpanded={isOpen}
           onChange={(_event, value) => {
-            setInputValue(value);
-            setSearchValue(value);
+            // The search is bounded so the directory request URL stays
+            // shorter than 2 KiB (UIS-PERF-02 rule 1).
+            const bounded = boundPlatformServiceAccountSearch(value);
+            setInputValue(bounded);
+            setSearchValue(bounded);
             onSelect(undefined);
             setIsOpen(true);
           }}
@@ -456,9 +462,17 @@ export function RemovePlatformServiceAccountOwnerDialog({
           queryKey: platformServiceAccountQueryKeys.owners(account.id),
         });
       } else if (failure?.kind === "not-found") {
-        void queryClient.invalidateQueries({
-          queryKey: platformServiceAccountQueryKeys.lists(),
-        });
+        // The API answers `404` both for a deleted account and for a person
+        // who is no longer an owner, so refresh the account (whose key
+        // prefixes its owners key) as well as the list (WEB-PSA-19).
+        void Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.lists(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.detail(account.id),
+          }),
+        ]);
       }
       return;
     }

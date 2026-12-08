@@ -41,7 +41,10 @@ import {
   useEnablePlatformServiceAccount,
   type PlatformServiceAccountDialogRequest,
 } from "./platform-service-account-dialogs";
-import { platformServiceAccountError } from "./platform-service-account-errors";
+import {
+  isPlatformServiceAccountGone,
+  platformServiceAccountError,
+} from "./platform-service-account-errors";
 import { PlatformServiceAccountGatewaysTab } from "./platform-service-account-gateways-tab";
 import { PlatformServiceAccountOwnersTab } from "./platform-service-account-owners-tab";
 import {
@@ -69,10 +72,13 @@ export interface PlatformServiceAccountDetailPageProps {
 function StatusAlert({
   account,
   isEnabling,
+  isGone,
   onEnable,
 }: {
   account: PlatformServiceAccount;
   isEnabling: boolean;
+  /** The account is gone or no longer visible; its actions are disabled. */
+  isGone: boolean;
   onEnable: () => void;
 }) {
   const intl = useIntl();
@@ -83,7 +89,7 @@ function StatusAlert({
     alert = (
       <Alert
         actionLinks={
-          <AlertActionLink isDisabled={isEnabling} onClick={onEnable}>
+          <AlertActionLink isDisabled={isEnabling || isGone} onClick={onEnable}>
             {intl.formatMessage(messages.enable)}
           </AlertActionLink>
         }
@@ -134,10 +140,13 @@ function StatusAlert({
 
 function ActionsMenu({
   account,
+  isDisabled,
   onEnable,
   onRequest,
 }: {
   account: PlatformServiceAccount;
+  /** Disables the whole menu, for an account that is gone (WEB-PSA-16). */
+  isDisabled: boolean;
   onEnable: () => void;
   onRequest: (request: PlatformServiceAccountDialogRequest) => void;
 }) {
@@ -160,7 +169,7 @@ function ActionsMenu({
 
   return (
     <Dropdown
-      isOpen={isOpen}
+      isOpen={isOpen && !isDisabled}
       onOpenChange={setIsOpen}
       onSelect={() => {
         setIsOpen(false);
@@ -172,6 +181,7 @@ function ActionsMenu({
           aria-label={intl.formatMessage(messages.actionsLabel, {
             accountName: account.name,
           })}
+          isDisabled={isDisabled}
           isExpanded={isOpen}
           onClick={() => {
             setIsOpen((open) => !open);
@@ -285,11 +295,14 @@ function LoadedDetailPage({
   costCenterLookupUrl,
   currentUser,
   gatewayHref,
+  isGone,
   onTabChange,
   refreshError,
   tab,
 }: Omit<PlatformServiceAccountDetailPageProps, "accountId"> & {
   account: PlatformServiceAccountDetail;
+  /** A refetch returned `404` or `403`: the actions are disabled. */
+  isGone: boolean;
   refreshError: React.ReactNode;
 }) {
   const intl = useIntl();
@@ -353,6 +366,7 @@ function LoadedDetailPage({
           <FlexItem>
             <ActionsMenu
               account={account}
+              isDisabled={isGone}
               onEnable={() => {
                 enable(account);
               }}
@@ -372,6 +386,7 @@ function LoadedDetailPage({
           <StatusAlert
             account={account}
             isEnabling={isEnabling}
+            isGone={isGone}
             onEnable={() => {
               enable(account);
             }}
@@ -484,6 +499,7 @@ export function PlatformServiceAccountDetailPage({
     return (
       <LoadedDetailPage
         account={detail.data}
+        isGone={detail.isError && isPlatformServiceAccountGone(detail.error)}
         refreshError={
           detail.isError ? (
             <RefreshErrorAlert

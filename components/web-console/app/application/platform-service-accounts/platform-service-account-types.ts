@@ -50,6 +50,42 @@ export const platformServiceAccountOwnerLimit = 20;
 /** Page size of the sole-owner and delete-check gateway reads (WEB-PSA-15/20). */
 export const platformServiceAccountGatewayCheckPageSize = 20;
 
+/**
+ * Longest search text the console sends: the collection search and the owner
+ * directory search (WEB-PSA-05, WEB-PSA-19). It equals the account name
+ * maximum, so a whole name can be searched. Percent-encoding uses at most 9
+ * bytes per UTF-16 code unit, so a search adds at most 1152 bytes and every
+ * request URL stays shorter than 2 KiB (UIS-PERF-02 rule 1).
+ */
+export const platformServiceAccountSearchMaxLength = 128;
+
+/** The cost center maximum length of PLAT-PSA. */
+export const platformServiceAccountCostCenterMaxLength = 64;
+
+/** The cost center format of PLAT-PSA: 1 to 64 letters, digits, `.`, `_`, `-`. */
+export const platformServiceAccountCostCenterPattern =
+  /^[A-Za-z0-9._-]{1,64}$/u;
+
+/**
+ * Characters that can never appear in a cost center (PLAT-PSA). The pattern is
+ * global, for `String.replace`; do not use it with `test`, which keeps state.
+ */
+export const platformServiceAccountCostCenterInvalidCharacters =
+  /[^A-Za-z0-9._-]/gu;
+
+/** True when the text is a cost center in the PLAT-PSA format. */
+export function isPlatformServiceAccountCostCenter(value: string): boolean {
+  return platformServiceAccountCostCenterPattern.test(value);
+}
+
+/**
+ * Bounds a search text to the console maximum (UIS-PERF-02 rule 1). Applied
+ * by the URL parser, the inputs, and the API adapter.
+ */
+export function boundPlatformServiceAccountSearch(value: string): string {
+  return value.slice(0, platformServiceAccountSearchMaxLength);
+}
+
 export interface PlatformServiceAccountListRequest {
   costCenter: string;
   order: PlatformServiceAccountSortOrder;

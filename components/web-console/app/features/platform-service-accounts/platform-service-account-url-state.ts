@@ -1,5 +1,7 @@
 import {
   defaultPlatformServiceAccountListRequest,
+  isPlatformServiceAccountCostCenter,
+  platformServiceAccountSearchMaxLength,
   platformServiceAccountFilterStatuses,
   platformServiceAccountPageSizes,
   platformServiceAccountSortFields,
@@ -36,12 +38,36 @@ export function parsePlatformServiceAccountDetailTab(
   return isOneOf(platformServiceAccountDetailTabs, tab) ? tab : "details";
 }
 
+/**
+ * Reads the page. At most 9 digits are accepted, so the page stays a safe
+ * integer that the API accepts and the request URL stays bounded.
+ */
 function parsePage(value: string | null): number {
-  if (value === null || !/^\d+$/u.test(value)) {
+  if (value === null || !/^\d{1,9}$/u.test(value)) {
     return defaultPlatformServiceAccountListRequest.page;
   }
   const page = Number.parseInt(value, 10);
   return page >= 1 ? page : defaultPlatformServiceAccountListRequest.page;
+}
+
+/**
+ * Reads the search text. Text longer than the console maximum is invalid and
+ * falls back to the default, so a request URL stays bounded (UIS-PERF-02).
+ */
+function parseSearch(value: string | null): string {
+  return value !== null && value.length <= platformServiceAccountSearchMaxLength
+    ? value
+    : defaultPlatformServiceAccountListRequest.search;
+}
+
+/**
+ * Reads the exact cost center filter. A value outside the PLAT-PSA cost center
+ * format can never match an account, so it falls back to the default.
+ */
+function parseCostCenter(value: string | null): string {
+  return value !== null && isPlatformServiceAccountCostCenter(value)
+    ? value
+    : defaultPlatformServiceAccountListRequest.costCenter;
 }
 
 function parseSize(value: string | null): PlatformServiceAccountPageSize {
@@ -63,13 +89,13 @@ export function parsePlatformServiceAccountListState(
   const sort = params.get("sort");
   const order = params.get("order");
   return {
-    costCenter: params.get("cost_center") ?? "",
+    costCenter: parseCostCenter(params.get("cost_center")),
     order:
       order === "asc" || order === "desc"
         ? order
         : defaultPlatformServiceAccountListRequest.order,
     page: parsePage(params.get("page")),
-    search: params.get("search") ?? "",
+    search: parseSearch(params.get("search")),
     size: parseSize(params.get("size")),
     sort: isOneOf<PlatformServiceAccountSortField>(
       platformServiceAccountSortFields,

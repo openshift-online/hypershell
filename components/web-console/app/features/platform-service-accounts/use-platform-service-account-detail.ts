@@ -10,7 +10,10 @@ import {
   platformServiceAccountGatewayCheckPageSize,
   type PlatformServiceAccountGatewayListRequest,
 } from "../../application/platform-service-accounts/platform-service-account-types";
-import { retryPlatformServiceAccountQuery } from "./platform-service-account-errors";
+import {
+  isPlatformServiceAccountGone,
+  retryPlatformServiceAccountQuery,
+} from "./platform-service-account-errors";
 import { platformServiceAccountQueryKeys } from "./platform-service-account-query-keys";
 import {
   isPlatformServiceAccountTransitional,
@@ -26,7 +29,10 @@ export const platformServiceAccountDirectoryDebounceMilliseconds = 250;
 
 /**
  * The account detail query. It polls every 5 seconds while the account is
- * transitional and the document is visible (WEB-PSA-07).
+ * transitional and the document is visible (WEB-PSA-07). A failed refetch
+ * keeps the earlier data, so polling stops on a `404` or `403`: the account
+ * is gone or no longer visible, and asking again cannot change that
+ * (WEB-PSA-16).
  */
 export function usePlatformServiceAccountDetail(accountId: string) {
   const operations = useOperations();
@@ -35,6 +41,7 @@ export function usePlatformServiceAccountDetail(accountId: string) {
       operations.getPlatformServiceAccount(accountId, signal),
     queryKey: platformServiceAccountQueryKeys.detail(accountId),
     refetchInterval: (query) =>
+      !isPlatformServiceAccountGone(query.state.error) &&
       isPlatformServiceAccountTransitional(query.state.data?.status ?? "")
         ? platformServiceAccountPollMilliseconds
         : false,

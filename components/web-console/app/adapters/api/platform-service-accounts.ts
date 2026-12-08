@@ -1,7 +1,9 @@
 import { SDKAPIError } from "@openshift-online/hypershell-sdk";
 
 import {
+  boundPlatformServiceAccountSearch,
   PlatformServiceAccountOperationError,
+  platformServiceAccountCostCenterMaxLength,
   type PlatformServiceAccount,
   type PlatformServiceAccountAddOwnerOutcome,
   type PlatformServiceAccountChangeOutcome,
@@ -387,14 +389,21 @@ export function createPlatformServiceAccountControlPlaneAdapter(
           size: String(request.size),
           sort: request.sort,
         });
-        if (request.search) {
-          query.set("search", request.search);
+        // Search and the cost center are bounded so every request URL stays
+        // shorter than 2 KiB, whatever the caller passes (UIS-PERF-02 rule 1).
+        const search = boundPlatformServiceAccountSearch(request.search);
+        const costCenter = request.costCenter.slice(
+          0,
+          platformServiceAccountCostCenterMaxLength,
+        );
+        if (search) {
+          query.set("search", search);
         }
         if (request.status) {
           query.set("status", request.status);
         }
-        if (request.costCenter) {
-          query.set("cost_center", request.costCenter);
+        if (costCenter) {
+          query.set("cost_center", costCenter);
         }
         const record = asRecord(
           await read(context, "GET", `${accountsPath}?${query.toString()}`),
@@ -457,7 +466,9 @@ export function createPlatformServiceAccountControlPlaneAdapter(
       }),
     searchOwnerDirectory: (accountId, search, context) =>
       mapFailure(async () => {
-        const query = new URLSearchParams({ search });
+        const query = new URLSearchParams({
+          search: boundPlatformServiceAccountSearch(search),
+        });
         const record = asRecord(
           await read(
             context,

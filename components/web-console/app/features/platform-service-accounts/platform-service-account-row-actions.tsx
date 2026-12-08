@@ -4,9 +4,10 @@ import {
   DropdownItem,
   DropdownList,
   MenuToggle,
+  type MenuToggleElement,
 } from "@patternfly/react-core";
 import { EllipsisVIcon } from "@patternfly/react-icons";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { useNavigate } from "react-router";
 
@@ -25,11 +26,22 @@ export function PlatformServiceAccountRowActions({
   account: PlatformServiceAccount;
   detailHref: (id: string) => string;
   onEnable: (account: PlatformServiceAccount) => void;
-  onRequest: (request: PlatformServiceAccountDialogRequest) => void;
+  /**
+   * Opens a dialog. The opener is this row's menu toggle, which keeps focus
+   * when the dialog closes (WEB-PSA-23).
+   */
+  onRequest: (
+    request: PlatformServiceAccountDialogRequest,
+    opener: HTMLElement | null,
+  ) => void;
 }) {
   const intl = useIntl();
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
+  const toggleElementRef = useRef<MenuToggleElement | null>(null);
+  const request = (dialogRequest: PlatformServiceAccountDialogRequest) => {
+    onRequest(dialogRequest, toggleElementRef.current);
+  };
   const availability = platformServiceAccountActionAvailability(account);
   const unavailableReason = intl.formatMessage(
     account.status === "provisioning"
@@ -53,7 +65,7 @@ export function PlatformServiceAccountRowActions({
       }}
       popperProps={{ position: "right" }}
       shouldFocusToggleOnSelect
-      toggle={(toggleRef) => (
+      toggle={(toggleRef: React.RefObject<MenuToggleElement | null>) => (
         <MenuToggle
           aria-label={intl.formatMessage(messages.rowActions, {
             name: account.name,
@@ -62,7 +74,10 @@ export function PlatformServiceAccountRowActions({
           onClick={() => {
             setIsOpen((open) => !open);
           }}
-          ref={toggleRef}
+          ref={(element: MenuToggleElement | null) => {
+            toggleElementRef.current = element;
+            toggleRef.current = element;
+          }}
           variant="plain"
         >
           <EllipsisVIcon aria-hidden />
@@ -74,7 +89,7 @@ export function PlatformServiceAccountRowActions({
           description={reasonUnless(availability.canEdit)}
           isAriaDisabled={!availability.canEdit}
           onClick={() => {
-            onRequest({ account, kind: "edit" });
+            request({ account, kind: "edit" });
           }}
         >
           {intl.formatMessage(messages.actionEdit)}
@@ -90,7 +105,7 @@ export function PlatformServiceAccountRowActions({
           description={reasonUnless(availability.canRegenerate)}
           isAriaDisabled={!availability.canRegenerate}
           onClick={() => {
-            onRequest({ account, kind: "regenerate" });
+            request({ account, kind: "regenerate" });
           }}
         >
           {intl.formatMessage(messages.actionRegenerate)}
@@ -102,7 +117,7 @@ export function PlatformServiceAccountRowActions({
             if (availability.toggleAction === "enable") {
               onEnable(account);
             } else {
-              onRequest({ account, kind: "disable" });
+              request({ account, kind: "disable" });
             }
           }}
         >
@@ -118,7 +133,7 @@ export function PlatformServiceAccountRowActions({
           isAriaDisabled={!availability.canDelete}
           isDanger
           onClick={() => {
-            onRequest({ account, kind: "delete" });
+            request({ account, kind: "delete" });
           }}
         >
           {intl.formatMessage(messages.actionDelete)}
