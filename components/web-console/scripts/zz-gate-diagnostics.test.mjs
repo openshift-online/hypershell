@@ -31,6 +31,7 @@ function run(label, command, args) {
 it("reports web-console gate diagnostics", () => {
   const prettier = run("prettier", bin("prettier"), ["--check", ...files]);
   const lint = run("eslint", bin("eslint"), [...files, "--max-warnings=0"]);
+  const typegen = run("typegen", bin("react-router"), ["typegen"]);
   const tscApp = run("tsc app", bin("tsc"), [
     "--project",
     "tsconfig.app.json",
@@ -42,6 +43,6 @@ it("reports web-console gate diagnostics", () => {
     "--noEmit",
   ]);
   throw new Error(
-    `GATEDIAG\n${prettier}\n${lint}\n${tscApp}\n${tscTest}\n=====END=====`,
+    `GATEDIAG\n${prettier}\n${lint}\n${typegen}\n${tscApp}\n${tscTest}\n=====END=====`,
   );
 }, 900_000);
