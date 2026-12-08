@@ -47,6 +47,10 @@ import {
 import { messages } from "../../i18n/messages";
 import productLogo from "../../../../../images/brand/logo.png";
 import { platformPoliciesMessages } from "../platform-policies/platform-policies-messages";
+import {
+  platformServiceAccountError,
+  retryPlatformServiceAccountQuery,
+} from "../platform-service-accounts/platform-service-account-errors";
 import { platformServiceAccountsMessages } from "../platform-service-accounts/platform-service-accounts-messages";
 import { platformServiceAccountQueryKeys } from "../platform-service-accounts/platform-service-account-query-keys";
 import { usePlatformServiceAccountAccess } from "../platform-service-accounts/use-platform-service-account-access";
@@ -155,7 +159,7 @@ export function ApplicationShell() {
     queryKey: platformServiceAccountQueryKeys.detail(
       platformServiceAccountId ?? "",
     ),
-    retry: false,
+    retry: retryPlatformServiceAccountQuery,
   });
 
   const skipToContent = (
@@ -276,7 +280,10 @@ export function ApplicationShell() {
     let currentItem: string;
     if (platformServiceAccountQuery.data) {
       currentItem = platformServiceAccountQuery.data.name;
-    } else if (platformServiceAccountQuery.isError) {
+    } else if (
+      platformServiceAccountError(platformServiceAccountQuery.error)?.kind ===
+      "not-found"
+    ) {
       currentItem = intl.formatMessage(
         platformServiceAccountsMessages.breadcrumbNotFound,
       );

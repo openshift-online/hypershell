@@ -538,4 +538,34 @@ export const platformServiceAccountDialogMessages = defineMessages({
     defaultMessage: "Role of the account",
     description: "Column header for the account's role in a delete dialog.",
   },
+  unknownOutcomeTitle: {
+    id: "app.platformServiceAccounts.dialog.unknownOutcomeTitle",
+    defaultMessage: "The outcome is unknown",
+    description:
+      "Title of the warning when an edit, regenerate, disable, enable, or delete got no response.",
+  },
+  editUnknownBody: {
+    id: "app.platformServiceAccounts.dialog.editUnknownBody",
+    defaultMessage:
+      "The request got no response, so the changes may have been saved. Check the account before you try again.",
+    description: "Body of the warning when an edit got no response.",
+  },
+  regenerateUnknownBody: {
+    id: "app.platformServiceAccounts.dialog.regenerateUnknownBody",
+    defaultMessage:
+      "The request got no response, so the secret may have been replaced and the current secret may no longer work. Check the account. If clients fail to sign in, regenerate the secret again.",
+    description: "Body of the warning when regenerate got no response.",
+  },
+  changeUnknownBody: {
+    id: "app.platformServiceAccounts.dialog.changeUnknownBody",
+    defaultMessage:
+      "The request got no response, so the change may have been made. Check the account status before you try again.",
+    description: "Body of the warning when disable or enable got no response.",
+  },
+  deleteUnknownBody: {
+    id: "app.platformServiceAccounts.dialog.deleteUnknownBody",
+    defaultMessage:
+      "The request got no response, so the account may have been deleted. Check the platform service accounts list before you try again.",
+    description: "Body of the warning when delete got no response.",
+  },
 });

@@ -164,23 +164,23 @@ describe("PlatformServiceAccountsPage", () => {
         level: 1,
         name: "Platform service accounts",
       }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "service accounts" }),
-    ).toHaveAttribute("href", "/gateways");
+    ).toBeTruthy();
+    const gatewaysLink = screen.getByRole("link", { name: "service accounts" });
+    expect(gatewaysLink.getAttribute("href")).toBe("/gateways");
     expect(
       screen.getByRole("button", { name: "Refresh platform service accounts" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     const table = await screen.findByRole("grid", {
       name: "Platform service accounts",
     });
-    expect(
-      within(table).getByRole("link", { name: "fleet-bot" }),
-    ).toHaveAttribute("href", "/platform-service-accounts/psa-1");
+    const accountLink = within(table).getByRole("link", { name: "fleet-bot" });
+    expect(accountLink.getAttribute("href")).toBe(
+      "/platform-service-accounts/psa-1",
+    );
     expect(
       within(table).queryByRole("columnheader", { name: "Owners" }),
-    ).not.toBeInTheDocument();
-    expect(within(table).getByText("Not set")).toBeInTheDocument();
+    ).toBeNull();
+    expect(within(table).getByText("Not set")).toBeTruthy();
     expect(operations.listPlatformServiceAccounts).toHaveBeenCalledTimes(1);
     expect(lastListRequest()).toMatchObject({
       order: "desc",
@@ -217,7 +217,7 @@ describe("PlatformServiceAccountsPage", () => {
       .getAllByRole("columnheader")
       .map((header) => header.textContent);
     expect(headers.indexOf("Owners")).toBe(headers.indexOf("Cost center") + 1);
-    expect(within(table).getByText(/Ada Admin.*user-b/u)).toBeInTheDocument();
+    expect(within(table).getByText(/Ada Admin.*user-b/u)).toBeTruthy();
     expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
   });
 
@@ -241,10 +241,10 @@ describe("PlatformServiceAccountsPage", () => {
 
     const table = await screen.findByRole("grid");
     expect(within(table).getAllByText("Applying change")).toHaveLength(2);
-    expect(within(table).getByText("Disabled")).toBeInTheDocument();
-    expect(within(table).getByText("Failed")).toBeInTheDocument();
-    expect(within(table).getByText("Unknown")).toBeInTheDocument();
-    expect(within(table).getByText("Provisioning")).toBeInTheDocument();
+    expect(within(table).getByText("Disabled")).toBeTruthy();
+    expect(within(table).getByText("Failed")).toBeTruthy();
+    expect(within(table).getByText("Unknown")).toBeTruthy();
+    expect(within(table).getByText("Provisioning")).toBeTruthy();
   });
 
   it("debounces search into one server request", async () => {
@@ -285,10 +285,10 @@ describe("PlatformServiceAccountsPage", () => {
     });
     expect(
       screen.getByRole("button", { name: "Remove filter Disabled" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Remove filter cc-1042" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it("sorts by name on the server", async () => {
@@ -302,7 +302,7 @@ describe("PlatformServiceAccountsPage", () => {
     });
     expect(
       within(table).queryByRole("button", { name: "Cost center" }),
-    ).not.toBeInTheDocument();
+    ).toBeNull();
   });
 
   it("shows the first-use empty state with the create action", async () => {
@@ -313,10 +313,10 @@ describe("PlatformServiceAccountsPage", () => {
       await screen.findByRole("heading", {
         name: "No platform service accounts yet",
       }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Create platform service account" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it("shows the filtered empty state and clears every filter", async () => {
@@ -333,7 +333,7 @@ describe("PlatformServiceAccountsPage", () => {
       await screen.findByRole("heading", {
         name: "No platform service accounts match",
       }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     await userEvent.click(
       within(screen.getByRole("group", { name: "Active filters" })).getByRole(
         "button",
@@ -355,7 +355,7 @@ describe("PlatformServiceAccountsPage", () => {
       screen.getByRole("progressbar", {
         name: "Loading platform service accounts",
       }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it("keeps the header on a load error and retries", async () => {
@@ -372,14 +372,14 @@ describe("PlatformServiceAccountsPage", () => {
         undefined,
         { timeout: 4000 },
       ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     const calls = operations.listPlatformServiceAccounts.mock.calls.length;
     operations.listPlatformServiceAccounts.mockResolvedValue(page([account()]));
 
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(await screen.findByRole("grid")).toBeInTheDocument();
+    expect(await screen.findByRole("grid")).toBeTruthy();
     expect(
       operations.listPlatformServiceAccounts.mock.calls.length,
     ).toBeGreaterThan(calls);
@@ -397,8 +397,8 @@ describe("PlatformServiceAccountsPage", () => {
       name: /Regenerate secret/u,
     });
     const disable = screen.getByRole("menuitem", { name: /^Disable/u });
-    expect(regenerate).toHaveAttribute("aria-disabled", "true");
-    expect(disable).toHaveAttribute("aria-disabled", "true");
+    expect(regenerate.getAttribute("aria-disabled")).toBe("true");
+    expect(disable.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.getAllByText("Available when provisioning finishes"),
     ).toHaveLength(2);
@@ -415,22 +415,18 @@ describe("PlatformServiceAccountsPage", () => {
     renderPage();
 
     await openRowMenu("payments-ci");
-    expect(
-      screen.queryByRole("menuitem", { name: /^Disable/u }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^Disable/u })).toBeNull();
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
 
     expect(operations.enablePlatformServiceAccount).toHaveBeenCalledWith(
       "psa-1",
     );
-    expect(
-      await screen.findByText("payments-ci is enabled"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
     expect(
       screen.getByText(
         "It can get tokens again with its existing client secret.",
       ),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it("opens the Owners tab from Manage owners", async () => {

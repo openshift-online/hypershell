@@ -1,4 +1,8 @@
-import { CommandBlock } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  CommandBlock,
+  externalLinkUrls,
+  shellArgument,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import {
   ClipboardCopy,
   Content,
@@ -19,7 +23,7 @@ import { PlatformServiceAccountStatus } from "./platform-service-account-status"
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 
 const apiUrlMarker = "HYPERSHELL_API_URL";
-const defaultApiUrl = "https://hypershell.example.com";
+const defaultApiUrl = externalLinkUrls.hyperShellApiUrlPlaceholder;
 
 /** A localized date and time, or undefined for a missing or invalid value. */
 export function formatAccountDateTime(
@@ -32,19 +36,24 @@ export function formatAccountDateTime(
   return intl.formatDate(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
-/** The client secret file name used by the hsctl login command. */
-function secretFileName(accountName: string): string {
-  const safe = accountName.replace(/[^A-Za-z0-9_.-]+/gu, "-");
-  return `./${safe}-client-secret`;
-}
+/** The client secret file read by the hsctl login command (WEB-PSA-11). */
+export const platformServiceAccountSecretFile = "./client-secret";
 
-/** The `hsctl login` command of WEB-PSA-11; it never contains a secret. */
+/**
+ * The `hsctl login` command of WEB-PSA-11, shared by the Details tab and the
+ * one-time secret dialog. The client ID is shell-quoted; the command never
+ * contains a secret.
+ */
 export function buildPlatformServiceAccountLoginCommand(
   apiUrl: string,
   clientId: string,
-  accountName: string,
 ): string {
-  return `hsctl login --url ${apiUrl} --client-id ${clientId} --client-secret-file ${secretFileName(accountName)}`;
+  return [
+    "hsctl login",
+    `--url ${apiUrl}`,
+    `--client-id ${shellArgument(clientId)}`,
+    `--client-secret-file ${platformServiceAccountSecretFile}`,
+  ].join(" ");
 }
 
 function CopyableValue({
@@ -70,13 +79,7 @@ function CopyableValue({
   );
 }
 
-function LoginCommand({
-  accountName,
-  clientId,
-}: {
-  accountName: string;
-  clientId: string;
-}) {
+function LoginCommand({ clientId }: { clientId: string }) {
   const intl = useIntl();
   const [apiUrl, setApiUrl] = useState(defaultApiUrl);
   return (
@@ -92,11 +95,7 @@ function LoginCommand({
       <StackItem>
         <CommandBlock
           copyAriaLabel={intl.formatMessage(messages.copyLoginCommand)}
-          copyText={buildPlatformServiceAccountLoginCommand(
-            apiUrl,
-            clientId,
-            accountName,
-          )}
+          copyText={buildPlatformServiceAccountLoginCommand(apiUrl, clientId)}
           labels={{ [apiUrlMarker]: intl.formatMessage(messages.apiUrlField) }}
           markers={[apiUrlMarker]}
           onFieldChange={(_marker, value) => {
@@ -105,7 +104,6 @@ function LoginCommand({
           templateCommand={buildPlatformServiceAccountLoginCommand(
             apiUrlMarker,
             clientId,
-            accountName,
           )}
           values={{ [apiUrlMarker]: apiUrl }}
         />
@@ -276,7 +274,7 @@ export function PlatformServiceAccountDetailsTab({
       </StackItem>
       {!provisioning && clientId ? (
         <StackItem>
-          <LoginCommand accountName={account.name} clientId={clientId} />
+          <LoginCommand clientId={clientId} />
         </StackItem>
       ) : null}
     </Stack>

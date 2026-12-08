@@ -141,13 +141,15 @@ export function usePlatformServiceAccountOwnerDirectory(
 }
 
 /**
- * Add and remove owner mutations. A success invalidates the account's owners
- * query and the list query, because list items carry owners (WEB-PSA-21).
+ * Add and remove owner mutations. An added owner invalidates the account's
+ * owners query and the list query, because list items carry owners
+ * (WEB-PSA-21). The remove caller invalidates after it acts on the result,
+ * because removing oneself can end access to the account's queries.
  */
 export function usePlatformServiceAccountOwnerMutations(accountId: string) {
   const operations = useOperations();
   const queryClient = useQueryClient();
-  const invalidate = () =>
+  const invalidate = (): Promise<unknown> =>
     Promise.all([
       queryClient.invalidateQueries({
         queryKey: platformServiceAccountQueryKeys.owners(accountId),
@@ -169,8 +171,7 @@ export function usePlatformServiceAccountOwnerMutations(accountId: string) {
   const remove = useMutation({
     mutationFn: (userId: string) =>
       operations.removePlatformServiceAccountOwner(accountId, userId),
-    onSuccess: invalidate,
     retry: false,
   });
-  return { add, remove };
+  return { add, invalidate, remove };
 }

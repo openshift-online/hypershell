@@ -15,6 +15,7 @@ import {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { englishMessages } from "../../i18n/catalog";
 import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
+import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
 import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
 
 const { enable, operations } = vi.hoisted(() => ({
@@ -153,6 +154,30 @@ function renderPage(
   return { queryClient, router };
 }
 
+/**
+ * Types into the Add owner typeahead and picks Dana Diaz. The directory search
+ * is debounced by 250 ms and then fetched, so wait past the default timeout.
+ * The option text is matched directly because the menu content is not always
+ * exposed by role while the modal is open.
+ */
+async function chooseDirectoryPerson(modal: HTMLElement) {
+  await userEvent.type(
+    within(modal).getByRole("combobox", { name: "Person" }),
+    "da",
+  );
+  await waitFor(
+    () => {
+      expect(
+        operations.searchPlatformServiceAccountOwnerDirectory,
+      ).toHaveBeenCalledWith("psa-1", "da", expect.any(AbortSignal));
+    },
+    { timeout: 3000 },
+  );
+  await userEvent.click(
+    await screen.findByText("Dana Diaz", undefined, { timeout: 3000 }),
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   operations.getPlatformServiceAccount.mockResolvedValue(account());
@@ -188,6 +213,23 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(
       operations.listPlatformServiceAccountGateways,
     ).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-11, WEB-PSA-17
+  it("builds the login command with a quoted client ID and a fixed file", () => {
+    expect(
+      buildPlatformServiceAccountLoginCommand(
+        "https://api.example.com",
+        "psa-fleet-bot",
+      ),
+    ).toBe(
+      "hsctl login --url https://api.example.com --client-id psa-fleet-bot --client-secret-file ./client-secret",
+    );
+    expect(
+      buildPlatformServiceAccountLoginCommand("URL", "psa bot's id"),
+    ).toBe(
+      `hsctl login --url URL --client-id 'psa bot'"'"'s id' --client-secret-file ./client-secret`,
+    );
   });
 
   // Verifies: WEB-PSA-16
@@ -357,13 +399,7 @@ describe("PlatformServiceAccountDetailPage", () => {
       await screen.findByRole("button", { name: "Add owner" }),
     );
     const modal = screen.getByRole("dialog");
-    await userEvent.type(
-      within(modal).getByRole("combobox", { name: "Person" }),
-      "da",
-    );
-    await userEvent.click(
-      await screen.findByRole("option", { name: /Dana Diaz/u }),
-    );
+    await chooseDirectoryPerson(modal);
     operations.listPlatformServiceAccountOwners.mockResolvedValue([
       owner("alovelace", "Ada Lovelace"),
       owner("dana", "Dana Diaz"),
@@ -415,13 +451,7 @@ describe("PlatformServiceAccountDetailPage", () => {
       await screen.findByRole("button", { name: "Add owner" }),
     );
     const modal = screen.getByRole("dialog");
-    await userEvent.type(
-      within(modal).getByRole("combobox", { name: "Person" }),
-      "da",
-    );
-    await userEvent.click(
-      await screen.findByRole("option", { name: /Dana Diaz/u }),
-    );
+    await chooseDirectoryPerson(modal);
     await userEvent.click(
       within(modal).getByRole("button", { name: "Add owner" }),
     );
@@ -464,6 +494,43 @@ describe("PlatformServiceAccountDetailPage", () => {
         variant: "success",
       },
     });
+  });
+
+  // Verifies: WEB-PSA-19.02, WEB-PSA-21
+  it("returns to the collection when the account is gone after self-removal", async () => {
+    const gone = new PlatformServiceAccountOperationError("not-found", {
+      statusCode: 404,
+    });
+    operations.removePlatformServiceAccountOwner.mockImplementation(() => {
+      operations.listPlatformServiceAccountOwners.mockRejectedValue(gone);
+      operations.getPlatformServiceAccount.mockRejectedValue(gone);
+      return Promise.resolve(undefined);
+    });
+    const { router } = renderPage("owners");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Ada Lovelace" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Remove owner" }),
+    );
+    const modal = screen.getByRole("dialog");
+    await userEvent.click(
+      within(modal).getByRole("button", { name: "Remove owner" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Collection page" }),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/platform-service-accounts");
+    expect(router.state.location.state).toEqual({
+      platformServiceAccountToast: {
+        title: "You are no longer an owner of fleet-bot",
+        variant: "success",
+      },
+    });
+    expect(operations.listPlatformServiceAccountOwners).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(operations.getPlatformServiceAccount).toHaveBeenCalledTimes(1);
   });
 
   // Verifies: WEB-PSA-20.01, WEB-PSA-20.02

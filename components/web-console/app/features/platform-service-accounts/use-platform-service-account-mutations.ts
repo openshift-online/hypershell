@@ -42,6 +42,30 @@ export function useInvalidatePlatformServiceAccount() {
 }
 
 /**
+ * Settles the cache after the account is deleted or the user lost access to
+ * it: refreshes the list and marks the account's detail queries stale without
+ * refetching them, because a refetch would fail with `404` and swap mounted
+ * views (the detail page, an open dialog) before the caller navigates away.
+ */
+export function useForgetPlatformServiceAccount() {
+  const queryClient = useQueryClient();
+  return async (accountId: string) => {
+    await Promise.all([
+      queryClient.cancelQueries({
+        queryKey: platformServiceAccountQueryKeys.detail(accountId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: platformServiceAccountQueryKeys.lists(),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: platformServiceAccountQueryKeys.detail(accountId),
+        refetchType: "none",
+      }),
+    ]);
+  };
+}
+
+/**
  * Runs an operation that returns a one-time secret (WEB-PSA-11). It is a plain
  * async call, not a TanStack mutation, so the secret never enters a query or
  * mutation cache. The caller keeps the result in local component state.
@@ -117,15 +141,15 @@ export function useTogglePlatformServiceAccount(action: "disable" | "enable") {
   });
 }
 
-/** Delete (WEB-PSA-15). */
+/**
+ * Delete (WEB-PSA-15). The caller settles the cache with
+ * `useForgetPlatformServiceAccount` after it reports the outcome, so the
+ * account's detail queries are not refetched into a `404` first.
+ */
 export function useDeletePlatformServiceAccount(accountId: string) {
   const operations = usePlatformServiceAccountOperations();
-  const invalidate = useInvalidatePlatformServiceAccount();
   return useMutation({
     mutationFn: () => operations.deletePlatformServiceAccount(accountId),
-    onSuccess: async () => {
-      await invalidate(accountId);
-    },
     retry: false,
   });
 }

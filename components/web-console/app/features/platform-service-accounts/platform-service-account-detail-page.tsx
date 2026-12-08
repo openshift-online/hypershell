@@ -266,7 +266,8 @@ function LoadedDetailPage({
               variant: "info",
             },
     };
-    void navigate(collectionHref, { state });
+    // The dialog waits for the navigation before it settles the cache.
+    return navigate(collectionHref, { state });
   };
 
   return (

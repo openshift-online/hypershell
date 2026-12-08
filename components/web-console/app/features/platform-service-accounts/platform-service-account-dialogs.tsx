@@ -1,6 +1,7 @@
 import {
   AlertModalHeader,
   CommandBlock,
+  externalLinkUrls,
   SecretValueField,
   shellArgument,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -32,7 +33,7 @@ import {
 import { ExternalLinkAltIcon } from "@patternfly/react-icons";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import { useId, useState } from "react";
-import { useIntl, type IntlShape } from "react-intl";
+import { useIntl, type IntlShape, type MessageDescriptor } from "react-intl";
 import { Link } from "react-router";
 
 import type {
@@ -45,6 +46,7 @@ import type {
   PlatformServiceAccountSoleOwnerRefusal,
   PlatformServiceAccountUpdateInput,
 } from "../../application/platform-service-accounts/platform-service-account-types";
+import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
 import { platformServiceAccountDialogMessages as messages } from "./platform-service-account-dialog-messages";
 import { platformServiceAccountError } from "./platform-service-account-errors";
 import { usePlatformServiceAccountToasts } from "./platform-service-account-toasts";
@@ -52,6 +54,7 @@ import { platformServiceAccountsMessages as sharedMessages } from "./platform-se
 import {
   useCreatePlatformServiceAccount,
   useDeletePlatformServiceAccount,
+  useForgetPlatformServiceAccount,
   useInvalidatePlatformServiceAccount,
   usePlatformServiceAccountDeleteChecks,
   useRegeneratePlatformServiceAccountSecret,
@@ -89,8 +92,7 @@ const fieldOrder: readonly FieldName[] = ["name", "description", "costCenter"];
 const emptyValues: FormValues = { costCenter: "", description: "", name: "" };
 const apiUrlMarker = "HYPERSHELL_API_URL";
 const apiUrlMarkers: readonly string[] = [apiUrlMarker];
-const defaultApiUrl = "https://hypershell-api.example.com";
-const secretFile = "./client-secret";
+const defaultApiUrl = externalLinkUrls.hyperShellApiUrlPlaceholder;
 
 function defaultDetailHref(accountId: string): string {
   return `/platform-service-accounts/${encodeURIComponent(accountId)}`;
@@ -183,6 +185,29 @@ function deniedOrGoneAlert(
     };
   }
   return undefined;
+}
+
+/**
+ * The warning for a request that got no response: the outcome is unknown, so
+ * the dialog must not claim that nothing changed. Refreshes the list and the
+ * account so the user can check it.
+ */
+function unknownOutcomeAlert(
+  intl: IntlShape,
+  error: unknown,
+  body: MessageDescriptor,
+  invalidate: (accountId?: string) => Promise<void>,
+  accountId: string,
+): DialogAlert | undefined {
+  if (!platformServiceAccountError(error)?.noResponse) {
+    return undefined;
+  }
+  void invalidate(accountId);
+  return {
+    body: intl.formatMessage(body),
+    title: intl.formatMessage(messages.unknownOutcomeTitle),
+    variant: "warning",
+  };
 }
 
 function DialogAlertView({ alert }: { alert: DialogAlert | undefined }) {
@@ -636,6 +661,17 @@ function EditDialog({
         if (form.mapFieldFailure(error)) {
           return;
         }
+        const unknown = unknownOutcomeAlert(
+          intl,
+          error,
+          messages.editUnknownBody,
+          invalidate,
+          account.id,
+        );
+        if (unknown) {
+          form.setAlert(unknown);
+          return;
+        }
         const deniedOrGone = deniedOrGoneAlert(intl, error);
         if (failure?.kind === "not-found") {
           void invalidate();
@@ -751,7 +787,7 @@ function SecretDialog({
   const name = result.account.name;
   const clientId = shellArgument(result.credential.clientId);
   const loginCommand = (url: string) =>
-    `hsctl login --url ${url} --client-id ${clientId} --client-secret-file ${secretFile}`;
+    buildPlatformServiceAccountLoginCommand(url, result.credential.clientId);
   const ciCommands = (url: string) =>
     [
       `export HSCTL_URL=${url}`,
@@ -908,6 +944,17 @@ function RegenerateDialog({
       if (failure?.kind === "cancelled") {
         return;
       }
+      const unknown = unknownOutcomeAlert(
+        intl,
+        error,
+        messages.regenerateUnknownBody,
+        invalidate,
+        account.id,
+      );
+      if (unknown) {
+        setAlert(unknown);
+        return;
+      }
       if (failure?.code === notMutableCode) {
         setAlert({
           title: intl.formatMessage(messages.regenerateNotMutable),
@@ -1004,6 +1051,16 @@ function stateChangeFailure(
   const failure = platformServiceAccountError(error);
   if (failure?.kind === "cancelled") {
     return undefined;
+  }
+  const unknown = unknownOutcomeAlert(
+    intl,
+    error,
+    messages.changeUnknownBody,
+    invalidate,
+    accountId,
+  );
+  if (unknown) {
+    return unknown;
   }
   if (failure?.code === notMutableCode) {
     void invalidate(accountId);
@@ -1267,13 +1324,14 @@ function DeleteDialog({
   onDeleted?: (
     account: PlatformServiceAccount,
     outcome: PlatformServiceAccountDeleteOutcome,
-  ) => void;
+  ) => Promise<void> | void;
 }) {
   const intl = useIntl();
   const toast = usePlatformServiceAccountToasts();
   const invalidate = useInvalidatePlatformServiceAccount();
   const checks = usePlatformServiceAccountDeleteChecks(account.id);
   const deletion = useDeletePlatformServiceAccount(account.id);
+  const forget = useForgetPlatformServiceAccount();
   const titleId = useId();
   const [alert, setAlert] = useState<DialogAlert>();
   const [canRetry, setCanRetry] = useState(false);
@@ -1281,58 +1339,73 @@ function DeleteDialog({
     useState<PlatformServiceAccountSoleOwnerRefusal>();
   const name = account.name;
 
-  const confirm = () => {
+  const confirm = async () => {
     setAlert(undefined);
-    deletion.mutate(undefined, {
-      onError: (error) => {
-        const failure = platformServiceAccountError(error);
-        if (failure?.kind === "cancelled") {
-          return;
-        }
-        if (failure?.soleOwnerRefusal) {
-          setRefusal(failure.soleOwnerRefusal);
-          return;
-        }
-        if (failure?.kind === "not-found") {
-          void invalidate();
-        }
-        const deniedOrGone = deniedOrGoneAlert(intl, error);
-        if (deniedOrGone) {
-          setAlert(deniedOrGone);
-          return;
-        }
+    let outcome: PlatformServiceAccountDeleteOutcome;
+    try {
+      outcome = await deletion.mutateAsync();
+    } catch (error) {
+      const failure = platformServiceAccountError(error);
+      if (failure?.kind === "cancelled") {
+        return;
+      }
+      if (failure?.soleOwnerRefusal) {
+        setRefusal(failure.soleOwnerRefusal);
+        return;
+      }
+      if (failure?.noResponse) {
+        // The account may be gone; refresh the list without refetching the
+        // detail queries, which would swap this dialog's view.
+        void forget(account.id);
         setAlert({
-          body: intl.formatMessage(messages.deleteFailedBody),
-          title: intl.formatMessage(messages.deleteFailedTitle),
-          variant: "danger",
+          body: intl.formatMessage(messages.deleteUnknownBody),
+          title: intl.formatMessage(messages.unknownOutcomeTitle),
+          variant: "warning",
         });
-        setCanRetry(true);
-      },
-      onSuccess: (outcome) => {
-        if (onDeleted) {
-          onDeleted(account, outcome);
-        } else {
-          toast(
-            outcome === "accepted"
-              ? {
-                  body: intl.formatMessage(messages.deleteAcceptedBody),
-                  title: intl.formatMessage(messages.deleteAcceptedTitle, {
-                    name,
-                  }),
-                  variant: "info",
-                }
-              : {
-                  body: intl.formatMessage(messages.deletedToastBody),
-                  title: intl.formatMessage(messages.deletedToastTitle, {
-                    name,
-                  }),
-                  variant: "success",
-                },
-          );
-        }
-        onClose();
-      },
-    });
+        return;
+      }
+      if (failure?.kind === "not-found") {
+        void invalidate();
+      }
+      const deniedOrGone = deniedOrGoneAlert(intl, error);
+      if (deniedOrGone) {
+        setAlert(deniedOrGone);
+        return;
+      }
+      setAlert({
+        body: intl.formatMessage(messages.deleteFailedBody),
+        title: intl.formatMessage(messages.deleteFailedTitle),
+        variant: "danger",
+      });
+      setCanRetry(true);
+      return;
+    }
+    // Report the outcome (the detail page navigates away) before settling the
+    // cache: refetching the account's detail queries now would fail with
+    // `404` and unmount the page and this dialog first (WEB-PSA-15).
+    if (onDeleted) {
+      await onDeleted(account, outcome);
+    } else {
+      toast(
+        outcome === "accepted"
+          ? {
+              body: intl.formatMessage(messages.deleteAcceptedBody),
+              title: intl.formatMessage(messages.deleteAcceptedTitle, {
+                name,
+              }),
+              variant: "info",
+            }
+          : {
+              body: intl.formatMessage(messages.deletedToastBody),
+              title: intl.formatMessage(messages.deletedToastTitle, {
+                name,
+              }),
+              variant: "success",
+            },
+      );
+    }
+    onClose();
+    void forget(account.id);
   };
 
   const close = deletion.isPending ? undefined : onClose;
@@ -1430,7 +1503,7 @@ function DeleteDialog({
       <Modal
         aria-labelledby={titleId}
         isOpen
-        onClose={onClose}
+        onClose={close}
         variant={ModalVariant.small}
       >
         <AlertModalHeader
@@ -1461,11 +1534,7 @@ function DeleteDialog({
             <Spinner aria-label={intl.formatMessage(messages.deleteChecking)} />
           )}
         </ModalBody>
-        <ModalFooter>
-          <Button onClick={onClose} variant="link">
-            {intl.formatMessage(messages.cancel)}
-          </Button>
-        </ModalFooter>
+        <ModalFooter>{cancelButton}</ModalFooter>
       </Modal>
     );
   }
@@ -1531,7 +1600,9 @@ function DeleteDialog({
         <Button
           isDisabled={deletion.isPending}
           isLoading={deletion.isPending}
-          onClick={confirm}
+          onClick={() => {
+            void confirm();
+          }}
           spinnerAriaValueText={intl.formatMessage(messages.deleting)}
           variant="danger"
         >
@@ -1564,7 +1635,7 @@ export function PlatformServiceAccountDialogs({
   onDeleted?: (
     account: PlatformServiceAccount,
     outcome: PlatformServiceAccountDeleteOutcome,
-  ) => void;
+  ) => Promise<void> | void;
   request: PlatformServiceAccountDialogRequest | undefined;
 }): React.ReactNode {
   const [secret, setSecret] = useState<{

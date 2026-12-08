@@ -47,6 +47,7 @@ import {
   usePlatformServiceAccountOwnerDirectory,
   usePlatformServiceAccountOwnerMutations,
 } from "./use-platform-service-account-detail";
+import { useForgetPlatformServiceAccount } from "./use-platform-service-account-mutations";
 
 const loadingValue = "__loading__";
 const noResultsValue = "__no-results__";
@@ -438,45 +439,51 @@ export function RemovePlatformServiceAccountOwnerDialog({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const pushToast = usePlatformServiceAccountToasts();
-  const { remove } = usePlatformServiceAccountOwnerMutations(account.id);
+  const { invalidate, remove } = usePlatformServiceAccountOwnerMutations(
+    account.id,
+  );
+  const forget = useForgetPlatformServiceAccount();
   const personName = platformServiceAccountPersonName(owner);
   const values = { accountName: account.name, personName };
 
-  const confirm = () => {
-    remove.mutate(owner.userId, {
-      onError: (error) => {
-        const failure = platformServiceAccountError(error);
-        if (failure?.code === "service_account_last_owner") {
-          void queryClient.invalidateQueries({
-            queryKey: platformServiceAccountQueryKeys.owners(account.id),
-          });
-        } else if (failure?.kind === "not-found") {
-          void queryClient.invalidateQueries({
-            queryKey: platformServiceAccountQueryKeys.lists(),
-          });
-        }
-      },
-      onSuccess: () => {
-        if (isSelf && !isPlatformAdmin) {
-          const state: PlatformServiceAccountToastNavigationState = {
-            platformServiceAccountToast: {
-              title: intl.formatMessage(messages.removedSelfToast, values),
-              variant: "success",
-            },
-          };
-          void navigate(collectionHref, { state });
-          return;
-        }
-        pushToast({
-          title: intl.formatMessage(
-            isSelf ? messages.removedSelfToast : messages.removedToast,
-            values,
-          ),
-          variant: "success",
+  const confirm = async () => {
+    try {
+      await remove.mutateAsync(owner.userId);
+    } catch (error) {
+      const failure = platformServiceAccountError(error);
+      if (failure?.code === "service_account_last_owner") {
+        void queryClient.invalidateQueries({
+          queryKey: platformServiceAccountQueryKeys.owners(account.id),
         });
-        onClose();
-      },
+      } else if (failure?.kind === "not-found") {
+        void queryClient.invalidateQueries({
+          queryKey: platformServiceAccountQueryKeys.lists(),
+        });
+      }
+      return;
+    }
+    if (isSelf && !isPlatformAdmin) {
+      // The user no longer has access, so the account's queries would fail.
+      // Leave first, then refresh the list without refetching the detail.
+      const state: PlatformServiceAccountToastNavigationState = {
+        platformServiceAccountToast: {
+          title: intl.formatMessage(messages.removedSelfToast, values),
+          variant: "success",
+        },
+      };
+      await navigate(collectionHref, { state });
+      void forget(account.id);
+      return;
+    }
+    pushToast({
+      title: intl.formatMessage(
+        isSelf ? messages.removedSelfToast : messages.removedToast,
+        values,
+      ),
+      variant: "success",
     });
+    onClose();
+    void invalidate();
   };
 
   return (
@@ -521,7 +528,9 @@ export function RemovePlatformServiceAccountOwnerDialog({
         <Button
           isDisabled={remove.isPending}
           isLoading={remove.isPending}
-          onClick={confirm}
+          onClick={() => {
+            void confirm();
+          }}
           spinnerAriaValueText={intl.formatMessage(messages.removing)}
           variant="primary"
         >

@@ -5779,6 +5779,10 @@
     "defaultMessage": "The account's current status does not allow this change.",
     "description": "Message when disable or enable returns 409 not mutable."
   },
+  "app.platformServiceAccounts.dialog.changeUnknownBody": {
+    "defaultMessage": "The request got no response, so the change may have been made. Check the account status before you try again.",
+    "description": "Body of the warning when disable or enable got no response."
+  },
   "app.platformServiceAccounts.dialog.ciCopy": {
     "defaultMessage": "Copy the CI job commands",
     "description": "Accessible name of the copy control of the CI commands."
@@ -5911,6 +5915,10 @@
     "defaultMessage": "Delete {name}?",
     "description": "Title of the deletion modals."
   },
+  "app.platformServiceAccounts.dialog.deleteUnknownBody": {
+    "defaultMessage": "The request got no response, so the account may have been deleted. Check the platform service accounts list before you try again.",
+    "description": "Body of the warning when delete got no response."
+  },
   "app.platformServiceAccounts.dialog.deletedToastBody": {
     "defaultMessage": "Its client secret and gateway access were removed.",
     "description": "Success toast body after a delete."
@@ -5974,6 +5982,10 @@
   "app.platformServiceAccounts.dialog.editTitle": {
     "defaultMessage": "Edit {name}",
     "description": "Title of the edit modal."
+  },
+  "app.platformServiceAccounts.dialog.editUnknownBody": {
+    "defaultMessage": "The request got no response, so the changes may have been saved. Check the account before you try again.",
+    "description": "Body of the warning when an edit got no response."
   },
   "app.platformServiceAccounts.dialog.editedToast": {
     "defaultMessage": "{name} was updated",
@@ -6111,6 +6123,10 @@
     "defaultMessage": "The client ID, owners, and gateway access do not change. Access tokens issued earlier keep working until they expire.",
     "description": "Regenerate confirmation: what stays the same."
   },
+  "app.platformServiceAccounts.dialog.regenerateUnknownBody": {
+    "defaultMessage": "The request got no response, so the secret may have been replaced and the current secret may no longer work. Check the account. If clients fail to sign in, regenerate the secret again.",
+    "description": "Body of the warning when regenerate got no response."
+  },
   "app.platformServiceAccounts.dialog.regenerating": {
     "defaultMessage": "Regenerating the secret",
     "description": "Screen reader text of the regenerate progress indicator."
@@ -6142,6 +6158,10 @@
   "app.platformServiceAccounts.dialog.secretTitleRegenerated": {
     "defaultMessage": "New client secret for {name}",
     "description": "Title of the secret dialog after a regenerate."
+  },
+  "app.platformServiceAccounts.dialog.unknownOutcomeTitle": {
+    "defaultMessage": "The outcome is unknown",
+    "description": "Title of the warning when an edit, regenerate, disable, enable, or delete got no response."
   },
   "app.platformServiceAccounts.dialog.viewGatewaysTab": {
     "defaultMessage": "View all gateways of {name}",

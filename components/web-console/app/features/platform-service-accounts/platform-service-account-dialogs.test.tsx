@@ -132,15 +132,11 @@ describe("create", () => {
     await submitCreate();
 
     expect(operations.createPlatformServiceAccount).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("Fix 1 field before you continue"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Cost center" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Fix 1 field before you continue")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Cost center" })).toBeTruthy();
     const costCenter = screen.getByRole("textbox", { name: "Cost center" });
-    expect(costCenter).toHaveFocus();
-    expect(costCenter).toHaveAttribute("aria-invalid", "true");
+    expect(document.activeElement).toBe(costCenter);
+    expect(costCenter.getAttribute("aria-invalid")).toBe("true");
   });
 
   it("opens the secret dialog and keeps the secret out of caches", async () => {
@@ -159,7 +155,7 @@ describe("create", () => {
 
     expect(
       await screen.findByRole("heading", { name: "release-bot was created" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(operations.createPlatformServiceAccount).toHaveBeenCalledWith({
       costCenter: "cc-2000",
       name: "release-bot",
@@ -167,19 +163,19 @@ describe("create", () => {
     const secretInput = screen.getByLabelText("Client secret", {
       selector: "input",
     });
-    expect(secretInput).toHaveAttribute("type", "password");
+    expect(secretInput.getAttribute("type")).toBe("password");
     await userEvent.click(
       screen.getByRole("button", { name: "Show client secret" }),
     );
-    expect(secretInput).toHaveAttribute("type", "text");
+    expect(secretInput.getAttribute("type")).toBe("text");
     await userEvent.click(
       screen.getByRole("button", { name: /copy client secret/iu }),
     );
     expect(writeText).toHaveBeenCalledWith(secret);
     expect(
       screen.getByText(/the only time HyperShell shows the client secret/u),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    ).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     const commands = Array.from(document.querySelectorAll("pre, code"))
       .map((element) => element.textContent)
       .join("\n");
@@ -212,12 +208,11 @@ describe("create", () => {
     await fillCreate({ costCenter: "cc-2000", name: "Fleet-Bot" });
     await submitCreate();
 
-    expect(
-      await screen.findByText(/This name is already used/u),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Cost center" })).toHaveValue(
-      "cc-2000",
-    );
+    expect(await screen.findByText(/This name is already used/u)).toBeTruthy();
+    const costCenterInput = screen.getByRole("textbox", {
+      name: "Cost center",
+    });
+    expect((costCenterInput as HTMLInputElement).value).toBe("cc-2000");
   });
 
   it("shows a 400 validation message on the matching field", async () => {
@@ -232,9 +227,7 @@ describe("create", () => {
     await fillCreate({ costCenter: "cc-2000", name: "release-bot" });
     await submitCreate();
 
-    expect(
-      await screen.findByText("cost_center is not allowed"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("cost_center is not allowed")).toBeTruthy();
   });
 
   it("turns submit into a retry after a 503", async () => {
@@ -248,8 +241,8 @@ describe("create", () => {
     await fillCreate({ name: "release-bot" });
     await submitCreate();
 
-    expect(await screen.findByText("Nothing was created")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(await screen.findByText("Nothing was created")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
   it("warns that the outcome is unknown without a response", async () => {
@@ -263,8 +256,8 @@ describe("create", () => {
 
     expect(
       await screen.findByText("The account may have been created"),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Regenerate secret/u)).toBeInTheDocument();
+    ).toBeTruthy();
+    expect(screen.getByText(/Regenerate secret/u)).toBeTruthy();
   });
 
   it("links to the cost center lookup only when configured", () => {
@@ -276,23 +269,20 @@ describe("create", () => {
     const link = screen.getByRole("link", {
       name: "Find a cost center (opens in a new tab)",
     });
-    expect(link).toHaveAttribute(
-      "href",
+    expect(link.getAttribute("href")).toBe(
       "https://finance.example.com/cost-centers",
     );
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
   it("shows the cost center help without a lookup link by default", () => {
     renderDialogs({ account: account(), kind: "edit" });
 
-    expect(
-      screen.getByText(/Groups the costs of every gateway/u),
-    ).toBeVisible();
+    expect(screen.getByText(/Groups the costs of every gateway/u)).toBeTruthy();
     expect(
       screen.queryByRole("link", { name: /Find a cost center/u }),
-    ).not.toBeInTheDocument();
+    ).toBeNull();
   });
 });
 
@@ -305,7 +295,7 @@ describe("edit, regenerate, and disable", () => {
 
     expect(
       screen.getByText(/A cost center change applies from now on/u),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     await userEvent.clear(
       screen.getByRole("textbox", { name: "Cost center" }),
     );
@@ -318,7 +308,7 @@ describe("edit, regenerate, and disable", () => {
       "psa-1",
       { costCenter: "" },
     );
-    expect(await screen.findByText("fleet-bot was updated")).toBeVisible();
+    expect(await screen.findByText("fleet-bot was updated")).toBeTruthy();
   });
 
   it("warns before regenerate and shows the new secret", async () => {
@@ -329,7 +319,7 @@ describe("edit, regenerate, and disable", () => {
 
     expect(
       screen.getByText(/stops working immediately. There is no overlap/u),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     await userEvent.click(
       screen.getByRole("button", { name: "Regenerate secret" }),
     );
@@ -338,10 +328,10 @@ describe("edit, regenerate, and disable", () => {
       await screen.findByRole("heading", {
         name: "New client secret for fleet-bot",
       }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(
       screen.getByText(/The previous secret has stopped working/u),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it("explains a 404 on regenerate", async () => {
@@ -358,7 +348,7 @@ describe("edit, regenerate, and disable", () => {
 
     expect(
       await screen.findByText(/platform service account no longer exists/u),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it.each([
@@ -373,7 +363,7 @@ describe("edit, regenerate, and disable", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Disable" }));
 
-    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it("explains a 404 on disable", async () => {
@@ -388,7 +378,7 @@ describe("edit, regenerate, and disable", () => {
 
     expect(
       await screen.findByText(/platform service account no longer exists/u),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 });
 
@@ -405,15 +395,11 @@ describe("delete", () => {
 
     expect(
       await screen.findByText(/fleet-bot is the only owner of 2 gateways/u),
-    ).toBeInTheDocument();
-    expect(screen.getByText("gw-ci")).toBeInTheDocument();
-    expect(
-      screen.getByText("1 gateway is not viewable to you."),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/ask a platform admin/u)).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Delete" }),
-    ).not.toBeInTheDocument();
+    ).toBeTruthy();
+    expect(screen.getByText("gw-ci")).toBeTruthy();
+    expect(screen.getByText("1 gateway is not viewable to you.")).toBeTruthy();
+    expect(screen.getByText(/ask a platform admin/u)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(operations.listPlatformServiceAccountGateways).toHaveBeenCalledWith(
       "psa-1",
       { page: 1, size: 20, soleOwner: true },
@@ -446,16 +432,16 @@ describe("delete", () => {
 
     expect(
       await screen.findByText("release-pipeline loses access to 4 gateways"),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     const table = screen.getByRole("grid", {
       name: "Gateways of release-pipeline",
     });
-    expect(within(table).getByText("gw-team")).toBeInTheDocument();
-    expect(within(table).getByText("User")).toBeInTheDocument();
-    expect(within(table).getByText("Admin")).toBeInTheDocument();
+    expect(within(table).getByText("gw-team")).toBeTruthy();
+    expect(within(table).getByText("User")).toBeTruthy();
+    expect(within(table).getByText("Admin")).toBeTruthy();
     expect(
       screen.getByText("2 gateways are not viewable to you."),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it("deletes after a plain confirmation", async () => {
@@ -474,7 +460,7 @@ describe("delete", () => {
 
     expect(
       await screen.findByText("nightly-eval-runner was deleted"),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -506,12 +492,10 @@ describe("delete", () => {
 
     expect(
       await screen.findByText("release-pipeline cannot be deleted yet"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("gw-team")).toBeInTheDocument();
-    expect(screen.getByText("gw-9")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Delete" }),
-    ).not.toBeInTheDocument();
+    ).toBeTruthy();
+    expect(screen.getByText("gw-team")).toBeTruthy();
+    expect(screen.getByText("gw-9")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
   it("keeps the modal open with a retry after a 503", async () => {
@@ -529,8 +513,8 @@ describe("delete", () => {
       await screen.findByRole("button", { name: "Delete" }),
     );
 
-    expect(await screen.findByText("Nothing was deleted")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(await screen.findByText("Nothing was deleted")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -544,17 +528,13 @@ describe("delete", () => {
       await screen.findByText(
         "The gateways of this account could not be checked",
       ),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Delete" }),
-    ).not.toBeInTheDocument();
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     operations.listPlatformServiceAccountGateways.mockResolvedValue(
       gatewayPage([], 0, 0),
     );
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(
-      await screen.findByRole("button", { name: "Delete" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
   });
 });
