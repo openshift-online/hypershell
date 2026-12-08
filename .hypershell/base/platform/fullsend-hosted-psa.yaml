@@ -3,9 +3,11 @@
 # PlatformServiceAccount: gateways it creates show "Created by fullsend-hosted"
 # and are billed to its cost center; disabling it stops every hosted run.
 #
-# Federation-only (no client secret ever exists). The federated credential trusts
-# only this repository's fullsend environment on the fullsend.yml workflow at main
-# (self-trust: an imported account may only trust its own Repository).
+# Imported accounts are federation-only (no client secret ever exists), and only
+# the import can set federated credentials. This one trusts only this repository's
+# fullsend environment on the fullsend.yml workflow at main (self-trust: an
+# imported account may only trust its own Repository). Owners come from this
+# manifest; they can see and disable the account, and git is the source of truth.
 #
 # Until the importer supports PlatformServiceAccount, the RepositoryReconciler
 # logs "ignoring non-importable kind" and skips this file.
@@ -15,8 +17,8 @@ metadata:
   name: fullsend-hosted
   description: Hosted Fullsend SDLC agents (GitHub Actions, .github/workflows/fullsend.yml)
 spec:
+  owners: [jsell-rh]
   cost_center: hypershell-sdlc
-  client_secret_enabled: false
   federated_credentials:
     - name: fullsend-main
       provider: github-actions
