@@ -226,6 +226,50 @@ if grep -q 'OPENSHELL_CALLBACK_PORT' "$TEST_DIR/error.log"; then
   exit 1
 fi
 
+# OPENSHELL_FORWARD_ENV names more caller variables for the CLI, such as the
+# provider credential that provider create --from-existing reads. The web
+# console's EnMaaS provider command sets it to ANTHROPIC_API_KEY. Names are
+# forwarded by name only, and invalid names fail before the container starts.
+: > "$TEST_DIR/podman.log"
+(
+  cd "$TEST_DIR/work"
+  HOME="$TEST_DIR/home" \
+    XDG_CONFIG_HOME="$TEST_DIR/home/.config" \
+    CLOUDSDK_CONFIG="$TEST_DIR/home/.config/gcloud" \
+    ANTHROPIC_API_KEY=dummy-provider-key \
+    OPENSHELL_FORWARD_ENV='ANTHROPIC_API_KEY,EXTRA_ONE EXTRA_TWO' \
+    "$OPENSHELL_INSTALL_DIR/openshell" provider create --name p --type enmaas --from-existing
+)
+for name in ANTHROPIC_API_KEY EXTRA_ONE EXTRA_TWO; do
+  grep -Fq -- "-e $name " "$TEST_DIR/podman.log"
+done
+if grep -Fq 'dummy-provider-key' "$TEST_DIR/podman.log"; then
+  echo 'The wrapper leaked a forwarded variable value into the container command line'
+  exit 1
+fi
+: > "$TEST_DIR/podman.log"
+(
+  cd "$TEST_DIR/work"
+  HOME="$TEST_DIR/home" "$OPENSHELL_INSTALL_DIR/openshell" gateway list
+)
+if grep -Fq 'ANTHROPIC_API_KEY' "$TEST_DIR/podman.log"; then
+  echo 'The wrapper forwarded ANTHROPIC_API_KEY without OPENSHELL_FORWARD_ENV'
+  exit 1
+fi
+for names in 'A=1' '1ABC' '*' 'OK,BAD-NAME'; do
+  : > "$TEST_DIR/podman.log"
+  if (cd "$TEST_DIR/work" && HOME="$TEST_DIR/home" OPENSHELL_FORWARD_ENV=$names \
+    "$OPENSHELL_INSTALL_DIR/openshell" gateway list) > "$TEST_DIR/error.log" 2>&1; then
+    echo "The wrapper accepted an invalid OPENSHELL_FORWARD_ENV: $names"
+    exit 1
+  fi
+  grep -Fq 'OPENSHELL_FORWARD_ENV must list environment variable names' "$TEST_DIR/error.log"
+  if grep -q '^run ' "$TEST_DIR/podman.log"; then
+    echo "The wrapper started the container for an invalid OPENSHELL_FORWARD_ENV: $names"
+    exit 1
+  fi
+done
+
 # Restore the native baseline so the failure-atomicity helper below can prove
 # that a missing container engine does not replace an existing installation.
 OPENSHELL_VERSION=v0.0.109 sh "$ROOT/scripts/install-openshell.sh"

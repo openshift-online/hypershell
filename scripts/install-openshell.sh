@@ -75,6 +75,9 @@ case "$version" in
         # v0.1.7 or later; older CLIs ignore them). Other commands publish no
         # port, so a long-running command never blocks a login, and with
         # OPENSHELL_NO_BROWSER set the device-code flow needs no port.
+        #
+        # OPENSHELL_FORWARD_ENV names more caller variables to forward by name,
+        # such as a provider credential read by provider create --from-existing.
         cat > "${work_dir}/openshell" <<EOF
 #!/bin/sh
 set -eu
@@ -133,6 +136,21 @@ if [ "\$engine" = podman ]; then
 fi
 
 set -- "\$image" "\$@"
+# OPENSHELL_FORWARD_ENV lists more caller variables, separated by spaces or
+# commas, for the CLI in the container (for example ANTHROPIC_API_KEY for
+# provider create --from-existing). Each name is forwarded by name only, so
+# its value never appears in process arguments.
+set -f
+for name in \$(printf '%s' "\${OPENSHELL_FORWARD_ENV:-}" | tr ',' ' '); do
+  case "\$name" in
+    [!A-Za-z_]* | *[!A-Za-z0-9_]*)
+      printf 'OPENSHELL_FORWARD_ENV must list environment variable names, not %s.\n' "\$name" >&2
+      exit 1
+      ;;
+  esac
+  set -- -e "\$name" "\$@"
+done
+set +f
 if [ -d "\$gcloud_config" ]; then
   set -- \
     -e CLOUDSDK_CONFIG=/home/cli/.config/gcloud \
