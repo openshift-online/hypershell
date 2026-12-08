@@ -7,6 +7,8 @@ import { GatewayStatus } from "../gateways/gateway-status";
 import { SecretValueField } from "./secret-value-field";
 
 const secret = "s3cr3t-value";
+const applyingChangeLabel = "Applying change";
+const disabledLabel = "Disabled";
 
 function renderField() {
   return render(
@@ -75,20 +77,20 @@ describe("GatewayStatus appearance", () => {
       <IntlProvider locale="en">
         <GatewayStatus
           appearance="progress"
-          label="Applying change"
+          label={applyingChangeLabel}
           status="degraded"
         />
       </IntlProvider>,
     );
 
-    expect(screen.getByText("Applying change")).toBeTruthy();
+    expect(screen.getByText(applyingChangeLabel)).toBeTruthy();
     expect(container.querySelector(".pf-v6-c-spinner")).toBeTruthy();
   });
 
   it("shows disabled with the inactive treatment", () => {
     const { container } = render(
       <IntlProvider locale="en">
-        <GatewayStatus label="Disabled" status="disabled" />
+        <GatewayStatus label={disabledLabel} status="disabled" />
       </IntlProvider>,
     );
 
