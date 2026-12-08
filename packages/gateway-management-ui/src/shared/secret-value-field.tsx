@@ -76,7 +76,10 @@ export function SecretValueField({ secret }: { secret: string }) {
                 void copySecret();
               }}
               onTooltipHidden={() => {
-                setCopyResult(undefined);
+                // A copy failure stays visible until the next copy attempt.
+                setCopyResult((current) =>
+                  current === "copied" ? undefined : current,
+                );
               }}
             >
               {intl.formatMessage(

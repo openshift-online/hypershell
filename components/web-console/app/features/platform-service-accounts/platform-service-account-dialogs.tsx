@@ -1492,11 +1492,15 @@ function DeleteDialog({
     : checks.gateways.isError
       ? checks.gateways
       : undefined;
+  // The gateways check runs only after the sole-owner check succeeds, so a
+  // disabled (pending) gateways query alone does not mean a check is running.
   const isChecking =
     checks.soleOwner.isFetching ||
     checks.soleOwner.isPending ||
     checks.gateways.isFetching ||
-    (checks.gateways.isPending && !checks.isSoleOwner);
+    (checks.soleOwner.isSuccess &&
+      !checks.isSoleOwner &&
+      checks.gateways.isPending);
 
   if (failedCheck || isChecking || !checks.gateways.data) {
     return (
