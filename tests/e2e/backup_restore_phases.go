@@ -158,7 +158,7 @@ func (s *E2ESuite) prepareBackupFixture(t *testing.T, source *sdktypes.ManagedCl
 	s.freshAdmin()
 	created := s.createGateway(t, "e2e-bkp-"+s.runID)
 	s.trackGateway(created.ID)
-	running := s.waitBackupGatewayRunning(t, created.ID)
+	running := s.waitBackupGatewayReady(t, created.ID)
 	s.Require().Equal(source.ID, running.ClusterID, "the backup gateway runs on the suite's cluster")
 	fx := &backupFixture{
 		gateway:     running,
@@ -521,7 +521,7 @@ func (s *E2ESuite) assertCorruptedBackupRejected(t *testing.T, padmin apiFn, fx 
 // Verifies: GTW-BKP-12.01, GTW-BKP-11.04
 func (s *E2ESuite) assertRestoredState(t *testing.T, fx *backupFixture, restore *sdktypes.GatewayRestore) {
 	ctx := t.Context()
-	running := s.waitBackupGatewayRunning(t, fx.gateway.ID)
+	running := s.waitBackupGatewayReady(t, fx.gateway.ID)
 	s.Assert().Equal(fx.gateway.Namespace, running.Namespace, "same namespace")
 	s.Assert().Equal(fx.gateway.RouteAddress, running.RouteAddress, "same hostname")
 	s.Assert().Equal(fx.ref.ClientID, s.requireGatewayClientID(running), "same Keycloak client ID")
@@ -731,22 +731,25 @@ func (s *E2ESuite) freshAdmin() *apiclient.Client {
 	return s.admin
 }
 
-// waitBackupGatewayRunning is waitGatewayRunning with a token that stays fresh.
-func (s *E2ESuite) waitBackupGatewayRunning(t *testing.T, id string) *sdktypes.Gateway {
-	var last *sdktypes.Gateway
-	err := harness.Poll(t.Context(), 5*time.Second, durationSecondsEnv("E2E_PROVISION_TIMEOUT", 180*time.Second), func(ctx context.Context) (bool, error) {
-		gw, err := s.freshAdmin().Gateways().Get(ctx, id)
-		if err != nil {
-			return false, nil
-		}
-		last = gw
-		return gw.Phase == "Running", nil
+// waitBackupGatewayReady waits, with a token that stays fresh, for one gateway
+// response that passes primaryGatewayReadiness: Running, current generation
+// observed, every provisioning condition Complete, route address published.
+// Running alone is not enough: the health reconciler can promote the gateway
+// before the provisioning pass has ensured the gateway bootstrap admin and
+// published DefaultWorkspaceBootstrapReady, and a service account created in
+// that window is not added to the default workspace (GTW-BOOT-01), so its
+// sandbox create is denied with not_workspace_member.
+func (s *E2ESuite) waitBackupGatewayReady(t *testing.T, id string) *sdktypes.Gateway {
+	timeout := durationSecondsEnv("E2E_PROVISION_TIMEOUT", 180*time.Second) +
+		durationSecondsEnv("E2E_CONDITIONS_SETTLE_TIMEOUT", 60*time.Second)
+	ready, last, err := waitPrimaryGatewayReady(t.Context(), 5*time.Second, timeout, func(ctx context.Context) (*sdktypes.Gateway, error) {
+		return s.freshAdmin().Gateways().Get(ctx, id)
 	})
 	if err != nil {
 		s.dumpGatewayDiagnostics(t, id, last)
-		s.Require().NoErrorf(err, "gateway %s never reached Running", id)
+		s.Require().NoErrorf(err, "gateway %s never became ready", id)
 	}
-	return last
+	return ready
 }
 
 // deleteBackupGateway is deleteGatewayAndWaitGC with a token that stays fresh.
