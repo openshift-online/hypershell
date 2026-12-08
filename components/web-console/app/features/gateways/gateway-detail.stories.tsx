@@ -1,5 +1,8 @@
 import type {
   EffectivePolicy,
+  GatewayAccessGrantRecord,
+  GatewayAccessListRequest,
+  GatewayAccessServiceAccountLookup,
   GatewayEffectivePolicies,
   GatewayOperations,
   GatewayRecord,
@@ -7,6 +10,7 @@ import type {
   PolicyMode,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
+  GatewayOperationError,
   GatewayPage,
   GatewayUiProvider,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -14,6 +18,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IntlProvider } from "react-intl";
+import { expect, userEvent, within } from "storybook/test";
 
 const gateway: GatewayRecord = {
   activeSandboxCount: 3,
@@ -48,24 +53,191 @@ const gateway: GatewayRecord = {
   status: "Healthy",
 };
 
+function grant(
+  record: Omit<GatewayAccessGrantRecord, "grantedAt" | "workspaces"> &
+    Partial<Pick<GatewayAccessGrantRecord, "workspaces">>,
+): GatewayAccessGrantRecord {
+  return { grantedAt: "2026-11-04T10:20:00Z", workspaces: [], ...record };
+}
+
+// Two owners, an admin, a user, and two platform service accounts: one the
+// caller can open and one it cannot (WEB-ACC-11).
+const accessGrants: readonly GatewayAccessGrantRecord[] = [
+  grant({
+    name: "Kim Developer",
+    role: "owner",
+    roleBindingId: "rb-kim",
+    userId: "u-kim",
+    username: "kim-developer",
+  }),
+  grant({
+    name: "Ada Lovelace",
+    role: "owner",
+    roleBindingId: "rb-ada",
+    userId: "u-ada",
+    username: "ada.lovelace",
+  }),
+  grant({
+    name: "Jordan Automation",
+    role: "admin",
+    roleBindingId: "rb-jordan",
+    userId: "u-jordan",
+    username: "jordan-automation",
+  }),
+  grant({
+    name: "Lin Chen",
+    role: "user",
+    roleBindingId: "rb-lin",
+    userId: "u-lin",
+    username: "lin.chen",
+    workspaces: ["default", "billing"],
+  }),
+  grant({
+    canViewServiceAccount: true,
+    clientId: "hs-psa-35GtY7",
+    name: "fleet-bot",
+    role: "admin",
+    roleBindingId: "rb-fleet-bot",
+    serviceAccountId: "35GtY7",
+    userId: "u-fleet-bot",
+    username: "service-account-hs-psa-35GtY7",
+  }),
+  grant({
+    canViewServiceAccount: false,
+    clientId: "hs-psa-9Wq4Lm",
+    name: "security-scanner",
+    role: "user",
+    roleBindingId: "rb-security-scanner",
+    serviceAccountId: "9Wq4Lm",
+    userId: "u-security-scanner",
+    username: "service-account-hs-psa-9Wq4Lm",
+    workspaces: ["default"],
+  }),
+];
+
+const ownedServiceAccounts = [
+  {
+    clientId: "hs-psa-Rp1Lx8",
+    id: "Rp1Lx8",
+    name: "release-pipeline",
+    status: "ready",
+    subject: "4f1c2b7e-release-pipeline",
+  },
+  {
+    clientId: "hs-psa-Ne4Qz2",
+    id: "Ne4Qz2",
+    name: "nightly-eval-runner",
+    status: "ready",
+  },
+  {
+    clientId: "hs-psa-35GtY7",
+    id: "35GtY7",
+    name: "fleet-bot",
+    status: "ready",
+  },
+  {
+    clientId: "hs-psa-Pc2Wm9",
+    id: "Pc2Wm9",
+    name: "payments-ci",
+    status: "disabled",
+  },
+  {
+    clientId: "hs-psa-Dp3Vk5",
+    id: "Dp3Vk5",
+    name: "docs-preview-bot",
+    status: "provisioning",
+  },
+] as const;
+
+// What the client ID lookup returns on this gateway (GTW-ACC-16).
+const serviceAccountLookups: Readonly<
+  Record<string, GatewayAccessServiceAccountLookup>
+> = {
+  "hs-psa-35GtY7": {
+    hasAccess: true,
+    id: "35GtY7",
+    name: "fleet-bot",
+    role: "admin",
+    status: "ready",
+  },
+  "hs-psa-9Wq4Lm": {
+    hasAccess: true,
+    id: "9Wq4Lm",
+    name: "security-scanner",
+    role: "user",
+    status: "ready",
+  },
+  "hs-psa-Ml7Tr5": {
+    hasAccess: false,
+    id: "Ml7Tr5",
+    name: "ml-training-scheduler",
+    status: "ready",
+  },
+  "hs-psa-Ne4Qz2": {
+    hasAccess: false,
+    id: "Ne4Qz2",
+    name: "nightly-eval-runner",
+    status: "ready",
+  },
+  "hs-psa-Rp1Lx8": {
+    hasAccess: false,
+    id: "Rp1Lx8",
+    name: "release-pipeline",
+    status: "ready",
+  },
+};
+
 const gatewayOperations = {
+  findGrantablePlatformServiceAccounts: (search: string) => {
+    const items = ownedServiceAccounts.filter((account) =>
+      account.name.includes(search.toLowerCase()),
+    );
+    return Promise.resolve({ items, total: items.length });
+  },
+  getPlatformServiceAccountSubject: () =>
+    Promise.resolve("5a1c9e20-7b3d-4f6a-9c21-0d4e8b7f3a10"),
+  grantGatewayAccess: () => Promise.resolve(accessGrants[0]),
+  lookupGatewayAccessServiceAccount: (_gatewayId: string, clientId: string) => {
+    const lookup = serviceAccountLookups[clientId];
+    return lookup
+      ? Promise.resolve(lookup)
+      : Promise.reject(new GatewayOperationError("not-found"));
+  },
+  revokeGatewayAccess: () => Promise.resolve(),
+  searchGatewayDirectory: () =>
+    Promise.resolve([
+      { name: "Dana Scully", subject: "sub-dana", username: "dana" },
+    ]),
   getGatewayPlacement: () =>
     Promise.resolve({
       id: "cluster-ibm-public",
       name: "Cluster East",
       status: "Ready",
     }),
-  listGatewayAccess: () =>
-    Promise.resolve({
+  listGatewayAccess: (
+    _gatewayId: string,
+    request: GatewayAccessListRequest,
+  ) => {
+    const items = accessGrants.filter(
+      (item) =>
+        request.type === undefined ||
+        (request.type === "service_account") ===
+          (item.serviceAccountId !== undefined),
+    );
+    return Promise.resolve({
       capabilities: {
+        callerRole: "owner",
         canManageAccess: true,
         canManageOwners: true,
       },
-      items: [],
+      items,
       page: 1,
       size: 20,
-      total: 0,
-    }),
+      total: items.length,
+      workspaceVisibility: { status: "available" },
+      workspaces: ["billing", "default"],
+    });
+  },
   listOpenShellGatewayServiceAccounts: () =>
     Promise.resolve({
       capabilities: {
@@ -228,17 +400,26 @@ const navigation: GatewayUiNavigation = {
   createHref: "/gateways/new",
   detailHref: (gatewayId) => `/gateways/${gatewayId}`,
   navigate: () => undefined,
+  platformServiceAccountDetailHref: (id) => `/platform-service-accounts/${id}`,
+  platformServiceAccountsHref: "/platform-service-accounts",
 };
 
 const currentUser = { subject: "ada.lovelace", username: "ada.lovelace" };
 
+const serviceAccountCreator = {
+  createdBy: "fleet-bot",
+  createdByServiceAccountId: "35GtY7",
+} as const;
+
 function GatewayDetailProductionPreview({
   activeTab,
+  createdByServiceAccount = false,
   globalMode = "audit",
   initialPolicyName,
 }: {
   activeTab:
     "details" | "connection" | "user-access" | "service-accounts" | "policies";
+  createdByServiceAccount?: boolean;
   globalMode?: PolicyMode;
   initialPolicyName?: string;
 }) {
@@ -269,7 +450,11 @@ function GatewayDetailProductionPreview({
         >
           <GatewayPage
             activeTab={activeTab}
-            gateway={gateway}
+            gateway={
+              createdByServiceAccount
+                ? { ...gateway, ...serviceAccountCreator }
+                : gateway
+            }
             gatewayId={gateway.id}
             initialPolicyName={initialPolicyName}
           />
@@ -320,5 +505,137 @@ export const PolicyDetailsDrawer: Story = {
     activeTab: "policies",
     globalMode: "audit",
     initialPolicyName: "gpu-sandbox-cap",
+  },
+};
+
+export const DetailsCreatedByServiceAccount: Story = {
+  args: { activeTab: "details", createdByServiceAccount: true },
+};
+
+type PlayContext = Parameters<NonNullable<Story["play"]>>[0];
+
+async function openGrantAccess({ canvasElement }: PlayContext) {
+  const canvas = within(canvasElement);
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(
+    await canvas.findByRole("button", { name: "Grant access" }),
+  );
+  const dialog = within(
+    await body.findByRole("dialog", { name: "Grant access" }),
+  );
+  return { body, dialog };
+}
+
+async function openServiceAccountChoice(context: PlayContext) {
+  const { body, dialog } = await openGrantAccess(context);
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Platform service account" }),
+  );
+  const finder = dialog.getByRole("combobox", {
+    name: "Find a platform service account",
+  });
+  return { body, dialog, finder };
+}
+
+async function pasteClientId(context: PlayContext, clientId: string) {
+  const { dialog, finder } = await openServiceAccountChoice(context);
+  await userEvent.click(finder);
+  await userEvent.paste(clientId);
+  return dialog;
+}
+
+export const UserAccessServiceAccountFilter: Story = {
+  args: { activeTab: "user-access" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Filter by type" }),
+    );
+    await userEvent.click(
+      await body.findByRole("option", { name: "Platform service accounts" }),
+    );
+    await expect(
+      await canvas.findByRole("link", { name: "fleet-bot" }),
+    ).toBeVisible();
+  },
+};
+
+export const AddUsers: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const { dialog } = await openGrantAccess(context);
+    await expect(
+      dialog.getByRole("combobox", { name: "Search the identity directory" }),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessToServiceAccount: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const { body, finder } = await openServiceAccountChoice(context);
+    await userEvent.click(finder);
+    await expect(
+      await body.findByRole("option", { name: /payments-ci/u }),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessServiceAccountSelected: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const { body, dialog, finder } = await openServiceAccountChoice(context);
+    await userEvent.click(finder);
+    await userEvent.click(
+      await body.findByRole("option", { name: /release-pipeline/u }),
+    );
+    await expect(
+      await dialog.findByText("Client ID hs-psa-Rp1Lx8"),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessPastedClientId: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const dialog = await pasteClientId(context, "hs-psa-Ml7Tr5");
+    await expect(
+      await dialog.findByText("Found ml-training-scheduler"),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessPastedClientIdUnavailable: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const dialog = await pasteClientId(context, "hs-psa-9Wq4Lm");
+    await expect(
+      await dialog.findByText(/already has access to this gateway/u),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessClientIdNotFound: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const dialog = await pasteClientId(context, "hs-psa-8Kq2WzRt5YbN");
+    await expect(
+      await dialog.findByText(/No platform service account has the client ID/u),
+    ).toBeVisible();
+  },
+};
+
+export const RemoveServiceAccountAccess: Story = {
+  args: { activeTab: "user-access" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Remove access: fleet-bot" }),
+    );
+    await expect(
+      await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
+    ).toBeVisible();
   },
 };
