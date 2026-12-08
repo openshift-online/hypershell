@@ -36,7 +36,7 @@ func (r ApiAddPlatformServiceAccountOwnerRequest) Execute() (*PlatformServiceAcc
 /*
 AddPlatformServiceAccountOwner Add an owner
 
-Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user.
+Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -127,6 +127,175 @@ func (a *DefaultAPIService) AddPlatformServiceAccountOwnerExecute(r ApiAddPlatfo
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiAddPlatformServiceAccountOwnerByUsernameRequest struct {
+	ctx                                   context.Context
+	ApiService                            *DefaultAPIService
+	id                                    string
+	platformServiceAccountOwnerAddRequest *PlatformServiceAccountOwnerAddRequest
+}
+
+func (r ApiAddPlatformServiceAccountOwnerByUsernameRequest) PlatformServiceAccountOwnerAddRequest(platformServiceAccountOwnerAddRequest PlatformServiceAccountOwnerAddRequest) ApiAddPlatformServiceAccountOwnerByUsernameRequest {
+	r.platformServiceAccountOwnerAddRequest = &platformServiceAccountOwnerAddRequest
+	return r
+}
+
+func (r ApiAddPlatformServiceAccountOwnerByUsernameRequest) Execute() (*PlatformServiceAccountOwner, *http.Response, error) {
+	return r.ApiService.AddPlatformServiceAccountOwnerByUsernameExecute(r)
+}
+
+/*
+AddPlatformServiceAccountOwnerByUsername Add an owner by realm username
+
+Resolve the username in the Keycloak realm directory, create the user record when the person has none, and add the person as an owner. Adding a user who is already an owner succeeds with 200 and changes nothing. The username of a service account is rejected with 400. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param id The id of record
+	@return ApiAddPlatformServiceAccountOwnerByUsernameRequest
+*/
+func (a *DefaultAPIService) AddPlatformServiceAccountOwnerByUsername(ctx context.Context, id string) ApiAddPlatformServiceAccountOwnerByUsernameRequest {
+	return ApiAddPlatformServiceAccountOwnerByUsernameRequest{
+		ApiService: a,
+		ctx:        ctx,
+		id:         id,
+	}
+}
+
+// Execute executes the request
+//
+//	@return PlatformServiceAccountOwner
+func (a *DefaultAPIService) AddPlatformServiceAccountOwnerByUsernameExecute(r ApiAddPlatformServiceAccountOwnerByUsernameRequest) (*PlatformServiceAccountOwner, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodPost
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *PlatformServiceAccountOwner
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.AddPlatformServiceAccountOwnerByUsername")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/hypershell/v1/platform_service_accounts/{id}/owners"
+	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+	if r.platformServiceAccountOwnerAddRequest == nil {
+		return localVarReturnValue, nil, reportError("platformServiceAccountOwnerAddRequest is required and must be specified")
+	}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.platformServiceAccountOwnerAddRequest
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -9022,6 +9191,7 @@ type ApiListGatewayAccessRequest struct {
 	page       *int32
 	size       *int32
 	role       *GatewayAccessRole
+	type_      *string
 	search     *string
 	workspace  *string
 	sort       *string
@@ -9043,6 +9213,12 @@ func (r ApiListGatewayAccessRequest) Size(size int32) ApiListGatewayAccessReques
 // Filter by console role tier
 func (r ApiListGatewayAccessRequest) Role(role GatewayAccessRole) ApiListGatewayAccessRequest {
 	r.role = &role
+	return r
+}
+
+// Keep only people (user) or only platform service accounts (service_account); omit for both
+func (r ApiListGatewayAccessRequest) Type_(type_ string) ApiListGatewayAccessRequest {
+	r.type_ = &type_
 	return r
 }
 
@@ -9124,6 +9300,9 @@ func (a *DefaultAPIService) ListGatewayAccessExecute(r ApiListGatewayAccessReque
 	}
 	if r.role != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "role", r.role, "", "")
+	}
+	if r.type_ != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "type", r.type_, "", "")
 	}
 	if r.search != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "form", "")
@@ -12580,6 +12759,142 @@ func (a *DefaultAPIService) ListWorkspaceMembershipsExecute(r ApiListWorkspaceMe
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
+type ApiLookupGatewayAccessServiceAccountRequest struct {
+	ctx        context.Context
+	ApiService *DefaultAPIService
+	gatewayId  string
+	clientId   *string
+}
+
+// The full client ID of a platform service account (hs-psa-{id})
+func (r ApiLookupGatewayAccessServiceAccountRequest) ClientId(clientId string) ApiLookupGatewayAccessServiceAccountRequest {
+	r.clientId = &clientId
+	return r
+}
+
+func (r ApiLookupGatewayAccessServiceAccountRequest) Execute() (*GatewayAccessServiceAccountLookup, *http.Response, error) {
+	return r.ApiService.LookupGatewayAccessServiceAccountExecute(r)
+}
+
+/*
+LookupGatewayAccessServiceAccount Find a platform service account by its client ID before a grant
+
+Exact, case-sensitive match on the client ID of any platform service account, including one the caller does not own. No search and no listing. Requires owner or admin on the gateway, or platform:admin. A client ID that matches no account, including a malformed one, returns 404.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param gatewayId Selected Gateway ID
+	@return ApiLookupGatewayAccessServiceAccountRequest
+*/
+func (a *DefaultAPIService) LookupGatewayAccessServiceAccount(ctx context.Context, gatewayId string) ApiLookupGatewayAccessServiceAccountRequest {
+	return ApiLookupGatewayAccessServiceAccountRequest{
+		ApiService: a,
+		ctx:        ctx,
+		gatewayId:  gatewayId,
+	}
+}
+
+// Execute executes the request
+//
+//	@return GatewayAccessServiceAccountLookup
+func (a *DefaultAPIService) LookupGatewayAccessServiceAccountExecute(r ApiLookupGatewayAccessServiceAccountRequest) (*GatewayAccessServiceAccountLookup, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *GatewayAccessServiceAccountLookup
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.LookupGatewayAccessServiceAccount")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/hypershell/v1/gateways/{gateway_id}/access/service_account"
+	localVarPath = strings.Replace(localVarPath, "{"+"gateway_id"+"}", url.PathEscape(parameterValueToString(r.gatewayId, "gatewayId")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+	if r.clientId == nil {
+		return localVarReturnValue, nil, reportError("clientId is required and must be specified")
+	}
+
+	parameterAddToHeaderOrQuery(localVarQueryParams, "client_id", r.clientId, "", "")
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
 type ApiRegeneratePlatformServiceAccountSecretRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
@@ -13303,6 +13618,139 @@ func (a *DefaultAPIService) SearchGatewayDirectoryExecute(r ApiSearchGatewayDire
 
 	if r.search != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "form", "")
+	}
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiSearchPlatformServiceAccountOwnerDirectoryRequest struct {
+	ctx        context.Context
+	ApiService *DefaultAPIService
+	id         string
+	search     *string
+}
+
+// Case-insensitive literal substring over username and name
+func (r ApiSearchPlatformServiceAccountOwnerDirectoryRequest) Search(search string) ApiSearchPlatformServiceAccountOwnerDirectoryRequest {
+	r.search = &search
+	return r
+}
+
+func (r ApiSearchPlatformServiceAccountOwnerDirectoryRequest) Execute() (*GatewayDirectoryUserList, *http.Response, error) {
+	return r.ApiService.SearchPlatformServiceAccountOwnerDirectoryExecute(r)
+}
+
+/*
+SearchPlatformServiceAccountOwnerDirectory Search the Keycloak realm directory for people to add as owners
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param id The id of record
+	@return ApiSearchPlatformServiceAccountOwnerDirectoryRequest
+*/
+func (a *DefaultAPIService) SearchPlatformServiceAccountOwnerDirectory(ctx context.Context, id string) ApiSearchPlatformServiceAccountOwnerDirectoryRequest {
+	return ApiSearchPlatformServiceAccountOwnerDirectoryRequest{
+		ApiService: a,
+		ctx:        ctx,
+		id:         id,
+	}
+}
+
+// Execute executes the request
+//
+//	@return GatewayDirectoryUserList
+func (a *DefaultAPIService) SearchPlatformServiceAccountOwnerDirectoryExecute(r ApiSearchPlatformServiceAccountOwnerDirectoryRequest) (*GatewayDirectoryUserList, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *GatewayDirectoryUserList
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.SearchPlatformServiceAccountOwnerDirectory")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/hypershell/v1/platform_service_accounts/{id}/owners/directory"
+	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	if r.search != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "search", r.search, "", "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}

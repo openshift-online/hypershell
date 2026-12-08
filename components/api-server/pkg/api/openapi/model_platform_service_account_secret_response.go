@@ -28,16 +28,18 @@ type PlatformServiceAccountSecretResponse struct {
 	CostCenter  NullableString `json:"cost_center,omitempty"`
 	Status      string         `json:"status"`
 	// The HyperShell user that represents this account in role bindings and gateway ownership
-	UserId            NullableString                   `json:"user_id,omitempty"`
-	CreatedByUserId   string                           `json:"created_by_user_id"`
-	ClientId          string                           `json:"client_id"`
-	Subject           string                           `json:"subject"`
-	SecretGeneratedAt NullableTime                     `json:"secret_generated_at,omitempty"`
-	DisabledAt        NullableTime                     `json:"disabled_at,omitempty"`
-	LastError         NullableString                   `json:"last_error,omitempty"`
-	CreatedAt         time.Time                        `json:"created_at"`
-	UpdatedAt         time.Time                        `json:"updated_at"`
-	Credential        PlatformServiceAccountCredential `json:"credential"`
+	UserId            NullableString `json:"user_id,omitempty"`
+	CreatedByUserId   string         `json:"created_by_user_id"`
+	ClientId          string         `json:"client_id"`
+	Subject           string         `json:"subject"`
+	SecretGeneratedAt NullableTime   `json:"secret_generated_at,omitempty"`
+	DisabledAt        NullableTime   `json:"disabled_at,omitempty"`
+	LastError         NullableString `json:"last_error,omitempty"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
+	Owners     []PlatformServiceAccountOwner    `json:"owners,omitempty"`
+	Credential PlatformServiceAccountCredential `json:"credential"`
 }
 
 type _PlatformServiceAccountSecretResponse PlatformServiceAccountSecretResponse
@@ -518,6 +520,38 @@ func (o *PlatformServiceAccountSecretResponse) SetUpdatedAt(v time.Time) {
 	o.UpdatedAt = v
 }
 
+// GetOwners returns the Owners field value if set, zero value otherwise.
+func (o *PlatformServiceAccountSecretResponse) GetOwners() []PlatformServiceAccountOwner {
+	if o == nil || IsNil(o.Owners) {
+		var ret []PlatformServiceAccountOwner
+		return ret
+	}
+	return o.Owners
+}
+
+// GetOwnersOk returns a tuple with the Owners field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccountSecretResponse) GetOwnersOk() ([]PlatformServiceAccountOwner, bool) {
+	if o == nil || IsNil(o.Owners) {
+		return nil, false
+	}
+	return o.Owners, true
+}
+
+// HasOwners returns a boolean if a field has been set.
+func (o *PlatformServiceAccountSecretResponse) HasOwners() bool {
+	if o != nil && !IsNil(o.Owners) {
+		return true
+	}
+
+	return false
+}
+
+// SetOwners gets a reference to the given []PlatformServiceAccountOwner and assigns it to the Owners field.
+func (o *PlatformServiceAccountSecretResponse) SetOwners(v []PlatformServiceAccountOwner) {
+	o.Owners = v
+}
+
 // GetCredential returns the Credential field value
 func (o *PlatformServiceAccountSecretResponse) GetCredential() PlatformServiceAccountCredential {
 	if o == nil {
@@ -578,6 +612,9 @@ func (o PlatformServiceAccountSecretResponse) ToMap() (map[string]interface{}, e
 	}
 	toSerialize["created_at"] = o.CreatedAt
 	toSerialize["updated_at"] = o.UpdatedAt
+	if !IsNil(o.Owners) {
+		toSerialize["owners"] = o.Owners
+	}
 	toSerialize["credential"] = o.Credential
 	return toSerialize, nil
 }
