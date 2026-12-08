@@ -24,7 +24,7 @@ page-owned markup.
   default label.
 - Pending: neutral `PendingIcon`.
 - Provisioning, reconciling, revoking, deleting, or updating: inline progress.
-- Expired or revoked: inactive `BanIcon`.
+- Expired, revoked, or disabled: inactive `BanIcon`.
 - Unrecognized values: gray `UnknownIcon`; never render unknown as healthy.
 
 Keep the icon and label together. Never use color alone to communicate status.
