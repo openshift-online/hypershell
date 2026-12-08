@@ -22,7 +22,13 @@ var _ MappedNullable = &PlatformServiceAccountOwner{}
 
 // PlatformServiceAccountOwner struct for PlatformServiceAccountOwner
 type PlatformServiceAccountOwner struct {
-	UserId    string    `json:"user_id"`
+	UserId   string `json:"user_id"`
+	Username string `json:"username"`
+	// The display name of the owner's user record; null when it has none
+	Name NullableString `json:"name"`
+	// The email of the owner's user record; null when it has none
+	Email NullableString `json:"email"`
+	// When the user became an owner
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -32,9 +38,12 @@ type _PlatformServiceAccountOwner PlatformServiceAccountOwner
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewPlatformServiceAccountOwner(userId string, createdAt time.Time) *PlatformServiceAccountOwner {
+func NewPlatformServiceAccountOwner(userId string, username string, name NullableString, email NullableString, createdAt time.Time) *PlatformServiceAccountOwner {
 	this := PlatformServiceAccountOwner{}
 	this.UserId = userId
+	this.Username = username
+	this.Name = name
+	this.Email = email
 	this.CreatedAt = createdAt
 	return &this
 }
@@ -69,6 +78,82 @@ func (o *PlatformServiceAccountOwner) GetUserIdOk() (*string, bool) {
 // SetUserId sets field value
 func (o *PlatformServiceAccountOwner) SetUserId(v string) {
 	o.UserId = v
+}
+
+// GetUsername returns the Username field value
+func (o *PlatformServiceAccountOwner) GetUsername() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.Username
+}
+
+// GetUsernameOk returns a tuple with the Username field value
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccountOwner) GetUsernameOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Username, true
+}
+
+// SetUsername sets field value
+func (o *PlatformServiceAccountOwner) SetUsername(v string) {
+	o.Username = v
+}
+
+// GetName returns the Name field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *PlatformServiceAccountOwner) GetName() string {
+	if o == nil || o.Name.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.Name.Get()
+}
+
+// GetNameOk returns a tuple with the Name field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccountOwner) GetNameOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Name.Get(), o.Name.IsSet()
+}
+
+// SetName sets field value
+func (o *PlatformServiceAccountOwner) SetName(v string) {
+	o.Name.Set(&v)
+}
+
+// GetEmail returns the Email field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *PlatformServiceAccountOwner) GetEmail() string {
+	if o == nil || o.Email.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.Email.Get()
+}
+
+// GetEmailOk returns a tuple with the Email field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccountOwner) GetEmailOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Email.Get(), o.Email.IsSet()
+}
+
+// SetEmail sets field value
+func (o *PlatformServiceAccountOwner) SetEmail(v string) {
+	o.Email.Set(&v)
 }
 
 // GetCreatedAt returns the CreatedAt field value
@@ -106,6 +191,9 @@ func (o PlatformServiceAccountOwner) MarshalJSON() ([]byte, error) {
 func (o PlatformServiceAccountOwner) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["user_id"] = o.UserId
+	toSerialize["username"] = o.Username
+	toSerialize["name"] = o.Name.Get()
+	toSerialize["email"] = o.Email.Get()
 	toSerialize["created_at"] = o.CreatedAt
 	return toSerialize, nil
 }
@@ -116,6 +204,9 @@ func (o *PlatformServiceAccountOwner) UnmarshalJSON(data []byte) (err error) {
 	// that every required field exists as a key in the generic map.
 	requiredProperties := []string{
 		"user_id",
+		"username",
+		"name",
+		"email",
 		"created_at",
 	}
 

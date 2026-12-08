@@ -37,6 +37,10 @@ type PlatformServiceAccount struct {
 	SecretGeneratedAt  *time.Time `json:"secret_generated_at,omitempty"`
 	DisabledAt         *time.Time `json:"disabled_at,omitempty"`
 	LastError          *string    `json:"last_error,omitempty"`
+	// Owners is not stored on the record. List and Get fill it from the owner
+	// table, for a whole page in one query (PLAT-PSA-20). Nil means "not
+	// loaded".
+	Owners []Owner `json:"-" gorm:"-"`
 }
 
 func (PlatformServiceAccount) TableName() string { return "platform_service_accounts" }
@@ -57,3 +61,15 @@ type PlatformServiceAccountOwner struct {
 }
 
 func (PlatformServiceAccountOwner) TableName() string { return "platform_service_account_owners" }
+
+// Owner is an owner with the details of its user record, so that a caller
+// does not need the users inventory to show who owns an account
+// (PLAT-PSA-20). Name and Email are nil when the user record has none.
+type Owner struct {
+	ServiceAccountID string    `gorm:"column:service_account_id"`
+	UserID           string    `gorm:"column:user_id"`
+	Username         string    `gorm:"column:username"`
+	Name             *string   `gorm:"column:name"`
+	Email            *string   `gorm:"column:email"`
+	CreatedAt        time.Time `gorm:"column:created_at"`
+}

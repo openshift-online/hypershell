@@ -59,9 +59,10 @@ func init() {
 		router := routes.Resource(apiRouter, "access").PathPrefix("/gateways/{gateway_id}/access").Subrouter()
 		router.HandleFunc("", h.List).Methods(http.MethodGet)
 		router.HandleFunc("", h.Grant).Methods(http.MethodPost)
-		// /directory is registered before /{user_id} so the literal segment is
-		// not captured as a user id.
+		// /directory and /service_account are registered before /{user_id} so
+		// the literal segments are not captured as a user id.
 		router.HandleFunc("/directory", h.SearchDirectory).Methods(http.MethodGet)
+		router.HandleFunc("/service_account", h.LookupServiceAccount).Methods(http.MethodGet)
 		router.HandleFunc("/{user_id}", h.ChangeRole).Methods(http.MethodPatch)
 		router.HandleFunc("/{user_id}", h.Revoke).Methods(http.MethodDelete)
 	})

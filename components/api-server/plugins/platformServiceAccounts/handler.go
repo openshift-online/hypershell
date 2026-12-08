@@ -57,7 +57,7 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	response := listResponse{Page: options.Page, Size: options.Size, Total: total, Items: make([]itemResponse, 0, len(items))}
 	for i := range items {
-		response.Items = append(response.Items, presentItem(&items[i]))
+		response.Items = append(response.Items, presentItemWithOwners(&items[i]))
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -68,7 +68,7 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, problem)
 		return
 	}
-	writeJSON(w, http.StatusOK, getResponse{itemResponse: presentItem(account), Connection: h.service.ConnectionFor(account)})
+	writeJSON(w, http.StatusOK, getResponse{itemResponse: presentItemWithOwners(account), Connection: h.service.ConnectionFor(account)})
 }
 
 func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +166,45 @@ func (h *handler) AddOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, presentOwner(owner))
+}
+
+type addOwnerRequest struct {
+	Username string `json:"username"`
+}
+
+// AddOwnerByUsername adds an owner named by a realm username (PLAT-PSA-22):
+// 201 for a new owner, 200 when the user already was one.
+func (h *handler) AddOwnerByUsername(w http.ResponseWriter, r *http.Request) {
+	var request addOwnerRequest
+	if err := decodeStrictJSON(r, &request); err != nil {
+		writeProblem(w, validationProblem(invalidBody))
+		return
+	}
+	owner, added, problem := h.service.AddOwnerByUsername(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], request.Username)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	status := http.StatusOK
+	if added {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, presentOwner(owner))
+}
+
+// SearchOwnerDirectory returns realm users who can be added as owners
+// (PLAT-PSA-21).
+func (h *handler) SearchOwnerDirectory(w http.ResponseWriter, r *http.Request) {
+	candidates, problem := h.service.SearchOwnerDirectory(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], r.URL.Query().Get("search"))
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	response := directoryResponse{Items: make([]directoryCandidateResponse, 0, len(candidates))}
+	for _, candidate := range candidates {
+		response.Items = append(response.Items, presentCandidate(candidate))
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h *handler) RemoveOwner(w http.ResponseWriter, r *http.Request) {

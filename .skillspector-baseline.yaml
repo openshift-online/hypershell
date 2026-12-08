@@ -293,4 +293,57 @@ rules:
   path: ".hypershell/execute-sdlc/dispatcher/cancel_test.go"
   reason: "Cancellation test re-executes the test binary with the inherited environment plus a fixed FUNNEL_TEST_CANCEL_WORKER flag to drive a detached worker; it does not read or expose credentials, matching the existing dispatcher test fixtures."
 
+# Reviewed hosted dispatcher host-integration findings (SDLC-HOST, PR #1245).
+# Rule/file pairs only; these run on the GitHub Actions runner or the operator's
+# host, never as agent skill instructions.
+- id: "E2"
+  path: ".hypershell/execute-sdlc/hosted_dispatch.py"
+  reason: "Reads only the explicitly named FULLSEND_<ROLE>_APP_CLIENT_ID/_KEY_FILE variables staged by the workflow for the role being run; key contents are never logged or passed to agents."
+- id: "OH1"
+  path: ".hypershell/execute-sdlc/hosted_dispatch.py"
+  reason: "fullsend dispatch and gh are invoked with fixed argv lists, shell disabled and timeouts; their JSON output is parsed as data, never executed or interpolated into commands."
+- id: "PE3"
+  path: ".hypershell/execute-sdlc/hosted_dispatch.py"
+  reason: "Host runner mints a gateway service-account token and writes the OpenShell CLI login as a mode-0600 file for its own CLI; the credential never enters a sandbox or an agent prompt."
+- id: "OH1"
+  path: ".hypershell/execute-sdlc/github-apps/setup_apps.py"
+  reason: "Operator-run local setup page calls aws/gh with fixed argv lists and shell disabled; secret values travel on stdin and outputs are parsed JSON, not executed."
+- id: "SC2"
+  path: ".hypershell/execute-sdlc/hosted-install.sh"
+  reason: "Downloads pinned fullsend/hsctl release archives and verifies each against the release checksum file before installing; no fetched script is executed."
+- id: "TM1"
+  path: ".hypershell/execute-sdlc/hosted-keys.sh"
+  reason: "Removes a fixed scratch file inside the workflow-owned KEY_DIR; no agent- or user-controlled path reaches rm."
+
+# Aggregate-risk contributors and provider data from the same hosted runtime (PR #1245).
+- id: "AST4"
+  path: ".hypershell/execute-sdlc/hosted_dispatch.py"
+  reason: "gh, fullsend, openssl and openshell run with explicit argv lists, shell disabled and timeouts; no model-generated executable strings."
+- id: "TT2"
+  path: ".hypershell/execute-sdlc/hosted_dispatch.py"
+  reason: "Workflow-staged key-file path and freshly minted installation token are passed as fixed openssl/openshell arguments or child env, never interpreted as code."
+- id: "AST4"
+  path: ".hypershell/execute-sdlc/github-apps/setup_apps.py"
+  reason: "Operator-run setup page invokes gh, aws and openssl with explicit argv lists and shell disabled; secret values travel on stdin or a mode-0600 temp file."
+- id: "MP2"
+  path: ".hypershell/execute-sdlc/github-apps/setup_apps.py"
+  reason: "Python host script for an operator-run local page, not a prompt or skill loaded into an agent context window."
+- id: "PE3"
+  path: ".fullsend/profiles/google-cloud.yaml"
+  reason: "OpenShell provider profile data describing gateway-held Vertex refresh material; it keeps credentials out of sandboxes and contains no agent instructions."
+
+# Provider credential path false positives (SDLC-HOST-09/10, PR #1245).
+- id: "TT2"
+  path: ".hypershell/execute-sdlc/vertex_provider.py"
+  reason: "XDG_STATE_HOME only locates a host-side lock file that serializes gateway provider updates; no credential or code flows from the environment into the write."
+- id: "E1"
+  path: ".fullsend/profiles/hypershell-jira.yaml"
+  reason: "Provider profile comments and endpoint name the Atlassian API gateway that the supervisor allows; the profile transmits nothing and keeps the token out of the sandbox."
+- id: "E1"
+  path: ".fullsend/scripts/tests/jira_request_test.mjs"
+  reason: "Offline unit test with fixture URLs and placeholder strings; it performs no network request."
+- id: "E1"
+  path: ".hypershell/execute-sdlc/hosted-keys.sh"
+  reason: "Runner-side staging reads the site's public tenant_info cloud ID; secret values are written only to mode-0600 files and never transmitted or printed."
+
 fingerprints: []

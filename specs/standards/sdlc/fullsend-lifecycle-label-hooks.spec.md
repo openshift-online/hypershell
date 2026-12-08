@@ -568,7 +568,7 @@ A shared maintenance hook under `.fullsend/scripts/` SHALL revisit code-stage
 records after approval, because a post-script alone cannot observe future changes.
 The local watch loop SHALL call this hook during discovery, including when no
 agent phase currently matches an approved issue. Hosted schedulers SHALL invoke
-the same hook from periodic or PR/check-change processing to obtain the same
+the same hook (`specs/platform/hosted-sdlc-dispatch.spec.md`, SDLC-HOST-04) from periodic or PR/check-change processing to obtain the same
 recovery behavior. Inspect/dry-run calls SHALL be read-only. The local runner
 SHALL avoid recovery mutations on records with running or uncertain worker ownership.
 

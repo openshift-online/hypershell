@@ -5,6 +5,7 @@ All URIs are relative to *http://localhost:8000*
 Method | HTTP request | Description
 ------------- | ------------- | -------------
 [**AddPlatformServiceAccountOwner**](DefaultAPI.md#AddPlatformServiceAccountOwner) | **Put** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Add an owner
+[**AddPlatformServiceAccountOwnerByUsername**](DefaultAPI.md#AddPlatformServiceAccountOwnerByUsername) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/owners | Add an owner by realm username
 [**ChangeGatewayAccessRole**](DefaultAPI.md#ChangeGatewayAccessRole) | **Patch** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Change a user&#39;s access role on a gateway
 [**CreateAgentRuntime**](DefaultAPI.md#CreateAgentRuntime) | **Post** /api/hypershell/ext/agent_runtimes | Create a new agent runtime
 [**CreateAgentWorkspace**](DefaultAPI.md#CreateAgentWorkspace) | **Post** /api/hypershell/ext/agent_workspaces | Create a new agent workspace
@@ -94,12 +95,14 @@ Method | HTTP request | Description
 [**ListSecretSources**](DefaultAPI.md#ListSecretSources) | **Get** /api/hypershell/ext/secret_sources | Returns a list of secret sources
 [**ListUsers**](DefaultAPI.md#ListUsers) | **Get** /api/hypershell/v1/users | List registered users
 [**ListWorkspaceMemberships**](DefaultAPI.md#ListWorkspaceMemberships) | **Get** /api/hypershell/ext/workspace_memberships | Returns a list of workspace memberships
+[**LookupGatewayAccessServiceAccount**](DefaultAPI.md#LookupGatewayAccessServiceAccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/service_account | Find a platform service account by its client ID before a grant
 [**RegeneratePlatformServiceAccountSecret**](DefaultAPI.md#RegeneratePlatformServiceAccountSecret) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret | Replace the client secret
 [**RegisterManagedCluster**](DefaultAPI.md#RegisterManagedCluster) | **Post** /api/hypershell/v1/managed_clusters/registration | Self-register a control plane as a managed cluster
 [**RemovePlatformServiceAccountOwner**](DefaultAPI.md#RemovePlatformServiceAccountOwner) | **Delete** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Remove an owner
 [**RevokeGatewayAccess**](DefaultAPI.md#RevokeGatewayAccess) | **Delete** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Revoke a user&#39;s access to a gateway
 [**RevokeGatewayServiceAccount**](DefaultAPI.md#RevokeGatewayServiceAccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/revoke | Permanently revoke an OpenShell gateway service account
 [**SearchGatewayDirectory**](DefaultAPI.md#SearchGatewayDirectory) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/directory | Search the Keycloak realm directory for candidate users
+[**SearchPlatformServiceAccountOwnerDirectory**](DefaultAPI.md#SearchPlatformServiceAccountOwnerDirectory) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners/directory | Search the Keycloak realm directory for people to add as owners
 [**UpdateAgentRuntime**](DefaultAPI.md#UpdateAgentRuntime) | **Patch** /api/hypershell/ext/agent_runtimes/{id} | Update an agent runtime
 [**UpdateAgentWorkspace**](DefaultAPI.md#UpdateAgentWorkspace) | **Patch** /api/hypershell/ext/agent_workspaces/{id} | Update an agent workspace
 [**UpdateCIProvider**](DefaultAPI.md#UpdateCIProvider) | **Patch** /api/hypershell/ext/ci_providers/{id} | Update a CI provider
@@ -186,6 +189,78 @@ Name | Type | Description  | Notes
 ### HTTP request headers
 
 - **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## AddPlatformServiceAccountOwnerByUsername
+
+> PlatformServiceAccountOwner AddPlatformServiceAccountOwnerByUsername(ctx, id).PlatformServiceAccountOwnerAddRequest(platformServiceAccountOwnerAddRequest).Execute()
+
+Add an owner by realm username
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	platformServiceAccountOwnerAddRequest := *openapiclient.NewPlatformServiceAccountOwnerAddRequest("Username_example") // PlatformServiceAccountOwnerAddRequest |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.AddPlatformServiceAccountOwnerByUsername(context.Background(), id).PlatformServiceAccountOwnerAddRequest(platformServiceAccountOwnerAddRequest).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.AddPlatformServiceAccountOwnerByUsername``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `AddPlatformServiceAccountOwnerByUsername`: PlatformServiceAccountOwner
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.AddPlatformServiceAccountOwnerByUsername`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiAddPlatformServiceAccountOwnerByUsernameRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **platformServiceAccountOwnerAddRequest** | [**PlatformServiceAccountOwnerAddRequest**](PlatformServiceAccountOwnerAddRequest.md) |  |
+
+### Return type
+
+[**PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
 - **Accept**: application/json
 
 [[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
@@ -4731,7 +4806,7 @@ Name | Type | Description  | Notes
 
 ## ListGatewayAccess
 
-> GatewayAccessList ListGatewayAccess(ctx, gatewayId).Page(page).Size(size).Role(role).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
+> GatewayAccessList ListGatewayAccess(ctx, gatewayId).Page(page).Size(size).Role(role).Type_(type_).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
 
 List access grants on a gateway
 
@@ -4752,6 +4827,7 @@ func main() {
 	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
 	size := int32(56) // int32 | Maximum number of records to return (optional) (default to 100)
 	role := openapiclient.GatewayAccessRole("owner") // GatewayAccessRole | Filter by console role tier (optional)
+	type_ := "type__example" // string | Keep only people (user) or only platform service accounts (service_account); omit for both (optional)
 	search := "search_example" // string | Specifies the search criteria (optional)
 	workspace := "workspace_example" // string | Filter rows to identities with access to a gateway workspace (optional)
 	sort := "sort_example" // string |  (optional) (default to "created_at")
@@ -4759,7 +4835,7 @@ func main() {
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
-	resp, r, err := apiClient.DefaultAPI.ListGatewayAccess(context.Background(), gatewayId).Page(page).Size(size).Role(role).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
+	resp, r, err := apiClient.DefaultAPI.ListGatewayAccess(context.Background(), gatewayId).Page(page).Size(size).Role(role).Type_(type_).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListGatewayAccess``: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
@@ -4788,6 +4864,7 @@ Name | Type | Description  | Notes
  **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
  **size** | **int32** | Maximum number of records to return | [default to 100]
  **role** | [**GatewayAccessRole**](GatewayAccessRole.md) | Filter by console role tier |
+ **type_** | **string** | Keep only people (user) or only platform service accounts (service_account); omit for both |
  **search** | **string** | Specifies the search criteria |
  **workspace** | **string** | Filter rows to identities with access to a gateway workspace |
  **sort** | **string** |  | [default to &quot;created_at&quot;]
@@ -6277,6 +6354,78 @@ Name | Type | Description  | Notes
 [[Back to README]](../README.md)
 
 
+## LookupGatewayAccessServiceAccount
+
+> GatewayAccessServiceAccountLookup LookupGatewayAccessServiceAccount(ctx, gatewayId).ClientId(clientId).Execute()
+
+Find a platform service account by its client ID before a grant
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	gatewayId := "gatewayId_example" // string | Selected Gateway ID
+	clientId := "clientId_example" // string | The full client ID of a platform service account (hs-psa-{id})
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.LookupGatewayAccessServiceAccount(context.Background(), gatewayId).ClientId(clientId).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.LookupGatewayAccessServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `LookupGatewayAccessServiceAccount`: GatewayAccessServiceAccountLookup
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.LookupGatewayAccessServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**gatewayId** | **string** | Selected Gateway ID |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiLookupGatewayAccessServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **clientId** | **string** | The full client ID of a platform service account (hs-psa-{id}) |
+
+### Return type
+
+[**GatewayAccessServiceAccountLookup**](GatewayAccessServiceAccountLookup.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## RegeneratePlatformServiceAccountSecret
 
 > PlatformServiceAccountSecretResponse RegeneratePlatformServiceAccountSecret(ctx, id).Execute()
@@ -6675,6 +6824,76 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
 
  **search** | **string** | Specifies the search criteria |
+
+### Return type
+
+[**GatewayDirectoryUserList**](GatewayDirectoryUserList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## SearchPlatformServiceAccountOwnerDirectory
+
+> GatewayDirectoryUserList SearchPlatformServiceAccountOwnerDirectory(ctx, id).Search(search).Execute()
+
+Search the Keycloak realm directory for people to add as owners
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	search := "search_example" // string | Case-insensitive literal substring over username and name (optional)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.SearchPlatformServiceAccountOwnerDirectory(context.Background(), id).Search(search).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.SearchPlatformServiceAccountOwnerDirectory``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `SearchPlatformServiceAccountOwnerDirectory`: GatewayDirectoryUserList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.SearchPlatformServiceAccountOwnerDirectory`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiSearchPlatformServiceAccountOwnerDirectoryRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **search** | **string** | Case-insensitive literal substring over username and name |
 
 ### Return type
 
