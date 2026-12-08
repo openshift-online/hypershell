@@ -1,6 +1,6 @@
 # Hosted SDLC Dispatch
 
-**Date:** 2026-12-04
+**Date:** 2026-12-08
 **Status:** Draft
 **ID prefix:** SDLC-HOST
 **Related:** [Local SDLC dispatch](local-sdlc-dispatch.spec.md) (SDLC-LOC: the
@@ -52,6 +52,7 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_IDP_ALIAS` | variable | no | `github-actions` | Keycloak identity provider alias that issues the subject token |
 | `FULLSEND_GATEWAY_PLACEMENT` | variable | no | `network/public,provider/ibm` | Comma-separated capability labels the gateway's cluster must advertise (placement selector, SDLC-HOST-08) |
 | `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | variable | no | `runtime/kata` | Comma-separated capability labels the gateway's cluster must not advertise (placement `excludedSelector`); `none` sends no exclusion |
+| `FULLSEND_TELEMETRY_URL` | variable | no | `https://otlp.hyp0.infra.hypershell.app/v1/metrics` | OTLP/HTTP endpoint that receives the workflow's `sdlc_*` agent metrics (SDLC-AGT-18); `none` disables the push |
 
 Each role in SDLC-HOST-07 (`triage`, `coder`, `review`, `dispatch`) has one
 AWS Secrets Manager secret, `<prefix><role>`, holding a JSON object with
