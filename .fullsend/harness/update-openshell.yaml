@@ -21,6 +21,19 @@ env:
   sandbox:
     COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     COREPACK_HOME: /sandbox/.cache/corepack
+    # Writable tool caches under /sandbox, the home the Fullsend base policy
+    # grants read-write (the same layout the fullsend-sandbox image uses). The
+    # full agent-runtime image (ARI-08) needs these: its image ENV points them
+    # at /home/agent for the HyperShell platform user.
+    GOPATH: /sandbox/go
+    GOMODCACHE: /sandbox/go/pkg/mod
+    GOCACHE: /sandbox/.cache/go-build
+    XDG_CACHE_HOME: /sandbox/.cache
+    XDG_CONFIG_HOME: /sandbox/.config
+    CARGO_HOME: /sandbox/.cargo
+    npm_config_cache: /sandbox/.cache/npm
+    npm_config_prefix: /sandbox/.local
+    pnpm_config_store_dir: /sandbox/.cache/pnpm-store
     FULLSEND_FORGE: github
     CLAUDE_CODE_USE_VERTEX: "1"
     ANTHROPIC_VERTEX_PROJECT_ID: ${ANTHROPIC_VERTEX_PROJECT_ID}

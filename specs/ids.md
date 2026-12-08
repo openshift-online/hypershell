@@ -19,6 +19,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `AGT-EXT` | `platform/extension-api-openshell-api-mapping.spec.md` | 5 |
+| `AGT-IMG` | `platform/agent-runtime-images.spec.md` | 1 |
 | `AGT-INF` | `platform/openshell-inference-routing.spec.md` | 3 |
 | `AGT-SEC` | `platform/agent-secret-late-binding.spec.md` | 14 |
 | `AGT-WSP` | `platform/agent-workspace-gateway-api.spec.md` | 10 |
@@ -271,7 +272,6 @@ from a registered, collision-free code instead of inventing one ad hoc.
 | Prefix | File | Reason |
 |--------|------|--------|
 | (none) | `index.spec.md` | The spec tree's own index; hosts this registry pointer, not requirements |
-| `AGT-IMG` | `platform/agent-runtime-images.spec.md` | Image/pipeline description, no Given/When/Then contracts yet |
 | `E2E-CON` | `platform/e2e-console-browser-testing.spec.md` | Driver/config description, no Given/When/Then contracts yet |
 | `STD-CTRL` | `standards/control-plane/conventions.spec.md` | Coding conventions reference, not behavior contracts |
 | `STD-XCUT` | `standards/platform/cross-cutting.spec.md` | Cross-cutting constraints reference, not behavior contracts |
