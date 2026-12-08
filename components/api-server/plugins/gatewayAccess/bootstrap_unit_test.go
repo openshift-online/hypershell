@@ -322,8 +322,10 @@ func expectedBootstrapInput(gatewayID string) defaultWorkspaceBootstrap.Input {
 }
 
 type fakeAccessDao struct {
-	roleName string
-	rows     []accessRow
+	roleName        string
+	rows            []accessRow
+	serviceAccounts map[string]serviceAccountRow
+	lookups         int
 }
 
 func (f *fakeAccessDao) list(_ context.Context, _ string, _ ListOptions) ([]accessRow, int64, error) {
@@ -336,6 +338,12 @@ func (f *fakeAccessDao) getForUser(_ context.Context, _, _ string) (accessRow, b
 
 func (f *fakeAccessDao) ownerUserIDs(_ context.Context, _ string) ([]string, error) {
 	return []string{"owner"}, nil
+}
+
+func (f *fakeAccessDao) serviceAccountByClientID(_ context.Context, clientID string) (serviceAccountRow, bool, error) {
+	f.lookups++
+	row, found := f.serviceAccounts[clientID]
+	return row, found, nil
 }
 
 type fakeBindingService struct {
