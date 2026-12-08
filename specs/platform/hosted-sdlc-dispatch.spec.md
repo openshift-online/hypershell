@@ -148,6 +148,12 @@ separately, SDLC-HOST-10), is the item's agent set. Native non-label events
 phase agents directly. They converge labels through SDLC-HOST-04, and the
 resulting label events route through this requirement.
 
+For each selected review or implementation agent, the workflow SHALL resolve
+the item's linked pull request with the local dispatcher's rule (SDLC-LOC: the
+single linked, open PR) and pass it to `fullsend run` as `PR_NUMBER` and
+`PR_URL`. An agent whose item has zero or several linked PRs SHALL be skipped
+with the reason reported, as the local dispatcher does.
+
 Labels written by the role identities SHALL start further workflow runs, so a
 post-script's phase transition triggers the next phase without polling.
 

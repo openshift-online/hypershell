@@ -243,11 +243,26 @@ class SelectTests(unittest.TestCase):
         self.assertEqual(result['agents'], [])
         self.assertIn('converged', result['reason'])
 
-    def test_selected_agents_carry_their_harness_role(self):
+    def test_selected_agents_carry_their_harness_role_and_linked_pr(self):
+        pr = dict(number=50, state='open', html_url=f'https://github.com/{REPO}/pull/50', body='Fixes #1')
+        forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED, 'agent/reviewable-spec'])], {1: [grant()]}, WRITER,
+                          prs=[pr], classify={1: ['spec-review']})
+        result = hd.cmd_select(hd.parse_args(['select', '--item', '1', '--mode', 'state']), forge)
+        self.assertEqual(result['agents'], [dict(agent='spec-review', role='review', pr_number='50',
+                                                 pr_url=f'https://github.com/{REPO}/pull/50')])
+
+    def test_review_without_a_single_linked_open_pr_is_skipped(self):
         forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED, 'agent/reviewable-spec'])], {1: [grant()]}, WRITER,
                           classify={1: ['spec-review']})
         result = hd.cmd_select(hd.parse_args(['select', '--item', '1', '--mode', 'state']), forge)
-        self.assertEqual(result['agents'], [dict(agent='spec-review', role='review')])
+        self.assertEqual(result['agents'], [])
+        self.assertIn('spec-review', result['reason'])
+        self.assertIn('linked, open PR', result['reason'])
+
+    def test_triage_needs_no_pr(self):
+        forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED])], {1: [grant()]}, WRITER, classify={1: ['issue-triage']})
+        result = hd.cmd_select(hd.parse_args(['select', '--item', '1', '--mode', 'state']), forge)
+        self.assertEqual(result['agents'], [dict(agent='issue-triage', role='triage', pr_number='', pr_url='')])
 
     def test_lifecycle_agents_cannot_be_forced(self):
         forge = FakeForge([issue(1, [SCOPE, hd.ALLOWED])], {1: [grant()]}, WRITER)

@@ -299,8 +299,20 @@ def cmd_select(args, forge):
         agents = dispatch_native(args.fullsend_dir)
     else:
         agents, _ = state_agents(forge, item, item_events, args.bot_login, time.time())
-    return dict(agents=[dict(agent=agent, role=roles.get(agent, '')) for agent in agents],
-                reason='' if agents else 'no harness selected')
+    # The harnesses read PR_NUMBER/PR_URL (review and implementation phases).
+    # Resolve them with the local dispatcher's own rule (GitHub.phase_job), so a
+    # hosted run gets the same single linked open PR, or skips an ambiguous item.
+    selected, skipped = [], []
+    for agent in agents:
+        try:
+            job = forge.phase_job(forge.scope, agent, item, include_review_request=False)
+        except DispatchError as exc:
+            skipped.append(f'{agent}: {exc}')
+            continue
+        selected.append(dict(agent=agent, role=roles.get(agent, ''),
+                             pr_number=job.get('pr_number', ''), pr_url=job.get('pr_url', '')))
+    reason = '; '.join(skipped) if skipped else ('' if selected else 'no harness selected')
+    return dict(agents=selected, reason=reason)
 
 
 def cmd_gate(args, forge):

@@ -387,8 +387,14 @@ jobs:
             # process has GOOGLE_APPLICATION_CREDENTIALS (or WIF inputs). It only
             # validates the file: no harness mounts it (host_files), so the sandbox
             # still sees only the hypershell-vertex provider placeholder (SDLC-HOST-09).
+            # The linked PR the dispatcher resolved for this agent (review and
+            # implementation phases read it through PR_NUMBER/PR_URL); empty otherwise.
+            # Looked up by name, not read as TSV columns: read collapses empty fields.
+            pr_number="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_number // ""' <<<"${AGENTS}")"
+            pr_url="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_url // ""' <<<"${AGENTS}")"
             GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" HYPERSHELL_JIRA_API_TOKEN="${jira_token}" \
               GOOGLE_APPLICATION_CREDENTIALS="${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
+              PR_NUMBER="${pr_number}" PR_URL="${pr_url}" \
               fullsend run "${agent}" --fullsend-dir .fullsend --target-repo .
             agent_rc=$?
             unset jira_token
