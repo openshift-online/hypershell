@@ -5848,7 +5848,7 @@
     "description": "Accessible name of the external cost center lookup link."
   },
   "app.platformServiceAccounts.dialog.createCapabilities": {
-    "defaultMessage": "The new account can provision gateways and owns the gateways it provisions. It cannot access an existing gateway until a gateway owner or admin grants it access. You become its first owner, which gives you no access to its gateways.",
+    "defaultMessage": "The new account can provision gateways and owns the gateways it provisions. It cannot access an existing gateway until a gateway owner or admin grants it access. You become its first owner. Owners can manage the account, but they can't access its gateways.",
     "description": "Explanation below the create form of what the account can do."
   },
   "app.platformServiceAccounts.dialog.createDescription": {

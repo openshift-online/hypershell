@@ -4,6 +4,10 @@ import {
   shellArgument,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
   ClipboardCopy,
   Content,
   DescriptionList,
@@ -145,140 +149,158 @@ export function PlatformServiceAccountDetailsTab({
   return (
     <Stack hasGutter>
       <StackItem>
-        <Title headingLevel="h2" size="lg">
-          {intl.formatMessage(messages.aboutTitle)}
-        </Title>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <Title headingLevel="h2" size="xl">
+                {intl.formatMessage(messages.aboutTitle)}
+              </Title>
+            </CardTitle>
+          </CardHeader>
+          <CardBody>
+            <DescriptionList isHorizontal>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.description)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {account.description?.trim() ? account.description : notSet}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.costCenter)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {account.costCenter?.trim() ? account.costCenter : notSet}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.status)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  <PlatformServiceAccountStatus status={account.status} />
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.platformRole)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {intl.formatMessage(messages.platformRoleValue)}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.created)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {createdAt}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+              <DescriptionListGroup>
+                <DescriptionListTerm>
+                  {intl.formatMessage(messages.secretGenerated)}
+                </DescriptionListTerm>
+                <DescriptionListDescription>
+                  {secretGeneratedAt}
+                </DescriptionListDescription>
+              </DescriptionListGroup>
+            </DescriptionList>
+          </CardBody>
+        </Card>
       </StackItem>
       <StackItem>
-        <DescriptionList isHorizontal>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.description)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {account.description?.trim() ? account.description : notSet}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.costCenter)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {account.costCenter?.trim() ? account.costCenter : notSet}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.status)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              <PlatformServiceAccountStatus status={account.status} />
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.platformRole)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {intl.formatMessage(messages.platformRoleValue)}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.created)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>{createdAt}</DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.secretGenerated)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {secretGeneratedAt}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-        </DescriptionList>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <Title headingLevel="h2" size="xl">
+                {intl.formatMessage(messages.connectionTitle)}
+              </Title>
+            </CardTitle>
+            <Content component="p">
+              {intl.formatMessage(messages.connectionIntro)}
+            </Content>
+          </CardHeader>
+          <CardBody>
+            <Stack hasGutter>
+              <StackItem>
+                <DescriptionList isHorizontal>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>
+                      {intl.formatMessage(messages.clientId)}
+                    </DescriptionListTerm>
+                    <DescriptionListDescription>
+                      {provisioning
+                        ? availableLater
+                        : copyable(
+                            clientId,
+                            intl.formatMessage(messages.clientId),
+                            intl.formatMessage(messages.copyClientId),
+                          )}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>
+                      {intl.formatMessage(messages.tokenEndpoint)}
+                    </DescriptionListTerm>
+                    <DescriptionListDescription>
+                      {copyable(
+                        connection.tokenEndpoint,
+                        intl.formatMessage(messages.tokenEndpoint),
+                        intl.formatMessage(messages.copyTokenEndpoint),
+                      )}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>
+                      {intl.formatMessage(messages.issuer)}
+                    </DescriptionListTerm>
+                    <DescriptionListDescription>
+                      {copyable(
+                        connection.issuer,
+                        intl.formatMessage(messages.issuer),
+                        intl.formatMessage(messages.copyIssuer),
+                      )}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>
+                      {intl.formatMessage(messages.managementScope)}
+                    </DescriptionListTerm>
+                    <DescriptionListDescription>
+                      {connection.managementScope ?? unknown}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                  <DescriptionListGroup>
+                    <DescriptionListTerm>
+                      {intl.formatMessage(messages.tokenLifetime)}
+                    </DescriptionListTerm>
+                    <DescriptionListDescription>
+                      {lifetime === undefined
+                        ? unknown
+                        : intl.formatMessage(messages.tokenLifetimeValue, {
+                            minutes: lifetime / 60,
+                            seconds: intl.formatNumber(lifetime, {
+                              style: "unit",
+                              unit: "second",
+                              unitDisplay: "long",
+                            }),
+                          })}
+                    </DescriptionListDescription>
+                  </DescriptionListGroup>
+                </DescriptionList>
+              </StackItem>
+              {!provisioning && clientId ? (
+                <StackItem>
+                  <LoginCommand clientId={clientId} />
+                </StackItem>
+              ) : null}
+            </Stack>
+          </CardBody>
+        </Card>
       </StackItem>
-      <StackItem>
-        <Title headingLevel="h2" size="lg">
-          {intl.formatMessage(messages.connectionTitle)}
-        </Title>
-        <Content component="p">
-          {intl.formatMessage(messages.connectionIntro)}
-        </Content>
-      </StackItem>
-      <StackItem>
-        <DescriptionList isHorizontal>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.clientId)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {provisioning
-                ? availableLater
-                : copyable(
-                    clientId,
-                    intl.formatMessage(messages.clientId),
-                    intl.formatMessage(messages.copyClientId),
-                  )}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.tokenEndpoint)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {copyable(
-                connection.tokenEndpoint,
-                intl.formatMessage(messages.tokenEndpoint),
-                intl.formatMessage(messages.copyTokenEndpoint),
-              )}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.issuer)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {copyable(
-                connection.issuer,
-                intl.formatMessage(messages.issuer),
-                intl.formatMessage(messages.copyIssuer),
-              )}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.managementScope)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {connection.managementScope ?? unknown}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-          <DescriptionListGroup>
-            <DescriptionListTerm>
-              {intl.formatMessage(messages.tokenLifetime)}
-            </DescriptionListTerm>
-            <DescriptionListDescription>
-              {lifetime === undefined
-                ? unknown
-                : intl.formatMessage(messages.tokenLifetimeValue, {
-                    minutes: lifetime / 60,
-                    seconds: intl.formatNumber(lifetime, {
-                      style: "unit",
-                      unit: "second",
-                      unitDisplay: "long",
-                    }),
-                  })}
-            </DescriptionListDescription>
-          </DescriptionListGroup>
-        </DescriptionList>
-      </StackItem>
-      {!provisioning && clientId ? (
-        <StackItem>
-          <LoginCommand clientId={clientId} />
-        </StackItem>
-      ) : null}
     </Stack>
   );
 }

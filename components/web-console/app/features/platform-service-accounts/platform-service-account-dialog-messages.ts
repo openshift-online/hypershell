@@ -41,7 +41,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   createCapabilities: {
     id: "app.platformServiceAccounts.dialog.createCapabilities",
     defaultMessage:
-      "The new account can provision gateways and owns the gateways it provisions. It cannot access an existing gateway until a gateway owner or admin grants it access. You become its first owner, which gives you no access to its gateways.",
+      "The new account can provision gateways and owns the gateways it provisions. It cannot access an existing gateway until a gateway owner or admin grants it access. You become its first owner. Owners can manage the account, but they can't access its gateways.",
     description:
       "Explanation below the create form of what the account can do.",
   },

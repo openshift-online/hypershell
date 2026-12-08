@@ -414,7 +414,7 @@ The create action SHALL open a medium modal (`patterns/create-flow.md`, `pattern
 
 The form SHALL NOT have a role field or an expiry field: a platform service account does not expire, and its gateway roles come from gateway access grants (PLAT-PSA-02, PLAT-PSA-09).
 
-Below the fields, the modal SHALL explain what the new account can do: it can provision gateways and owns the gateways it provisions; it cannot access an existing gateway until a gateway owner or admin grants it access; and the creator becomes its first owner, which gives no access to its gateways.
+Below the fields, the modal SHALL explain what the new account can do: it can provision gateways and owns the gateways it provisions; it cannot access an existing gateway until a gateway owner or admin grants it access; and the creator becomes its first owner; owners can manage the account but cannot access its gateways.
 
 On submit, the console SHALL validate the fields. When a field is invalid, the modal SHALL show a danger alert that summarizes the invalid fields with links to them, SHALL mark each invalid field with its error text, and SHALL move focus to the first invalid field. It SHALL NOT send the request.
 

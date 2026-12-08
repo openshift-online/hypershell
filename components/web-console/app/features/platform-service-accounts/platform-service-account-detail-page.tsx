@@ -35,6 +35,7 @@ import type {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { platformServiceAccountActionAvailability } from "./platform-service-account-actions";
 import { platformServiceAccountDetailMessages as messages } from "./platform-service-account-detail-messages";
+import styles from "./platform-service-account-detail-page.module.css";
 import { PlatformServiceAccountDetailsTab } from "./platform-service-account-details-tab";
 import {
   PlatformServiceAccountDialogs,
@@ -413,7 +414,9 @@ function LoadedDetailPage({
                   </TabTitleText>
                 }
               >
-                <PlatformServiceAccountDetailsTab account={account} />
+                <div className={styles.tabPanel}>
+                  <PlatformServiceAccountDetailsTab account={account} />
+                </div>
               </Tab>
               <Tab
                 eventKey="owners"
@@ -423,11 +426,13 @@ function LoadedDetailPage({
                   </TabTitleText>
                 }
               >
-                <PlatformServiceAccountOwnersTab
-                  account={account}
-                  collectionHref={collectionHref}
-                  currentUser={currentUser}
-                />
+                <div className={styles.tabPanel}>
+                  <PlatformServiceAccountOwnersTab
+                    account={account}
+                    collectionHref={collectionHref}
+                    currentUser={currentUser}
+                  />
+                </div>
               </Tab>
               <Tab
                 eventKey="gateways"
@@ -437,10 +442,12 @@ function LoadedDetailPage({
                   </TabTitleText>
                 }
               >
-                <PlatformServiceAccountGatewaysTab
-                  account={account}
-                  gatewayHref={gatewayHref}
-                />
+                <div className={styles.tabPanel}>
+                  <PlatformServiceAccountGatewaysTab
+                    account={account}
+                    gatewayHref={gatewayHref}
+                  />
+                </div>
               </Tab>
             </Tabs>
           </StackItem>
