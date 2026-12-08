@@ -59,6 +59,14 @@ spec:
           # HYPERSHELL_GRPC_SERVER_ADDR selects the gRPC transport: in-cluster
           # names (no dot, *.svc, *.svc.*, localhost) dial plaintext, anything
           # else dials TLS with the system trust store.
+          # Optional and environment-specific, so never set here:
+          #   GATEWAY_ALLOWED_POD_LABELS  the sandbox Pod label keys or
+          #     <prefix>/* patterns a gateway client may set on the sandbox Pods
+          #     it creates, for every gateway on this control plane (OSG-CORE-21).
+          #     An environment that runs an integration which labels its own
+          #     sandbox Pods opts in with deploy/components/oce-sandbox-pod-labels
+          #     (see docs/runbooks/oce-gateway.md). Unset allows no client-settable
+          #     labels, the OpenShell driver default.
           env:
             - name: HYPERSHELL_GRPC_SERVER_ADDR
               value: "hypershell-api-server:9000"
