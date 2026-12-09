@@ -470,7 +470,17 @@ def gateway_login(bundle_path, gateway):
     try:
         with urlopen(request, timeout=30) as response:
             access = json.loads(response.read()).get('access_token')
-    except (HTTPError, OSError, ValueError) as exc:
+    except HTTPError as exc:
+        # Report Keycloak's error code and description only; the response never
+        # carries a token when the grant fails.
+        try:
+            detail = json.loads(exc.read() or b'{}')
+        except ValueError:
+            detail = {}
+        reason = ': '.join(str(detail[k]) for k in ('error', 'error_description') if detail.get(k))
+        raise HostedError(f'gateway service-account token request failed: HTTP {exc.code}'
+                          + (f' ({reason})' if reason else '')) from None
+    except (OSError, ValueError) as exc:
         raise HostedError(f'gateway service-account token request failed: {exc.__class__.__name__}') from None
     if not access:
         raise HostedError('gateway service-account token response had no access_token')
