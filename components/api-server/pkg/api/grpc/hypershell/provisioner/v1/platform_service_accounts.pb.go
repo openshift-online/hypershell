@@ -107,8 +107,12 @@ func (x *PlatformServiceAccountSpec) GetAccessTokenLifetimeSeconds() int32 {
 }
 
 type PlatformServiceAccountProvisionRequest struct {
-	state         protoimpl.MessageState      `protogen:"open.v1"`
-	Spec          *PlatformServiceAccountSpec `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	state protoimpl.MessageState      `protogen:"open.v1"`
+	Spec  *PlatformServiceAccountSpec `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
+	// imported is true for an account that the .hypershell import creates
+	// (PLAT-PSA-28). Its client gets no client secret (PLAT-PSA-23, item 5), so
+	// the response client_secret must be empty.
+	Imported      bool `protobuf:"varint,2,opt,name=imported,proto3" json:"imported,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -148,6 +152,13 @@ func (x *PlatformServiceAccountProvisionRequest) GetSpec() *PlatformServiceAccou
 		return x.Spec
 	}
 	return nil
+}
+
+func (x *PlatformServiceAccountProvisionRequest) GetImported() bool {
+	if x != nil {
+		return x.Imported
+	}
+	return false
 }
 
 type PlatformServiceAccountProvisionResponse struct {
@@ -519,9 +530,10 @@ const file_hypershell_provisioner_v1_platform_service_accounts_proto_rawDesc = "
 	"\x12service_account_id\x18\x03 \x01(\tR\x10serviceAccountId\x12&\n" +
 	"\x0fcreator_user_id\x18\x04 \x01(\tR\rcreatorUserId\x12'\n" +
 	"\x0fexpected_issuer\x18\x05 \x01(\tR\x0eexpectedIssuer\x12A\n" +
-	"\x1daccess_token_lifetime_seconds\x18\x06 \x01(\x05R\x1aaccessTokenLifetimeSeconds\"s\n" +
+	"\x1daccess_token_lifetime_seconds\x18\x06 \x01(\x05R\x1aaccessTokenLifetimeSeconds\"\x8f\x01\n" +
 	"&PlatformServiceAccountProvisionRequest\x12I\n" +
-	"\x04spec\x18\x01 \x01(\v25.hypershell.provisioner.v1.PlatformServiceAccountSpecR\x04spec\"\xc2\x01\n" +
+	"\x04spec\x18\x01 \x01(\v25.hypershell.provisioner.v1.PlatformServiceAccountSpecR\x04spec\x12\x1a\n" +
+	"\bimported\x18\x02 \x01(\bR\bimported\"\xc2\x01\n" +
 	"'PlatformServiceAccountProvisionResponse\x12\x1f\n" +
 	"\vclient_uuid\x18\x01 \x01(\tR\n" +
 	"clientUuid\x12\x1b\n" +

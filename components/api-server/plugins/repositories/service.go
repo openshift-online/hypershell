@@ -2,11 +2,14 @@ package repositories
 
 import (
 	"context"
+	stderrors "errors"
 	"strings"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 )
 
 // repositoryEventSource is the event broker Source string for Repository
@@ -71,17 +74,47 @@ func (s *sqlRepositoryService) validate(ctx context.Context, repository *Reposit
 	return nil
 }
 
+// urlConflictReasonPrefix starts the reason of the 409 returned when a
+// Repository url is already registered (PLAT-DATA-10, "Unique URL").
+const urlConflictReasonPrefix = "repository_url_conflict: "
+
+// normalizeURL returns the normalized form of an accepted Repository url, or a
+// 400 validation error for any other value (PLAT-DATA-10, "Accepted URL forms").
+func normalizeURL(raw string) (string, *errors.ServiceError) {
+	normalized, err := repourl.Normalize(raw)
+	if err != nil {
+		// The raw value is not echoed: it can carry user information such
+		// as a token, and validation errors can reach logs.
+		return "", errors.Validation("invalid url: %s", err)
+	}
+	return normalized, nil
+}
+
+// uniqueWriteError maps a unique-url DAO write error: a url conflict is a 409
+// whose reason names the normalized url; any other error is a 500.
+func uniqueWriteError(op, normalizedURL string, err error) *errors.ServiceError {
+	if stderrors.Is(err, ErrURLConflict) {
+		return errors.Conflict("%s%s", urlConflictReasonPrefix, normalizedURL)
+	}
+	return errors.GeneralError("Unable to %s repository: %s", op, err)
+}
+
 func (s *sqlRepositoryService) Create(ctx context.Context, repository *Repository) (*Repository, *errors.ServiceError) {
 	if repository.ImportPath == nil || *repository.ImportPath == "" {
 		p := defaultImportPath
 		repository.ImportPath = &p
 	}
+	normalized, svcErr := normalizeURL(repository.Url)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	repository.Url = normalized
 	if svcErr := s.validate(ctx, repository); svcErr != nil {
 		return nil, svcErr
 	}
-	item, err := s.dao.Create(ctx, repository)
+	item, err := s.dao.CreateWithUniqueURL(ctx, repository)
 	if err != nil {
-		return nil, errors.GeneralError("Unable to create repository: %s", err)
+		return nil, uniqueWriteError("create", repository.Url, err)
 	}
 	if _, evErr := s.events.Create(ctx, &api.Event{
 		Source:    repositoryEventSource,
@@ -98,12 +131,31 @@ func (s *sqlRepositoryService) Replace(ctx context.Context, repository *Reposito
 		p := defaultImportPath
 		repository.ImportPath = &p
 	}
+	// Only an update that changes url is validated and uniqueness-checked: an
+	// update of other fields keeps a legacy stored url as it is (PLAT-DATA-10).
+	current, err := s.dao.Get(ctx, repository.ID)
+	if err != nil {
+		return nil, services.HandleGetError("Repository", "id", repository.ID, err)
+	}
+	urlChanged := repository.Url != current.Url
+	if urlChanged {
+		normalized, svcErr := normalizeURL(repository.Url)
+		if svcErr != nil {
+			return nil, svcErr
+		}
+		repository.Url = normalized
+	}
 	if svcErr := s.validate(ctx, repository); svcErr != nil {
 		return nil, svcErr
 	}
-	item, err := s.dao.Replace(ctx, repository)
+	var item *Repository
+	if urlChanged {
+		item, err = s.dao.ReplaceWithUniqueURL(ctx, repository)
+	} else {
+		item, err = s.dao.Replace(ctx, repository)
+	}
 	if err != nil {
-		return nil, errors.GeneralError("Unable to update repository: %s", err)
+		return nil, uniqueWriteError("update", repository.Url, err)
 	}
 	if _, evErr := s.events.Create(ctx, &api.Event{
 		Source:    repositoryEventSource,

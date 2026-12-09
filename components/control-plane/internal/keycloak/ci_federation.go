@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -114,7 +115,13 @@ type CISubjectPredicate struct {
 	ProjectPath     string
 	Environment     string
 	Ref             string
-	RefProtected    bool
+	// RefProtected is nil when the subject does not set ref_protected. A set
+	// value compiles to the ref_protected claim in both directions: true
+	// requires "true" and false requires "false" (PLAT-DATA-25).
+	RefProtected *bool
+	// WorkflowRef matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+	// The API server accepts it only for the github forge.
+	WorkflowRef string
 }
 
 // CIFederationSpec is the desired Keycloak state for one CITrust.
@@ -317,19 +324,28 @@ func subjectClaims(forge string, s CISubjectPredicate) []map[string]string {
 		add("project_path", s.ProjectPath)
 		add("ref", s.Ref)
 		add("environment", s.Environment)
-		if s.RefProtected {
-			add("ref_protected", "true")
-		}
+		addRefProtected(add, s.RefProtected)
 	default: // github, forgejo
 		add("repository", s.Repository)
 		add("repository_owner", s.RepositoryOwner)
 		add("ref", s.Ref)
 		add("environment", s.Environment)
-		if s.RefProtected {
-			add("ref_protected", "true")
+		addRefProtected(add, s.RefProtected)
+		if forge == "github" {
+			add("job_workflow_ref", s.WorkflowRef)
 		}
 	}
 	return claims
+}
+
+// addRefProtected adds the ref_protected claim for a set value. An explicit
+// false is a constraint too: it requires the claim to be "false", so a trust
+// that sets ref_protected: false does not accept tokens from protected refs
+// (PLAT-DATA-25, "Claim matching").
+func addRefProtected(add func(key, value string), v *bool) {
+	if v != nil {
+		add("ref_protected", strconv.FormatBool(*v))
+	}
 }
 
 func (c *Client) ensureCITrustIdpMapper(ctx context.Context, spec CIFederationSpec) error {

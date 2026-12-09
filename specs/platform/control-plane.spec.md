@@ -628,7 +628,9 @@ users its manifest lists in `spec.owners`, and the import never adopts an accoun
 did not create
 ([`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
 SEC-RBAC-38, [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
-PLAT-PSA-27). The writer SHALL resolve each federated credential's `provider` to the
+PLAT-PSA-27 and PLAT-PSA-28). When the API server refuses a write, the writer SHALL
+report the `ErrorInfo` reason of the refusal (PLAT-PSA-28) for that account on the
+`Repository` `status`. The writer SHALL resolve each federated credential's `provider` to the
 `CIProvider` of that `name`, and SHALL refuse the account when it does not resolve. The
 writer SHALL write a `PlatformServiceAccount` only from the `.hypershell` root of the
 forge-reported default branch, whatever the `Repository`'s `default_branch` and
