@@ -25,6 +25,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 		return NewAgentRuntimeService(
 			NewAgentRuntimeDao(&env.Database.SessionFactory),
 			events.Service(&env.Services),
+			func() GatewayClusterLookup { return gatewayClusterLookup(&env.Services) },
 		)
 	}
 }

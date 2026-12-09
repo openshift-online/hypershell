@@ -28,15 +28,21 @@ type AgentRuntimeService interface {
 	UpdateStatus(ctx context.Context, id, statusValue string, statusMessage *string) (*AgentRuntime, *errors.ServiceError)
 }
 
-func NewAgentRuntimeService(dao AgentRuntimeDao, events services.EventService) AgentRuntimeService {
-	return &sqlAgentRuntimeService{dao: dao, events: events}
+// NewAgentRuntimeService returns the AgentRuntime service. gatewayClusters
+// returns the gateway -> cluster lookup used to check an explicit cluster_id
+// against the referenced gateway; it is called per write so it follows the
+// service registry. A nil provider, or one that returns nil, refuses any write
+// that sets cluster_id (fail closed).
+func NewAgentRuntimeService(dao AgentRuntimeDao, events services.EventService, gatewayClusters func() GatewayClusterLookup) AgentRuntimeService {
+	return &sqlAgentRuntimeService{dao: dao, events: events, gatewayClusters: gatewayClusters}
 }
 
 var _ AgentRuntimeService = &sqlAgentRuntimeService{}
 
 type sqlAgentRuntimeService struct {
-	dao    AgentRuntimeDao
-	events services.EventService
+	dao             AgentRuntimeDao
+	events          services.EventService
+	gatewayClusters func() GatewayClusterLookup
 }
 
 func (s *sqlAgentRuntimeService) Get(ctx context.Context, id string) (*AgentRuntime, *errors.ServiceError) {
@@ -75,8 +81,46 @@ func (s *sqlAgentRuntimeService) validate(ctx context.Context, agentRuntime *Age
 	return nil
 }
 
+// validateCluster enforces that an explicit cluster_id names the cluster the
+// referenced gateway is assigned to. The runtime runs where cluster_id says, and
+// the caller's authority comes from managing the gateway, so a cluster_id that
+// is not the gateway's own would place the runtime on a cluster the gateway
+// does not grant. An empty cluster_id keeps the derived placement
+// (PLAT-DATA-08). previous is the stored row on update, or nil on create: an
+// update that changes neither cluster_id nor gateway_id is not re-checked, so
+// a runtime whose gateway was later moved stays editable.
+func (s *sqlAgentRuntimeService) validateCluster(ctx context.Context, agentRuntime, previous *AgentRuntime) *errors.ServiceError {
+	if agentRuntime.ClusterId == "" {
+		return nil
+	}
+	if previous != nil && previous.ClusterId == agentRuntime.ClusterId && previous.GatewayId == agentRuntime.GatewayId {
+		return nil
+	}
+	var lookup GatewayClusterLookup
+	if s.gatewayClusters != nil {
+		lookup = s.gatewayClusters()
+	}
+	if lookup == nil {
+		return errors.GeneralError("Unable to validate cluster_id: gateway lookup unavailable")
+	}
+	gatewayCluster, found, svcErr := lookup(ctx, agentRuntime.GatewayId)
+	if svcErr != nil {
+		return errors.GeneralError("Unable to validate cluster_id")
+	}
+	if !found {
+		return errors.Validation("gateway_id does not reference an existing Gateway")
+	}
+	if gatewayCluster == "" || gatewayCluster != agentRuntime.ClusterId {
+		return errors.Validation("cluster_id must be omitted or equal the cluster of the referenced gateway")
+	}
+	return nil
+}
+
 func (s *sqlAgentRuntimeService) Create(ctx context.Context, agentRuntime *AgentRuntime) (*AgentRuntime, *errors.ServiceError) {
 	if svcErr := s.validate(ctx, agentRuntime); svcErr != nil {
+		return nil, svcErr
+	}
+	if svcErr := s.validateCluster(ctx, agentRuntime, nil); svcErr != nil {
 		return nil, svcErr
 	}
 	agentRuntime, err := s.dao.Create(ctx, agentRuntime)
@@ -98,6 +142,15 @@ func (s *sqlAgentRuntimeService) Create(ctx context.Context, agentRuntime *Agent
 func (s *sqlAgentRuntimeService) Replace(ctx context.Context, agentRuntime *AgentRuntime) (*AgentRuntime, *errors.ServiceError) {
 	if svcErr := s.validate(ctx, agentRuntime); svcErr != nil {
 		return nil, svcErr
+	}
+	if agentRuntime.ClusterId != "" {
+		previous, getErr := s.Get(ctx, agentRuntime.ID)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if svcErr := s.validateCluster(ctx, agentRuntime, previous); svcErr != nil {
+			return nil, svcErr
+		}
 	}
 	agentRuntime, err := s.dao.Replace(ctx, agentRuntime)
 	if err != nil {
