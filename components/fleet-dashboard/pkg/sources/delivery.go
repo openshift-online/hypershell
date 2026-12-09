@@ -1484,12 +1484,14 @@ func buildChange(in deliveryInput, pl placement, groups []envGroup, l listedChan
 }
 
 // withStartTimes starts each stage when the closest earlier stage with an end
-// finished.
+// finished. A stage that finished before that time keeps no start, so its
+// start is unknown rather than after its end: a bundle's snapshot can be cut
+// before the policy check that precedes it finishes (FLT-DLV-19).
 func withStartTimes(stages []DeliveryStage) []DeliveryStage {
 	prevEnd := ""
 	for i := range stages {
 		s := &stages[i]
-		if s.StartedAt == "" && prevEnd != "" && (s.State == StageRunning || s.State == StageWaiting || s.State == StagePassed || s.State == StageFailed) {
+		if s.StartedAt == "" && prevEnd != "" && (s.State == StageRunning || s.State == StageWaiting || s.State == StagePassed || s.State == StageFailed) && !endsBefore(s.FinishedAt, prevEnd) {
 			s.StartedAt = prevEnd
 		}
 		if s.FinishedAt != "" {
@@ -1497,6 +1499,16 @@ func withStartTimes(stages []DeliveryStage) []DeliveryStage {
 		}
 	}
 	return stages
+}
+
+// endsBefore reports whether the end time is known and earlier than start.
+func endsBefore(end, start string) bool {
+	e, ok := parseTime(end)
+	if !ok {
+		return false
+	}
+	st, ok := parseTime(start)
+	return ok && e.Before(st)
 }
 
 // partlyStage marks a later stage of a partly shipped change: it cannot pass
