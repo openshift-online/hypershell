@@ -13,6 +13,41 @@ const pageTimeout = Number(process.env.E2E_BROWSER_PAGE_TIMEOUT_MS ?? "90000");
 // gateway address instead, e.g. "MAP *.localhost 10.89.0.5".
 const hostResolverRules = process.env.E2E_BROWSER_HOST_RESOLVER_RULES;
 const videoManifest = process.env.E2E_VIDEO_MANIFEST;
+// E2E_VIDEO_REEL joins the run's test videos into one reel with a title card
+// before each test (e2e-live/video-reel-reporter.ts): "all" (or "on") for every
+// test, "failed" for failed tests only. CI accepts only "failed": it uses the
+// failed-test videos CI already uploads, while "all" would record every test.
+const videoReelValue = process.env.E2E_VIDEO_REEL ?? "";
+const requestedVideoReelMode =
+  videoReelValue === "all" || videoReelValue === "on"
+    ? "all"
+    : videoReelValue === "failed"
+      ? "failed"
+      : undefined;
+if (videoReelValue !== "" && requestedVideoReelMode === undefined) {
+  throw new Error('E2E_VIDEO_REEL must be "all", "on", or "failed"');
+}
+const videoReelMode =
+  process.env.CI && requestedVideoReelMode === "all"
+    ? undefined
+    : requestedVideoReelMode;
+const videoReelReporters = videoReelMode
+  ? [
+      [
+        "./e2e-live/video-reel-reporter.ts",
+        { mode: videoReelMode, speed: videoReelSpeed() },
+      ] as const,
+    ]
+  : [];
+function videoReelSpeed() {
+  const speed = Number(process.env.E2E_VIDEO_REEL_SPEED ?? "0.5");
+  if (!(Number.isFinite(speed) && speed > 0 && speed <= 4)) {
+    throw new Error(
+      "E2E_VIDEO_REEL_SPEED must be a number above 0 and up to 4",
+    );
+  }
+  return speed;
+}
 
 export default defineConfig({
   testDir: "./e2e-live",
@@ -27,6 +62,7 @@ export default defineConfig({
           ["html", { open: "never" }],
         ] as const)),
     ...(videoManifest ? ([["./e2e-live/video-reporter.ts"]] as const) : []),
+    ...videoReelReporters,
   ],
   // Trace export is asynchronous (batch span processor timer plus flush on page
   // hide), so a single test polls Jaeger and needs a generous ceiling.
@@ -39,8 +75,21 @@ export default defineConfig({
     // *.hypershell.localhost; trust it the same way the bash e2e curl -k does.
     ignoreHTTPSErrors: true,
     screenshot: "only-on-failure",
-    trace: "retain-on-failure",
-    video: process.env.E2E_RECORD_VIDEO === "1" ? "on" : "retain-on-failure",
+    // E2E_TRACE=on keeps a trace of every test, for local debugging only. It
+    // is ignored in CI, because traces record session cookies, network bodies,
+    // and one-time secrets, and CI uploads its artifacts.
+    trace:
+      process.env.E2E_TRACE === "on" && !process.env.CI
+        ? "on"
+        : "retain-on-failure",
+    // E2E_VIDEO=on (or E2E_RECORD_VIDEO=1, which the live hub runner uses)
+    // keeps a video of every test, not only failed ones.
+    video:
+      process.env.E2E_VIDEO === "on" ||
+      process.env.E2E_RECORD_VIDEO === "1" ||
+      videoReelMode === "all"
+        ? "on"
+        : "retain-on-failure",
     launchOptions: hostResolverRules
       ? { args: [`--host-resolver-rules=${hostResolverRules}`] }
       : {},

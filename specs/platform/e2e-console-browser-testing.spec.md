@@ -89,6 +89,28 @@ The existing distributed tracing test remains in the same Playwright live suite.
   required.
 - `E2E_BROWSER_PAGE_TIMEOUT_MS` bounds rendered-page assertions.
 - `E2E_CONSOLE_ARTIFACT_DIR` selects Playwright's failure artifact directory.
+- `E2E_VIDEO=on` keeps a video of every test in the artifact directory. By
+  default a video is kept only for a failed test.
+- `E2E_VIDEO_REEL` builds one video of the run in the artifact directory
+  (`console-reel.webm`): for each test, in run order, a title card with the
+  test name, its outcome, and its duration, then the test's video at reduced
+  speed. `all` (or `on`) includes every test and turns on video for every test;
+  `failed` includes only failed tests and uses the videos Playwright already
+  keeps for them. `components/web-console/e2e-live/video-reel-reporter.ts`
+  builds the reel when the run ends. It splices the recorded videos into one
+  WebM file with `mediabunny` (a pinned dev dependency) without re-encoding
+  them, and changes the speed by scaling frame timestamps. Only the title cards
+  are recorded, with Playwright and Chromium, so building the reel takes
+  seconds and needs no tool beyond the e2e prerequisites. When `CI` is set,
+  only `failed` SHALL be honored; `all` SHALL be ignored. CI runs the console
+  and tracing suites with `E2E_VIDEO_REEL=failed`, so the uploaded
+  `e2e-console-artifacts` artifact of a failed run includes the reel.
+- `E2E_VIDEO_REEL_SPEED` is the playback rate of the test videos in the reel
+  (default `0.5`, above 0 and up to 4).
+- `E2E_TRACE=on` keeps a Playwright trace of every test in the artifact
+  directory, for local debugging. It SHALL be ignored when `CI` is set, because
+  a trace records session cookies, network bodies, and one-time secrets. By
+  default a trace is kept only for a failed test.
 - `E2E_SKIP_CLEANUP=1` preserves the gateway for investigation.
 - `E2E_RECORD_VIDEO=1` records every test with its test title as an opening card.
 - `E2E_LOCAL_KEYCLOAK_ORIGIN` enables the local-login hint for that Keycloak origin.

@@ -890,6 +890,9 @@ jobs:
           # command it echoes: about 70 of them in the bash suite, ~70s of idle.
           E2E_PAUSE: "0"
           E2E_CONSOLE_ARTIFACT_DIR: ${{ github.workspace }}/e2e-console-artifacts
+          # Join the failed browser tests' videos into one reel with a title
+          # card per failure (console-reel.webm in the console artifacts).
+          E2E_VIDEO_REEL: failed
           # Force plain, non-graphical output from the openshell CLI. Off a TTY
           # its miette-style renderer wraps long diagnostics with a box-drawing
           # gutter (│) at an assumed 80-col width, which garbles captured logs.
@@ -922,6 +925,8 @@ jobs:
 
       - name: Verify end-to-end traces reach Jaeger
         if: github.event_name != 'merge_group'
+        env:
+          E2E_VIDEO_REEL: failed
         run: pnpm --filter @openshift-online/hypershell-web-console test:e2e:tracing:live
 
       # TestE2E collects on its own failure. A later console/tracing failure
