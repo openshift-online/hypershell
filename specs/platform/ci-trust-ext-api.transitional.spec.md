@@ -12,8 +12,9 @@
 > confidential. It is not part of the desired end state.
 >
 > **Remove when:** the federation client is confidential in every fleet realm, no
-> brokered CI identity gets `gateway:creator`, and every API server sets
-> `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE`.
+> brokered CI identity gets `gateway:creator`, every API server sets
+> `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE`, and every user listed in PLAT-CITT-03
+> uses the broker.
 >
 > **Check:** all of these hold:
 >
@@ -72,7 +73,7 @@ moves to the broker before the client becomes confidential. The rollout order is
    pushes telemetry registers its `Repository` and declares its own account in its
    `.hypershell` root before it moves to the broker.
 3. The platform federation configuration makes the federation client confidential,
-   delivers its secret to each API server (`HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE`),
+   accepting only the API server's client assertion (PLAT-CITR-19), with no secret,
    and removes `gateway:creator` from brokered CI identities (PLAT-CITR-20). It also
    removes the `telemetry_push` mapper keyed on the CI token's repository claim,
    because the broker enforces the telemetry allowlist (PLAT-PSA-25). The direct
@@ -103,27 +104,62 @@ shows that the move is not complete.
 The API server SHALL accept the optional boolean setting
 `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`, default `false`.
 
-When it is `true` and `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is unset, the broker
-SHALL be enabled. It SHALL send its Keycloak requests with the federation client ID
-and no client secret. Every other broker rule of PLAT-CITR-17 SHALL apply unchanged:
+When it is `true`, the broker SHALL be enabled even when
+`HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is unset. It SHALL send its Keycloak
+requests for the CITrust path with the federation client ID and no client
+authentication. Federated tokens for imported accounts SHALL still require the client
+assertion (PLAT-PSA-25). Every other broker rule of PLAT-CITR-17 SHALL apply unchanged:
 the broker still verifies the CI token, still refuses with `403` before it calls
 Keycloak when no trust matches, and still issues federated tokens only for imported
 accounts.
 
-When `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is set, the broker SHALL authenticate
-with the client secret and SHALL ignore `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`. The API
+When the federation client is confidential, the broker SHALL authenticate with the
+client assertion for every request; `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` only allows the
+unauthenticated CITrust request while the client is still public. The API
 server SHALL log once at start when it uses the public client.
 
 #### Scenario: PLAT-CITT-02.01 -- Broker works before the client is confidential
 
-- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and no client secret file
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true`
 - AND a platform realm whose federation client is still public
 - WHEN the hosted Fullsend workflow posts a matching token for `fullsend-hosted` to the broker
 - THEN the broker SHALL return a federated management token
 - AND a token that no trust matches SHALL still get `403 Forbidden` with no Keycloak call
 
-#### Scenario: PLAT-CITT-02.02 -- The client secret takes precedence
+#### Scenario: PLAT-CITT-02.02 -- The client assertion is used once the client is confidential
 
-- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true`
-- WHEN `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is set to a file that holds the federation client secret
-- THEN the broker SHALL authenticate to Keycloak with that secret
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` set
+- WHEN the federation client is confidential
+- THEN the broker SHALL authenticate to Keycloak with the client assertion
+
+### Legacy compatibility: PLAT-CITT-03 -- Staged move of the direct-exchange users
+
+The users of the direct Keycloak exchange in this repository are:
+`.github/workflows/fullsend.yml`, `.github/workflows/ci-federation-test.yml`,
+`.github/workflows/ci-federation-e2e-sandbox.yml`,
+`.hypershell/execute-sdlc/sdlc_metrics.py`, and the `CITrust` `status.workflow_hint`
+snippets. A workflow change takes effect when it merges to `main`, but the broker works
+only after the API server that contains it is deployed and configured. Therefore the move
+SHALL happen in separate changes, in this order:
+
+1. **Broker code, inert.** The broker, federated credentials, the importable
+   `PlatformServiceAccount` Kind, the control-plane Keycloak realization, `hsctl`, and the
+   web console ship. With no broker setting, the broker returns
+   `503 ci_broker_unavailable`. The users above SHALL keep the direct exchange, and the
+   policy check of PLAT-CITR-22 SHALL NOT exist yet.
+2. **Deploy and configure.** hyp0 runs that release with
+   `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE`, `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true`,
+   and `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` set. The `.hypershell` root declares
+   `fullsend-hosted`, and the import creates it.
+3. **Move the users.** One change moves every user above to the broker, with no fallback,
+   and adds the policy check of PLAT-CITR-22. From then on PLAT-CITR-22 applies in full.
+
+Until step 3 merges, PLAT-CITR-22 SHALL NOT apply, and the users above MAY use the
+direct exchange.
+
+#### Scenario: PLAT-CITT-03.01 -- Broker code merges without breaking hosted Fullsend
+
+- GIVEN the broker change of step 1 is merged and hyp0 does not run it yet
+- WHEN the hosted Fullsend workflow runs
+- THEN it SHALL still get its token with the direct exchange
+- AND `make check` SHALL pass

@@ -631,8 +631,8 @@ instance to CI-federation parity requires configuration changes only:
   (for example `github-actions`) SHALL be registered once with its `idp_alias`
   (PLAT-CITR-01), and the shared realm's token-exchange features SHALL be enabled (in
   `fgap-v1` mode: legacy `TOKEN_EXCHANGE` with `ADMIN_FINE_GRAINED_AUTHZ`). The
-  federation client SHALL be confidential, its client secret SHALL be delivered only to
-  the API server (PLAT-CITR-19), and the realm SHALL meet the CI identity rules of
+  federation client SHALL be confidential and SHALL authenticate only with the API
+  server's client assertion (PLAT-CITR-19); it SHALL have no client secret. The realm SHALL meet the CI identity rules of
   PLAT-CITR-20. These are realm-level and apply to every instance using that realm. The
   platform federation configuration (hypershell-gitops, `keycloak-ci-federation`
   module) owns them.
@@ -857,10 +857,10 @@ The API server SHALL read the broker settings from its deployment configuration:
 | Setting | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `HYPERSHELL_CI_BROKER_CLIENT_ID` | No | `ci-federation` | The client ID of the confidential federation client |
-| `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` | No | none | The path of a file, mounted from a Kubernetes Secret, that holds the federation client's secret |
+| `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` | No | none | The path of the API server's projected Kubernetes service-account token whose audience is the realm issuer. The broker sends it as the client assertion (`client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`) for the federation client and for each imported account's service-account client |
 | `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` | No | empty | A comma-separated list of repository URLs whose imported PlatformServiceAccounts may get a token for the `hypershell-sdlc-telemetry` audience (PLAT-PSA-25). When it is empty, no account gets that audience |
 
-When `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` is unset, the broker SHALL be disabled:
+When `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is unset, the broker SHALL be disabled:
 every request SHALL return `503 Service Unavailable` with the code
 `ci_broker_unavailable`, and the API server SHALL log once at start that the broker is
 disabled. When it is set to a file that is missing or empty, the API server SHALL fail
@@ -875,19 +875,25 @@ the list SHALL NOT be in code. The hyp0 value is
 `https://github.com/openshift-online/hypershell,https://github.com/openshift-online/hypershell-gitops`.
 
 The API server SHALL derive the Keycloak token endpoint
-from its configured JWT issuer. A new secret written to the file SHALL take effect
-without a restart. The broker setting that the move to a confidential client needs is
+from its configured JWT issuer. The broker SHALL re-read the token file for each
+Keycloak request, because the kubelet rotates projected tokens.
+
+**Client authentication.** The broker SHALL authenticate to Keycloak only with a client assertion: the API server's projected Kubernetes service-account token (audience: the realm issuer), validated by the realm's `kubernetes` identity provider (`jwt.credential.issuer: kubernetes`, the federated client authentication that the prober client already uses).
+The federation client and every imported account's service-account client SHALL accept
+only that assertion, with the API server's service-account subject
+(`system:serviceaccount:<namespace>:<name>`) as `jwt.credential.sub`. No client in this
+design SHALL have a usable client secret, and no secret SHALL be created or delivered for
+the broker. The control plane SHALL realize this client configuration (PLAT-PSA-25). The broker setting that the move to a confidential client needs is
 defined in [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md)
 (PLAT-CITT-02).
 
-The federation client secret SHALL follow the handling rules of PLAT-PSA-03: it SHALL
+The service-account token SHALL follow the handling rules of PLAT-PSA-03: it SHALL
 NOT be returned by any API, and it SHALL NOT enter the database, an event, a log, a
-metric label, or a trace attribute. No other component and no CI workflow SHALL hold
-it.
+metric label, or a trace attribute.
 
-#### Scenario: PLAT-CITR-19.01 -- Broker without a client secret
+#### Scenario: PLAT-CITR-19.01 -- Broker without a client assertion
 
-- GIVEN an API server with `HYPERSHELL_CI_BROKER_CLIENT_SECRET_FILE` unset
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` unset
 - WHEN a CI run posts a token to the broker
 - THEN the broker SHALL return `503 Service Unavailable` with `ci_broker_unavailable`
 
@@ -1006,6 +1012,10 @@ the condition only when its status, reason, or message changes.
 ---
 
 ### Requirement: PLAT-CITR-22 -- No Direct Keycloak CI Exchange in This Repository
+
+**Transitional:** this requirement applies only after the staged move of
+[`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md)
+(PLAT-CITT-03) reaches step 3.
 
 Every workflow, composite action, and script in this repository that gets a
 HyperShell or gateway token from a CI OIDC token SHALL get it from the CI token broker
