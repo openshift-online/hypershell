@@ -226,6 +226,13 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 			return nil
 		}
 		return authorizeImportWrite(ctx, imports)
+	case "PlatformServiceAccountService":
+		// Every method, reads included, is the import write path of imported
+		// platform service accounts (PLAT-PSA-28, SEC-RBAC-38): it requires the
+		// reconciled-Repository metadata, and that Repository must exist. A failed
+		// Repository lookup is Unavailable. The handler scopes every read and write
+		// to that Repository.
+		return authorizeImportWrite(ctx, imports)
 	case "RepositoryService":
 		// A Repository is the owner (no ownership mark) and is registered and managed
 		// by an admin over HTTP, not created, updated, or pruned by the import
@@ -536,6 +543,11 @@ func authorizeUserGRPC(fullMethod string, req interface{}, bindings []BindingSum
 	case "PolicyAuditFindingService":
 		// Only a registered control plane forwards interceptor findings
 		// (SEC-RBAC-32.02); a user or gateway caller never reaches it.
+		return denied()
+	case "PlatformServiceAccountService":
+		// The import write path of imported platform service accounts is
+		// control-plane only (PLAT-PSA-28, SEC-RBAC-38): every method is denied to
+		// every user caller, a platform:admin included.
 		return denied()
 	}
 	return denied()

@@ -69,7 +69,7 @@ func authorizeGRPC(ctx context.Context, fullMethod string, req interface{}, look
 		// allowlisted account that is not a registered control plane is not an import
 		// reconciler (rbac-enforcement.spec.md), so it cannot reach the import ext
 		// kinds' write methods through the allowlist.
-		if IsImportExtKindWrite(fullMethod) {
+		if IsImportExtKindWrite(fullMethod) || IsImportOnlyMethod(fullMethod) {
 			return denied()
 		}
 		return nil

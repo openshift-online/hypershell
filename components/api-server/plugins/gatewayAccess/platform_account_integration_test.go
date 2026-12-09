@@ -31,7 +31,7 @@ func platformAccount(t *testing.T, name, creatorID, status string) *psa.Platform
 	accountUserID, err := userService().UpsertByUsername(context.Background(), "service-account-"+clientID, nil, &name)
 	Expect(err).NotTo(HaveOccurred())
 	account := &psa.PlatformServiceAccount{
-		Name: name, Status: status, UserID: &accountUserID, CreatedByUserID: creatorID,
+		Name: name, Status: status, UserID: &accountUserID, CreatedByUserID: &creatorID,
 		KeycloakClientID: clientID, Subject: "subject-" + id,
 	}
 	account.ID = id

@@ -28,15 +28,22 @@ type PlatformServiceAccountSecretResponse struct {
 	CostCenter  NullableString `json:"cost_center,omitempty"`
 	Status      string         `json:"status"`
 	// The HyperShell user that represents this account in role bindings and gateway ownership
-	UserId            NullableString `json:"user_id,omitempty"`
-	CreatedByUserId   string         `json:"created_by_user_id"`
-	ClientId          string         `json:"client_id"`
-	Subject           string         `json:"subject"`
-	SecretGeneratedAt NullableTime   `json:"secret_generated_at,omitempty"`
-	DisabledAt        NullableTime   `json:"disabled_at,omitempty"`
-	LastError         NullableString `json:"last_error,omitempty"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	UserId NullableString `json:"user_id,omitempty"`
+	// The user who created the account over REST; null for an imported account
+	CreatedByUserId NullableString `json:"created_by_user_id"`
+	// The importing Repository of an imported account (PLAT-PSA-23); null for a REST-created account
+	RepositoryId NullableString `json:"repository_id"`
+	// The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists
+	RepositoryUrl NullableString `json:"repository_url"`
+	// The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account's .hypershell declaration can set them (PLAT-PSA-24).
+	FederatedCredentials []PlatformServiceAccountFederatedCredential `json:"federated_credentials"`
+	ClientId             string                                      `json:"client_id"`
+	Subject              string                                      `json:"subject"`
+	SecretGeneratedAt    NullableTime                                `json:"secret_generated_at,omitempty"`
+	DisabledAt           NullableTime                                `json:"disabled_at,omitempty"`
+	LastError            NullableString                              `json:"last_error,omitempty"`
+	CreatedAt            time.Time                                   `json:"created_at"`
+	UpdatedAt            time.Time                                   `json:"updated_at"`
 	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
 	Owners     []PlatformServiceAccountOwner    `json:"owners,omitempty"`
 	Credential PlatformServiceAccountCredential `json:"credential"`
@@ -48,12 +55,15 @@ type _PlatformServiceAccountSecretResponse PlatformServiceAccountSecretResponse
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId string, clientId string, subject string, createdAt time.Time, updatedAt time.Time, credential PlatformServiceAccountCredential) *PlatformServiceAccountSecretResponse {
+func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, credential PlatformServiceAccountCredential) *PlatformServiceAccountSecretResponse {
 	this := PlatformServiceAccountSecretResponse{}
 	this.Id = id
 	this.Name = name
 	this.Status = status
 	this.CreatedByUserId = createdByUserId
+	this.RepositoryId = repositoryId
+	this.RepositoryUrl = repositoryUrl
+	this.FederatedCredentials = federatedCredentials
 	this.ClientId = clientId
 	this.Subject = subject
 	this.CreatedAt = createdAt
@@ -272,27 +282,105 @@ func (o *PlatformServiceAccountSecretResponse) UnsetUserId() {
 }
 
 // GetCreatedByUserId returns the CreatedByUserId field value
+// If the value is explicit nil, the zero value for string will be returned
 func (o *PlatformServiceAccountSecretResponse) GetCreatedByUserId() string {
-	if o == nil {
+	if o == nil || o.CreatedByUserId.Get() == nil {
 		var ret string
 		return ret
 	}
 
-	return o.CreatedByUserId
+	return *o.CreatedByUserId.Get()
 }
 
 // GetCreatedByUserIdOk returns a tuple with the CreatedByUserId field value
 // and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
 func (o *PlatformServiceAccountSecretResponse) GetCreatedByUserIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.CreatedByUserId, true
+	return o.CreatedByUserId.Get(), o.CreatedByUserId.IsSet()
 }
 
 // SetCreatedByUserId sets field value
 func (o *PlatformServiceAccountSecretResponse) SetCreatedByUserId(v string) {
-	o.CreatedByUserId = v
+	o.CreatedByUserId.Set(&v)
+}
+
+// GetRepositoryId returns the RepositoryId field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *PlatformServiceAccountSecretResponse) GetRepositoryId() string {
+	if o == nil || o.RepositoryId.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.RepositoryId.Get()
+}
+
+// GetRepositoryIdOk returns a tuple with the RepositoryId field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccountSecretResponse) GetRepositoryIdOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.RepositoryId.Get(), o.RepositoryId.IsSet()
+}
+
+// SetRepositoryId sets field value
+func (o *PlatformServiceAccountSecretResponse) SetRepositoryId(v string) {
+	o.RepositoryId.Set(&v)
+}
+
+// GetRepositoryUrl returns the RepositoryUrl field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *PlatformServiceAccountSecretResponse) GetRepositoryUrl() string {
+	if o == nil || o.RepositoryUrl.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.RepositoryUrl.Get()
+}
+
+// GetRepositoryUrlOk returns a tuple with the RepositoryUrl field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccountSecretResponse) GetRepositoryUrlOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.RepositoryUrl.Get(), o.RepositoryUrl.IsSet()
+}
+
+// SetRepositoryUrl sets field value
+func (o *PlatformServiceAccountSecretResponse) SetRepositoryUrl(v string) {
+	o.RepositoryUrl.Set(&v)
+}
+
+// GetFederatedCredentials returns the FederatedCredentials field value
+func (o *PlatformServiceAccountSecretResponse) GetFederatedCredentials() []PlatformServiceAccountFederatedCredential {
+	if o == nil {
+		var ret []PlatformServiceAccountFederatedCredential
+		return ret
+	}
+
+	return o.FederatedCredentials
+}
+
+// GetFederatedCredentialsOk returns a tuple with the FederatedCredentials field value
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccountSecretResponse) GetFederatedCredentialsOk() ([]PlatformServiceAccountFederatedCredential, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.FederatedCredentials, true
+}
+
+// SetFederatedCredentials sets field value
+func (o *PlatformServiceAccountSecretResponse) SetFederatedCredentials(v []PlatformServiceAccountFederatedCredential) {
+	o.FederatedCredentials = v
 }
 
 // GetClientId returns the ClientId field value
@@ -598,7 +686,10 @@ func (o PlatformServiceAccountSecretResponse) ToMap() (map[string]interface{}, e
 	if o.UserId.IsSet() {
 		toSerialize["user_id"] = o.UserId.Get()
 	}
-	toSerialize["created_by_user_id"] = o.CreatedByUserId
+	toSerialize["created_by_user_id"] = o.CreatedByUserId.Get()
+	toSerialize["repository_id"] = o.RepositoryId.Get()
+	toSerialize["repository_url"] = o.RepositoryUrl.Get()
+	toSerialize["federated_credentials"] = o.FederatedCredentials
 	toSerialize["client_id"] = o.ClientId
 	toSerialize["subject"] = o.Subject
 	if o.SecretGeneratedAt.IsSet() {
@@ -628,6 +719,9 @@ func (o *PlatformServiceAccountSecretResponse) UnmarshalJSON(data []byte) (err e
 		"name",
 		"status",
 		"created_by_user_id",
+		"repository_id",
+		"repository_url",
+		"federated_credentials",
 		"client_id",
 		"subject",
 		"created_at",

@@ -283,6 +283,8 @@ Class | Method | HTTP request | Description
  - [PlatformServiceAccountConnection](docs/PlatformServiceAccountConnection.md)
  - [PlatformServiceAccountCreateRequest](docs/PlatformServiceAccountCreateRequest.md)
  - [PlatformServiceAccountCredential](docs/PlatformServiceAccountCredential.md)
+ - [PlatformServiceAccountFederatedCredential](docs/PlatformServiceAccountFederatedCredential.md)
+ - [PlatformServiceAccountFederatedCredentialSubject](docs/PlatformServiceAccountFederatedCredentialSubject.md)
  - [PlatformServiceAccountGateway](docs/PlatformServiceAccountGateway.md)
  - [PlatformServiceAccountGatewayList](docs/PlatformServiceAccountGatewayList.md)
  - [PlatformServiceAccountGetResponse](docs/PlatformServiceAccountGetResponse.md)

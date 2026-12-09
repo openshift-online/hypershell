@@ -51,7 +51,7 @@ func (s *stubRepositoryService) FindByIDs(ctx context.Context, ids []string) (Re
 }
 
 func sampleRepository() *Repository {
-	r := &Repository{Name: "hypershell", Url: "https://example.com/r", Provider: "github", SecretSourceId: "ss-1"}
+	r := &Repository{Name: "hypershell", Url: "https://github.com/openshift-online/hypershell", Provider: "github", SecretSourceId: "ss-1"}
 	r.ID = "repo-1"
 	return r
 }
@@ -96,7 +96,7 @@ func TestCreateRepository_EmptySecretSourceAccepted(t *testing.T) {
 	svc := &stubRepositoryService{ret: sampleRepository()}
 	h := &repositoryGRPCHandler{service: svc}
 	if _, err := h.CreateRepository(context.Background(), &pb.CreateRepositoryRequest{
-		Name: "n", Url: "u", Provider: "github",
+		Name: "n", Url: "https://github.com/acme/app", Provider: "github",
 	}); err != nil {
 		t.Fatalf("expected empty secret_source_id to be accepted, got %v", err)
 	}
@@ -109,7 +109,7 @@ func TestCreateRepository_Success(t *testing.T) {
 	svc := &stubRepositoryService{ret: sampleRepository()}
 	h := &repositoryGRPCHandler{service: svc}
 	resp, err := h.CreateRepository(context.Background(), &pb.CreateRepositoryRequest{
-		Name: "hypershell", Url: "https://example.com/r", Provider: "github", SecretSourceId: "ss-1",
+		Name: "hypershell", Url: "https://github.com/openshift-online/hypershell", Provider: "github", SecretSourceId: "ss-1",
 	})
 	if err != nil {
 		t.Fatalf("CreateRepository error = %v", err)
@@ -174,5 +174,31 @@ func TestDeleteRepository_Success(t *testing.T) {
 	}
 	if svc.deletedID != "repo-1" {
 		t.Fatalf("deleted id = %q, want repo-1", svc.deletedID)
+	}
+}
+
+// The service's url errors SHALL map to gRPC codes: a non-accepted url is
+// InvalidArgument and a duplicate normalized url is AlreadyExists carrying the
+// repository_url_conflict reason (PLAT-DATA-10).
+// Verifies: PLAT-DATA-10.05, PLAT-DATA-10.08
+func TestCreateRepository_URLErrorCodes(t *testing.T) {
+	cases := []struct {
+		err  *errors.ServiceError
+		code codes.Code
+	}{
+		{errors.Validation("invalid url"), codes.InvalidArgument},
+		{errors.Conflict("repository_url_conflict: https://github.com/acme/app"), codes.AlreadyExists},
+	}
+	for _, tc := range cases {
+		h := &repositoryGRPCHandler{service: &stubRepositoryService{err: tc.err}}
+		_, err := h.CreateRepository(context.Background(), &pb.CreateRepositoryRequest{
+			Name: "n", Url: "https://github.com/acme/app", Provider: "github",
+		})
+		if status.Code(err) != tc.code {
+			t.Fatalf("code = %s, want %s", status.Code(err), tc.code)
+		}
+		if status.Convert(err).Message() != tc.err.Reason {
+			t.Fatalf("message = %q, want %q", status.Convert(err).Message(), tc.err.Reason)
+		}
 	}
 }
