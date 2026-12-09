@@ -53,6 +53,9 @@ echo "AWS key staging: ok"
 # fullsend's host-side Vertex check. No harness may mount or forward it into a sandbox.
 root="$(cd "$(dirname "$0")/.." && pwd)"
 ! grep -n 'GOOGLE_APPLICATION_CREDENTIALS' "${root}"/.fullsend/harness/*.yaml || { echo "FAIL: a harness forwards GOOGLE_APPLICATION_CREDENTIALS into the sandbox"; exit 1; }
+# ...and the variable the runner passes to fullsend names a placeholder, never the staged key.
+! grep -n 'GOOGLE_APPLICATION_CREDENTIALS="${HYPERSHELL_VERTEX_CREDENTIALS_FILE}"' "${root}/.github/workflows/fullsend.yml" || { echo "FAIL: fullsend run receives the real Vertex key"; exit 1; }
+grep -q 'GOOGLE_APPLICATION_CREDENTIALS="${gac_placeholder}"' "${root}/.github/workflows/fullsend.yml" || { echo "FAIL: fullsend run does not receive the placeholder"; exit 1; }
 # The agent's exit status must be captured immediately after fullsend run.
 grep -A1 -E '^\s+fullsend run "\$\{agent\}"' "${root}/.github/workflows/fullsend.yml" | grep -q 'agent_rc=\$?' || { echo "FAIL: agent_rc is not captured right after fullsend run"; exit 1; }
 echo "Harness credential isolation and exit status: ok"

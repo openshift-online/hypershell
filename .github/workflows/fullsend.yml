@@ -388,16 +388,20 @@ jobs:
             jira_token=""
             case "${agent}" in ingest|reconcile) [ -s "${HYPERSHELL_JIRA_TOKEN_FILE:-}" ] && jira_token="$(cat "${HYPERSHELL_JIRA_TOKEN_FILE}")" ;; esac
             # Under GITHUB_ACTIONS, fullsend refuses a Vertex agent unless the runner
-            # process has GOOGLE_APPLICATION_CREDENTIALS (or WIF inputs). It only
-            # validates the file: no harness mounts it (host_files), so the sandbox
-            # still sees only the hypershell-vertex provider placeholder (SDLC-HOST-09).
+            # process names a credential file (or WIF inputs). It only checks that
+            # the file is non-empty JSON with a "type", so a placeholder satisfies it
+            # and the real key (gateway refresh material) is never visible to fullsend.
+            # No harness mounts it (host_files); the sandbox sees only the
+            # hypershell-vertex provider placeholder (SDLC-HOST-09).
+            gac_placeholder="${RUNNER_TEMP}/fullsend-gac-placeholder.json"
+            printf '{"type":"service_account","note":"placeholder: Vertex credentials live in the hypershell-vertex gateway provider"}\n' > "${gac_placeholder}"
             # The linked PR the dispatcher resolved for this agent (review and
             # implementation phases read it through PR_NUMBER/PR_URL); empty otherwise.
             # Looked up by name, not read as TSV columns: read collapses empty fields.
             pr_number="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_number // ""' <<<"${AGENTS}")"
             pr_url="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_url // ""' <<<"${AGENTS}")"
             GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" HYPERSHELL_JIRA_API_TOKEN="${jira_token}" \
-              GOOGLE_APPLICATION_CREDENTIALS="${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
+              GOOGLE_APPLICATION_CREDENTIALS="${gac_placeholder}" \
               PR_NUMBER="${pr_number}" PR_URL="${pr_url}" \
               fullsend run "${agent}" --fullsend-dir .fullsend --target-repo .
             agent_rc=$?
