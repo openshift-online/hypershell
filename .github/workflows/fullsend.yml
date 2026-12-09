@@ -172,7 +172,7 @@ jobs:
       FORCED_AGENT: ${{ matrix.agent }}
       KEY_DIR: ${{ github.workspace }}/../keys
       # Keyless federation + gateway placement (SDLC-HOST-08).
-      OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.11-rhaiv.1' }}
+      OPENSHELL_VERSION: ${{ vars.FULLSEND_OPENSHELL_VERSION || 'v0.1.11-rhaiv.2' }}
       HYPERSHELL_API_URL: ${{ vars.FULLSEND_API_URL || 'https://api.hyp0.infra.hypershell.app' }}
       KEYCLOAK_URL: ${{ vars.FULLSEND_KEYCLOAK_URL || 'https://keycloak.hyp0.infra.hypershell.app' }}
       REALM: ${{ vars.FULLSEND_REALM || 'hypershell' }}
