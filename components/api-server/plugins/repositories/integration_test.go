@@ -139,6 +139,8 @@ func TestRepositoryURLNormalizedAndUnique(t *testing.T) {
 		}).Execute()
 		Expect(err).To(HaveOccurred(), "url %q should be rejected", raw)
 		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "url %q", raw)
+		// The 400 never echoes the url, which can carry user information.
+		Expect(test.APIErrorReason(err)).NotTo(ContainSubstring("token@"), "url %q", raw)
 	}
 	Expect(countWithOwner()).To(Equal(0), "a rejected url must create no Repository")
 
@@ -154,11 +156,16 @@ func TestRepositoryURLNormalizedAndUnique(t *testing.T) {
 	Expect(err).NotTo(HaveOccurred(), "get repository: %v", err)
 	Expect(got.Url).To(Equal(normalized), "the stored url is the normalized form")
 
-	// PLAT-DATA-10.05: a case/.git/trailing-slash variant and the scp-like form
-	// of the same repository both get 409 and create nothing.
+	// PLAT-DATA-10.05: a case/.git/trailing-slash variant, the scp-like form,
+	// and a repeated .git suffix of the same repository all get 409 and create
+	// nothing.
 	for _, raw := range []string{
 		"https://GitHub.com/" + strings.ToUpper(owner) + "/App.git/",
 		"git@github.com:" + owner + "/app.git",
+		// One trailing .git is removed, giving app.git; its key still
+		// equals the key of the stored app.
+		"https://github.com/" + owner + "/app.git.git",
+		"https://github.com/" + owner + "/app.git.git.git",
 	} {
 		_, resp, err := client.DefaultAPI.CreateRepository(ctx).Repository(openapi.Repository{
 			Name: "dup", Url: raw, Provider: "github",

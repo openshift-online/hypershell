@@ -2,6 +2,9 @@ package ciTrusts
 
 import (
 	"context"
+	stderrors "errors"
+
+	"gorm.io/gorm"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
@@ -100,6 +103,20 @@ func (s *sqlCITrustService) validateSubject(ctx context.Context, ciTrust *CITrus
 	return nil
 }
 
+// subjectChanged reports whether an update changes the stored subject or
+// ci_provider_id, the inputs of PLAT-DATA-25 subject validation. A trust that
+// is not stored yet counts as changed, so it is validated.
+func (s *sqlCITrustService) subjectChanged(ctx context.Context, ciTrust *CITrust) (bool, *errors.ServiceError) {
+	current, err := s.dao.Get(ctx, ciTrust.ID)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return true, nil
+		}
+		return false, errors.GeneralError("unable to load CITrust: %s", err)
+	}
+	return current.CIProviderID != ciTrust.CIProviderID || !current.Subject().Equal(ciTrust.Subject()), nil
+}
+
 func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError) {
 	if svcErr := s.validate(ctx, ciTrust); svcErr != nil {
 		return nil, svcErr
@@ -122,9 +139,19 @@ func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITr
 }
 
 func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError) {
-	// Validate the merged result of the update (PLAT-DATA-25) before writing.
-	if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
+	// Validate the merged result of the update (PLAT-DATA-25) before writing,
+	// but only when the update changes the subject or ci_provider_id. A write
+	// that leaves both alone (the control plane's status-only write, or a PATCH
+	// of role) is not a subject write, so a row stored before subject
+	// validation stays writable and can be corrected or have its status set.
+	changed, svcErr := s.subjectChanged(ctx, ciTrust)
+	if svcErr != nil {
 		return nil, svcErr
+	}
+	if changed {
+		if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
+			return nil, svcErr
+		}
 	}
 	item, err := s.dao.Replace(ctx, ciTrust)
 	if err != nil {

@@ -145,10 +145,12 @@ func (d *sqlRepositoryDao) ReplaceWithUniqueURL(ctx context.Context, repository 
 
 // writeWithUniqueURL runs the url uniqueness check and write in one
 // transaction under the repository url advisory lock (PLAT-DATA-10). Stored
-// values are compared through repourl.StoredKey, so a record stored before
-// normalization also counts.
+// and new values are compared through the one function repourl.Key, so a
+// record stored before normalization also counts and a value such as
+// "app.git.git" cannot slip past a stored "app".
 func (d *sqlRepositoryDao) writeWithUniqueURL(ctx context.Context, repository *Repository, write func(tx *gorm.DB) error) (*Repository, error) {
 	key := repourl.Key(repository.Url)
+	// Stored values use the same key function as the new value.
 	g2 := (*d.sessionFactory).New(ctx)
 	err := g2.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", repositoryURLLockKey).Error; err != nil {
@@ -161,7 +163,7 @@ func (d *sqlRepositoryDao) writeWithUniqueURL(ctx context.Context, repository *R
 			return err
 		}
 		for _, stored := range urls {
-			if repourl.StoredKey(stored) == key {
+			if repourl.Key(stored) == key {
 				return ErrURLConflict
 			}
 		}

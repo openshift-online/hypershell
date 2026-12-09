@@ -207,9 +207,9 @@ func (s *importService) Get(ctx context.Context, id string) (*PlatformServiceAcc
 func checkDeclaration(create bool, decl *importDeclaration, repo *importRepository, otherURLs []string, forges map[string]string) *importError {
 	account := decl.Name
 	// Step 3: unique repository (PLAT-DATA-10).
-	key := repourl.StoredKey(repo.URL)
+	key := repourl.Key(repo.URL)
 	for _, other := range otherURLs {
-		if repourl.StoredKey(other) == key {
+		if repourl.Key(other) == key {
 			return refuse(codes.FailedPrecondition, ReasonRepositoryURLNotUnique,
 				"platform service account %q: another repository has the same url as this repository", account)
 		}
@@ -530,6 +530,11 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 	account, problem = s.ownedAccount(ctx, repo, id)
 	if problem != nil {
 		return nil, problem
+	}
+	// An account that is being deleted must not get its federated
+	// credentials back: refuse the update, as Disable does.
+	if account.Status == StatusDeleting {
+		return nil, &importError{code: codes.FailedPrecondition, message: fmt.Sprintf("platform service account %q is being deleted", account.Name)}
 	}
 	current, problem := s.withDetails(ctx, account)
 	if problem != nil {

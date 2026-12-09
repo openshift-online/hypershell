@@ -207,4 +207,16 @@ func TestImportWritePathOnTheRealDatabase(t *testing.T) {
 	}
 	Expect(env().Model(&users.User{}).Where("username = ?", dana).Count(&count).Error).To(Succeed())
 	Expect(count).To(BeZero())
+
+	// An account that is being deleted (a delete whose cleanup failed) is not
+	// updated, so its federated credentials do not come back.
+	Expect(env().Model(&psa.PlatformServiceAccount{}).Where("id = ?", account.GetId()).
+		Update("status", psa.StatusDeleting).Error).To(Succeed())
+	update.FederatedCredentials = append(update.FederatedCredentials, credential(providerID, "release", trusted))
+	_, err = handler.UpdatePlatformServiceAccount(ctx1, update)
+	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition))
+	var credentials int64
+	Expect(env().Model(&psa.FederatedCredential{}).Where("service_account_id = ?", account.GetId()).
+		Count(&credentials).Error).To(Succeed())
+	Expect(credentials).To(Equal(int64(1)))
 }

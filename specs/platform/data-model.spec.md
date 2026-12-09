@@ -2190,14 +2190,18 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 The same matcher, with the same keys, is the `subject` of a PlatformServiceAccount
 federated credential (`platform-service-accounts.spec.md`, PLAT-PSA-24).
 
-**Subject validation.** On every `CITrust` create and update, over REST and over the
-import write path, the API server SHALL validate `subject` against the `forge` of the
-referenced `CIProvider`. It SHALL reject the write, with `400 Bad Request` over REST
+**Subject validation.** On every `CITrust` create, and on every update that changes
+`subject` or `ci_provider_id`, over REST and over the import write path, the API server
+SHALL validate `subject` against the `forge` of the referenced `CIProvider`. An update
+that changes neither (for example the control plane's write of `status`, or a change
+of `role` only) SHALL NOT validate `subject`, so that a `CITrust` stored before this
+rule stays writable. It SHALL reject the write, with `400 Bad Request` over REST
 and `InvalidArgument` over gRPC, when `subject` lacks the forge's required key, sets a
 string key to an empty value, or sets a key that the table above does not list for
 that forge (for example `workflow_ref` for a `gitlab` provider). A rejected write
-SHALL change nothing. The same validation applies to the `subject` of a federated
-credential (PLAT-PSA-24, PLAT-PSA-28).
+SHALL change nothing. The same key rules apply to the `subject` of every federated
+credential, which the API server validates on each import write (PLAT-PSA-24,
+PLAT-PSA-28).
 
 **Claim matching.** A CI token SHALL match a `subject` only when every key the
 `subject` sets equals the token claim of the same meaning: `repository`,
@@ -2255,6 +2259,13 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 - THEN the API server SHALL return `400 Bad Request`
 - AND no `CITrust` SHALL be created
 - AND a `CITrust` for a `github` provider whose `subject` has no `repository` SHALL get the same `400` response
+
+#### Scenario: PLAT-DATA-25.06 -- An update that does not change the subject is not validated
+
+- GIVEN a `CITrust` stored before subject validation, for a `forgejo` provider, whose `subject` sets `repository` and `environment`
+- WHEN the control plane writes only its `status`, or a caller changes only its `role`
+- THEN the write SHALL succeed
+- AND an update that changes its `subject` SHALL return `400 Bad Request` (REST) or `InvalidArgument` (gRPC) and SHALL change nothing
 
 ---
 

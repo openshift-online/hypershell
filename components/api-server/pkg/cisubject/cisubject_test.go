@@ -111,3 +111,24 @@ func TestMatches(t *testing.T) {
 		})
 	}
 }
+
+// Equal compares set keys by value, and a set key never equals an unset one.
+func TestSubjectEqual(t *testing.T) {
+	base := Subject{Repository: str("o/r"), Ref: str("refs/heads/main"), RefProtected: boolp(false)}
+	same := Subject{Repository: str("o/r"), Ref: str("refs/heads/main"), RefProtected: boolp(false)}
+	if !base.Equal(same) {
+		t.Fatal("equal subjects compare unequal")
+	}
+	for name, other := range map[string]Subject{
+		"value":        {Repository: str("o/x"), Ref: str("refs/heads/main"), RefProtected: boolp(false)},
+		"unset string": {Repository: str("o/r"), RefProtected: boolp(false)},
+		"empty string": {Repository: str("o/r"), Ref: str(""), RefProtected: boolp(false)},
+		"bool value":   {Repository: str("o/r"), Ref: str("refs/heads/main"), RefProtected: boolp(true)},
+		"unset bool":   {Repository: str("o/r"), Ref: str("refs/heads/main")},
+		"added key":    {Repository: str("o/r"), Ref: str("refs/heads/main"), RefProtected: boolp(false), WorkflowRef: str("w")},
+	} {
+		if base.Equal(other) || other.Equal(base) {
+			t.Errorf("%s: different subjects compare equal", name)
+		}
+	}
+}

@@ -27,6 +27,25 @@ type Subject struct {
 	RefProtected *bool
 }
 
+// Equal reports whether s and o set the same keys to the same values. An
+// unset key and a set key are never equal.
+func (s Subject) Equal(o Subject) bool {
+	return strPtrEqual(s.Repository, o.Repository) &&
+		strPtrEqual(s.ProjectPath, o.ProjectPath) &&
+		strPtrEqual(s.Ref, o.Ref) &&
+		strPtrEqual(s.Environment, o.Environment) &&
+		strPtrEqual(s.WorkflowRef, o.WorkflowRef) &&
+		((s.RefProtected == nil) == (o.RefProtected == nil)) &&
+		(s.RefProtected == nil || *s.RefProtected == *o.RefProtected)
+}
+
+func strPtrEqual(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // Subject keys as they appear in the API.
 const (
 	KeyRepository   = "repository"

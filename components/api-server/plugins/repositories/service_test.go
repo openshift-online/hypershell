@@ -64,7 +64,7 @@ func (f *fakeRepositoryDao) Get(ctx context.Context, id string) (*repositories.R
 
 func (f *fakeRepositoryDao) conflicts(normalized string) bool {
 	for _, u := range f.otherURLs {
-		if repourl.StoredKey(u) == repourl.Key(normalized) {
+		if repourl.Key(u) == repourl.Key(normalized) {
 			return true
 		}
 	}
@@ -253,6 +253,8 @@ func TestCreate_DuplicateNormalizedURLConflicts(t *testing.T) {
 	for _, raw := range []string{
 		"https://GitHub.com/OpenShift-Online/HyperShell.git/",
 		"git@github.com:openshift-online/hypershell.git",
+		"https://github.com/openshift-online/hypershell.git.git",
+		"https://github.com/openshift-online/hypershell.git.git.git",
 	} {
 		dao := &fakeRepositoryDao{secretSourceExists: true, otherURLs: []string{"https://github.com/openshift-online/hypershell"}}
 		svc := repositories.NewRepositoryService(dao, &fakeEventService{})
@@ -272,6 +274,23 @@ func TestCreate_DuplicateNormalizedURLConflicts(t *testing.T) {
 		if dao.created != nil {
 			t.Fatalf("url %q: expected no record created", raw)
 		}
+	}
+}
+
+// A 400 for a rejected url does not echo the url, so user information such as
+// a token never reaches the response body or a log.
+// Verifies: PLAT-DATA-10
+func TestCreate_InvalidURLErrorDoesNotEchoUserInfo(t *testing.T) {
+	dao := &fakeRepositoryDao{secretSourceExists: true}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+	repo := validRepo()
+	repo.Url = "https://ghp_SECRET123@github.com/acme/app"
+	_, err := svc.Create(context.Background(), repo)
+	if err == nil || err.HttpCode != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %v", err)
+	}
+	if strings.Contains(err.Reason, "ghp_SECRET123") || strings.Contains(err.Error(), "ghp_SECRET123") {
+		t.Fatalf("error echoes user information: %q", err.Reason)
 	}
 }
 

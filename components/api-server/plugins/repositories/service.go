@@ -83,7 +83,9 @@ const urlConflictReasonPrefix = "repository_url_conflict: "
 func normalizeURL(raw string) (string, *errors.ServiceError) {
 	normalized, err := repourl.Normalize(raw)
 	if err != nil {
-		return "", errors.Validation("invalid url %q: %s", raw, err)
+		// The raw value is not echoed: it can carry user information such
+		// as a token, and validation errors can reach logs.
+		return "", errors.Validation("invalid url: %s", err)
 	}
 	return normalized, nil
 }

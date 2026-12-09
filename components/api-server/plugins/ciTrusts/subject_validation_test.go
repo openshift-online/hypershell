@@ -201,3 +201,57 @@ func TestGRPC_InvalidSubjectIsInvalidArgument(t *testing.T) {
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+// A row stored before subject validation (here a forgejo trust with an
+// environment key, which the forge table does not list) stays writable when
+// an update does not change the subject or ci_provider_id: the control plane's
+// status-only gRPC write and a REST PATCH of role both succeed. An update
+// that changes the subject is still validated (PLAT-DATA-25).
+// Verifies: PLAT-DATA-25.06
+func TestUpdate_StatusOnlyWriteOfLegacyInvalidSubjectSucceeds(t *testing.T) {
+	legacy := func() *subjectFakeDao {
+		dao := newSubjectFakeDao()
+		dao.stored = &CITrust{Name: "ct", CIProviderID: "cp-forgejo", GatewayID: "gw-1", Role: "openshell-user",
+			SubjectRepository: strPtr("o/r"), SubjectEnvironment: strPtr("production")}
+		dao.stored.ID = "ct-1"
+		return dao
+	}
+
+	// The control plane's status-only write.
+	dao := legacy()
+	g := NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
+	if _, err := g.UpdateCITrust(context.Background(), &pb.UpdateCITrustRequest{
+		Id: "ct-1", StatusWorkspace: strPtr("fj-o"),
+	}); err != nil {
+		t.Fatalf("status-only update of a legacy row: %v", err)
+	}
+	if dao.replaces != 1 || dao.stored.StatusWorkspace == nil || *dao.stored.StatusWorkspace != "fj-o" {
+		t.Fatalf("status-only update not written: replaces=%d status_workspace=%v", dao.replaces, dao.stored.StatusWorkspace)
+	}
+
+	// A REST PATCH that changes only role.
+	dao = legacy()
+	h := NewCITrustHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
+	req := httptest.NewRequest(http.MethodPatch, "/api/hypershell/v1/ci_trusts/ct-1",
+		strings.NewReader(`{"role":"openshell-admin"}`))
+	req = mux.SetURLVars(req, map[string]string{"id": "ct-1"})
+	rr := httptest.NewRecorder()
+	h.Patch(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("role-only PATCH of a legacy row: status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	if dao.replaces != 1 || dao.stored.Role != "openshell-admin" {
+		t.Fatalf("role-only PATCH not written: replaces=%d role=%q", dao.replaces, dao.stored.Role)
+	}
+
+	// A subject change on the same row is validated and refused.
+	dao = legacy()
+	g = NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
+	_, err := g.UpdateCITrust(context.Background(), &pb.UpdateCITrustRequest{Id: "ct-1", SubjectRef: strPtr("refs/heads/main")})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("subject change of a legacy row: code = %v (%v), want InvalidArgument", status.Code(err), err)
+	}
+	if dao.replaces != 0 {
+		t.Errorf("replaces = %d, want 0", dao.replaces)
+	}
+}
