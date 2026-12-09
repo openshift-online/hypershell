@@ -17,7 +17,13 @@ not implement browser interactions or assertions.
   Playwright test.
 - `components/web-console/playwright.live.config.ts` configures live-cluster
   Chromium, HTTPS handling, retries, traces, screenshots, videos, and reports.
-- `components/web-console/e2e-live/console.live.spec.ts` owns the user journey.
+- `components/web-console/e2e-live/console/` owns the user journey, split by
+  feature into Playwright projects (see "Test layout" below).
+- `components/web-console/e2e-live/support/` holds the settings read from the
+  `E2E_*` variables and the helpers the console files share.
+- `components/web-console/e2e-live/directory-picker.ts` picks a person in a
+  directory picker, searching again when the directory briefly returns no one;
+  `e2e/directory-picker.spec.ts` tests it.
 - Playwright and Chromium use the versions already pinned by the web-console
   workspace. There is no second browser CLI. Container mode (below) uses the
   Playwright image whose tag matches that pinned version, so its Chromium is
@@ -38,6 +44,30 @@ Tests must not interact through CSS/XPath selectors, raw DOM evaluation,
 generated element references, or `data-testid`. An inaccessible control is a
 product accessibility defect, not a reason for the e2e suite to bypass the
 user-facing interface.
+
+## Test layout
+
+The console journey runs as three Playwright projects in
+`playwright.live.config.ts`:
+
+- `console-setup` (`console/gateway.setup.ts`) signs in and provisions the
+  gateway the feature files share, then waits until it is running (steps 1, 3,
+  and 4).
+- `console` runs one file per feature against that gateway:
+  - `console/gateway.live.spec.ts`: steps 2, 5, 6, and 7
+  - `console/user-access.live.spec.ts`: steps 8 to 11
+  - `console/platform-service-accounts.live.spec.ts`: steps 12 to 23
+- `console-teardown` (`console/gateway.teardown.ts`) deletes the gateway
+  (steps 24 and 25). It runs after the feature files even when they fail.
+
+`console` depends on `console-setup`, so running the project, one of its
+files, or a `--grep` selection also runs setup and teardown. A failure in one
+feature file does not skip the others. Tests inside a file that build on each
+other run serially, and the suite uses one worker, because the files share one
+gateway and its access list. The setup passes only the gateway's id and name
+to the other projects, in a temporary file for the run
+(`HYPERSHELL_E2E_LIVE_STATE_FILE`, set by the configuration); no session or
+secret is written. The `tracing` project (`tracing.live.spec.ts`) is separate.
 
 ## Required journey
 
@@ -65,9 +95,72 @@ The suite must:
     verifying the list after each step (GTW-ACC-05.01, GTW-ACC-06.01).
 11. In long mode, search the **Add users** picker for an unknown name and verify
     it shows no matching users and cannot submit (GTW-ACC-04.06).
-12. Delete the gateway through the visible actions menu.
-13. Best-effort delete through the authenticated BFF if a prior assertion fails,
-    unless `E2E_SKIP_CLEANUP=1`.
+12. On the **Platform service accounts** page, create a uniquely named account,
+    verify the one-time secret dialog shows the client ID the API returned, and
+    wait until the account is `ready` and the list shows it as Ready
+    (WEB-PSA-09.01, WEB-PSA-11, PLAT-PSA-01).
+13. Edit the account's description and cost center and verify the success
+    toast and the new values on the Details tab (WEB-PSA-12).
+14. Regenerate the account's secret: verify the confirmation warns that the
+    current secret stops working, and that the new-secret dialog shows the same
+    client ID and says the previous secret stopped working (WEB-PSA-13.01,
+    WEB-PSA-13.02, WEB-PSA-11.04). Later steps use the new secret.
+15. On the **Owners** tab, add the second realm user as an owner, verify the
+    toast and the owner row, then remove that owner and verify the row is gone
+    (WEB-PSA-18, WEB-PSA-19).
+16. On the gateway's **User access** tab, open **Grant access**, choose
+    **Platform service account**, paste the account's client ID, verify the
+    finder reports the account as found, and grant the `user` role. Verify the
+    row shows the account name, the **Service account** marker, the client ID,
+    and the User role (WEB-ACC-02.02, WEB-ACC-12.02, WEB-ACC-13.01).
+17. Filter the access table by type: **Platform service accounts** shows the
+    account row and not the owner row, **People** shows the owner row and not
+    the account row, and **All types** shows both.
+18. Change the account's gateway role to Admin and then to Owner, verifying the
+    role control after each change (WEB-ACC-05).
+19. Remove that access, verify the confirmation names the account as a platform
+    service account, and verify the row is gone (WEB-ACC-06.02).
+20. In **Grant access**, paste a well-formed client ID that no account has and
+    verify the finder says no account has it and Grant access stays disabled
+    (WEB-ACC-12.04).
+21. Disable the account and verify the toast, the `disabled` status, and the
+    disabled alert on the detail page. Verify that **Grant access** finds the
+    account but reports it as disabled and keeps Grant access disabled. Enable
+    the account and wait until it is `ready` (WEB-PSA-14, WEB-ACC-12).
+22. As the account, with its own client credentials, get a management token
+    and create a gateway through the API server (`E2E_API_URL`), so the account
+    is that gateway's only owner. Choose **Delete** for the account and verify
+    the blocked dialog: it names the gateway, says the account is its only
+    owner, and offers no delete action (WEB-PSA-15.01, PLAT-PSA-13). Then
+    delete that gateway as the platform admin and wait until it is gone. The
+    account's requests run in a fresh browser context from pages on the
+    Keycloak and API server origins: the console BFF replaces any bearer token
+    with the session's, and the browser resolves the `*.localhost` hosts in
+    both host and container mode. This setup is the only place the suite calls
+    an API from page script; UI interactions still follow the locator policy.
+23. Delete the account from its row actions on the **Platform service
+    accounts** page and verify the API no longer returns it (WEB-PSA-15.03).
+24. Delete the gateway through the visible actions menu.
+25. Best-effort delete through the authenticated BFF if a prior assertion fails.
+    The platform service accounts file always deletes the account's own gateway
+    and then the account, because the account holds a live client secret.
+    `console-teardown` deletes the shared gateway, which is kept when
+    `E2E_SKIP_CLEANUP=1`.
+
+Steps 12 to 23 run in both modes.
+
+## Where browser tests belong
+
+- Component behavior, states, and copy are covered by unit and component tests
+  (Vitest and React Testing Library) next to the code.
+- A new or changed end-to-end user flow in the web console SHALL get a test in
+  this live suite (`components/web-console/e2e-live/`), which runs against a
+  deployed environment with real authentication, API, and gateways.
+- The mocked Playwright suite (`components/web-console/e2e/`, configured by
+  `playwright.config.ts`) is for behavior that needs a real browser but no
+  backend, such as routing, layout, and accessibility checks. It SHALL NOT be
+  used to repeat a feature flow that the live suite or unit tests cover.
+- There SHALL be no other Playwright configuration in the repository.
 
 The existing distributed tracing test remains in the same Playwright live suite.
 
@@ -83,6 +176,12 @@ The existing distributed tracing test remains in the same Playwright live suite.
 - `E2E_DIRECTORY_TIMEOUT` is the seconds to wait for that user to appear in the
   directory search (default 420, longer than the 5 minute refresh interval).
 - `E2E_GATEWAY_NAME` overrides the generated gateway name.
+- `E2E_API_URL` is the HyperShell API server URL the platform service account
+  calls directly. `e2e-console.sh` discovers it from the driver in host mode;
+  the default is `https://api.hypershell.localhost` (Kind).
+- `E2E_SERVICE_ACCOUNT_READY_TIMEOUT` is the seconds allowed for the platform
+  service account to become `ready`, and later to be gone after it is deleted
+  (default 180).
 - `E2E_PROVISION_TIMEOUT` and `E2E_CONSOLE_READY_TIMEOUT` are seconds.
 - `E2E_GATEWAY_VERSION_TIMEOUT` is the seconds allowed for the reconciled
   gateway runtime version to appear before the CLI documentation link is
@@ -163,6 +262,8 @@ E2E_RECORD_VIDEO=1 python3 tests/e2e/run-live-hub-console.py
 E2E_MODE=short make e2e-console
 E2E_CONSOLE_CONTAINER=true make e2e-console
 pnpm --filter @openshift-online/hypershell-web-console test:e2e:console:live
+# One feature file (setup and teardown run too):
+pnpm --filter @openshift-online/hypershell-web-console test:e2e:console:live platform-service-accounts
 pnpm --filter @openshift-online/hypershell-web-console test:e2e:tracing:live
 pnpm test:e2e:all
 ```

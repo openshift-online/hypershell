@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { defineConfig, devices } from "@playwright/test";
 
 // Live-cluster e2e configuration. Unlike playwright.config.ts (which serves a
@@ -39,6 +43,15 @@ const videoReelReporters = videoReelMode
       ] as const,
     ]
   : [];
+// The console-setup project writes the shared gateway's id and name here for
+// the console feature files and console-teardown (e2e-live/support/
+// live-gateway.ts). Workers inherit the variable from the runner process.
+process.env.HYPERSHELL_E2E_LIVE_STATE_FILE ??= join(
+  tmpdir(),
+  `hypershell-e2e-live-${randomUUID()}.json`,
+);
+const chromium = { ...devices["Desktop Chrome"] };
+
 function videoReelSpeed() {
   const speed = Number(process.env.E2E_VIDEO_REEL_SPEED ?? "0.5");
   if (!(Number.isFinite(speed) && speed > 0 && speed <= 4)) {
@@ -52,6 +65,9 @@ function videoReelSpeed() {
 export default defineConfig({
   testDir: "./e2e-live",
   fullyParallel: false,
+  // One worker: the console feature files share one gateway and its access
+  // list, so they run one file at a time.
+  workers: 1,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   reporter: [
@@ -94,5 +110,32 @@ export default defineConfig({
       ? { args: [`--host-resolver-rules=${hostResolverRules}`] }
       : {},
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // The console journey (specs/platform/e2e-console-browser-testing.spec.md):
+  // console-setup provisions the gateway, the console feature files use it,
+  // and console-teardown deletes it, even when a feature file fails. Running
+  // the console project (or any of its files) runs setup and teardown too.
+  projects: [
+    {
+      name: "console-setup",
+      testMatch: /\/console\/gateway\.setup\.ts$/u,
+      teardown: "console-teardown",
+      use: chromium,
+    },
+    {
+      name: "console-teardown",
+      testMatch: /\/console\/gateway\.teardown\.ts$/u,
+      use: chromium,
+    },
+    {
+      name: "console",
+      testMatch: /\/console\/[^/]+\.live\.spec\.ts$/u,
+      dependencies: ["console-setup"],
+      use: chromium,
+    },
+    {
+      name: "tracing",
+      testMatch: /\/tracing\.live\.spec\.ts$/u,
+      use: chromium,
+    },
+  ],
 });
