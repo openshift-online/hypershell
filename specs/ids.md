@@ -186,7 +186,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
 | `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
 | `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 33 |
-| `SEC-STD` | `standards/security/security.spec.md` | 4 |
+| `SEC-STD` | `standards/security/security.spec.md` | 5 |
 
 ### STD
 

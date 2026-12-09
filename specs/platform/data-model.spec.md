@@ -2638,7 +2638,7 @@ cat gateway.yaml | hsctl apply -f -
 
 | Flag | Description |
 |---|---|
-| `--insecure-skip-tls-verify` | Skip TLS certificate verification |
+| `--insecure` | Skip TLS certificate verification (`hsctl login`; saved in the CLI configuration) |
 | `-o json` | JSON output (most `get`/`create` commands) |
 | `-o wide` | Wide table output |
 | `--limit <n>` | Max items to return (default: 100) |
