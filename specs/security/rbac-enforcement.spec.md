@@ -584,7 +584,7 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
 - `PlatformServiceAccountService` (the declarative-import write path for
   `PlatformServiceAccount`, PLAT-PSA-27): a registered control-plane identity MAY list
   and get the accounts owned by the `Repository` it is reconciling. Its create, update,
-  and delete SHALL be authorized ONLY for the control-plane identity on the
+  delete, and disable SHALL be authorized ONLY for the control-plane identity on the
   `Repository`-scoped import terms below, with the additional gate of SEC-RBAC-38, and
   SHALL return `PermissionDenied` for every user caller, including a `platform:admin`.
   It is the only write path that sets federated credentials. Users manage
@@ -2586,7 +2586,7 @@ refused prune (PLAT-PSA-27).
 #### Scenario: SEC-RBAC-38.05 -- User caller cannot use the import write path
 
 - GIVEN a caller that is not a control-plane identity, including a `platform:admin`
-- WHEN it calls `CreatePlatformServiceAccount`, `UpdatePlatformServiceAccount`, or `DeletePlatformServiceAccount` over gRPC
+- WHEN it calls `CreatePlatformServiceAccount`, `UpdatePlatformServiceAccount`, `DeletePlatformServiceAccount`, or `DisablePlatformServiceAccount` over gRPC
 - THEN the request SHALL return PermissionDenied
 
 #### Scenario: SEC-RBAC-38.06 -- Registering a Repository grants nothing on its accounts

@@ -1272,11 +1272,16 @@ Import" below).
 one of these two forms. It SHALL reject any other value with `400 Bad Request` and
 SHALL change nothing:
 
-- an absolute `https` URL with a host and a non-empty path, and with no user
-  information, query, or fragment (for example
+- an absolute `https` URL with a host, with no user information, query, or
+  fragment, and with a path of at least two non-empty segments: the owner or
+  group, and the repository name (for example
   `https://github.com/openshift-online/hypershell`);
-- the scp-like Git form `git@<host>:<path>` with a non-empty host and path (for
-  example `git@github.com:openshift-online/hypershell.git`).
+- the scp-like Git form `git@<host>:<path>` with a non-empty host and a path of at
+  least two non-empty segments (for example
+  `git@github.com:openshift-online/hypershell.git`).
+
+The API server SHALL count the path segments after it removes trailing `/`
+characters and one trailing `.git`.
 
 **Unique URL.** The API server SHALL normalize `url` before it stores or compares it.
 It SHALL write the scp-like form as `https://<host>/<path>`, lowercase the scheme and
@@ -1373,7 +1378,7 @@ way to support an anonymous public read.
 
 #### Scenario: PLAT-DATA-10.08 -- Other URL forms are rejected
 
-- GIVEN a create request whose `url` is `http://github.com/acme/app`, `ssh://git@github.com/acme/app.git`, `https://token@github.com/acme/app`, or `https://github.com`
+- GIVEN a create request whose `url` is `http://github.com/acme/app`, `ssh://git@github.com/acme/app.git`, `https://token@github.com/acme/app`, `https://github.com`, or `https://github.com/acme`
 - WHEN the request is sent to `/api/hypershell/ext/repositories`
 - THEN the API server SHALL return `400 Bad Request`
 - AND no `Repository` SHALL be created
