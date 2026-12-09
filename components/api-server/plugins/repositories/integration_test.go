@@ -2,12 +2,14 @@ package repositories_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/gomega"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/test"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 
 	// Register the sibling ext plugins' routes + migrations in this test binary:
 	// the scenario creates a SecretSource (FK target) and AgentRuntimes, and the
@@ -61,14 +63,14 @@ func TestRepositoryCreateAndSelectorContract(t *testing.T) {
 
 	// A set-but-nonexistent secret_source_id -> 400.
 	_, resp, err = client.DefaultAPI.CreateRepository(ctx).Repository(openapi.Repository{
-		Name: "missing-ss", Url: "https://x", Provider: "github", SecretSourceId: openapi.PtrString("does-not-exist"),
+		Name: "missing-ss", Url: "https://github.com/openshift-online/missing-ss", Provider: "github", SecretSourceId: openapi.PtrString("does-not-exist"),
 	}).Execute()
 	Expect(err).To(HaveOccurred())
 	Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
 
 	// Unsupported provider -> 400.
 	_, resp, err = client.DefaultAPI.CreateRepository(ctx).Repository(openapi.Repository{
-		Name: "bad", Url: "https://x", Provider: "gitlab", SecretSourceId: ss.Id,
+		Name: "bad", Url: "https://github.com/openshift-online/bad-provider", Provider: "gitlab", SecretSourceId: ss.Id,
 	}).Execute()
 	Expect(err).To(HaveOccurred())
 	Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
@@ -96,4 +98,84 @@ func TestRepositoryCreateAndSelectorContract(t *testing.T) {
 	resp, err = client.DefaultAPI.DeleteRepository(ctx, *repo.Id).Execute()
 	Expect(err).To(HaveOccurred())
 	Expect(resp.StatusCode).To(Equal(http.StatusConflict))
+}
+
+// TestRepositoryURLNormalizedAndUnique exercises the PLAT-DATA-10 url rules
+// through the full HTTP stack: a non-accepted url is a 400 that creates
+// nothing, an accepted url is stored normalized, and a second create whose url
+// normalizes to the same value is a 409 whose ext API Error reason starts with
+// repository_url_conflict: and names the normalized url.
+// Verifies: PLAT-DATA-10.05, PLAT-DATA-10.07, PLAT-DATA-10.08
+func TestRepositoryURLNormalizedAndUnique(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	account := h.NewRandAccount()
+	ctx := h.NewAuthenticatedContext(account)
+
+	// A per-run owner keeps this test independent of other records in the
+	// shared test database.
+	owner := "acme-" + strings.ToLower(api.NewID())[:10]
+	countWithOwner := func() int {
+		list, _, err := client.DefaultAPI.ListRepositories(ctx).Size(1000).Execute()
+		Expect(err).NotTo(HaveOccurred(), "list repositories: %v", err)
+		n := 0
+		for _, r := range list.Items {
+			if strings.Contains(strings.ToLower(r.Url), owner) {
+				n++
+			}
+		}
+		return n
+	}
+
+	// PLAT-DATA-10.08: other url forms are rejected with 400 and create nothing.
+	for _, raw := range []string{
+		"http://github.com/" + owner + "/app",
+		"ssh://git@github.com/" + owner + "/app.git",
+		"https://token@github.com/" + owner + "/app",
+		"https://github.com",
+		"https://github.com/" + owner,
+	} {
+		_, resp, err := client.DefaultAPI.CreateRepository(ctx).Repository(openapi.Repository{
+			Name: "invalid-url", Url: raw, Provider: "github",
+		}).Execute()
+		Expect(err).To(HaveOccurred(), "url %q should be rejected", raw)
+		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "url %q", raw)
+	}
+	Expect(countWithOwner()).To(Equal(0), "a rejected url must create no Repository")
+
+	// PLAT-DATA-10.07: the stored url is normalized.
+	created, resp, err := client.DefaultAPI.CreateRepository(ctx).Repository(openapi.Repository{
+		Name: "app", Url: "git@GitHub.com:" + owner + "/app.git", Provider: "github",
+	}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "create repository: %s", test.APIErrorReason(err))
+	Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+	normalized := "https://github.com/" + owner + "/app"
+	Expect(created.Url).To(Equal(normalized))
+	got, _, err := client.DefaultAPI.GetRepository(ctx, *created.Id).Execute()
+	Expect(err).NotTo(HaveOccurred(), "get repository: %v", err)
+	Expect(got.Url).To(Equal(normalized), "the stored url is the normalized form")
+
+	// PLAT-DATA-10.05: a case/.git/trailing-slash variant and the scp-like form
+	// of the same repository both get 409 and create nothing.
+	for _, raw := range []string{
+		"https://GitHub.com/" + strings.ToUpper(owner) + "/App.git/",
+		"git@github.com:" + owner + "/app.git",
+	} {
+		_, resp, err := client.DefaultAPI.CreateRepository(ctx).Repository(openapi.Repository{
+			Name: "dup", Url: raw, Provider: "github",
+		}).Execute()
+		Expect(err).To(HaveOccurred(), "url %q should conflict", raw)
+		Expect(resp.StatusCode).To(Equal(http.StatusConflict), "url %q", raw)
+		reason := test.APIErrorReason(err)
+		Expect(reason).To(HavePrefix("repository_url_conflict:"), "url %q", raw)
+		Expect(strings.ToLower(reason)).To(ContainSubstring(normalized), "reason names the normalized url")
+	}
+	Expect(countWithOwner()).To(Equal(1), "a conflicting create must not add a second Repository")
+
+	// An update that does not change url keeps the record writable.
+	branch := "develop"
+	patched, resp, err := client.DefaultAPI.UpdateRepository(ctx, *created.Id).
+		RepositoryPatchRequest(openapi.RepositoryPatchRequest{DefaultBranch: &branch}).Execute()
+	Expect(err).NotTo(HaveOccurred(), "patch repository: %s", test.APIErrorReason(err))
+	Expect(resp.StatusCode).To(Equal(http.StatusOK))
+	Expect(patched.Url).To(Equal(normalized))
 }

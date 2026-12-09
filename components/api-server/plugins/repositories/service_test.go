@@ -3,9 +3,11 @@ package repositories_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
@@ -41,12 +43,50 @@ func (f *fakeEventService) FindBySourceAndType(ctx context.Context, source strin
 // fakeRepositoryDao is an in-memory RepositoryDao for service-level validation tests.
 type fakeRepositoryDao struct {
 	created             *repositories.Repository
+	replaced            *repositories.Repository
+	uniqueWrites        int
 	secretSourceExists  bool
 	referencingRuntimes []string
+	// stored is the current record returned by Get (nil means an empty record).
+	stored *repositories.Repository
+	// otherURLs are the stored urls of the other live repositories the
+	// unique-url writes compare against.
+	otherURLs []string
 }
 
 func (f *fakeRepositoryDao) Get(ctx context.Context, id string) (*repositories.Repository, error) {
+	if f.stored != nil {
+		cp := *f.stored
+		return &cp, nil
+	}
 	return &repositories.Repository{}, nil
+}
+
+func (f *fakeRepositoryDao) conflicts(normalized string) bool {
+	for _, u := range f.otherURLs {
+		if repourl.StoredKey(u) == repourl.Key(normalized) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeRepositoryDao) CreateWithUniqueURL(ctx context.Context, r *repositories.Repository) (*repositories.Repository, error) {
+	f.uniqueWrites++
+	if f.conflicts(r.Url) {
+		return nil, repositories.ErrURLConflict
+	}
+	f.created = r
+	return r, nil
+}
+
+func (f *fakeRepositoryDao) ReplaceWithUniqueURL(ctx context.Context, r *repositories.Repository) (*repositories.Repository, error) {
+	f.uniqueWrites++
+	if f.conflicts(r.Url) {
+		return nil, repositories.ErrURLConflict
+	}
+	f.replaced = r
+	return r, nil
 }
 
 func (f *fakeRepositoryDao) Create(ctx context.Context, r *repositories.Repository) (*repositories.Repository, error) {
@@ -55,6 +95,7 @@ func (f *fakeRepositoryDao) Create(ctx context.Context, r *repositories.Reposito
 }
 
 func (f *fakeRepositoryDao) Replace(ctx context.Context, r *repositories.Repository) (*repositories.Repository, error) {
+	f.replaced = r
 	return r, nil
 }
 
@@ -164,5 +205,142 @@ func TestDelete_Unreferenced(t *testing.T) {
 	svc := repositories.NewRepositoryService(&fakeRepositoryDao{}, &fakeEventService{})
 	if err := svc.Delete(context.Background(), "repo-1"); err != nil {
 		t.Fatalf("unexpected error deleting unreferenced repository: %v", err)
+	}
+}
+
+// Verifies: PLAT-DATA-10.07
+func TestCreate_StoresNormalizedURL(t *testing.T) {
+	dao := &fakeRepositoryDao{secretSourceExists: true}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+	repo := validRepo()
+	repo.Url = "git@GitHub.com:acme/app.git"
+	created, err := svc.Create(context.Background(), repo)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if created.Url != "https://github.com/acme/app" || dao.created.Url != "https://github.com/acme/app" {
+		t.Fatalf("expected stored url https://github.com/acme/app, got %q", dao.created.Url)
+	}
+}
+
+// Verifies: PLAT-DATA-10.08
+func TestCreate_RejectsOtherURLForms(t *testing.T) {
+	for _, raw := range []string{
+		"http://github.com/acme/app",
+		"ssh://git@github.com/acme/app.git",
+		"https://token@github.com/acme/app",
+		"https://github.com",
+		"https://github.com/acme",
+		"https://github.com/acme/app?ref=main",
+		"https://github.com/acme/app#readme",
+	} {
+		dao := &fakeRepositoryDao{secretSourceExists: true}
+		svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+		repo := validRepo()
+		repo.Url = raw
+		_, err := svc.Create(context.Background(), repo)
+		if err == nil || err.HttpCode != http.StatusBadRequest {
+			t.Fatalf("url %q: expected 400, got %v", raw, err)
+		}
+		if dao.created != nil || dao.uniqueWrites != 0 {
+			t.Fatalf("url %q: expected no write", raw)
+		}
+	}
+}
+
+// Verifies: PLAT-DATA-10.05
+func TestCreate_DuplicateNormalizedURLConflicts(t *testing.T) {
+	for _, raw := range []string{
+		"https://GitHub.com/OpenShift-Online/HyperShell.git/",
+		"git@github.com:openshift-online/hypershell.git",
+	} {
+		dao := &fakeRepositoryDao{secretSourceExists: true, otherURLs: []string{"https://github.com/openshift-online/hypershell"}}
+		svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+		repo := validRepo()
+		repo.Url = raw
+		_, err := svc.Create(context.Background(), repo)
+		if err == nil || err.HttpCode != http.StatusConflict {
+			t.Fatalf("url %q: expected 409, got %v", raw, err)
+		}
+		if !strings.HasPrefix(err.Reason, "repository_url_conflict: ") {
+			t.Fatalf("url %q: reason %q lacks repository_url_conflict prefix", raw, err.Reason)
+		}
+		n, _ := repourl.Normalize(raw)
+		if !strings.Contains(err.Reason, n) {
+			t.Fatalf("url %q: reason %q does not name normalized url %q", raw, err.Reason, n)
+		}
+		if dao.created != nil {
+			t.Fatalf("url %q: expected no record created", raw)
+		}
+	}
+}
+
+// A legacy stored url that is not an accepted form still counts for uniqueness
+// when it normalizes to the same url.
+func TestCreate_ConflictsWithLegacyStoredURL(t *testing.T) {
+	dao := &fakeRepositoryDao{secretSourceExists: true, otherURLs: []string{"git@GitHub.com:acme/app.git/"}}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+	repo := validRepo()
+	repo.Url = "https://github.com/acme/app"
+	if _, err := svc.Create(context.Background(), repo); err == nil || err.HttpCode != http.StatusConflict {
+		t.Fatalf("expected 409, got %v", err)
+	}
+}
+
+// An update that does not change url SHALL NOT re-validate a legacy stored value.
+func TestReplace_UnchangedLegacyURLNotRevalidated(t *testing.T) {
+	legacy := validRepo()
+	legacy.ID = "repo-1"
+	legacy.Url = "u"
+	dao := &fakeRepositoryDao{secretSourceExists: true, stored: legacy}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+	update := *legacy
+	branch := "develop"
+	update.DefaultBranch = &branch
+	updated, err := svc.Replace(context.Background(), &update)
+	if err != nil {
+		t.Fatalf("expected update of other fields to succeed, got %v", err)
+	}
+	if updated.Url != "u" || dao.uniqueWrites != 0 {
+		t.Fatalf("expected legacy url kept and no unique-url write, got url %q writes %d", updated.Url, dao.uniqueWrites)
+	}
+}
+
+func TestReplace_ChangedURLValidatedAndNormalized(t *testing.T) {
+	current := validRepo()
+	current.ID = "repo-1"
+	dao := &fakeRepositoryDao{secretSourceExists: true, stored: current}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+
+	bad := *current
+	bad.Url = "http://github.com/acme/app"
+	if _, err := svc.Replace(context.Background(), &bad); err == nil || err.HttpCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid url update, got %v", err)
+	}
+
+	good := *current
+	good.Url = "git@GitHub.com:acme/app.git"
+	updated, err := svc.Replace(context.Background(), &good)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if updated.Url != "https://github.com/acme/app" || dao.uniqueWrites != 1 {
+		t.Fatalf("expected normalized url via unique write, got %q writes %d", updated.Url, dao.uniqueWrites)
+	}
+}
+
+func TestReplace_ChangedURLConflicts(t *testing.T) {
+	current := validRepo()
+	current.ID = "repo-1"
+	dao := &fakeRepositoryDao{secretSourceExists: true, stored: current, otherURLs: []string{"https://github.com/acme/app"}}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+	update := *current
+	update.Url = "https://github.com/ACME/app.git"
+	_, err := svc.Replace(context.Background(), &update)
+	if err == nil || err.HttpCode != http.StatusConflict || !strings.HasPrefix(err.Reason, "repository_url_conflict: https://github.com/ACME/app") {
+		t.Fatalf("expected 409 repository_url_conflict, got %v", err)
+	}
+	if dao.replaced != nil {
+		t.Fatal("expected no write on conflict")
 	}
 }

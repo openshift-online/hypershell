@@ -20,6 +20,7 @@ func ConvertCITrust(r openapi.CITrust) *CITrust {
 		SubjectRef:          r.Subject.Ref,
 		SubjectEnvironment:  r.Subject.Environment,
 		SubjectRefProtected: r.Subject.RefProtected,
+		SubjectWorkflowRef:  r.Subject.WorkflowRef,
 		Role:                r.Role,
 	}
 	if r.CreatedAt != nil {
@@ -51,6 +52,7 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 			Ref:          t.SubjectRef,
 			Environment:  t.SubjectEnvironment,
 			RefProtected: t.SubjectRefProtected,
+			WorkflowRef:  t.SubjectWorkflowRef,
 		},
 		Role:         t.Role,
 		RepositoryId: t.RepositoryID,

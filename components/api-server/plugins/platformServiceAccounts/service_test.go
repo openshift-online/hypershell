@@ -40,10 +40,37 @@ type memoryDao struct {
 	// addOwnerFull makes AddOwner report a full account, as when a
 	// concurrent add took the last place after the early limit check.
 	addOwnerFull bool
+	// federated and repositoryURLs stand in for the federated credential and
+	// repositories tables; federationQueries counts their reads.
+	federated         map[string][]FederatedCredential
+	repositoryURLs    map[string]string
+	federationQueries int
 }
 
 func newMemoryDao() *memoryDao {
 	return &memoryDao{accounts: map[string]*PlatformServiceAccount{}, deleted: map[string]bool{}, owners: map[string][]PlatformServiceAccountOwner{}, gateways: map[string][]AccountGateway{}}
+}
+
+func (d *memoryDao) FederatedCredentials(_ context.Context, accountIDs ...string) (map[string][]FederatedCredential, error) {
+	d.federationQueries++
+	result := map[string][]FederatedCredential{}
+	for _, id := range accountIDs {
+		if credentials, ok := d.federated[id]; ok {
+			result[id] = append([]FederatedCredential(nil), credentials...)
+		}
+	}
+	return result, nil
+}
+
+func (d *memoryDao) RepositoryURLs(_ context.Context, repositoryIDs ...string) (map[string]string, error) {
+	d.federationQueries++
+	result := map[string]string{}
+	for _, id := range repositoryIDs {
+		if url, ok := d.repositoryURLs[id]; ok {
+			result[id] = url
+		}
+	}
+	return result, nil
 }
 
 func (d *memoryDao) NameExists(_ context.Context, name, exceptID string) (bool, error) {
