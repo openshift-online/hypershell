@@ -424,8 +424,10 @@ never in the repository, its GitHub secrets, logs, or a sandbox. The service
 account SHALL hold only `roles/aiplatform.user` on the Vertex project.
 Fullsend refuses to start a Vertex agent under GitHub Actions unless the
 runner process names a credential file. The workflow SHALL therefore set
-`GOOGLE_APPLICATION_CREDENTIALS` to the staged key for the `fullsend run`
-process only, and no harness SHALL reference that variable.
+`GOOGLE_APPLICATION_CREDENTIALS`, for the `fullsend run` process only, to a
+placeholder file that holds no credential (a JSON object with a `type` field
+only). It SHALL NOT point that variable at the staged key, and no harness SHALL
+reference that variable.
 
 #### Scenario: SDLC-HOST-09.03 -- Sandbox holds only a placeholder
 
