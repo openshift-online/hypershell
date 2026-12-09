@@ -115,6 +115,9 @@ type CISubjectPredicate struct {
 	Environment     string
 	Ref             string
 	RefProtected    bool
+	// WorkflowRef matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+	// The API server accepts it only for the github forge.
+	WorkflowRef string
 }
 
 // CIFederationSpec is the desired Keycloak state for one CITrust.
@@ -327,6 +330,9 @@ func subjectClaims(forge string, s CISubjectPredicate) []map[string]string {
 		add("environment", s.Environment)
 		if s.RefProtected {
 			add("ref_protected", "true")
+		}
+		if forge == "github" {
+			add("job_workflow_ref", s.WorkflowRef)
 		}
 	}
 	return claims

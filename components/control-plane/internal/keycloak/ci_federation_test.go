@@ -1019,3 +1019,29 @@ func assertClaim(t *testing.T, claims []map[string]string, key, value string) {
 	}
 	t.Errorf("claim %q not present in %v", key, claims)
 }
+
+// Verifies: PLAT-DATA-25.04 -- a github workflow_ref compiles to the
+// job_workflow_ref claim, and an unset workflow_ref adds no claim.
+func TestSubjectClaimsWorkflowRef(t *testing.T) {
+	ref := "acme/app/.github/workflows/ci.yml@refs/heads/main"
+	claims := subjectClaims("github", CISubjectPredicate{Repository: "acme/app", WorkflowRef: ref})
+	found := false
+	for _, c := range claims {
+		if c["key"] == "job_workflow_ref" {
+			found = c["value"] == ref
+		}
+	}
+	if !found {
+		t.Fatalf("github claims %v lack job_workflow_ref %q", claims, ref)
+	}
+	for _, c := range subjectClaims("github", CISubjectPredicate{Repository: "acme/app"}) {
+		if c["key"] == "job_workflow_ref" {
+			t.Fatalf("unset workflow_ref added a claim: %v", c)
+		}
+	}
+	for _, c := range subjectClaims("gitlab", CISubjectPredicate{ProjectPath: "acme/app", WorkflowRef: ref}) {
+		if c["key"] == "job_workflow_ref" {
+			t.Fatalf("gitlab predicate emitted job_workflow_ref: %v", c)
+		}
+	}
+}

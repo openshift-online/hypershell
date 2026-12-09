@@ -36,7 +36,10 @@ func Normalize(raw string) (string, error) {
 		}
 		host, path = u.Host, strings.TrimPrefix(u.Path, "/")
 	}
-	if host == "" || strings.ContainsAny(host, " \t") {
+	// A percent-encoded or dot-segment path, or a host with a trailing dot,
+	// would name one repository by a second spelling and defeat the unique
+	// URL and the self-trust path check, so those forms are refused.
+	if host == "" || strings.ContainsAny(host, " \t") || strings.HasSuffix(host, ".") || strings.Contains(raw, "%") {
 		return "", ErrInvalid
 	}
 	path = strings.TrimRight(path, "/")
@@ -46,7 +49,7 @@ func Normalize(raw string) (string, error) {
 		return "", ErrInvalid
 	}
 	for _, s := range segments {
-		if s == "" || strings.ContainsAny(s, " \t") {
+		if s == "" || s == "." || s == ".." || strings.ContainsAny(s, " \t\\") {
 			return "", ErrInvalid
 		}
 	}

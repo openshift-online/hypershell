@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -410,7 +411,9 @@ func (s *importService) Create(ctx context.Context, decl importDeclaration) (*Pl
 	account.ID = api.NewID()
 	account.KeycloakClientID = "hs-psa-" + account.ID
 	if err := s.svc.dao.Create(ctx, account); err != nil {
-		if taken, _ := s.svc.dao.NameExists(ctx, decl.Name, account.ID); taken {
+		// A failed insert aborts the request transaction, so the name
+		// conflict is read from the SQLSTATE, not from a second query.
+		if dberr.IsUniqueViolation(err) {
 			return nil, refuse(codes.AlreadyExists, ReasonNameTaken, "platform service account %q already exists", decl.Name)
 		}
 		return nil, importInternal()
@@ -438,7 +441,25 @@ func (s *importService) Create(ctx context.Context, decl importDeclaration) (*Pl
 		s.cleanupCreate(ctx, account, "create_incomplete")
 		return nil, problem
 	}
-	return s.reload(ctx, account.ID)
+	return s.settled(ctx, account)
+}
+
+// settled returns the account after a Keycloak change has been made. A
+// failed read must not fail the request: an error would roll back the
+// request transaction and lose the record of the Keycloak change, so the
+// in-memory account is returned instead, as the REST enable and disable do.
+func (s *importService) settled(ctx context.Context, account *PlatformServiceAccount) (*PlatformServiceAccount, *importError) {
+	stored, err := s.svc.dao.Get(ctx, account.ID)
+	if err != nil {
+		slog.ErrorContext(ctx, "imported account could not be reloaded", "service_account_id", account.ID, "error", err)
+		stored = account
+	}
+	page := []PlatformServiceAccount{*stored}
+	if err := s.data.attach(ctx, s.svc.dao, page); err != nil {
+		slog.ErrorContext(ctx, "imported account details could not be loaded", "service_account_id", account.ID, "error", err)
+		return stored, nil
+	}
+	return &page[0], nil
 }
 
 // cleanupCreate removes the Keycloak client and the record of a create that
@@ -449,7 +470,9 @@ func (s *importService) cleanupCreate(ctx context.Context, account *PlatformServ
 		// Keep the record in provisioning with the client UUID so
 		// reconciliation deletes the client.
 		account.LastError = &reason
-		_ = s.svc.dao.Update(ctx, account)
+		if err := s.svc.dao.Update(ctx, account); err != nil {
+			slog.ErrorContext(ctx, "imported platform service-account cleanup state could not be recorded", "service_account_id", account.ID, "error", err)
+		}
 		return
 	}
 	s.svc.abandon(ctx, account, reason)
@@ -677,5 +700,5 @@ func (s *importService) Disable(ctx context.Context, id string) (*PlatformServic
 	if err := s.svc.converge(ctx, account); err != nil {
 		slog.WarnContext(ctx, "Keycloak imported platform service-account disable is pending", "service_account_id", account.ID, "error", err)
 	}
-	return s.reload(ctx, account.ID)
+	return s.settled(ctx, account)
 }

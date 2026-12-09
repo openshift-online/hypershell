@@ -40,8 +40,9 @@ func migration() *gormigrate.Migration {
 // becomes nullable for imported accounts, and REST-created rows keep their
 // values. repository_id and ci_provider_id have no database foreign key so
 // that this plugin's migrations do not depend on the order of the
-// repositories and ciProviders plugin migrations; the import write path
-// checks both references in the same transaction.
+// repositories and ciProviders plugin migrations. The import write path
+// resolves both references before it writes, and the CIProvider delete is
+// refused while a federated credential references the provider.
 func migrationImportedAccounts() *gormigrate.Migration {
 	const accounts = "platform_service_accounts"
 	const creds = "platform_service_account_federated_credentials"

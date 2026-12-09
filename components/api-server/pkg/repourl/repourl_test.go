@@ -108,3 +108,35 @@ func TestPath(t *testing.T) {
 		}
 	}
 }
+
+// Verifies: PLAT-DATA-10 -- spellings that would alias another repository are
+// refused, and normalization is idempotent.
+func TestNormalizeRefusesAliasesAndIsIdempotent(t *testing.T) {
+	for _, raw := range []string{
+		"https://github.com/%61cme/app",
+		"https://github.com/acme/./app",
+		"https://github.com/acme/../app",
+		"https://github.com./acme/app",
+		"git@github.com.:acme/app",
+		"git@github.com:acme/%2e%2e/app",
+		`https://github.com/acme\app/x`,
+	} {
+		if got, err := Normalize(raw); err == nil {
+			t.Errorf("Normalize(%q) = %q, want ErrInvalid", raw, got)
+		}
+	}
+	for _, raw := range []string{
+		"https://GitHub.com/acme/app.git/",
+		"git@gitlab.example.com:group/sub/app.git",
+		"https://git.example.com:8443/acme/app",
+	} {
+		once, err := Normalize(raw)
+		if err != nil {
+			t.Fatalf("Normalize(%q): %v", raw, err)
+		}
+		twice, err := Normalize(once)
+		if err != nil || twice != once {
+			t.Errorf("Normalize(%q) = %q, not a fixed point (%q, %v)", raw, once, twice, err)
+		}
+	}
+}
