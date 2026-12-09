@@ -174,7 +174,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
 | `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
-| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 11 |
+| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 12 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
 

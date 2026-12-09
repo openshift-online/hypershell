@@ -4,7 +4,7 @@ agent: agents/update-openshell.md
 description: Bump pinned OpenShell gateway and console images to the latest stable releases; open a PR
 role: coder
 slug: fullsend-update-openshell
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:324161f53b592872fa1e94fefa69da220b19188c84d67ee64fc3ed5bcd3088be
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@sha256:b146eecf387b7abbf03741025f24e940df81d2517b4e99c0b096f75f79c07dec
 policy: policies/base.yaml
 providers:
   - vertex-ai
