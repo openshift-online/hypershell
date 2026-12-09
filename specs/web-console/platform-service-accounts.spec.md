@@ -1024,6 +1024,7 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
 - Status SHALL never be shown by color or icon alone.
 - Toasts SHALL use a live region and SHALL NOT take focus.
 - Form errors SHALL be associated with their fields, and the error summary SHALL link to the invalid fields.
+- A typeahead or menu inside a modal, such as the Person field of Add owner (WEB-PSA-19), SHALL keep its options reachable by assistive technologies and unclipped while the modal is open. An open modal hides the rest of the page from assistive technologies, so the options SHALL NOT render in that hidden content, and the modal's scrolling content SHALL NOT cut them off. `modalMenuAppendTo` from the gateway management UI package places such a menu next to the dialog, inside the modal.
 
 At narrow widths, the tables SHALL use the responsive table treatment with each row's action menu kept available, and commands and copyable values SHALL remain usable without page-level horizontal overflow (`foundations/responsive-behavior.md`).
 
@@ -1039,6 +1040,13 @@ At narrow widths, the tables SHALL use the responsive table treatment with each 
 - WHEN the user confirms, the API returns `204`, and the list refetch no longer returns `fleet-bot`
 - THEN focus SHALL move to the page heading
 - AND focus SHALL NOT be left on the document body
+
+#### Scenario: WEB-PSA-23.03 -- Owner candidates are reachable by assistive technologies
+
+- GIVEN the Add owner modal of `fleet-bot` is open
+- WHEN the user searches the Person field for `da` and the directory returns `Dana Diaz`
+- THEN `Dana Diaz` SHALL be exposed to assistive technologies as an option
+- AND a screen reader SHALL be able to reach and select it
 
 ---
 

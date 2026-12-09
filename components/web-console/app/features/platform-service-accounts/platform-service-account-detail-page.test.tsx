@@ -162,8 +162,9 @@ function renderPage(
 /**
  * Types into the Add owner typeahead and picks Dana Diaz. The directory search
  * is debounced by 250 ms and then fetched, so wait past the default timeout.
- * The option text is matched directly because the menu content is not always
- * exposed by role while the modal is open.
+ * The option is found by role, which skips content the open modal hides from
+ * assistive technologies (aria-hidden), so it must be reachable
+ * (WEB-PSA-23.03).
  */
 async function chooseDirectoryPerson(modal: HTMLElement) {
   await userEvent.type(
@@ -179,7 +180,11 @@ async function chooseDirectoryPerson(modal: HTMLElement) {
     { timeout: 3000 },
   );
   await userEvent.click(
-    await screen.findByText("Dana Diaz", undefined, { timeout: 3000 }),
+    await screen.findByRole(
+      "option",
+      { name: /Dana Diaz/u },
+      { timeout: 3000 },
+    ),
   );
 }
 
@@ -473,7 +478,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     ).toBeTruthy();
   });
 
-  // Verifies: WEB-PSA-19.01, WEB-PSA-21.01
+  // Verifies: WEB-PSA-19.01, WEB-PSA-21.01, WEB-PSA-23.03
   it("adds an owner by username and refreshes the owners", async () => {
     operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([
       { name: "Dana Diaz", username: "dana" },

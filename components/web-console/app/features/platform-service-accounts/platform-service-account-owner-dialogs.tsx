@@ -24,6 +24,7 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { TimesIcon } from "@patternfly/react-icons";
+import { modalMenuAppendTo } from "@openshift-online/hypershell-gateway-management-ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useIntl, type IntlShape } from "react-intl";
@@ -217,7 +218,14 @@ function DirectoryTypeahead({
               choose(value);
             }
           }}
-          popperProps={{ preventOverflow: true }}
+          // Rendered next to the dialog, where screen readers can reach the
+          // people it lists and the dialog does not clip them (WEB-PSA-23).
+          popperProps={{
+            appendTo: modalMenuAppendTo(
+              "platform-service-account-owner-person",
+            ),
+            preventOverflow: true,
+          }}
           selected={selected?.username}
           toggle={toggle}
           variant="typeahead"
