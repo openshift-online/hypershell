@@ -24,6 +24,10 @@ const (
 	platformTestUUID      = "platform-uuid"
 	platformTestSubject   = "platform-subject"
 	platformTestScopeID   = "scope-uuid"
+
+	platformTestProvisionerClientID = "provisioner"
+	platformTestProvisionerUUID     = "provisioner-uuid"
+	platformTestProvisionerSubject  = "provisioner-subject"
 )
 
 func TestProvisionPlatformServiceAccountCreatesLeastPrivilegeClientAndVerifiesToken(t *testing.T) {
@@ -240,13 +244,51 @@ func TestProvisionPlatformServiceAccountUsesDefaultLifetime(t *testing.T) {
 func TestProvisionPlatformServiceAccountFailsWithoutCreatorRealmRole(t *testing.T) {
 	fake := newPlatformKeycloak(t)
 	fake.realmRoles = map[string]string{"platform:admin": "admin-role-id"}
+	fake.provisionerRealmRoles = []string{"platform:admin"}
 	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
 	_, err := client.ProvisionPlatformServiceAccount(t.Context(), fake.spec())
-	if err == nil || !strings.Contains(err.Error(), "realm role gateway:creator does not exist") {
+	if err == nil || !strings.Contains(err.Error(), "realm role gateway:creator is neither offered for the management scope nor held by the provisioner client provisioner") {
 		t.Fatalf("ProvisionPlatformServiceAccount() error = %v, want a missing realm role error", err)
 	}
 	if fake.createdPayload != nil {
 		t.Error("client was created although the realm role is missing")
+	}
+}
+
+// RHBK 26.6 offers the provisioner client no roles for the management scope.
+// The role then comes from the provisioner's own service-account user, which
+// holds gateway:creator.
+func TestProvisionPlatformServiceAccountFindsCreatorRoleThroughTheProvisionerUser(t *testing.T) {
+	fake := newPlatformKeycloak(t)
+	fake.hideAvailableRoles = true
+	fake.provisionerRealmRoles = []string{"default-roles-realm", PlatformServiceAccountRole}
+	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
+	provisioned, err := client.ProvisionPlatformServiceAccount(t.Context(), fake.spec())
+	if err != nil {
+		t.Fatalf("ProvisionPlatformServiceAccount() error = %v", err)
+	}
+	if provisioned.ClientSecret == "" {
+		t.Error("no client secret returned")
+	}
+	if !slices.Equal(fake.scopeRealmRoles, []string{PlatformServiceAccountRole}) {
+		t.Errorf("management scope realm roles = %v, want only %s", fake.scopeRealmRoles, PlatformServiceAccountRole)
+	}
+	if !slices.Equal(fake.userRealmRoles, []string{PlatformServiceAccountRole}) {
+		t.Errorf("service-account realm roles = %v, want only %s", fake.userRealmRoles, PlatformServiceAccountRole)
+	}
+}
+
+func TestProvisionPlatformServiceAccountFailsWhenNeitherSourceHasTheCreatorRole(t *testing.T) {
+	fake := newPlatformKeycloak(t)
+	fake.hideAvailableRoles = true
+	fake.provisionerRealmRoles = []string{"default-roles-realm"}
+	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
+	_, err := client.ProvisionPlatformServiceAccount(t.Context(), fake.spec())
+	if err == nil || !strings.Contains(err.Error(), "neither offered for the management scope nor held by the provisioner client") {
+		t.Fatalf("ProvisionPlatformServiceAccount() error = %v, want a missing realm role error", err)
+	}
+	if fake.createdPayload != nil {
+		t.Error("client was created although the realm role was not found")
 	}
 }
 
@@ -559,6 +601,13 @@ type platformKeycloak struct {
 	extraAudience    string
 	unscopedAudience string
 	extraClaims      map[string]any
+
+	// hideAvailableRoles makes the available-roles list empty, like Keycloak
+	// without the v1 fine-grained admin permissions (RHBK 26.6).
+	hideAvailableRoles bool
+	// provisionerRealmRoles are the direct realm roles of the provisioner
+	// client's own service-account user.
+	provisionerRealmRoles []string
 }
 
 func newPlatformKeycloak(t *testing.T) *platformKeycloak {
@@ -643,6 +692,9 @@ func (f *platformKeycloak) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == scopePath+"/scope-mappings/realm/available" && r.Method == http.MethodGet:
 		available := []string{}
 		for name := range f.realmRoles {
+			if f.hideAvailableRoles {
+				break
+			}
 			if !slices.Contains(f.scopeRealmRoles, name) {
 				available = append(available, name)
 			}
@@ -729,6 +781,12 @@ func (f *platformKeycloak) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(f.scopeClientRoles, strings.TrimPrefix(path, scopePath+"/scope-mappings/clients/"))
 		w.WriteHeader(http.StatusNoContent)
 
+	case path == "/clients" && r.Method == http.MethodGet && r.URL.Query().Get("clientId") == platformTestProvisionerClientID:
+		_ = json.NewEncoder(w).Encode([]kcClient{{ID: platformTestProvisionerUUID, ClientID: platformTestProvisionerClientID}})
+	case path == "/clients/"+platformTestProvisionerUUID+"/service-account-user" && r.Method == http.MethodGet:
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": platformTestProvisionerSubject})
+	case path == "/users/"+platformTestProvisionerSubject+"/role-mappings/realm" && r.Method == http.MethodGet:
+		_ = json.NewEncoder(w).Encode(f.roles(f.provisionerRealmRoles))
 	case path == "/clients" && r.Method == http.MethodGet:
 		clients := []kcClient{}
 		if f.client != nil && (r.URL.Query().Get("clientId") == "" || r.URL.Query().Get("clientId") == f.client.ClientID) {
