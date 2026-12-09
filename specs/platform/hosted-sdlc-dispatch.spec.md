@@ -43,7 +43,7 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_AWS_REGION` | variable | no | `us-east-1` | Region of the credential secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
 | `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
-| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.11-rhaiv.0` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
+| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.11-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
 | `FULLSEND_API_URL` | variable | no | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the run's gateway (SDLC-HOST-08) |
 | `FULLSEND_KEYCLOAK_URL` | variable | no | `https://keycloak.hyp0.infra.hypershell.app` | Platform Keycloak that exchanges the job's GitHub OIDC token (SDLC-HOST-08) |
 | `FULLSEND_REALM` | variable | no | `hypershell` | Keycloak realm of the token exchange |
