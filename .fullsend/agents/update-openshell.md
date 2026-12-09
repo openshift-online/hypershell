@@ -814,10 +814,16 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
   `make check` pass.
   - **Target held back on purpose.** `v0.1.12-rhaiv.0` was tagged the same day,
     with all four images on Quay. This run pinned rhaiv.2 to keep the bump small
-    and to try `test-openshell-upgrade` on it. v0.1.12 has upgrade notes
-    that need a decision (gateway and supervisor must move together, route
-    reports replace serving leases with rollback limits, `gateway.d/` drop-in
-    configs merge automatically); give it its own PR.
+    and to try `test-openshell-upgrade` on it. v0.1.12-rhaiv.0 carries
+    upstream #6183 (route reports replace serving leases; upgrade gateway and
+    supervisor together; rollback limits), so it gets its own PR.
+  - **NVIDIA release notes overstate a midstream bump.** The midstream merges
+    upstream `main` continuously, so a feature listed in NVIDIA's v0.1.12 notes
+    can already be in a v0.1.11 rhaiv tag. Here #5489 (`gateway.d/` drop-ins),
+    #4964 (discovery certificates) and #4963 (service auth) were already in
+    rhaiv.2; only #6183 was new in v0.1.12-rhaiv.0. Before calling a release
+    note new, check that its PR is not in the current tag:
+    `git log --oneline <CURRENT_TAG> | grep '(#<PR>)'` in the scratch clone.
   - **No contract surface touched.** The proto, `deploy/helm`, migrations and
     `routes.rs` diffs are empty, and the vendored chart came out byte-identical.
     All three `charts/patches/` applied. `OPENSHELL_SANDBOX_IMAGE` unchanged.
