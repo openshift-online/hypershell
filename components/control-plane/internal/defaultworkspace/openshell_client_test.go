@@ -174,3 +174,51 @@ func TestGRPCOpenShellClientRedialsWhenClientCertificateRotates(t *testing.T) {
 		t.Fatalf("replaced connection state = %v, want %v", state, connectivity.Shutdown)
 	}
 }
+
+func TestGRPCOpenShellClientCloseShutsDownSharedConnections(t *testing.T) {
+	client := NewGRPCOpenShellClient(fake.NewSimpleClientset())
+	public := GatewayTarget{Endpoint: "https://gw-1.apps.aws.example.com", Namespace: "gateway-namespace", Public: true}
+	plain := GatewayTarget{Endpoint: "http://openshell-gateway.gateway-namespace.svc.cluster.local:8080", Namespace: "gateway-namespace"}
+
+	publicConn, err := client.connection(t.Context(), public)
+	if err != nil {
+		t.Fatalf("connection(public) error = %v", err)
+	}
+	again, err := client.connection(t.Context(), public)
+	if err != nil || again != publicConn {
+		t.Fatalf("connection(public) did not reuse the shared connection: err = %v", err)
+	}
+	plainConn, err := client.connection(t.Context(), plain)
+	if err != nil {
+		t.Fatalf("connection(plain) error = %v", err)
+	}
+
+	client.Close()
+	for name, conn := range map[string]interface{ GetState() connectivity.State }{"public": publicConn, "plain": plainConn} {
+		if state := conn.GetState(); state != connectivity.Shutdown {
+			t.Fatalf("%s connection state after Close = %v, want %v", name, state, connectivity.Shutdown)
+		}
+	}
+}
+
+func TestGRPCOpenShellClientCallsFailWithoutDialingOnBadTarget(t *testing.T) {
+	client := NewGRPCOpenShellClient(fake.NewSimpleClientset())
+	t.Cleanup(client.Close)
+	invalid := GatewayTarget{Endpoint: "://", Namespace: "gateway-namespace"}
+	missingSecret := GatewayTarget{Endpoint: clusterLocalGatewayEndpoint("gateway-namespace"), Namespace: "gateway-namespace"}
+
+	for name, gateway := range map[string]GatewayTarget{"invalid endpoint": invalid, "missing TLS secret": missingSecret} {
+		if err := client.AddMember(t.Context(), gateway, "token", "subject", "user"); err == nil {
+			t.Fatalf("%s: AddMember() error = nil", name)
+		}
+		if _, err := client.HasWorkspaceMember(t.Context(), gateway, "token", "default", "subject"); err == nil {
+			t.Fatalf("%s: HasWorkspaceMember() error = nil", name)
+		}
+		if _, err := client.ListWorkspaceVisibility(t.Context(), gateway, "token"); err == nil {
+			t.Fatalf("%s: ListWorkspaceVisibility() error = nil", name)
+		}
+	}
+	if got := len(client.conns); got != 0 {
+		t.Fatalf("client kept %d connections after failed target resolution, want 0", got)
+	}
+}
