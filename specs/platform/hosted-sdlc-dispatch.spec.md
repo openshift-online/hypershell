@@ -287,13 +287,24 @@ only to read the secrets under `FULLSEND_AWS_SECRET_PREFIX`. The workflow
 uses the installation token as the run's `GH_TOKEN`,
 for both the host-side pre/post scripts and the sandbox's GitHub provider. A
 role's token SHALL NOT be passed to a harness of a different role. Private keys
-SHALL stay on the runner and never enter a sandbox.
+SHALL stay on the runner and the run's gateway (as refresh material) and SHALL
+never enter a sandbox.
 
 The role identity SHALL remain usable for the whole harness timeout, even
 though an installation token expires after one hour. Before the current token
-expires, the workflow SHALL mint a replacement. It SHALL update the sandbox's
-GitHub provider credential on the run's gateway, and the token file named by
-`FULLSEND_GH_TOKEN_FILE`. The pre/post scripts SHALL prefer a non-empty token
+expires, the workflow SHALL mint a replacement for the token file named by
+`FULLSEND_GH_TOKEN_FILE`. A running sandbox does not pick up a provider
+credential that is overwritten later, so the sandbox's GitHub provider SHALL be
+refreshed by the gateway itself: the run's `hypershell-github` provider
+(`.fullsend/profiles/hypershell-github.yaml`) uses OpenShell's
+`github-app-installation` refresh, with the role App's client ID, installation
+ID, this repository's ID, and the App's permissions as material and the App
+private key as secret material, given to `openshell` only through the
+environment. Before each agent, the workflow SHALL configure that provider for
+the agent's role and wait until the gateway reports the token refreshed. Hosted
+runs SHALL use a copy of `.fullsend` whose harnesses use `hypershell-github`
+instead of the built-in `github` provider; the canonical harnesses, and local
+runs, keep the built-in provider. The pre/post scripts SHALL prefer a non-empty token
 file over the `GH_TOKEN` they inherited. When the variable is unset (local
 dispatch), the scripts SHALL use `GH_TOKEN` unchanged.
 
@@ -325,6 +336,14 @@ pull request's author.
 - GIVEN a `code-implementation` run that lasts 90 minutes
 - WHEN the agent pushes after 80 minutes and the post-script then applies `agent/reviewable-code`
 - THEN both SHALL succeed with renewed `CODER` tokens
+
+#### Scenario: SDLC-HOST-07.05 -- Gateway refresh for the sandbox's GitHub token
+
+- GIVEN a hosted run of `code-implementation`
+- WHEN the workflow prepares the run
+- THEN the hosted harness copy SHALL use the `hypershell-github` provider and the canonical harness SHALL be unchanged
+- AND `openshell provider refresh status hypershell-github` SHALL report `GH_TOKEN` with strategy `github_app_installation` and status `refreshed`
+- AND neither the App private key nor an installation token SHALL appear on a command line
 
 #### Scenario: SDLC-HOST-07.04 -- Keys are unreachable from other branches
 
@@ -369,6 +388,13 @@ When the broker refuses a token request with `403`, the workflow SHALL fail
 the run before it creates a gateway, and SHALL report that the account is
 disabled or does not trust the run. The workflow SHALL NOT send a CI token to a
 Keycloak token endpoint (PLAT-CITR-22).
+
+Every token request the workflow makes for gateway creation and teardown (the
+GitHub OIDC token and the exchange) SHALL retry transient failures (a network
+error, HTTP 5xx, or HTTP 429) with exponential backoff, at most 5 attempts in
+total, with a per-request timeout. A 4xx answer is a denial: the workflow SHALL
+NOT retry it, and SHALL report the error code and description without any
+token.
 
 #### Scenario: SDLC-HOST-08.01 -- Gateway removed after failure
 
@@ -424,8 +450,10 @@ never in the repository, its GitHub secrets, logs, or a sandbox. The service
 account SHALL hold only `roles/aiplatform.user` on the Vertex project.
 Fullsend refuses to start a Vertex agent under GitHub Actions unless the
 runner process names a credential file. The workflow SHALL therefore set
-`GOOGLE_APPLICATION_CREDENTIALS` to the staged key for the `fullsend run`
-process only, and no harness SHALL reference that variable.
+`GOOGLE_APPLICATION_CREDENTIALS`, for the `fullsend run` process only, to a
+placeholder file that holds no credential (a JSON object with a `type` field
+only). It SHALL NOT point that variable at the staged key, and no harness SHALL
+reference that variable.
 
 #### Scenario: SDLC-HOST-09.03 -- Sandbox holds only a placeholder
 

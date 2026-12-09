@@ -28,6 +28,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
+| `API-DBP` | `platform/api-server-database-pool.spec.md` | 3 |
 | `API-OBS` | `platform/api-server-observability.spec.md` | 13 |
 
 ### CICD
