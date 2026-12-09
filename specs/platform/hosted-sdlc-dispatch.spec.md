@@ -370,6 +370,13 @@ the run before it creates a gateway, and SHALL report that the account is
 disabled or does not trust the run. The workflow SHALL NOT send a CI token to a
 Keycloak token endpoint (PLAT-CITR-22).
 
+Every token request the workflow makes for gateway creation and teardown (the
+GitHub OIDC token and the exchange) SHALL retry transient failures (a network
+error, HTTP 5xx, or HTTP 429) with exponential backoff, at most 5 attempts in
+total, with a per-request timeout. A 4xx answer is a denial: the workflow SHALL
+NOT retry it, and SHALL report the error code and description without any
+token.
+
 #### Scenario: SDLC-HOST-08.01 -- Gateway removed after failure
 
 - GIVEN a run whose agent fails
