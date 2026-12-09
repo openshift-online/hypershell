@@ -292,6 +292,34 @@ func TestProvisionPlatformServiceAccountFailsWhenNeitherSourceHasTheCreatorRole(
 	}
 }
 
+func TestProvisionPlatformServiceAccountFailsWhenTheProvisionerClientIsNotFound(t *testing.T) {
+	fake := newPlatformKeycloak(t)
+	fake.hideAvailableRoles = true
+	fake.provisionerMissing = true
+	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
+	_, err := client.ProvisionPlatformServiceAccount(t.Context(), fake.spec())
+	if err == nil || !strings.Contains(err.Error(), "neither offered for the management scope nor held by the provisioner client") {
+		t.Fatalf("ProvisionPlatformServiceAccount() error = %v, want a missing realm role error", err)
+	}
+	if fake.createdPayload != nil {
+		t.Error("client was created although the realm role was not found")
+	}
+}
+
+func TestProvisionPlatformServiceAccountReportsAFailedProvisionerRoleRead(t *testing.T) {
+	fake := newPlatformKeycloak(t)
+	fake.hideAvailableRoles = true
+	fake.provisionerRolesStatus = http.StatusForbidden
+	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
+	_, err := client.ProvisionPlatformServiceAccount(t.Context(), fake.spec())
+	if err == nil || !strings.Contains(err.Error(), "list provisioner realm roles") {
+		t.Fatalf("ProvisionPlatformServiceAccount() error = %v, want the provisioner role read error", err)
+	}
+	if fake.createdPayload != nil {
+		t.Error("client was created although the role read failed")
+	}
+}
+
 func TestManagementScopeIsCreatedOnceAndConvergedOnLaterProvisions(t *testing.T) {
 	fake := newPlatformKeycloak(t)
 	client := NewClient(fake.server.URL, "realm", "provisioner", "admin-secret")
@@ -608,6 +636,11 @@ type platformKeycloak struct {
 	// provisionerRealmRoles are the direct realm roles of the provisioner
 	// client's own service-account user.
 	provisionerRealmRoles []string
+	// provisionerMissing hides the provisioner client from a clientId lookup.
+	provisionerMissing bool
+	// provisionerRolesStatus, when set, is the status of the provisioner
+	// user's realm role-mappings read.
+	provisionerRolesStatus int
 }
 
 func newPlatformKeycloak(t *testing.T) *platformKeycloak {
@@ -782,10 +815,18 @@ func (f *platformKeycloak) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 
 	case path == "/clients" && r.Method == http.MethodGet && r.URL.Query().Get("clientId") == platformTestProvisionerClientID:
-		_ = json.NewEncoder(w).Encode([]kcClient{{ID: platformTestProvisionerUUID, ClientID: platformTestProvisionerClientID}})
+		clients := []kcClient{}
+		if !f.provisionerMissing {
+			clients = append(clients, kcClient{ID: platformTestProvisionerUUID, ClientID: platformTestProvisionerClientID})
+		}
+		_ = json.NewEncoder(w).Encode(clients)
 	case path == "/clients/"+platformTestProvisionerUUID+"/service-account-user" && r.Method == http.MethodGet:
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": platformTestProvisionerSubject})
 	case path == "/users/"+platformTestProvisionerSubject+"/role-mappings/realm" && r.Method == http.MethodGet:
+		if f.provisionerRolesStatus != 0 {
+			w.WriteHeader(f.provisionerRolesStatus)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(f.roles(f.provisionerRealmRoles))
 	case path == "/clients" && r.Method == http.MethodGet:
 		clients := []kcClient{}
