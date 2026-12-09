@@ -2547,6 +2547,9 @@ forge:
 
 An import-marked delete SHALL be authorized only for an account owned by the same
 `Repository`, and SHALL keep the sole-gateway-ownership refusal of PLAT-PSA-13.
+`platform/platform-service-accounts.spec.md` PLAT-PSA-28 defines the methods of
+`PlatformServiceAccountService`, the order of these checks, and the gRPC code and
+`ErrorInfo` reason of each refusal.
 
 The import identity SHALL NOT gain any other PlatformServiceAccount authority: it SHALL
 NOT regenerate a secret, manage owners over REST, or write an account that is not
