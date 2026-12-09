@@ -248,7 +248,8 @@ reconcile queue SHALL retry a failed delete indefinitely with bounded backoff,
 and pending delete retries SHALL survive a watch reconnect. A delete SHALL win
 event coalescing: a non-delete event SHALL NOT overwrite or resurrect a pending
 delete, and after a successful delete a tombstone SHALL prevent a stale inventory
-snapshot from re-provisioning the gone Gateway. Because the delete event carries
+snapshot from re-provisioning the gone Gateway, until a restore reactivates it
+(GTW-DEL-12). Because the delete event carries
 the resource snapshot, teardown SHALL be possible after a control-plane restart
 with no in-memory state.
 
@@ -503,6 +504,25 @@ write-back for that Gateway SHALL NOT create one (PLAT-PGP-22).
 - WHEN the first Gateway is deleted
 - THEN both of its rollout entries SHALL be deleted
 - AND the second Gateway's rollout entry SHALL remain
+
+### Requirement: GTW-DEL-12 -- A Restored Gateway Supersedes Its Tombstone
+
+A gateway reactivated by a restore
+([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md) GTW-BKP-11)
+SHALL start a new lifecycle under the same ID. The control plane SHALL treat the
+reactivation event as superseding that gateway's delete tombstone (GTW-DEL-05), and
+SHALL provision the gateway after the restore's pre-provisioning steps complete
+(GTW-BKP-11, provisioning hold). A stale inventory snapshot or event from before the
+deletion SHALL still not re-provision a gateway that has not been reactivated.
+
+#### Scenario: GTW-DEL-12.01 -- Reactivated gateway is provisioned despite its tombstone
+
+- GIVEN a controller that holds a delete tombstone for gateway G
+- WHEN the API server reactivates G for a restore and emits its event
+- THEN the controller SHALL provision G after the restore's pre-provisioning steps complete
+- AND it SHALL keep blocking stale pre-deletion events for any gateway that was not reactivated
+
+---
 
 ## Design Decisions
 

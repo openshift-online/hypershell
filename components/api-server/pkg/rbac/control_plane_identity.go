@@ -101,3 +101,15 @@ func subjectFromVerifiedToken(ctx context.Context) string {
 	sub, _ := claims["sub"].(string)
 	return sub
 }
+
+// CallerSubject returns the verified JWT "sub" of the caller. A verified token
+// without a sub claim falls back to the authenticated username, so the record
+// is still attributable; it is "" only for an unauthenticated request.
+// GatewayBackup and GatewayRestore record it as created_by
+// (gateway-backup-restore.spec.md GTW-BKP-01, GTW-BKP-02, GTW-BKP-16).
+func CallerSubject(ctx context.Context) string {
+	if sub := subjectFromVerifiedToken(ctx); sub != "" {
+		return sub
+	}
+	return auth.GetUsernameFromContext(ctx)
+}

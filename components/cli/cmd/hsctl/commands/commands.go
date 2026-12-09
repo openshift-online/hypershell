@@ -33,6 +33,7 @@ import (
 	listplatformserviceaccountgateways "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccountGateways"
 	listplatformserviceaccountowners "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccountOwners"
 	listserviceaccounts "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/serviceAccounts"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/rebuild"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/regenerate"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/revoke"
 	secretsource "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/secretSource"
@@ -123,6 +124,7 @@ func addSharedCommands(root *cobra.Command) {
 	root.AddCommand(connect.Cmd)
 	root.AddCommand(disable.Cmd)
 	root.AddCommand(enable.Cmd)
+	root.AddCommand(rebuild.Cmd)
 	root.AddCommand(secretsource.Cmd)
 }
 

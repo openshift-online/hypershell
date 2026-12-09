@@ -88,8 +88,33 @@ patches:
                   # creating it (managed-cluster-registration.spec.md).
                   - name: HYPERSHELL_MANAGED_CLUSTER_NAME
                     value: "local-kind"
+                  # purpose/gateway-backup: this controller has a backup store
+                  # (below); the controller refuses to start when the label and
+                  # the backup settings disagree (GTW-BKP-04).
                   - name: HYPERSHELL_MANAGED_CLUSTER_CAPABILITIES
-                    value: "provider/kind,network/public,environment/kind"
+                    value: "provider/kind,network/public,environment/kind,purpose/gateway-backup"
+                  # Gateway backup and restore (GTW-BKP-04, GTW-BKP-18): the
+                  # stand-in S3 store and the hypershell-backup-store,
+                  # hypershell-backup-kek and hypershell-backup-agent-kek
+                  # Secrets come from scripts/kind/gateway-backup.sh, run by
+                  # up.sh before this overlay is applied.
+                  - name: HYPERSHELL_BACKUP_STORE_BUCKET
+                    value: "hypershell-backups"
+                  - name: HYPERSHELL_BACKUP_STORE_ENDPOINT
+                    value: "http://s3.backup-store.svc.cluster.local:9000"
+                  - name: HYPERSHELL_BACKUP_STORE_REGION
+                    value: "us-east-1"
+                  # Local and test only: KEKs from Secrets, not Key Protect.
+                  - name: HYPERSHELL_BACKUP_KEK_PROVIDER
+                    value: "secret"
+                  # The backup agent's NetworkPolicy matches addresses, and the
+                  # store is in-cluster: Kind's default Service CIDR (the store's
+                  # ClusterIP) and Pod CIDR (the store Pod, which the policy sees
+                  # after the Service is resolved). Same defaults as
+                  # --audit-trusted-proxies below; deploy/kind/kind-config.yaml
+                  # does not change them.
+                  - name: HYPERSHELL_BACKUP_AGENT_EGRESS_CIDRS
+                    value: "10.96.0.0/12,10.244.0.0/16"
                   - name: OIDC_ISSUER
                     value: "http://keycloak-service.keycloak.svc.cluster.local:8080/realms/hypershell"
                   - name: OIDC_CLIENT_ID

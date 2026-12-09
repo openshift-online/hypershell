@@ -30,6 +30,12 @@ const (
 	listRoleBindingsMethod   = "/hypershell.v1.RoleBindingService/ListRoleBindings"
 	watchAgentRuntimesMethod = "/hypershell.v1.AgentRuntimeService/WatchAgentRuntimes"
 	listAgentRuntimesMethod  = "/hypershell.v1.AgentRuntimeService/ListAgentRuntimes"
+	// GatewayBackups and GatewayRestores are bound to the caller's own cluster
+	// (gateway-backup-restore.spec.md GTW-BKP-03, SEC-RBAC-38).
+	watchGatewayBackupsMethod  = "/hypershell.v1.GatewayBackupService/WatchGatewayBackups"
+	listGatewayBackupsMethod   = "/hypershell.v1.GatewayBackupService/ListGatewayBackups"
+	watchGatewayRestoresMethod = "/hypershell.v1.GatewayRestoreService/WatchGatewayRestores"
+	listGatewayRestoresMethod  = "/hypershell.v1.GatewayRestoreService/ListGatewayRestores"
 )
 
 // RegisteredClusterResolver maps an OIDC subject to the id of the ManagedCluster
@@ -56,7 +62,8 @@ type repositoryScopedRequest interface {
 func isClusterBoundMethod(fullMethod string) bool {
 	switch fullMethod {
 	case watchGatewaysMethod, listGatewaysMethod, watchRoleBindingsMethod, listRoleBindingsMethod,
-		watchAgentRuntimesMethod, listAgentRuntimesMethod:
+		watchAgentRuntimesMethod, listAgentRuntimesMethod,
+		watchGatewayBackupsMethod, listGatewayBackupsMethod, watchGatewayRestoresMethod, listGatewayRestoresMethod:
 		return true
 	}
 	return false

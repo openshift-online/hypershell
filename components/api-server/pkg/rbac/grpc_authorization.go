@@ -47,7 +47,25 @@ type GatewayClusterResolver interface {
 	// authorized only when the referenced gateway belongs to the writing control
 	// plane's cluster. found is false when the trust or its gateway does not exist.
 	CITrustGatewayClusterID(ctx context.Context, ciTrustID string) (clusterID string, found bool, err error)
+	// GatewayBackupCluster returns the cluster_id and phase of the live
+	// GatewayBackup with this id; found is false for an unknown id. It backs the
+	// own-cluster gate on the control plane's backup reads and writes
+	// (SEC-RBAC-38).
+	GatewayBackupCluster(ctx context.Context, backupID string) (clusterID, phase string, found bool, err error)
+	// GatewayRestoreCluster returns the cluster_id and phase of the live
+	// GatewayRestore with this id; found is false for an unknown id. It backs the
+	// own-cluster and phase gates on the control plane's restore reads and writes
+	// (SEC-RBAC-38).
+	GatewayRestoreCluster(ctx context.Context, restoreID string) (clusterID, phase string, found bool, err error)
 }
+
+// restorePhaseRestoring is the GatewayRestore phase in which the control plane
+// may reactivate the gateway and restore its service accounts (GTW-BKP-11).
+const restorePhaseRestoring = "Restoring"
+
+// backupPhaseRunning is the GatewayBackup phase in which the control plane may
+// read the backup's API-owned items (SEC-RBAC-38).
+const backupPhaseRunning = "Running"
 
 const hypershellGRPCPrefix = "/hypershell.v1."
 
@@ -333,6 +351,10 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 			return nil
 		}
 		return denied()
+	case "GatewayBackupService":
+		return authorizeControlPlaneBackupGRPC(ctx, clusterID, method, req, gateways)
+	case "GatewayRestoreService":
+		return authorizeControlPlaneRestoreGRPC(ctx, clusterID, method, req, gateways)
 	case "PolicyAuditFindingService":
 		// Interceptor findings the control plane accepted after TokenReview and the
 		// namespace check are forwarded under its registered identity (SEC-RBAC-32).
@@ -353,6 +375,123 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		return denied()
 	}
 	return denied()
+}
+
+// authorizeControlPlaneBackupGRPC holds a control plane to the GatewayBackups of
+// its own cluster (SEC-RBAC-38). List and watch are bound to its own cluster_id
+// by the caller binding (cluster_binding.go); a get of another cluster's backup
+// is NOT_FOUND; the status write-back needs an own-cluster backup, and the
+// snapshot read an own-cluster backup in phase Running. Create and delete do not
+// exist over gRPC.
+func authorizeControlPlaneBackupGRPC(ctx context.Context, clusterID, method string, req interface{}, gateways GatewayClusterResolver) error {
+	switch method {
+	case "ListGatewayBackups", "WatchGatewayBackups":
+		return nil
+	case "GetGatewayBackup":
+		r, ok := req.(*pb.GetGatewayBackupRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireBackupOnCluster(ctx, gateways, r.GetId(), clusterID, "", notFound)
+	case "UpdateGatewayBackupStatus":
+		r, ok := req.(*pb.UpdateGatewayBackupStatusRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireBackupOnCluster(ctx, gateways, r.GetId(), clusterID, "", denied)
+	case "GetGatewayBackupSnapshot":
+		r, ok := req.(*pb.GetGatewayBackupSnapshotRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireBackupOnCluster(ctx, gateways, r.GetBackupId(), clusterID, backupPhaseRunning, denied)
+	}
+	return denied()
+}
+
+// authorizeControlPlaneRestoreGRPC holds a control plane to the GatewayRestores
+// whose destination is its own cluster (SEC-RBAC-38). For the status
+// write-back this interceptor checks only the cluster; the gatewayRestores
+// service then accepts only the allowed phase transitions under the restore's
+// row lock and keeps a finished restore frozen. Reactivation and the
+// service-account restore steps are authorized only while the restore is
+// Restoring, so a finished or failed restore cannot be used to undelete a
+// gateway or rewrite its grants.
+func authorizeControlPlaneRestoreGRPC(ctx context.Context, clusterID, method string, req interface{}, gateways GatewayClusterResolver) error {
+	switch method {
+	case "ListGatewayRestores", "WatchGatewayRestores":
+		return nil
+	case "GetGatewayRestore":
+		r, ok := req.(*pb.GetGatewayRestoreRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireRestoreOnCluster(ctx, gateways, r.GetId(), clusterID, "", notFound)
+	case "UpdateGatewayRestoreStatus":
+		r, ok := req.(*pb.UpdateGatewayRestoreStatusRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireRestoreOnCluster(ctx, gateways, r.GetId(), clusterID, "", denied)
+	case "ReactivateGateway":
+		r, ok := req.(*pb.ReactivateGatewayRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireRestoreOnCluster(ctx, gateways, r.GetRestoreId(), clusterID, restorePhaseRestoring, denied)
+	case "RestoreServiceAccountClients":
+		r, ok := req.(*pb.RestoreServiceAccountClientsRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireRestoreOnCluster(ctx, gateways, r.GetRestoreId(), clusterID, restorePhaseRestoring, denied)
+	case "CompleteRestoredServiceAccounts":
+		r, ok := req.(*pb.CompleteRestoredServiceAccountsRequest)
+		if !ok {
+			return unexpectedRequest()
+		}
+		return requireRestoreOnCluster(ctx, gateways, r.GetRestoreId(), clusterID, restorePhaseRestoring, denied)
+	}
+	return denied()
+}
+
+// requireBackupOnCluster authorizes a control-plane call on a GatewayBackup only
+// when the backup is live, its cluster_id is clusterID, and, when phase is set,
+// it is in that phase. A resolver error is Unavailable (retryable), never a
+// grant.
+func requireBackupOnCluster(ctx context.Context, gateways GatewayClusterResolver, backupID, clusterID, phase string, deny func() error) error {
+	if gateways == nil {
+		return status.Error(codes.Unavailable, "backup registry unavailable; cannot verify the backup's cluster")
+	}
+	if backupID == "" {
+		return status.Error(codes.InvalidArgument, "id is required")
+	}
+	owner, current, found, err := gateways.GatewayBackupCluster(ctx, backupID)
+	if err != nil {
+		return status.Error(codes.Unavailable, "backup lookup failed; cannot verify the backup's cluster")
+	}
+	if !found || owner != clusterID || (phase != "" && current != phase) {
+		return deny()
+	}
+	return nil
+}
+
+// requireRestoreOnCluster is requireBackupOnCluster for a GatewayRestore.
+func requireRestoreOnCluster(ctx context.Context, gateways GatewayClusterResolver, restoreID, clusterID, phase string, deny func() error) error {
+	if gateways == nil {
+		return status.Error(codes.Unavailable, "restore registry unavailable; cannot verify the restore's cluster")
+	}
+	if restoreID == "" {
+		return status.Error(codes.InvalidArgument, "restore id is required")
+	}
+	owner, current, found, err := gateways.GatewayRestoreCluster(ctx, restoreID)
+	if err != nil {
+		return status.Error(codes.Unavailable, "restore lookup failed; cannot verify the restore's cluster")
+	}
+	if !found || owner != clusterID || (phase != "" && current != phase) {
+		return deny()
+	}
+	return nil
 }
 
 // ciTrustUpdateChangesSpec reports whether an UpdateCITrust request changes any
@@ -531,6 +670,18 @@ func authorizeUserGRPC(fullMethod string, req interface{}, bindings []BindingSum
 		// policy administration role. The status write-back is control-plane only.
 		if isReadMethodName(method) {
 			return allowIf(CanAdministerPlatformPolicies(bindings))
+		}
+		return denied()
+	case "GatewayBackupService", "GatewayRestoreService":
+		// Backups and restores are authored over REST by platform:admin
+		// (SEC-RBAC-38). Their gRPC record reads are unfiltered by caller, so only
+		// platform:admin may use them. The snapshot read and every write are the
+		// control plane's alone.
+		if method == "GetGatewayBackupSnapshot" {
+			return denied()
+		}
+		if isReadMethodName(method) {
+			return allowIf(hasPlatformAdmin(bindings))
 		}
 		return denied()
 	case "PolicyAuditFindingService":

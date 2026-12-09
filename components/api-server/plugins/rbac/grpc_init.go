@@ -7,6 +7,8 @@ import (
 
 	pkgrbac "github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayBackups"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayRestores"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
@@ -134,6 +136,42 @@ func (r gatewayClusterResolver) CITrustGatewayClusterID(ctx context.Context, ciT
 		return "", false, svcErr
 	}
 	return gateway.ClusterId, true, nil
+}
+
+// GatewayBackupCluster resolves a live GatewayBackup to its cluster and phase
+// for the control plane's own-cluster gate (SEC-RBAC-38). An unknown id reports
+// found=false.
+func (r gatewayClusterResolver) GatewayBackupCluster(ctx context.Context, backupID string) (string, string, bool, error) {
+	svc := gatewayBackups.Service(r.envServices)
+	if svc == nil {
+		return "", "", false, fmt.Errorf("gateway backup service is not available")
+	}
+	backup, svcErr := svc.Get(ctx, backupID)
+	if svcErr != nil {
+		if svcErr.Is404() {
+			return "", "", false, nil
+		}
+		return "", "", false, svcErr
+	}
+	return backup.ClusterID, backup.Phase, true, nil
+}
+
+// GatewayRestoreCluster resolves a live GatewayRestore to its destination
+// cluster and phase for the control plane's own-cluster and phase gates
+// (SEC-RBAC-38). An unknown id reports found=false.
+func (r gatewayClusterResolver) GatewayRestoreCluster(ctx context.Context, restoreID string) (string, string, bool, error) {
+	svc := gatewayRestores.Service(r.envServices)
+	if svc == nil {
+		return "", "", false, fmt.Errorf("gateway restore service is not available")
+	}
+	restore, svcErr := svc.Get(ctx, restoreID)
+	if svcErr != nil {
+		if svcErr.Is404() {
+			return "", "", false, nil
+		}
+		return "", "", false, svcErr
+	}
+	return restore.ClusterID, restore.Phase, true, nil
 }
 
 // repositoryImportResolver adapts the repositories service to the import write

@@ -23,7 +23,7 @@ func subcommand(parent *cobra.Command, name string) *cobra.Command {
 // generated command tree; the generator never rewrites them, so guard them.
 func TestCommandTree(t *testing.T) {
 	for _, path := range [][]string{
-		{"tui"}, {"login"}, {"logout"}, {"whoami"}, {"apply"}, {"revoke", "serviceAccount"},
+		{"tui"}, {"login"}, {"logout"}, {"whoami"}, {"apply"}, {"revoke", "serviceAccount"}, {"rebuild", "gatewayRestore"},
 		{"create", "gateway"}, {"get", "gateway"}, {"list", "gateways"},
 		{"update", "gateway"}, {"update", "managedCluster"},
 		{"delete", "gateway"}, {"delete", "managedCluster"}, {"delete", "roleBinding"}, {"delete", "sandboxTemplate"},

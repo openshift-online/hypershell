@@ -865,6 +865,34 @@ suites (`make e2e`, `make e2e-performance`), which run against Kind or an
 existing OpenShift cluster. Origin pull-request OpenShift e2e is the
 ephemeral PR environment described below.
 
+#### Gateway backup and restore
+
+`make kind-up` also sets up gateway backup and restore
+(`specs/platform/gateway-backup-restore.spec.md`, GTW-BKP-18):
+`scripts/kind/gateway-backup.sh` runs a stand-in S3 store (Versity S3 Gateway,
+namespace `backup-store`, bucket `hypershell-backups`), creates the controller's
+`hypershell-backup-store`, `hypershell-backup-kek` and
+`hypershell-backup-agent-kek` Secrets (generated once, never committed), and
+applies the backup agent admission policy. `scripts/cluster/vault.sh` creates
+the `openshell-gateway-backup` Vault role, and the Kind controller advertises
+`purpose/gateway-backup`. Backups are lost when the store pod restarts.
+
+Run the backup and restore end-to-end step (P2.14, long mode) on its own:
+
+```bash
+E2E_INFRA_DRIVER=kind E2E_KUBECONTEXT=kind-hypershell-dev make e2e E2E_RUN='Phase-P2/P2\.14'
+```
+
+The `Phase-P2/` prefix keeps the run from provisioning the primary gateway. When
+`make kind-up` ran without sudo, the ingress is on the cloud-provider-kind host
+port instead of 443: also set `E2E_KIND_INGRESS_ADDR=127.0.0.1:<port>` and
+`E2E_OIDC_ISSUER=https://keycloak.hypershell.localhost:<port>/realms/hypershell`.
+
+The step skips on a cluster that does not advertise `purpose/gateway-backup`.
+Restore onto a second cluster is skipped in Kind, which registers one
+ManagedCluster. `E2E_BACKUP_TIMEOUT` (default 10 minutes) and
+`E2E_RESTORE_TIMEOUT` (default 25 minutes) bound the waits.
+
 ### Coverage
 
 `make coverage` runs every test layer and writes one combined report. It

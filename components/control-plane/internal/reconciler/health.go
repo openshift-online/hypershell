@@ -98,6 +98,16 @@ type GatewayHealthReconciler struct {
 	// fleet would otherwise probe the same Vault once per gateway each sweep. Reset at
 	// the start of reconcileOnce; guarded by mu.
 	vaultSweepProbe *vaultProbeResult
+
+	// restoreHold, when set, skips gateways a restore holds: they have no
+	// workload yet, and a failed restore's gateway keeps the status that
+	// names it (GTW-BKP-11).
+	restoreHold RestoreHold
+}
+
+// SetRestoreHold wires the restore provisioning hold.
+func (h *GatewayHealthReconciler) SetRestoreHold(hold RestoreHold) {
+	h.restoreHold = hold
 }
 
 // vaultProbeResult carries a once-run Vault reachability result shared across the
@@ -253,6 +263,13 @@ func (h *GatewayHealthReconciler) vaultReachableCached(ctx context.Context) erro
 // cannot delay a health update for the same gateway.
 func (h *GatewayHealthReconciler) reconcileGateways(ctx context.Context, client pb.GatewayServiceClient, gateways []*pb.Gateway) {
 	runGatewayWorkers(ctx, gateways, func(gatewayRecord *pb.Gateway) {
+		if h.restoreHold != nil {
+			// An unknown hold state skips the gateway this sweep; the next
+			// sweep retries.
+			if _, held, err := h.restoreHold.Held(ctx, gatewayRecord.GetMetadata().GetId()); held || err != nil {
+				return
+			}
+		}
 		namespace, ready := h.reconcileGatewayHealth(ctx, client, gatewayRecord)
 		if ready {
 			h.reconcileGatewayVersion(ctx, client, gatewayRecord, namespace)
@@ -414,7 +431,9 @@ func (h *GatewayHealthReconciler) reconcileGatewayHealth(ctx context.Context, cl
 	// before its later pass could set GatewayHealthy to Complete once the workload
 	// (and, for a routed gateway, its route) is observed ready. Whoever promotes a
 	// gateway to Running therefore also completes its conditions, so a Running
-	// gateway never reports an unfinished step. Only write when a condition is not
+	// gateway never reports an unfinished step. The DefaultWorkspaceBootstrapReady
+	// marker is the exception: it is not a step, and only the provisioning path
+	// may publish it (healthFinalizesCondition). Only write when a condition is not
 	// already Complete, so a steady-state healthy tick adds no update traffic,
 	// and only for an applied generation: a pending generation (for example a
 	// target_bundle this controller does not run, PLAT-DATA-33.03) keeps its
@@ -475,13 +494,27 @@ func observedGatewayHealthUpdate(gatewayID, currentPhase, currentStatus, desired
 	}
 }
 
-// allConditionsComplete reports whether every provisioning condition is
-// Complete. An empty list is not complete: there is nothing to assert healthy.
+// healthFinalizesCondition reports whether the health reconciler completes the
+// condition when it promotes a gateway to Running. DefaultWorkspaceBootstrapReady
+// is excluded: a healthy workload does not prove the gateway bootstrap admin
+// exists, and the API server calls OpenShell AddMember as soon as the marker
+// reads Complete. Only the provisioning path publishes it, after the bootstrap
+// admin is ensured (GTW-BOOT-01, OSG-HLTH-03.09).
+func healthFinalizesCondition(c *pb.ProvisioningCondition) bool {
+	return c.GetType() != gateway.ConditionDefaultWorkspaceBootstrapReady
+}
+
+// allConditionsComplete reports whether every provisioning condition the
+// health reconciler finalizes is Complete. An empty list is not complete: there
+// is nothing to assert healthy.
 func allConditionsComplete(conds []*pb.ProvisioningCondition) bool {
 	if len(conds) == 0 {
 		return false
 	}
 	for _, c := range conds {
+		if !healthFinalizesCondition(c) {
+			continue
+		}
 		if c.GetConditionStatus() != pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE {
 			return false
 		}
@@ -489,12 +522,22 @@ func allConditionsComplete(conds []*pb.ProvisioningCondition) bool {
 	return true
 }
 
-// completedConditions returns a copy of conds with every condition set to
-// Complete and its message cleared. The existing condition set and order are
-// preserved so the console stepper keeps the same steps it has been showing.
+// completedConditions returns a copy of conds with every condition the health
+// reconciler finalizes set to Complete and its message cleared. A condition it
+// does not finalize keeps its status and message. The existing condition set
+// and order are preserved so the console stepper keeps the same steps it has
+// been showing.
 func completedConditions(conds []*pb.ProvisioningCondition) []*pb.ProvisioningCondition {
 	out := make([]*pb.ProvisioningCondition, len(conds))
 	for i, c := range conds {
+		if !healthFinalizesCondition(c) {
+			out[i] = &pb.ProvisioningCondition{
+				Type:            c.GetType(),
+				ConditionStatus: c.GetConditionStatus(),
+				Message:         c.GetMessage(),
+			}
+			continue
+		}
 		out[i] = &pb.ProvisioningCondition{
 			Type:            c.GetType(),
 			ConditionStatus: pb.ProvisioningConditionStatus_PROVISIONING_CONDITION_STATUS_COMPLETE,

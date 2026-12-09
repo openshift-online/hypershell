@@ -29,6 +29,27 @@ func migrationAddAuditPreviousRole() *gormigrate.Migration {
 	}
 }
 
+// migrationAddRestoreOldSubject adds restore_old_subject, the backed-up
+// subject of a service account a gateway restore undeleted
+// (gateway-backup-restore.spec.md GTW-BKP-12).
+func migrationAddRestoreOldSubject() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026120400000003",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE open_shell_gateway_service_accounts
+					ADD COLUMN IF NOT EXISTS restore_old_subject TEXT NOT NULL DEFAULT ''
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE open_shell_gateway_service_accounts
+					DROP COLUMN IF EXISTS restore_old_subject
+			`).Error
+		},
+	}
+}
+
 func migration() *gormigrate.Migration {
 	funcTable := "open_shell_gateway_service_accounts"
 	return &gormigrate.Migration{

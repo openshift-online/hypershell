@@ -1,0 +1,162 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/gatewaydb"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/gateway"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+)
+
+// KubeCluster is the production Cluster port.
+type KubeCluster struct {
+	Kube                  kubernetes.Interface
+	ControlPlaneNamespace string
+}
+
+func (c *KubeCluster) NamespaceExists(ctx context.Context, namespace string) (bool, error) {
+	_, err := c.Kube.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get namespace %s: %w", namespace, err)
+	}
+	return true, nil
+}
+
+func (c *KubeCluster) EnsureNamespace(ctx context.Context, namespace string) error {
+	return gateway.EnsureManagedNamespace(ctx, c.Kube, namespace, c.ControlPlaneNamespace)
+}
+
+// KeycloakClients is the production Keycloak port.
+type KeycloakClients struct {
+	Gateway         *keycloak.Client
+	ServiceAccounts *serviceaccountkeycloak.Client
+}
+
+func (k *KeycloakClients) ClientExists(ctx context.Context, clientID string) (bool, error) {
+	uuid, err := k.Gateway.GetClientUUID(ctx, clientID)
+	if err != nil {
+		return false, fmt.Errorf("look up Keycloak client %s: %w", clientID, err)
+	}
+	return uuid != "", nil
+}
+
+func (k *KeycloakClients) ServiceAccountClientSecret(ctx context.Context, clientUUID, clientID string) (string, error) {
+	if clientUUID == "" {
+		uuid, err := k.ServiceAccounts.LookupClientUUID(ctx, clientID)
+		if err != nil {
+			return "", fmt.Errorf("look up service-account client %s: %w", clientID, err)
+		}
+		if uuid == "" {
+			return "", fmt.Errorf("service-account client %s does not exist", clientID)
+		}
+		clientUUID = uuid
+	}
+	secret, err := k.ServiceAccounts.ClientSecret(ctx, clientUUID)
+	if err != nil {
+		return "", fmt.Errorf("read service-account client %s secret: %w", clientID, err)
+	}
+	return secret, nil
+}
+
+func (k *KeycloakClients) EnsureGatewayClient(ctx context.Context, clientID string) error {
+	exists, err := k.ClientExists(ctx, clientID)
+	if err != nil || exists {
+		return err
+	}
+	if _, err := k.Gateway.ProvisionGatewayClient(ctx, clientID); err != nil {
+		return fmt.Errorf("create gateway client %s: %w", clientID, err)
+	}
+	return nil
+}
+
+func (k *KeycloakClients) ServiceAccountSubject(ctx context.Context, clientID string) (string, bool, error) {
+	uuid, err := k.ServiceAccounts.LookupClientUUID(ctx, clientID)
+	if err != nil {
+		return "", false, fmt.Errorf("look up service-account client %s: %w", clientID, err)
+	}
+	if uuid == "" {
+		return "", false, nil
+	}
+	subject, err := k.ServiceAccounts.ServiceAccountSubject(ctx, uuid)
+	if err != nil {
+		return "", false, fmt.Errorf("read service-account client %s subject: %w", clientID, err)
+	}
+	return subject, true, nil
+}
+
+// GatewayDatabases is the production Database port over the mounted gateway
+// database admin credentials.
+type GatewayDatabases struct {
+	Config gateway.DatabaseConfig
+	Kube   kubernetes.Interface
+}
+
+func (d *GatewayDatabases) Dump(ctx context.Context, gatewayID string) (*gatewaydb.Dump, error) {
+	db, release, err := gateway.OpenGatewayDatabase(ctx, d.Config, gatewayID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return gatewaydb.Read(ctx, db, gateway.GatewayDatabaseRole(gatewayID))
+}
+
+func (d *GatewayDatabases) Exists(ctx context.Context, gatewayID string) (bool, error) {
+	return gateway.GatewayDatabaseExists(ctx, d.Config, gatewayID)
+}
+
+func (d *GatewayDatabases) Provision(ctx context.Context, namespace, gatewayID string) error {
+	return gateway.ReconcileGatewayDatabase(ctx, d.Kube, namespace, gatewayID, d.Config)
+}
+
+func (d *GatewayDatabases) Load(ctx context.Context, gatewayID string, dump *gatewaydb.Dump) error {
+	db, release, err := gateway.OpenGatewayDatabase(ctx, d.Config, gatewayID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return gatewaydb.Restore(ctx, db, gateway.GatewayDatabaseRole(gatewayID), dump)
+}
+
+// TenantVault is the production Vault port through the control plane's scoped
+// provisioner identity.
+type TenantVault struct {
+	Kube                  kubernetes.Interface
+	ControlPlaneNamespace string
+}
+
+func (v *TenantVault) MountExists(ctx context.Context, namespace string) (bool, error) {
+	return gateway.VaultTenantMountExists(ctx, v.Kube, v.ControlPlaneNamespace, namespace)
+}
+
+func (v *TenantVault) EnsureMount(ctx context.Context, namespace string) error {
+	if err := gateway.EnsureVaultCAConfigMap(ctx, v.Kube, namespace); err != nil {
+		return err
+	}
+	return gateway.EnsureVaultTenantMountFor(ctx, v.Kube, v.ControlPlaneNamespace, namespace)
+}
+
+// BootstrapWorkspaces is the production Workspaces port.
+type BootstrapWorkspaces struct {
+	Manager *defaultworkspace.Manager
+}
+
+func (w *BootstrapWorkspaces) Open(ctx context.Context, spec defaultworkspace.AdminSpec) (GatewayAPI, error) {
+	if w == nil || w.Manager == nil {
+		return nil, errors.New("the gateway bootstrap admin is not configured on this control plane")
+	}
+	session, err := w.Manager.OpenGatewaySession(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	return session, nil
+}

@@ -1490,9 +1490,34 @@ ConfigMap without a spurious revision bump.
 - THEN it SHALL write the gateway's current bundle ConfigMap, after the bundle-reader Role and before any Helm write
 - AND when the bundle cannot be built it SHALL fail the reconcile with a retryable error and SHALL NOT run the Helm apply
 
+
+### Requirement: CTRL-CORE-23 -- Gateway Backup and Restore Reconcile
+
+The control plane SHALL watch `GatewayBackup` and `GatewayRestore` records on the
+gRPC watch stream (CTRL-CORE-02), filtered to its own `cluster_id`, resync them
+periodically, and act on them as specified in
+[`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md): run backups of
+the gateways it owns (GTW-BKP-08), and verify, apply, and check restores whose
+destination is its cluster (GTW-BKP-10 to GTW-BKP-14). It SHALL run the backup agent
+Job in a gateway's namespace for provider secrets (GTW-BKP-06), and read its backup
+store and key-encryption key from the settings in GTW-BKP-04.
+
+#### Scenario: CTRL-CORE-23.01 -- Pending backup is picked up after a restart
+
+- GIVEN a `Pending` GatewayBackup for a gateway on the controller's cluster
+- WHEN the controller restarts and resyncs
+- THEN it SHALL run that backup
+
+#### Scenario: CTRL-CORE-23.02 -- A restore resumes after a restart
+
+- GIVEN a GatewayRestore in phase `Restoring` whose destination is the controller's cluster, with steps 1 and 2 complete
+- WHEN the controller restarts and resyncs
+- THEN it SHALL resume the restore at step 3
+- AND it SHALL keep holding provisioning of the gateway until steps 1-5 are complete
+
 ## Known Limitations
 
-- **Service-account provisioner is hub-local.** The API server reaches the internal OpenShellGatewayServiceAccount provisioner at one in-cluster address, so only the control plane co-located with the hub can serve it. Gateways hosted on a remote cluster cannot yet have service accounts provisioned; see the Non-Goals of `hub-grpc-tls.spec.md`.
+- **Service-account provisioner is hub-local.** The API server reaches the internal OpenShellGatewayServiceAccount provisioner at one in-cluster address, so the provisioner runs only on the control plane co-located with the hub. It serves gateways on every ManagedCluster of the hub: client creation is a realm operation, and workspace calls follow `default-workspace-membership-bootstrap.spec.md` GTW-BOOT-09. See the Non-Goals of `hub-grpc-tls.spec.md`.
 
 ## Design Decisions
 

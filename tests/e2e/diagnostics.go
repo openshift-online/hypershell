@@ -599,7 +599,7 @@ func (d *failureDiagnostics) writeTrackedGateways(ctx context.Context, w io.Writ
 		}
 		conditions := make([]string, 0, len(gw.ProvisioningConditions))
 		for _, c := range gw.ProvisioningConditions {
-			conditions = append(conditions, fmt.Sprintf("%v=%v reason=%q message=%q", c["type"], c["status"], c["reason"], c["message"]))
+			conditions = append(conditions, fmt.Sprintf("%v=%v message=%q", c["type"], c["condition_status"], c["message"]))
 		}
 		writeDiagnosticf(w, "gateway %s name=%s phase=%s conditions=[%s]\n",
 			gwID, gw.Name, gw.Phase, strings.Join(conditions, "; "))

@@ -17,6 +17,8 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
+	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayBackups"
+	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayRestores"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/inferenceRoutes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"

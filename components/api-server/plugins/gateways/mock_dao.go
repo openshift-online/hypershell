@@ -172,3 +172,11 @@ func (d *gatewayDaoMock) findByNamespace(namespace string) *Gateway {
 	}
 	return nil
 }
+
+func (d *gatewayDaoMock) MarkDeletionFinalized(ctx context.Context, id string) error {
+	return nil
+}
+
+func (d *gatewayDaoMock) Reactivate(ctx context.Context, gateway *Gateway, bindings []ReactivatedRoleBinding, accounts []ReactivatedServiceAccount) error {
+	return nil
+}

@@ -3,6 +3,8 @@ package list
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gatewayBackups"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gatewayRestores"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/gateways"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/managedClusters"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/list/platformServiceAccounts"
@@ -19,6 +21,8 @@ var Cmd = &cobra.Command{
 
 func init() {
 	Cmd.AddCommand(gateways.Cmd)
+	Cmd.AddCommand(gatewayBackups.Cmd)
+	Cmd.AddCommand(gatewayRestores.Cmd)
 	Cmd.AddCommand(managedClusters.Cmd)
 	Cmd.AddCommand(platformServiceAccounts.Cmd)
 	Cmd.AddCommand(roles.Cmd)

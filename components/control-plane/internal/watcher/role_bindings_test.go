@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,7 +117,9 @@ func TestWatchRoleBindings_SendsClusterID(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- WatchRoleBindings(ctx, conn, noopRoleBindingHandler{}, "cluster-x", 0, 0) }()
+	go func() {
+		done <- WatchRoleBindings(ctx, conn, NewRoleBindingReconcileQueue(ctx, noopRoleBindingHandler{}, conn, "cluster-x"), "cluster-x", 0, 0)
+	}()
 
 	select {
 	case got := <-srv.opened:
@@ -246,7 +249,9 @@ func TestWatchRoleBindings_RequiresClusterID(t *testing.T) {
 	srv := &recordingRoleBindingServer{opened: make(chan *string, 1)}
 	conn := newRoleBindingWatchConn(t, srv)
 
-	err := WatchRoleBindings(context.Background(), conn, noopRoleBindingHandler{}, "", 0, 0)
+	queue := NewRoleBindingReconcileQueue(context.Background(), noopRoleBindingHandler{}, conn, "")
+	defer queue.Stop()
+	err := WatchRoleBindings(context.Background(), conn, queue, "", 0, 0)
 	if !errors.Is(err, ErrMissingClusterID) {
 		t.Fatalf("WatchRoleBindings with empty cluster id: err = %v, want ErrMissingClusterID", err)
 	}
@@ -254,5 +259,127 @@ func TestWatchRoleBindings_RequiresClusterID(t *testing.T) {
 	case got := <-srv.opened:
 		t.Fatalf("stream opened with cluster_id %v; an empty identity must never watch", got)
 	default:
+	}
+}
+
+type roleBindingEventRecorder struct {
+	mu     sync.Mutex
+	events []Event[*pb.RoleBinding]
+}
+
+func (r *roleBindingEventRecorder) Handle(_ context.Context, ev Event[*pb.RoleBinding]) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, ev)
+	return nil
+}
+
+func (r *roleBindingEventRecorder) snapshot() []Event[*pb.RoleBinding] {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Event[*pb.RoleBinding](nil), r.events...)
+}
+
+func (r *roleBindingEventRecorder) waitFor(t *testing.T, n int) []Event[*pb.RoleBinding] {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if events := r.snapshot(); len(events) >= n {
+			return events
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("handler saw %d events, want %d", len(r.snapshot()), n)
+	return nil
+}
+
+func gatewayBinding(id, gatewayID string) *pb.RoleBinding {
+	return &pb.RoleBinding{Metadata: &pb.ObjectReference{Id: id}, GatewayId: &gatewayID, RoleName: "gateway:owner", Username: "owner"}
+}
+
+func waitForRoleBindingTombstone(t *testing.T, q *reconcileQueue[*pb.RoleBinding], id string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		q.mu.Lock()
+		cur := q.latest[id]
+		q.mu.Unlock()
+		if cur.Type == EventDeleted && cur.Resource == nil {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("%s never collapsed to a tombstone", id)
+}
+
+// Verifies: GTW-BKP-11.05
+// The gateway's deletion leaves a delete tombstone for each of its bindings,
+// and the restore undeletes the bindings under the same IDs. Without
+// ReactivateGateway every later event for those IDs (the reactivation's create
+// events and every resync) is dropped and the owners never get their roles on
+// the recreated gateway client. ReactivateGateway re-drives only the
+// reactivated gateway's bindings; other tombstones keep blocking stale events.
+func TestRoleBindingQueueReactivateGatewaySupersedesTombstones(t *testing.T) {
+	restored, other := gatewayBinding("rb-restored", "gw-restored"), gatewayBinding("rb-other", "gw-other")
+	srv := &listRoleBindingServer{items: []*pb.RoleBinding{restored, other}, gotFilter: make(chan *string, 1)}
+	conn := newRoleBindingWatchConn(t, srv)
+	rec := &roleBindingEventRecorder{}
+	queue := NewRoleBindingReconcileQueue(context.Background(), rec, conn, "cluster-x")
+	defer queue.Stop()
+
+	for _, rb := range []*pb.RoleBinding{restored, other} {
+		queue.q.enqueue(Event[*pb.RoleBinding]{Type: EventDeleted, ResourceID: rb.GetMetadata().GetId(), Resource: rb})
+	}
+	rec.waitFor(t, 2)
+	waitForRoleBindingTombstone(t, queue.q, "rb-restored")
+	waitForRoleBindingTombstone(t, queue.q, "rb-other")
+
+	// The reactivation's create event and a resync both arrive while the
+	// tombstones are in place: they are dropped.
+	queue.q.enqueue(Event[*pb.RoleBinding]{Type: EventCreated, ResourceID: "rb-restored", Resource: restored})
+	if err := seedRoleBindings(context.Background(), queue.client, queue.q, "cluster-x"); err != nil {
+		t.Fatal(err)
+	}
+	<-srv.gotFilter
+	time.Sleep(50 * time.Millisecond)
+	if n := len(rec.snapshot()); n != 2 {
+		t.Fatalf("events for tombstoned bindings reached the handler (%d events)", n)
+	}
+
+	if err := queue.ReactivateGateway(context.Background(), "gw-restored"); err != nil {
+		t.Fatalf("ReactivateGateway: %v", err)
+	}
+	if got := <-srv.gotFilter; got == nil || *got != "cluster-x" {
+		t.Fatalf("ReactivateGateway list cluster_id = %v, want %q", got, "cluster-x")
+	}
+	events := rec.waitFor(t, 3)
+	if got := events[2]; got.ResourceID != "rb-restored" || got.Type == EventDeleted || got.Resource.GetGatewayId() != "gw-restored" {
+		t.Fatalf("re-driven event = %+v, want the restored binding", got)
+	}
+
+	// Once superseded, the restored binding's later events are reconciled; the
+	// other gateway's binding stays blocked.
+	queue.q.enqueue(Event[*pb.RoleBinding]{Type: EventUpdated, ResourceID: "rb-restored", Resource: restored})
+	queue.q.enqueue(Event[*pb.RoleBinding]{Type: EventUpdated, ResourceID: "rb-other", Resource: other})
+	rec.waitFor(t, 4)
+	time.Sleep(50 * time.Millisecond)
+	for _, ev := range rec.snapshot()[2:] {
+		if ev.ResourceID != "rb-restored" {
+			t.Fatalf("event for %s reached the handler; a binding of a gateway that was not reactivated must keep its tombstone", ev.ResourceID)
+		}
+	}
+}
+
+// A binding whose delete has not been reconciled is not superseded: the
+// caller retries.
+func TestRoleBindingQueueReactivateGatewayRefusesPendingDelete(t *testing.T) {
+	rb := gatewayBinding("rb-1", "gw-1")
+	conn := newRoleBindingWatchConn(t, &listRoleBindingServer{items: []*pb.RoleBinding{rb}})
+	q := newReconcileQueue(context.Background(), "RoleBinding", &roleBindingEventRecorder{}, withWorkers[*pb.RoleBinding](0))
+	defer q.stop()
+	queue := &RoleBindingReconcileQueue{q: q, client: pb.NewRoleBindingServiceClient(conn), clusterID: "cluster-x"}
+	q.enqueue(Event[*pb.RoleBinding]{Type: EventDeleted, ResourceID: "rb-1", Resource: rb})
+	if err := queue.ReactivateGateway(context.Background(), "gw-1"); err == nil {
+		t.Fatal("a pending delete must not be superseded")
 	}
 }

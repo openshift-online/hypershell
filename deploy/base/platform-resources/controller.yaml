@@ -117,6 +117,18 @@ spec:
             - name: gateway-database-admin
               mountPath: /etc/hypershell/gateway-database
               readOnly: true
+            # Gateway backup store and key-encryption keys (GTW-BKP-04). The
+            # Secrets are optional: without HYPERSHELL_BACKUP_STORE_BUCKET the
+            # controller has no backup store and never reads them.
+            - name: backup-store
+              mountPath: /etc/hypershell/backup-store
+              readOnly: true
+            - name: backup-kek
+              mountPath: /etc/hypershell/backup-kek
+              readOnly: true
+            - name: backup-agent-kek
+              mountPath: /etc/hypershell/backup-agent-kek
+              readOnly: true
           ports:
             - containerPort: 9443
               name: provisioner
@@ -157,6 +169,25 @@ spec:
           secret:
             secretName: hypershell-gateway-database-admin
             defaultMode: 288
+        # Gateway backup and restore (GTW-BKP-04): HMAC credentials for the
+        # backup bucket, and the "secret"-provider KEKs used only in local and
+        # test environments. All optional, so a cluster without a backup store
+        # starts unchanged.
+        - name: backup-store
+          secret:
+            secretName: hypershell-backup-store
+            defaultMode: 288
+            optional: true
+        - name: backup-kek
+          secret:
+            secretName: hypershell-backup-kek
+            defaultMode: 288
+            optional: true
+        - name: backup-agent-kek
+          secret:
+            secretName: hypershell-backup-agent-kek
+            defaultMode: 288
+            optional: true
 ---
 apiVersion: v1
 kind: Service

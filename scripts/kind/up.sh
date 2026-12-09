@@ -469,6 +469,13 @@ success "Stand-in PostgreSQL ready (ssl=on)"
 VAULT_KUBECTL="kubectl --context $(kctx)" VAULT_CA_COPY_NAMESPACE="${KIND_NAMESPACE}" \
   bash "${SCRIPT_DIR}/../cluster/vault.sh"
 
+# Gateway backup and restore (GTW-BKP-18): the stand-in S3 backup store, the
+# controller's hypershell-backup-store and "secret" mode KEK Secrets, and the
+# backup agent admission policy. Before the overlay apply below: with
+# HYPERSHELL_BACKUP_STORE_BUCKET set (deploy/kind/kustomization.yaml) the
+# controller refuses to start without those Secrets.
+KIND_NAMESPACE="${KIND_NAMESPACE}" bash "${SCRIPT_DIR}/gateway-backup.sh"
+
 # The controller reads ONE admin credential Secret, hypershell-gateway-database-admin,
 # mounted from its own namespace at /etc/hypershell/gateway-database
 # (deploy/base/platform-resources/controller.yaml), and refuses to start without it. It must exist

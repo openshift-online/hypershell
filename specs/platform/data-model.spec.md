@@ -2153,6 +2153,25 @@ write-time validation (PLAT-PGP-04).
 
 ---
 
+### Requirement: PLAT-DATA-37 -- GatewayBackup and GatewayRestore
+
+`GatewayBackup` and `GatewayRestore` SHALL be top-level `/v1` resources that record
+a platform administrator's request to back up one gateway, or to restore one
+backup, and the outcome reported by the control plane. They are created only by
+`platform:admin` (`../security/rbac-enforcement.spec.md` SEC-RBAC-38). Their fields,
+backup contents, encryption, restore preconditions, and checks are specified in
+[`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md)
+(GTW-BKP-01..18). Each record carries a server-set `cluster_id` that selects the
+controller that acts on it, and remains readable after its gateway is deleted.
+
+#### Scenario: PLAT-DATA-37.01 -- Backup record outlives its gateway
+
+- GIVEN a `Succeeded` GatewayBackup of gateway G
+- WHEN G is deleted and its deletion is finalized
+- THEN the GatewayBackup SHALL remain readable by `platform:admin`
+
+---
+
 ### Requirement: PLAT-DATA-29 -- PlatformPolicySettings Singleton
 
 `PlatformPolicySettings` SHALL be a platform-wide singleton holding the global

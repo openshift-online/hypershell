@@ -637,25 +637,89 @@ func forceSeedRecovery(gw *pb.Gateway) bool {
 	}
 }
 
-// WatchRoleBindings streams the role bindings of this control plane's gateways.
-// clusterID scopes the stream server-side: the api-server delivers only bindings
-// whose gateway is assigned to that cluster (and no global bindings), and
-// requires a registered caller to pass its own id. Like WatchGateways, the filter
-// is mandatory; an empty id is rejected with ErrMissingClusterID.
-func WatchRoleBindings(ctx context.Context, conn *grpc.ClientConn, handler Handler[*pb.RoleBinding], clusterID string, idleTimeout, resyncInterval time.Duration) error {
+// RoleBindingReconcileQueue is a shareable handle to the RoleBinding reconcile
+// queue, the OIDC Role Bridge's work queue. It lets the restore engine re-drive
+// the bindings a restore undeleted under their original IDs (GTW-BKP-11)
+// through the same serialized, retrying path the RoleBinding watch uses.
+type RoleBindingReconcileQueue struct {
+	q         *reconcileQueue[*pb.RoleBinding]
+	client    pb.RoleBindingServiceClient
+	clusterID string
+}
+
+// NewRoleBindingReconcileQueue builds and starts the shared RoleBinding
+// reconcile queue for this control plane's cluster. The caller owns its
+// lifecycle and must call Stop (or cancel ctx) to drain it. Pass the returned
+// queue to both WatchRoleBindings and the restore engine.
+//
+// Assignment is retried until it succeeds. The RoleBinding event often arrives
+// before the Keycloak client (or its roles) exist; a half-provisioned client
+// returns a generic 404 rather than ClientNotFoundError. A finite attempt
+// budget strands the owner without openshell-admin until the watch reconnects.
+// Missing-gateway errors are permanent (the binding's gateway was deleted).
+func NewRoleBindingReconcileQueue(ctx context.Context, handler Handler[*pb.RoleBinding], conn *grpc.ClientConn, clusterID string) *RoleBindingReconcileQueue {
+	return &RoleBindingReconcileQueue{
+		q: newReconcileQueue(ctx, "RoleBinding", handler,
+			withRetryIf[*pb.RoleBinding](isRoleBindingRetryable)),
+		client:    pb.NewRoleBindingServiceClient(conn),
+		clusterID: clusterID,
+	}
+}
+
+// Stop drains and shuts the queue down.
+func (r *RoleBindingReconcileQueue) Stop() { r.q.stop() }
+
+// ReactivateGateway re-drives every live RoleBinding of a gateway a restore
+// reactivated (GTW-BKP-11). The reactivation undeletes the bindings under
+// their original IDs, but this queue still holds the delete tombstone each
+// binding left when the gateway was deleted, and a tombstone drops every later
+// non-delete event for its ID: the reactivation's create events and every
+// resync would be ignored, and the users would never get their roles on the
+// recreated gateway client. ReactivateGateway lists the cluster's bindings,
+// supersedes the tombstone of each binding of gatewayID, and enqueues its
+// current record. Stale pre-deletion events for bindings of other gateways
+// stay blocked. It fails, so the caller retries, when a binding's delete has
+// not been reconciled yet.
+func (r *RoleBindingReconcileQueue) ReactivateGateway(ctx context.Context, gatewayID string) error {
+	clusterFilter, err := ClusterFilter(r.clusterID)
+	if err != nil {
+		return err
+	}
+	resp, err := r.client.ListRoleBindings(ctx, &pb.ListRoleBindingsRequest{ClusterId: clusterFilter})
+	if err != nil {
+		return fmt.Errorf("listing role bindings of reactivated gateway %s: %w", gatewayID, err)
+	}
+	var pending []string
+	for _, rb := range resp.GetItems() {
+		id := rb.GetMetadata().GetId()
+		if id == "" || rb.GetGatewayId() != gatewayID {
+			continue
+		}
+		if !r.q.supersedeTombstone(id, func(rb *pb.RoleBinding) bool { return rb == nil }) {
+			pending = append(pending, id)
+			continue
+		}
+		r.q.enqueue(Event[*pb.RoleBinding]{Type: EventUpdated, ResourceID: id, Resource: rb})
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("role bindings %s of gateway %s still have a pending delete in the reconcile queue; retrying", strings.Join(pending, ", "), gatewayID)
+	}
+	return nil
+}
+
+// WatchRoleBindings streams the role bindings of this control plane's gateways
+// into the caller-owned queue. clusterID scopes the stream server-side: the
+// api-server delivers only bindings whose gateway is assigned to that cluster
+// (and no global bindings), and requires a registered caller to pass its own
+// id. Like WatchGateways, the filter is mandatory; an empty id is rejected with
+// ErrMissingClusterID. The queue is owned and stopped by the caller (main).
+func WatchRoleBindings(ctx context.Context, conn *grpc.ClientConn, queue *RoleBindingReconcileQueue, clusterID string, idleTimeout, resyncInterval time.Duration) error {
 	clusterFilter, err := ClusterFilter(clusterID)
 	if err != nil {
 		return err
 	}
 	client := pb.NewRoleBindingServiceClient(conn)
-	// Retry assignment until it succeeds. The RoleBinding event often arrives
-	// before the Keycloak client (or its roles) exist; a half-provisioned client
-	// returns a generic 404 rather than ClientNotFoundError. A finite attempt
-	// budget strands the owner without openshell-admin until the watch reconnects.
-	// Missing-gateway errors are permanent (the binding's gateway was deleted).
-	rq := newReconcileQueue(ctx, "RoleBinding", handler,
-		withRetryIf[*pb.RoleBinding](isRoleBindingRetryable))
-	defer rq.stop()
+	rq := queue.q
 	return watchLoop(ctx, "RoleBinding", idleTimeout, func(ctx context.Context, heartbeat func()) error {
 		// Derive a cancelable child so the receiver and the seed/resync goroutines
 		// can cancel and join each other without waiting for watchLoop to cancel the

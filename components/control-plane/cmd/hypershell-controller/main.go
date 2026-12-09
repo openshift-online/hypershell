@@ -25,6 +25,9 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/secretstore"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/auth"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/backup"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/agentjob"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/backup/engine"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/config"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/defaultworkspace"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/directory"
@@ -39,6 +42,7 @@ import (
 	"github.com/openshift-online/hypershell/components/control-plane/internal/prober"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/reconciler"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/registration"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/restorehold"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/selfcheck"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountprovisioner"
@@ -193,6 +197,25 @@ func main() {
 		fatal("Invalid gateway database admin credentials", "path", cfg.GatewayDatabaseAdminDir, "error", err)
 	}
 	databaseConfig := gateway.DatabaseConfig{AdminCredentialsDir: cfg.GatewayDatabaseAdminDir}
+
+	// Gateway backup and restore (GTW-BKP-04): validate the backup store and
+	// KEK settings, and that the advertised purpose/gateway-backup capability
+	// agrees with them, before anything starts. Without a bucket the
+	// controller has no backup store and its engines only fail records.
+	backupCfg, err := backup.LoadConfig(os.Getenv, cfg.ManagedClusterCapabilities)
+	if err != nil {
+		fatal("Invalid gateway backup configuration", "error", err)
+	}
+	var backupStore backup.ObjectStore
+	var backupKEK backup.KEK
+	if backupCfg.Enabled() {
+		if backupStore, err = backup.NewStore(backupCfg); err != nil {
+			fatal("Invalid gateway backup store", "error", err)
+		}
+		if backupKEK, err = backup.NewControllerKEK(backupCfg); err != nil {
+			fatal("Invalid gateway backup key-encryption key", "error", err)
+		}
+	}
 
 	// The console image has no built-in default. Fail here with a clear message
 	// instead of logging a console warning for every gateway later.
@@ -352,7 +375,6 @@ func main() {
 	// known after registration below; the Keycloak client is built here and the
 	// reconciler once the id is in hand. kcClient is nil only out-of-cluster.
 	var kcClient *keycloak.Client
-	var roleBindingReconciler watcher.Handler[*pb.RoleBinding]
 	var serviceAccountProvider *serviceaccountkeycloak.Client
 	if keycloakConfig != nil {
 		kcClient = keycloak.NewClient(
@@ -457,6 +479,20 @@ func main() {
 			cfg.PolicyCanaryEnabled, cfg.PolicyResyncInterval, appliedRevisions)
 	}
 
+	// The restore provisioning hold (GTW-BKP-11): the gateway reconciler and
+	// the health sweep consult it; the restore engine sets and releases it.
+	// After a restart its first query reloads the holds from this cluster's
+	// GatewayRestore records (CTRL-CORE-23.02).
+	restoreClient := pb.NewGatewayRestoreServiceClient(conn)
+	restoreHold := restorehold.New(func(ctx context.Context) (map[string]string, error) {
+		restores, err := watcher.ListAllGatewayRestores(ctx, restoreClient, clusterID)
+		if err != nil {
+			return nil, err
+		}
+		return engine.HoldsFromRestores(restores), nil
+	})
+	var controllerImage, controllerBundle string
+
 	if clientset != nil && dynamicClient != nil {
 		gr, grErr := reconciler.NewGatewayReconciler(
 			dynamicClient,
@@ -493,7 +529,9 @@ func main() {
 				slog.WarnContext(ctx, "Cannot read the controller's own image; deployed_bundle is not recorded", "error", imgErr)
 			}
 			deployedBundle := reconciler.DeployedBundle(cfg.ReleaseBundle, ownImage)
+			controllerImage, controllerBundle = ownImage, deployedBundle
 			gr.SetDeployedBundle(deployedBundle)
+			gr.SetRestoreHold(restoreHold)
 			gr.SetMutationAdmissionLimitPerCaller(cfg.MutationAdmissionLimitPerCaller)
 			slog.InfoContext(ctx, "Gateway deployed_bundle identity", "deployed_bundle", deployedBundle)
 			if cfg.PolicyEnabled {
@@ -598,8 +636,13 @@ func main() {
 		}
 	}()
 
+	// The RoleBinding queue is shared by the RoleBinding watch and the restore
+	// engine, which re-drives the bindings a restore undeletes (GTW-BKP-11).
+	var roleBindingQueue *watcher.RoleBindingReconcileQueue
 	if kcClient != nil {
-		roleBindingReconciler = reconciler.NewRoleBindingReconciler(kcClient, conn, clusterID)
+		roleBindingReconciler := reconciler.NewRoleBindingReconciler(kcClient, conn, clusterID)
+		roleBindingQueue = watcher.NewRoleBindingReconcileQueue(ctx, roleBindingReconciler, conn, clusterID)
+		defer roleBindingQueue.Stop()
 	}
 
 	supervise("ManagedCluster watch", func(ctx context.Context) error {
@@ -608,9 +651,9 @@ func main() {
 	supervise("Gateway watch", func(ctx context.Context) error {
 		return watcher.WatchGateways(ctx, conn, gatewayQueue, clusterID, cfg.WatchIdleTimeout)
 	})
-	if roleBindingReconciler != nil {
+	if roleBindingQueue != nil {
 		supervise("RoleBinding watch", func(ctx context.Context) error {
-			return watcher.WatchRoleBindings(ctx, conn, roleBindingReconciler, clusterID, cfg.WatchIdleTimeout, cfg.RoleBindingResyncInterval)
+			return watcher.WatchRoleBindings(ctx, conn, roleBindingQueue, clusterID, cfg.WatchIdleTimeout, cfg.RoleBindingResyncInterval)
 		})
 	}
 
@@ -706,6 +749,56 @@ func main() {
 		slog.InfoContext(ctx, "Platform gateway policy reconciler disabled", "enabled_setting", cfg.PolicyEnabled, "in_cluster", clientset != nil)
 	}
 
+	// Gateway backup and restore (CTRL-CORE-23, GTW-BKP-08 to GTW-BKP-15):
+	// cluster-filtered GatewayBackup and GatewayRestore watches. They run on
+	// every controller with cluster access; without a backup store the
+	// engines set each record Failed with "backup store not configured"
+	// (GTW-BKP-04).
+	if clientset != nil && kcClient != nil && serviceAccountProvider != nil {
+		// The backup agent Job runs the controller's own image (GTW-BKP-06).
+		// With a backup store configured, a missing image would only surface
+		// when the first backup fails, so stop here with a clear message.
+		if backupCfg.Enabled() && controllerImage == "" {
+			fatal("Cannot determine the control-plane image that runs the gateway backup agent; the controller reads it from its own Pod (HYPERSHELL_POD_NAME, container controller) or unset HYPERSHELL_BACKUP_STORE_BUCKET")
+		}
+		settings := engine.Settings{
+			ClusterID: clusterID, ClusterName: cfg.ManagedClusterName, DeployedBundle: controllerBundle,
+			PinnedMigration: backup.PinnedOpenShellMigration, Store: backupStore, KEK: backupKEK,
+			AgentKEKProvider: backupCfg.KEKProvider,
+		}
+		agentRunner := &agentjob.Runner{
+			Kube: clientset, Image: controllerImage, Config: backupCfg,
+			VaultAddress: gateway.VaultAddressDefault(), VaultAuthMount: gateway.VaultDefaultKubernetesAuthMount,
+			VaultCAConfigMap: gateway.VaultCATargetConfigMapName, VaultCAKey: gateway.VaultCAKey,
+		}
+		backupCluster := &engine.KubeCluster{Kube: clientset, ControlPlaneNamespace: cfg.Namespace}
+		backupKeycloak := &engine.KeycloakClients{Gateway: kcClient, ServiceAccounts: serviceAccountProvider}
+		backupDatabases := &engine.GatewayDatabases{Config: databaseConfig, Kube: clientset}
+		backupEngine := &engine.BackupEngine{
+			Settings: settings, Backups: pb.NewGatewayBackupServiceClient(conn), Gateways: pb.NewGatewayServiceClient(conn),
+			Cluster: backupCluster, Keycloak: backupKeycloak, Database: backupDatabases, Agent: agentRunner,
+		}
+		restoreEngine := &engine.RestoreEngine{
+			Settings: settings, Restores: restoreClient,
+			Gateways: pb.NewGatewayServiceClient(conn), Cluster: backupCluster, Keycloak: backupKeycloak,
+			Database: backupDatabases, Vault: &engine.TenantVault{Kube: clientset, ControlPlaneNamespace: cfg.Namespace},
+			Agent: agentRunner, Queue: gatewayQueue, RoleBindings: roleBindingQueue, Hold: restoreHold,
+		}
+		if defaultWorkspaceBootstrapper != nil {
+			restoreEngine.Workspaces = &engine.BootstrapWorkspaces{Manager: defaultWorkspaceBootstrapper}
+		}
+		supervise("GatewayBackup watch", func(ctx context.Context) error {
+			return watcher.WatchGatewayBackups(ctx, conn, backupEngine, clusterID, cfg.WatchIdleTimeout, cfg.GatewayBackupResyncInterval)
+		})
+		supervise("GatewayRestore watch", func(ctx context.Context) error {
+			return watcher.WatchGatewayRestores(ctx, conn, restoreEngine, clusterID, cfg.WatchIdleTimeout, cfg.GatewayBackupResyncInterval)
+		})
+		watchCount += 2
+		slog.InfoContext(ctx, "Gateway backup and restore reconcilers launched", "backup_store", backupCfg.Enabled(), "kek_provider", backupCfg.KEKProvider)
+	} else {
+		slog.WarnContext(ctx, "Gateway backup and restore reconcilers not started: running out-of-cluster or without Keycloak")
+	}
+
 	slog.InfoContext(ctx, "All watch streams launched", "count", watchCount)
 
 	// The declarative `.hypershell` import reconciler (RepositoryReconciler) is the
@@ -760,6 +853,7 @@ func main() {
 	// It requires an in-cluster Kubernetes client to observe Deployments.
 	if clientset != nil {
 		healthReconciler := reconciler.NewGatewayHealthReconciler(clientset, dynamicClient, conn, exposurePort, keycloakConfig, clusterID, cfg.Namespace, cfg.ClusterPlatform)
+		healthReconciler.SetRestoreHold(restoreHold)
 		supervise("gateway health reconciler", healthReconciler.Run)
 		slog.InfoContext(ctx, "Gateway health reconciler launched")
 	} else {

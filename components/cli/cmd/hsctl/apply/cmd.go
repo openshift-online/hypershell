@@ -287,8 +287,49 @@ func isSupportedKind(kind string) bool {
 		// A new PlatformGatewayPolicy is always stored in audit mode; a
 		// spec.enforcement_mode takes effect on the next apply (an update).
 		"PlatformGatewayPolicy": true,
+		// Backup and restore records are one-shot requests (GTW-BKP-17).
+		"GatewayBackup":  true,
+		"GatewayRestore": true,
 	}
 	return supportedKinds[kind]
+}
+
+// createOnlyKinds are kinds whose records are immutable, nameless requests: a
+// GatewayBackup or GatewayRestore is one operation, not desired state, so apply
+// creates a new record from spec every time and never looks one up by name or
+// updates it (gateway-backup-restore.spec.md GTW-BKP-01, GTW-BKP-02, GTW-BKP-17).
+// metadata.name only labels the resource in apply's output.
+var createOnlyKinds = map[string]string{
+	"GatewayBackup":  urls.GatewayBackupsPath,
+	"GatewayRestore": urls.GatewayRestoresPath,
+}
+
+func applyCreateOnly(conn *connection.Connection, resource Resource, basePath string) (map[string]interface{}, error) {
+	body := make(map[string]interface{})
+	for k, v := range resource.Spec {
+		body[k] = v
+	}
+	bodyJSON, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := conn.Post(basePath, bytes.NewReader(bodyJSON))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 && resp.StatusCode != 201 {
+		return nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(respBody))
+	}
+	result := map[string]interface{}{"kind": resource.Kind, "name": getName(resource), "status": "created"}
+	var created map[string]interface{}
+	if err := json.Unmarshal(respBody, &created); err == nil {
+		if id, ok := created["id"].(string); ok {
+			result["id"] = id
+		}
+	}
+	return result, nil
 }
 
 func applyResource(conn *connection.Connection, resource Resource) (map[string]interface{}, error) {
@@ -297,6 +338,10 @@ func applyResource(conn *connection.Connection, resource Resource) (map[string]i
 
 	if name == "" {
 		return nil, fmt.Errorf("resource missing metadata.name")
+	}
+
+	if basePath, ok := createOnlyKinds[kind]; ok {
+		return applyCreateOnly(conn, resource, basePath)
 	}
 
 	// Map kind to API path

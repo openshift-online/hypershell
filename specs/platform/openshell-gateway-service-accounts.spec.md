@@ -136,6 +136,8 @@ The provisioner address and its NetworkPolicy are configuration. A change to eit
 
 The API server SHALL NOT place the client secret on an asynchronous gRPC watch, event broker, controller work queue, or Kubernetes object. The internal response SHALL carry the secret only in memory. Browsers, CLIs, and BFFs SHALL never receive Keycloak administration credentials.
 
+A gateway backup carries each service account's client secret only inside an encrypted backup item, and a restore recreates the client with the same client ID and secret ([`gateway-backup-restore.spec.md`](./gateway-backup-restore.spec.md) GTW-BKP-05, GTW-BKP-11, GTW-BKP-12). A restored row has status `restoring` until the restore completes. The service-account reconciler, drift reconciliation, and orphan-client cleanup SHALL skip a `restoring` row; the restore moves it to `ready`, `expired`, or, when the restore fails, `error`.
+
 ## Data Model
 
 OpenShellGatewayServiceAccount is a first-class, gateway-scoped API resource.
@@ -148,7 +150,7 @@ OpenShellGatewayServiceAccount {
     string description nullable
     string credential_type       "client_secret"
     string role                  "selected highest OpenShell role"
-    string status                "provisioning | ready | degraded | expired | revoking | revoked | deleting | error"
+    string status                "provisioning | ready | degraded | expired | revoking | revoked | deleting | error | restoring"
     string created_by_user_id FK
     string keycloak_client_id
     string keycloak_client_uuid
@@ -824,7 +826,7 @@ Gateway deletion SHALL revoke every related OpenShellGatewayServiceAccount. It S
 
 Deleting only the gateway client is not sufficient. An issued access token already contains its audience. The gateway does not check whether that audience client still exists.
 
-Service-account client attributes SHALL contain HyperShell resource IDs. Reconciliation SHALL use these IDs to find orphan service-account clients. Before removal, the local database SHALL contain the referenced OpenShellGatewayServiceAccount or Gateway. A missing local account and gateway SHALL NOT establish ownership: another deployment can use the same Keycloak realm. Reconciliation SHALL leave such clients unchanged. A failed ownership lookup SHALL report an error and SHALL NOT permit deletion. Gateway deletion SHALL remove its clients before removing the local ownership records.
+Service-account client attributes SHALL contain HyperShell resource IDs. Reconciliation SHALL use these IDs to find orphan service-account clients. Before removal, the local database SHALL contain the referenced OpenShellGatewayServiceAccount or Gateway. A missing local account and gateway SHALL NOT establish ownership: another deployment can use the same Keycloak realm. Reconciliation SHALL leave such clients unchanged. A failed ownership lookup SHALL report an error and SHALL NOT permit deletion. Gateway deletion SHALL remove its clients before removing the local ownership records. Reconciliation SHALL decide on each client under the gateway's service-account lock and read the account record under it. A create holds that lock from before it creates the client until its account record is committed, so reconciliation never treats the client of an in-flight create as an orphan.
 
 Repeated cleanup SHALL be safe and produce the same Keycloak state. Cleanup SHALL never log a client secret.
 
@@ -836,6 +838,13 @@ Repeated cleanup SHALL be safe and produce the same Keycloak state. Cleanup SHAL
 - AND it SHALL delete those clients and their service-account users through Keycloak client deletion
 - AND normal read operations SHALL exclude the soft-deleted OpenShellGatewayServiceAccounts
 - AND separate non-secret audit events SHALL remain
+
+#### Scenario: OSG-SACC-10.02 -- Orphan cleanup does not remove the client of an in-flight create
+
+- GIVEN a create for `gw-alpha` has created the Keycloak client and is still bootstrapping the default workspace, so its account record is not yet committed
+- WHEN orphan-client reconciliation runs
+- THEN it SHALL wait for the gateway's service-account lock before it judges the client
+- AND after the create commits it SHALL find the account record and leave the client in place
 
 ### Requirement: OSG-SACC-11 -- Secret-Safe Management UI
 
@@ -1048,7 +1057,7 @@ The service-account create request MAY set `skip_default_workspace_bootstrap` to
 
 HyperShell SHALL return the non-secret subject. UI and CLI output SHALL label it as the service-account subject and state whether automatic `default` workspace membership was added. The UI SHALL keep the subject available with a copy action after the one-time client-secret view closes.
 
-Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap. The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
+Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap, with one exception: a gateway restore moves a restored service account's workspace memberships from its old subject to its new subject (`gateway-backup-restore.spec.md` GTW-BKP-12). The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
 
 #### Scenario: OSG-SACC-13.01 -- openshell-user OpenShellGatewayServiceAccount receives default-workspace membership
 

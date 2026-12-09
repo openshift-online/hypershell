@@ -1594,6 +1594,388 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/v1/gateway_backups:#/schemas/GatewayBackup",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayBackup",
+      "label": "GatewayBackup",
+      "identityProperty": "id",
+      "defaultSort": "cluster_id",
+      "columns": [
+        {
+          "property": "cluster_id",
+          "label": "CLUSTER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "completed_at",
+          "label": "COMPLETED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by",
+          "label": "CREATED BY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_name",
+          "label": "GATEWAY NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "message",
+          "label": "MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "phase",
+          "label": "PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "started_at",
+          "label": "STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        }
+      ],
+      "operationIds": [
+        "createGatewayBackup",
+        "listGatewayBackups"
+      ],
+      "capabilities": [
+        "create",
+        "list"
+      ],
+      "listOperationId": "listGatewayBackups",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/gateway_restores/{id}/rebuild_sandboxes:#/schemas/GatewayRestore",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayRestore",
+      "label": "GatewayRestore",
+      "identityProperty": "id",
+      "defaultSort": "backup_id",
+      "columns": [
+        {
+          "property": "backup_id",
+          "label": "BACKUP ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "checking_started_at",
+          "label": "CHECKING STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "cluster_id",
+          "label": "CLUSTER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "completed_at",
+          "label": "COMPLETED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "completed_steps",
+          "label": "COMPLETED STEPS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by",
+          "label": "CREATED BY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "holds_gateway",
+          "label": "HOLDS GATEWAY",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "message",
+          "label": "MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "phase",
+          "label": "PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "provider_secrets_restored",
+          "label": "PROVIDER SECRETS RESTORED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "rebuild_sandboxes",
+          "label": "REBUILD SANDBOXES",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "started_at",
+          "label": "STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "target_cluster",
+          "label": "TARGET CLUSTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "rebuildGatewayRestoreSandboxes"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/gateway_restores:#/schemas/GatewayRestore",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayRestore",
+      "label": "GatewayRestore",
+      "identityProperty": "id",
+      "defaultSort": "backup_id",
+      "columns": [
+        {
+          "property": "backup_id",
+          "label": "BACKUP ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "checking_started_at",
+          "label": "CHECKING STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "cluster_id",
+          "label": "CLUSTER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "completed_at",
+          "label": "COMPLETED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "completed_steps",
+          "label": "COMPLETED STEPS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by",
+          "label": "CREATED BY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "holds_gateway",
+          "label": "HOLDS GATEWAY",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "message",
+          "label": "MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "phase",
+          "label": "PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "provider_secrets_restored",
+          "label": "PROVIDER SECRETS RESTORED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "rebuild_sandboxes",
+          "label": "REBUILD SANDBOXES",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "started_at",
+          "label": "STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "target_cluster",
+          "label": "TARGET CLUSTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        }
+      ],
+      "operationIds": [
+        "createGatewayRestore",
+        "listGatewayRestores"
+      ],
+      "capabilities": [
+        "create",
+        "list"
+      ],
+      "listOperationId": "listGatewayRestores",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/v1/gateways/placement-availability:#/schemas/GatewayPlacementAvailability",
       "kind": "collection",
       "schemaRef": "#/schemas/GatewayPlacementAvailability",
@@ -4482,6 +4864,248 @@
       "source": {}
     },
     {
+      "id": "item:/api/hypershell/v1/gateway_backups/{id}:#/schemas/GatewayBackup",
+      "kind": "item",
+      "schemaRef": "#/schemas/GatewayBackup",
+      "label": "GatewayBackup",
+      "identityProperty": "id",
+      "defaultSort": "cluster_id",
+      "columns": [
+        {
+          "property": "cluster_id",
+          "label": "CLUSTER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "completed_at",
+          "label": "COMPLETED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by",
+          "label": "CREATED BY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_name",
+          "label": "GATEWAY NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "message",
+          "label": "MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "phase",
+          "label": "PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "started_at",
+          "label": "STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        }
+      ],
+      "operationIds": [
+        "deleteGatewayBackup",
+        "getGatewayBackup"
+      ],
+      "capabilities": [
+        "delete",
+        "get"
+      ],
+      "getOperationId": "getGatewayBackup",
+      "source": {}
+    },
+    {
+      "id": "item:/api/hypershell/v1/gateway_restores/{id}:#/schemas/GatewayRestore",
+      "kind": "item",
+      "schemaRef": "#/schemas/GatewayRestore",
+      "label": "GatewayRestore",
+      "identityProperty": "id",
+      "defaultSort": "backup_id",
+      "columns": [
+        {
+          "property": "backup_id",
+          "label": "BACKUP ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "checking_started_at",
+          "label": "CHECKING STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "cluster_id",
+          "label": "CLUSTER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "completed_at",
+          "label": "COMPLETED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "completed_steps",
+          "label": "COMPLETED STEPS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by",
+          "label": "CREATED BY",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "holds_gateway",
+          "label": "HOLDS GATEWAY",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "message",
+          "label": "MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "phase",
+          "label": "PHASE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "provider_secrets_restored",
+          "label": "PROVIDER SECRETS RESTORED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "rebuild_sandboxes",
+          "label": "REBUILD SANDBOXES",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "started_at",
+          "label": "STARTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "target_cluster",
+          "label": "TARGET CLUSTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        }
+      ],
+      "operationIds": [
+        "deleteGatewayRestore",
+        "getGatewayRestore"
+      ],
+      "capabilities": [
+        "delete",
+        "get"
+      ],
+      "getOperationId": "getGatewayRestore",
+      "source": {}
+    },
+    {
       "id": "item:/api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:#/schemas/GatewayAccessGrantResponse",
       "kind": "item",
       "schemaRef": "#/schemas/GatewayAccessGrantResponse",
@@ -6111,6 +6735,177 @@
       "presentation": {}
     },
     {
+      "id": "createGatewayBackup",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_backups"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "created_at",
+            "type": "string",
+            "format": "date-time",
+            "required": false
+          },
+          {
+            "name": "gateway_id",
+            "type": "string",
+            "required": true,
+            "description": "The gateway to back up. Immutable (GTW-BKP-01)"
+          },
+          {
+            "name": "href",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "updated_at",
+            "type": "string",
+            "format": "date-time",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Create a gateway backup request",
+      "presentation": {}
+    },
+    {
+      "id": "createGatewayRestore",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_restores"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "backup_id",
+            "type": "string",
+            "required": true,
+            "description": "The GatewayBackup to restore. Immutable (GTW-BKP-02)"
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "format": "date-time",
+            "required": false
+          },
+          {
+            "name": "href",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "rebuild_sandboxes",
+            "type": "string",
+            "required": false,
+            "description": "With all, the controller rebuilds every backed-up sandbox when the restore succeeds (GTW-BKP-13). Immutable",
+            "enum": [
+              "none",
+              "all"
+            ],
+            "default": "none"
+          },
+          {
+            "name": "target_cluster",
+            "type": "string",
+            "required": false,
+            "description": "Name of the ManagedCluster to restore onto. Omitted, the API server resolves a target from the backup's placement (GTW-BKP-09)"
+          },
+          {
+            "name": "updated_at",
+            "type": "string",
+            "format": "date-time",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Create a gateway restore request",
+      "presentation": {}
+    },
+    {
       "id": "createGatewayServiceAccount",
       "method": "POST",
       "pathParts": [
@@ -7559,6 +8354,118 @@
       }
     },
     {
+      "id": "deleteGatewayBackup",
+      "method": "DELETE",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_backups/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {},
+      "successStatuses": [
+        "204"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "delete"
+      ],
+      "summary": "Delete a gateway backup",
+      "presentation": {
+        "confirmation": {
+          "title": "Delete",
+          "message": "Delete a gateway backup?",
+          "destructive": true
+        }
+      }
+    },
+    {
+      "id": "deleteGatewayRestore",
+      "method": "DELETE",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_restores/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {},
+      "successStatuses": [
+        "204"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "delete"
+      ],
+      "summary": "Delete a gateway restore",
+      "presentation": {
+        "confirmation": {
+          "title": "Delete",
+          "message": "Delete a gateway restore?",
+          "destructive": true
+        }
+      }
+    },
+    {
       "id": "deleteGatewayServiceAccount",
       "method": "DELETE",
       "pathParts": [
@@ -8694,6 +9601,58 @@
       "presentation": {}
     },
     {
+      "id": "getGatewayBackup",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_backups/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Get a gateway backup by id",
+      "presentation": {}
+    },
+    {
       "id": "getGatewayEffectivePolicies",
       "method": "GET",
       "pathParts": [
@@ -8794,6 +9753,58 @@
         "create"
       ],
       "summary": "Returns current placement eligibility for a batch of selectors",
+      "presentation": {}
+    },
+    {
+      "id": "getGatewayRestore",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_restores/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Get a gateway restore by id",
       "presentation": {}
     },
     {
@@ -10300,6 +11311,182 @@
         "list"
       ],
       "summary": "List access grants on a gateway",
+      "presentation": {}
+    },
+    {
+      "id": "listGatewayBackups",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_backups"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Maximum number of records to return",
+          "default": 100
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the search criteria. The syntax of this parameter is\nsimilar to the syntax of the _where_ clause of an SQL statement,\nusing the names of the json attributes / column names of the account.\nFor example, in order to retrieve all the accounts with a username\nstarting with `my`:\n\n```sql\nusername like 'my%'\n```\n\nThe search criteria can also be applied on related resource.\nFor example, in order to retrieve all the subscriptions labeled by `foo=bar`,\n\n```sql\nsubscription_labels.key = 'foo' and subscription_labels.value = 'bar'\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nall the accounts that the user has permission to see will be\nreturned."
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the order by criteria. The syntax of this parameter is\nsimilar to the syntax of the _order by_ clause of an SQL statement,\nbut using the names of the json attributes / column of the account.\nFor example, in order to retrieve all accounts ordered by username:\n\n```sql\nusername asc\n```\n\nOr in order to retrieve all accounts ordered by username _and_ first name:\n\n```sql\nusername asc, firstName asc\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nno explicit ordering will be applied."
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Supplies a comma-separated list of fields to be returned.\nFields of sub-structures and of arrays use \u003cstructure\u003e.\u003cfield\u003e notation.\n\u003cstucture\u003e.* means all field of a structure\nExample: For each Subscription to get id, href, plan(id and kind) and labels (all fields)\n\n```\ncurl '/api/v1/subscriptions?fields=id,href,plan.id,plan.kind,labels.*\u0026fetchLabels=true'\n```"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "Returns a list of gateway backups",
+      "presentation": {}
+    },
+    {
+      "id": "listGatewayRestores",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_restores"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Maximum number of records to return",
+          "default": 100
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the search criteria. The syntax of this parameter is\nsimilar to the syntax of the _where_ clause of an SQL statement,\nusing the names of the json attributes / column names of the account.\nFor example, in order to retrieve all the accounts with a username\nstarting with `my`:\n\n```sql\nusername like 'my%'\n```\n\nThe search criteria can also be applied on related resource.\nFor example, in order to retrieve all the subscriptions labeled by `foo=bar`,\n\n```sql\nsubscription_labels.key = 'foo' and subscription_labels.value = 'bar'\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nall the accounts that the user has permission to see will be\nreturned."
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the order by criteria. The syntax of this parameter is\nsimilar to the syntax of the _order by_ clause of an SQL statement,\nbut using the names of the json attributes / column of the account.\nFor example, in order to retrieve all accounts ordered by username:\n\n```sql\nusername asc\n```\n\nOr in order to retrieve all accounts ordered by username _and_ first name:\n\n```sql\nusername asc, firstName asc\n```\n\nIf the parameter isn't provided, or if the value is empty, then\nno explicit ordering will be applied."
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Supplies a comma-separated list of fields to be returned.\nFields of sub-structures and of arrays use \u003cstructure\u003e.\u003cfield\u003e notation.\n\u003cstucture\u003e.* means all field of a structure\nExample: For each Subscription to get id, href, plan(id and kind) and labels (all fields)\n\n```\ncurl '/api/v1/subscriptions?fields=id,href,plan.id,plan.kind,labels.*\u0026fetchLabels=true'\n```"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "Returns a list of gateway restores",
       "presentation": {}
     },
     {
@@ -12163,6 +13350,77 @@
         "get"
       ],
       "summary": "Find a platform service account by its client ID before a grant",
+      "presentation": {}
+    },
+    {
+      "id": "rebuildGatewayRestoreSandboxes",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateway_restores/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/rebuild_sandboxes"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "all",
+            "type": "boolean",
+            "required": false
+          },
+          {
+            "name": "sandboxes",
+            "type": "array",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Rebuild sandboxes of a succeeded gateway restore",
       "presentation": {}
     },
     {
@@ -14131,6 +15389,40 @@
       "targetViewId": "item:/api/hypershell/ext/workspace_memberships/{id}:#/schemas/WorkspaceMembership",
       "sourceOperationId": "listWorkspaceMemberships",
       "targetOperationId": "getWorkspaceMembership",
+      "provenance": "collection-item",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "row-property",
+          "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "collection:/api/hypershell/v1/gateway_backups:#/schemas/GatewayBackup-\u003eitem:/api/hypershell/v1/gateway_backups/{id}:#/schemas/GatewayBackup:item",
+      "name": "details",
+      "sourceViewId": "collection:/api/hypershell/v1/gateway_backups:#/schemas/GatewayBackup",
+      "targetViewId": "item:/api/hypershell/v1/gateway_backups/{id}:#/schemas/GatewayBackup",
+      "sourceOperationId": "listGatewayBackups",
+      "targetOperationId": "getGatewayBackup",
+      "provenance": "collection-item",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "row-property",
+          "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "collection:/api/hypershell/v1/gateway_restores:#/schemas/GatewayRestore-\u003eitem:/api/hypershell/v1/gateway_restores/{id}:#/schemas/GatewayRestore:item",
+      "name": "details",
+      "sourceViewId": "collection:/api/hypershell/v1/gateway_restores:#/schemas/GatewayRestore",
+      "targetViewId": "item:/api/hypershell/v1/gateway_restores/{id}:#/schemas/GatewayRestore",
+      "sourceOperationId": "listGatewayRestores",
+      "targetOperationId": "getGatewayRestore",
       "provenance": "collection-item",
       "bindings": [
         {
