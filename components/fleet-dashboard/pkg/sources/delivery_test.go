@@ -1048,3 +1048,18 @@ func TestGateOutcome(t *testing.T) {
 		t.Errorf("no gates: outcome %s, want passed", got)
 	}
 }
+
+func TestWithStartTimesNoStartAfterEnd(t *testing.T) {
+	// Verifies: FLT-DLV-19.05
+	got := withStartTimes([]DeliveryStage{
+		{Key: stagePolicy, State: StagePassed, FinishedAt: "2026-12-09T14:15:01Z"},
+		{Key: stageRelease, State: StagePassed, FinishedAt: "2026-12-09T14:13:13Z"},
+		{Key: stageGitOps, State: StagePassed, FinishedAt: "2026-12-09T14:23:42Z"},
+	})
+	if got[1].StartedAt != "" {
+		t.Errorf("release start = %q, want none: it finished before the policy check", got[1].StartedAt)
+	}
+	if got[2].StartedAt != "2026-12-09T14:13:13Z" {
+		t.Errorf("renovate start = %q, want the release finish", got[2].StartedAt)
+	}
+}
