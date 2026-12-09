@@ -26,6 +26,7 @@ import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
 import { buildWorkspaceMembershipCommand } from "../service-accounts/service-account-commands";
 import { accessDirectoryQueryKey } from "./access-data";
+import { grantDisplayName } from "./access-role";
 
 // The default OpenShell workspace new users are added to (GAM). The admin can
 // change WORKSPACE_NAME in the copied command before running it.
@@ -75,18 +76,38 @@ export function WorkspaceAccessCommand({
   isCommandAdvanced = true,
   isDefaultWorkspaceMembershipSkipped,
   isPending = false,
+  serviceAccountName,
   subject,
 }: {
   availableWorkspaces?: readonly string[];
   isCommandAdvanced?: boolean;
   isDefaultWorkspaceMembershipSkipped?: boolean;
   isPending?: boolean;
+  /** Set for a platform service account: results say "account" and name it
+   * (WEB-ACC-05). */
+  serviceAccountName?: string;
   subject: string | undefined;
 }) {
   const intl = useIntl();
   const command = subject
     ? buildWorkspaceMembershipCommand(subject, defaultWorkspace)
     : undefined;
+  const isServiceAccount = serviceAccountName !== undefined;
+  const result =
+    isDefaultWorkspaceMembershipSkipped === undefined
+      ? undefined
+      : isServiceAccount
+        ? intl.formatMessage(
+            isDefaultWorkspaceMembershipSkipped
+              ? messages.accessGrantWithoutDefaultWorkspaceAccountResult
+              : messages.accessGrantDefaultWorkspaceAccountResult,
+            { name: serviceAccountName },
+          )
+        : intl.formatMessage(
+            isDefaultWorkspaceMembershipSkipped
+              ? messages.accessGrantWithoutDefaultWorkspaceResult
+              : messages.accessGrantDefaultWorkspaceResult,
+          );
 
   if (isPending) {
     return (
@@ -97,25 +118,36 @@ export function WorkspaceAccessCommand({
     );
   }
   if (!command) {
-    return (
+    // The grant result stays visible when no command can be built, for
+    // example for an account found by client ID, whose subject the caller
+    // cannot read.
+    const unavailable = (
       <Alert
         isInline
-        title={intl.formatMessage(messages.accessWorkspaceSubjectUnavailable)}
-        variant="warning"
+        title={intl.formatMessage(
+          isServiceAccount
+            ? messages.accessAccountSubjectUnavailable
+            : messages.accessWorkspaceSubjectUnavailable,
+        )}
+        variant={isServiceAccount ? "info" : "warning"}
       />
+    );
+    return result === undefined ? (
+      unavailable
+    ) : (
+      <Stack hasGutter>
+        <StackItem>
+          <Content component="p">{result}</Content>
+        </StackItem>
+        <StackItem>{unavailable}</StackItem>
+      </Stack>
     );
   }
   return (
     <Stack hasGutter>
       <StackItem>
         <Content component="p">
-          {isDefaultWorkspaceMembershipSkipped === undefined
-            ? intl.formatMessage(messages.accessWorkspaceGrantIntro)
-            : intl.formatMessage(
-                isDefaultWorkspaceMembershipSkipped
-                  ? messages.accessGrantWithoutDefaultWorkspaceResult
-                  : messages.accessGrantDefaultWorkspaceResult,
-              )}
+          {result ?? intl.formatMessage(messages.accessWorkspaceGrantIntro)}
         </Content>
       </StackItem>
       {availableWorkspaces?.length ? (
@@ -174,6 +206,32 @@ function useSubjectLookup(
   });
 }
 
+// usePlatformServiceAccountSubject reads an account row's subject from the
+// account record, which only a caller who may read the account can do
+// (PLAT-PSA-06). One request when the command opens, never one per row.
+function usePlatformServiceAccountSubject(
+  gatewayId: string,
+  serviceAccountId: string,
+  enabled: boolean,
+) {
+  const { gateways } = useGatewayUi();
+  return useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      gateways.getPlatformServiceAccountSubject(serviceAccountId, signal),
+    queryKey: [
+      "gateways",
+      "detail",
+      gatewayId,
+      "access",
+      "service-account-subject",
+      serviceAccountId,
+    ],
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
 // GrantWorkspaceAccessAction is the per-row icon that re-opens the "Grant
 // workspace access" command for an existing user, looking the subject up on open.
 export function GrantWorkspaceAccessAction({
@@ -188,7 +246,23 @@ export function GrantWorkspaceAccessAction({
   const intl = useIntl();
   const titleId = useId();
   const [isOpen, setIsOpen] = useState(false);
-  const lookup = useSubjectLookup(gatewayId, grant.username, isOpen);
+  // The realm directory holds no platform service accounts, so an account
+  // row reads its subject from the account record when the caller may read
+  // it (PLAT-PSA-06, PLAT-PSA-09).
+  const isServiceAccount = grant.serviceAccountId !== undefined;
+  const canReadAccount =
+    isServiceAccount && grant.canViewServiceAccount === true;
+  const personLookup = useSubjectLookup(
+    gatewayId,
+    grant.username,
+    isOpen && !isServiceAccount,
+  );
+  const accountLookup = usePlatformServiceAccountSubject(
+    gatewayId,
+    grant.serviceAccountId ?? "",
+    isOpen && canReadAccount,
+  );
+  const lookup = isServiceAccount ? accountLookup : personLookup;
   const label = intl.formatMessage(messages.copyWorkspaceGrantCommand);
 
   return (
@@ -220,8 +294,15 @@ export function GrantWorkspaceAccessAction({
             <WorkspaceAccessCommand
               availableWorkspaces={availableWorkspaces}
               isCommandAdvanced={false}
-              isPending={lookup.isPending}
-              subject={lookup.data}
+              isPending={
+                (!isServiceAccount || canReadAccount) && lookup.isPending
+              }
+              serviceAccountName={
+                isServiceAccount ? grantDisplayName(grant) : undefined
+              }
+              subject={
+                !isServiceAccount || canReadAccount ? lookup.data : undefined
+              }
             />
           </ModalBody>
           <ModalFooter>

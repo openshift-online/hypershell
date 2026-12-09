@@ -68,6 +68,7 @@ import { UserMenu } from "./user-menu";
 import {
   gatewayDetailPath,
   platformPolicyDetailPath,
+  platformServiceAccountDetailPath,
   routePaths,
 } from "../../../shared/routes";
 import styles from "./application-shell.module.css";
@@ -84,6 +85,8 @@ export function ApplicationShell() {
       createHref: routePaths.gatewayNew,
       detailHref: gatewayDetailPath,
       navigate: (href, options) => navigate(href, options),
+      platformServiceAccountDetailHref: platformServiceAccountDetailPath,
+      platformServiceAccountsHref: routePaths.platformServiceAccounts,
     }),
     [navigate],
   );
