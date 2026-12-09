@@ -12,7 +12,14 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/spf13/pflag"
+
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/config"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 )
+
+// The pool settings are rh-trex-ai flags. These tests pin the framework
+// behaviour that HyperShell's spec relies on, so a framework bump that changes
+// a default or drops validation fails here.
 
 // countingDriver is a database/sql driver whose connections do nothing. It
 // counts opens so a test can see when the pool dials.
@@ -34,21 +41,20 @@ type fakeConnector struct{ d *countingDriver }
 func (c fakeConnector) Connect(context.Context) (driver.Conn, error) { return c.d.Open("") }
 func (c fakeConnector) Driver() driver.Driver                        { return c.d }
 
-func newFakeDB(t *testing.T, maxOpen int) (*sql.DB, *countingDriver) {
+func newFakeDB(t *testing.T) (*sql.DB, *countingDriver) {
 	t.Helper()
 	d := &countingDriver{}
-	db := sql.OpenDB(fakeConnector{d: d})
-	db.SetMaxOpenConns(maxOpen)
-	t.Cleanup(func() { _ = db.Close() })
-	return db, d
+	sqlDB := sql.OpenDB(fakeConnector{d: d})
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return sqlDB, d
 }
 
 // burst checks out n connections at once, then returns them all.
-func burst(t *testing.T, db *sql.DB, n int) {
+func burst(t *testing.T, sqlDB *sql.DB, n int) {
 	t.Helper()
 	conns := make([]*sql.Conn, 0, n)
 	for i := 0; i < n; i++ {
-		c, err := db.Conn(context.Background())
+		c, err := sqlDB.Conn(context.Background())
 		if err != nil {
 			t.Fatalf("checkout %d: %v", i, err)
 		}
@@ -60,16 +66,42 @@ func burst(t *testing.T, db *sql.DB, n int) {
 }
 
 // Verifies: API-DBP-01.01
-func TestDefaults(t *testing.T) {
-	c := NewConfig()
-	if c.MaxIdleConnections != 10 || c.ConnMaxIdleTime != 5*time.Minute || c.ConnMaxLifetime != 30*time.Minute {
-		t.Fatalf("defaults = %+v, want 10 idle, 5m idle time, 30m lifetime", *c)
+func TestFrameworkDefaults(t *testing.T) {
+	c := config.NewDatabaseConfig()
+	if c.MaxOpenConnections != 50 || c.MaxIdleConnections != 10 ||
+		c.ConnMaxIdleTime != 5*time.Minute || c.ConnMaxLifetime != 30*time.Minute {
+		t.Fatalf("framework defaults = open %d, idle %d, idle time %s, lifetime %s; want 50, 10, 5m, 30m",
+			c.MaxOpenConnections, c.MaxIdleConnections, c.ConnMaxIdleTime, c.ConnMaxLifetime)
+	}
+}
+
+// With the framework defaults, a burst leaves 10 idle connections and the
+// next burst of that size reuses them instead of dialing.
+//
+// Verifies: API-DBP-01.01
+func TestDefaultsKeepIdleConnections(t *testing.T) {
+	sqlDB, d := newFakeDB(t)
+	db.ConfigurePool(sqlDB, config.NewDatabaseConfig())
+
+	burst(t, sqlDB, 15)
+	stats := sqlDB.Stats()
+	if stats.Idle != 10 {
+		t.Fatalf("idle after burst = %d, want 10", stats.Idle)
+	}
+	if stats.MaxIdleClosed != 5 {
+		t.Fatalf("MaxIdleClosed = %d, want 5", stats.MaxIdleClosed)
+	}
+
+	before := d.opens.Load()
+	burst(t, sqlDB, 10)
+	if dials := d.opens.Load() - before; dials != 0 {
+		t.Fatalf("second burst dialed %d new connections, want 0", dials)
 	}
 }
 
 // Verifies: API-DBP-01.02
 func TestFlagsOverrideDefaults(t *testing.T) {
-	c := NewConfig()
+	c := config.NewDatabaseConfig()
 	fs := pflag.NewFlagSet("serve", pflag.ContinueOnError)
 	c.AddFlags(fs)
 	err := fs.Parse([]string{
@@ -81,89 +113,68 @@ func TestFlagsOverrideDefaults(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	if c.MaxIdleConnections != 4 || c.ConnMaxIdleTime != 90*time.Second || c.ConnMaxLifetime != 0 {
-		t.Fatalf("parsed = %+v", *c)
+		t.Fatalf("parsed = idle %d, idle time %s, lifetime %s", c.MaxIdleConnections, c.ConnMaxIdleTime, c.ConnMaxLifetime)
 	}
 }
 
-// After a burst, the pool keeps MaxIdleConnections connections and the next
-// burst of that size reuses them instead of dialing.
-//
-// Verifies: API-DBP-01.01
-func TestApplyKeepsIdleConnections(t *testing.T) {
-	db, d := newFakeDB(t, 50)
-	if err := NewConfig().Apply(db); err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-
-	burst(t, db, 15)
-	stats := db.Stats()
-	if stats.Idle != 10 {
-		t.Fatalf("idle after burst = %d, want 10", stats.Idle)
-	}
-	if stats.MaxIdleClosed != 5 {
-		t.Fatalf("MaxIdleClosed = %d, want 5", stats.MaxIdleClosed)
-	}
-
-	before := d.opens.Load()
-	burst(t, db, 10)
-	if dials := d.opens.Load() - before; dials != 0 {
-		t.Fatalf("second burst dialed %d new connections, want 0", dials)
-	}
-}
-
-// Idle connections close after ConnMaxIdleTime, so a quiet replica gives its
+// Idle connections close after the idle time, so a quiet replica gives its
 // connections back to the shared server.
 //
 // Verifies: API-DBP-01.03
-func TestApplyClosesConnectionsIdleTooLong(t *testing.T) {
-	db, _ := newFakeDB(t, 50)
-	c := NewConfig()
+func TestIdleTimeClosesConnections(t *testing.T) {
+	sqlDB, _ := newFakeDB(t)
+	c := config.NewDatabaseConfig()
 	c.ConnMaxIdleTime = time.Millisecond
-	if err := c.Apply(db); err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	burst(t, db, 3)
+	db.ConfigurePool(sqlDB, c)
+	burst(t, sqlDB, 3)
 
 	// database/sql checks for expired connections at most once a second.
 	deadline := time.Now().Add(5 * time.Second)
-	for db.Stats().Idle > 0 {
+	for sqlDB.Stats().Idle > 0 {
 		if time.Now().After(deadline) {
-			t.Fatalf("idle connections never closed: %+v", db.Stats())
+			t.Fatalf("idle connections never closed: %+v", sqlDB.Stats())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if db.Stats().MaxIdleTimeClosed == 0 {
+	if sqlDB.Stats().MaxIdleTimeClosed == 0 {
 		t.Fatalf("MaxIdleTimeClosed = 0, want > 0")
 	}
 }
 
 // Verifies: API-DBP-02.01
-func TestApplyRejectsNegativeValues(t *testing.T) {
-	db, _ := newFakeDB(t, 50)
-	c := &Config{MaxIdleConnections: -1, ConnMaxIdleTime: -time.Second, ConnMaxLifetime: -time.Minute}
-	err := c.Apply(db)
-	if err == nil {
-		t.Fatal("apply accepted negative values")
+func TestNegativeValuesRejected(t *testing.T) {
+	cases := map[string]func(*config.DatabaseConfig){
+		"db-max-idle-connections": func(c *config.DatabaseConfig) { c.MaxIdleConnections = -1 },
+		"db-conn-max-idle-time":   func(c *config.DatabaseConfig) { c.ConnMaxIdleTime = -time.Second },
+		"db-conn-max-lifetime":    func(c *config.DatabaseConfig) { c.ConnMaxLifetime = -time.Minute },
 	}
-	for _, flag := range []string{FlagMaxIdleConnections, FlagConnMaxIdleTime, FlagConnMaxLifetime} {
-		if !strings.Contains(err.Error(), flag) {
-			t.Errorf("error %q does not name --%s", err, flag)
-		}
-	}
-	if err := NewConfig().Apply(nil); err == nil {
-		t.Fatal("apply accepted a nil database")
+	for flag, set := range cases {
+		t.Run(flag, func(t *testing.T) {
+			c := config.NewDatabaseConfig()
+			set(c)
+			err := c.Validate()
+			if err == nil {
+				t.Fatal("negative value accepted")
+			}
+			if !strings.Contains(err.Error(), flag) {
+				t.Errorf("error %q does not name %s", err, flag)
+			}
+		})
 	}
 }
 
 // Verifies: API-DBP-03.01
 func TestRegisterMetricsExposesPoolStats(t *testing.T) {
-	db, _ := newFakeDB(t, 50)
+	sqlDB, _ := newFakeDB(t)
 	reg := prometheus.NewRegistry()
-	if err := RegisterMetrics(reg, db); err != nil {
+	if err := RegisterMetrics(reg, sqlDB); err != nil {
 		t.Fatalf("first registration: %v", err)
 	}
-	if err := RegisterMetrics(reg, db); err != nil {
+	if err := RegisterMetrics(reg, sqlDB); err != nil {
 		t.Fatalf("second registration: %v", err)
+	}
+	if err := RegisterMetrics(reg, nil); err == nil {
+		t.Fatal("registration accepted a nil database")
 	}
 
 	families, err := reg.Gather()

@@ -1,7 +1,7 @@
 # API Server Database Connection Pool
 
 **Status:** Active
-**Applies to:** `components/api-server` PostgreSQL connection pool settings, their `serve` flags, and the pool metrics on `/metrics`
+**Applies to:** `components/api-server` PostgreSQL connection pool settings (rh-trex-ai `serve` flags), and the pool metrics on `/metrics`
 **Jira:** HYPERSHELL-XXX
 
 ## Purpose
@@ -9,18 +9,21 @@
 Keep the API server from opening a new PostgreSQL connection for most requests,
 without raising the most connections it can hold on a shared database server.
 
-The rh-trex-ai session factory sets only the open-connection limit
-(`--db-max-open-connections`, default 50). Go's `database/sql` then keeps two
-idle connections. Every other connection is closed as soon as its request
-ends. Each HTTP request holds one transaction, so a burst of parallel requests
+Before rh-trex-ai #86, the framework's session factory set only the
+open-connection limit (`--db-max-open-connections`, default 50). Go's
+`database/sql` then kept two idle connections. Every other connection is closed as soon as its request
+ended. Each HTTP request holds one transaction, so a burst of parallel requests
 opens one connection per request beyond the second. Each new connection costs
 a DNS lookup, a TCP and TLS handshake, authentication and a new server process.
 In Kind, that DNS lookup sometimes stalled for 7-8 s and turned API calls into
 gateway timeouts (HTTP 504). Production showed the same pattern at a smaller
 scale: a floor of 3 connections and short peaks of 8-21.
 
-This specification adds the missing pool settings as deployment configuration
-and exports the pool statistics, so operators can see waits and reconnects.
+rh-trex-ai #86 added the missing pool settings to the framework's
+`DatabaseConfig`. This specification states the settings and defaults
+HyperShell relies on, which the API server pins through its rh-trex-ai
+version, and the pool statistics HyperShell exports so operators can see waits
+and reconnects.
 
 ### Non-goals
 
@@ -33,9 +36,12 @@ and exports the pool statistics, so operators can see waits and reconnects.
 
 ### Requirement: API-DBP-01 -- Configurable Idle Connections, Idle Time and Lifetime
 
-The `serve` command SHALL accept three flags and SHALL apply them to the
-`*sql.DB` of the session factory, the pool that GORM, request transactions and
-advisory locks share:
+The `serve` command SHALL accept three flags, next to
+`--db-max-open-connections`, and SHALL apply them to the `*sql.DB` of the
+session factory, the pool that GORM, request transactions and advisory locks
+share. The rh-trex-ai framework defines the flags and applies them in its
+session factory; HyperShell SHALL NOT register flags of the same names, and a
+framework bump that changes these defaults SHALL update this specification:
 
 | Flag | Default | Effect |
 |------|---------|--------|
@@ -45,12 +51,14 @@ advisory locks share:
 
 The settings SHALL apply in every environment that opens a real database with
 the production session factory (`production`, `development`,
-`development_oidc`). The `migrate` command SHALL NOT register them.
+`development_oidc`).
 
-**Verification:** Unit tests apply the defaults to a pool over a counting fake
-driver, check out 15 connections, return them, and confirm 10 stay idle and a
-second burst of 10 opens no new connection. A unit test parses the flags. A
-unit test sets a 1 ms idle time and confirms idle connections close.
+**Verification:** Contract tests against the pinned framework: a unit test
+checks the framework defaults; another applies them with the framework's
+`ConfigurePool` to a pool over a counting fake driver, checks out 15
+connections, returns them, and confirms 10 stay idle and a second burst of 10
+opens no new connection. A unit test parses the flags. A unit test sets a 1 ms
+idle time and confirms idle connections close.
 
 #### Scenario: API-DBP-01.01 -- Defaults keep connections across bursts
 
@@ -79,8 +87,9 @@ with an error that names the flag. `database/sql` would otherwise read a
 negative value as "keep none" or "never close", which is not what an operator
 who typed it meant.
 
-**Verification:** Unit tests apply negative values and confirm the error names
-each flag, and that the environment hook returns the error.
+**Verification:** A unit test sets each value negative and confirms the
+framework's `DatabaseConfig.Validate` returns an error that names the flag. The
+framework runs that validation before the environment opens the database.
 
 #### Scenario: API-DBP-02.01 -- Negative value rejected
 
@@ -122,20 +131,14 @@ metric families.
 | 10 idle connections | Covers the usual peak (hyp0 12-13, hyp1 8, hyp2 mostly below 12) so a burst reuses connections. The idle floor rises from 2 to at most 10 per replica, and only until the idle time expires |
 | 5 minute idle time | Gives burst connections back to the shared server when the replica is quiet. Same value as the Go documentation example |
 | 30 minute lifetime | Moves connections to a new server address after a managed-database failover or DNS change (the pgx docs advise a lifetime for rebalancing). Long enough that reconnects stay rare; pgxpool's default is 1 hour |
-| Applied in HyperShell through `OverrideDatabase`, not upstream first | The environment hook is already HyperShell code and the framework's `DirectDB()` returns the shared pool. The same flags belong in rh-trex-ai `DatabaseConfig`; when the framework adds them, HyperShell removes its own flags (a second registration of the same flag name would fail at startup) |
+| Settings owned by rh-trex-ai, metrics by HyperShell | The pool settings are generic framework configuration, so they live in rh-trex-ai `DatabaseConfig` (#86) and every framework consumer gets them. HyperShell keeps contract tests on the defaults and registers the metrics through its `OverrideDatabase` hook, because the framework does not export pool statistics |
 | No PgBouncer or RDS Proxy | Connection counts are far below the server limits. In transaction mode PgBouncer breaks `LISTEN` (the framework's listener) and session settings; transaction-scoped `pg_advisory_xact_lock` would still work. Revisit if replicas times the open limit approaches `max_connections` |
 | Standard `go_sql_*` collector | Uses the metric names other Go services already export, so existing dashboards and alerts apply |
-
-## Open Questions
-
-- The open limit is a hard cap: a request whose transaction cannot get a
-  connection blocks in the framework's `Begin()`, which takes no context and so
-  does not stop when the client gives up. A lower limit with a bounded wait
-  needs a framework change.
 
 ## Primary Basis
 
 - `platform/api-server-observability.spec.md` (`/metrics` registry)
+- [rh-trex-ai #86: configurable idle pool and cancellable transaction begin](https://github.com/openshift-online/rh-trex-ai/pull/86)
 - [Go: Managing connections](https://go.dev/doc/database/manage-connections)
 - [Go `database/sql` package](https://pkg.go.dev/database/sql)
 - [Go 1.15 release notes: `SetConnMaxIdleTime`](https://go.dev/doc/go1.15)

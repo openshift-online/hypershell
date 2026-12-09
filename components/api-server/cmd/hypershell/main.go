@@ -14,7 +14,7 @@ import (
 	pkgcmd "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/cmd"
 	pkgenv "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 
-	"github.com/openshift-online/hypershell/components/api-server/cmd/hypershell/environments"
+	_ "github.com/openshift-online/hypershell/components/api-server/cmd/hypershell/environments"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentRuntimes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentWorkspaces"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
@@ -48,8 +48,6 @@ import (
 func main() {
 	rootCmd := pkgcmd.NewRootCommand("hypershell", "My service built with TRex library")
 	serveCmd := pkgcmd.NewServeCommand(localapi.GetOpenAPISpec)
-	// Connection pool settings the framework does not cover (API-DBP-01).
-	environments.DatabasePool.AddFlags(serveCmd.PersistentFlags())
 	// Install the HyperShell logger once flags are parsed and before the
 	// framework initializes the environment, so the framework keeps it. It
 	// adds the OTel log sink and strips HTTP headers and bodies (pkg/logging).

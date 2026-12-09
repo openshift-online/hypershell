@@ -297,8 +297,6 @@ github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJwooC2xJA040=
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
-github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261116154928-b91af3ea8228 h1:pS3r3CcBbDjxhjwYjZkJD32fG0NZg5xwxKBhOSN2Puk=
-github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261116154928-b91af3ea8228/go.mod h1:la63b8NbNTkvewAQwqkjK83M38Y/utGrxOOax7sCXnc=
 github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261209132833-cf176f382c88 h1:V8FwQkrDVD8fA/cmm7ORVWUa+noPq3Eus4gHIGsMOw0=
 github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261209132833-cf176f382c88/go.mod h1:la63b8NbNTkvewAQwqkjK83M38Y/utGrxOOax7sCXnc=
 github.com/openzipkin/zipkin-go v0.1.6/go.mod h1:QgAqvLzwWbR/WpD4A3cGpPtJrZXNIiJc5AZX7/PBEpw=
