@@ -203,6 +203,7 @@ Each grant item SHALL expose:
 | `email` | string | Optional |
 | `service_account_id` | string | The PlatformServiceAccount ID. Present only on PlatformServiceAccount rows; it is the service-account marker |
 | `client_id` | string | The stored client ID of the PlatformServiceAccount (`hs-psa-{service-account-id}`). Present only on PlatformServiceAccount rows; absent for people |
+| `can_view_service_account` | boolean | `true` when the caller may read the PlatformServiceAccount under PLAT-PSA-06: the caller is an owner of the account, a `platform:admin`, or the account itself. Present only on PlatformServiceAccount rows; absent for people. Computed for the caller at read time, in the same query as the list, without one lookup per row. The console links an account name to the account page only when it is `true` (`web-console/gateway-access-management.spec.md`, WEB-ACC-02) |
 | `role` | string | `owner`, `admin`, or `user` (the console tier) mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer` |
 | `granted_at` | date-time | Binding creation time |
 | `workspaces` | array of strings | Gateway-scoped workspace names for `user`-tier rows. The API returns an empty array for `owner` and `admin` rows; the console displays **Admin** for those roles (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08) |
@@ -280,13 +281,24 @@ Any caller with a binding on the gateway (owner, admin, or viewer) or `platform:
 - WHEN a caller lists access with `type=robot`
 - THEN the response SHALL be `400`
 
+#### Scenario: GTW-ACC-03.09 -- Caller's view of each PlatformServiceAccount row
+
+- GIVEN `fleet-bot` and `security-scanner` hold roles on gw-1
+- AND user A owns gw-1 and `fleet-bot`, and does not own `security-scanner`
+- WHEN user A lists access on gw-1
+- THEN the row of `fleet-bot` SHALL have `can_view_service_account` `true`
+- AND the row of `security-scanner` SHALL have `can_view_service_account` `false`
+- AND rows of people SHALL NOT contain `can_view_service_account`
+- WHEN a `platform:admin` lists access on gw-1
+- THEN both rows SHALL have `can_view_service_account` `true`
+
 ---
 
 ### Requirement: GTW-ACC-04 -- Grant Access
 
 The API server SHALL expose `POST /api/hypershell/v1/gateways/{gateway_id}/access` to grant a user `owner`, `admin`, or `user` access to the gateway.
 
-The request SHALL identify the target user by a directory identity (`username`, or an equivalent Keycloak subject reference returned by GTW-ACC-09) and a `role` of `owner`, `admin`, or `user`. Granting `owner` SHALL create a `gateway:owner` binding; granting `admin` SHALL create a `gateway:admin` binding; granting `user` SHALL create a `gateway:viewer` binding. Granting (or changing to) the `owner` tier SHALL require the caller to be a `gateway:owner` or `platform:admin` (GTW-ACC-08); `gateway:admin` callers SHALL NOT assign owners.
+The request SHALL identify the target by exactly one of a directory identity (`username`, or an equivalent Keycloak subject reference returned by GTW-ACC-09) or a PlatformServiceAccount ID (`service_account_id`, `platform-service-accounts.spec.md`, PLAT-PSA-09), and a `role` of `owner`, `admin`, or `user`. The realm directory rules below apply to a directory identity. Granting `owner` SHALL create a `gateway:owner` binding; granting `admin` SHALL create a `gateway:admin` binding; granting `user` SHALL create a `gateway:viewer` binding. Granting (or changing to) the `owner` tier SHALL require the caller to be a `gateway:owner` or `platform:admin` (GTW-ACC-08); `gateway:admin` callers SHALL NOT assign owners.
 
 The target identity SHALL be resolved against the Keycloak realm directory before any binding is created. If the identity does not correspond to a user in the realm, the request SHALL be rejected with `404 Not Found` and a clear error (the person must exist in the realm to be granted access); no `User` record SHALL be pre-provisioned and no binding SHALL be created. Resolution SHALL reuse the directory projection / lookup of GTW-ACC-09.
 
@@ -655,7 +667,7 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 
 The API server SHALL include integration tests covering: enriched access list with search and role filter across all three tiers; grant (owner, admin, user) to a registered user and to a never-signed-in directory user (pre-provisioning); grant to an identity absent from the realm rejected with `404` and no pre-provision/binding; atomic role change (promote and demote, including to/from owner) implemented as an in-place `role_id` update (single `UPDATED` event) with no zero-access window; revoke; last-owner-protection rejections (`409`) for demoting or revoking the sole owner, asserting the response carries a descriptive message; owner-tier authorization (a non-owner admin assigning, demoting, or revoking an owner returns `403`); management authorization (viewer `403`, admin allowed for admin/user tiers, non-member `404`); directory-search authorization and serving from the control-plane projection; and idempotent re-grant.
 
-The access-list tests SHALL cover a renamed PlatformServiceAccount (current `name`, search by the new name, search by client ID, and sort by `name`), the `type` filter with correct `total` and paging, and `client_id` present on PlatformServiceAccount rows and absent on rows of people. The lookup tests SHALL cover GTW-ACC-16: found, not found, malformed, already has access, disabled, and a caller without access-management authority denied.
+The access-list tests SHALL cover a renamed PlatformServiceAccount (current `name`, search by the new name, search by client ID, and sort by `name`), the `type` filter with correct `total` and paging, `client_id` present on PlatformServiceAccount rows and absent on rows of people, and `can_view_service_account` for an owner of the account, a non-owner, and a `platform:admin` (GTW-ACC-03.09). The lookup tests SHALL cover GTW-ACC-16: found, not found, malformed, already has access, disabled, and a caller without access-management authority denied.
 
 The access-list tests SHALL cover the gateway-scoped `workspaces` array, including all attached workspaces for a `user` row and the empty array used for owner and admin rows. The grant tests SHALL cover the `skip_default_workspace_bootstrap` payload and its role-dependent behavior.
 

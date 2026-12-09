@@ -7,6 +7,8 @@ export {
 export type {
   GatewayAccessCapabilities,
   GatewayAccessGrantInput,
+  GatewayAccessServiceAccountLookup,
+  GatewayAccessSubjectType,
   GatewayAccessGrantRecord,
   GatewayAccessListRequest,
   GatewayAccessPage,
@@ -17,6 +19,8 @@ export type {
   GatewayDirectoryUser,
   GatewayFailureCode,
   GatewayFailureKind,
+  GatewayGrantablePlatformServiceAccount,
+  GatewayGrantablePlatformServiceAccountPage,
   GatewayInvocationContext,
   GatewayListRequest,
   GatewayOperations,
@@ -26,6 +30,7 @@ export type {
   GatewayPlacementAvailabilityItem,
   GatewayPlacementIntent,
   GatewayPlacementOptions,
+  GatewayPlatformServiceAccountStatus,
   GatewayProvisionInput,
   ProvisioningCondition,
   ProvisioningConditionStatus,
@@ -58,6 +63,8 @@ export {
   gatewayAccessPageSizes,
   gatewayListPageSizes,
   GatewayOperationError,
+  grantablePlatformServiceAccountPageSize,
+  grantablePlatformServiceAccountStatuses,
   openShellGatewayServiceAccountPageSizes,
 } from "./application/gateway-types";
 export {

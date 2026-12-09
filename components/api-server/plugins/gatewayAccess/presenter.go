@@ -19,6 +19,9 @@ type grantItemResponse struct {
 	ServiceAccountID *string `json:"service_account_id,omitempty"`
 	// ClientID is the account's client ID; absent for people (GTW-ACC-03).
 	ClientID *string `json:"client_id,omitempty"`
+	// CanViewServiceAccount tells whether the caller may read the account;
+	// absent for people (GTW-ACC-03).
+	CanViewServiceAccount *bool `json:"can_view_service_account,omitempty"`
 }
 
 type capabilitiesResponse struct {

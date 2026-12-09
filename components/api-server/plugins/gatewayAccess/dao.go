@@ -27,6 +27,16 @@ type accessRow struct {
 	ServiceAccountID *string `gorm:"column:service_account_id"`
 	// ClientID is the stored client ID of that PlatformServiceAccount.
 	ClientID *string `gorm:"column:client_id"`
+	// CanViewServiceAccount tells whether the caller may read that
+	// PlatformServiceAccount under PLAT-PSA-06. It is NULL for people.
+	CanViewServiceAccount *bool `gorm:"column:can_view_service_account"`
+}
+
+// accessViewer is the caller an access row is computed for. The
+// can_view_service_account column depends on it (GTW-ACC-03).
+type accessViewer struct {
+	userID        string
+	platformAdmin bool
 }
 
 // serviceAccountRow is a PlatformServiceAccount found by its client ID
@@ -48,6 +58,20 @@ const shownName = "COALESCE(psa.name, u.name)"
 // accessColumns selects one enriched access row.
 const accessColumns = "rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, " + shownName + " AS name, " +
 	"u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id, psa.keycloak_client_id AS client_id"
+
+// canViewServiceAccountColumn computes, in the list query itself, whether the
+// viewer may read the row's PlatformServiceAccount: a platform:admin, an owner
+// of the account, or the account itself (PLAT-PSA-06). It is NULL for people.
+// Its three placeholders take viewerArgs.
+const canViewServiceAccountColumn = "CASE WHEN psa.id IS NULL THEN NULL " +
+	"WHEN CAST(? AS BOOLEAN) OR psa.user_id = ? OR EXISTS (" +
+	"SELECT 1 FROM platform_service_account_owners o WHERE o.service_account_id = psa.id AND o.user_id = ?" +
+	") THEN TRUE ELSE FALSE END AS can_view_service_account"
+
+// selectAccessRow selects one enriched access row for the viewer.
+func selectAccessRow(q *gorm.DB, viewer accessViewer) *gorm.DB {
+	return q.Select(accessColumns+", "+canViewServiceAccountColumn, viewer.platformAdmin, viewer.userID, viewer.userID)
+}
 
 type dao struct {
 	sessionFactory *db.SessionFactory
@@ -91,7 +115,7 @@ func (d *dao) filtered(ctx context.Context, gatewayID string, opts ListOptions) 
 	return q
 }
 
-func (d *dao) list(ctx context.Context, gatewayID string, opts ListOptions) ([]accessRow, int64, error) {
+func (d *dao) list(ctx context.Context, gatewayID string, opts ListOptions, viewer accessViewer) ([]accessRow, int64, error) {
 	var total int64
 	if err := d.filtered(ctx, gatewayID, opts).Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -110,8 +134,7 @@ func (d *dao) list(ctx context.Context, gatewayID string, opts ListOptions) ([]a
 	// Rows with equal sort values are ordered by user ID, so paging is stable
 	// (GTW-ACC-03). GTW-ACC-10 gives a user one effective role on a gateway;
 	// the binding ID breaks any remaining tie.
-	q := d.filtered(ctx, gatewayID, opts).
-		Select(accessColumns).
+	q := selectAccessRow(d.filtered(ctx, gatewayID, opts), viewer).
 		Order(sortCol + " " + order).
 		Order("rb.user_id ASC").
 		Order("rb.id ASC")
@@ -126,15 +149,15 @@ func (d *dao) list(ctx context.Context, gatewayID string, opts ListOptions) ([]a
 
 // getForUser returns the enriched grant row for a single user on the gateway
 // (used to shape the response after a grant/change write).
-func (d *dao) getForUser(ctx context.Context, gatewayID, userID string) (accessRow, bool, error) {
+func (d *dao) getForUser(ctx context.Context, gatewayID, userID string, viewer accessViewer) (accessRow, bool, error) {
 	rows := []accessRow{}
-	err := (*d.sessionFactory).New(ctx).
+	q := (*d.sessionFactory).New(ctx).
 		Table("role_bindings AS rb").
 		Joins("JOIN roles r ON r.id = rb.role_id AND r.deleted_at IS NULL").
 		Joins("JOIN users u ON u.id = rb.user_id AND u.deleted_at IS NULL").
 		Joins("LEFT JOIN platform_service_accounts psa ON psa.user_id = rb.user_id AND psa.deleted_at IS NULL").
-		Where("rb.gateway_id = ? AND rb.scope = ? AND rb.user_id = ? AND rb.deleted_at IS NULL", gatewayID, roleBindings.ScopeGateway, userID).
-		Select(accessColumns).
+		Where("rb.gateway_id = ? AND rb.scope = ? AND rb.user_id = ? AND rb.deleted_at IS NULL", gatewayID, roleBindings.ScopeGateway, userID)
+	err := selectAccessRow(q, viewer).
 		Order("rb.created_at ASC").
 		Order("rb.id ASC").
 		Limit(1).

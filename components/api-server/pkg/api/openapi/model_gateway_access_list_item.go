@@ -31,8 +31,10 @@ type GatewayAccessListItem struct {
 	// Set when the grant belongs to a PlatformServiceAccount
 	ServiceAccountId *string `json:"service_account_id,omitempty"`
 	// The client ID of the PlatformServiceAccount; absent for people
-	ClientId  *string   `json:"client_id,omitempty"`
-	GrantedAt time.Time `json:"granted_at"`
+	ClientId *string `json:"client_id,omitempty"`
+	// True when the caller may read the PlatformServiceAccount (an owner of the account, a platform admin, or the account itself); absent for people
+	CanViewServiceAccount *bool     `json:"can_view_service_account,omitempty"`
+	GrantedAt             time.Time `json:"granted_at"`
 	// Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
 	Workspaces []string `json:"workspaces"`
 }
@@ -308,6 +310,38 @@ func (o *GatewayAccessListItem) SetClientId(v string) {
 	o.ClientId = &v
 }
 
+// GetCanViewServiceAccount returns the CanViewServiceAccount field value if set, zero value otherwise.
+func (o *GatewayAccessListItem) GetCanViewServiceAccount() bool {
+	if o == nil || IsNil(o.CanViewServiceAccount) {
+		var ret bool
+		return ret
+	}
+	return *o.CanViewServiceAccount
+}
+
+// GetCanViewServiceAccountOk returns a tuple with the CanViewServiceAccount field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessListItem) GetCanViewServiceAccountOk() (*bool, bool) {
+	if o == nil || IsNil(o.CanViewServiceAccount) {
+		return nil, false
+	}
+	return o.CanViewServiceAccount, true
+}
+
+// HasCanViewServiceAccount returns a boolean if a field has been set.
+func (o *GatewayAccessListItem) HasCanViewServiceAccount() bool {
+	if o != nil && !IsNil(o.CanViewServiceAccount) {
+		return true
+	}
+
+	return false
+}
+
+// SetCanViewServiceAccount gets a reference to the given bool and assigns it to the CanViewServiceAccount field.
+func (o *GatewayAccessListItem) SetCanViewServiceAccount(v bool) {
+	o.CanViewServiceAccount = &v
+}
+
 // GetGrantedAt returns the GrantedAt field value
 func (o *GatewayAccessListItem) GetGrantedAt() time.Time {
 	if o == nil {
@@ -381,6 +415,9 @@ func (o GatewayAccessListItem) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.ClientId) {
 		toSerialize["client_id"] = o.ClientId
+	}
+	if !IsNil(o.CanViewServiceAccount) {
+		toSerialize["can_view_service_account"] = o.CanViewServiceAccount
 	}
 	toSerialize["granted_at"] = o.GrantedAt
 	toSerialize["workspaces"] = o.Workspaces
