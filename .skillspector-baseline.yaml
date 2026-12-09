@@ -346,4 +346,9 @@ rules:
   path: ".hypershell/execute-sdlc/hosted-keys.sh"
   reason: "Runner-side staging reads the site's public tenant_info cloud ID; secret values are written only to mode-0600 files and never transmitted or printed."
 
+# Retried keyless exchange shared by gateway creation and teardown (PR #1309).
+- id: "PE3"
+  path: ".hypershell/execute-sdlc/keyless-exchange.sh"
+  reason: "Workflow-side keyless exchange: mints the job's own GitHub OIDC token and exchanges it at the platform Keycloak; the access token is masked, written only to a mode-0600 file, and never printed or sent elsewhere."
+
 fingerprints: []
