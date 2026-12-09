@@ -8,7 +8,9 @@ interactive dispatcher this mirrors), [Fullsend lifecycle label hooks](../standa
 (SDLC-HOOK: pre/post scripts, the code-state maintenance hook SDLC-HOOK-14),
 [Jira/GitHub synchronization](../standards/sdlc/jira-github-sync.spec.md)
 (SDLC-JIRA: the `agent/allowed` gate), [CI trust](ci-trust-ext-api.spec.md)
-(PLAT-CITR: keyless GitHub Actions federation)
+(PLAT-CITR: keyless GitHub Actions federation, PLAT-CITR-17 CI token broker),
+[PlatformServiceAccounts](platform-service-accounts.spec.md) (PLAT-PSA-25 federated
+tokens, PLAT-PSA-27 imported accounts)
 
 ## Purpose and scope
 
@@ -44,12 +46,10 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
 | `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
 | `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.11-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
-| `FULLSEND_API_URL` | variable | no | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the run's gateway (SDLC-HOST-08) |
-| `FULLSEND_KEYCLOAK_URL` | variable | no | `https://keycloak.hyp0.infra.hypershell.app` | Platform Keycloak that exchanges the job's GitHub OIDC token (SDLC-HOST-08) |
-| `FULLSEND_REALM` | variable | no | `hypershell` | Keycloak realm of the token exchange |
-| `FULLSEND_FLEET_AUDIENCE` | variable | no | `openshell-fleet` | Audience the workflow requests for the job's GitHub OIDC token |
-| `FULLSEND_REQUESTER_CLIENT` | variable | no | `ci-federation` | Keycloak client that requests the token exchange |
-| `FULLSEND_IDP_ALIAS` | variable | no | `github-actions` | Keycloak identity provider alias that issues the subject token |
+| `FULLSEND_API_URL` | variable | no | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the run's gateway and serves the CI token broker (SDLC-HOST-08) |
+| `FULLSEND_SERVICE_ACCOUNT` | variable | no | `fullsend-hosted` | PlatformServiceAccount the run acts as through the CI token broker (SDLC-HOST-08) |
+| `FULLSEND_CI_PROVIDER` | variable | no | `github-actions` | `CIProvider` name the workflow sends to the CI token broker |
+| `FULLSEND_FLEET_AUDIENCE` | variable | no | `openshell-fleet` | Audience the workflow requests for the job's GitHub OIDC token; it equals the `CIProvider` audience |
 | `FULLSEND_GATEWAY_PLACEMENT` | variable | no | `network/public,provider/ibm` | Comma-separated capability labels the gateway's cluster must advertise (placement selector, SDLC-HOST-08) |
 | `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | variable | no | `runtime/kata` | Comma-separated capability labels the gateway's cluster must not advertise (placement `excludedSelector`); `none` sends no exclusion |
 | `FULLSEND_TELEMETRY_URL` | variable | no | `https://otlp.hyp0.infra.hypershell.app/v1/metrics` | OTLP/HTTP endpoint that receives the workflow's `sdlc_*` agent metrics (SDLC-AGT-18); `none` disables the push |
@@ -335,18 +335,40 @@ pull request's author.
 
 ### Requirement: SDLC-HOST-08 -- Disposable gateway per run
 
-For each run with a non-empty agent set, the workflow SHALL obtain a HyperShell
-API token without a stored secret. It exchanges the job's GitHub OIDC token at
-the platform Keycloak (PLAT-CITR), applies a `Gateway` placed by the
-`FULLSEND_GATEWAY_PLACEMENT` capability selector and excluded from clusters that
-advertise any `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` label (default `runtime/kata`;
-a selector alone does not exclude clusters that carry extra labels,
-WEB-PLC-01), mints a gateway service
-account, waits for the gateway to answer, and runs the item's agents on it.
+For each run with a non-empty agent set, the workflow SHALL act as the
+imported PlatformServiceAccount named by `FULLSEND_SERVICE_ACCOUNT`
+(default `fullsend-hosted`) and SHALL hold no stored secret. This repository
+declares that account in its `.hypershell` root, with its owners in
+`spec.owners` (PLAT-PSA-26, PLAT-PSA-27). Its one federated credential trusts
+only this repository, the `fullsend` GitHub environment, and the default-branch
+revision of `.github/workflows/fullsend.yml` (`workflow_ref`).
+
+The workflow SHALL:
+
+1. Obtain a management token from the CI token broker (PLAT-CITR-17): post the
+   job's GitHub OIDC token with `provider` `FULLSEND_CI_PROVIDER`, `audience`
+   `hypershell-api`, and `service_account` `FULLSEND_SERVICE_ACCOUNT`.
+2. Apply a `Gateway` placed by the `FULLSEND_GATEWAY_PLACEMENT` capability
+   selector and excluded from clusters that advertise any
+   `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` label (default `runtime/kata`; a
+   selector alone does not exclude clusters that carry extra labels,
+   WEB-PLC-01). The account owns the gateway, so the gateway shows the account
+   as its creator and is billed to it (PLAT-PSA-14, PLAT-DATA-36).
+3. Obtain gateway tokens for that gateway from the broker, with the gateway ID
+   as `audience` and the same `service_account` (PLAT-PSA-25), and renew them
+   with a new broker request before they expire, for as long as the run uses the
+   gateway. The workflow SHALL NOT mint a gateway service account: a
+   PlatformServiceAccount cannot create one (PLAT-PSA-11).
+4. Wait for the gateway to answer, and run the item's agents on it.
+
 The workflow SHALL request deletion of the gateway whenever one was created,
-regardless of agent outcome. Gateway names SHALL be unique per run. The
-gateway endpoint SHALL be given to Fullsend as a remote OpenShell gateway, so
-the runner hosts no local sandbox runtime.
+regardless of agent outcome, with a management token from the broker. Gateway
+names SHALL be unique per run. The gateway endpoint SHALL be given to Fullsend
+as a remote OpenShell gateway, so the runner hosts no local sandbox runtime.
+When the broker refuses a token request with `403`, the workflow SHALL fail
+the run before it creates a gateway, and SHALL report that the account is
+disabled or does not trust the run. The workflow SHALL NOT send a CI token to a
+Keycloak token endpoint (PLAT-CITR-22).
 
 #### Scenario: SDLC-HOST-08.01 -- Gateway removed after failure
 
@@ -359,6 +381,27 @@ the runner hosts no local sandbox runtime.
 - GIVEN a sweep in which no item selects an agent
 - WHEN it completes
 - THEN no gateway SHALL have been created
+
+#### Scenario: SDLC-HOST-08.03 -- Run acts as the hosted account
+
+- GIVEN the imported account `fullsend-hosted` trusts this repository's `fullsend` environment on `fullsend.yml` at the default branch
+- WHEN a run creates its gateway
+- THEN the gateway SHALL show `fullsend-hosted` as its creator, marked as a service account
+- AND the run SHALL have used no client secret and no gateway service account
+
+#### Scenario: SDLC-HOST-08.04 -- Disabled account stops the next run
+
+- GIVEN an owner disabled `fullsend-hosted`
+- WHEN the next run requests its management token
+- THEN the broker SHALL return `403 Forbidden`
+- AND the run SHALL fail without creating a gateway
+
+#### Scenario: SDLC-HOST-08.05 -- Long run renews its gateway token
+
+- GIVEN a run whose agents use the gateway for longer than one gateway token lifetime
+- WHEN the current gateway token nears expiry
+- THEN the workflow SHALL obtain a new gateway token from the broker
+- AND the agents SHALL keep working on the gateway
 
 ### Requirement: SDLC-HOST-09 -- Vertex inference through a gateway provider
 

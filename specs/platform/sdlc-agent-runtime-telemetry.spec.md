@@ -675,17 +675,24 @@ per-cluster Agents tab show hosted agents without dashboard changes:
 scope label's suffix (`hyp0` for `agent/scope/hyp0`), as the in-cluster
 producer derives it.
 
-The push SHALL be keyless. The job exchanges its GitHub OIDC token at the
-cluster Keycloak and sends the access token as a bearer token to the cluster
-collector's authenticated OTLP/HTTP endpoint (hyp0:
-`https://otlp.hyp0.infra.hypershell.app/v1/metrics`). The collector SHALL
-accept only tokens from that realm whose audience is
-`hypershell-sdlc-telemetry`. Keycloak SHALL add that audience only to tokens
-whose `repository` claim is an allowed repository (hyp0:
-`openshift-online/hypershell` and `openshift-online/hypershell-gitops`), and
-the endpoint's pipeline SHALL accept only metrics named `sdlc_*`. The ingest
-configuration lives in hypershell-gitops (`22-ci-federation` `telemetry_push`,
-the hyp0 collector and Route).
+The push SHALL be keyless. The job sends its GitHub OIDC token to the
+HyperShell CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) with
+`audience` `hypershell-sdlc-telemetry` and `service_account` set to the run's
+imported account (`FULLSEND_SERVICE_ACCOUNT`, SDLC-HOST-08;
+`platform-service-accounts.spec.md`, PLAT-PSA-25). It sends the returned access
+token as a bearer token to the cluster collector's authenticated OTLP/HTTP
+endpoint (hyp0: `https://otlp.hyp0.infra.hypershell.app/v1/metrics`). The job
+SHALL NOT send its CI token to a Keycloak token endpoint (PLAT-CITR-22). The
+collector SHALL accept only tokens from that realm whose audience is
+`hypershell-sdlc-telemetry`. The broker SHALL issue that audience only for an
+imported account whose `Repository` is on the broker's telemetry allowlist,
+`HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` (PLAT-CITR-19, PLAT-PSA-25; hyp0:
+`https://github.com/openshift-online/hypershell` and
+`https://github.com/openshift-online/hypershell-gitops`). The allowlist follows the
+account, not a claim of the CI token. Each allowed repository that pushes telemetry
+therefore needs a registered `Repository` and an imported account. The endpoint's
+pipeline SHALL accept only metrics named `sdlc_*`. The collector configuration lives
+in hypershell-gitops (the hyp0 collector and Route).
 
 The push is best-effort. A telemetry failure SHALL print a warning and SHALL
 NOT change an agent's outcome, and no token SHALL be printed.
@@ -701,15 +708,15 @@ NOT change an agent's outcome, and no token SHALL be printed.
 
 #### Scenario: SDLC-AGT-18.02 -- Only allowed repositories and sdlc_* metrics are accepted
 
-- GIVEN a GitHub Actions token from a repository outside the allowed list,
-  exchanged through `ci-federation`
-- WHEN it is sent to the collector's authenticated endpoint
-- THEN the collector SHALL reject it (the token lacks the telemetry audience)
+- GIVEN a GitHub Actions token that matches an imported account whose `Repository` is not on the telemetry allowlist
+- WHEN it is sent to the CI token broker for the telemetry audience
+- THEN the broker SHALL return no token with the telemetry audience
+- AND the collector SHALL reject any token that lacks the telemetry audience
 - AND a metric not named `sdlc_*` from an allowed repository SHALL be dropped
 
 #### Scenario: SDLC-AGT-18.03 -- Telemetry failure does not fail the agent
 
-- GIVEN the collector or Keycloak is unreachable
+- GIVEN the collector or the CI token broker is unreachable, or the broker refuses the token
 - WHEN the workflow pushes telemetry
 - THEN the step SHALL log a warning and continue with the agent's real outcome
 
