@@ -690,8 +690,9 @@ imported account whose `Repository` is on the broker's telemetry allowlist,
 `https://github.com/openshift-online/hypershell` and
 `https://github.com/openshift-online/hypershell-gitops`). The allowlist follows the
 account, not a claim of the CI token. Each allowed repository that pushes telemetry
-therefore needs a `Verified` `Repository` (`data-model.spec.md`, PLAT-DATA-38) and an
-imported account. The endpoint's
+therefore needs a registered `Repository` whose import is allowed, and that is
+`Verified` on an instance in the verification mode `enforce` (`data-model.spec.md`,
+PLAT-DATA-38 and PLAT-DATA-44), and an imported account. The endpoint's
 pipeline SHALL accept only metrics named `sdlc_*`. The collector configuration lives
 in hypershell-gitops (the hyp0 collector and Route).
 

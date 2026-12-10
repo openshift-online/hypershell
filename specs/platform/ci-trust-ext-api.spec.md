@@ -22,14 +22,17 @@ HyperShell resource explicitly trusts it:
   (`platform-service-accounts.spec.md`, PLAT-PSA-24 and PLAT-PSA-27) lets CI that
   matches it act as that account, with the account's rights (`gateway:creator` and the
   gateways it was granted or created). Only the `.hypershell` declaration of a
-  `Verified` `Repository` can set a federated credential, and it can trust only that
-  same repository.
+  registered `Repository` whose import is allowed can set a federated credential, and
+  it can trust only that same repository.
 
 Both kinds of trust are anchored to a `Repository` registration that the repository
-itself verified (`data-model.spec.md`, PLAT-DATA-38). A `CITrust` requires a `Verified`
+itself verified (`data-model.spec.md`, PLAT-DATA-38). On an instance in the
+verification mode `enforce` (PLAT-DATA-44), a `CITrust` requires a `Verified`
 `Repository` for the repository that its subject names (PLAT-DATA-42), and the broker
 matches the token's immutable forge identity against that `Repository`'s recorded
-forge identity (PLAT-DATA-25, "Forge identity binding").
+forge identity (PLAT-DATA-25, "Forge identity binding"). On an instance in the mode
+`observe`, these rules block nothing, and the status of each trust shows what
+`enforce` would block.
 
 The API server is the only token-exchange broker for CI. It checks the CI token
 against these resources, and calls Keycloak only when one matches (PLAT-CITR-17,
@@ -59,7 +62,8 @@ operator Terraform per tenant. The self-service flow has three steps: a user reg
 the repository as a `Repository` (`data-model.spec.md`, PLAT-DATA-10 and PLAT-DATA-37),
 the repository verifies that registration with a challenge file on its default branch
 (PLAT-DATA-38, PLAT-DATA-39), and a gateway owner or admin then creates the `CITrust`
-(PLAT-DATA-42). This is
+(PLAT-DATA-42). In the verification mode `observe` (PLAT-DATA-44), the `CITrust` does
+not wait for the verification. This is
 the declarative, user-owned face of the platform federation described in the
 gitops `ci-oidc-federation.spec.md`; a `CIProvider` IS that spec's per-forge IdP.
 
@@ -463,10 +467,12 @@ The import SHALL:
   gate is specified canonically in
   [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
   (SEC-RBAC-26).
-- Require a `Verified` `Repository` for the repository that the subject names, and
+- Look up the `Verified` `Repository` for the repository that the subject names, and
   record it as `registered_repository_id`, exactly as for a REST write
-  ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-42). The API server refuses
-  an import write without one with `FailedPrecondition` (`repository_not_registered`).
+  ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-42). In the verification
+  mode `enforce` (PLAT-DATA-44), the API server refuses an import write without one
+  with `FailedPrecondition` (`repository_not_registered`). In the mode `observe`, it
+  accepts the write with an empty `registered_repository_id`.
   It also refuses every import create and update of a `Repository` whose
   `import_allowed` is `false` (PLAT-DATA-38, SEC-RBAC-09).
 - Accept the manifest shape without a 400: the nested `spec.subject.{repository,
@@ -772,7 +778,8 @@ For a valid request the API server SHALL:
    - When `service_account` is not set, `audience` SHALL be a gateway ID, and the
      trust is a Ready `CITrust` whose `gateway_id` is that gateway, whose
      `ci_provider_id` is the named provider, whose `repository_registration` is
-     `verified` (PLAT-DATA-42), and whose `subject` matches the CI token's claims
+     `verified` when the instance runs in the verification mode `enforce`
+     (PLAT-DATA-42, PLAT-DATA-44), and whose `subject` matches the CI token's claims
      under the claim matching rule and the forge identity binding of PLAT-DATA-25.
      The result is the `CITrust` session: the derived workspace with the trust's
      `role`.
@@ -780,8 +787,9 @@ For a valid request the API server SHALL:
    `403 Forbidden` with the code `ci_token_rejected` and SHALL NOT call Keycloak. The
    status, the code, and the body SHALL be the same for every cause: an unknown
    provider, a token that fails any check of step 1, no matching `CITrust` or
-   federated credential, a `CITrust` or an account whose `Repository` is not
-   `Verified` or is not registered (PLAT-DATA-38, PLAT-DATA-42), a token whose forge
+   federated credential, in the verification mode `enforce` a `CITrust` or an account
+   whose `Repository` is not `Verified` or is not registered (PLAT-DATA-38,
+   PLAT-DATA-42, PLAT-DATA-44), a token whose forge
    identity is not the recorded one (PLAT-DATA-25), an unknown, disabled, or
    REST-created account, an unknown
    gateway, no role on the gateway, an `audience` that the trust does not allow, or
@@ -1089,8 +1097,10 @@ same body as for the other cases, and no Keycloak call:
 - a token whose `repository_id` or `repository_owner_id` claim is not the recorded
   forge identity of the trust's `Repository`, or that lacks one of these claims
   (PLAT-DATA-25, "Forge identity binding"); and
-- a trust or an account whose `Repository` is `Pending`, `Unverified`, or deleted,
-  and a `CITrust` with no `registered_repository_id` (PLAT-DATA-42).
+- in the verification mode `enforce`, a trust or an account whose `Repository` is
+  `Pending`, `Unverified`, or deleted, and a `CITrust` with no
+  `registered_repository_id` (PLAT-DATA-42, PLAT-DATA-44). The tests SHALL also show
+  that the same trust and account are accepted in the mode `observe`.
 
 The tests SHALL run each subject case on both the `CITrust` path and the
 PlatformServiceAccount path. They SHALL also cover a successful exchange on both

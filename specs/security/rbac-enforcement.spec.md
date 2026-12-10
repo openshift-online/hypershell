@@ -659,8 +659,10 @@ bootstrap bypass:
   (no ownership mark), SHALL be refused.
 - A create or update SHALL be refused with `FailedPrecondition`, whose message starts
   with `repository_not_verified`, when the reconciled `Repository`'s `import_allowed`
-  is `false` (`platform/data-model.spec.md`, PLAT-DATA-38). This applies to every
-  importable Kind, including `Gateway` and `AgentRuntime`. A delete is not gated by
+  is `false` (`platform/data-model.spec.md`, PLAT-DATA-38). The API server computes
+  `import_allowed` from the verification mode of the instance (PLAT-DATA-44, "Import
+  source"). This applies to every importable Kind, including `Gateway` and
+  `AgentRuntime`. A delete is not gated by
   this rule. The import itself prunes nothing from such a `Repository` (PLAT-DATA-38).
 - The bootstrap-service-account allowlist exemption remains a distinct, pre-existing
   mechanism for fully-trusted internal identities; the import write authority derives
@@ -2568,9 +2570,10 @@ forge:
    case-insensitively, and the referenced `CIProvider`'s `forge` equals the
    `Repository`'s `provider`. A repository can never create an identity that another
    repository's CI can use.
-3. **Verified repository.** An import-marked create or update SHALL be refused when
-   the reconciled `Repository`'s `import_allowed` is `false` (PLAT-DATA-38). Two
-   `Verified` registrations never name the same repository (PLAT-DATA-10).
+3. **Import allowed.** An import-marked create or update SHALL be refused when
+   the reconciled `Repository`'s `import_allowed` is `false` (PLAT-DATA-38), or when
+   it is not the import holder of its repository (PLAT-DATA-44, "Import source"). Each
+   repository has at most one import holder.
 4. **No client secret.** HyperShell SHALL NOT generate or deliver a client secret for
    an imported account (PLAT-PSA-23).
 5. **Owners from the manifest.** The owners of an imported account SHALL be the human
@@ -2672,7 +2675,7 @@ normalize `url`, and it SHALL NOT fail because of a uniqueness conflict of `url`
 #### Scenario: SEC-RBAC-38.07 -- The registrant cannot choose the declaring branch
 
 - GIVEN user-x registered `Repository` R1 for `https://github.com/openshift-online/hypershell`, whose forge default branch is `main`, before verification, with `default_branch` set to a branch or `import_path` set to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
-- AND R1 is in the grace import (`platform/data-model.transitional.spec.md`, PLAT-DATT-01)
+- AND R1 is in the legacy import (`platform/data-model.spec.md`, PLAT-DATA-44)
 - WHEN the import runs
 - THEN the import SHALL refuse that account and write no PlatformServiceAccount for it
 - AND the `status` of R1 SHALL report `not_default_branch_root`

@@ -15,7 +15,7 @@ This specification defines PlatformServiceAccounts: automation identities that b
 A PlatformServiceAccount gets short-lived access tokens. Each access token is valid for exactly one resource server: the management API, one named gateway, or the SDLC telemetry ingest (PLAT-PSA-25). The origin of the account sets how it authenticates (PLAT-PSA-23):
 
 - **REST-created account.** A person creates it over REST or with `hsctl create`. It holds one client ID and one client secret, and exchanges them for access tokens with OAuth 2.0 Client Credentials. It never has federated credentials.
-- **Imported account.** A `Verified` `Repository` (`data-model.spec.md`, PLAT-DATA-38) declares it in its `.hypershell` root, and only the declarative import writes it (PLAT-PSA-27). It never has a client secret. It lists federated credentials that trust only CI of that same repository. A CI run (GitHub Actions, GitLab CI/CD, Forgejo Actions) whose native OIDC token matches one of them gets access tokens for the account from the HyperShell CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17). CI holds no stored secret.
+- **Imported account.** A registered `Repository` whose import is allowed (`data-model.spec.md`, PLAT-DATA-38 and PLAT-DATA-44; in the verification mode `enforce`, a `Verified` `Repository`) declares it in its `.hypershell` root, and only the declarative import writes it (PLAT-PSA-27). It never has a client secret. It lists federated credentials that trust only CI of that same repository. A CI run (GitHub Actions, GitLab CI/CD, Forgejo Actions) whose native OIDC token matches one of them gets access tokens for the account from the HyperShell CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17). CI holds no stored secret.
 
 Only the repository itself can consent that its CI acts as an account. A CI token's signature proves which repository the token came from. It does not prove that the repository agreed to act as an account that some HyperShell user created. A declaration in the `.hypershell` root of the repository's default branch, as the forge reports that branch, gives that consent. The user who registers the `Repository` cannot select another branch or directory for it (PLAT-PSA-27). For this reason federated credentials are import-only (PLAT-PSA-24).
 
@@ -26,7 +26,7 @@ Version 1 covers the API and `hsctl`. The web console area is specified in `../w
 | Question | Decision |
 | --- | --- |
 | Is the account tied to a gateway? | No. It is a top-level resource. |
-| Who may create one? | Over REST: a caller with `gateway:creator`, or a `platform:admin`. An imported account: only the `.hypershell` import of a `Verified` `Repository`. |
+| Who may create one? | Over REST: a caller with `gateway:creator`, or a `platform:admin`. An imported account: only the `.hypershell` import of a registered `Repository` whose import is allowed (in the verification mode `enforce`, a `Verified` `Repository`). |
 | Who owns it? | A list of human owners, at least one and at most 20. For a REST-created account the creator is the first owner. For an imported account the manifest's `spec.owners` lists them; the user who registered the `Repository` gets no right on the account. |
 | What can a new account do? | Create gateways (`gateway:creator`). It sees no existing gateway until it is granted access. |
 | Can it hold `platform:admin`? | No. |
@@ -923,7 +923,7 @@ The CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) SHALL issue a fed
 3. The account's status is `ready` or `degraded`, and no disable is recorded for it (`disabled_at` is `null`). A disable therefore stops federated tokens as soon as the API accepts it, before Keycloak converges (PLAT-PSA-12).
 4. The CI token passes verification against the request's `CIProvider` (PLAT-CITR-17).
 5. The CI token matches at least one federated credential of the account whose `provider` is the request's `CIProvider`, under the claim matching rule and the forge identity binding of `data-model.spec.md` PLAT-DATA-25: the token's forge identity equals the recorded forge identity of the account's importing `Repository` (PLAT-DATA-37).
-6. The account's importing `Repository` is `Verified` (`data-model.spec.md`, PLAT-DATA-38). The broker SHALL refuse an account of a `Repository` in any other state, and of a deleted `Repository`.
+6. In the verification mode `enforce` (`data-model.spec.md`, PLAT-DATA-44), the account's importing `Repository` is `Verified` (PLAT-DATA-38). The broker SHALL refuse an account of a `Repository` in any other state, and of a deleted `Repository`. In the mode `observe` the broker SHALL NOT make this check, and applies the forge identity binding of check 5 as PLAT-DATA-25 defines for that mode.
 7. The requested `audience` is one of:
    - `hypershell-api`;
    - the ID of a gateway on which the account user holds a live role; or
@@ -999,6 +999,15 @@ The control plane SHALL realize, as desired state that it converges on every rec
 - THEN the broker SHALL return the same `403 Forbidden` response as for a token that no trust matches
 - AND it SHALL NOT call Keycloak
 
+#### Scenario: PLAT-PSA-25.08 -- The registration check of the broker applies only in enforce
+
+- GIVEN the imported account `ci-bot`, whose importing `Repository` R1 is `Unverified` with `forge_repository_id` `123` and `forge_owner_id` `456`
+- AND a CI token of R1's repository that matches a federated credential of `ci-bot` and has `repository_id` `123` and `repository_owner_id` `456`
+- WHEN the CI run posts the token with `service_account` `ci-bot` to an instance in the verification mode `observe`
+- THEN the broker SHALL return a token for `ci-bot` (`data-model.spec.md`, PLAT-DATA-44)
+- AND the same request to an instance in the mode `enforce` SHALL get `403 Forbidden` with `ci_token_rejected`
+- AND in both modes a token with `repository_id` `789` SHALL get `403 Forbidden` with `ci_token_rejected`
+
 ### Requirement: PLAT-PSA-26 -- Declarative Manifest
 
 A PlatformServiceAccount manifest is the `.hypershell` declaration of an imported account. It SHALL have this shape:
@@ -1031,7 +1040,7 @@ spec:
 
 A manifest SHALL NOT contain any other field. In particular, it SHALL NOT declare a client secret, an authentication mode, or a server-managed field (status, account user, client ID, subject, `repository_id`).
 
-`hsctl apply` SHALL refuse a `PlatformServiceAccount` document before it sends any request. It SHALL exit with a non-zero status, and the message SHALL say that a PlatformServiceAccount with federated credentials is declared only in the `.hypershell` root of a `Verified` `Repository`, and that `hsctl create platformServiceAccount` creates an account with a client secret.
+`hsctl apply` SHALL refuse a `PlatformServiceAccount` document before it sends any request. It SHALL exit with a non-zero status, and the message SHALL say that a PlatformServiceAccount with federated credentials is declared only in the `.hypershell` root of a registered `Repository`, and that `hsctl create platformServiceAccount` creates an account with a client secret.
 
 `hsctl apply` SHALL check the `kind` of every document after it loads all input (`-f` with a file, a directory, or standard input, and `-k` after the kustomize render) and before it sends the first request. When one or more documents have the `kind` `PlatformServiceAccount`, `hsctl apply` SHALL apply none of the documents, also with `--dry-run`, and the message SHALL name each refused document by its `metadata.name`. It SHALL refuse the document whatever its content, also when it has no `spec.federated_credentials`. This refusal is a client-side guard. The API refusals of PLAT-PSA-24 remain the enforcement point for every other client.
 
@@ -1066,13 +1075,13 @@ The import SHALL refuse a declared account, write nothing for it, and report the
 2. **Trust of another repository (self-trust).** A federated credential's `subject.repository` (forges `github` and `forgejo`) or `subject.project_path` (forge `gitlab`) is not the importing `Repository`'s own repository path, or the referenced `CIProvider`'s `forge` is not the `Repository`'s `provider`. The repository path SHALL be the path of the normalized `Repository.url` (PLAT-DATA-10) without the leading `/`, compared ASCII case-insensitively. A repository can never declare an identity that another repository's CI can use.
 3. **Owner that cannot own.** A `spec.owners` entry is not a user in the Keycloak realm directory, or it is the username of an account user of any PlatformServiceAccount (PLAT-PSA-22, step 1). The import SHALL resolve each username as an owner add by username does (PLAT-PSA-22, steps 2 and 4).
 4. **Name taken (no adoption).** A non-deleted account with the same `name` exists, and its `repository_id` is `null` or names another `Repository`. The import SHALL report a conflict for that account.
-5. **Repository not verified.** The importing `Repository`'s `import_allowed` is `false` (`data-model.spec.md`, PLAT-DATA-38). The import SHALL then refuse every PlatformServiceAccount of that `Repository`. Two `Verified` registrations never name the same repository (PLAT-DATA-10), so the self-trust check of refusal 2 has one owner for each repository.
+5. **Repository not verified.** The importing `Repository`'s `import_allowed` is `false` (`data-model.spec.md`, PLAT-DATA-38), or it is not the import holder of its repository (PLAT-DATA-44, "Import source"). The import SHALL then refuse every PlatformServiceAccount of that `Repository`. Each repository has at most one import holder, so the self-trust check of refusal 2 has one owner for each repository.
 6. **Invalid content.** The declared fields fail the validation of PLAT-PSA-14 or PLAT-PSA-24.
 7. **Not the repository's own default branch and root.** The content that the import read is not the `.hypershell` root of the default branch that the forge reports at import time (for a `github` `Repository`, the `default_branch` of the GitHub repository API). This holds when the branch that the import reads (`Repository.default_branch`, or `main` when it is unset) is not that forge default branch, or when `Repository.import_path`, without a leading `./` and without leading and trailing `/`, is set and is not `.hypershell`. It also holds when the import cannot read the forge default branch. The import SHALL then refuse every PlatformServiceAccount declared in that content.
 
 A refused declaration SHALL NOT stop the import of the other declarations. When an account imported earlier is refused, it SHALL keep its last imported state and SHALL NOT be pruned.
 
-**Default branch and root only.** `Repository.default_branch` and `Repository.import_path` SHALL NOT select which PlatformServiceAccount declarations are imported. The user who registers a `Repository` sets both fields at create, so without refusal 7 that user could point the import at content that the user controls, for example a branch, a tag, a pull request ref, or a test fixture directory, and declare an account that the repository's real CI then uses. For a `Verified` `Repository` the import reads every importable Kind from that root (`data-model.spec.md`, PLAT-DATA-10, "Import source"), so refusal 7 can hold only during the transitional grace import (`data-model.transitional.spec.md`, PLAT-DATT-01), in which the other importable Kinds keep the `default_branch` and `import_path` behavior. While refusal 7 holds for a `Repository`, the import SHALL NOT create, change, or prune any PlatformServiceAccount of that `Repository`. The import SHALL read the forge default branch on each pass of a `Repository` that owns an imported account or whose rendered content declares one, also when the conditional fetch of `control-plane.spec.md` (CTRL-CORE-06) finds no change on the branch that the import reads.
+**Default branch and root only.** `Repository.default_branch` and `Repository.import_path` SHALL NOT select which PlatformServiceAccount declarations are imported. The user who registers a `Repository` sets both fields at create, so without refusal 7 that user could point the import at content that the user controls, for example a branch, a tag, a pull request ref, or a test fixture directory, and declare an account that the repository's real CI then uses. For the `import_source` `verified_commit` the import reads every importable Kind from that root (`data-model.spec.md`, PLAT-DATA-10, "Import source"), so refusal 7 can hold only in the legacy import (`data-model.spec.md`, PLAT-DATA-44, "Import source"), in which the other importable Kinds keep the `default_branch` and `import_path` behavior. While refusal 7 holds for a `Repository`, the import SHALL NOT create, change, or prune any PlatformServiceAccount of that `Repository`. The import SHALL read the forge default branch on each pass of a `Repository` that owns an imported account or whose rendered content declares one, also when the conditional fetch of `control-plane.spec.md` (CTRL-CORE-06) finds no change on the branch that the import reads.
 
 **Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). The import SHALL check the manifest against PLAT-PSA-26 before it calls the API server, and SHALL report `invalid_manifest` for a break without a write. When the API server refuses a write, the import SHALL take the reason code from the refusal (PLAT-PSA-28). The API server uses the same reason codes, so one error has one code on both paths. Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_not_verified`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
 
@@ -1161,20 +1170,20 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 #### Scenario: PLAT-PSA-27.11 -- Declaration on a non-default branch is refused
 
 - GIVEN the forge reports `main` as the default branch of `https://github.com/openshift-online/hypershell`
-- AND user-x registered `Repository` R1 for that URL with `default_branch` `user-x-branch` before verification, and R1 is in the grace import (`data-model.transitional.spec.md`, PLAT-DATT-01)
+- AND user-x registered `Repository` R1 for that URL with `default_branch` `user-x-branch` before verification, and R1 is in the legacy import (`data-model.spec.md`, PLAT-DATA-44)
 - AND `.hypershell` on `user-x-branch` declares `fullsend-hosted` with `spec.owners` `[user-x]` and a credential that trusts `repository: openshift-online/hypershell`
 - WHEN the import runs
 - THEN the import SHALL create no account named `fullsend-hosted`
 - AND the `status` of R1 SHALL report `not_default_branch_root` for `fullsend-hosted` and name `user-x-branch` and `main`
 - AND a CI run of `openshift-online/hypershell` that requests `service_account` `fullsend-hosted` SHALL get `403 Forbidden`
-- AND the other importable Kinds declared on `user-x-branch` SHALL still be imported under PLAT-DATT-01
+- AND the other importable Kinds declared on `user-x-branch` SHALL still be imported in the legacy import
 
 #### Scenario: PLAT-PSA-27.12 -- Declaration outside the .hypershell root is refused
 
-- GIVEN `Repository` R1 is in the grace import (`data-model.transitional.spec.md`, PLAT-DATT-01) and reads the forge default branch with `import_path` `tests/fixtures/hypershell`, set before verification
+- GIVEN `Repository` R1 is in the legacy import (`data-model.spec.md`, PLAT-DATA-44) and reads the forge default branch with `import_path` `tests/fixtures/hypershell`, set before verification
 - WHEN the content at that path declares a PlatformServiceAccount and the import runs
 - THEN the import SHALL refuse that account and report `not_default_branch_root`
-- AND no PlatformServiceAccount of R1 SHALL be created, changed, or pruned while R1 stays in the grace import
+- AND no PlatformServiceAccount of R1 SHALL be created, changed, or pruned while R1 stays in the legacy import
 
 #### Scenario: PLAT-PSA-27.13 -- Restored declaration of a disabled account stays disabled
 
@@ -1193,12 +1202,12 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 
 #### Scenario: PLAT-PSA-27.15 -- Forge default branch cannot be read
 
-- GIVEN R1, in the grace import (`data-model.transitional.spec.md`, PLAT-DATT-01), imported `fullsend-hosted` earlier
+- GIVEN R1, in the legacy import (`data-model.spec.md`, PLAT-DATA-44), imported `fullsend-hosted` earlier
 - AND the forge request for the default branch of R1's repository fails
 - WHEN the import runs
 - THEN the import SHALL create, change, prune, and disable no PlatformServiceAccount of R1
 - AND the `status` of R1 SHALL report `not_default_branch_root` for each declared account and say that the forge default branch could not be read
-- AND the other importable Kinds of R1 SHALL still be imported when R1 is in the grace import (PLAT-DATT-01)
+- AND the other importable Kinds of R1 SHALL still be imported when R1 is in the legacy import (PLAT-DATA-44)
 
 #### Scenario: PLAT-PSA-27.16 -- Refused prune is retried without a second disable
 
@@ -1244,7 +1253,7 @@ Each response SHALL carry the account with the fields of the REST representation
 | --- | --- | --- | --- |
 | 1 | Authorization, as above | `PermissionDenied` (`Unavailable` when the `Repository` lookup fails) | none |
 | 2 | No adoption: on create, no non-deleted account has the `name`; on update, the account's `repository_id` is the metadata `Repository` | `AlreadyExists` on create, `PermissionDenied` on update | `name_taken` |
-| 3 | Verified repository: the metadata `Repository`'s `import_allowed` is `true` (`data-model.spec.md`, PLAT-DATA-38) | `FailedPrecondition` | `repository_not_verified` |
+| 3 | Import allowed: the metadata `Repository`'s `import_allowed` is `true`, and it is the import holder of its repository (`data-model.spec.md`, PLAT-DATA-38 and PLAT-DATA-44) | `FailedPrecondition` | `repository_not_verified` |
 | 4 | Manifest shape: `name` is set on create, and `owners` has 1 to 20 distinct usernames (PLAT-PSA-26) | `InvalidArgument` | `invalid_manifest` |
 | 5 | Field validation: PLAT-PSA-14 for `cost_center`, PLAT-PSA-24 for the list and for each `subject` under the forge of its `CIProvider` (PLAT-DATA-25), and an existing `CIProvider` for each `ci_provider_id` | `InvalidArgument` | `invalid_content` |
 | 6 | Self-trust (PLAT-PSA-27, refusal 2) | `PermissionDenied` | `foreign_repository` |
@@ -1471,7 +1480,7 @@ For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl 
 
 The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, the owner maximum for both add operations (refusal above the maximum, an existing owner re-added at the maximum, and at most 20 owners in the account list and the Get response), owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
 
-The API server integration tests SHALL also cover PLAT-PSA-23, PLAT-PSA-24, PLAT-PSA-25, and the REST refusals of PLAT-PSA-27: an imported account without a secret, the regenerate refusal, the `403 federated_credentials_import_only` refusal of a REST create and `PATCH` for an owner and for a `platform:admin`, the gRPC `PermissionDenied` for a user caller, the `service_account_managed_by_repository` refusals, the registrant without rights, the broker refusal for a REST-created account, and the broker refusal for an account whose `Repository` is `Unverified` or whose CI token has another forge identity. The control-plane tests SHALL cover the import refusals of PLAT-PSA-27 (invalid manifest, another repository, letter case of the repository path, an owner that cannot own, name taken, a `Repository` that is not `Verified`, invalid credential, a `default_branch` that is not the forge default branch, an `import_path` that is not `.hypershell`, and a forge default branch that cannot be read), the reason codes written to the `Repository` `status`, the owner convergence, the disabled state kept across import passes, the refused prune that disables the account, and a restored declaration that stays disabled. The API server tests SHALL cover the telemetry allowlist of PLAT-PSA-25: a telemetry token for an account whose `Repository` is on the allowlist, and the same `403` with no Keycloak call for an account whose `Repository` is not.
+The API server integration tests SHALL also cover PLAT-PSA-23, PLAT-PSA-24, PLAT-PSA-25, and the REST refusals of PLAT-PSA-27: an imported account without a secret, the regenerate refusal, the `403 federated_credentials_import_only` refusal of a REST create and `PATCH` for an owner and for a `platform:admin`, the gRPC `PermissionDenied` for a user caller, the `service_account_managed_by_repository` refusals, the registrant without rights, the broker refusal for a REST-created account, the broker refusal in the verification mode `enforce` for an account whose `Repository` is `Unverified`, the broker acceptance of that account in the mode `observe`, and the broker refusal in both modes for a CI token with another forge identity. The control-plane tests SHALL cover the import refusals of PLAT-PSA-27 (invalid manifest, another repository, letter case of the repository path, an owner that cannot own, name taken, a `Repository` whose import is not allowed, invalid credential, a `default_branch` that is not the forge default branch, an `import_path` that is not `.hypershell`, and a forge default branch that cannot be read), the reason codes written to the `Repository` `status`, the owner convergence, the disabled state kept across import passes, the refused prune that disables the account, and a restored declaration that stays disabled. The API server tests SHALL cover the telemetry allowlist of PLAT-PSA-25: a telemetry token for an account whose `Repository` is on the allowlist, and the same `403` with no Keycloak call for an account whose `Repository` is not.
 
 The `hsctl` unit tests SHALL run against a fake API server and SHALL cover: the `hsctl apply` refusal of PLAT-PSA-26 for a single document and for a multi-document input from `-f` and `-k`, with and without `--dry-run`, with no request received by the fake server; the imported-account output of `hsctl get` and `hsctl list` (PLAT-PSA-15.02); the refusal messages and the removed output file for `409 service_account_federation_only` and `409 service_account_managed_by_repository` (PLAT-PSA-15.03, PLAT-PSA-15.04); disable and enable of an imported account (PLAT-PSA-15.05); and the login rejection message (PLAT-PSA-16.05).
 

@@ -2,43 +2,40 @@
 
 **ID prefix:** PLAT-DATT
 **Status:** Transitional
-**Amends:** `data-model.spec.md` (PLAT-DATA-38 Repository verification states, PLAT-DATA-42 CITrust requires a verified Repository)
+**Amends:** `data-model.spec.md` (PLAT-DATA-38 Repository verification states, PLAT-DATA-41 Repository access, PLAT-DATA-44 Repository verification mode)
 
-> **Transitional.** This file keeps two behaviors for records that existed before
-> `Repository` verification (PLAT-DATA-38) and the registered repository of a
-> `CITrust` (PLAT-DATA-42): a 14-day grace import for each `Repository` registered
-> before verification, and the link of each `CITrust` stored before the
-> registered-repository rule when its repository verifies. They let existing
-> registrations, such as `openshift-online/hypershell` on hyp0, keep importing while
-> their repositories commit the registration file. They are not part of the desired end
-> state.
+> **Transitional.** This file keeps two behaviors for each `Repository` that existed
+> before `Repository` verification (PLAT-DATA-38). The migration gives it a challenge
+> but no registrant, so a `platform:admin` can read its challenge and give it to the
+> repository's maintainers. A duplicate registration from before the unique-URL rule
+> keeps importing its other Kinds in the verification mode `observe`, as before. Registrations that are created after the migration always
+> have a registrant, so this is not part of the desired end state. The grace import of
+> these registrations is permanent behavior of the verification mode `enforce`
+> (PLAT-DATA-44), because it applies to every registration that exists when an instance
+> first runs in `enforce`.
 >
-> **Remove when:** on every instance, no non-deleted `Repository` has `legacy_grace`
-> `true` in the state `Pending`, and no non-deleted `CITrust` has an empty
-> `registered_repository_id`.
+> **Remove when:** on every instance, no non-deleted `Repository` has an empty
+> `registrant` and empty `owners`.
 >
-> **Check:** on every instance, both commands exit with status 0:
+> **Check:** on every instance, this command exits with status 0:
 >
 > ```shell
 > curl -sf -H "Authorization: Bearer ${TOKEN}" "${HYPERSHELL_API_URL}/api/hypershell/ext/repositories?size=1000" \
->   | jq -e 'all(.items[]; (.legacy_grace and .verification_state == "Pending") | not)'
-> curl -sf -H "Authorization: Bearer ${TOKEN}" "${HYPERSHELL_API_URL}/api/hypershell/ext/ci_trusts?size=1000" \
->   | jq -e 'all(.items[]; (.registered_repository_id // "") != "")'
+>   | jq -e 'all(.items[]; ((.registrant // "") == "" and ((.owners // []) | length) == 0) | not)'
 > ```
 >
-> The `TOKEN` is that of a `platform:admin`, so that the `ci_trusts` list shows every
-> trust.
+> The `TOKEN` is that of a `platform:admin`.
 >
 > **On removal:**
 >
 > 1. Delete this file and its `PLAT-DATT` row in `specs/ids.md`.
 > 2. Add its IDs to the Retired IDs table in `specs/id-rename-map.md`.
 > 3. Delete the `**Transitional:**` line in `data-model.spec.md` and the PLAT-DATT
->    references in PLAT-DATA-10, PLAT-DATA-11, PLAT-DATA-38, PLAT-DATA-42, and
->    `control-plane.spec.md` CTRL-CORE-06.
-> 4. Delete the `legacy_grace` field, the grace term of `import_allowed`, the
->    recording of forge identity from an observation report, and the link of trusts on
->    verification, in the API server and the control plane.
+>    references in PLAT-DATA-40 ("Identity capture") and PLAT-DATA-41 ("Challenge
+>    visibility").
+> 4. Delete the `platform:admin` challenge visibility for a registration with no
+>    registrant, and the `legacy` import of a duplicate that is not the import holder,
+>    in the API server. Delete the reference to PLAT-DATT-01 in PLAT-DATA-44.
 > 5. Run `make check`. It fails on every `Verifies:` marker that still names a
 >    `PLAT-DATT` ID. Delete those test cases and the ID from each marker.
 
@@ -46,114 +43,70 @@
 
 ## Purpose
 
-Before verification, any `gateway:creator` could register a `Repository`, and every
-registered `Repository` was imported. Before the registered-repository rule, a `CITrust`
-had no link to a `Repository`. The permanent rules (PLAT-DATA-38, PLAT-DATA-42) import
-nothing from an unverified `Repository` and refuse a `CITrust` without a `Verified`
-`Repository`. This file keeps the earlier behavior for those existing records for a
-limited time, so that an existing deployment does not stop at the release.
+Before verification, a `Repository` had no registrant, no challenge, and no forge
+identity. The migration that adds verification gives each existing registration the
+verification fields of a new `Pending` registration, except the registrant. Without a
+registrant and without owners, nobody could read its challenge, and its repository
+could never verify it. This file lets a `platform:admin` read that challenge for a
+limited time.
 
 ## Requirements
 
-### Legacy compatibility: PLAT-DATT-01 -- Grace Import for Registrations Created Before Verification
+### Legacy compatibility: PLAT-DATT-01 -- Registrations Created Before Verification
 
 The database migration that adds the verification fields of PLAT-DATA-38 SHALL set each
 non-deleted `Repository` that exists at that time to:
 
 - `verification_state` `Pending` and `verification_reason` `AwaitingProof`;
 - a new `challenge` and `challenge_id`, as for a create (PLAT-DATA-38);
-- `pending_expires_at` 14 days after the migration;
 - `registrant` empty and `owners` empty;
 - `forge_repository_id`, `forge_owner_id`, `forge_full_name`, and
-  `forge_default_branch` empty;
-- the read-only field `legacy_grace` `true`. Every other `Repository` has
-  `legacy_grace` `false`.
+  `forge_default_branch` empty. The first observation report that the API server
+  accepts for it records the forge identity (PLAT-DATA-40, "Identity capture").
 
-**Grace import.** For a `Repository` with `legacy_grace` `true`, `import_allowed` SHALL
-also be `true` while all of these hold:
+The migration SHALL change no other field, and SHALL NOT change the resources that the
+registration imported. The import of such a registration then follows its
+`import_source` (PLAT-DATA-44, "Import source"): as the import holder of its repository
+it keeps importing in the mode `observe`, and in the mode `enforce` until its grace
+period ends.
 
-- `verification_state` is `Pending`;
-- the time is before `pending_expires_at`;
-- no observation report for it had `result` `NOT_FOUND` or `NOT_PUBLIC`;
-- no other non-deleted `Repository` with `legacy_grace` `true` has the same
-  normalized `url` (PLAT-DATA-10). A duplicate from before the unique-URL rule thus
-  imports nothing until it verifies, so the self-trust check of PLAT-PSA-27 has one
-  `Repository` for each repository. A registration created after the migration does
-  not stop the grace import, because a `Pending` registration blocks nobody
-  (PLAT-DATA-38).
+**Duplicates from before the unique-URL rule.** Records with the same normalized `url`
+can exist from before the unique-URL rule of PLAT-DATA-10. Before verification each of
+them imported every Kind except `PlatformServiceAccount`. In the mode `observe`, a
+registration of this kind (empty `registrant` and empty `owners`) that is not the import
+holder of its repository SHALL also have `import_source` `legacy` while it is `Pending`
+or `Unverified` and no registration of its repository is `Verified`. The import SHALL
+import no `PlatformServiceAccount` from it (`platform-service-accounts.spec.md`,
+PLAT-PSA-27, refusal 5). In the mode `enforce` this rule does not apply.
 
-During the grace import the `RepositoryReconciler` SHALL read the `import_path` subtree
-at `default_branch`, as before verification, and the refusal 7 of
-`platform-service-accounts.spec.md` PLAT-PSA-27 SHALL still apply. When the grace ends
-without verification, the registration becomes `Expired` (PLAT-DATA-38) and its import
-stops. The import SHALL NOT prune the resources that the grace import wrote.
+**Challenge of a registration created before verification.** While a registration has
+an empty `registrant` and empty `owners`, the REST representation SHALL also carry its
+`challenge` for a `platform:admin`, so that an operator can give the repository's
+maintainers the file content. The rollout verifies each existing registration itself:
+its maintainers commit an entry with that challenge. A new registration of the same
+repository would not own the resources that the existing registration imported, so it
+is not the rollout path.
 
-**Challenge of a registration created before verification.** Such a registration has
-no registrant and no owners. The REST representation SHALL also carry its `challenge`
-for a `platform:admin`, so that an operator can give the repository's maintainers the
-file content. The rollout verifies each existing registration itself: its maintainers
-commit an entry with that challenge before `pending_expires_at`. A new registration of
-the same repository would not own the resources that the existing registration
-imported, so it is not the rollout path.
+#### Scenario: PLAT-DATT-01.01 -- An existing registration becomes pending with a challenge
 
-**Forge identity of a registration created before verification.** Such a registration
-has no recorded forge identity. Until it has one, the control plane SHALL address its
-repository by the path of its `url`. The first observation report with `result` `FOUND`
-SHALL record `forge_repository_id` and `forge_owner_id` from the report (PLAT-DATA-40,
-step 4 then compares with the recorded values). This is the only case where a report
-sets them. The control plane SHALL send `result` `NOT_PUBLIC` when the forge does not
-serve the repository to an anonymous reader.
-
-#### Scenario: PLAT-DATT-01.01 -- An existing registration keeps importing for 14 days
-
-- GIVEN the `Repository` R1 for `https://github.com/openshift-online/hypershell` exists before the migration
+- GIVEN the `Repository` R1 for `https://github.com/openshift-online/hypershell` exists before the migration and imported the `Gateway` `gw-a`
 - WHEN the migration runs
-- THEN R1 SHALL be `Pending` with `legacy_grace` `true`, a `challenge`, and `pending_expires_at` 14 days after the migration
-- AND R1 SHALL have `import_allowed` `true`, and an import write for R1 SHALL be authorized
-- AND a `platform:admin` who gets R1 SHALL see its `challenge`
-- AND a `Pending` registration of the same URL that user-x creates after the migration SHALL NOT change the `import_allowed` of R1
+- THEN R1 SHALL be `Pending` with `verification_reason` `AwaitingProof`, a `challenge`, a `challenge_id`, an empty `registrant`, empty `owners`, and no forge identity
+- AND `gw-a` SHALL be unchanged
+- AND on an instance in the mode `observe`, R1 SHALL have `import_source` `legacy`
 
-#### Scenario: PLAT-DATT-01.02 -- The grace ends
+#### Scenario: PLAT-DATT-01.02 -- A platform:admin reads the challenge until the registration has owners
 
-- GIVEN the `Pending` `Repository` R1 with `legacy_grace` `true`
-- WHEN `pending_expires_at` passes without a matching observation
-- THEN R1 SHALL be `Expired` with `import_allowed` `false`
-- AND the resources that R1 imported SHALL still exist
+- GIVEN the `Pending` `Repository` R1 with an empty `registrant` and empty `owners`
+- WHEN a `platform:admin` gets R1, and user-b, a `gateway:creator`, gets R1
+- THEN the response to the `platform:admin` SHALL carry the `challenge` of R1
+- AND the response to user-b SHALL NOT carry it
+- AND after a matching observation makes R1 `Verified` with `owners` `[maint-1]`, the response to the `platform:admin` SHALL NOT carry the `challenge` (PLAT-DATA-41)
 
-#### Scenario: PLAT-DATT-01.03 -- A private repository loses the grace
+#### Scenario: PLAT-DATT-01.03 -- A duplicate from before the unique-URL rule keeps its import in observe
 
-- GIVEN the `Pending` `Repository` R1 with `legacy_grace` `true` for a repository that is now private
-- WHEN the control plane reports `result` `NOT_PUBLIC` for R1
-- THEN R1 SHALL have `import_allowed` `false`
-
-#### Scenario: PLAT-DATT-01.04 -- The first report records the forge identity
-
-- GIVEN the `Pending` `Repository` R1 with `legacy_grace` `true` and no `forge_repository_id`
-- WHEN the control plane reports `result` `FOUND` with `forge_repository_id` `123` and `forge_owner_id` `456`
-- THEN R1 SHALL have `forge_repository_id` `123` and `forge_owner_id` `456`
-- AND a later report with `forge_repository_id` `999` SHALL return `InvalidArgument`
-
-### Legacy compatibility: PLAT-DATT-02 -- Link of CITrusts Stored Before the Registered-Repository Rule
-
-A `CITrust` stored before PLAT-DATA-42 has an empty `registered_repository_id`. When a
-`Repository` moves to `Verified` (PLAT-DATA-38), the API server SHALL, in the same
-transaction, set `registered_repository_id` to that `Repository` for each non-deleted
-`CITrust` that has an empty `registered_repository_id` and that the lookup of
-PLAT-DATA-42 would find for that `Repository` (the same repository path, compared ASCII
-case-insensitively, and the same provider). This is the backfill of those trusts. It
-SHALL NOT change a trust whose `registered_repository_id` is set, also when it names a
-deleted `Repository`. Until a trust is linked, it reports `repository_not_registered`
-and the broker refuses it (PLAT-DATA-42).
-
-#### Scenario: PLAT-DATT-02.01 -- An existing trust is linked when its repository verifies
-
-- GIVEN a `CITrust` stored before PLAT-DATA-42 with `subject.repository` `acme/app` and no `registered_repository_id`
-- AND the `Pending` `Repository` R1 for `https://github.com/acme/app`
-- WHEN a matching observation makes R1 `Verified`
-- THEN the trust SHALL have `registered_repository_id` R1 and `repository_registration` `verified`
-
-#### Scenario: PLAT-DATT-02.02 -- A linked trust is not linked again
-
-- GIVEN a `CITrust` whose `registered_repository_id` names the deleted `Repository` R0 for `acme/app`
-- WHEN the `Repository` R2 for `acme/app` becomes `Verified`
-- THEN the trust SHALL keep `registered_repository_id` R0 and report `repository_not_registered`
+- GIVEN an instance in the mode `observe`, and the `Pending` registrations R1 and R2 for `https://github.com/acme/app`, both from before the unique-URL rule, where R1 is the import holder
+- WHEN the import runs
+- THEN R1 and R2 SHALL each have `import_source` `legacy`, and each SHALL import its `Gateway` and `SandboxTemplate` declarations as before
+- AND the import SHALL refuse each `PlatformServiceAccount` declaration of R2 with `repository_not_verified`
+- AND on an instance in the mode `enforce`, R2 SHALL have `import_source` `none`

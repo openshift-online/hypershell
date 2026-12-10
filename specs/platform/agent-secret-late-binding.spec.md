@@ -353,8 +353,8 @@ agent-secret writer path is a distinct, separately-scoped grant.
 ### Requirement: AGT-SEC-09 -- GitHub App Credentials via app-installation-token
 
 GitHub credentials - BOTH the agent GitHub providers AND the `Repository` import
-credential the `RepositoryReconciler` sends to raise the forge rate limit when it reads a
-public `.hypershell` subtree (`data-model.spec.md`, PLAT-DATA-37) -
+credential the `RepositoryReconciler` sends when it reads a `.hypershell` subtree
+(`data-model.spec.md`, PLAT-DATA-37 and PLAT-DATA-44) -
 SHALL store only the durable GitHub App **PEM** (plus `app_id` / `installation_id`),
 NOT a static installation token. The short-lived (approximately one hour) installation
 token SHALL be minted from the PEM on demand by the **control plane**, not stored. The
