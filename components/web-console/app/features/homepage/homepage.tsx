@@ -164,10 +164,7 @@ function LoadingContent({ label }: Readonly<{ label: MessageDescriptor }>) {
       gap={{ default: "gapSm" }}
     >
       <FlexItem>
-        <Spinner
-          size="lg"
-          aria-label={intl.formatMessage(label)}
-        />
+        <Spinner size="lg" aria-label={intl.formatMessage(label)} />
       </FlexItem>
       <FlexItem>
         <Content>

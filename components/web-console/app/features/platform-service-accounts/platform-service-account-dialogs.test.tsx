@@ -355,7 +355,7 @@ describe("edit, regenerate, and disable", () => {
   });
 
   it.each([
-    ["applied", "fleet-bot is disabled"],
+    ["applied", "Platform service account fleet-bot disabled"],
     ["accepted", "Disabling fleet-bot was accepted"],
   ] as const)("reports a disable that is %s", async (outcome, text) => {
     operations.disablePlatformServiceAccount.mockResolvedValue({
@@ -589,7 +589,11 @@ describe("repository-managed accounts", () => {
     await userEvent.click(
       within(modal).getByRole("button", { name: "Disable" }),
     );
-    expect(await screen.findByText("fullsend-hosted is disabled")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Platform service account fullsend-hosted disabled",
+      ),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-PSA-25.06, WEB-PSA-14

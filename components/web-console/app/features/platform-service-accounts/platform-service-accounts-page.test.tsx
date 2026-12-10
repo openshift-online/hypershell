@@ -500,7 +500,9 @@ describe("PlatformServiceAccountsPage", () => {
     expect(operations.enablePlatformServiceAccount).toHaveBeenCalledWith(
       "psa-1",
     );
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "It can get tokens again with its existing client secret.",
@@ -533,13 +535,17 @@ describe("PlatformServiceAccountsPage", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
     await openRowMenu("release-bot");
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
-    expect(await screen.findByText("release-bot is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account release-bot enabled"),
+    ).toBeTruthy();
 
     resolveFirst({
       account: account({ name: "payments-ci" }),
       outcome: "applied",
     });
-    expect(await screen.findByText("payments-ci is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText("Platform service account payments-ci enabled"),
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-PSA-05.04, UIS-PERF-02
@@ -790,7 +796,11 @@ describe("PlatformServiceAccountsPage repository-managed accounts", () => {
     await openRowMenu("fullsend-hosted");
     await userEvent.click(screen.getByRole("menuitem", { name: /^Enable/u }));
 
-    expect(await screen.findByText("fullsend-hosted is enabled")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Platform service account fullsend-hosted enabled",
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "CI runs that match its federated credentials can get tokens again.",
