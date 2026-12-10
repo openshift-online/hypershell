@@ -451,6 +451,54 @@ function deliveryChange(
           },
         }
       : {}),
+    // FLT-DLV-27: the Release details popup rows.
+    ...(current === "release"
+      ? {
+          releaseSteps: [
+            {
+              kind: "build",
+              component: "web",
+              state: "passed",
+              startedAt: at(mergedAgoMin),
+              finishedAt: at(mergedAgoMin - 9),
+              url: "https://example.test/check-run/1",
+              blocking: true,
+              estimateSeconds: 540,
+              slowestSeconds: 780,
+            },
+            {
+              kind: "image-policy",
+              component: "web",
+              state: "failed",
+              startedAt: at(mergedAgoMin - 9),
+              finishedAt: at(mergedAgoMin - 12),
+              url: "https://example.test/check-run/2",
+              blocking: false,
+              estimateSeconds: 180,
+              slowestSeconds: 300,
+            },
+            {
+              kind: "group-policy",
+              state: "passed",
+              startedAt: at(mergedAgoMin - 9),
+              finishedAt: at(startedAgoMin),
+              url: "https://example.test/check-run/3",
+              blocking: true,
+              estimateSeconds: 240,
+              slowestSeconds: 420,
+            },
+            {
+              kind: "managed-release",
+              state,
+              startedAt: at(startedAgoMin),
+              blocking: true,
+              inferred: true,
+              estimateSeconds: EST.release?.[0],
+              slowestSeconds: EST.release?.[1],
+            },
+          ],
+        }
+      : {}),
     environments: [],
   };
 }

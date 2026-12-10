@@ -145,6 +145,8 @@ type DeliveryChange struct {
 	// ImageCheck is the image check run on the commit, for the Build popup
 	// (FLT-DLV-20). It is not a phase.
 	ImageCheck *DeliveryImageCheck `json:"imageCheck,omitempty"`
+	// ReleaseSteps are the rows of the Release details popup (FLT-DLV-27).
+	ReleaseSteps []DeliveryReleaseStep `json:"releaseSteps,omitempty"`
 }
 
 // DeliveryStage is one stage cell.
@@ -1255,6 +1257,7 @@ func buildDelivery(in deliveryInput, listed []listedChange, omitted int) Deliver
 	p.Estimates = estimates(phaseSamples(in, pl, groups), in.now)
 	groupEstimates(p.Estimates, in, groups)
 	attachEstimates(in, pl, p.Changes, p.Estimates)
+	attachReleaseSteps(in, p.Changes, p.Estimates)
 	p.Train = buildTrain(in, pl, groups, p.Estimates)
 	p.Now = buildNow(in, pl, groups, p.Estimates, p.Train, p.Changes)
 	return p
