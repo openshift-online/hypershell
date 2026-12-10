@@ -28,18 +28,25 @@ type PlatformServiceAccountGetResponse struct {
 	CostCenter  NullableString `json:"cost_center,omitempty"`
 	Status      string         `json:"status"`
 	// The HyperShell user that represents this account in role bindings and gateway ownership
-	UserId            NullableString `json:"user_id,omitempty"`
-	CreatedByUserId   string         `json:"created_by_user_id"`
-	ClientId          string         `json:"client_id"`
-	Subject           string         `json:"subject"`
-	SecretGeneratedAt NullableTime   `json:"secret_generated_at,omitempty"`
-	DisabledAt        NullableTime   `json:"disabled_at,omitempty"`
-	LastError         NullableString `json:"last_error,omitempty"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	UserId NullableString `json:"user_id,omitempty"`
+	// The user who created the account over REST; null for an imported account
+	CreatedByUserId NullableString `json:"created_by_user_id"`
+	// The importing Repository of an imported account (PLAT-PSA-23); null for a REST-created account
+	RepositoryId NullableString `json:"repository_id"`
+	// The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists
+	RepositoryUrl NullableString `json:"repository_url"`
+	// The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account's .hypershell declaration can set them (PLAT-PSA-24).
+	FederatedCredentials []PlatformServiceAccountFederatedCredential `json:"federated_credentials"`
+	ClientId             string                                      `json:"client_id"`
+	Subject              string                                      `json:"subject"`
+	SecretGeneratedAt    NullableTime                                `json:"secret_generated_at,omitempty"`
+	DisabledAt           NullableTime                                `json:"disabled_at,omitempty"`
+	LastError            NullableString                              `json:"last_error,omitempty"`
+	CreatedAt            time.Time                                   `json:"created_at"`
+	UpdatedAt            time.Time                                   `json:"updated_at"`
 	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
-	Owners     []PlatformServiceAccountOwner    `json:"owners,omitempty"`
-	Connection PlatformServiceAccountConnection `json:"connection"`
+	Owners     []PlatformServiceAccountOwner     `json:"owners,omitempty"`
+	Connection *PlatformServiceAccountConnection `json:"connection,omitempty"`
 }
 
 type _PlatformServiceAccountGetResponse PlatformServiceAccountGetResponse
@@ -48,17 +55,19 @@ type _PlatformServiceAccountGetResponse PlatformServiceAccountGetResponse
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewPlatformServiceAccountGetResponse(id string, name string, status string, createdByUserId string, clientId string, subject string, createdAt time.Time, updatedAt time.Time, connection PlatformServiceAccountConnection) *PlatformServiceAccountGetResponse {
+func NewPlatformServiceAccountGetResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time) *PlatformServiceAccountGetResponse {
 	this := PlatformServiceAccountGetResponse{}
 	this.Id = id
 	this.Name = name
 	this.Status = status
 	this.CreatedByUserId = createdByUserId
+	this.RepositoryId = repositoryId
+	this.RepositoryUrl = repositoryUrl
+	this.FederatedCredentials = federatedCredentials
 	this.ClientId = clientId
 	this.Subject = subject
 	this.CreatedAt = createdAt
 	this.UpdatedAt = updatedAt
-	this.Connection = connection
 	return &this
 }
 
@@ -272,27 +281,105 @@ func (o *PlatformServiceAccountGetResponse) UnsetUserId() {
 }
 
 // GetCreatedByUserId returns the CreatedByUserId field value
+// If the value is explicit nil, the zero value for string will be returned
 func (o *PlatformServiceAccountGetResponse) GetCreatedByUserId() string {
-	if o == nil {
+	if o == nil || o.CreatedByUserId.Get() == nil {
 		var ret string
 		return ret
 	}
 
-	return o.CreatedByUserId
+	return *o.CreatedByUserId.Get()
 }
 
 // GetCreatedByUserIdOk returns a tuple with the CreatedByUserId field value
 // and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
 func (o *PlatformServiceAccountGetResponse) GetCreatedByUserIdOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.CreatedByUserId, true
+	return o.CreatedByUserId.Get(), o.CreatedByUserId.IsSet()
 }
 
 // SetCreatedByUserId sets field value
 func (o *PlatformServiceAccountGetResponse) SetCreatedByUserId(v string) {
-	o.CreatedByUserId = v
+	o.CreatedByUserId.Set(&v)
+}
+
+// GetRepositoryId returns the RepositoryId field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *PlatformServiceAccountGetResponse) GetRepositoryId() string {
+	if o == nil || o.RepositoryId.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.RepositoryId.Get()
+}
+
+// GetRepositoryIdOk returns a tuple with the RepositoryId field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccountGetResponse) GetRepositoryIdOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.RepositoryId.Get(), o.RepositoryId.IsSet()
+}
+
+// SetRepositoryId sets field value
+func (o *PlatformServiceAccountGetResponse) SetRepositoryId(v string) {
+	o.RepositoryId.Set(&v)
+}
+
+// GetRepositoryUrl returns the RepositoryUrl field value
+// If the value is explicit nil, the zero value for string will be returned
+func (o *PlatformServiceAccountGetResponse) GetRepositoryUrl() string {
+	if o == nil || o.RepositoryUrl.Get() == nil {
+		var ret string
+		return ret
+	}
+
+	return *o.RepositoryUrl.Get()
+}
+
+// GetRepositoryUrlOk returns a tuple with the RepositoryUrl field value
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccountGetResponse) GetRepositoryUrlOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.RepositoryUrl.Get(), o.RepositoryUrl.IsSet()
+}
+
+// SetRepositoryUrl sets field value
+func (o *PlatformServiceAccountGetResponse) SetRepositoryUrl(v string) {
+	o.RepositoryUrl.Set(&v)
+}
+
+// GetFederatedCredentials returns the FederatedCredentials field value
+func (o *PlatformServiceAccountGetResponse) GetFederatedCredentials() []PlatformServiceAccountFederatedCredential {
+	if o == nil {
+		var ret []PlatformServiceAccountFederatedCredential
+		return ret
+	}
+
+	return o.FederatedCredentials
+}
+
+// GetFederatedCredentialsOk returns a tuple with the FederatedCredentials field value
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccountGetResponse) GetFederatedCredentialsOk() ([]PlatformServiceAccountFederatedCredential, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.FederatedCredentials, true
+}
+
+// SetFederatedCredentials sets field value
+func (o *PlatformServiceAccountGetResponse) SetFederatedCredentials(v []PlatformServiceAccountFederatedCredential) {
+	o.FederatedCredentials = v
 }
 
 // GetClientId returns the ClientId field value
@@ -552,28 +639,36 @@ func (o *PlatformServiceAccountGetResponse) SetOwners(v []PlatformServiceAccount
 	o.Owners = v
 }
 
-// GetConnection returns the Connection field value
+// GetConnection returns the Connection field value if set, zero value otherwise.
 func (o *PlatformServiceAccountGetResponse) GetConnection() PlatformServiceAccountConnection {
-	if o == nil {
+	if o == nil || IsNil(o.Connection) {
 		var ret PlatformServiceAccountConnection
 		return ret
 	}
-
-	return o.Connection
+	return *o.Connection
 }
 
-// GetConnectionOk returns a tuple with the Connection field value
+// GetConnectionOk returns a tuple with the Connection field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *PlatformServiceAccountGetResponse) GetConnectionOk() (*PlatformServiceAccountConnection, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.Connection) {
 		return nil, false
 	}
-	return &o.Connection, true
+	return o.Connection, true
 }
 
-// SetConnection sets field value
+// HasConnection returns a boolean if a field has been set.
+func (o *PlatformServiceAccountGetResponse) HasConnection() bool {
+	if o != nil && !IsNil(o.Connection) {
+		return true
+	}
+
+	return false
+}
+
+// SetConnection gets a reference to the given PlatformServiceAccountConnection and assigns it to the Connection field.
 func (o *PlatformServiceAccountGetResponse) SetConnection(v PlatformServiceAccountConnection) {
-	o.Connection = v
+	o.Connection = &v
 }
 
 func (o PlatformServiceAccountGetResponse) MarshalJSON() ([]byte, error) {
@@ -598,7 +693,10 @@ func (o PlatformServiceAccountGetResponse) ToMap() (map[string]interface{}, erro
 	if o.UserId.IsSet() {
 		toSerialize["user_id"] = o.UserId.Get()
 	}
-	toSerialize["created_by_user_id"] = o.CreatedByUserId
+	toSerialize["created_by_user_id"] = o.CreatedByUserId.Get()
+	toSerialize["repository_id"] = o.RepositoryId.Get()
+	toSerialize["repository_url"] = o.RepositoryUrl.Get()
+	toSerialize["federated_credentials"] = o.FederatedCredentials
 	toSerialize["client_id"] = o.ClientId
 	toSerialize["subject"] = o.Subject
 	if o.SecretGeneratedAt.IsSet() {
@@ -615,7 +713,9 @@ func (o PlatformServiceAccountGetResponse) ToMap() (map[string]interface{}, erro
 	if !IsNil(o.Owners) {
 		toSerialize["owners"] = o.Owners
 	}
-	toSerialize["connection"] = o.Connection
+	if !IsNil(o.Connection) {
+		toSerialize["connection"] = o.Connection
+	}
 	return toSerialize, nil
 }
 
@@ -628,11 +728,13 @@ func (o *PlatformServiceAccountGetResponse) UnmarshalJSON(data []byte) (err erro
 		"name",
 		"status",
 		"created_by_user_id",
+		"repository_id",
+		"repository_url",
+		"federated_credentials",
 		"client_id",
 		"subject",
 		"created_at",
 		"updated_at",
-		"connection",
 	}
 
 	allProperties := make(map[string]interface{})

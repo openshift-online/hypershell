@@ -287,13 +287,24 @@ only to read the secrets under `FULLSEND_AWS_SECRET_PREFIX`. The workflow
 uses the installation token as the run's `GH_TOKEN`,
 for both the host-side pre/post scripts and the sandbox's GitHub provider. A
 role's token SHALL NOT be passed to a harness of a different role. Private keys
-SHALL stay on the runner and never enter a sandbox.
+SHALL stay on the runner and the run's gateway (as refresh material) and SHALL
+never enter a sandbox.
 
 The role identity SHALL remain usable for the whole harness timeout, even
 though an installation token expires after one hour. Before the current token
-expires, the workflow SHALL mint a replacement. It SHALL update the sandbox's
-GitHub provider credential on the run's gateway, and the token file named by
-`FULLSEND_GH_TOKEN_FILE`. The pre/post scripts SHALL prefer a non-empty token
+expires, the workflow SHALL mint a replacement for the token file named by
+`FULLSEND_GH_TOKEN_FILE`. A running sandbox does not pick up a provider
+credential that is overwritten later, so the sandbox's GitHub provider SHALL be
+refreshed by the gateway itself: the run's `hypershell-github` provider
+(`.fullsend/profiles/hypershell-github.yaml`) uses OpenShell's
+`github-app-installation` refresh, with the role App's client ID, installation
+ID, this repository's ID, and the App's permissions as material and the App
+private key as secret material, given to `openshell` only through the
+environment. Before each agent, the workflow SHALL configure that provider for
+the agent's role and wait until the gateway reports the token refreshed. Hosted
+runs SHALL use a copy of `.fullsend` whose harnesses use `hypershell-github`
+instead of the built-in `github` provider; the canonical harnesses, and local
+runs, keep the built-in provider. The pre/post scripts SHALL prefer a non-empty token
 file over the `GH_TOKEN` they inherited. When the variable is unset (local
 dispatch), the scripts SHALL use `GH_TOKEN` unchanged.
 
@@ -325,6 +336,14 @@ pull request's author.
 - GIVEN a `code-implementation` run that lasts 90 minutes
 - WHEN the agent pushes after 80 minutes and the post-script then applies `agent/reviewable-code`
 - THEN both SHALL succeed with renewed `CODER` tokens
+
+#### Scenario: SDLC-HOST-07.05 -- Gateway refresh for the sandbox's GitHub token
+
+- GIVEN a hosted run of `code-implementation`
+- WHEN the workflow prepares the run
+- THEN the hosted harness copy SHALL use the `hypershell-github` provider and the canonical harness SHALL be unchanged
+- AND `openshell provider refresh status hypershell-github` SHALL report `GH_TOKEN` with strategy `github_app_installation` and status `refreshed`
+- AND neither the App private key nor an installation token SHALL appear on a command line
 
 #### Scenario: SDLC-HOST-07.04 -- Keys are unreachable from other branches
 

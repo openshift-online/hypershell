@@ -1268,17 +1268,38 @@ repository, which the `RepositoryReconciler` reads anonymously (see
 Reconciliation", and the resolver note in "Requirement: Declarative `.hypershell`
 Import" below).
 
-**Unique URL.** The API server SHALL normalize `url` before it stores or compares it:
-it SHALL lowercase the scheme and the host, remove a trailing `/`, and remove a
-trailing `.git` from the path. Two `Repository` records SHALL NOT have the same
-normalized `url`, compared ASCII case-insensitively. A create, or an update of `url`,
-that would give a second record the same normalized `url` SHALL return
-`409 Conflict` with the code `repository_url_conflict` and SHALL change nothing. The
-repository path that the PlatformServiceAccount self-trust check uses is the path of
-the normalized `url` (`platform-service-accounts.spec.md`, PLAT-PSA-27). When
-records with the same normalized `url` exist from before this rule, the API server
-SHALL keep them, and the `RepositoryReconciler` SHALL import no
-`PlatformServiceAccount` from any of them until only one remains.
+**Accepted URL forms.** A create, or an update of `url`, SHALL accept `url` only in
+one of these two forms. It SHALL reject any other value with `400 Bad Request` and
+SHALL change nothing:
+
+- an absolute `https` URL with a host, with no user information, query, or
+  fragment, and with a path of at least two non-empty segments: the owner or
+  group, and the repository name (for example
+  `https://github.com/openshift-online/hypershell`);
+- the scp-like Git form `git@<host>:<path>` with a non-empty host and a path of at
+  least two non-empty segments (for example
+  `git@github.com:openshift-online/hypershell.git`).
+
+The API server SHALL count the path segments after it removes trailing `/`
+characters and one trailing `.git`.
+
+**Unique URL.** The API server SHALL normalize `url` before it stores or compares it.
+It SHALL write the scp-like form as `https://<host>/<path>`, lowercase the scheme and
+the host, remove trailing `/` characters, and remove one trailing `.git` from the
+path. The stored `url` of a new record is its normalized form. Two `Repository`
+records SHALL NOT have the same normalized `url`, compared ASCII case-insensitively.
+The comparison SHALL normalize a stored value in the same way, so a record stored
+before this rule also counts. The API server SHALL make the check and the write in
+one atomic step, so that concurrent creates cannot store two records with the same
+normalized `url`. A create, or an update of `url`, that would give a second record
+the same normalized `url` SHALL return `409 Conflict` and SHALL change nothing. The
+409 body SHALL be the ext API `Error` object, and its `reason` SHALL start with
+`repository_url_conflict:` and name the normalized `url`. The repository path that
+the PlatformServiceAccount self-trust check uses is the path of the normalized `url`
+(`platform-service-accounts.spec.md`, PLAT-PSA-27). When records with the same
+normalized `url` exist from before this rule, the API server SHALL keep them, and the
+`RepositoryReconciler` SHALL import no `PlatformServiceAccount` from any of them until
+only one remains.
 
 **No rights from registration.** Registering or updating a `Repository` SHALL give the
 caller no right on the resources that the `Repository` imports. In particular, the
@@ -1337,8 +1358,9 @@ way to support an anonymous public read.
 
 - GIVEN a `Repository` with `url` `https://github.com/openshift-online/hypershell`
 - WHEN a caller creates a `Repository` with `url` `https://GitHub.com/OpenShift-Online/HyperShell.git/`
-- THEN the API server SHALL return `409 Conflict` with `repository_url_conflict`
+- THEN the API server SHALL return `409 Conflict` whose `reason` starts with `repository_url_conflict:`
 - AND no second `Repository` SHALL be created
+- AND a create with `url` `git@github.com:openshift-online/hypershell.git` SHALL get the same `409` response
 
 #### Scenario: PLAT-DATA-10.06 -- default_branch does not select PlatformServiceAccount declarations
 
@@ -1347,6 +1369,19 @@ way to support an anonymous public read.
 - WHEN the `RepositoryReconciler` imports R1
 - THEN it SHALL import the `Gateway` from `release-1`
 - AND it SHALL refuse the `PlatformServiceAccount` and report `not_default_branch_root` in the `status` of R1
+
+#### Scenario: PLAT-DATA-10.07 -- The stored URL is normalized
+
+- GIVEN no `Repository` has the repository `acme/app`
+- WHEN a caller creates a `Repository` with `url` `git@GitHub.com:acme/app.git`
+- THEN the API server SHALL create it with `url` `https://github.com/acme/app`
+
+#### Scenario: PLAT-DATA-10.08 -- Other URL forms are rejected
+
+- GIVEN a create request whose `url` is `http://github.com/acme/app`, `ssh://git@github.com/acme/app.git`, `https://token@github.com/acme/app`, `https://github.com`, or `https://github.com/acme`
+- WHEN the request is sent to `/api/hypershell/ext/repositories`
+- THEN the API server SHALL return `400 Bad Request`
+- AND no `Repository` SHALL be created
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the
@@ -2155,6 +2190,19 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 The same matcher, with the same keys, is the `subject` of a PlatformServiceAccount
 federated credential (`platform-service-accounts.spec.md`, PLAT-PSA-24).
 
+**Subject validation.** On every `CITrust` create, and on every update that changes
+`subject` or `ci_provider_id`, over REST and over the import write path, the API server
+SHALL validate `subject` against the `forge` of the referenced `CIProvider`. An update
+that changes neither (for example the control plane's write of `status`, or a change
+of `role` only) SHALL NOT validate `subject`, so that a `CITrust` stored before this
+rule stays writable. It SHALL reject the write, with `400 Bad Request` over REST
+and `InvalidArgument` over gRPC, when `subject` lacks the forge's required key, sets a
+string key to an empty value, or sets a key that the table above does not list for
+that forge (for example `workflow_ref` for a `gitlab` provider). A rejected write
+SHALL change nothing. The same key rules apply to the `subject` of every federated
+credential, which the API server validates on each import write (PLAT-PSA-24,
+PLAT-PSA-28).
+
 **Claim matching.** A CI token SHALL match a `subject` only when every key the
 `subject` sets equals the token claim of the same meaning: `repository`,
 `project_path`, `ref`, and `environment` the claims of those names; `workflow_ref` the
@@ -2166,7 +2214,9 @@ boolean: `true` requires the claim to be `true`, and `false` requires it to be
 Comparison of the other keys SHALL be exact and case-sensitive. A key the `subject` sets that the token lacks SHALL NOT
 match. A key the `subject` does not set SHALL NOT restrict the match. The CI token
 broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) and the compiled Keycloak predicate
-SHALL apply this one rule.
+SHALL apply this one rule. In the API server, one matching function SHALL implement
+the rule for both the `CITrust` path and the federated-credential path, so that the two
+paths cannot match differently.
 
 The audience is NOT a `CITrust` field; it is inherited, pinned, from the `CIProvider`. The control plane compiles `subject` into an immutable claim predicate and derives the forge-namespaced workspace (`gh-<owner>` for GitHub, `gl-<namespace>` for GitLab) so identities cannot collide across forges or tenants.
 
@@ -2201,6 +2251,21 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 - WHEN a CI token of that repository carries that `job_workflow_ref` and `ref_protected` `"true"`
 - THEN the token SHALL match
 - AND a token of the same repository with another `job_workflow_ref`, or with `ref_protected` `"false"`, SHALL NOT match
+
+#### Scenario: PLAT-DATA-25.05 -- Subject key of another forge is rejected
+
+- GIVEN the `CIProvider` `gitlab-cee` has `forge` `gitlab`
+- WHEN a caller who manages gateway `gw-a` creates a `CITrust` for `gitlab-cee` and `gw-a` whose `subject` sets `project_path` and `workflow_ref`
+- THEN the API server SHALL return `400 Bad Request`
+- AND no `CITrust` SHALL be created
+- AND a `CITrust` for a `github` provider whose `subject` has no `repository` SHALL get the same `400` response
+
+#### Scenario: PLAT-DATA-25.06 -- An update that does not change the subject is not validated
+
+- GIVEN a `CITrust` stored before subject validation, for a `forgejo` provider, whose `subject` sets `repository` and `environment`
+- WHEN the control plane writes only its `status`, or a caller changes only its `role`
+- THEN the write SHALL succeed
+- AND an update that changes its `subject` SHALL return `400 Bad Request` (REST) or `InvalidArgument` (gRPC) and SHALL change nothing
 
 ---
 

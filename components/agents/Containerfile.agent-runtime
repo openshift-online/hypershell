@@ -90,17 +90,21 @@ RUN python3 /inputs/install-tools.py tools /inputs/locks/full-tools-${TARGETARCH
 # scripts are re-pointed from the builder interpreter path to the runtime's
 # /usr/local/bin/python3 (/usr/bin/python3 is the RPM python3.14 in the full image).
 COPY components/agents/locks/full-python-*.json /inputs/locks/
+COPY components/agents/strip-python-cyclonedx.sh /inputs/
+# Wheel SBOMs (*.dist-info/sboms/*.cdx.json) are removed after pip check: the
+# roxctl-scan task cannot index a layer that carries them (CICD-ECC-08).
 RUN python3 /inputs/install-tools.py tools /inputs/locks/full-python-${TARGETARCH}.json /wheels && \
     python3 -m pip install --no-index --no-deps --no-compile --disable-pip-version-check \
       --root-user-action=ignore --root /python-tools --prefix /usr /wheels/*.whl && \
     sed -i '1s|^#!.*python3.*$|#!/usr/local/bin/python3|' /python-tools/usr/bin/* && \
     PYTHONPATH="$(echo /python-tools/usr/lib/python3*/site-packages):$(echo /python-tools/usr/lib64/python3*/site-packages)" \
-      python3 -m pip check
+      python3 -m pip check && \
+    bash /inputs/strip-python-cyclonedx.sh /python-tools
 
 FROM registry.access.redhat.com/hi/python:3.15.2-builder@sha256:10ed0d7bbc96458cd2112e8b4b5ec77bc364a35e7aba4241b38fc75ba7ba4e73 AS assembler
 USER 0
 COPY --from=runtime-base / /rootfs/
-COPY components/agents/install-tools.py components/agents/assemble-rootfs.sh /inputs/
+COPY components/agents/install-tools.py components/agents/assemble-rootfs.sh components/agents/strip-python-cyclonedx.sh /inputs/
 COPY components/agents/locks/ /inputs/locks/
 ARG TARGETARCH
 RUN bash /inputs/assemble-rootfs.sh full ${TARGETARCH}

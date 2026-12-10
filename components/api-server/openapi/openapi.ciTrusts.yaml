@@ -193,7 +193,10 @@ components:
                   description: Optional deployment environment constraint
                 ref_protected:
                   type: boolean
-                  description: 'GitLab: require a protected ref'
+                  description: 'GitHub/GitLab: require the ref_protected claim to equal this value'
+                workflow_ref:
+                  type: string
+                  description: 'GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)'
             role:
               type: string
               description: The gateway role granted to the federated CI session
@@ -239,6 +242,8 @@ components:
               type: string
             ref_protected:
               type: boolean
+            workflow_ref:
+              type: string
         role:
           type: string
   parameters:

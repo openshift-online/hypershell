@@ -260,6 +260,8 @@ jobs:
           bash .hypershell/execute-sdlc/hosted-install.sh openshell hsctl
           # Harness validation_loop preflight checks run on the runner's python3.
           python3 -I -c 'import jsonschema' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-jsonschema; }
+          # github_provider.py prepare rewrites harness YAML.
+          python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }
 
       - name: Create gateway + admin SA (keyless)
         if: steps.select.outputs.run == 'true'
@@ -304,9 +306,11 @@ jobs:
         run: |
           set -euo pipefail
           ok=false
-          for i in $(seq 1 24); do
+          # The control plane realizes the new service-account client in Keycloak
+          # asynchronously; allow up to 5 minutes, and show why each attempt failed.
+          for i in $(seq 1 30); do
             if ${DISPATCH} gateway-login --bundle "${RUNNER_TEMP}/gw-admin.json" --gateway "${GW_NAME}" >/dev/null; then ok=true; break; fi
-            echo "  waiting for the service-account token endpoint..."; sleep 10
+            echo "  waiting for the service-account token endpoint (attempt ${i}/30)..."; sleep 10
           done
           [ "$ok" = true ] || { echo "could not log in to the gateway" >&2; exit 1; }
           for i in $(seq 1 24); do
@@ -323,6 +327,15 @@ jobs:
           python3 .hypershell/execute-sdlc/vertex_provider.py ensure --fullsend-dir .fullsend \
             --credentials-file "${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
             --project "${ANTHROPIC_VERTEX_PROJECT_ID}" --region "${CLOUD_ML_REGION}" --gateway "${GW_NAME}"
+
+      - name: Prepare hosted harnesses
+        if: steps.select.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          # Hosted copy of .fullsend whose harnesses use the gateway-refreshed
+          # hypershell-github provider instead of the built-in github provider
+          # (SDLC-HOST-07). Canonical harnesses and local runs are unchanged.
+          python3 .hypershell/execute-sdlc/github_provider.py prepare --fullsend-dir .fullsend --out "${RUNNER_TEMP}/fullsend"
 
       - name: Run agents
         if: steps.select.outputs.run == 'true'
@@ -369,10 +382,17 @@ jobs:
             token_file="${RUNNER_TEMP}/gh-${role}"
             ${DISPATCH} app-token --role "${role}" --out "${token_file}" >/dev/null
             # SDLC-HOST-07: keep the role identity valid for the whole harness timeout.
-            ${DISPATCH} refresh-token --role "${role}" --file "${token_file}" --gateway "${OPENSHELL_GATEWAY}" &
+            # Keeps the HOST token file fresh for pre/post scripts. The sandbox's
+            # GitHub token is refreshed by the gateway itself (below).
+            ${DISPATCH} refresh-token --role "${role}" --file "${token_file}" &
             refresher=$!
             # SDLC-AGT-18: best-effort sdlc_* telemetry for the fleet dashboard (never fails the step).
             python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 1 || true
+            # The run's GitHub provider: the gateway mints and rotates this role
+            # App's installation tokens itself, so runs longer than the 1-hour token
+            # lifetime keep GitHub access in the sandbox (SDLC-HOST-07).
+            python3 .hypershell/execute-sdlc/github_provider.py ensure --role "${role}" \
+              --repo "${GITHUB_REPOSITORY}" --fullsend-dir "${RUNNER_TEMP}/fullsend" --gateway "${OPENSHELL_GATEWAY}"
             echo "::group::fullsend run ${agent} (role ${role})"
             # Per-agent folder for issue images staged by the pre-script
             # (.fullsend/scripts/lib/issue-images.sh) and mounted via host_files.
@@ -397,7 +417,7 @@ jobs:
             GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" HYPERSHELL_JIRA_API_TOKEN="${jira_token}" \
               GOOGLE_APPLICATION_CREDENTIALS="${gac_placeholder}" \
               PR_NUMBER="${pr_number}" PR_URL="${pr_url}" \
-              fullsend run "${agent}" --fullsend-dir .fullsend --target-repo .
+              fullsend run "${agent}" --fullsend-dir "${RUNNER_TEMP}/fullsend" --target-repo .
             agent_rc=$?
             unset jira_token
             set -e

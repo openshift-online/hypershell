@@ -1137,7 +1137,7 @@ paths:
       summary: List platform service accounts
     post:
       description: |
-        Create the account and its Keycloak client in one request. The client secret is returned once, in this response only.
+        Create the account and its Keycloak client in one request. The client secret is returned once, in this response only. A body that contains the key federated_credentials, with any value including null or an empty array, is refused with 403 federated_credentials_import_only before authorization and before the rest of the body is validated (PLAT-PSA-24).
       operationId: createPlatformServiceAccount
       requestBody:
         content:
@@ -1172,7 +1172,12 @@ paths:
         "401":
           description: Access token is missing or invalid
         "403":
-          description: Access token does not have sufficient privileges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: |
+            The caller may not create service accounts (forbidden, service_account_cannot_create_service_accounts), or the body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24)
         "409":
           content:
             application/json:
@@ -1189,7 +1194,7 @@ paths:
   /api/hypershell/v1/platform_service_accounts/{id}:
     delete:
       description: |
-        Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13).
+        Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13). An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
       operationId: deletePlatformServiceAccount
       parameters:
       - description: The id of record
@@ -1223,7 +1228,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError"
           description: |
-            The account is the only owner of one or more gateways (service_account_sole_gateway_owner)
+            The account is the only owner of one or more gateways (service_account_sole_gateway_owner), or the account is imported and only its .hypershell declaration can delete it (service_account_managed_by_repository; code and reason only)
       summary: Delete a platform service account
     get:
       operationId: getPlatformServiceAccount
@@ -1242,7 +1247,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PlatformServiceAccountGetResponse"
-          description: Account metadata and non-secret connection details
+          description: |
+            Account metadata, and the non-secret connection details of a REST-created account. An imported account has no connection object.
         "401":
           description: Access token is missing or invalid
         "404":
@@ -1260,7 +1266,7 @@ paths:
       summary: Get a platform service account
     patch:
       description: |
-        Only the fields present in the body change. An empty description or cost center clears the stored value.
+        Only the fields present in the body change. An empty description or cost center clears the stored value. A body that contains the key federated_credentials, with any value, is refused with 403 federated_credentials_import_only for every caller, before authorization and before the account is read, so an unknown or invisible account also gets 403 (PLAT-PSA-24). An imported account is refused with 409 service_account_managed_by_repository after authorization (PLAT-PSA-23).
       operationId: updatePlatformServiceAccount
       parameters:
       - description: The id of record
@@ -1292,6 +1298,13 @@ paths:
           description: Invalid request or query value
         "401":
           description: Access token is missing or invalid
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: |
+            The body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24; returned for every caller and every account ID), or the account tries to manage itself (service_account_cannot_manage_itself)
         "404":
           content:
             application/json:
@@ -1308,7 +1321,7 @@ paths:
   /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret:
     post:
       description: |
-        The old secret stops working at once. The new secret is returned once, in this response only.
+        The old secret stops working at once. The new secret is returned once, in this response only. An imported account has no client secret and is refused with 409 service_account_federation_only, with no Keycloak call (PLAT-PSA-04).
       operationId: regeneratePlatformServiceAccountSecret
       parameters:
       - description: The id of record
@@ -1636,7 +1649,8 @@ paths:
       summary: Search the Keycloak realm directory for people to add as owners
   /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:
     delete:
-      description: Rejected with 409 when the user is the only remaining owner.
+      description: |
+        Rejected with 409 when the user is the only remaining owner, and with 409 service_account_managed_by_repository for an imported account, whose owners come from its .hypershell declaration (PLAT-PSA-23).
       operationId: removePlatformServiceAccountOwner
       parameters:
       - description: The id of record
@@ -1673,7 +1687,7 @@ paths:
       summary: Remove an owner
     put:
       description: |
-        Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
+        Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409. An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
       operationId: addPlatformServiceAccountOwner
       parameters:
       - description: The id of record
@@ -5868,13 +5882,27 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
       description: Keycloak provisioning or lifecycle verification is unavailable
+    CreateForbiddenError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      description: |
+        The caller may not create service accounts (forbidden, service_account_cannot_create_service_accounts), or the body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24)
     SoleGatewayOwnerError:
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/PlatformServiceAccountSoleGatewayOwnerError"
       description: |
-        The account is the only owner of one or more gateways (service_account_sole_gateway_owner)
+        The account is the only owner of one or more gateways (service_account_sole_gateway_owner), or the account is imported and only its .hypershell declaration can delete it (service_account_managed_by_repository; code and reason only)
+    PatchForbiddenError:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      description: |
+        The body contains federated_credentials (federated_credentials_import_only, PLAT-PSA-24; returned for every caller and every account ID), or the account tries to manage itself (service_account_cannot_manage_itself)
     DirectoryUnavailableError:
       content:
         application/json:
@@ -7146,11 +7174,59 @@ components:
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        federated_credentials:
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         cost_center: cost_center
         user_id: user_id
         name: name
+        repository_id: repository_id
         id: id
+        repository_url: repository_url
         last_error: last_error
         status: provisioning
       properties:
@@ -7179,7 +7255,32 @@ components:
           nullable: true
           type: string
         created_by_user_id:
+          description: The user who created the account over REST; null for an imported
+            account
+          nullable: true
+          readOnly: true
           type: string
+        repository_id:
+          description: The importing Repository of an imported account (PLAT-PSA-23);
+            null for a REST-created account
+          nullable: true
+          readOnly: true
+          type: string
+        repository_url:
+          description: "The url of the importing Repository, read at response time;\
+            \ null when repository_id is null or the Repository no longer exists"
+          nullable: true
+          readOnly: true
+          type: string
+        federated_credentials:
+          description: "The federated credentials of an imported account, ordered\
+            \ by name; empty for a REST-created account. Only the account's .hypershell\
+            \ declaration can set them (PLAT-PSA-24)."
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountFederatedCredential"
+          maxItems: 20
+          readOnly: true
+          type: array
         client_id:
           type: string
         subject:
@@ -7213,8 +7314,11 @@ components:
       - client_id
       - created_at
       - created_by_user_id
+      - federated_credentials
       - id
       - name
+      - repository_id
+      - repository_url
       - status
       - subject
       - updated_at
@@ -7303,8 +7407,6 @@ components:
       - properties:
           connection:
             $ref: "#/components/schemas/PlatformServiceAccountConnection"
-        required:
-        - connection
         type: object
       example:
         subject: subject
@@ -7340,10 +7442,57 @@ components:
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        federated_credentials:
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         cost_center: cost_center
         user_id: user_id
         name: name
+        repository_id: repository_id
         connection:
           grant_type: client_credentials
           management_scope: management_scope
@@ -7352,6 +7501,7 @@ components:
           client_id: client_id
           token_endpoint: https://openapi-generator.tech
         id: id
+        repository_url: repository_url
         last_error: last_error
         status: provisioning
     PlatformServiceAccountSecretResponse:
@@ -7397,6 +7547,52 @@ components:
         created_by_user_id: created_by_user_id
         client_id: client_id
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
+        federated_credentials:
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
+        - provider: provider
+          subject:
+            ref: ref
+            environment: environment
+            project_path: project_path
+            workflow_ref: workflow_ref
+            ref_protected: true
+            repository: repository
+          name: name
         updated_at: 2000-01-23T04:56:07.000+00:00
         credential:
           grant_type: client_credentials
@@ -7409,7 +7605,9 @@ components:
         cost_center: cost_center
         user_id: user_id
         name: name
+        repository_id: repository_id
         id: id
+        repository_url: repository_url
         last_error: last_error
         status: provisioning
     PlatformServiceAccountList:
@@ -7451,11 +7649,59 @@ components:
           created_by_user_id: created_by_user_id
           client_id: client_id
           secret_generated_at: 2000-01-23T04:56:07.000+00:00
+          federated_credentials:
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
           updated_at: 2000-01-23T04:56:07.000+00:00
           cost_center: cost_center
           user_id: user_id
           name: name
+          repository_id: repository_id
           id: id
+          repository_url: repository_url
           last_error: last_error
           status: provisioning
         - subject: subject
@@ -7491,11 +7737,59 @@ components:
           created_by_user_id: created_by_user_id
           client_id: client_id
           secret_generated_at: 2000-01-23T04:56:07.000+00:00
+          federated_credentials:
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
+          - provider: provider
+            subject:
+              ref: ref
+              environment: environment
+              project_path: project_path
+              workflow_ref: workflow_ref
+              ref_protected: true
+              repository: repository
+            name: name
           updated_at: 2000-01-23T04:56:07.000+00:00
           cost_center: cost_center
           user_id: user_id
           name: name
+          repository_id: repository_id
           id: id
+          repository_url: repository_url
           last_error: last_error
           status: provisioning
       properties:
@@ -7664,18 +7958,17 @@ components:
           type: string
         gateway_ids:
           description: "IDs of the solely owned gateways that the caller can access,\
-            \ sorted by ID"
+            \ sorted by ID. Always present when code is service_account_sole_gateway_owner."
           items:
             type: string
           type: array
         hidden_count:
-          description: Number of solely owned gateways that the caller cannot access
+          description: Number of solely owned gateways that the caller cannot access.
+            Always present when code is service_account_sole_gateway_owner.
           format: int64
           type: integer
       required:
       - code
-      - gateway_ids
-      - hidden_count
       - reason
       type: object
     Role:
@@ -9260,6 +9553,54 @@ components:
       required:
       - role
       type: object
+    PlatformServiceAccountFederatedCredential:
+      example:
+        provider: provider
+        subject:
+          ref: ref
+          environment: environment
+          project_path: project_path
+          workflow_ref: workflow_ref
+          ref_protected: true
+          repository: repository
+        name: name
+      properties:
+        name:
+          type: string
+        provider:
+          description: The name of the CIProvider that issues the trusted CI tokens
+          type: string
+        subject:
+          $ref: "#/components/schemas/PlatformServiceAccountFederatedCredentialSubject"
+      required:
+      - name
+      - provider
+      - subject
+      type: object
+    PlatformServiceAccountFederatedCredentialSubject:
+      description: The claim matcher of the provider's forge (PLAT-DATA-25). Only
+        the keys that are set are present.
+      example:
+        ref: ref
+        environment: environment
+        project_path: project_path
+        workflow_ref: workflow_ref
+        ref_protected: true
+        repository: repository
+      properties:
+        repository:
+          type: string
+        project_path:
+          type: string
+        ref:
+          type: string
+        environment:
+          type: string
+        workflow_ref:
+          type: string
+        ref_protected:
+          type: boolean
+      type: object
     GatewayEffectivePolicies:
       example:
         schema_version: schema_version
@@ -9983,6 +10324,7 @@ components:
             environment: environment
             project_path: project_path
             ref_protected: true
+            workflow_ref: workflow_ref
             repository: repository
           name: name
           created_at: 2000-01-23T04:56:07.000+00:00
@@ -10003,6 +10345,7 @@ components:
             environment: environment
             project_path: project_path
             ref_protected: true
+            workflow_ref: workflow_ref
             repository: repository
           name: name
           created_at: 2000-01-23T04:56:07.000+00:00
@@ -10058,6 +10401,7 @@ components:
           environment: environment
           project_path: project_path
           ref_protected: true
+          workflow_ref: workflow_ref
           repository: repository
         name: name
         created_at: 2000-01-23T04:56:07.000+00:00
@@ -10078,6 +10422,7 @@ components:
           environment: environment
           project_path: project_path
           ref_protected: true
+          workflow_ref: workflow_ref
           repository: repository
       properties:
         subject:
@@ -11018,6 +11363,7 @@ components:
         environment: environment
         project_path: project_path
         ref_protected: true
+        workflow_ref: workflow_ref
         repository: repository
       properties:
         repository:
@@ -11033,8 +11379,12 @@ components:
           description: Optional deployment environment constraint
           type: string
         ref_protected:
-          description: "GitLab: require a protected ref"
+          description: "GitHub/GitLab: require the ref_protected claim to equal this\
+            \ value"
           type: boolean
+        workflow_ref:
+          description: "GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)"
+          type: string
       type: object
     CITrust_allOf_status:
       example:
@@ -11060,6 +11410,7 @@ components:
         environment: environment
         project_path: project_path
         ref_protected: true
+        workflow_ref: workflow_ref
         repository: repository
       properties:
         repository:
@@ -11072,6 +11423,8 @@ components:
           type: string
         ref_protected:
           type: boolean
+        workflow_ref:
+          type: string
       type: object
     PlatformGatewayPolicyStatus_rollout:
       description: Rollout counts computed on the server over live gateways (PLAT-PGP-22)

@@ -356,7 +356,10 @@ position: its first bundle is the oldest bundle whose revision is the change or
 a later commit on the application repository's linear `main` history.
 
 A change's Release stage SHALL be Passed when a locked or pending bundle
-contains it, showing the first bundle's alias and publication time. When the
+contains it, showing the first bundle's alias and publication time. A
+bundle's publication time is when its tag was pushed to the registry. When the
+registry does not list the tag, it is the Snapshot time in the tag name, which
+can be earlier than the policy check before it. When the
 change's Policy check has passed and no bundle contains it yet, the Release
 stage SHALL be Running and SHALL be labelled "Releasing (inferred)", because
 the Konflux managed release is not observable. When every component the change
@@ -1157,8 +1160,11 @@ Each step SHALL state the stage name, its state as text, and one time
 whenever one can be associated: the finish time for a Passed step (with its
 start time and duration when known), the elapsed time and start time for a
 Running or Waiting step, the expected time for the next step (FLT-DLV-10), and
-the arrival time or range for an environment group not reached yet. A Not
-needed step SHALL state why instead of a time. The step's icon and color SHALL
+the arrival time or range for an environment group not reached yet. A step
+without its own start time starts when the closest earlier step with a finish
+time finished. When the step finished before that time, its start is unknown,
+and a Passed step SHALL show only its finish time, never a range that ends
+before it starts. A Not needed step SHALL state why instead of a time. The step's icon and color SHALL
 follow the state (FLT-DLV-04) and SHALL never be the only carrier of it.
 
 The Release step SHALL show the bundle's identicon and alias next to its time
@@ -1202,6 +1208,13 @@ SHALL be omitted. The percent SHALL be exposed to assistive technology.
 - WHEN C's panel renders
 - THEN E SHALL appear once, on the Int step, as a link that opens the Fleet Map with E selected
 - AND the panel SHALL NOT repeat the environments in a separate list
+
+#### Scenario: FLT-DLV-19.05 -- Release finished before the policy check
+
+- GIVEN change C's policy check finished at 14:15
+- AND C's first bundle has publication time 14:13
+- WHEN C's panel renders
+- THEN the Release step SHALL read Passed at 14:13 with no start time and no duration
 
 ### Requirement: FLT-DLV-20 -- Where to look
 
