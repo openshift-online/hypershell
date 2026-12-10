@@ -40,6 +40,7 @@ import {
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
+import { PlatformServiceAccountsLink } from "../shared/host-link";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { WorkspaceList } from "../shared/workspace-list";
 import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
@@ -354,7 +355,13 @@ export function ServiceAccountsPage({
               {intl.formatMessage(messages.serviceAccountsHeading)}
             </Title>
             <Content component="p">
-              {intl.formatMessage(messages.serviceAccountsDescription)}
+              {intl.formatMessage(messages.serviceAccountsDescription, {
+                link: (chunks) => (
+                  <PlatformServiceAccountsLink>
+                    {chunks}
+                  </PlatformServiceAccountsLink>
+                ),
+              })}
             </Content>
           </FlexItem>
           <FlexItem>

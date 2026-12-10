@@ -2,8 +2,12 @@ package repositories
 
 import (
 	"context"
+	"errors"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -21,7 +25,25 @@ type RepositoryDao interface {
 	// ReferencingAgentRuntimeIDs returns the ids of live AgentRuntimes that
 	// reference the given repository via repository_id.
 	ReferencingAgentRuntimeIDs(ctx context.Context, repositoryID string) ([]string, error)
+	// CreateWithUniqueURL inserts repository unless another live Repository has
+	// the same normalized url; on a match it returns ErrURLConflict and writes
+	// nothing. repository.Url must already be normalized (repourl.Normalize).
+	CreateWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error)
+	// ReplaceWithUniqueURL saves repository unless another live Repository has
+	// the same normalized url; on a match it returns ErrURLConflict and writes
+	// nothing. repository.Url must already be normalized (repourl.Normalize).
+	ReplaceWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error)
 }
+
+// ErrURLConflict reports that another live Repository already has the same
+// normalized url (PLAT-DATA-10, "Unique URL").
+var ErrURLConflict = errors.New("repository url conflict")
+
+// repositoryURLLockKey is the fixed transaction-scoped advisory lock key that
+// serializes every Repository url uniqueness check with its write, so two
+// concurrent creates cannot both store the same normalized url. The value is
+// the ASCII bytes of "repourl".
+const repositoryURLLockKey int64 = 0x7265706f75726c
 
 var _ RepositoryDao = &sqlRepositoryDao{}
 
@@ -107,4 +129,51 @@ func (d *sqlRepositoryDao) ReferencingAgentRuntimeIDs(ctx context.Context, repos
 		return nil, err
 	}
 	return ids, nil
+}
+
+func (d *sqlRepositoryDao) CreateWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error) {
+	return d.writeWithUniqueURL(ctx, repository, func(tx *gorm.DB) error {
+		return tx.Omit(clause.Associations).Create(repository).Error
+	})
+}
+
+func (d *sqlRepositoryDao) ReplaceWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error) {
+	return d.writeWithUniqueURL(ctx, repository, func(tx *gorm.DB) error {
+		return tx.Omit(clause.Associations).Save(repository).Error
+	})
+}
+
+// writeWithUniqueURL runs the url uniqueness check and write in one
+// transaction under the repository url advisory lock (PLAT-DATA-10). Stored
+// and new values are compared through the one function repourl.Key, so a
+// record stored before normalization also counts and a value such as
+// "app.git.git" cannot slip past a stored "app".
+func (d *sqlRepositoryDao) writeWithUniqueURL(ctx context.Context, repository *Repository, write func(tx *gorm.DB) error) (*Repository, error) {
+	key := repourl.Key(repository.Url)
+	// Stored values use the same key function as the new value.
+	g2 := (*d.sessionFactory).New(ctx)
+	err := g2.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", repositoryURLLockKey).Error; err != nil {
+			return err
+		}
+		var urls []string
+		if err := tx.Model(&Repository{}).
+			Where("id <> ?", repository.ID).
+			Pluck("url", &urls).Error; err != nil {
+			return err
+		}
+		for _, stored := range urls {
+			if repourl.Key(stored) == key {
+				return ErrURLConflict
+			}
+		}
+		return write(tx)
+	})
+	if err != nil {
+		if !errors.Is(err, ErrURLConflict) {
+			db.MarkForRollback(ctx, err)
+		}
+		return nil, err
+	}
+	return repository, nil
 }

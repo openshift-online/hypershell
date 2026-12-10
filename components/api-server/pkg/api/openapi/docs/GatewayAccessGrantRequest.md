@@ -4,7 +4,8 @@
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**Username** | **string** |  |
+**Username** | Pointer to **string** |  | [optional]
+**ServiceAccountId** | Pointer to **string** | ID of a PlatformServiceAccount to grant the role to, in place of username | [optional]
 **Subject** | Pointer to **string** | Optional Keycloak subject reference returned by the directory search | [optional]
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
 **SkipDefaultWorkspaceBootstrap** | Pointer to **bool** | Skip adding an eligible user to the gateway&#39;s OpenShell default workspace | [optional] [default to false]
@@ -13,7 +14,7 @@ Name | Type | Description | Notes
 
 ### NewGatewayAccessGrantRequest
 
-`func NewGatewayAccessGrantRequest(username string, role GatewayAccessRole, ) *GatewayAccessGrantRequest`
+`func NewGatewayAccessGrantRequest(role GatewayAccessRole, ) *GatewayAccessGrantRequest`
 
 NewGatewayAccessGrantRequest instantiates a new GatewayAccessGrantRequest object
 This constructor will assign default values to properties that have it defined,
@@ -47,6 +48,36 @@ and a boolean to check if the value has been set.
 
 SetUsername sets Username field to given value.
 
+### HasUsername
+
+`func (o *GatewayAccessGrantRequest) HasUsername() bool`
+
+HasUsername returns a boolean if a field has been set.
+
+### GetServiceAccountId
+
+`func (o *GatewayAccessGrantRequest) GetServiceAccountId() string`
+
+GetServiceAccountId returns the ServiceAccountId field if non-nil, zero value otherwise.
+
+### GetServiceAccountIdOk
+
+`func (o *GatewayAccessGrantRequest) GetServiceAccountIdOk() (*string, bool)`
+
+GetServiceAccountIdOk returns a tuple with the ServiceAccountId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetServiceAccountId
+
+`func (o *GatewayAccessGrantRequest) SetServiceAccountId(v string)`
+
+SetServiceAccountId sets ServiceAccountId field to given value.
+
+### HasServiceAccountId
+
+`func (o *GatewayAccessGrantRequest) HasServiceAccountId() bool`
+
+HasServiceAccountId returns a boolean if a field has been set.
 
 ### GetSubject
 

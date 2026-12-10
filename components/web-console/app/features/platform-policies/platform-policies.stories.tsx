@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 
 import {
+  globalEnforcementImpact,
   platformPolicies,
   platformPolicySettings,
 } from "./fixtures/platform-policy-fixtures";
@@ -34,10 +35,17 @@ function PlatformPoliciesProductionPreview({
   const [filterText, setFilterText] = useState("");
   const [sortDirection, setSortDirection] =
     useState<PolicySortDirection>("asc");
+  const impact = {
+    data: globalEnforcementImpact(),
+    isError: false,
+    isLoading: false,
+  };
   return (
     <PlatformPoliciesPage
       dialog={dialog}
+      dialogImpact={impact}
       filterText={filterText}
+      globalImpact={impact}
       isError={false}
       isLoading={false}
       isWriting={false}

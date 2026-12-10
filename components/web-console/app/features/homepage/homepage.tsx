@@ -68,7 +68,7 @@ import {
 } from "./use-homepage";
 import { isKindQuickCreatePlacement } from "../../application/homepage/quick-create";
 import { useSession } from "../shell/use-session";
-import { hasDashboardAdminRole } from "../../lib/session-roles";
+import { hasDashboardViewerRole } from "../../lib/session-roles";
 
 type StatusTone = "success" | "warning" | "danger";
 
@@ -941,7 +941,7 @@ export function HomepagePage() {
   return (
     <HomepagePageSurface
       announcement={homepageAnnouncement}
-      isAdmin={hasDashboardAdminRole(sessionQuery.data?.roles ?? [])}
+      isAdmin={hasDashboardViewerRole(sessionQuery.data?.roles ?? [])}
       platformOverview={platformOverviewQuery.data}
       platformOverviewIsLoading={platformOverviewQuery.isPending}
       quickCreatePlacement={quickCreatePlacement}

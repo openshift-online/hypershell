@@ -137,6 +137,16 @@ func (s *sqlCIProviderService) Delete(ctx context.Context, id string) *errors.Se
 	if len(refs) > 0 {
 		return errors.Conflict("CIProvider %s is still referenced by CITrust(s): %s", id, strings.Join(refs, ", "))
 	}
+	// A federated credential of a platform service account references the
+	// provider too; deleting it would leave the credential unusable
+	// (PLAT-CITR-05).
+	accounts, err := s.dao.ReferencingServiceAccountIDs(ctx, id)
+	if err != nil {
+		return errors.GeneralError("unable to check CIProvider references: %s", err)
+	}
+	if len(accounts) > 0 {
+		return errors.Conflict("CIProvider %s is still referenced by federated credentials of platform service account(s): %s", id, strings.Join(accounts, ", "))
+	}
 	if err := s.dao.Delete(ctx, id); err != nil {
 		return errors.GeneralError("unable to delete CIProvider: %s", err)
 	}

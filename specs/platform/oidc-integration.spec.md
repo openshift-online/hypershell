@@ -86,6 +86,11 @@ clients that are meant to call the management API. It SHALL NOT be attached to
 per-gateway clients. Per-gateway clients receive only their gateway audience,
 so their tokens SHALL be rejected by management API endpoints.
 
+A PlatformServiceAccount client is the one exception to the dedicated-mapper
+rule: it receives `hypershell-api` only through the optional client scope
+`hypershell-api-access`, so that each of its access tokens names exactly one
+resource server (`platform-service-accounts.spec.md`, PLAT-PSA-07).
+
 ### Environment System
 
 The API server selects behavior via `API_ENV`. The existing `development` environment hardcodes `EnableJWT = false` in its `OverrideConfig()`, which runs after CLI flag parsing and cannot be overridden by flags.
@@ -737,7 +742,7 @@ Session store records SHALL be protected as bearer credentials. Only the console
 - GIVEN a deployed HyperShell instance
 - WHEN the API server, controller, and web console workloads are inspected
 - THEN only the web console Deployment SHALL mount the `hypershell-web-console-session-db` Secret
-- AND the session database role SHALL have no privileges on the platform database or on any gateway database
+- AND the session database role SHALL have no privileges on the platform database and SHALL NOT be able to connect to any gateway database
 
 #### Scenario: SEC-OIDC-14.04 -- Credentials Kept Out of Logs and Telemetry
 - GIVEN login, API proxy, refresh, logout, and store-failure requests

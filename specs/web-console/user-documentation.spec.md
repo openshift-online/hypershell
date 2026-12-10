@@ -270,10 +270,10 @@ load, on navigation, or when a prefilled value changes.
 3. **Create the sandbox (run in your local terminal).** The cell SHALL show
    OpenShell provider commands for GitHub and Jira that read their credentials
    from the reader's own environment, then an `openshell sandbox create` command
-   that attaches those providers, sets the console's standard sandbox resource
-   requests and limits (WEB-UIEX-05), and connects to the sandbox only when the
-   create succeeds (the connect command is chained to it with `&&`). The page
-   SHALL NOT ask for, display, or store a GitHub or Jira credential.
+   that attaches those providers (without `--driver-config-json`, so the gateway
+   applies the platform default resources), and connects to the sandbox only
+   when the create succeeds (the connect command is chained to it with `&&`).
+   The page SHALL NOT ask for, display, or store a GitHub or Jira credential.
 
 #### Scenario: WEB-UDOC-06.01 -- Public placement unavailable
 
@@ -316,7 +316,14 @@ its subtitle and SHALL contain three steps.
    gateway that is still waiting for placement is not eligible), and a new gateway uses
    `selector: ["network/vpn", "provider/aws"]` (WEB-PLC-01). When the availability
    response reports no eligible VPN cluster, Run SHALL be disabled and the cell
-   SHALL show the unavailability reason (WEB-PLC-04).
+   SHALL show the unavailability reason (WEB-PLC-04). The step SHALL read the
+   capabilities of the placed clusters with a deduplicated batch lookup of
+   ManagedCluster records by id (UIS-PERF-02 rule 3). Each batch SHALL carry at
+   most 25 cluster ids, with `size` set to the constant 25, so every request URL
+   stays shorter than 2 KiB; larger input SHALL be split into consecutive batches.
+   For a gateway page of at most 100 gateways, the lookup SHALL send at most 4
+   requests. The gateway response does not embed cluster capabilities, because a
+   gateway reader may not hold ManagedCluster read authority.
 2. **Check the VPN and connect the OpenShell CLI (run in your local terminal).**
    The cell SHALL first show a `curl` command that requests the internal Red Hat
    GitLab URL from the shared external-link registry and explain that HTTP `200`
@@ -332,6 +339,13 @@ its subtitle and SHALL contain three steps.
 - WHEN a signed-in reader views Step 1
 - THEN the create Run action SHALL be disabled
 - AND the cell SHALL show why VPN placement is unavailable
+
+#### Scenario: WEB-UDOC-07.02 -- Cluster capability lookup is batched
+
+- GIVEN the placement lookup receives 101 distinct cluster ids, some of them repeated
+- WHEN the lookup runs
+- THEN it SHALL send 5 ManagedCluster list requests, each with at most 25 ids and `size=25`
+- AND every request URL SHALL be shorter than 2 KiB, and no id SHALL be requested twice
 
 ### Requirement: WEB-UDOC-08 -- Install hsctl Page
 
@@ -414,11 +428,11 @@ In order, the page SHALL show:
 1. A short statement that a platform rule refused the sandbox because of its CPU
    or memory values, and that the refusal message names each value and its limit.
 2. Above the fold, a copyable `openshell sandbox create` command with no resource
-   settings, with the explanation that the gateway then applies the platform
-   default resources, which every policy allows (PLAT-PGP-04, PLAT-PGP-08). It
-   SHALL also show a second command with the console's standard resource values
-   (WEB-UIEX-05) marked as values to change so they stay within the limit in the
-   refusal message.
+   settings (and no `--driver-config-json`), with the explanation that the
+   gateway then applies the platform default resources, which every policy allows
+   (PLAT-PGP-04, PLAT-PGP-08). It SHALL also show a second command using the
+   `--cpu` and `--memory` flags (for example `--cpu 500m --memory 512Mi`) for
+   readers who need explicit limits within the policy bound.
 3. A Blocked and Allowed comparison of one refused and one allowed request.
 4. A copyable exception request message for the platform team, prefilled with the
    shown `policy` and `gateway` values or clearly marked placeholders, and a link

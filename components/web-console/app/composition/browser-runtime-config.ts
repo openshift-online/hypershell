@@ -8,6 +8,12 @@ export interface BrowserRuntimeConfig {
   /** API server build version, relayed by the BFF from API metadata. */
   apiVersion: string;
   /**
+   * Optional cost center lookup page for the platform service account Cost
+   * center helper text, relayed from the BFF `COST_CENTER_LOOKUP_URL` setting
+   * as `cost_center_lookup_url` (WEB-PSA-10).
+   */
+  costCenterLookupUrl?: string;
+  /**
    * Optional `hsctl` release download directory for the Install `hsctl` page,
    * relayed from the BFF `HSCTL_DOWNLOAD_BASE_URL` setting as
    * `hsctl_download_base_url` (WEB-UDOC-08).
@@ -77,6 +83,32 @@ function downloadBaseUrlOrUndefined(value: unknown): string | undefined {
   }
 }
 
+// The BFF validates the setting at startup; the browser checks it again so a
+// tampered surface can never put a non-HTTPS, credential-carrying, or
+// whitespace- or format-character-carrying URL into the lookup link. Unlike
+// the download location, a query and a fragment are allowed and the value is
+// kept as written.
+function lookupUrlOrUndefined(value: unknown): string | undefined {
+  if (typeof value !== "string" || value === "") {
+    return undefined;
+  }
+  try {
+    const url = new URL(value);
+    // The raw value must itself have the scheme, exactly two slashes, and a
+    // host with no userinfo (not even an empty `@`), and no backslash.
+    return url.protocol === "https:" &&
+      /^https:\/\/[^/\\@?#]+(?:[/?#]|$)/u.test(value) &&
+      !value.includes("\\") &&
+      !url.username &&
+      !url.password &&
+      !/[\s\p{Cc}\p{Cf}]/u.test(value)
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Parses the runtime config from the injected <meta> tag. An absent tag,
  * unparsable content, or an out-of-range sample ratio all fall back to the
@@ -98,11 +130,17 @@ export function readBrowserRuntimeConfig(
   try {
     const parsed = JSON.parse(content) as {
       apiVersion?: unknown;
+      cost_center_lookup_url?: unknown;
       hsctl_download_base_url?: unknown;
       tracing?: { sampleRatio?: unknown };
       webVersion?: unknown;
       webBuildTime?: unknown;
     };
+    const costCenterLookupUrl = lookupUrlOrUndefined(
+      parsed.cost_center_lookup_url,
+    );
+    const lookup =
+      costCenterLookupUrl === undefined ? {} : { costCenterLookupUrl };
     const hsctlDownloadBaseUrl = downloadBaseUrlOrUndefined(
       parsed.hsctl_download_base_url,
     );
@@ -110,10 +148,11 @@ export function readBrowserRuntimeConfig(
       hsctlDownloadBaseUrl === undefined ? {} : { hsctlDownloadBaseUrl };
     const sampleRatio = parsed.tracing?.sampleRatio;
     if (!isSampleRatio(sampleRatio)) {
-      return { ...disabledRuntimeConfig, ...download };
+      return { ...disabledRuntimeConfig, ...lookup, ...download };
     }
     return {
       apiVersion: versionOrUnknown(parsed.apiVersion),
+      ...lookup,
       ...download,
       tracing: { sampleRatio },
       webVersion: versionOrUnknown(parsed.webVersion),

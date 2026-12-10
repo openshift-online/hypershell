@@ -33,7 +33,9 @@ const gateways: readonly GatewayConnection[] = [
     clusterName: "Cluster North",
     consoleUrl: "https://console.prod.example.com",
     createdAt: "2026-10-28T16:12:00-05:00",
-    createdBy: "alex-operator",
+    // Created by a platform service account (WEB-GLIS-02.06).
+    createdBy: "fleet-bot",
+    createdByServiceAccountId: "35GtY7",
     endpoint: "https://gw-openshell-4lelb22e872df3c5.gw.localhost:443",
     gatewayVersion: "1.8.0",
     id: "research-gateway",

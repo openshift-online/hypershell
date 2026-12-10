@@ -269,7 +269,8 @@
       "scripts/generate-tui.sh",
       "scripts/trex-checkout.sh",
       "scripts/rh-trex-ai.ref",
-      "scripts/lib/**"
+      "scripts/lib/**",
+      "scripts/check-openapi-generator-parity.sh"
     ],
     "unit_tested": false
   }

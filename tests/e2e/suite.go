@@ -510,6 +510,9 @@ func (s *E2ESuite) p2ParallelSteps() []parallelSubtest {
 		// P2.12 acts as a platform-policy:admin and a gateway user and mutates
 		// enforcement state, so it is long-only (E2E-CORE-50).
 		s.parallelStep("P2.12", "platform-gateway-policies", tagLong, (*E2ESuite).p2_12PlatformGatewayPolicies),
+		// P2.13 grants a PlatformServiceAccount access to the primary gateway and
+		// mutates account state, so it is long-only (PLAT-PSA-18).
+		s.parallelStep("P2.13", "platform-service-accounts", tagLong, (*E2ESuite).p2_13PlatformServiceAccounts),
 	}
 }
 
@@ -622,6 +625,7 @@ func plannedReportSteps() []harness.PlannedStep {
 		{StepID: "P2.10", Name: "alerting-signal"},
 		{StepID: "P2.11", Name: "cli-ui-parity"},
 		{StepID: "P2.12", Name: "platform-gateway-policies"},
+		{StepID: "P2.13", Name: "platform-service-accounts"},
 		{StepID: "P3.1", Name: "admin-inventory-validation"},
 		// P2.7 runs serially last (it makes the cluster Vault unreachable); see TestPhases.
 		{StepID: "P2.7", Name: "vault-fail-closed"},

@@ -433,6 +433,16 @@ pin_controller_gateway_db_hosts() {
   pin_stand_in_postgres_hosts hypershell-controller "$@"
 }
 
+# The API server keeps its own database on the same stand-in server
+# (deploy/kind/database-external). database/sql keeps only two idle
+# connections, so under parallel e2e load the API dials new connections often,
+# and each dial looked the FQDN up through Kind CoreDNS. A stalled lookup held
+# a request for 7-8 s before its first query, enough to push gateway-access
+# requests past Envoy's 15 s route timeout (HTTP 504 in P2.5).
+pin_api_server_db_hosts() {
+  pin_stand_in_postgres_hosts hypershell-api-server "$@"
+}
+
 # The web console BFF reaches the same server with the
 # hypershell-web-console-session-db Secret over verify-full against the same
 # SAN, so it gets the same hostAliases entry as the controller. Run it after

@@ -7,10 +7,16 @@ export function requestOptions(credentials, method, path) {
   if (credentials.version !== 1) throw new Error('Unsupported Jira credential snapshot');
   const base = credentials.api_base_url;
   const basic = credentials.mode === 'api-token' && /^https:\/\/[a-zA-Z0-9-]+\.atlassian\.net$/.test(base);
-  const oauth = credentials.mode === 'acli' && /^https:\/\/api\.atlassian\.com\/ex\/jira\/[a-zA-Z0-9-]+$/.test(base);
-  if (!basic && !oauth) throw new Error('Invalid Jira API base URL');
+  const gatewayBase = /^https:\/\/api\.atlassian\.com\/ex\/jira\/[a-zA-Z0-9-]+$/.test(base);
+  const oauth = credentials.mode === 'acli' && gatewayBase;
+  // Atlassian service account with a scoped token (hosted dispatch, SDLC-HOST-10).
+  // In a sandbox the token is an OpenShell provider placeholder that the
+  // supervisor swaps for the real token on egress.
+  const service = credentials.mode === 'service-account' && gatewayBase;
+  if (!basic && !oauth && !service) throw new Error('Invalid Jira API base URL');
   if (typeof credentials.authorization !== 'string' || /[\r\n]/.test(credentials.authorization) ||
       !credentials.authorization.startsWith(basic ? 'Basic ' : 'Bearer ')) throw new Error('Invalid Jira authorization scheme');
+  // service-account tokens carry no local expiry; Jira's 401 reports a revoked token.
   if (!/^\/rest\/api\/3\//.test(path) || /[\\#\r\n]/.test(path)) throw new Error('Use a relative /rest/api/3/ path');
   const target = new URL(base + path);
   // URL normalization must not escape the selected tenant or API prefix.
@@ -28,6 +34,11 @@ export function requestOptions(credentials, method, path) {
 export async function loadCredentials(env = process.env) {
   if (env.JIRA_CREDENTIALS_FILE) {
     return JSON.parse(await readFile(env.JIRA_CREDENTIALS_FILE, 'utf8'));
+  }
+  if (env.JIRA_API_BASE_URL) {
+    if (!env.JIRA_API_TOKEN) throw new Error('Invalid Jira credential configuration');
+    return {version: 1, mode: 'service-account', api_base_url: env.JIRA_API_BASE_URL,
+      authorization: 'Bearer ' + env.JIRA_API_TOKEN};
   }
   if (!env.JIRA_EMAIL || !env.JIRA_API_TOKEN || !env.JIRA_BASE_URL) {
     throw new Error('Invalid Jira credential configuration');

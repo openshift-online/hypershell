@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hosted Fullsend - GitHub App setup</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<h1>Hosted Fullsend: GitHub App setup</h1>
+<p class="lede">Creates one organization-owned GitHub App per role for <code id="repo"></code>, stores each App's client ID as a repository variable and its private key in AWS Secrets Manager (read by GitHub Actions through keyless OIDC), and verifies the installation. Contract: <code>specs/platform/hosted-sdlc-dispatch.spec.md</code> (SDLC-HOST-07).</p>
+<section id="banner"></section>
+<section>
+  <h2>0. Preflight</h2>
+  <div id="preflight" class="muted">Checking...</div>
+</section>
+<div id="roles"></div>
+<section>
+  <h2>Done when</h2>
+  <p>Every role shows <span class="ok">verified</span>. Then set <code>FULLSEND_DRY_RUN=true</code>, run the <strong>Fullsend</strong> workflow manually for a test issue, and follow <code>docs/development/fullsend-hosted.md</code>.</p>
+  <div id="summary"></div>
+</section>
+<script src="/app.js"></script>
+</body>
+</html>
