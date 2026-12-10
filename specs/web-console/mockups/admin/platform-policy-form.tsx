@@ -310,7 +310,7 @@ function TestPanel() {
             Line 2: CPU request 100m is below the minimum 250m.
           </ListItem>
           <ListItem>
-            Line 16: GPUs 2 is above 1, and the user is not in gpu-users.
+            Line 16: GPUs 2 is above 1, and the user isn't in gpu-users.
           </ListItem>
         </List>
       </Alert>
@@ -532,13 +532,13 @@ export function PlatformPolicyFormPageSurface({
                           <Alert isInline title="2 problems" variant="danger">
                             <List>
                               <ListItem>
-                                Line 7: <code>context.cpuRequest</code> is not
+                                Line 7: <code>context.cpuRequest</code> isn't
                                 available. Use{" "}
                                 <code>context.cpuRequestMillis</code> (Long,
                                 millicores). 4 CPU is 4000.
                               </ListItem>
                               <ListItem>
-                                Line 9: <code>permit</code> is not allowed.
+                                Line 9: <code>permit</code> isn't allowed.
                                 Platform policies can only use{" "}
                                 <code>forbid</code>.
                               </ListItem>
@@ -581,7 +581,7 @@ export function PlatformPolicyFormPageSurface({
                         <FormGroup
                           fieldId="policy-message"
                           isRequired
-                          label="Message for users"
+                          label="Message for gateway members"
                         >
                           <TextArea
                             id="policy-message"
@@ -597,7 +597,7 @@ export function PlatformPolicyFormPageSurface({
                               </HelperTextItem>
                               <HelperTextItem variant="warning">
                                 Everyone who uses an affected gateway can read
-                                this message. Do not include secrets,
+                                this message. Don't include secrets,
                                 credentials, or internal hostnames.
                               </HelperTextItem>
                             </HelperText>

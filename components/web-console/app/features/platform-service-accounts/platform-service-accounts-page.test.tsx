@@ -447,7 +447,7 @@ describe("PlatformServiceAccountsPage", () => {
 
     expect(
       await screen.findByText(
-        "Platform service accounts could not be loaded",
+        "Couldn't load platform service accounts",
         undefined,
         { timeout: 4000 },
       ),

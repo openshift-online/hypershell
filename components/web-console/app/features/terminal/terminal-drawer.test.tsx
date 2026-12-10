@@ -254,7 +254,7 @@ describe("terminal drawer", () => {
 
     const region = screen.getByRole("region", { name: "hsctl terminal" });
     const signIn = within(region).getByRole("link", {
-      name: "Sign in to use the hsctl terminal",
+      name: "Log in to use the hsctl terminal",
     });
     expect(signIn.getAttribute("href")).toBe(
       "/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira%3Fstep%3D1",
@@ -299,7 +299,7 @@ describe("terminal drawer", () => {
 
     expect(
       await screen.findByRole("link", {
-        name: "Sign in to use the hsctl terminal",
+        name: "Log in to use the hsctl terminal",
       }),
     ).toBeTruthy();
     expect(screen.queryByText("Checking your console session")).toBeNull();
@@ -344,11 +344,11 @@ describe("terminal drawer", () => {
 
     expect(
       await screen.findByText(
-        "Your console session cannot be checked right now",
+        "Your console session can't be checked right now",
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("link", { name: "Sign in to use the hsctl terminal" }),
+      screen.queryByRole("link", { name: "Log in to use the hsctl terminal" }),
     ).toBeNull();
     expect(terminal.runtime.loadCount).toBe(0);
   });
@@ -406,7 +406,7 @@ describe("terminal drawer", () => {
 
     await user.type(input, "hsctl list gateways | grep prod{Enter}");
 
-    expect(screen.getByText(/Shell operators are not supported/u)).toBeTruthy();
+    expect(screen.getByText(/Shell operators aren't supported/u)).toBeTruthy();
     expect(terminal.runtime.calls).toEqual([]);
     expect(terminal.probes.at(-1)?.fields).toEqual({
       reason: "shell-operator",
@@ -616,7 +616,7 @@ describe("terminal drawer", () => {
     await user.type(input, "hsctl list gateways{Enter}");
 
     const signIn = await within(log()).findByRole("link", {
-      name: "Sign in again",
+      name: "Log in again",
     });
     expect(signIn.getAttribute("href")).toBe(
       "/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira%3Fstep%3D1",
@@ -784,7 +784,7 @@ describe("terminal drawer", () => {
       screen.getByRole("button", { name: "Open hsctl terminal" }),
     );
 
-    expect(await screen.findByText("hsctl could not be loaded")).toBeTruthy();
+    expect(await screen.findByText("Couldn't load hsctl")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(terminal.runtime.loadCount).toBe(2);
   });
@@ -797,7 +797,7 @@ describe("terminal drawer", () => {
       screen.getByRole("button", { name: "Open hsctl terminal" }),
     );
     expect(
-      await screen.findByText(/does not include the browser hsctl runtime/u),
+      await screen.findByText(/doesn't include the browser hsctl runtime/u),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
@@ -840,7 +840,7 @@ describe("terminal drawer", () => {
     });
     view.rerenderSession({ status: "signed-out" });
     expect(
-      screen.getByRole("link", { name: "Sign in to use the hsctl terminal" }),
+      screen.getByRole("link", { name: "Log in to use the hsctl terminal" }),
     ).toBeTruthy();
   });
 
@@ -865,11 +865,11 @@ describe("terminal drawer", () => {
 
     expect(
       await screen.findByText(
-        "Your console session cannot be checked right now",
+        "Your console session can't be checked right now",
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("link", { name: "Sign in to use the hsctl terminal" }),
+      screen.queryByRole("link", { name: "Log in to use the hsctl terminal" }),
     ).toBeNull();
     expect(view.terminal.runtime.cancelCount).toBe(0);
 
@@ -893,7 +893,7 @@ describe("terminal drawer", () => {
     view.rerenderSession({ status: "unavailable" });
 
     const status = await screen.findByText(
-      "Your console session cannot be checked right now",
+      "Your console session can't be checked right now",
     );
     const region = screen.getByRole("region", { name: "hsctl terminal" });
     await waitFor(() => {
@@ -952,7 +952,7 @@ describe("terminal drawer", () => {
 
     expect(
       await screen.findByRole("link", {
-        name: "Sign in to use the hsctl terminal",
+        name: "Log in to use the hsctl terminal",
       }),
     ).toBeTruthy();
     await waitFor(() => {

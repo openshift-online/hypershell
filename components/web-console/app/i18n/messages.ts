@@ -70,7 +70,7 @@ export const messages = defineMessages({
   dashboardAccessDeniedBody: {
     id: "app.page.dashboard.accessDenied.body",
     defaultMessage:
-      "The operational dashboard is available only to HyperShell administrators.",
+      "The operational dashboard is available only to platform administrators.",
     description:
       "Recovery guidance shown when a signed-in user lacks the admin role for the dashboard.",
   },
@@ -88,7 +88,7 @@ export const messages = defineMessages({
   sessionUnavailableBody: {
     id: "app.session.unavailable.body",
     defaultMessage:
-      "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+      "HyperShell can't verify your session right now. The console retries automatically, or you can retry now.",
     description:
       "Recovery guidance shown when the BFF session store is temporarily unavailable.",
   },
@@ -111,7 +111,7 @@ export const messages = defineMessages({
   },
   errorTitle: {
     id: "app.error.title",
-    defaultMessage: "The page could not be loaded",
+    defaultMessage: "Couldn't load the page",
     description: "Title shown after an unexpected route failure.",
   },
   helloDescription: {
@@ -200,7 +200,7 @@ export const messages = defineMessages({
   homepageQuickCreateError: {
     id: "app.homepage.quickCreate.error",
     defaultMessage:
-      "The gateway could not be created. Retry to generate another unique name.",
+      "Couldn't create the gateway. Retry to generate another unique name.",
     description: "Error shown when quick create cannot create a gateway.",
   },
   homepageQuickCreateKindBody: {
@@ -240,10 +240,23 @@ export const messages = defineMessages({
     defaultMessage: "{healthy} of {total} gateways healthy",
     description: "Progress label for healthy gateway count.",
   },
-  homepageLoading: {
-    id: "app.homepage.loading",
-    defaultMessage: "Loading",
-    description: "Accessible label for homepage loading states.",
+  homepageGatewayHealthLoading: {
+    id: "app.homepage.gatewayHealth.loading",
+    defaultMessage: "Loading gateway health",
+    description:
+      "Visible and accessible loading text in the gateway health card.",
+  },
+  homepagePlatformOverviewLoading: {
+    id: "app.homepage.platformOverview.loading",
+    defaultMessage: "Loading platform overview",
+    description:
+      "Visible and accessible loading text in the platform overview card.",
+  },
+  homepageRoleLoading: {
+    id: "app.homepage.roleLoading.loading",
+    defaultMessage: "Loading your dashboard",
+    description:
+      "Visible and accessible loading text in the dashboard card while the session role loads.",
   },
   homepageYourDashboardTitle: {
     id: "app.homepage.dashboard.title",
@@ -350,7 +363,7 @@ export const messages = defineMessages({
   homepageSupportDescription: {
     id: "app.homepage.support.description",
     defaultMessage:
-      "Onboarding, access to a gateway, questions, or something broken. We answer in the channel.",
+      "Onboarding, access to a gateway, questions, or something broken. The HyperShell team answers in the channel.",
     description: "Description for the homepage support channel card.",
   },
   homepageSupportOpenAction: {
@@ -425,7 +438,7 @@ export const messages = defineMessages({
   },
   signIn: {
     id: "app.masthead.signIn",
-    defaultMessage: "Sign in",
+    defaultMessage: "Log in",
     description:
       "Masthead action shown in place of the user identity for a signed-out reader",
   },

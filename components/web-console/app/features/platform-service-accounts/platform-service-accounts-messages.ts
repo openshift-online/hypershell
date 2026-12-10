@@ -112,7 +112,7 @@ export const platformServiceAccountsMessages = defineMessages({
   deniedOperation: {
     id: "app.platformServiceAccounts.error.denied",
     defaultMessage:
-      "You do not have permission to do this. Ask a platform admin for help.",
+      "You don't have permission to do this. Ask a platform administrator for help.",
     description: "Message shown when the API refuses an operation with 403.",
   },
   accountGone: {
@@ -146,7 +146,7 @@ export const platformServiceAccountsMessages = defineMessages({
   repositoryManagedRefusal: {
     id: "app.platformServiceAccounts.repository.managedRefusal",
     defaultMessage:
-      "This account is managed by its repository, so this change is not allowed here. Change it in the repository declaration.",
+      "This account is managed by its repository, so this change isn't allowed here. Change it in the repository declaration.",
     description:
       "Message when the API returns 409 service_account_managed_by_repository.",
   },
@@ -180,13 +180,13 @@ export const platformServiceAccountsMessages = defineMessages({
   },
   accessDeniedTitle: {
     id: "app.platformServiceAccounts.access.deniedTitle",
-    defaultMessage: "You cannot use platform service accounts",
+    defaultMessage: "You can't use platform service accounts",
     description: "Title of the access-denied state.",
   },
   accessDeniedBody: {
     id: "app.platformServiceAccounts.access.deniedBody",
     defaultMessage:
-      "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
+      "Platform service accounts are available to gateway creators and platform administrators. Ask a platform administrator if you need access. For automation on one gateway, use that gateway's service accounts instead.",
     description: "Body of the access-denied state.",
   },
   accessDeniedGatewaysLink: {

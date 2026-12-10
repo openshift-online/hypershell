@@ -310,7 +310,7 @@ describe("gateway shell pages", () => {
     await user.click(screen.getByRole("button", { name: "Actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     let dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete Team gateway?",
+      name: "Warning alert:Permanently delete Team gateway?",
     });
     const title = dialog.querySelector(".pf-v6-c-modal-box__title");
     expect(title?.className).toContain("pf-m-warning");
@@ -328,17 +328,15 @@ describe("gateway shell pages", () => {
     await user.click(screen.getByRole("button", { name: "Actions" }));
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete Team gateway?",
+      name: "Warning alert:Permanently delete Team gateway?",
     });
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("gateway-1");
     });
     expect(
       screen.queryByRole("dialog", {
-        name: "Warning alert:Delete Team gateway?",
+        name: "Warning alert:Permanently delete Team gateway?",
       }),
     ).toBeNull();
   });
@@ -424,9 +422,7 @@ describe("gateway shell pages", () => {
     openConnectionTab();
     expandConnectionStep("Add this gateway");
 
-    expect(
-      screen.getByText("Waiting for gateway provisioning..."),
-    ).toBeTruthy();
+    expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
     expect(
       screen.queryByText(/openshell gateway add/u, { selector: "code" }),
     ).toBeNull();
@@ -449,9 +445,7 @@ describe("gateway shell pages", () => {
     openConnectionTab();
     expandConnectionStep("Add this gateway");
 
-    expect(
-      screen.getByText("Waiting for gateway provisioning..."),
-    ).toBeTruthy();
+    expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
     expect(
       screen.queryByText(/openshell gateway add/u, { selector: "code" }),
     ).toBeNull();
@@ -488,7 +482,7 @@ describe("gateway shell pages", () => {
   it("shows a disabled console button while the console is still provisioning", () => {
     // Once the gateway is ready to connect the button appears, but until the
     // control plane publishes the console address it stays disabled (with a
-    // "Provisioning console..." tooltip) rather than hidden, so its eventual
+    // "Provisioning the console" tooltip) rather than hidden, so its eventual
     // availability is discoverable.
     renderPage(() => (
       <GatewayPage
@@ -590,9 +584,7 @@ describe("gateway shell pages", () => {
         />
       ));
 
-      expect(
-        screen.queryByText("Waiting for gateway provisioning..."),
-      ).toBeNull();
+      expect(screen.queryByText("Waiting for gateway provisioning")).toBeNull();
       unmount();
     }
   });
@@ -1303,9 +1295,7 @@ describe("gateway shell pages", () => {
 
     renderPage(GatewaysPage);
 
-    expect(
-      await screen.findByText("Gateways could not be loaded"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Couldn't load gateways")).toBeTruthy();
   });
 
   it("delegates authoritative sort and filter state to its host", async () => {
@@ -1350,7 +1340,7 @@ describe("gateway shell pages", () => {
       />
     ));
 
-    const table = screen.getByRole("grid", { name: "OpenShell Gateways" });
+    const table = screen.getByRole("grid", { name: "OpenShell gateways" });
     await user.click(
       within(table).getByRole("button", { name: "Gateway name" }),
     );
@@ -1793,16 +1783,14 @@ describe("gateway shell pages", () => {
       }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
     const title = dialog.querySelector(".pf-v6-c-modal-box__title");
     expect(title?.className).toContain("pf-m-warning");
     expect(
       title?.querySelector(".pf-v6-c-modal-box__title-icon svg"),
     ).toBeTruthy();
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("openshell-gateway-test");
     });
@@ -1823,22 +1811,18 @@ describe("gateway shell pages", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-    expect(
-      await within(dialog).findByText("Gateway could not be deleted"),
-    ).toBeTruthy();
+    expect(await within(dialog).findByText("Gateway not deleted")).toBeTruthy();
     expect(
       within(dialog).getByText("No changes were made. Try again."),
     ).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(
       screen.queryByRole("dialog", {
-        name: "Warning alert:Delete openshell-gateway-test?",
+        name: "Warning alert:Permanently delete openshell-gateway-test?",
       }),
     ).toBeNull();
   });
@@ -1856,7 +1840,7 @@ describe("gateway shell pages", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
     expect(
       within(dialog).getByText(
@@ -1865,9 +1849,7 @@ describe("gateway shell pages", () => {
     ).toBeTruthy();
 
     // The warning is advisory: the delete button is still actionable.
-    await user.click(
-      within(dialog).getByRole("button", { name: "Delete gateway" }),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("openshell-gateway-test");
     });
@@ -1886,7 +1868,7 @@ describe("gateway shell pages", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Delete gateway" }));
     const dialog = screen.getByRole("dialog", {
-      name: "Warning alert:Delete openshell-gateway-test?",
+      name: "Warning alert:Permanently delete openshell-gateway-test?",
     });
     expect(within(dialog).queryByText(/active sandbox/u)).toBeNull();
   });
@@ -1921,9 +1903,7 @@ describe("gateway shell pages", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Rename gateway" }),
     );
-    expect(
-      await within(dialog).findByText("Gateway could not be renamed"),
-    ).toBeTruthy();
+    expect(await within(dialog).findByText("Gateway not renamed")).toBeTruthy();
     expect(
       within(dialog).getByText(
         "No changes were made. Choose a different name or try again.",
@@ -1932,9 +1912,7 @@ describe("gateway shell pages", () => {
 
     await user.clear(nameInput);
     await user.type(nameInput, "Another gateway");
-    expect(
-      within(dialog).queryByText("Gateway could not be renamed"),
-    ).toBeNull();
+    expect(within(dialog).queryByText("Gateway not renamed")).toBeNull();
   });
 
   it("reports and dismisses a failed endpoint copy", async () => {
@@ -1958,13 +1936,13 @@ describe("gateway shell pages", () => {
 
     expect(
       await screen.findByText(
-        "Endpoint for openshell-gateway-test could not be copied",
+        "Couldn't copy the endpoint for openshell-gateway-test",
       ),
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(
       screen.queryByText(
-        "Endpoint for openshell-gateway-test could not be copied",
+        "Couldn't copy the endpoint for openshell-gateway-test",
       ),
     ).toBeNull();
   });
@@ -2235,7 +2213,9 @@ describe("gateway shell pages", () => {
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
 
-    const dialog = screen.getByRole("dialog", { name: /Delete 2 gateways\?/u });
+    const dialog = screen.getByRole("dialog", {
+      name: /Permanently delete 2 gateways\?/u,
+    });
     expect(within(dialog).getByText("gw-a")).toBeTruthy();
     expect(within(dialog).getByText("gw-b")).toBeTruthy();
     // The bulk confirmation shares the per-row delete's active-sandbox warning.
@@ -2248,7 +2228,9 @@ describe("gateway shell pages", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(deleteGatewayMock).not.toHaveBeenCalled();
     expect(
-      screen.queryByRole("dialog", { name: /Delete 2 gateways\?/u }),
+      screen.queryByRole("dialog", {
+        name: /Permanently delete 2 gateways\?/u,
+      }),
     ).toBeNull();
     // Cancelling leaves the selection unchanged.
     expect(screen.getByText("2 selected")).toBeTruthy();

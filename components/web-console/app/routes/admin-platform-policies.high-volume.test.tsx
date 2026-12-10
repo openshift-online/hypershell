@@ -214,7 +214,7 @@ describe("platform policy admin on a 500-gateway fleet", () => {
   it("confirms global enforcement from the impact summary, not per-gateway rows", async () => {
     renderRoute("/admin/platform-policies");
     await userEvent.click(
-      await screen.findByRole("button", { name: "Switch to Enforced..." }),
+      await screen.findByRole("button", { name: "Switch to Enforced" }),
     );
     const dialog = screen.getByRole("dialog");
     expect(

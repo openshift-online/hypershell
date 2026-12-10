@@ -15,7 +15,7 @@ export const costMessages = defineMessages({
   costDescription: {
     id: "app.dashboard.cost.description",
     defaultMessage:
-      "Directional operational estimates for capacity planning. This view is not billing-grade reporting.",
+      "Directional operational estimates for capacity planning. This view isn't billing-grade reporting.",
     description: "Lead paragraph under the cost dashboard heading.",
   },
   costPurposeHeading: {
@@ -26,7 +26,7 @@ export const costMessages = defineMessages({
   costPurposePlatform: {
     id: "app.dashboard.cost.purpose.platform",
     defaultMessage:
-      "What is the directional operating cost of the platform, where is it concentrated, and how much may be tied to idle resources? It is restricted to system admins and is not billing-grade reporting.",
+      "What is the directional operating cost of the platform, where is it concentrated, and how much may be tied to idle resources? It's restricted to platform administrators and isn't billing-grade reporting.",
     description: "Purpose statement for the platform cost view.",
   },
   costPurposeMine: {
@@ -367,7 +367,7 @@ export const costMessages = defineMessages({
   costAboutNotBilling: {
     id: "app.dashboard.cost.about.notBilling",
     defaultMessage:
-      "These values are directional estimates for capacity planning. They are not billing-grade and are not reconciled with a cloud invoice.",
+      "These values are directional estimates for capacity planning. They aren't billing-grade and aren't reconciled with a cloud invoice.",
     description: "States the estimates are not billing-grade.",
   },
 });

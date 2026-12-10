@@ -40,7 +40,7 @@
     "description": "Visible title for the active-users adoption trend chart."
   },
   "app.dashboard.adoption.conversion.ariaDesc": {
-    "defaultMessage": "Registered users who have and have not created a first gateway.",
+    "defaultMessage": "Registered users who have and haven't created a first gateway.",
     "description": "Accessible description for the adoption conversion donut."
   },
   "app.dashboard.adoption.conversion.chartTitle": {
@@ -60,7 +60,7 @@
     "description": "Adoption summary label for daily active users."
   },
   "app.dashboard.adoption.description": {
-    "defaultMessage": "Understand who is using HyperShell, how adoption is changing, and where users drop off.",
+    "defaultMessage": "Understand who is using HyperShell, how adoption is changing, and where people drop off.",
     "description": "Description for the adoption dashboard page."
   },
   "app.dashboard.adoption.firstGatewayConversion": {
@@ -76,7 +76,7 @@
     "description": "Adoption summary label for inactive users."
   },
   "app.dashboard.adoption.loadError.body": {
-    "defaultMessage": "An unexpected error occurred while loading adoption metrics.",
+    "defaultMessage": "Couldn't load adoption metrics. Refresh the page, or try again later.",
     "description": "Recovery guidance when adoption metrics cannot be loaded."
   },
   "app.dashboard.adoption.loadError.title": {
@@ -188,7 +188,7 @@
     "description": "Explains the cost model."
   },
   "app.dashboard.cost.about.notBilling": {
-    "defaultMessage": "These values are directional estimates for capacity planning. They are not billing-grade and are not reconciled with a cloud invoice.",
+    "defaultMessage": "These values are directional estimates for capacity planning. They aren't billing-grade and aren't reconciled with a cloud invoice.",
     "description": "States the estimates are not billing-grade."
   },
   "app.dashboard.cost.about.title": {
@@ -248,7 +248,7 @@
     "description": "Table column header for a workspace."
   },
   "app.dashboard.cost.description": {
-    "defaultMessage": "Directional operational estimates for capacity planning. This view is not billing-grade reporting.",
+    "defaultMessage": "Directional operational estimates for capacity planning. This view isn't billing-grade reporting.",
     "description": "Lead paragraph under the cost dashboard heading."
   },
   "app.dashboard.cost.empty.body": {
@@ -344,7 +344,7 @@
     "description": "Purpose statement for the My cost view."
   },
   "app.dashboard.cost.purpose.platform": {
-    "defaultMessage": "What is the directional operating cost of the platform, where is it concentrated, and how much may be tied to idle resources? It is restricted to system admins and is not billing-grade reporting.",
+    "defaultMessage": "What is the directional operating cost of the platform, where is it concentrated, and how much may be tied to idle resources? It's restricted to platform administrators and isn't billing-grade reporting.",
     "description": "Purpose statement for the platform cost view."
   },
   "app.dashboard.cost.purposeHeading": {
@@ -552,11 +552,11 @@
     "description": "Help text for the reconciliation retries widget."
   },
   "app.dashboard.help.staleResourceStatus": {
-    "defaultMessage": "The current value is the number of resources whose observed status has not caught up with their desired state. A resource is stale when its observed release is different from the release currently desired by the control plane. Each trend point shows the count of stale resources at that sample time.",
+    "defaultMessage": "The current value is the number of resources whose observed status hasn't caught up with their desired state. A resource is stale when its observed release is different from the release currently desired by the control plane. Each trend point shows the count of stale resources at that sample time.",
     "description": "Help text for the stale resource status widget."
   },
   "app.dashboard.help.users": {
-    "defaultMessage": "The current Users value is the total number of registered users in HyperShell. It isn't a count of users who are online right now.<br></br>The trend shows the number of distinct registered users who used the API on each UTC calendar day during the last 30 days. A user is counted once per day even if they made multiple API requests.",
+    "defaultMessage": "The current Users value is the total number of registered users in HyperShell. It isn't a count of people who are online right now.<br></br>The trend shows the number of distinct registered users who used the API on each UTC calendar day during the last 30 days. A person is counted once per day even if they made multiple API requests.",
     "description": "Help text for the Users widget."
   },
   "app.dashboard.inventory.clustersNeedingAttention": {
@@ -616,7 +616,7 @@
     "description": "Compact refresh timestamp label inside a dashboard widget."
   },
   "app.dashboard.loadError.body": {
-    "defaultMessage": "An unexpected error occurred while loading dashboard metrics.",
+    "defaultMessage": "Couldn't load dashboard metrics. Refresh the page, or try again later.",
     "description": "Recovery guidance when operational dashboard metrics cannot be loaded."
   },
   "app.dashboard.loadError.title": {
@@ -648,7 +648,7 @@
     "description": "Formatted count for a dashboard metric card heading."
   },
   "app.dashboard.metricCouldNotBeDetermined": {
-    "defaultMessage": "Metric could not be determined",
+    "defaultMessage": "Metric couldn't be determined",
     "description": "Fallback when a dashboard metric value is non-finite or cannot be shown as a number."
   },
   "app.dashboard.metricSource.gatewayReleaseDistribution": {
@@ -656,7 +656,7 @@
     "description": "Label for the gateway release distribution metric source in partial-load warnings."
   },
   "app.dashboard.metricUnavailable.body": {
-    "defaultMessage": "This information is not currently available.",
+    "defaultMessage": "This information isn't currently available.",
     "description": "Recovery guidance when an individual dashboard metric is missing."
   },
   "app.dashboard.metricUnavailable.title": {
@@ -724,7 +724,7 @@
     "description": "Label for expected OIDC clients."
   },
   "app.dashboard.oidcClientSync.help": {
-    "defaultMessage": "Shows Unknown when expected clients or Keycloak status cannot be determined.",
+    "defaultMessage": "Shows Unknown when expected clients or Keycloak status can't be determined.",
     "description": "Explanatory text for OIDC client sync metrics."
   },
   "app.dashboard.oidcClientSync.keycloakStatus": {
@@ -736,7 +736,7 @@
     "description": "Label for synced OIDC clients."
   },
   "app.dashboard.partialLoadWarning.body": {
-    "defaultMessage": "Some dashboard metrics could not be loaded. Available data is shown below; missing areas may be incomplete.",
+    "defaultMessage": "Some dashboard metrics couldn't be loaded. Available data is shown below; missing areas may be incomplete.",
     "description": "Recovery guidance when one or more operational dashboard metric sources fail."
   },
   "app.dashboard.partialLoadWarning.refreshAction": {
@@ -964,7 +964,7 @@
     "description": "Recovery guidance when operational dashboard metrics cannot be refreshed."
   },
   "app.dashboard.refreshError.title": {
-    "defaultMessage": "Could not refresh dashboard metrics",
+    "defaultMessage": "Couldn't refresh dashboard metrics",
     "description": "Title shown when operational dashboard metrics cannot be refreshed."
   },
   "app.dashboard.registeredUsers.added30Days": {
@@ -1000,7 +1000,7 @@
     "description": "Supporting text on the reliability dashboard page."
   },
   "app.dashboard.reliability.loadError.body": {
-    "defaultMessage": "An unexpected error occurred while loading reliability metrics.",
+    "defaultMessage": "Couldn't load reliability metrics. Refresh the page, or try again later.",
     "description": "Recovery guidance when reliability dashboard metrics cannot be loaded."
   },
   "app.dashboard.reliability.loadError.title": {
@@ -1012,7 +1012,7 @@
     "description": "Accessible status shown while reliability dashboard metrics load."
   },
   "app.dashboard.reliability.purpose": {
-    "defaultMessage": "Is the platform serving requests reliably? Are reconciliations failing, retrying, or falling behind? Are there incidents or alerts requiring investigation? These platform-wide operational signals are for system admins; production views should scope them to permitted fleets where supported.",
+    "defaultMessage": "Is the platform serving requests reliably? Are reconciliations failing, retrying, or falling behind? Are there incidents or alerts requiring investigation? These platform-wide operational signals are for platform administrators; production views should scope them to permitted fleets where supported.",
     "description": "Question summary explaining the reliability dashboard."
   },
   "app.dashboard.reliability.purposeHeading": {
@@ -1356,7 +1356,7 @@
     "description": "Subtitle for the gateway request error-rate value."
   },
   "app.dashboard.usage.loadError.body": {
-    "defaultMessage": "An unexpected error occurred while loading usage metrics. Try refreshing the dashboard.",
+    "defaultMessage": "Couldn't load usage metrics. Refresh the page, or try again later.",
     "description": "Recovery guidance when usage dashboard metrics cannot be loaded."
   },
   "app.dashboard.usage.loadError.title": {
@@ -1368,7 +1368,7 @@
     "description": "Accessible status shown while usage metrics load."
   },
   "app.dashboard.usage.partialData.body": {
-    "defaultMessage": "The dashboard shows the data that is currently available. Missing daily points are not treated as zero.",
+    "defaultMessage": "The dashboard shows the data that is currently available. Missing daily points aren't treated as zero.",
     "description": "Guidance shown when usage trend data is incomplete."
   },
   "app.dashboard.usage.partialData.label": {
@@ -1660,7 +1660,7 @@
     "description": "Run failure reason for a name conflict"
   },
   "app.docs.failure.denied": {
-    "defaultMessage": "you are not allowed to do this.",
+    "defaultMessage": "you don't have permission to do this. Ask a gateway owner for access, or ask a platform administrator for help.",
     "description": "Run failure reason for a denied request"
   },
   "app.docs.failure.notFound": {
@@ -1684,7 +1684,7 @@
     "description": "Description of the docs home card for the GitHub runbook"
   },
   "app.docs.home.githubCard.title": {
-    "defaultMessage": "GitHub + Jira sandbox",
+    "defaultMessage": "GitHub and Jira sandbox",
     "description": "Title of the docs home card that opens the GitHub runbook"
   },
   "app.docs.home.gitlabCard.body": {
@@ -1692,7 +1692,7 @@
     "description": "Description of the docs home card for the GitLab runbook"
   },
   "app.docs.home.gitlabCard.title": {
-    "defaultMessage": "GitLab + Jira sandbox",
+    "defaultMessage": "GitLab and Jira sandbox",
     "description": "Title of the docs home card that opens the GitLab runbook"
   },
   "app.docs.home.installLink": {
@@ -1764,7 +1764,7 @@
     "description": "Note for Windows readers naming the Windows release file"
   },
   "app.docs.output.checking": {
-    "defaultMessage": "Checking gateway {name}...",
+    "defaultMessage": "Checking gateway {name}",
     "description": "Output line when Step 1 checks an existing gateway"
   },
   "app.docs.output.created": {
@@ -1772,7 +1772,7 @@
     "description": "Output line when the gateway create request succeeds"
   },
   "app.docs.output.creating": {
-    "defaultMessage": "Creating gateway {name}...",
+    "defaultMessage": "Creating gateway {name}",
     "description": "Output line when Step 1 starts creating a gateway"
   },
   "app.docs.output.failed": {
@@ -1788,7 +1788,7 @@
     "description": "Output line when a created gateway waits for a matching cluster (WEB-PLC-07); the run ends but polling continues"
   },
   "app.docs.pageError": {
-    "defaultMessage": "Part of this page could not load. The commands below still work.",
+    "defaultMessage": "Part of this page couldn't load. The commands below still work.",
     "description": "Shown on a docs page when a supporting request fails"
   },
   "app.docs.refusal.allowed": {
@@ -1840,7 +1840,7 @@
     "description": "Refusal diagram outcome when allowed"
   },
   "app.docs.refusal.diagramDescription": {
-    "defaultMessage": "Your request goes to the platform rule check. When its CPU and memory values are within the limits, the sandbox is created; when they are not, the sandbox is refused.",
+    "defaultMessage": "Your request goes to the platform rule check. When its CPU and memory values are within the limits, the sandbox is created; when they aren't, the sandbox is refused.",
     "description": "Text description of the refusal diagram"
   },
   "app.docs.refusal.diagramRefused": {
@@ -1876,7 +1876,7 @@
     "description": "Line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces"
   },
   "app.docs.refusal.exceptionReason": {
-    "defaultMessage": "Because: [why the defaults are not enough]",
+    "defaultMessage": "Because: [why the defaults aren't enough]",
     "description": "Last line of the prefilled exception request message; the square-bracket part is a placeholder the reader replaces"
   },
   "app.docs.refusal.exceptionRule": {
@@ -1924,7 +1924,7 @@
     "description": "Subtitle of the GitHub and Jira runbook"
   },
   "app.docs.runbook.github.title": {
-    "defaultMessage": "GitHub + Jira sandbox",
+    "defaultMessage": "GitHub and Jira sandbox",
     "description": "Title of the GitHub and Jira runbook"
   },
   "app.docs.runbook.gitlab.subtitle": {
@@ -1932,7 +1932,7 @@
     "description": "Subtitle of the GitLab and Jira runbook; must state the VPN requirement"
   },
   "app.docs.runbook.gitlab.title": {
-    "defaultMessage": "GitLab + Jira sandbox",
+    "defaultMessage": "GitLab and Jira sandbox",
     "description": "Title of the GitLab and Jira runbook"
   },
   "app.docs.runbook.steps": {
@@ -1944,7 +1944,7 @@
     "description": "Shown in a runbook cell when its request needs sign-in"
   },
   "app.docs.signInToRun": {
-    "defaultMessage": "Sign in to run this step here",
+    "defaultMessage": "Log in to run this step here",
     "description": "Link shown in place of a runbook Run action when the reader is signed out"
   },
   "app.docs.stage.degraded": {
@@ -1996,11 +1996,11 @@
     "description": "Label of the gateway choice in runbook Step 1"
   },
   "app.docs.step.gateway.choiceError": {
-    "defaultMessage": "Your gateways could not be loaded. You can still create a new one.",
+    "defaultMessage": "Couldn't load your gateways. You can still create a new one.",
     "description": "Shown when the existing gateways could not be loaded"
   },
   "app.docs.step.gateway.choiceLoading": {
-    "defaultMessage": "Loading your gateways...",
+    "defaultMessage": "Loading your gateways",
     "description": "Shown while the existing gateways load in Step 1"
   },
   "app.docs.step.gateway.choiceNew": {
@@ -2052,11 +2052,11 @@
     "description": "Placement name for AWS Red Hat VPN clusters"
   },
   "app.docs.step.placement.checking": {
-    "defaultMessage": "Checking where a new gateway can run...",
+    "defaultMessage": "Checking where a new gateway can run",
     "description": "Shown while placement availability loads"
   },
   "app.docs.step.placement.error": {
-    "defaultMessage": "Placement availability could not be checked. Try again in a moment.",
+    "defaultMessage": "Couldn't check placement availability. Try again in a moment.",
     "description": "Shown when the placement availability request fails"
   },
   "app.docs.step.placement.ibmPublic": {
@@ -2068,7 +2068,7 @@
     "description": "Placement name for the local Kind cluster"
   },
   "app.docs.step.placement.publicUnavailable": {
-    "defaultMessage": "No public placement is currently available, so a new gateway cannot be created right now. No cluster with public internet access has room.",
+    "defaultMessage": "No public placement is currently available, so a new gateway can't be created right now. No cluster with public internet access has room.",
     "description": "Explains why Run is disabled when no public placement is available"
   },
   "app.docs.step.placement.target": {
@@ -2092,7 +2092,7 @@
     "description": "Primary action that runs a runbook step in the browser"
   },
   "app.docs.step.running": {
-    "defaultMessage": "Running...",
+    "defaultMessage": "Running",
     "description": "Run action label while a runbook step runs"
   },
   "app.docs.step.runsInBrowser": {
@@ -2128,7 +2128,7 @@
     "description": "Polite live announcement of a Step 1 lifecycle change"
   },
   "app.docs.step.vpnCheck.body": {
-    "defaultMessage": "First check that you are on the Red Hat VPN. HTTP 200 or 302 means you are connected. Any other result means you must connect to the Red Hat VPN first.",
+    "defaultMessage": "First check that you're on the Red Hat VPN. HTTP 200 or 302 means you're connected. For any other result, connect to the Red Hat VPN, then run the check again.",
     "description": "Explains the VPN check command of the VPN runbook"
   },
   "app.docs.step.vpnCheck.label": {
@@ -2152,7 +2152,7 @@
     "description": "Recovery guidance shown after an unexpected route failure."
   },
   "app.error.title": {
-    "defaultMessage": "The page could not be loaded",
+    "defaultMessage": "Couldn't load the page",
     "description": "Title shown after an unexpected route failure."
   },
   "app.form.optional": {
@@ -2164,11 +2164,11 @@
     "description": "Validation message for an empty required form field."
   },
   "app.gateway.access.actionError.denied": {
-    "defaultMessage": "You are not allowed to perform this action.",
+    "defaultMessage": "You don't have permission to make this change. Ask a gateway owner for help.",
     "description": "Error shown when the server denies an access mutation."
   },
   "app.gateway.access.actionError.generic": {
-    "defaultMessage": "The action could not be completed. Try again.",
+    "defaultMessage": "Couldn't complete the action. Try again.",
     "description": "Generic error shown when an access mutation fails."
   },
   "app.gateway.access.actionError.lastOwner": {
@@ -2204,7 +2204,7 @@
     "description": "Explains the shared default workspace."
   },
   "app.gateway.access.defaultWorkspace.label": {
-    "defaultMessage": "Automatically add this user to the default workspace",
+    "defaultMessage": "Automatically add this person to the default workspace",
     "description": "Checkbox that controls default-workspace membership."
   },
   "app.gateway.access.description": {
@@ -2216,15 +2216,15 @@
     "description": "Accessible label for clearing the directory search."
   },
   "app.gateway.access.directory.error": {
-    "defaultMessage": "The directory could not be searched",
+    "defaultMessage": "Couldn't search the directory",
     "description": "Error title for the directory typeahead."
   },
   "app.gateway.access.directory.loading": {
-    "defaultMessage": "Searching directory...",
+    "defaultMessage": "Searching the directory",
     "description": "Loading sentinel for the directory typeahead."
   },
   "app.gateway.access.directory.noResults": {
-    "defaultMessage": "No matching users",
+    "defaultMessage": "No matching people",
     "description": "No-results sentinel for the directory typeahead."
   },
   "app.gateway.access.directory.searchLabel": {
@@ -2232,7 +2232,7 @@
     "description": "Accessible label for the directory typeahead."
   },
   "app.gateway.access.empty.body": {
-    "defaultMessage": "No users have access to this gateway yet.",
+    "defaultMessage": "No one has access to this gateway yet.",
     "description": "Empty-state body for the access list."
   },
   "app.gateway.access.empty.title": {
@@ -2240,11 +2240,11 @@
     "description": "Empty-state title for the access list."
   },
   "app.gateway.access.findPeople": {
-    "defaultMessage": "Find people...",
+    "defaultMessage": "Find people",
     "description": "Placeholder and label for the access list search input."
   },
   "app.gateway.access.findSubjects": {
-    "defaultMessage": "Find people or service accounts...",
+    "defaultMessage": "Find people or service accounts",
     "description": "Placeholder and accessible name for the access list search, which matches people and platform service accounts."
   },
   "app.gateway.access.grant": {
@@ -2252,7 +2252,7 @@
     "description": "Confirm button for granting access."
   },
   "app.gateway.access.grant.defaultWorkspace": {
-    "defaultMessage": "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+    "defaultMessage": "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
     "description": "Result shown after granting user access with default-workspace membership."
   },
   "app.gateway.access.grant.defaultWorkspaceAccount": {
@@ -2280,11 +2280,11 @@
     "description": "Title of the Grant access dialog."
   },
   "app.gateway.access.grantError.notFound": {
-    "defaultMessage": "That user was not found in the identity directory.",
+    "defaultMessage": "That person wasn't found in the identity directory.",
     "description": "Error shown when a grant target is absent from the realm."
   },
   "app.gateway.access.granting": {
-    "defaultMessage": "Granting access...",
+    "defaultMessage": "Granting access",
     "description": "Spinner label while a grant is in flight."
   },
   "app.gateway.access.heading": {
@@ -2296,7 +2296,7 @@
     "description": "Accessible reason shown when the last owner's controls are disabled."
   },
   "app.gateway.access.loadError": {
-    "defaultMessage": "Access could not be loaded",
+    "defaultMessage": "Couldn't load access",
     "description": "Error title when the access list fails to load."
   },
   "app.gateway.access.loadError.body": {
@@ -2304,7 +2304,7 @@
     "description": "Error body when the access list fails to load."
   },
   "app.gateway.access.loading": {
-    "defaultMessage": "Loading access...",
+    "defaultMessage": "Loading access",
     "description": "Spinner label while the access list loads."
   },
   "app.gateway.access.noResults.body": {
@@ -2312,7 +2312,7 @@
     "description": "No-results body for the access list."
   },
   "app.gateway.access.noResults.title": {
-    "defaultMessage": "No matching users",
+    "defaultMessage": "No matching people",
     "description": "No-results title for the access list."
   },
   "app.gateway.access.ownerOnlyDisabled": {
@@ -2328,7 +2328,7 @@
     "description": "Action that revokes a user's access."
   },
   "app.gateway.access.remove.body": {
-    "defaultMessage": "This revokes the user's access to the gateway.",
+    "defaultMessage": "This revokes this person's access to the gateway.",
     "description": "Body of the remove-access confirmation."
   },
   "app.gateway.access.remove.serviceAccountBody": {
@@ -2344,7 +2344,7 @@
     "description": "Title of the remove-access confirmation."
   },
   "app.gateway.access.removing": {
-    "defaultMessage": "Removing access...",
+    "defaultMessage": "Removing access",
     "description": "Spinner label while a removal is in flight."
   },
   "app.gateway.access.role.admin": {
@@ -2400,11 +2400,11 @@
     "description": "Accessible label for clearing the finder input."
   },
   "app.gateway.access.serviceAccountFinder.error": {
-    "defaultMessage": "Platform service accounts could not be loaded",
+    "defaultMessage": "Couldn't load platform service accounts",
     "description": "Error title when the finder cannot list accounts."
   },
   "app.gateway.access.serviceAccountFinder.help": {
-    "defaultMessage": "The list shows the platform service accounts you own (every account, for a platform admin). To add another team's account, paste its full client ID.",
+    "defaultMessage": "The list shows the platform service accounts you own (every account, for a platform administrator). To add another team's account, paste its full client ID.",
     "description": "Helper text of the platform service account finder."
   },
   "app.gateway.access.serviceAccountFinder.label": {
@@ -2412,7 +2412,7 @@
     "description": "Label of the platform service account finder."
   },
   "app.gateway.access.serviceAccountFinder.loading": {
-    "defaultMessage": "Searching platform service accounts...",
+    "defaultMessage": "Searching platform service accounts",
     "description": "Loading option of the platform service account finder."
   },
   "app.gateway.access.serviceAccountFinder.more": {
@@ -2432,19 +2432,19 @@
     "description": "Placeholder of the platform service account finder."
   },
   "app.gateway.access.serviceAccountGrant.conflict": {
-    "defaultMessage": "{name} is not ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+    "defaultMessage": "{name} isn't ready or is disabled. An owner of the account must make it ready before it can be granted access.",
     "description": "Error when the grant API refuses a platform service account that is not ready or is disabled."
   },
   "app.gateway.access.serviceAccountGrant.notFound": {
-    "defaultMessage": "The platform service account was not found.",
+    "defaultMessage": "The platform service account wasn't found.",
     "description": "Error when the platform service account no longer exists at grant time."
   },
   "app.gateway.access.serviceAccountLookup.checking": {
-    "defaultMessage": "Checking the account...",
+    "defaultMessage": "Checking the account",
     "description": "Helper text while the console checks a platform service account on this gateway."
   },
   "app.gateway.access.serviceAccountLookup.error": {
-    "defaultMessage": "The account could not be checked.",
+    "defaultMessage": "Couldn't check the account.",
     "description": "Helper text when the client ID lookup fails."
   },
   "app.gateway.access.serviceAccountLookup.found": {
@@ -2472,7 +2472,7 @@
     "description": "Compact label after a name that identifies a platform service account, in the access list and in Created by."
   },
   "app.gateway.access.serviceAccountUnavailable.deleting": {
-    "defaultMessage": "Being deleted - it cannot be granted access",
+    "defaultMessage": "Being deleted - it can't be granted access",
     "description": "Why a platform service account that is being deleted cannot be granted."
   },
   "app.gateway.access.serviceAccountUnavailable.disabled": {
@@ -2532,7 +2532,7 @@
     "description": "Accessible label for the workspace filter."
   },
   "app.gateway.access.workspaceGrant.accountSubjectUnavailable": {
-    "defaultMessage": "The workspace command is not available for this account. An owner of the account can find its subject on the account page.",
+    "defaultMessage": "The workspace command isn't available for this account. An owner of the account can find its subject on the account page.",
     "description": "Shown in place of the workspace command when a platform service account's subject cannot be read."
   },
   "app.gateway.access.workspaceGrant.availableWorkspaces": {
@@ -2540,15 +2540,15 @@
     "description": "Alphabetical workspace names available to a gateway user."
   },
   "app.gateway.access.workspaceGrant.intro": {
-    "defaultMessage": "Run this command to add this user to a workspace:",
+    "defaultMessage": "Run this command to add this person to a workspace:",
     "description": "Instructions for adding a newly granted user to an OpenShell workspace."
   },
   "app.gateway.access.workspaceGrant.lookupPending": {
-    "defaultMessage": "Looking up the user's subject ID...",
+    "defaultMessage": "Looking up this person's subject ID",
     "description": "Loading text shown while resolving a user's subject for the workspace command."
   },
   "app.gateway.access.workspaceGrant.subjectUnavailable": {
-    "defaultMessage": "Could not determine this user's subject ID. The identity directory may be unavailable; try again.",
+    "defaultMessage": "Couldn't determine this person's subject ID. The identity directory may be unavailable. Try again.",
     "description": "Error shown when a user's subject cannot be resolved for the workspace command."
   },
   "app.gateway.bulkDelete.activeSandboxWarning": {
@@ -2568,7 +2568,7 @@
     "description": "Action that deselects every selected gateway."
   },
   "app.gateway.bulkDelete.confirmBody": {
-    "defaultMessage": "Deleting a gateway removes it from the platform and starts asynchronous teardown of its workload, database, and routing. This cannot be undone. The following gateways will be deleted:",
+    "defaultMessage": "Deleting a gateway removes it from the platform and starts asynchronous teardown of its workload, database, and routing. This can't be undone. The following gateways will be deleted:",
     "description": "Explanation shown in the bulk-delete confirmation dialog before deletion."
   },
   "app.gateway.bulkDelete.confirmButton": {
@@ -2576,7 +2576,7 @@
     "description": "Confirming action in the bulk-delete dialog, stating how many gateways will be deleted."
   },
   "app.gateway.bulkDelete.confirmTitle": {
-    "defaultMessage": "Delete {count, plural, one {# gateway} other {# gateways}}?",
+    "defaultMessage": "Permanently delete {count, plural, one {# gateway} other {# gateways}}?",
     "description": "Title of the bulk-delete confirmation dialog."
   },
   "app.gateway.bulkDelete.resultAccepted": {
@@ -2648,7 +2648,7 @@
     "description": "Success notification after copying a gateway CLI command."
   },
   "app.gateway.cliConnectionCommandCopyFailed": {
-    "defaultMessage": "CLI connection command for {gatewayName} could not be copied",
+    "defaultMessage": "Couldn't copy the CLI connection command for {gatewayName}",
     "description": "Error notification when copying a gateway CLI command fails."
   },
   "app.gateway.cluster": {
@@ -2664,7 +2664,7 @@
     "description": "Recovery guidance when remote gateway placements cannot be loaded."
   },
   "app.gateway.cluster.loadError.title": {
-    "defaultMessage": "Managed clusters could not be loaded",
+    "defaultMessage": "Couldn't load managed clusters",
     "description": "Title shown when remote gateway placements cannot be loaded."
   },
   "app.gateway.cluster.loading": {
@@ -2744,7 +2744,7 @@
     "description": "Description for the automation entry point card."
   },
   "app.gateway.connection.beforeYouBegin": {
-    "defaultMessage": "Export your EnMaaS key as ENMAAS_KEY in your terminal. The provider command will prompt for it if the variable is not set.",
+    "defaultMessage": "Export your EnMaaS key as ENMAAS_KEY in your terminal. The provider command will prompt for it if the variable isn't set.",
     "description": "Prerequisite guidance shown above the connection steps."
   },
   "app.gateway.connection.beforeYouBegin.title": {
@@ -2832,7 +2832,7 @@
     "description": "Accessible name for the EnMaaS documentation link, including that it opens in a new tab."
   },
   "app.gateway.connection.importProfile.description": {
-    "defaultMessage": "Validates and imports the EnMaaS provider profile if it is not already installed.",
+    "defaultMessage": "Validates and imports the EnMaaS provider profile if it isn't already installed.",
     "description": "Supporting text for the import-profile connection step."
   },
   "app.gateway.connection.importProfile.title": {
@@ -2912,7 +2912,7 @@
     "description": "Link to the Gateway service accounts tab from the automation card."
   },
   "app.gateway.connection.waitingForProvisioning": {
-    "defaultMessage": "Waiting for gateway provisioning...",
+    "defaultMessage": "Waiting for gateway provisioning",
     "description": "Shown in the connection tab while the gateway is still being provisioned."
   },
   "app.gateway.connectionCommandModal.helper": {
@@ -2936,7 +2936,7 @@
     "description": "Accessible label for copying a specific gateway's network endpoint."
   },
   "app.gateway.defaultWorkspace.bootstrapError": {
-    "defaultMessage": "Could not add to the default workspace",
+    "defaultMessage": "Couldn't add to the default workspace",
     "description": "Error title when a user or service account cannot be added to the default workspace."
   },
   "app.gateway.defaultWorkspace.retryWithout": {
@@ -2951,6 +2951,10 @@
     "defaultMessage": "This gateway has {count, plural, one {# active sandbox} other {# active sandboxes}} that will be disrupted by deletion.",
     "description": "Warning shown before deleting a gateway that still has running sandboxes."
   },
+  "app.gateway.delete.confirm": {
+    "defaultMessage": "Delete",
+    "description": "Confirming button of the gateway deletion dialog. It reuses the verb of the dialog title."
+  },
   "app.gateway.delete.confirmation": {
     "defaultMessage": "Deleting {gatewayName} will permanently remove the gateway. This action cannot be undone.",
     "description": "Warning shown before permanently deleting a gateway."
@@ -2960,11 +2964,11 @@
     "description": "Recovery guidance when gateway deletion fails."
   },
   "app.gateway.delete.error.title": {
-    "defaultMessage": "Gateway could not be deleted",
+    "defaultMessage": "Gateway not deleted",
     "description": "Title shown when gateway deletion fails."
   },
   "app.gateway.delete.notPermitted": {
-    "defaultMessage": "Only a gateway owner or platform admin can delete this gateway.",
+    "defaultMessage": "Only a gateway owner or platform administrator can delete this gateway.",
     "description": "Tooltip explaining why the Delete gateway action is disabled for a caller who lacks delete permission."
   },
   "app.gateway.delete.pending": {
@@ -2972,7 +2976,7 @@
     "description": "Accessible progress text while a gateway is being deleted."
   },
   "app.gateway.delete.title": {
-    "defaultMessage": "Delete {gatewayName}?",
+    "defaultMessage": "Permanently delete {gatewayName}?",
     "description": "Title for the gateway deletion confirmation dialog."
   },
   "app.gateway.deleted": {
@@ -3056,7 +3060,7 @@
     "description": "Confirmation shown after a gateway endpoint is copied."
   },
   "app.gateway.endpoint.copyFailed": {
-    "defaultMessage": "Endpoint for {gatewayName} could not be copied",
+    "defaultMessage": "Couldn't copy the endpoint for {gatewayName}",
     "description": "Error shown when copying a gateway endpoint fails."
   },
   "app.gateway.load.error.body": {
@@ -3064,7 +3068,7 @@
     "description": "Recovery guidance when gateway data cannot be loaded."
   },
   "app.gateway.load.error.title": {
-    "defaultMessage": "Gateways could not be loaded",
+    "defaultMessage": "Couldn't load gateways",
     "description": "Title shown when gateway data cannot be loaded from the API."
   },
   "app.gateway.loading": {
@@ -3232,7 +3236,7 @@
     "description": "Error body when the effective policies request fails."
   },
   "app.gateway.policies.loadErrorTitle": {
-    "defaultMessage": "Policies could not be loaded",
+    "defaultMessage": "Couldn't load policies",
     "description": "Error title when the effective policies request fails."
   },
   "app.gateway.policies.loading": {
@@ -3288,7 +3292,7 @@
     "description": "Title of the gateway detail Policies tab."
   },
   "app.gateway.policies.unavailableBody": {
-    "defaultMessage": "This console cannot read the policies for this gateway.",
+    "defaultMessage": "This console can't read the policies for this gateway.",
     "description": "Body when the console host does not provide the policies service."
   },
   "app.gateway.policies.unavailableTitle": {
@@ -3300,7 +3304,7 @@
     "description": "Accessible name of the scope filter."
   },
   "app.gateway.provisioningConsole": {
-    "defaultMessage": "Provisioning console...",
+    "defaultMessage": "Provisioning the console",
     "description": "Tooltip on the disabled console button while the console is not yet ready."
   },
   "app.gateway.provisioningProgress.label": {
@@ -3368,7 +3372,7 @@
     "description": "Recovery guidance when gateway renaming fails."
   },
   "app.gateway.rename.error.title": {
-    "defaultMessage": "Gateway could not be renamed",
+    "defaultMessage": "Gateway not renamed",
     "description": "Title shown when gateway renaming fails."
   },
   "app.gateway.rename.notPermitted": {
@@ -3404,7 +3408,7 @@
     "description": "Recovery guidance for a lifecycle action failure."
   },
   "app.gateway.serviceAccounts.actionError.title": {
-    "defaultMessage": "The service account could not be updated",
+    "defaultMessage": "Service account not updated",
     "description": "Title for a service-account lifecycle action failure."
   },
   "app.gateway.serviceAccounts.clientId": {
@@ -3416,7 +3420,7 @@
     "description": "Label for an OIDC client secret."
   },
   "app.gateway.serviceAccounts.copyFailed": {
-    "defaultMessage": "Could not copy to the clipboard. Copy the value manually or try again.",
+    "defaultMessage": "Couldn't copy to the clipboard. Copy the value manually or try again.",
     "description": "Recovery guidance when copying service-account setup data fails."
   },
   "app.gateway.serviceAccounts.create": {
@@ -3424,7 +3428,7 @@
     "description": "Action and dialog title that create a gateway service account."
   },
   "app.gateway.serviceAccounts.createDenied": {
-    "defaultMessage": "You do not have permission to create a gateway service account for this gateway.",
+    "defaultMessage": "You don't have permission to create a gateway service account for this gateway.",
     "description": "Explanation for a disabled service-account create action."
   },
   "app.gateway.serviceAccounts.createError.body": {
@@ -3432,11 +3436,11 @@
     "description": "Recovery guidance for a definitive create failure."
   },
   "app.gateway.serviceAccounts.createError.title": {
-    "defaultMessage": "Service account could not be created",
+    "defaultMessage": "Service account not created",
     "description": "Title for a definitive service-account create failure."
   },
   "app.gateway.serviceAccounts.createUncertain.body": {
-    "defaultMessage": "Refresh the list. If the account exists, delete it and create a replacement. Retrying this request cannot recover its client secret.",
+    "defaultMessage": "Refresh the list. If the account exists, delete it and create a replacement. Retrying this request can't recover its client secret.",
     "description": "Recovery guidance for an uncertain create result."
   },
   "app.gateway.serviceAccounts.createUncertain.title": {
@@ -3471,8 +3475,12 @@
     "defaultMessage": "This removes the Keycloak identity and the visible service account. A ready account is revoked first. Tokens already issued can work until they expire.",
     "description": "Consequences shown before service-account deletion."
   },
+  "app.gateway.serviceAccounts.delete.confirm": {
+    "defaultMessage": "Delete",
+    "description": "Confirming button of the service-account deletion dialog. It reuses the verb of the dialog title."
+  },
   "app.gateway.serviceAccounts.delete.title": {
-    "defaultMessage": "Delete {serviceAccountName}?",
+    "defaultMessage": "Permanently delete {serviceAccountName}?",
     "description": "Title for service-account delete confirmation."
   },
   "app.gateway.serviceAccounts.deleting": {
@@ -3500,11 +3508,11 @@
     "description": "Introduction of the service-account role edit dialog."
   },
   "app.gateway.serviceAccounts.editRole.notAllowed.body": {
-    "defaultMessage": "A service account is capped by its creator's current gateway role, so this account cannot receive that role.",
+    "defaultMessage": "A service account is capped by its creator's current gateway role, so this account can't receive that role.",
     "description": "Guidance shown when a role update exceeds the creator's gateway role."
   },
   "app.gateway.serviceAccounts.editRole.notAllowed.title": {
-    "defaultMessage": "The requested role is not permitted",
+    "defaultMessage": "The requested role isn't permitted",
     "description": "Title shown when a role update exceeds the creator's gateway role."
   },
   "app.gateway.serviceAccounts.editRole.save": {
@@ -3556,7 +3564,7 @@
     "description": "Recovery guidance for a service-account collection error."
   },
   "app.gateway.serviceAccounts.loadError.title": {
-    "defaultMessage": "Gateway service accounts could not be loaded",
+    "defaultMessage": "Couldn't load gateway service accounts",
     "description": "Title for a service-account collection error."
   },
   "app.gateway.serviceAccounts.loadingOne": {
@@ -3580,7 +3588,7 @@
     "description": "Explains which gateway roles can view service accounts and how to get one."
   },
   "app.gateway.serviceAccounts.noAccess.title": {
-    "defaultMessage": "You do not have access to the gateway service accounts on this gateway",
+    "defaultMessage": "You don't have access to the gateway service accounts on this gateway",
     "description": "Title shown when the caller has no role on the gateway, so the service-account list is not available to them."
   },
   "app.gateway.serviceAccounts.noResults.body": {
@@ -3606,6 +3614,10 @@
   "app.gateway.serviceAccounts.revoke.body": {
     "defaultMessage": "Keycloak will permanently stop issuing new access tokens. Tokens already issued can work until they expire. The account will remain here for audit and later deletion.",
     "description": "Consequences shown before service-account revocation."
+  },
+  "app.gateway.serviceAccounts.revoke.confirm": {
+    "defaultMessage": "Revoke",
+    "description": "Confirming button of the service-account revoke dialog. It reuses the verb of the dialog title."
   },
   "app.gateway.serviceAccounts.revoke.title": {
     "defaultMessage": "Revoke {serviceAccountName}?",
@@ -3648,7 +3660,7 @@
     "description": "Confirms loss of an unsaved one-time secret."
   },
   "app.gateway.serviceAccounts.secret.leave.body": {
-    "defaultMessage": "HyperShell cannot recover this secret. You must delete this service account and create a replacement.",
+    "defaultMessage": "HyperShell can't recover this secret. To get a new secret, delete this service account and create a replacement.",
     "description": "Consequence of closing one-time setup without saving."
   },
   "app.gateway.serviceAccounts.secret.leave.title": {
@@ -3664,7 +3676,7 @@
     "description": "Action that reveals a masked client secret."
   },
   "app.gateway.serviceAccounts.secretOnce": {
-    "defaultMessage": "Save this client secret now. HyperShell cannot show it again.",
+    "defaultMessage": "Save this client secret now. HyperShell can't show it again.",
     "description": "One-time client-secret warning."
   },
   "app.gateway.serviceAccounts.secretUnavailable": {
@@ -3740,7 +3752,7 @@
     "description": "Label for the stable OIDC subject of a service account."
   },
   "app.gateway.serviceAccounts.subjectHelp": {
-    "defaultMessage": "This stable ID is the JWT subject (sub). Gateway administrators use it to grant workspace access.",
+    "defaultMessage": "This stable ID is the JWT subject (sub). Gateway admins use it to grant workspace access.",
     "description": "Explains the service-account subject identifier."
   },
   "app.gateway.serviceAccounts.tab": {
@@ -3760,7 +3772,7 @@
     "description": "Accessible label for copying the workspace grant command."
   },
   "app.gateway.serviceAccounts.workspaceGrant.instructions": {
-    "defaultMessage": "After selecting this gateway, a gateway administrator can replace the workspace name and run:",
+    "defaultMessage": "After selecting this gateway, a gateway admin can replace the workspace name and run:",
     "description": "Instructions for granting service-account workspace access."
   },
   "app.gateway.serviceAccounts.workspaceGrant.title": {
@@ -3768,7 +3780,7 @@
     "description": "Heading for the manual gateway-administrator command."
   },
   "app.gateway.serviceAccounts.workspaceMembership": {
-    "defaultMessage": "This service account does not inherit your workspace access. Give the service account subject above to a gateway administrator. The administrator must add it to each required workspace.",
+    "defaultMessage": "This service account doesn't inherit your workspace access. Give the service account subject above to a gateway admin, who adds it to each required workspace.",
     "description": "Explains the separate OpenShell workspace grant."
   },
   "app.gateway.singular": {
@@ -3856,7 +3868,7 @@
     "description": "Action in the gateway health card."
   },
   "app.homepage.announcement.example.body": {
-    "defaultMessage": "HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT while we upgrade the platform.",
+    "defaultMessage": "HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT during a platform upgrade.",
     "description": "Body of the example homepage announcement."
   },
   "app.homepage.announcement.example.title": {
@@ -3882,6 +3894,10 @@
   "app.homepage.gatewayHealth.attention": {
     "defaultMessage": "{count} gateways need attention",
     "description": "Alert title when gateways need attention."
+  },
+  "app.homepage.gatewayHealth.loading": {
+    "defaultMessage": "Loading gateway health",
+    "description": "Visible and accessible loading text in the gateway health card."
   },
   "app.homepage.gatewayHealth.progress": {
     "defaultMessage": "{healthy} of {total} gateways healthy",
@@ -3923,10 +3939,6 @@
     "defaultMessage": "Learn and explore",
     "description": "Title of the learning links card."
   },
-  "app.homepage.loading": {
-    "defaultMessage": "Loading",
-    "description": "Accessible label for homepage loading states."
-  },
   "app.homepage.platformOverview.clusters.progress": {
     "defaultMessage": "{healthy} of {total} clusters healthy",
     "description": "Progress label for healthy cluster count."
@@ -3946,6 +3958,10 @@
   "app.homepage.platformOverview.gatewaysSubTitle": {
     "defaultMessage": "gateways",
     "description": "Center subtitle for the gateway status donut chart."
+  },
+  "app.homepage.platformOverview.loading": {
+    "defaultMessage": "Loading platform overview",
+    "description": "Visible and accessible loading text in the platform overview card."
   },
   "app.homepage.platformOverview.sandboxes": {
     "defaultMessage": "Active sandboxes",
@@ -3972,7 +3988,7 @@
     "description": "Cancellation action in the quick-create dialog."
   },
   "app.homepage.quickCreate.error": {
-    "defaultMessage": "The gateway could not be created. Retry to generate another unique name.",
+    "defaultMessage": "Couldn't create the gateway. Retry to generate another unique name.",
     "description": "Error shown when quick create cannot create a gateway."
   },
   "app.homepage.quickCreate.kindBody": {
@@ -3987,12 +4003,16 @@
     "defaultMessage": "Quick create a gateway",
     "description": "Title of the gateway quick-create dialog."
   },
+  "app.homepage.roleLoading.loading": {
+    "defaultMessage": "Loading your dashboard",
+    "description": "Visible and accessible loading text in the dashboard card while the session role loads."
+  },
   "app.homepage.roleLoading.title": {
     "defaultMessage": "Dashboard",
     "description": "Neutral title shown while the session role is loading."
   },
   "app.homepage.support.description": {
-    "defaultMessage": "Onboarding, access to a gateway, questions, or something broken. We answer in the channel.",
+    "defaultMessage": "Onboarding, access to a gateway, questions, or something broken. The HyperShell team answers in the channel.",
     "description": "Description for the homepage support channel card."
   },
   "app.homepage.support.open": {
@@ -4016,11 +4036,11 @@
     "description": "Sign-out action in the masthead identity menu."
   },
   "app.masthead.signIn": {
-    "defaultMessage": "Sign in",
+    "defaultMessage": "Log in",
     "description": "Masthead action shown in place of the user identity for a signed-out reader"
   },
   "app.metrics.dashboard.loadError": {
-    "defaultMessage": "Metrics could not be loaded",
+    "defaultMessage": "Couldn't load metrics",
     "description": "Shown when the metrics endpoint returns an error."
   },
   "app.metrics.dashboard.loadErrorBody": {
@@ -4080,7 +4100,7 @@
     "description": "Primary navigation link to the docs section"
   },
   "app.nav.gateways": {
-    "defaultMessage": "OpenShell Gateways",
+    "defaultMessage": "OpenShell gateways",
     "description": "Page and resource collection label for OpenShell gateways."
   },
   "app.nav.metrics": {
@@ -4112,7 +4132,7 @@
     "description": "Accessible label for transient application notifications."
   },
   "app.page.dashboard.accessDenied.body": {
-    "defaultMessage": "The operational dashboard is available only to HyperShell administrators.",
+    "defaultMessage": "The operational dashboard is available only to platform administrators.",
     "description": "Recovery guidance shown when a signed-in user lacks the admin role for the dashboard."
   },
   "app.page.dashboard.accessDenied.title": {
@@ -4160,7 +4180,7 @@
     "description": "Accessible label for the AWS provider radio."
   },
   "app.page.gatewayProvision.choiceUnavailable": {
-    "defaultMessage": "This option is not available for the selected placement.",
+    "defaultMessage": "This option isn't available for the selected placement.",
     "description": "Fallback reason shown when a placement choice is disabled."
   },
   "app.page.gatewayProvision.cloudProvider": {
@@ -4176,7 +4196,7 @@
     "description": "Recovery guidance when gateway provisioning fails."
   },
   "app.page.gatewayProvision.error.title": {
-    "defaultMessage": "Gateway could not be provisioned",
+    "defaultMessage": "Gateway not provisioned",
     "description": "Title shown when gateway provisioning fails."
   },
   "app.page.gatewayProvision.gatewaySetFeatures": {
@@ -4212,7 +4232,7 @@
     "description": "Option for a gateway that needs internal Red Hat services."
   },
   "app.page.gatewayProvision.internalServicesYesVpn": {
-    "defaultMessage": "Yes (Requires Red Hat VPN)",
+    "defaultMessage": "Yes (requires Red Hat VPN)",
     "description": "Option for a gateway that needs internal Red Hat services and VPN access."
   },
   "app.page.gatewayProvision.kataFeature": {
@@ -4232,7 +4252,7 @@
     "description": "Question asking whether the gateway needs Kata runtime isolation."
   },
   "app.page.gatewayProvision.kataUnavailableReason": {
-    "defaultMessage": "Kata is not available for the selected placement.",
+    "defaultMessage": "Kata isn't available for the selected placement.",
     "description": "Tooltip explaining why Kata cannot be selected."
   },
   "app.page.gatewayProvision.kataYes": {
@@ -4268,7 +4288,7 @@
     "description": "Accessible progress text while a gateway is provisioning."
   },
   "app.page.gatewayProvision.placementAvailabilityError": {
-    "defaultMessage": "Placement availability could not be loaded. Cloud placement is disabled until availability can be verified.",
+    "defaultMessage": "Couldn't load placement availability. Cloud placement is disabled until availability can be verified.",
     "description": "Warning shown when current gateway placement availability cannot be retrieved."
   },
   "app.page.gatewayProvision.placementHelp": {
@@ -4348,7 +4368,7 @@
     "description": "Placeholder and accessible label for platform-admin gateway search."
   },
   "app.page.gateways.noOwned.body": {
-    "defaultMessage": "You do not own any gateways yet. Turn off the ownership filter to see the full list.",
+    "defaultMessage": "You don't own any gateways yet. Turn off the ownership filter to see the full list.",
     "description": "Guidance when the ownership filter is on but the user owns no gateways."
   },
   "app.page.gateways.noOwned.title": {
@@ -4384,15 +4404,15 @@
     "description": "Accessible label while the console checks platform policy admin access."
   },
   "app.platformPolicies.access.errorTitle": {
-    "defaultMessage": "Could not check your access",
+    "defaultMessage": "Couldn't check your access",
     "description": "Title when the access check failed for another reason."
   },
   "app.platformPolicies.access.notAuthorizedBody": {
-    "defaultMessage": "Platform policies are managed by platform policy administrators. Ask a platform administrator for the platform-policy:admin role.",
+    "defaultMessage": "Managing platform policies requires the platform-policy:admin role. Ask a platform administrator for it.",
     "description": "Body of the not-authorized state on a platform policy admin route."
   },
   "app.platformPolicies.access.notAuthorizedTitle": {
-    "defaultMessage": "You do not have access to platform policies",
+    "defaultMessage": "You don't have access to platform policies",
     "description": "Title of the not-authorized state on a platform policy admin route."
   },
   "app.platformPolicies.access.retry": {
@@ -4400,7 +4420,7 @@
     "description": "Button that retries the access check."
   },
   "app.platformPolicies.action.builtInCannotDelete": {
-    "defaultMessage": "Built-in policies cannot be deleted.",
+    "defaultMessage": "Built-in policies can't be deleted.",
     "description": "Why delete is unavailable for a built-in policy."
   },
   "app.platformPolicies.action.delete": {
@@ -4420,7 +4440,7 @@
     "description": "Row action that opens the policy editor."
   },
   "app.platformPolicies.action.returnToAudit": {
-    "defaultMessage": "Return to audit only...",
+    "defaultMessage": "Return to audit only",
     "description": "Action that opens the confirmation to audit a policy."
   },
   "app.platformPolicies.action.returnToAuditDisabled": {
@@ -4428,7 +4448,7 @@
     "description": "Why Return to audit only is unavailable."
   },
   "app.platformPolicies.action.startEnforcing": {
-    "defaultMessage": "Start enforcing...",
+    "defaultMessage": "Start enforcing",
     "description": "Action that opens the confirmation to enforce a policy."
   },
   "app.platformPolicies.action.startEnforcingDisabled": {
@@ -4460,7 +4480,7 @@
     "description": "Breadcrumb fallback before the policy name loads."
   },
   "app.platformPolicies.cannotEnforceCount": {
-    "defaultMessage": "{count} cannot enforce",
+    "defaultMessage": "{count} can't enforce",
     "description": "Number of gateways that cannot enforce a policy."
   },
   "app.platformPolicies.column.actions": {
@@ -4556,7 +4576,7 @@
     "description": "Empty title when no finding matches the filters."
   },
   "app.platformPolicies.detail.findingsError": {
-    "defaultMessage": "Could not load audit findings.",
+    "defaultMessage": "Couldn't load audit findings.",
     "description": "Text when findings could not be loaded."
   },
   "app.platformPolicies.detail.findingsGatewayClear": {
@@ -4600,7 +4620,7 @@
     "description": "Label of the rollout condition filter on the policy Gateways tab."
   },
   "app.platformPolicies.detail.gatewaysError": {
-    "defaultMessage": "Could not load the gateways of this policy.",
+    "defaultMessage": "Couldn't load the gateways of this policy.",
     "description": "Text when the policy gateways could not be loaded."
   },
   "app.platformPolicies.detail.gatewaysLoading": {
@@ -4628,7 +4648,7 @@
     "description": "Term for when the policy last changed."
   },
   "app.platformPolicies.detail.noGateways": {
-    "defaultMessage": "This policy does not apply to any gateway yet.",
+    "defaultMessage": "This policy doesn't apply to any gateway yet.",
     "description": "Empty text of the per-gateway rollout table."
   },
   "app.platformPolicies.detail.noRecognizedRules": {
@@ -4664,7 +4684,7 @@
     "description": "Accessible name of the policy detail tabs."
   },
   "app.platformPolicies.dialog.auditAllBody": {
-    "defaultMessage": "Policies that are not enforced by their own setting stop rejecting operations on {count, plural, one {# gateway} other {# gateways}}. HyperShell records them as audit findings instead.",
+    "defaultMessage": "Policies that aren't enforced by their own setting stop rejecting operations on {count, plural, one {# gateway} other {# gateways}}. HyperShell records them as audit findings instead.",
     "description": "Confirmation body when returning to audit only."
   },
   "app.platformPolicies.dialog.auditAllConfirm": {
@@ -4696,7 +4716,7 @@
     "description": "Confirmation body when deleting a policy."
   },
   "app.platformPolicies.dialog.deleteTitle": {
-    "defaultMessage": "Delete {name}?",
+    "defaultMessage": "Permanently delete {name}?",
     "description": "Confirmation title when deleting a policy."
   },
   "app.platformPolicies.dialog.enforceAllBody": {
@@ -4720,7 +4740,7 @@
     "description": "Confirmation title when switching platform enforcement on and the gateway count is unavailable."
   },
   "app.platformPolicies.dialog.impactAffected": {
-    "defaultMessage": "{affected} of {total, plural, one {# gateway} other {# gateways}} had would-reject findings. {pending} pending, {unsupported} cannot enforce.",
+    "defaultMessage": "{affected} of {total, plural, one {# gateway} other {# gateways}} had would-reject findings. {pending} pending, {unsupported} can't enforce.",
     "description": "Server-computed gateway counts in an enforce confirmation."
   },
   "app.platformPolicies.dialog.impactBody": {
@@ -4788,7 +4808,7 @@
     "description": "Button that creates the policy."
   },
   "app.platformPolicies.editor.defaultsForbidden": {
-    "defaultMessage": "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you cannot save them.",
+    "defaultMessage": "These rules reject the fleet defaults (CPU request {cpu}, memory request {memory}, GPUs 0). Every sandbox that omits a value would be rejected, so you can't save them.",
     "description": "Error when the draft would forbid the fleet default request."
   },
   "app.platformPolicies.editor.defaultsPass": {
@@ -4824,7 +4844,7 @@
     "description": "One-click suggestion that fills the documentation URL with the console resource limit help page."
   },
   "app.platformPolicies.editor.documentationSuggestionHelper": {
-    "defaultMessage": "Users can open it without signing in, so the link works from the OpenShell CLI.",
+    "defaultMessage": "People can open it without logging in, so the link works from the OpenShell CLI.",
     "description": "Helper text next to the documentation URL suggestion explaining that the page is public."
   },
   "app.platformPolicies.editor.editorLoading": {
@@ -4892,7 +4912,7 @@
     "description": "Heading of the edit platform policy page."
   },
   "app.platformPolicies.editor.loadFailedTitle": {
-    "defaultMessage": "Could not load the policy",
+    "defaultMessage": "Couldn't load the policy",
     "description": "Title when the policy to edit could not be loaded."
   },
   "app.platformPolicies.editor.loadingPolicy": {
@@ -4904,19 +4924,19 @@
     "description": "Helper of the user message field."
   },
   "app.platformPolicies.editor.messageLabel": {
-    "defaultMessage": "Message for users",
+    "defaultMessage": "Message for gateway members",
     "description": "Label of the policy user message field."
   },
   "app.platformPolicies.editor.messageRequired": {
-    "defaultMessage": "Enter a message for users.",
+    "defaultMessage": "Enter a message for gateway members.",
     "description": "Error when the user message is empty."
   },
   "app.platformPolicies.editor.messageSecretsWarning": {
-    "defaultMessage": "Everyone who uses an affected gateway can read this message. Do not include secrets, credentials, or internal hostnames.",
+    "defaultMessage": "Everyone who uses an affected gateway can read this message. Don't include secrets, credentials, or internal hostnames.",
     "description": "Warning on the user message field: the message is visible to every affected user."
   },
   "app.platformPolicies.editor.nameHelperEdit": {
-    "defaultMessage": "The name identifies the policy in rejections and cannot change.",
+    "defaultMessage": "The name identifies the policy in rejections and can't change.",
     "description": "Helper of the read-only name field when editing."
   },
   "app.platformPolicies.editor.nameLabel": {
@@ -4932,7 +4952,7 @@
     "description": "Description under the create platform policy heading."
   },
   "app.platformPolicies.editor.pageDescriptionEdit": {
-    "defaultMessage": "Change the Cedar rules, message, or gateways of this policy. Its enforcement setting does not change.",
+    "defaultMessage": "Change the Cedar rules, message, or gateways of this policy. Its enforcement setting doesn't change.",
     "description": "Description under the edit platform policy heading."
   },
   "app.platformPolicies.editor.pageMetaDescription": {
@@ -4952,7 +4972,7 @@
     "description": "Preview term for a rule shown as Cedar."
   },
   "app.platformPolicies.editor.previewAllowed": {
-    "defaultMessage": "The test request is allowed. Change it on the Test tab to see the text a user receives when OpenShell rejects a request.",
+    "defaultMessage": "The test request is allowed. Change it on the Test tab to see the text people receive when OpenShell rejects a request.",
     "description": "Denial preview when the test request is allowed."
   },
   "app.platformPolicies.editor.previewAtLeast": {
@@ -5096,11 +5116,11 @@
     "description": "Title of the alert when a policy write returns 409."
   },
   "app.platformPolicies.editor.saveDeniedBody": {
-    "defaultMessage": "Your platform-policy:admin access may have been removed. Ask a platform administrator for access. Your draft was not saved.",
+    "defaultMessage": "Your platform-policy:admin access may have been removed. Ask a platform administrator for access. Your draft wasn't saved.",
     "description": "Body of the alert when a policy write returns 403."
   },
   "app.platformPolicies.editor.saveDeniedTitle": {
-    "defaultMessage": "You do not have permission to change platform policies",
+    "defaultMessage": "You don't have permission to change platform policies",
     "description": "Title of the alert when a policy write returns 403."
   },
   "app.platformPolicies.editor.saveFailedBody": {
@@ -5108,7 +5128,7 @@
     "description": "Body of the alert when a policy write fails otherwise."
   },
   "app.platformPolicies.editor.saveFailedTitle": {
-    "defaultMessage": "Could not save the policy",
+    "defaultMessage": "Couldn't save the policy",
     "description": "Title of the alert when a policy write fails otherwise."
   },
   "app.platformPolicies.editor.saveInvalidTitle": {
@@ -5420,7 +5440,7 @@
     "description": "Helper text when the draft passes validation and the schema version is unknown."
   },
   "app.platformPolicies.editor.validationUnavailable": {
-    "defaultMessage": "HyperShell could not validate the rules. Save stays disabled until validation succeeds.",
+    "defaultMessage": "HyperShell couldn't validate the rules. Save stays disabled until validation succeeds.",
     "description": "Helper text when the validation request failed."
   },
   "app.platformPolicies.empty.body": {
@@ -5448,11 +5468,11 @@
     "description": "Count of policies out of all policies."
   },
   "app.platformPolicies.enforcement.switchToAudit": {
-    "defaultMessage": "Switch to Audit only...",
+    "defaultMessage": "Switch to Audit only",
     "description": "Opens the confirmation to return to audit only."
   },
   "app.platformPolicies.enforcement.switchToEnforced": {
-    "defaultMessage": "Switch to Enforced...",
+    "defaultMessage": "Switch to Enforced",
     "description": "Opens the confirmation to enforce every policy."
   },
   "app.platformPolicies.filterLabel": {
@@ -5480,7 +5500,7 @@
     "description": "A number of operations."
   },
   "app.platformPolicies.findings.summaryError": {
-    "defaultMessage": "Could not load the audit findings summary.",
+    "defaultMessage": "Couldn't load the audit findings summary.",
     "description": "Text when the fleet-wide findings summary could not be loaded."
   },
   "app.platformPolicies.findings.summaryLoading": {
@@ -5508,7 +5528,7 @@
     "description": "Body when platform policies could not be loaded."
   },
   "app.platformPolicies.loadErrorTitle": {
-    "defaultMessage": "Could not load platform policies",
+    "defaultMessage": "Couldn't load platform policies",
     "description": "Title when platform policies could not be loaded."
   },
   "app.platformPolicies.loading": {
@@ -5536,11 +5556,11 @@
     "description": "Placeholder when a value does not apply."
   },
   "app.platformPolicies.note.cannotEnforce": {
-    "defaultMessage": "Cannot enforce. {message}",
+    "defaultMessage": "Can't enforce. {message}",
     "description": "Note when a gateway cannot enforce, with its reason."
   },
   "app.platformPolicies.note.cannotEnforceNoReason": {
-    "defaultMessage": "Cannot enforce.",
+    "defaultMessage": "Can't enforce.",
     "description": "Note when a gateway cannot enforce, without a reason."
   },
   "app.platformPolicies.note.revisionPending": {
@@ -5548,7 +5568,7 @@
     "description": "Note when a gateway has not applied the latest revision."
   },
   "app.platformPolicies.page.description": {
-    "defaultMessage": "Set sandbox rules for many gateways. Gateway users see these rules and their audit findings on each gateway.",
+    "defaultMessage": "Set sandbox rules for many gateways. Gateway members see these rules and their audit findings on each gateway.",
     "description": "Description under the platform policies heading."
   },
   "app.platformPolicies.page.detailDescription": {
@@ -5588,7 +5608,7 @@
     "description": "Rollout condition while the gateway has not applied it."
   },
   "app.platformPolicies.rollout.unsupported": {
-    "defaultMessage": "Cannot enforce",
+    "defaultMessage": "Can't enforce",
     "description": "Rollout condition when the gateway cannot enforce it."
   },
   "app.platformPolicies.tableLabel": {
@@ -5596,11 +5616,11 @@
     "description": "Accessible name of the platform policies table."
   },
   "app.platformPolicies.unsupportedAlertBodyCount": {
-    "defaultMessage": "Review the policy's gateways to see which gateways cannot enforce its rules and why.",
+    "defaultMessage": "Review the policy's gateways to see which gateways can't enforce its rules and why.",
     "description": "Warning body when a policy cannot be enforced on some gateways; the counts come from the server."
   },
   "app.platformPolicies.unsupportedAlertTitle": {
-    "defaultMessage": "{name} cannot be enforced on {count, plural, one {# gateway} other {# gateways}}",
+    "defaultMessage": "{name} can't be enforced on {count, plural, one {# gateway} other {# gateways}}",
     "description": "Warning title when a policy cannot be enforced on some gateways."
   },
   "app.platformPolicies.write.conflictBody": {
@@ -5616,7 +5636,7 @@
     "description": "Alert body when a policy write is denied."
   },
   "app.platformPolicies.write.deniedTitle": {
-    "defaultMessage": "You are not allowed to make this change",
+    "defaultMessage": "You don't have permission to change platform policies",
     "description": "Alert title when the API refuses a policy write with 403 (not retried)."
   },
   "app.platformPolicies.write.dismiss": {
@@ -5628,15 +5648,15 @@
     "description": "Alert body when a policy write fails for another reason."
   },
   "app.platformPolicies.write.failedTitle": {
-    "defaultMessage": "The change was not saved",
+    "defaultMessage": "The change wasn't saved",
     "description": "Alert title when a policy write fails for another reason."
   },
   "app.platformServiceAccounts.access.deniedBody": {
-    "defaultMessage": "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
+    "defaultMessage": "Platform service accounts are available to gateway creators and platform administrators. Ask a platform administrator if you need access. For automation on one gateway, use that gateway's service accounts instead.",
     "description": "Body of the access-denied state."
   },
   "app.platformServiceAccounts.access.deniedTitle": {
-    "defaultMessage": "You cannot use platform service accounts",
+    "defaultMessage": "You can't use platform service accounts",
     "description": "Title of the access-denied state."
   },
   "app.platformServiceAccounts.access.gatewaysLink": {
@@ -5680,11 +5700,11 @@
     "description": "Title of the info alert of a pending disable."
   },
   "app.platformServiceAccounts.detail.alertDisabledBody": {
-    "defaultMessage": "It cannot get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
+    "defaultMessage": "It can't get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
     "description": "Body of the info alert of a disabled account."
   },
   "app.platformServiceAccounts.detail.alertDisabledRepositoryBody": {
-    "defaultMessage": "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    "defaultMessage": "It can't get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import doesn't enable it again, so only an owner or a platform administrator can enable it.",
     "description": "Body of the info alert of a disabled repository-managed account."
   },
   "app.platformServiceAccounts.detail.alertDisabledTitle": {
@@ -5772,7 +5792,7 @@
     "description": "Success toast body after the account is deleted."
   },
   "app.platformServiceAccounts.detail.deletedToastTitle": {
-    "defaultMessage": "{accountName} deleted",
+    "defaultMessage": "Platform service account {accountName} deleted",
     "description": "Success toast title after the account is deleted."
   },
   "app.platformServiceAccounts.detail.deletingToastBody": {
@@ -5784,7 +5804,7 @@
     "description": "Info toast title when the deletion was accepted."
   },
   "app.platformServiceAccounts.detail.deniedTitle": {
-    "defaultMessage": "You cannot view this platform service account",
+    "defaultMessage": "You can't view this platform service account",
     "description": "Title of the detail page when the API refuses with 403."
   },
   "app.platformServiceAccounts.detail.description": {
@@ -5848,7 +5868,7 @@
     "description": "Term for the token issuer URL."
   },
   "app.platformServiceAccounts.detail.loadErrorTitle": {
-    "defaultMessage": "Could not load the platform service account",
+    "defaultMessage": "Couldn't load the platform service account",
     "description": "Title of the inline alert when the account fails to load."
   },
   "app.platformServiceAccounts.detail.loading": {
@@ -5872,7 +5892,7 @@
     "description": "Secret generated value for a repository-managed account, which has no client secret."
   },
   "app.platformServiceAccounts.detail.notFoundBody": {
-    "defaultMessage": "The account may have been deleted, or you may not be one of its owners. Only owners and platform admins can see a platform service account.",
+    "defaultMessage": "The account may have been deleted, or you may not be one of its owners. Only owners and platform administrators can see a platform service account.",
     "description": "Body of the not found state of the detail page."
   },
   "app.platformServiceAccounts.detail.notFoundTitle": {
@@ -5908,7 +5928,7 @@
     "description": "Body of the inline alert when a refresh of an already loaded account fails."
   },
   "app.platformServiceAccounts.detail.refreshErrorTitle": {
-    "defaultMessage": "Could not refresh the platform service account",
+    "defaultMessage": "Couldn't refresh the platform service account",
     "description": "Title of the inline alert when a refresh of an already loaded account fails."
   },
   "app.platformServiceAccounts.detail.regenerate": {
@@ -5916,7 +5936,7 @@
     "description": "Actions menu item that regenerates the client secret."
   },
   "app.platformServiceAccounts.detail.repositoryAlertBody": {
-    "defaultMessage": "The account is declared in the repository {repository} and is changed there. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    "defaultMessage": "The account is declared in the repository {repository} and is changed there. Its owners come from that declaration, and it has no client secret. Its owners and platform administrators can still disable and enable it.",
     "description": "Body of the repository alert. {repository} is a link to the repository."
   },
   "app.platformServiceAccounts.detail.repositoryAlertTitle": {
@@ -5924,7 +5944,7 @@
     "description": "Title of the info alert of a repository-managed account."
   },
   "app.platformServiceAccounts.detail.repositoryAlertUnknownBody": {
-    "defaultMessage": "The account is declared in a repository and is changed there, but the repository is unknown. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    "defaultMessage": "The account is declared in a repository and is changed there, but the repository is unknown. Its owners come from that declaration, and it has no client secret. Its owners and platform administrators can still disable and enable it.",
     "description": "Body of the repository alert when the repository URL is unknown."
   },
   "app.platformServiceAccounts.detail.repositoryLinkLabel": {
@@ -6016,11 +6036,11 @@
     "description": "Body of the Delete blocked modal."
   },
   "app.platformServiceAccounts.dialog.blockedGuidance": {
-    "defaultMessage": "Add another owner to each gateway, or delete the gateway. For a gateway you cannot view or do not own, ask a platform admin to add an owner.",
+    "defaultMessage": "Add another owner to each gateway, or delete the gateway. For a gateway you can't view or don't own, ask a platform administrator to add an owner.",
     "description": "Guidance in the Delete blocked modal."
   },
   "app.platformServiceAccounts.dialog.blockedTitle": {
-    "defaultMessage": "{name} cannot be deleted yet",
+    "defaultMessage": "{name} can't be deleted yet",
     "description": "Title of the Delete blocked modal."
   },
   "app.platformServiceAccounts.dialog.cancel": {
@@ -6036,11 +6056,11 @@
     "description": "Alert body when disable or enable fails with a server error."
   },
   "app.platformServiceAccounts.dialog.changeFailedTitle": {
-    "defaultMessage": "The change was not made",
+    "defaultMessage": "The change wasn't made",
     "description": "Alert title when disable or enable fails."
   },
   "app.platformServiceAccounts.dialog.changeNotMutable": {
-    "defaultMessage": "The account's current status does not allow this change.",
+    "defaultMessage": "The account's current status doesn't allow this change.",
     "description": "Message when disable or enable returns 409 not mutable."
   },
   "app.platformServiceAccounts.dialog.changeUnknownBody": {
@@ -6096,7 +6116,7 @@
     "description": "Accessible name of the external cost center lookup link."
   },
   "app.platformServiceAccounts.dialog.createCapabilities": {
-    "defaultMessage": "The new account can provision gateways and owns the gateways it provisions. It cannot access an existing gateway until a gateway owner or admin grants it access. You become its first owner. Owners can manage the account, but they can't access its gateways.",
+    "defaultMessage": "The new account can provision gateways and owns the gateways it provisions. It can't access an existing gateway until a gateway owner or admin grants it access. You become its first owner. Owners can manage the account, but they can't access its gateways.",
     "description": "Explanation below the create form of what the account can do."
   },
   "app.platformServiceAccounts.dialog.createDescription": {
@@ -6104,7 +6124,7 @@
     "description": "Description of the create modal."
   },
   "app.platformServiceAccounts.dialog.createFailedBody": {
-    "defaultMessage": "The platform service account could not be created. Your entries are kept, so you can try again.",
+    "defaultMessage": "The platform service account couldn't be created. Your entries are kept, so you can try again.",
     "description": "Body of the alert when create fails with a server error."
   },
   "app.platformServiceAccounts.dialog.createFailedTitle": {
@@ -6140,7 +6160,7 @@
     "description": "Info toast title when a delete returns 202."
   },
   "app.platformServiceAccounts.dialog.deleteAccessBody": {
-    "defaultMessage": "The gateways and their other users are not affected.",
+    "defaultMessage": "The gateways and their other members aren't affected.",
     "description": "Warning alert body in the deletion modal with gateway access."
   },
   "app.platformServiceAccounts.dialog.deleteAccessTitle": {
@@ -6148,11 +6168,11 @@
     "description": "Warning alert title in the deletion modal with gateway access."
   },
   "app.platformServiceAccounts.dialog.deleteCheckFailedBody": {
-    "defaultMessage": "The account cannot be deleted until the check succeeds. Try again.",
+    "defaultMessage": "The account can't be deleted until the check succeeds. Try again.",
     "description": "Alert body when a delete check request fails."
   },
   "app.platformServiceAccounts.dialog.deleteCheckFailedTitle": {
-    "defaultMessage": "The gateways of this account could not be checked",
+    "defaultMessage": "Couldn't check the gateways of this account",
     "description": "Alert title when a delete check request fails."
   },
   "app.platformServiceAccounts.dialog.deleteChecking": {
@@ -6172,11 +6192,11 @@
     "description": "Alert title when delete fails with a server error."
   },
   "app.platformServiceAccounts.dialog.deletePermanent": {
-    "defaultMessage": "Deleting {name} is permanent. It removes the client secret and stops anything that uses the account. This cannot be undone.",
+    "defaultMessage": "Deleting {name} is permanent. It removes the client secret and stops anything that uses the account. This can't be undone.",
     "description": "Body of the deletion modals."
   },
   "app.platformServiceAccounts.dialog.deleteTitle": {
-    "defaultMessage": "Delete {name}?",
+    "defaultMessage": "Permanently delete {name}?",
     "description": "Title of the deletion modals."
   },
   "app.platformServiceAccounts.dialog.deleteUnknownBody": {
@@ -6188,7 +6208,7 @@
     "description": "Success toast body after a delete."
   },
   "app.platformServiceAccounts.dialog.deletedToastTitle": {
-    "defaultMessage": "{name} was deleted",
+    "defaultMessage": "Platform service account {name} deleted",
     "description": "Success toast title after a delete."
   },
   "app.platformServiceAccounts.dialog.deleting": {
@@ -6200,7 +6220,7 @@
     "description": "Info toast title when a disable returns 202."
   },
   "app.platformServiceAccounts.dialog.disableBody": {
-    "defaultMessage": "A disabled account cannot get new tokens. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and client secret stay unchanged, so you can enable it again without a new secret.",
+    "defaultMessage": "A disabled account can't get new tokens. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and client secret stay unchanged, so you can enable it again without a new secret.",
     "description": "Body of the disable confirmation."
   },
   "app.platformServiceAccounts.dialog.disableConfirm": {
@@ -6208,7 +6228,7 @@
     "description": "Primary confirm action of the disable confirmation."
   },
   "app.platformServiceAccounts.dialog.disableRepositoryBody": {
-    "defaultMessage": "A disabled account cannot get new tokens. CI runs of the declaring repository get no new tokens for it. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and federated credentials stay unchanged. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    "defaultMessage": "A disabled account can't get new tokens. CI runs of the declaring repository get no new tokens for it. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and federated credentials stay unchanged. The repository import doesn't enable it again, so only an owner or a platform administrator can enable it.",
     "description": "Body of the disable confirmation for a repository-managed account."
   },
   "app.platformServiceAccounts.dialog.disableTitle": {
@@ -6216,11 +6236,11 @@
     "description": "Title of the disable confirmation."
   },
   "app.platformServiceAccounts.dialog.disabledToastBody": {
-    "defaultMessage": "It cannot get new tokens until it is enabled again.",
+    "defaultMessage": "It can't get new tokens until it's enabled again.",
     "description": "Success toast body after a disable."
   },
   "app.platformServiceAccounts.dialog.disabledToastTitle": {
-    "defaultMessage": "{name} is disabled",
+    "defaultMessage": "Platform service account {name} disabled",
     "description": "Success toast title after a disable."
   },
   "app.platformServiceAccounts.dialog.disabling": {
@@ -6236,7 +6256,7 @@
     "description": "Info alert in the edit modal about cost center changes."
   },
   "app.platformServiceAccounts.dialog.editFailedBody": {
-    "defaultMessage": "The platform service account could not be saved. Your entries are kept, so you can try again.",
+    "defaultMessage": "The platform service account couldn't be saved. Your entries are kept, so you can try again.",
     "description": "Alert body when an edit fails with a server error."
   },
   "app.platformServiceAccounts.dialog.editNothingChanged": {
@@ -6256,7 +6276,7 @@
     "description": "Body of the warning when an edit got no response."
   },
   "app.platformServiceAccounts.dialog.editedToast": {
-    "defaultMessage": "{name} was updated",
+    "defaultMessage": "Platform service account {name} updated",
     "description": "Success toast after an edit."
   },
   "app.platformServiceAccounts.dialog.enableAcceptedTitle": {
@@ -6264,7 +6284,7 @@
     "description": "Info toast title when an enable returns 202."
   },
   "app.platformServiceAccounts.dialog.enableFailedTitle": {
-    "defaultMessage": "{name} could not be enabled",
+    "defaultMessage": "{name} not enabled",
     "description": "Danger toast title when an enable fails."
   },
   "app.platformServiceAccounts.dialog.enabledRepositoryToastBody": {
@@ -6276,7 +6296,7 @@
     "description": "Success toast body after an enable."
   },
   "app.platformServiceAccounts.dialog.enabledToastTitle": {
-    "defaultMessage": "{name} is enabled",
+    "defaultMessage": "Platform service account {name} enabled",
     "description": "Success toast title after an enable."
   },
   "app.platformServiceAccounts.dialog.errorAccountGoneTitle": {
@@ -6288,7 +6308,7 @@
     "description": "Error when the cost center has a character that is not allowed."
   },
   "app.platformServiceAccounts.dialog.errorDeniedTitle": {
-    "defaultMessage": "You do not have permission",
+    "defaultMessage": "You don't have permission",
     "description": "Title of the alert when the API refuses with 403."
   },
   "app.platformServiceAccounts.dialog.errorDescriptionTooLong": {
@@ -6316,7 +6336,7 @@
     "description": "Title of the danger alert that lists the invalid fields."
   },
   "app.platformServiceAccounts.dialog.errorValidationTitle": {
-    "defaultMessage": "The entries were not accepted",
+    "defaultMessage": "The entries weren't accepted",
     "description": "Title of the form alert for an API validation message."
   },
   "app.platformServiceAccounts.dialog.fieldCostCenter": {
@@ -6376,7 +6396,7 @@
     "description": "Alert body when regenerate fails with a server error."
   },
   "app.platformServiceAccounts.dialog.regenerateFailedTitle": {
-    "defaultMessage": "The secret was not changed",
+    "defaultMessage": "The secret wasn't changed",
     "description": "Alert title when regenerate fails with a server error."
   },
   "app.platformServiceAccounts.dialog.regenerateFails": {
@@ -6384,7 +6404,7 @@
     "description": "Regenerate confirmation: users of the old secret fail."
   },
   "app.platformServiceAccounts.dialog.regenerateNotMutable": {
-    "defaultMessage": "The account's current status does not allow a new secret.",
+    "defaultMessage": "The account's current status doesn't allow a new secret.",
     "description": "Alert when regenerate returns 409 service_account_not_mutable."
   },
   "app.platformServiceAccounts.dialog.regenerateStops": {
@@ -6396,11 +6416,11 @@
     "description": "Title of the regenerate confirmation."
   },
   "app.platformServiceAccounts.dialog.regenerateUnchanged": {
-    "defaultMessage": "The client ID, owners, and gateway access do not change. Access tokens issued earlier keep working until they expire.",
+    "defaultMessage": "The client ID, owners, and gateway access don't change. Access tokens issued earlier keep working until they expire.",
     "description": "Regenerate confirmation: what stays the same."
   },
   "app.platformServiceAccounts.dialog.regenerateUnknownBody": {
-    "defaultMessage": "The request got no response, so the secret may have been replaced and the current secret may no longer work. Check the account. If clients fail to sign in, regenerate the secret again.",
+    "defaultMessage": "The request got no response, so the secret may have been replaced and the current secret may no longer work. Check the account. If clients can't log in, regenerate the secret again.",
     "description": "Body of the warning when regenerate got no response."
   },
   "app.platformServiceAccounts.dialog.regenerating": {
@@ -6428,7 +6448,7 @@
     "description": "Title of the info alert in the secret dialog."
   },
   "app.platformServiceAccounts.dialog.secretTitleCreated": {
-    "defaultMessage": "{name} was created",
+    "defaultMessage": "Platform service account {name} created",
     "description": "Title of the secret dialog after a create."
   },
   "app.platformServiceAccounts.dialog.secretTitleRegenerated": {
@@ -6448,7 +6468,7 @@
     "description": "Message shown when an operation returns 404 because the account was deleted."
   },
   "app.platformServiceAccounts.error.denied": {
-    "defaultMessage": "You do not have permission to do this. Ask a platform admin for help.",
+    "defaultMessage": "You don't have permission to do this. Ask a platform administrator for help.",
     "description": "Message shown when the API refuses an operation with 403."
   },
   "app.platformServiceAccounts.gatewayRole.admin": {
@@ -6488,15 +6508,15 @@
     "description": "Title of the empty state when the account has no gateways."
   },
   "app.platformServiceAccounts.gateways.hiddenCount": {
-    "defaultMessage": "{count, plural, one {This account also has access to # other gateway that you cannot view.} other {This account also has access to # other gateways that you cannot view.}} A platform admin can give details.",
+    "defaultMessage": "{count, plural, one {This account also has access to # other gateway that you can't view.} other {This account also has access to # other gateways that you can't view.}} A platform administrator can give details.",
     "description": "Statement below the table about gateways you cannot view."
   },
   "app.platformServiceAccounts.gateways.hiddenOnly": {
-    "defaultMessage": "{count, plural, one {This account has access to # gateway that you cannot view.} other {This account has access to # gateways that you cannot view.}} A platform admin can give details.",
+    "defaultMessage": "{count, plural, one {This account has access to # gateway that you can't view.} other {This account has access to # gateways that you can't view.}} A platform administrator can give details.",
     "description": "Statement when every gateway of the account is hidden."
   },
   "app.platformServiceAccounts.gateways.loadError": {
-    "defaultMessage": "Could not load the gateways",
+    "defaultMessage": "Couldn't load the gateways",
     "description": "Title of the inline alert when gateways fail to load."
   },
   "app.platformServiceAccounts.gateways.loading": {
@@ -6528,19 +6548,19 @@
     "description": "Accessible name of the Gateways tab refresh control."
   },
   "app.platformServiceAccounts.gateways.soleOwnerBody": {
-    "defaultMessage": "It cannot be deleted until each of these gateways has another owner or is deleted.",
+    "defaultMessage": "It can't be deleted until each of these gateways has another owner or is deleted.",
     "description": "Body of the info alert about sole gateway ownership."
   },
   "app.platformServiceAccounts.gateways.soleOwnerHidden": {
-    "defaultMessage": "{count, plural, one {You cannot view # of these gateways.} other {You cannot view # of these gateways.}}",
+    "defaultMessage": "{count, plural, one {You can't view # of these gateways.} other {You can't view # of these gateways.}}",
     "description": "Number of solely owned gateways the user cannot view."
   },
   "app.platformServiceAccounts.gateways.soleOwnerLoadError": {
-    "defaultMessage": "Could not check whether {accountName} is the only owner of a gateway",
+    "defaultMessage": "Couldn't check whether {accountName} is the only owner of a gateway",
     "description": "Title of the inline warning when the sole-owner gateway check fails."
   },
   "app.platformServiceAccounts.gateways.soleOwnerLoadErrorBody": {
-    "defaultMessage": "Retry to see whether any gateway depends on this account as its only owner. Delete runs this check again and does not continue until it succeeds.",
+    "defaultMessage": "Retry to see whether any gateway depends on this account as its only owner. Delete runs this check again and doesn't continue until it succeeds.",
     "description": "Body of the inline warning when the sole-owner gateway check fails."
   },
   "app.platformServiceAccounts.gateways.soleOwnerTitle": {
@@ -6656,11 +6676,11 @@
     "description": "Intro text of the collection page. The link opens the gateway list, where each gateway has a Service accounts tab."
   },
   "app.platformServiceAccounts.list.loadErrorBody": {
-    "defaultMessage": "Your platform service accounts are not affected. Try again in a moment.",
+    "defaultMessage": "Your platform service accounts aren't affected. Try again in a moment.",
     "description": "Body of the inline alert when the list request fails."
   },
   "app.platformServiceAccounts.list.loadErrorTitle": {
-    "defaultMessage": "Platform service accounts could not be loaded",
+    "defaultMessage": "Couldn't load platform service accounts",
     "description": "Title of the inline alert when the list request fails."
   },
   "app.platformServiceAccounts.list.loading": {
@@ -6720,7 +6740,7 @@
     "description": "Primary navigation entry for platform service accounts."
   },
   "app.platformServiceAccounts.owners.addError": {
-    "defaultMessage": "Could not add the owner. Try again.",
+    "defaultMessage": "Couldn't add the owner. Try again.",
     "description": "Error for any other Add owner failure."
   },
   "app.platformServiceAccounts.owners.addOwner": {
@@ -6772,7 +6792,7 @@
     "description": "Accessible name of the control that clears the search."
   },
   "app.platformServiceAccounts.owners.directoryError": {
-    "defaultMessage": "Could not search the directory",
+    "defaultMessage": "Couldn't search the directory",
     "description": "Alert title when the directory search fails."
   },
   "app.platformServiceAccounts.owners.directoryLoading": {
@@ -6784,7 +6804,7 @@
     "description": "Typeahead option shown when the search finds nobody."
   },
   "app.platformServiceAccounts.owners.directoryUnavailable": {
-    "defaultMessage": "The directory is not available. Try again later.",
+    "defaultMessage": "The directory isn't available. Try again later.",
     "description": "Error when the directory service is not available."
   },
   "app.platformServiceAccounts.owners.lastOwnerAlertBody": {
@@ -6804,7 +6824,7 @@
     "description": "Reason Remove owner is disabled for the last owner."
   },
   "app.platformServiceAccounts.owners.loadError": {
-    "defaultMessage": "Could not load the owners",
+    "defaultMessage": "Couldn't load the owners",
     "description": "Title of the inline alert when owners fail to load."
   },
   "app.platformServiceAccounts.owners.loading": {
@@ -6824,7 +6844,7 @@
     "description": "Reason Add owner is disabled at the owner maximum."
   },
   "app.platformServiceAccounts.owners.personHelp": {
-    "defaultMessage": "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning it gives no access to its gateways. Service accounts cannot be owners.",
+    "defaultMessage": "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning it gives no access to its gateways. Service accounts can't be owners.",
     "description": "Helper text of the person field."
   },
   "app.platformServiceAccounts.owners.personLabel": {
@@ -6840,11 +6860,11 @@
     "description": "Accessible name of the Owners tab refresh control."
   },
   "app.platformServiceAccounts.owners.removeBody": {
-    "defaultMessage": "{personName} will no longer be able to manage {accountName}. The account itself and its gateway access do not change.",
+    "defaultMessage": "{personName} will no longer be able to manage {accountName}. The account itself and its gateway access don't change.",
     "description": "Body of the Remove owner confirmation."
   },
   "app.platformServiceAccounts.owners.removeError": {
-    "defaultMessage": "Could not remove the owner. Try again.",
+    "defaultMessage": "Couldn't remove the owner. Try again.",
     "description": "Error for any other Remove owner failure."
   },
   "app.platformServiceAccounts.owners.removeOwner": {
@@ -6852,7 +6872,7 @@
     "description": "Row action and confirm action that removes an owner."
   },
   "app.platformServiceAccounts.owners.removeSelfBody": {
-    "defaultMessage": "You are removing your own ability to manage {accountName}. The account itself and its gateway access do not change.",
+    "defaultMessage": "You are removing your own ability to manage {accountName}. The account itself and its gateway access don't change.",
     "description": "Warning of the Remove owner confirmation for oneself."
   },
   "app.platformServiceAccounts.owners.removeSelfLeavesList": {
@@ -6892,7 +6912,7 @@
     "description": "Accessible name of an owner row action menu."
   },
   "app.platformServiceAccounts.owners.serviceAccountCannotOwn": {
-    "defaultMessage": "Service accounts cannot be owners.",
+    "defaultMessage": "Service accounts can't be owners.",
     "description": "Error when the selected person is a service account."
   },
   "app.platformServiceAccounts.owners.submitAdd": {
@@ -6936,7 +6956,7 @@
     "description": "Reason Edit and Delete are disabled for a repository-managed account."
   },
   "app.platformServiceAccounts.repository.managedRefusal": {
-    "defaultMessage": "This account is managed by its repository, so this change is not allowed here. Change it in the repository declaration.",
+    "defaultMessage": "This account is managed by its repository, so this change isn't allowed here. Change it in the repository declaration.",
     "description": "Message when the API returns 409 service_account_managed_by_repository."
   },
   "app.platformServiceAccounts.repository.noSecretReason": {
@@ -7044,11 +7064,11 @@
     "description": "First paragraph of the enforcement explanation."
   },
   "app.policy.howEnforcementWorksWho": {
-    "defaultMessage": "A policy is enforced when platform enforcement or the policy itself is set to Enforced. Platform policy administrators manage both.",
+    "defaultMessage": "A policy is enforced when platform enforcement or the policy itself is set to Enforced. Platform administrators with the platform-policy:admin role manage both.",
     "description": "Second paragraph of the enforcement explanation."
   },
   "app.policy.messageForUsers": {
-    "defaultMessage": "Message for users",
+    "defaultMessage": "Message for gateway members",
     "description": "Heading for the policy userMessage."
   },
   "app.policy.mode.auditOnly": {
@@ -7096,7 +7116,7 @@
     "description": "Name of the mode set on the policy itself."
   },
   "app.policy.reason.cannotEnforce": {
-    "defaultMessage": "Cannot enforce",
+    "defaultMessage": "Can't enforce",
     "description": "Reason shown when the gateway cannot enforce the policy (unsupported)."
   },
   "app.policy.reason.platformEnforced": {
@@ -7148,7 +7168,7 @@
     "description": "Accessible label for the session loading spinner."
   },
   "app.session.unavailable.body": {
-    "defaultMessage": "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+    "defaultMessage": "HyperShell can't verify your session right now. The console retries automatically, or you can retry now.",
     "description": "Recovery guidance shown when the BFF session store is temporarily unavailable."
   },
   "app.session.unavailable.retry": {
@@ -7204,7 +7224,7 @@
     "description": "Accessible name of the terminal command input."
   },
   "app.terminal.input.notReady": {
-    "defaultMessage": "hsctl is not ready to run commands.",
+    "defaultMessage": "hsctl isn't ready to run commands.",
     "description": "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded."
   },
   "app.terminal.log.droppedLines": {
@@ -7252,11 +7272,11 @@
     "description": "Shown when the hsctl runtime fails while running a command."
   },
   "app.terminal.notice.sessionExpired": {
-    "defaultMessage": "Your console session expired. <link>Sign in again</link>.",
+    "defaultMessage": "Your console session expired. <link>Log in again</link>.",
     "description": "Shown after a terminal command fails because the console session expired. The link opens sign-in and returns to this page."
   },
   "app.terminal.notice.shellOperators": {
-    "defaultMessage": "Shell operators are not supported. Pipes, redirection, ;, &, $( and backticks only work in a local terminal.",
+    "defaultMessage": "Shell operators aren't supported. Pipes, redirection, ;, &, $( and backticks only work in a local terminal.",
     "description": "Shown when an input line contains shell operators, which the browser terminal never runs."
   },
   "app.terminal.panel.close": {
@@ -7280,7 +7300,7 @@
     "description": "Body of the error shown when the hsctl runtime fails to load."
   },
   "app.terminal.runtime.loadFailed.title": {
-    "defaultMessage": "hsctl could not be loaded",
+    "defaultMessage": "Couldn't load hsctl",
     "description": "Title of the error shown when the hsctl runtime fails to load."
   },
   "app.terminal.runtime.loading": {
@@ -7296,7 +7316,7 @@
     "description": "Button that tries to load the hsctl runtime again."
   },
   "app.terminal.runtime.unavailable.body": {
-    "defaultMessage": "This console build does not include the browser hsctl runtime. Use hsctl in a local terminal.",
+    "defaultMessage": "This console build doesn't include the browser hsctl runtime. Use hsctl in a local terminal.",
     "description": "Body of the error shown when the console was built without the hsctl runtime."
   },
   "app.terminal.session.checking": {
@@ -7312,11 +7332,11 @@
     "description": "Action in the terminal drawer that cancels the running command while the console session cannot be checked."
   },
   "app.terminal.session.unavailable.title": {
-    "defaultMessage": "Your console session cannot be checked right now",
+    "defaultMessage": "Your console session can't be checked right now",
     "description": "Title shown in the terminal drawer while the console session store is temporarily unavailable."
   },
   "app.terminal.signIn": {
-    "defaultMessage": "Sign in to use the hsctl terminal",
+    "defaultMessage": "Log in to use the hsctl terminal",
     "description": "Link shown in the terminal drawer to a signed-out reader. It opens the console sign-in page and returns here."
   },
   "app.terminal.status.cancelled": {

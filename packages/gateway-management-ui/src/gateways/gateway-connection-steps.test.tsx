@@ -259,9 +259,7 @@ describe("GatewayConnectionSteps", () => {
 
     await user.click(getStepToggle("Add this gateway"));
 
-    expect(
-      screen.getByText("Waiting for gateway provisioning..."),
-    ).toBeTruthy();
+    expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
     expect(
       screen.queryByRole("button", {
         name: "Copy command for step 2, Add this gateway",
@@ -282,9 +280,7 @@ describe("GatewayConnectionSteps", () => {
 
     for (const { number, title } of gatewayDependentSteps) {
       await user.click(getStepToggle(title));
-      expect(
-        screen.getByText("Waiting for gateway provisioning..."),
-      ).toBeTruthy();
+      expect(screen.getByText("Waiting for gateway provisioning")).toBeTruthy();
       expect(
         screen.queryByRole("button", {
           name: `Copy command for step ${String(number)}, ${title}`,

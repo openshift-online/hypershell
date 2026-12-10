@@ -14,7 +14,7 @@ const announcementMessages = defineMessages({
   body: {
     id: "app.homepage.announcement.example.body",
     defaultMessage:
-      "HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT while we upgrade the platform.",
+      "HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT during a platform upgrade.",
     description: "Body of the example homepage announcement.",
   },
 });

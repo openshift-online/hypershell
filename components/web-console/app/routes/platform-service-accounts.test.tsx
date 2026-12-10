@@ -84,7 +84,7 @@ describe("platform service account routes", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "You cannot use platform service accounts",
+        name: "You can't use platform service accounts",
       }),
     ).toBeTruthy();
     expect(
@@ -104,7 +104,7 @@ describe("platform service account routes", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "You cannot use platform service accounts",
+        name: "You can't use platform service accounts",
       }),
     ).toBeTruthy();
     expect(operations.getPlatformServiceAccount).not.toHaveBeenCalled();
@@ -124,7 +124,7 @@ describe("platform service account routes", () => {
     });
     expect(
       screen.queryByRole("heading", {
-        name: "You cannot use platform service accounts",
+        name: "You can't use platform service accounts",
       }),
     ).toBeNull();
   });

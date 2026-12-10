@@ -191,11 +191,11 @@ describe("ServiceAccountEditDialog", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(
-      await screen.findByText("The requested role is not permitted"),
+      await screen.findByText("The requested role isn't permitted"),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "A service account is capped by its creator's current gateway role, so this account cannot receive that role.",
+        "A service account is capped by its creator's current gateway role, so this account can't receive that role.",
       ),
     ).toBeTruthy();
   });

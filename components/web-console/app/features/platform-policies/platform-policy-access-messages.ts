@@ -9,20 +9,20 @@ export const platformPolicyAccessMessages = defineMessages({
   },
   notAuthorizedTitle: {
     id: "app.platformPolicies.access.notAuthorizedTitle",
-    defaultMessage: "You do not have access to platform policies",
+    defaultMessage: "You don't have access to platform policies",
     description:
       "Title of the not-authorized state on a platform policy admin route.",
   },
   notAuthorizedBody: {
     id: "app.platformPolicies.access.notAuthorizedBody",
     defaultMessage:
-      "Platform policies are managed by platform policy administrators. Ask a platform administrator for the platform-policy:admin role.",
+      "Managing platform policies requires the platform-policy:admin role. Ask a platform administrator for it.",
     description:
       "Body of the not-authorized state on a platform policy admin route.",
   },
   accessErrorTitle: {
     id: "app.platformPolicies.access.errorTitle",
-    defaultMessage: "Could not check your access",
+    defaultMessage: "Couldn't check your access",
     description: "Title when the access check failed for another reason.",
   },
   retry: {
