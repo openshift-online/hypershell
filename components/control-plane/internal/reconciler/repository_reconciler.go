@@ -509,6 +509,10 @@ func (r *RepositoryReconciler) recordRevision(repoID, rev, key string) {
 // PlatformServiceAccount state, and reconcile lock) for repoID when the Repository
 // is deleted, so no map grows without bound.
 func (r *RepositoryReconciler) forget(repoID string) {
+	// Wait for an in-flight pass of the Repository, so it cannot re-add the
+	// entries after they are dropped.
+	unlock := r.lockRepository(repoID)
+	defer unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.lastRevision, repoID)

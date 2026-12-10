@@ -8,9 +8,11 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -32,6 +34,7 @@ const (
 	psaReasonInvalidManifest      = "invalid_manifest"
 	psaReasonInvalidContent       = "invalid_content"
 	psaReasonNotDefaultBranchRoot = "not_default_branch_root"
+	psaReasonURLNotUnique         = "repository_url_not_unique"
 	psaReasonPruneRefused         = "prune_refused"
 
 	psaMaxOwners      = 20
@@ -84,13 +87,21 @@ func formatPSAStatus(reports []psaReport) string {
 	})
 	lines := make([]string, 0, len(sorted))
 	for _, rep := range sorted {
-		lines = append(lines, fmt.Sprintf("%s/%s: %s: %s", psaKind, rep.Name, rep.Reason, singleLine(rep.Detail)))
+		lines = append(lines, fmt.Sprintf("%s/%s: %s: %s", psaKind, singleLine(rep.Name), rep.Reason, singleLine(rep.Detail)))
 	}
 	return strings.Join(lines, "\n")
 }
 
-// singleLine collapses all whitespace runs, line breaks included, to one space.
+// singleLine collapses all whitespace runs, line breaks included, to one space
+// and drops every other control character, so a repository-authored name or
+// field cannot add a status line or a terminal escape sequence.
 func singleLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
 	return strings.Join(strings.Fields(s), " ")
 }
 
@@ -185,6 +196,9 @@ func onlyKeys(prefix string, m map[string]interface{}, allowed ...string) error 
 	return nil
 }
 
+// optionalString reads an optional string field. An empty value is unset, as
+// the API server stores it, so an unchanged declaration compares equal to the
+// stored account and makes no write.
 func optionalString(m map[string]interface{}, key, field string) (*string, error) {
 	raw, ok := m[key]
 	if !ok || raw == nil {
@@ -193,6 +207,9 @@ func optionalString(m map[string]interface{}, key, field string) (*string, error
 	v, ok := raw.(string)
 	if !ok {
 		return nil, manifestProblemf("%s must be a string", field)
+	}
+	if v == "" {
+		return nil, nil
 	}
 	return &v, nil
 }
@@ -488,6 +505,23 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 		return res
 	}
 
+	// Refusal 5: while another Repository has the same normalized url, no
+	// account of this Repository is created, changed, or pruned. The check runs
+	// here as well as in the API server, so an unchanged declaration, which
+	// makes no write, is still reported.
+	shared, err := r.repositoryURLShared(ctx, repo)
+	if err != nil {
+		res.errs = append(res.errs, err)
+		return res
+	}
+	if shared {
+		for _, doc := range docs {
+			res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: psaReasonURLNotUnique,
+				Detail: fmt.Sprintf("platform service account %q: another repository has the same url as this repository", doc.Name)})
+		}
+		return res
+	}
+
 	ownedByName := make(map[string]*pb.PlatformServiceAccount, len(owned))
 	for _, account := range owned {
 		ownedByName[account.GetName()] = account
@@ -555,8 +589,9 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 		}
 		if reason, _, refused := psaRefusal(err); refused && reason == psaReasonPruneRefused {
 			// A refused prune stops CI from acting as the account; an account
-			// that is already disabled is not disabled again (PLAT-PSA-27, Prune).
-			if account.GetStatus() != psaStatusDisabled {
+			// that is already disabled, or whose disable is recorded and still
+			// converging, is not disabled again (PLAT-PSA-27, Prune).
+			if account.GetStatus() != psaStatusDisabled && account.GetDisabledAt() == nil {
 				if derr := w.DisablePlatformServiceAccount(ctx, repoID, account.GetId()); derr != nil {
 					res.collect(name, "disable after refused prune", derr)
 				}
@@ -565,6 +600,22 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 		res.collect(name, "prune", err)
 	}
 	return res
+}
+
+// repositoryURLShared reports whether another registered Repository has the
+// same normalized url as repo (PLAT-DATA-10), compared as the API server does.
+func (r *RepositoryReconciler) repositoryURLShared(ctx context.Context, repo *pb.Repository) (bool, error) {
+	all, err := r.listRepositories(ctx)
+	if err != nil {
+		return false, fmt.Errorf("check repository url uniqueness: %w", err)
+	}
+	key := repourl.Key(repo.GetUrl())
+	for _, other := range all {
+		if other.GetMetadata().GetId() != repo.GetMetadata().GetId() && repourl.Key(other.GetUrl()) == key {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // collect records err of the named account as a report when it is an import

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
 
@@ -534,6 +535,70 @@ func TestPSAImport_RefusedPruneRetriedWithoutSecondDisable(t *testing.T) {
 	}
 	if h.repo.GetStatus() != "" {
 		t.Errorf("status = %q, want empty after the prune succeeded", h.repo.GetStatus())
+	}
+}
+
+// Refusal 5 is reported for an unchanged declaration too, and while it holds no
+// account of the Repository is written or pruned.
+// Verifies: PLAT-PSA-27
+func TestPSAImport_RepositoryURLNotUnique(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
+	h.pass()
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("setup: fullsend-hosted was not imported")
+	}
+	h.writer.seed("r1", "old-bot", "ready")
+	h.repos.repos = []*pb.Repository{h.repo, {Metadata: &pb.ObjectReference{Id: "r2"}, Url: "https://GitHub.com/openshift-online/hypershell.git"}}
+	if err := h.r.reconcileRepository(context.Background(), h.repo, true); err != nil {
+		t.Fatalf("reconcile error = %v", err)
+	}
+	h.repo.Status = h.repos.statusWrites[len(h.repos.statusWrites)-1].Status
+	want := `PlatformServiceAccount/fullsend-hosted: repository_url_not_unique: platform service account "fullsend-hosted": another repository has the same url as this repository`
+	if h.repo.GetStatus() != want {
+		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
+	}
+	if len(h.writer.updates) != 0 || len(h.writer.deletes) != 0 || len(h.writer.disables) != 0 {
+		t.Errorf("updates = %v deletes = %v disables = %v, want no write while the url is shared", h.writer.updates, h.writer.deletes, h.writer.disables)
+	}
+}
+
+// An empty optional field is unset, as the API server stores it, so a re-run
+// makes no update.
+// Verifies: PLAT-PSA-27.01
+func TestPSAImport_EmptyOptionalFieldMakesNoUpdate(t *testing.T) {
+	h := newPSAHarness(t, strings.Replace(psaManifest("fullsend-hosted", "jsell-rh"), "  name: fullsend-hosted\n", "  name: fullsend-hosted\n  description: \"\"\n", 1))
+	h.pass()
+	if account := h.writer.byName("fullsend-hosted"); account == nil || account.Description != nil {
+		t.Fatalf("account = %+v, want it created with no description", account)
+	}
+	if err := h.r.reconcileRepository(context.Background(), h.repo, true); err != nil {
+		t.Fatalf("forced reconcile error = %v", err)
+	}
+	if len(h.writer.updates) != 0 {
+		t.Errorf("updates = %v, want none", h.writer.updates)
+	}
+}
+
+// A repository-authored name cannot add a status line or a control character.
+// Verifies: PLAT-PSA-27
+func TestFormatPSAStatus_OneLinePerReport(t *testing.T) {
+	got := formatPSAStatus([]psaReport{{Name: "bad\nPlatformServiceAccount/x", Reason: "invalid_manifest", Detail: "key \x1b[31mred"}})
+	want := "PlatformServiceAccount/bad PlatformServiceAccount/x: invalid_manifest: key [31mred"
+	if got != want {
+		t.Errorf("formatPSAStatus() = %q, want %q", got, want)
+	}
+}
+
+// A refused prune of an account whose disable is recorded but still converging
+// (status degraded, disabled_at set) does not call the disable again.
+// Verifies: PLAT-PSA-27.16
+func TestPSAImport_RefusedPruneSkipsRecordedDisable(t *testing.T) {
+	h := newPSAHarness(t, psaSandboxTemplate)
+	h.writer.seed("r1", "fullsend-hosted", "degraded").DisabledAt = timestamppb.Now()
+	h.writer.deleteErr["fullsend-hosted"] = refusal(codes.FailedPrecondition, "prune_refused", "only owner of fs-123")
+	h.pass()
+	if len(h.writer.disables) != 0 {
+		t.Errorf("disables = %v, want none for an account with disabled_at set", h.writer.disables)
 	}
 }
 
