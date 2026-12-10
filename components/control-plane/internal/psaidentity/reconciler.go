@@ -448,6 +448,14 @@ func (r *Reconciler) ensure(ctx context.Context, account *pb.ImportedPlatformSer
 	r.mu.Lock()
 	delete(r.orphanSince, key{AccountID: account.GetId()})
 	r.mu.Unlock()
+	if r.guard != nil {
+		if _, known := r.guard.knownOrRefresh(ctx); !known {
+			// The namespace self-check has not completed: converge nothing and
+			// report nothing; the account retries with backoff, and each retry
+			// may run the check again.
+			return errors.New("the namespace self-check has not completed")
+		}
+	}
 	enabled := account.GetDisabledAt() == nil
 	result, err := r.identity.Ensure(ctx, Account{ID: account.GetId(), Enabled: enabled})
 	var condition *pb.PlatformServiceAccountCondition
@@ -466,12 +474,7 @@ func (r *Reconciler) ensure(ctx context.Context, account *pb.ImportedPlatformSer
 		return err
 	}
 	if r.guard != nil && condition.GetReason() != ReasonNamespaceMissing {
-		drift, known := r.guard.state()
-		switch {
-		case !known:
-			// The namespace self-check has not completed: no account is Ready.
-			return errors.Join(errors.New("the namespace self-check has not completed"), err)
-		case !drift.OK():
+		if drift, _ := r.guard.state(); !drift.OK() {
 			condition = newCondition("False", drift.Reason, drift.Message, account.GetGeneration())
 		}
 	}

@@ -113,10 +113,10 @@ func validateReport(report IdentityReport) error {
 		return status.Error(codes.InvalidArgument, "condition reason is required")
 	}
 	if len(report.Condition.Reason) > maxReportReasonLength {
-		return status.Errorf(codes.InvalidArgument, "condition reason is longer than %d characters", maxReportReasonLength)
+		return status.Errorf(codes.InvalidArgument, "condition reason is longer than %d bytes", maxReportReasonLength)
 	}
 	if len(report.Condition.Message) > maxReportMessageLength {
-		return status.Errorf(codes.InvalidArgument, "condition message is longer than %d characters", maxReportMessageLength)
+		return status.Errorf(codes.InvalidArgument, "condition message is longer than %d bytes", maxReportMessageLength)
 	}
 	if report.Condition.ObservedGeneration < 0 {
 		return status.Error(codes.InvalidArgument, "condition observed_generation must not be negative")

@@ -439,13 +439,18 @@ func main() {
 			slog.InfoContext(ctx, "Platform service-account identity reconciler enabled (leader only)",
 				"namespace", cfg.PlatformServiceAccountNamespace, "lease", psaidentity.LeaseName,
 				"resync_interval", cfg.PlatformServiceAccountResyncInterval)
-		} else {
+		} else if serviceAccountProvider != nil && cfg.PlatformServiceAccountNamespace == "" {
+			// Only a control plane that holds the Keycloak administrator
+			// credential reports NotConfigured; the reporter never replaces a
+			// condition that the hub reconciler wrote.
 			reporter := &psaidentity.NotConfiguredReporter{API: identityAPI, Resync: cfg.PlatformServiceAccountResyncInterval}
 			supervise("platform service-account identity NotConfigured reporter", func(ctx context.Context) error {
 				reporter.Run(ctx)
 				return nil
 			})
-			slog.InfoContext(ctx, "Platform service-account identity reconciler disabled; imported accounts report NotConfigured",
+			slog.InfoContext(ctx, "Platform service-account identity reconciler disabled; imported accounts report NotConfigured")
+		} else {
+			slog.InfoContext(ctx, "Platform service-account identity reconciler disabled: no Keycloak administrator client or no in-cluster Kubernetes client",
 				"namespace_set", cfg.PlatformServiceAccountNamespace != "")
 		}
 		platformProvisionerServer := serviceaccountprovisioner.NewPlatformServer(serviceAccountProvider, platformOptions...)

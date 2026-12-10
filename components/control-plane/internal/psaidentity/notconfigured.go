@@ -19,7 +19,10 @@ const NotConfiguredMessage = "the account identity is not configured: " + Namesp
 // for every imported account when the account namespace is unset (#1294
 // Decision 25). It makes no Keycloak or Kubernetes call and writes only the
 // condition, only when it differs, so it needs no leader election: every
-// replica writes the same value.
+// replica writes the same value. It never replaces a condition with another
+// reason: that condition comes from a control plane that has the namespace
+// setting (the hub), and replacing it would make the two writers flip the
+// condition forever.
 type NotConfiguredReporter struct {
 	API    IdentityAPI
 	Resync time.Duration
@@ -124,7 +127,7 @@ func (n *NotConfiguredReporter) report(ctx context.Context, account *pb.Imported
 		return nil
 	}
 	condition := newCondition("False", ReasonNotConfigured, NotConfiguredMessage, account.GetGeneration())
-	if !conditionChanged(account, condition) {
+	if !conditionChanged(account, condition) || ownedByAnotherWriter(account) {
 		return nil
 	}
 	if _, err := n.API.ReportPlatformServiceAccountIdentity(ctx, &pb.ReportPlatformServiceAccountIdentityRequest{
@@ -133,4 +136,15 @@ func (n *NotConfiguredReporter) report(ctx context.Context, account *pb.Imported
 		return fmt.Errorf("report NotConfigured for %s: %w", account.GetId(), err)
 	}
 	return nil
+}
+
+// ownedByAnotherWriter reports whether the account carries an IdentityReady
+// condition with a reason other than NotConfigured.
+func ownedByAnotherWriter(account *pb.ImportedPlatformServiceAccount) bool {
+	for _, c := range account.GetConditions() {
+		if c.GetType() == ConditionType {
+			return c.GetReason() != ReasonNotConfigured
+		}
+	}
+	return false
 }

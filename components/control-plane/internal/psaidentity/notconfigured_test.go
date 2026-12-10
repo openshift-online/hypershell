@@ -80,3 +80,23 @@ func TestNotConfiguredReporterCollectsFailures(t *testing.T) {
 		t.Fatal("a failed list must be returned")
 	}
 }
+
+// The reporter never replaces a condition that a control plane with the
+// namespace setting wrote, so a spoke and the hub cannot flip it forever.
+// Verifies: PLAT-PSA-29.20
+func TestNotConfiguredReporterKeepsTheHubCondition(t *testing.T) {
+	ready := account(testID, 1)
+	ready.Conditions = []*pb.PlatformServiceAccountCondition{newCondition("True", ReasonReady, "match", 1)}
+	stale := account("Stale", 2)
+	stale.Conditions = []*pb.PlatformServiceAccountCondition{newCondition("False", ReasonNotConfigured, NotConfiguredMessage, 1)}
+	api := newFakeAPI(ready, stale)
+	if err := (&NotConfiguredReporter{API: api}).Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastCondition(t, api, testID).GetReason(); got != ReasonReady {
+		t.Fatalf("hub condition replaced by %s", got)
+	}
+	if got := lastCondition(t, api, "Stale").GetObservedGeneration(); got != 2 {
+		t.Fatalf("NotConfigured observed generation = %d, want 2", got)
+	}
+}

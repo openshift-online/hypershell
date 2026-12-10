@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -340,5 +341,29 @@ func TestEvaluateRulesWildcards(t *testing.T) {
 	}
 	if got := EvaluateRules(authorizationv1.SubjectRulesReviewStatus{ResourceRules: exactRules(), Incomplete: true}); len(got) == 0 {
 		t.Fatal("an incomplete review must fail closed")
+	}
+}
+
+// A failed first self-check is retried by the account retries, not only by
+// the next full pass, and no account converges while the state is unknown.
+// Verifies: PLAT-PSA-29.19
+func TestFailedFirstSelfCheckIsRetriedBeforeTheNextPass(t *testing.T) {
+	h := newHarness(t, true, []runtime.Object{quota("0"), denyAll()}, account(testID, 1))
+	state := &rbacState{rules: exactRules(), allowed: map[string]bool{}, rulesErr: errors.New("apiserver unavailable")}
+	installRBAC(h.kube, state)
+	h.r.guard = &namespaceGuard{checker: &NamespaceChecker{Kube: h.kube, Namespace: testNamespace}, logger: slog.Default(), retryAfter: time.Nanosecond}
+	h.pass()
+	if indexOf(h.kc.Calls(), "converge:") >= 0 || h.sa(testID) != nil {
+		t.Fatal("the account converged before the first complete self-check")
+	}
+	state.mu.Lock()
+	state.rulesErr = nil
+	state.mu.Unlock()
+	// One account retry, without a full pass.
+	if _, err := h.r.reconcileKey(h.ctx, key{AccountID: testID}); err != nil {
+		t.Fatal(err)
+	}
+	if c := lastCondition(t, h.api, testID); c.GetReason() != ReasonReady {
+		t.Fatalf("condition = %s, want Ready", c.GetReason())
 	}
 }

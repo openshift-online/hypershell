@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -329,11 +330,44 @@ type namespaceGuard struct {
 	known   bool
 	result  DriftResult
 	logger  *slog.Logger
+	// lastTry is when a check last started; retryAfter throttles the checks
+	// that knownOrRefresh runs before the first complete check.
+	lastTry    time.Time
+	retryAfter time.Duration
+	refreshMu  sync.Mutex
+}
+
+// knownOrRefresh returns the last complete result. Before the first complete
+// check it runs the check again, at most once per retry interval, so a failed
+// check at start does not wait for the next full pass.
+func (g *namespaceGuard) knownOrRefresh(ctx context.Context) (DriftResult, bool) {
+	if result, known := g.state(); known {
+		return result, true
+	}
+	g.refreshMu.Lock()
+	defer g.refreshMu.Unlock()
+	if result, known := g.state(); known {
+		return result, true
+	}
+	g.mu.Lock()
+	retry := g.retryAfter
+	if retry == 0 {
+		retry = 5 * time.Second
+	}
+	due := time.Since(g.lastTry) >= retry
+	g.mu.Unlock()
+	if due {
+		g.refresh(ctx)
+	}
+	return g.state()
 }
 
 // refresh runs the check. A failed check keeps the last result (STD-RCON-08).
 // It returns true when the result changed.
 func (g *namespaceGuard) refresh(ctx context.Context) bool {
+	g.mu.Lock()
+	g.lastTry = time.Now()
+	g.mu.Unlock()
 	result, err := g.checker.Check(ctx)
 	if err != nil {
 		g.logger.WarnContext(ctx, "Platform service-account namespace self-check failed; keeping the last result", "error", err)
