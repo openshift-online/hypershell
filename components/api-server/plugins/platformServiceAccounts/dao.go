@@ -71,6 +71,12 @@ type Dao interface {
 	// with a nil error when the user was not an owner; lastOwner is true when
 	// the removal was refused.
 	RemoveOwner(ctx context.Context, accountID, userID string) (removed bool, lastOwner bool, err error)
+	// FederatedCredentials returns the federated credentials of the accounts
+	// keyed by account ID, each ordered by name, in one query (PLAT-PSA-24).
+	FederatedCredentials(ctx context.Context, accountIDs ...string) (map[string][]FederatedCredential, error)
+	// RepositoryURLs returns the url of each non-deleted Repository among
+	// repositoryIDs, keyed by ID, in one query (PLAT-PSA-24).
+	RepositoryURLs(ctx context.Context, repositoryIDs ...string) (map[string]string, error)
 }
 
 type sqlDao struct{ sessionFactory *db.SessionFactory }
@@ -394,4 +400,12 @@ func (d *sqlDao) RemoveOwner(ctx context.Context, accountID, userID string) (boo
 		return false, false, err
 	}
 	return false, isOwner, nil
+}
+
+func (d *sqlDao) FederatedCredentials(ctx context.Context, accountIDs ...string) (map[string][]FederatedCredential, error) {
+	return loadFederatedCredentials(d.session(ctx), accountIDs...)
+}
+
+func (d *sqlDao) RepositoryURLs(ctx context.Context, repositoryIDs ...string) (map[string]string, error) {
+	return loadRepositoryURLs(d.session(ctx), repositoryIDs...)
 }

@@ -13,7 +13,7 @@ type itemResponse struct {
 	CostCenter        *string    `json:"cost_center"`
 	Status            string     `json:"status"`
 	UserID            *string    `json:"user_id"`
-	CreatedByUserID   string     `json:"created_by_user_id"`
+	CreatedByUserID   *string    `json:"created_by_user_id"`
 	ClientID          string     `json:"client_id"`
 	Subject           string     `json:"subject"`
 	SecretGeneratedAt *time.Time `json:"secret_generated_at"`
@@ -21,6 +21,12 @@ type itemResponse struct {
 	LastError         *string    `json:"last_error"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
+	// FederatedCredentials is always present: the credentials of an imported
+	// account ordered by name, and empty for a REST-created account
+	// (PLAT-PSA-24).
+	FederatedCredentials []federatedCredentialResponse `json:"federated_credentials"`
+	RepositoryID         *string                       `json:"repository_id"`
+	RepositoryURL        *string                       `json:"repository_url"`
 	// Owners is present on list items and on the single-account response
 	// (PLAT-PSA-20) and omitted from the other responses.
 	Owners *[]ownerResponse `json:"owners,omitempty"`
@@ -33,9 +39,30 @@ type secretResponse struct {
 	Credential Credential `json:"credential"`
 }
 
+// getResponse is the single-account response. An imported account has no
+// client credentials, so its response has no connection object
+// (PLAT-PSA-24).
 type getResponse struct {
 	itemResponse
-	Connection Connection `json:"connection"`
+	Connection *Connection `json:"connection,omitempty"`
+}
+
+// federatedCredentialResponse is one federated credential (PLAT-PSA-24). It
+// carries no CI token and no secret.
+type federatedCredentialResponse struct {
+	Name     string                   `json:"name"`
+	Provider string                   `json:"provider"`
+	Subject  federatedSubjectResponse `json:"subject"`
+}
+
+// federatedSubjectResponse has only the claim matcher keys that are set.
+type federatedSubjectResponse struct {
+	Repository   *string `json:"repository,omitempty"`
+	ProjectPath  *string `json:"project_path,omitempty"`
+	Ref          *string `json:"ref,omitempty"`
+	Environment  *string `json:"environment,omitempty"`
+	WorkflowRef  *string `json:"workflow_ref,omitempty"`
+	RefProtected *bool   `json:"ref_protected,omitempty"`
 }
 
 type listResponse struct {
@@ -95,7 +122,47 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 		ClientID: account.KeycloakClientID, Subject: account.Subject,
 		SecretGeneratedAt: account.SecretGeneratedAt, DisabledAt: account.DisabledAt, LastError: account.LastError,
 		CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt,
+		FederatedCredentials: presentFederatedCredentials(account.FederatedCredentials),
+		RepositoryID:         account.RepositoryID, RepositoryURL: account.RepositoryURL,
 	}
+}
+
+// presentFederatedCredentials keeps the order the reader loaded (by name) and
+// never returns more than the credential maximum (STD-API-01).
+func presentFederatedCredentials(credentials []FederatedCredential) []federatedCredentialResponse {
+	if len(credentials) > maxFederatedCredentials {
+		credentials = credentials[:maxFederatedCredentials]
+	}
+	result := make([]federatedCredentialResponse, 0, len(credentials))
+	for i := range credentials {
+		c := &credentials[i]
+		result = append(result, federatedCredentialResponse{
+			Name: c.Name, Provider: c.ProviderName,
+			Subject: federatedSubjectResponse{
+				Repository: nonEmpty(c.SubjectRepository), ProjectPath: nonEmpty(c.SubjectProjectPath),
+				Ref: nonEmpty(c.SubjectRef), Environment: nonEmpty(c.SubjectEnvironment),
+				WorkflowRef: nonEmpty(c.SubjectWorkflowRef), RefProtected: c.SubjectRefProtected,
+			},
+		})
+	}
+	return result
+}
+
+func nonEmpty(value *string) *string {
+	if value == nil || *value == "" {
+		return nil
+	}
+	return value
+}
+
+// presentGet is the single-account response: owners, federated credentials,
+// and the connection object of a REST-created account.
+func presentGet(account *PlatformServiceAccount, connection Connection) getResponse {
+	response := getResponse{itemResponse: presentItemWithOwners(account)}
+	if !account.IsImported() {
+		response.Connection = &connection
+	}
+	return response
 }
 
 // presentItemWithOwners is presentItem plus the owners array of list items

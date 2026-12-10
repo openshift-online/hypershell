@@ -10,7 +10,10 @@ Name | Type | Description | Notes
 **CostCenter** | Pointer to **NullableString** |  | [optional]
 **Status** | **string** |  |
 **UserId** | Pointer to **NullableString** | The HyperShell user that represents this account in role bindings and gateway ownership | [optional]
-**CreatedByUserId** | **string** |  |
+**CreatedByUserId** | **NullableString** | The user who created the account over REST; null for an imported account | [readonly]
+**RepositoryId** | **NullableString** | The importing Repository of an imported account (PLAT-PSA-23); null for a REST-created account | [readonly]
+**RepositoryUrl** | **NullableString** | The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists | [readonly]
+**FederatedCredentials** | [**[]PlatformServiceAccountFederatedCredential**](PlatformServiceAccountFederatedCredential.md) | The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account&#39;s .hypershell declaration can set them (PLAT-PSA-24). | [readonly]
 **ClientId** | **string** |  |
 **Subject** | **string** |  |
 **SecretGeneratedAt** | Pointer to **NullableTime** |  | [optional]
@@ -24,7 +27,7 @@ Name | Type | Description | Notes
 
 ### NewPlatformServiceAccount
 
-`func NewPlatformServiceAccount(id string, name string, status string, createdByUserId string, clientId string, subject string, createdAt time.Time, updatedAt time.Time, ) *PlatformServiceAccount`
+`func NewPlatformServiceAccount(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, ) *PlatformServiceAccount`
 
 NewPlatformServiceAccount instantiates a new PlatformServiceAccount object
 This constructor will assign default values to properties that have it defined,
@@ -222,6 +225,96 @@ and a boolean to check if the value has been set.
 `func (o *PlatformServiceAccount) SetCreatedByUserId(v string)`
 
 SetCreatedByUserId sets CreatedByUserId field to given value.
+
+
+### SetCreatedByUserIdNil
+
+`func (o *PlatformServiceAccount) SetCreatedByUserIdNil(b bool)`
+
+ SetCreatedByUserIdNil sets the value for CreatedByUserId to be an explicit nil
+
+### UnsetCreatedByUserId
+`func (o *PlatformServiceAccount) UnsetCreatedByUserId()`
+
+UnsetCreatedByUserId ensures that no value is present for CreatedByUserId, not even an explicit nil
+### GetRepositoryId
+
+`func (o *PlatformServiceAccount) GetRepositoryId() string`
+
+GetRepositoryId returns the RepositoryId field if non-nil, zero value otherwise.
+
+### GetRepositoryIdOk
+
+`func (o *PlatformServiceAccount) GetRepositoryIdOk() (*string, bool)`
+
+GetRepositoryIdOk returns a tuple with the RepositoryId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetRepositoryId
+
+`func (o *PlatformServiceAccount) SetRepositoryId(v string)`
+
+SetRepositoryId sets RepositoryId field to given value.
+
+
+### SetRepositoryIdNil
+
+`func (o *PlatformServiceAccount) SetRepositoryIdNil(b bool)`
+
+ SetRepositoryIdNil sets the value for RepositoryId to be an explicit nil
+
+### UnsetRepositoryId
+`func (o *PlatformServiceAccount) UnsetRepositoryId()`
+
+UnsetRepositoryId ensures that no value is present for RepositoryId, not even an explicit nil
+### GetRepositoryUrl
+
+`func (o *PlatformServiceAccount) GetRepositoryUrl() string`
+
+GetRepositoryUrl returns the RepositoryUrl field if non-nil, zero value otherwise.
+
+### GetRepositoryUrlOk
+
+`func (o *PlatformServiceAccount) GetRepositoryUrlOk() (*string, bool)`
+
+GetRepositoryUrlOk returns a tuple with the RepositoryUrl field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetRepositoryUrl
+
+`func (o *PlatformServiceAccount) SetRepositoryUrl(v string)`
+
+SetRepositoryUrl sets RepositoryUrl field to given value.
+
+
+### SetRepositoryUrlNil
+
+`func (o *PlatformServiceAccount) SetRepositoryUrlNil(b bool)`
+
+ SetRepositoryUrlNil sets the value for RepositoryUrl to be an explicit nil
+
+### UnsetRepositoryUrl
+`func (o *PlatformServiceAccount) UnsetRepositoryUrl()`
+
+UnsetRepositoryUrl ensures that no value is present for RepositoryUrl, not even an explicit nil
+### GetFederatedCredentials
+
+`func (o *PlatformServiceAccount) GetFederatedCredentials() []PlatformServiceAccountFederatedCredential`
+
+GetFederatedCredentials returns the FederatedCredentials field if non-nil, zero value otherwise.
+
+### GetFederatedCredentialsOk
+
+`func (o *PlatformServiceAccount) GetFederatedCredentialsOk() (*[]PlatformServiceAccountFederatedCredential, bool)`
+
+GetFederatedCredentialsOk returns a tuple with the FederatedCredentials field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetFederatedCredentials
+
+`func (o *PlatformServiceAccount) SetFederatedCredentials(v []PlatformServiceAccountFederatedCredential)`
+
+SetFederatedCredentials sets FederatedCredentials field to given value.
 
 
 ### GetClientId

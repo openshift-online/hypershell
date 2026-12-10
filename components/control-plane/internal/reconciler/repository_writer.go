@@ -887,6 +887,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 	subjectRef := specStringPtr(subject, "ref")
 	subjectEnvironment := specStringPtr(subject, "environment")
 	subjectRefProtected := specBoolPtr(subject, "ref_protected")
+	subjectWorkflowRef := specStringPtr(subject, "workflow_ref")
 
 	// Resolve the immutable foreign keys by name up front. They are needed both to
 	// create a trust and to detect a changed FK on an existing one (FINDING 2). A name
@@ -922,6 +923,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			stringPtrEqual(existing.SubjectProjectPath, subjectProjectPath) &&
 			stringPtrEqual(existing.SubjectRef, subjectRef) &&
 			stringPtrEqual(existing.SubjectEnvironment, subjectEnvironment) &&
+			stringPtrEqual(existing.SubjectWorkflowRef, subjectWorkflowRef) &&
 			boolPtrEqual(existing.SubjectRefProtected, subjectRefProtected) {
 			return nil
 		}
@@ -933,6 +935,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			SubjectRef:          subjectRef,
 			SubjectEnvironment:  subjectEnvironment,
 			SubjectRefProtected: subjectRefProtected,
+			SubjectWorkflowRef:  subjectWorkflowRef,
 		})
 		return err
 	}
@@ -957,6 +960,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 		SubjectRef:          subjectRef,
 		SubjectEnvironment:  subjectEnvironment,
 		SubjectRefProtected: subjectRefProtected,
+		SubjectWorkflowRef:  subjectWorkflowRef,
 	})
 	return err
 }

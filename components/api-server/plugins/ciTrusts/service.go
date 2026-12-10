@@ -2,7 +2,11 @@ package ciTrusts
 
 import (
 	"context"
+	stderrors "errors"
 
+	"gorm.io/gorm"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
@@ -68,14 +72,10 @@ func (s *sqlCITrustService) validate(ctx context.Context, ciTrust *CITrust) *err
 	if ciTrust.Role == "" {
 		return errors.Validation("role is required")
 	}
-	exists, err := s.dao.CIProviderExists(ctx, ciTrust.CIProviderID)
-	if err != nil {
-		return errors.GeneralError("unable to validate ci_provider_id: %s", err)
+	if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
+		return svcErr
 	}
-	if !exists {
-		return errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
-	}
-	exists, err = s.dao.GatewayExists(ctx, ciTrust.GatewayID)
+	exists, err := s.dao.GatewayExists(ctx, ciTrust.GatewayID)
 	if err != nil {
 		return errors.GeneralError("unable to validate gateway_id: %s", err)
 	}
@@ -83,6 +83,38 @@ func (s *sqlCITrustService) validate(ctx context.Context, ciTrust *CITrust) *err
 		return errors.Validation("gateway_id %q does not reference an existing Gateway", ciTrust.GatewayID)
 	}
 	return nil
+}
+
+// validateSubject checks the trust's subject against the forge of its referenced
+// CIProvider (PLAT-DATA-25 "Subject validation"). It runs before every create and
+// update write, so a rejected write changes nothing. The message names the
+// offending key and never echoes a credential.
+func (s *sqlCITrustService) validateSubject(ctx context.Context, ciTrust *CITrust) *errors.ServiceError {
+	forge, found, err := s.dao.CIProviderForge(ctx, ciTrust.CIProviderID)
+	if err != nil {
+		return errors.GeneralError("unable to validate ci_provider_id: %s", err)
+	}
+	if !found {
+		return errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
+	}
+	if err := cisubject.Validate(forge, ciTrust.Subject()); err != nil {
+		return errors.Validation("%s", err.Error())
+	}
+	return nil
+}
+
+// subjectChanged reports whether an update changes the stored subject or
+// ci_provider_id, the inputs of PLAT-DATA-25 subject validation. A trust that
+// is not stored yet counts as changed, so it is validated.
+func (s *sqlCITrustService) subjectChanged(ctx context.Context, ciTrust *CITrust) (bool, *errors.ServiceError) {
+	current, err := s.dao.Get(ctx, ciTrust.ID)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return true, nil
+		}
+		return false, errors.GeneralError("unable to load CITrust: %s", err)
+	}
+	return current.CIProviderID != ciTrust.CIProviderID || !current.Subject().Equal(ciTrust.Subject()), nil
 }
 
 func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError) {
@@ -107,6 +139,20 @@ func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITr
 }
 
 func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError) {
+	// Validate the merged result of the update (PLAT-DATA-25) before writing,
+	// but only when the update changes the subject or ci_provider_id. A write
+	// that leaves both alone (the control plane's status-only write, or a PATCH
+	// of role) is not a subject write, so a row stored before subject
+	// validation stays writable and can be corrected or have its status set.
+	changed, svcErr := s.subjectChanged(ctx, ciTrust)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	if changed {
+		if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
+			return nil, svcErr
+		}
+	}
 	item, err := s.dao.Replace(ctx, ciTrust)
 	if err != nil {
 		if svcErr := conflictForDuplicateName(err, ciTrust.Name); svcErr != nil {
