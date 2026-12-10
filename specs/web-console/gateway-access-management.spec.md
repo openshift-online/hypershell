@@ -205,9 +205,9 @@ When the selected role is **User**, the dialog SHALL show a checkbox labeled **A
 
 | `default_workspace` | Result |
 | --- | --- |
-| `pending` | **Access granted. Adding this user to the default workspace** and the shared-workspace note |
+| `pending` | **Access granted. Adding this person to the default workspace** and the shared-workspace note |
 | `ready` | **Access granted. This user can now use the default workspace.** and the shared-workspace note |
-| `failed` | **Access granted. HyperShell couldn't add this user to the default workspace yet.** followed by the server's `message` as the reason (or a localized fallback when there is none) and **HyperShell retries automatically.** The result SHALL NOT ask the user to act, because HyperShell retries a failed membership (GTW-ACC-19) |
+| `failed` | **Access granted. HyperShell couldn't add this person to the default workspace yet.** followed by the server's `message` as the reason (or a localized fallback when there is none) and **HyperShell retries automatically.** The result SHALL NOT ask the user to act, because HyperShell retries a failed membership (GTW-ACC-19) |
 | Absent (the gateway has no completed default-workspace bootstrap, or the API server predates GTW-ACC-19) | **Access granted.** with no claim about the default workspace |
 
 While the state is `pending`, the dialog SHALL read the access list again every 3 seconds, with one request searched by the grantee's username (`size=10`, newest grant first), and SHALL update the result from the grantee's row. It SHALL stop reading when the row is `ready` or `failed`, when the row is not in the result, when the read fails, or when the dialog closes. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** For a platform service account, the result SHALL name the account and say "account" instead of "user" in the same messages. The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created. A grant does not fail because of the default workspace (GTW-ACC-19), so the dialog SHALL NOT offer a default-workspace retry.
@@ -253,9 +253,9 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 - GIVEN an owner grants `dana` the **User** role with the default-workspace checkbox checked
 - WHEN the grant answers with `default_workspace` `pending`
-- THEN the result SHALL state **Access granted. Adding this user to the default workspace** and SHALL NOT say that `dana` can use the default workspace
+- THEN the result SHALL state **Access granted. Adding this person to the default workspace** and SHALL NOT say that `dana` can use the default workspace
 - AND the dialog SHALL read the access list searched by `dana`
-- AND when that read returns `ready`, the result SHALL state **Access granted. This user can now use the default workspace.**
+- AND when that read returns `ready`, the result SHALL state **Access granted. This person can now use the default workspace.**
 - AND a grant that answers with `ready` SHALL show the ready result without that read
 
 #### Scenario: WEB-ACC-05.11 -- A failed membership gives the reason and says HyperShell retries

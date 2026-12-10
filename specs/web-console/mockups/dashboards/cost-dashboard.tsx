@@ -118,7 +118,7 @@ export function CostAboutEstimates() {
           </p>
           <p>
             These values are directional estimates for capacity planning. They
-            are not billing-grade and are not reconciled with a cloud invoice.
+            aren't billing-grade and aren't reconciled with a cloud invoice.
           </p>
         </Content>
       </CardBody>
@@ -140,7 +140,7 @@ export function CostDashboardPageSurface() {
           </Title>
           <p>
             Directional operational estimates for capacity planning. This view
-            is not billing-grade reporting.
+            isn't billing-grade reporting.
           </p>
         </Content>
       </PageSection>
@@ -154,8 +154,8 @@ export function CostDashboardPageSurface() {
         <DashboardPurpose>
           This dashboard answers: What is the directional operating cost of the
           platform, where is it concentrated, and how much may be tied to idle
-          resources? It is restricted to system admins and is not billing-grade
-          reporting.
+          resources? It's restricted to platform administrators and isn't
+          billing-grade reporting.
         </DashboardPurpose>
         <DashboardFilters
           timeRanges={[7, 30]}

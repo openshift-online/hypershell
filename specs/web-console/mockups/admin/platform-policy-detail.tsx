@@ -47,7 +47,7 @@ export type PlatformPolicyDetailTab = "overview" | "gateways" | "findings";
 const rolloutPresentation = {
   applied: { appearance: "success" as const, label: "Applied" },
   pending: { appearance: "warning" as const, label: "Pending" },
-  unsupported: { appearance: "danger" as const, label: "Cannot enforce" },
+  unsupported: { appearance: "danger" as const, label: "Can't enforce" },
 };
 
 export function PlatformPolicyDetailPageSurface({
@@ -90,7 +90,7 @@ export function PlatformPolicyDetailPageSurface({
           <FlexItem>
             <ActionList>
               <ActionListItem>
-                <Button variant="primary">Start enforcing...</Button>
+                <Button variant="primary">Start enforcing</Button>
               </ActionListItem>
               <ActionListItem>
                 <Button variant="secondary">Edit</Button>
@@ -134,7 +134,7 @@ export function PlatformPolicyDetailPageSurface({
                   </StackItem>
                   <StackItem>
                     <Title headingLevel="h2" size="xl">
-                      Message for users
+                      Message for gateway members
                     </Title>
                     <Content component="blockquote">
                       {policy.userMessage}

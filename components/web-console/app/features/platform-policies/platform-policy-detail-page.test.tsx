@@ -147,7 +147,7 @@ describe("PlatformPolicyDetailPage", () => {
         .getByRole("link", { name: "edge-lab-gateway" })
         .closest("tr") as HTMLElement,
     );
-    expect(edge.getAllByText("Cannot enforce").length).toBeGreaterThan(0);
+    expect(edge.getAllByText("Can't enforce").length).toBeGreaterThan(0);
     expect(
       edge.getByText(
         "The VM compute driver ignores per-sandbox CPU and memory.",
@@ -285,13 +285,13 @@ describe("PlatformPolicyDetailPage", () => {
         total: 0,
       },
     });
-    expect(screen.getByText("Could not load audit findings.")).toBeTruthy();
+    expect(screen.getByText("Couldn't load audit findings.")).toBeTruthy();
   });
 
   it("opens the enforce and delete confirmations from the header", async () => {
     const props = renderPage();
     await userEvent.click(
-      screen.getByRole("button", { name: "Start enforcing..." }),
+      screen.getByRole("button", { name: "Start enforcing" }),
     );
     expect(props.onDialogChange).toHaveBeenCalledWith({
       kind: "policy-mode",

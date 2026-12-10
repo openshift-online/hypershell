@@ -136,7 +136,7 @@ export const Default: Story = {
     await expect(canvas.queryByRole("radio", { name: "Use Kind" })).toBeNull();
     await expect(canvas.getByRole("radio", { name: "No" })).toBeVisible();
     await expect(
-      canvas.getByRole("radio", { name: "Yes (Requires Red Hat VPN)" }),
+      canvas.getByRole("radio", { name: "Yes (requires Red Hat VPN)" }),
     ).toBeVisible();
     await expect(
       canvas.queryByRole("radio", {
@@ -167,7 +167,7 @@ export const LocalDevelopmentOnly: Story = {
     await expect(canvas.getByRole("radio", { name: "Use Kind" })).toBeVisible();
     await expect(canvas.queryByRole("radio", { name: "No" })).toBeNull();
     await expect(
-      canvas.queryByRole("radio", { name: "Yes (Requires Red Hat VPN)" }),
+      canvas.queryByRole("radio", { name: "Yes (requires Red Hat VPN)" }),
     ).toBeNull();
     await expect(
       canvas.queryByRole("radio", {
@@ -187,7 +187,7 @@ export const VpnUnavailable: Story = {
     const canvas = within(canvasElement);
     const publicNetwork = canvas.getByRole("radio", { name: "No" });
     const vpnNetwork = canvas.getByRole("radio", {
-      name: "Yes (Requires Red Hat VPN)",
+      name: "Yes (requires Red Hat VPN)",
     });
 
     await expect(publicNetwork).toBeEnabled();

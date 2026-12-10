@@ -283,8 +283,8 @@ export function ProvisionGatewayForm({
               <ChoiceQuestion
                 disabledOption={{
                   reason: isVpn
-                    ? "This option is not available behind VPN"
-                    : "This option is not available with Public network access",
+                    ? "This option isn't available behind VPN"
+                    : "This option isn't available with Public network access",
                   value: isVpn ? "ibm" : "aws",
                 }}
                 id="chunky-provider"

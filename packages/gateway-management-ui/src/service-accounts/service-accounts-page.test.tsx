@@ -230,7 +230,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.getByText("All workspaces")).toBeTruthy();
     expect(screen.queryByText("None")).toBeNull();
     expect(
-      screen.queryByText("Gateway service accounts could not be loaded"),
+      screen.queryByText("Couldn't load gateway service accounts"),
     ).toBeNull();
   });
 
@@ -359,7 +359,7 @@ describe("ServiceAccountsPage", () => {
       name: "Set up deploy-bot",
     });
     expect(setupDialog.textContent).toContain(
-      "Service account created. Adding it to the default workspace...",
+      "Service account created. Adding it to the default workspace.",
     );
     expect(setupDialog.textContent).not.toContain("can now use");
     resolveRead({
@@ -393,7 +393,7 @@ describe("ServiceAccountsPage", () => {
   });
 
   // Verifies: WEB-GLIS-19.12
-  it("shows the reason when HyperShell could not add the account yet", async () => {
+  it("shows the reason when HyperShell couldn't add the account yet", async () => {
     mocks.create.mockResolvedValue({
       credential: { ...connection, clientSecret: "literal-client-secret" },
       serviceAccount: {
@@ -421,7 +421,7 @@ describe("ServiceAccountsPage", () => {
       name: "Set up deploy-bot",
     });
     expect(setupDialog.textContent).toContain(
-      "HyperShell could not add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.",
+      "HyperShell couldn't add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.",
     );
     expect(setupDialog.textContent).not.toContain("can now use");
     expect(mocks.get).not.toHaveBeenCalled();
@@ -460,7 +460,7 @@ describe("ServiceAccountsPage", () => {
     renderPage();
 
     expect(await screen.findByText("pending-bot")).toBeTruthy();
-    expect(screen.getByText("Adding to the default workspace...")).toBeTruthy();
+    expect(screen.getByText("Adding to the default workspace")).toBeTruthy();
     expect(screen.getByText("Not added to the default workspace")).toBeTruthy();
     expect(
       screen.getByText(
@@ -649,7 +649,7 @@ describe("ServiceAccountsPage", () => {
     );
     expect(
       await within(setupDialog).findByText(
-        "Could not copy to the clipboard. Copy the value manually or try again.",
+        "Couldn't copy to the clipboard. Copy the value manually or try again.",
       ),
     ).toBeTruthy();
 
@@ -660,7 +660,7 @@ describe("ServiceAccountsPage", () => {
     );
     expect(
       within(setupDialog).getAllByText(
-        "Could not copy to the clipboard. Copy the value manually or try again.",
+        "Couldn't copy to the clipboard. Copy the value manually or try again.",
       ),
     ).toHaveLength(2);
   });
@@ -867,9 +867,7 @@ describe("ServiceAccountsPage", () => {
     });
     expect(revokeDialog.textContent).toContain("Tokens already issued");
     await user.click(
-      within(revokeDialog).getByRole("button", {
-        name: "Revoke service account",
-      }),
+      within(revokeDialog).getByRole("button", { name: "Revoke" }),
     );
     await waitFor(() => {
       expect(mocks.revoke).toHaveBeenCalledWith("gateway-1", "account-1");
@@ -880,13 +878,11 @@ describe("ServiceAccountsPage", () => {
       screen.getByRole("menuitem", { name: "Delete service account" }),
     );
     const deleteDialog = screen.getByRole("dialog", {
-      name: "Delete deploy-bot?",
+      name: "Permanently delete deploy-bot?",
     });
     expect(deleteDialog.textContent).toContain("removes the Keycloak identity");
     await user.click(
-      within(deleteDialog).getByRole("button", {
-        name: "Delete service account",
-      }),
+      within(deleteDialog).getByRole("button", { name: "Delete" }),
     );
     await waitFor(() => {
       expect(mocks.delete).toHaveBeenCalledWith("gateway-1", "account-1");
@@ -1041,7 +1037,7 @@ describe("ServiceAccountsPage", () => {
 
       expect(
         await screen.findByText(
-          "You do not have access to the gateway service accounts on this gateway",
+          "You don't have access to the gateway service accounts on this gateway",
         ),
       ).toBeTruthy();
       expect(mocks.listAccess).toHaveBeenCalledWith(
@@ -1050,7 +1046,7 @@ describe("ServiceAccountsPage", () => {
         expect.anything(),
       );
       expect(
-        screen.queryByText("Gateway service accounts could not be loaded"),
+        screen.queryByText("Couldn't load gateway service accounts"),
       ).toBeNull();
     });
 
@@ -1063,11 +1059,11 @@ describe("ServiceAccountsPage", () => {
       renderPage({ isPlatformAdmin: true, username: "platform-admin" });
 
       expect(
-        await screen.findByText("Gateway service accounts could not be loaded"),
+        await screen.findByText("Couldn't load gateway service accounts"),
       ).toBeTruthy();
       expect(
         screen.queryByText(
-          "You do not have access to the gateway service accounts on this gateway",
+          "You don't have access to the gateway service accounts on this gateway",
         ),
       ).toBeNull();
     });
@@ -1081,7 +1077,7 @@ describe("ServiceAccountsPage", () => {
       renderPage({ username: "someone" });
 
       expect(
-        await screen.findByText("Gateway service accounts could not be loaded"),
+        await screen.findByText("Couldn't load gateway service accounts"),
       ).toBeTruthy();
     });
 
@@ -1090,7 +1086,7 @@ describe("ServiceAccountsPage", () => {
       renderPage();
 
       expect(
-        await screen.findByText("Gateway service accounts could not be loaded"),
+        await screen.findByText("Couldn't load gateway service accounts"),
       ).toBeTruthy();
       expect(mocks.listAccess).not.toHaveBeenCalled();
     });

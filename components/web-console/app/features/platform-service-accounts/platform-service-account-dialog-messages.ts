@@ -41,7 +41,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   createCapabilities: {
     id: "app.platformServiceAccounts.dialog.createCapabilities",
     defaultMessage:
-      "The new account can provision gateways and owns the gateways it provisions. It cannot access an existing gateway until a gateway owner or admin grants it access. You become its first owner. Owners can manage the account, but they can't access its gateways.",
+      "The new account can provision gateways and owns the gateways it provisions. It can't access an existing gateway until a gateway owner or admin grants it access. You become its first owner. Owners can manage the account, but they can't access its gateways.",
     description:
       "Explanation below the create form of what the account can do.",
   },
@@ -123,12 +123,12 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   errorValidationTitle: {
     id: "app.platformServiceAccounts.dialog.errorValidationTitle",
-    defaultMessage: "The entries were not accepted",
+    defaultMessage: "The entries weren't accepted",
     description: "Title of the form alert for an API validation message.",
   },
   errorDeniedTitle: {
     id: "app.platformServiceAccounts.dialog.errorDeniedTitle",
-    defaultMessage: "You do not have permission",
+    defaultMessage: "You don't have permission",
     description: "Title of the alert when the API refuses with 403.",
   },
   errorAccountGoneTitle: {
@@ -144,7 +144,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   createFailedBody: {
     id: "app.platformServiceAccounts.dialog.createFailedBody",
     defaultMessage:
-      "The platform service account could not be created. Your entries are kept, so you can try again.",
+      "The platform service account couldn't be created. Your entries are kept, so you can try again.",
     description: "Body of the alert when create fails with a server error.",
   },
   createUnknownTitle: {
@@ -160,7 +160,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   secretTitleCreated: {
     id: "app.platformServiceAccounts.dialog.secretTitleCreated",
-    defaultMessage: "{name} was created",
+    defaultMessage: "Platform service account {name} created",
     description: "Title of the secret dialog after a create.",
   },
   secretTitleRegenerated: {
@@ -276,12 +276,12 @@ export const platformServiceAccountDialogMessages = defineMessages({
   editFailedBody: {
     id: "app.platformServiceAccounts.dialog.editFailedBody",
     defaultMessage:
-      "The platform service account could not be saved. Your entries are kept, so you can try again.",
+      "The platform service account couldn't be saved. Your entries are kept, so you can try again.",
     description: "Alert body when an edit fails with a server error.",
   },
   editedToast: {
     id: "app.platformServiceAccounts.dialog.editedToast",
-    defaultMessage: "{name} was updated",
+    defaultMessage: "Platform service account {name} updated",
     description: "Success toast after an edit.",
   },
   regenerateTitle: {
@@ -304,7 +304,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   regenerateUnchanged: {
     id: "app.platformServiceAccounts.dialog.regenerateUnchanged",
     defaultMessage:
-      "The client ID, owners, and gateway access do not change. Access tokens issued earlier keep working until they expire.",
+      "The client ID, owners, and gateway access don't change. Access tokens issued earlier keep working until they expire.",
     description: "Regenerate confirmation: what stays the same.",
   },
   regenerateConfirm: {
@@ -319,13 +319,13 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   regenerateNotMutable: {
     id: "app.platformServiceAccounts.dialog.regenerateNotMutable",
-    defaultMessage: "The account's current status does not allow a new secret.",
+    defaultMessage: "The account's current status doesn't allow a new secret.",
     description:
       "Alert when regenerate returns 409 service_account_not_mutable.",
   },
   regenerateFailedTitle: {
     id: "app.platformServiceAccounts.dialog.regenerateFailedTitle",
-    defaultMessage: "The secret was not changed",
+    defaultMessage: "The secret wasn't changed",
     description: "Alert title when regenerate fails with a server error.",
   },
   regenerateFailedBody: {
@@ -341,13 +341,13 @@ export const platformServiceAccountDialogMessages = defineMessages({
   disableBody: {
     id: "app.platformServiceAccounts.dialog.disableBody",
     defaultMessage:
-      "A disabled account cannot get new tokens. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and client secret stay unchanged, so you can enable it again without a new secret.",
+      "A disabled account can't get new tokens. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and client secret stay unchanged, so you can enable it again without a new secret.",
     description: "Body of the disable confirmation.",
   },
   disableRepositoryBody: {
     id: "app.platformServiceAccounts.dialog.disableRepositoryBody",
     defaultMessage:
-      "A disabled account cannot get new tokens. CI runs of the declaring repository get no new tokens for it. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and federated credentials stay unchanged. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+      "A disabled account can't get new tokens. CI runs of the declaring repository get no new tokens for it. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and federated credentials stay unchanged. The repository import doesn't enable it again, so only an owner or a platform administrator can enable it.",
     description:
       "Body of the disable confirmation for a repository-managed account.",
   },
@@ -363,12 +363,12 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   changeNotMutable: {
     id: "app.platformServiceAccounts.dialog.changeNotMutable",
-    defaultMessage: "The account's current status does not allow this change.",
+    defaultMessage: "The account's current status doesn't allow this change.",
     description: "Message when disable or enable returns 409 not mutable.",
   },
   changeFailedTitle: {
     id: "app.platformServiceAccounts.dialog.changeFailedTitle",
-    defaultMessage: "The change was not made",
+    defaultMessage: "The change wasn't made",
     description: "Alert title when disable or enable fails.",
   },
   changeFailedBody: {
@@ -378,12 +378,12 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   disabledToastTitle: {
     id: "app.platformServiceAccounts.dialog.disabledToastTitle",
-    defaultMessage: "{name} is disabled",
+    defaultMessage: "Platform service account {name} disabled",
     description: "Success toast title after a disable.",
   },
   disabledToastBody: {
     id: "app.platformServiceAccounts.dialog.disabledToastBody",
-    defaultMessage: "It cannot get new tokens until it is enabled again.",
+    defaultMessage: "It can't get new tokens until it's enabled again.",
     description: "Success toast body after a disable.",
   },
   disableAcceptedTitle: {
@@ -393,7 +393,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   enabledToastTitle: {
     id: "app.platformServiceAccounts.dialog.enabledToastTitle",
-    defaultMessage: "{name} is enabled",
+    defaultMessage: "Platform service account {name} enabled",
     description: "Success toast title after an enable.",
   },
   enabledToastBody: {
@@ -420,12 +420,12 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   enableFailedTitle: {
     id: "app.platformServiceAccounts.dialog.enableFailedTitle",
-    defaultMessage: "{name} could not be enabled",
+    defaultMessage: "{name} not enabled",
     description: "Danger toast title when an enable fails.",
   },
   deleteTitle: {
     id: "app.platformServiceAccounts.dialog.deleteTitle",
-    defaultMessage: "Delete {name}?",
+    defaultMessage: "Permanently delete {name}?",
     description: "Title of the deletion modals.",
   },
   deleteChecking: {
@@ -435,19 +435,19 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   deleteCheckFailedTitle: {
     id: "app.platformServiceAccounts.dialog.deleteCheckFailedTitle",
-    defaultMessage: "The gateways of this account could not be checked",
+    defaultMessage: "Couldn't check the gateways of this account",
     description: "Alert title when a delete check request fails.",
   },
   deleteCheckFailedBody: {
     id: "app.platformServiceAccounts.dialog.deleteCheckFailedBody",
     defaultMessage:
-      "The account cannot be deleted until the check succeeds. Try again.",
+      "The account can't be deleted until the check succeeds. Try again.",
     description: "Alert body when a delete check request fails.",
   },
   deletePermanent: {
     id: "app.platformServiceAccounts.dialog.deletePermanent",
     defaultMessage:
-      "Deleting {name} is permanent. It removes the client secret and stops anything that uses the account. This cannot be undone.",
+      "Deleting {name} is permanent. It removes the client secret and stops anything that uses the account. This can't be undone.",
     description: "Body of the deletion modals.",
   },
   deleteAccessTitle: {
@@ -459,7 +459,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   deleteAccessBody: {
     id: "app.platformServiceAccounts.dialog.deleteAccessBody",
-    defaultMessage: "The gateways and their other users are not affected.",
+    defaultMessage: "The gateways and their other members aren't affected.",
     description:
       "Warning alert body in the deletion modal with gateway access.",
   },
@@ -485,7 +485,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   deletedToastTitle: {
     id: "app.platformServiceAccounts.dialog.deletedToastTitle",
-    defaultMessage: "{name} was deleted",
+    defaultMessage: "Platform service account {name} deleted",
     description: "Success toast title after a delete.",
   },
   deletedToastBody: {
@@ -505,7 +505,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   },
   blockedTitle: {
     id: "app.platformServiceAccounts.dialog.blockedTitle",
-    defaultMessage: "{name} cannot be deleted yet",
+    defaultMessage: "{name} can't be deleted yet",
     description: "Title of the Delete blocked modal.",
   },
   blockedBody: {
@@ -517,7 +517,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   blockedGuidance: {
     id: "app.platformServiceAccounts.dialog.blockedGuidance",
     defaultMessage:
-      "Add another owner to each gateway, or delete the gateway. For a gateway you cannot view or do not own, ask a platform admin to add an owner.",
+      "Add another owner to each gateway, or delete the gateway. For a gateway you can't view or don't own, ask a platform administrator to add an owner.",
     description: "Guidance in the Delete blocked modal.",
   },
   moreVisibleGateways: {
@@ -567,7 +567,7 @@ export const platformServiceAccountDialogMessages = defineMessages({
   regenerateUnknownBody: {
     id: "app.platformServiceAccounts.dialog.regenerateUnknownBody",
     defaultMessage:
-      "The request got no response, so the secret may have been replaced and the current secret may no longer work. Check the account. If clients fail to sign in, regenerate the secret again.",
+      "The request got no response, so the secret may have been replaced and the current secret may no longer work. Check the account. If clients can't log in, regenerate the secret again.",
     description: "Body of the warning when regenerate got no response.",
   },
   changeUnknownBody: {

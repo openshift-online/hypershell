@@ -125,7 +125,7 @@ describe("docs pages with an expired session", { timeout: 20_000 }, () => {
 
     const signIn = await screen.findByRole(
       "link",
-      { name: "Sign in to run this step here" },
+      { name: "Log in to run this step here" },
       { timeout: 10_000 },
     );
     expect(signIn.getAttribute("href")).toBe(
@@ -148,7 +148,7 @@ describe("docs pages with an expired session", { timeout: 20_000 }, () => {
     // The masthead offers sign-in once the session reads as signed out.
     const signIn = await screen.findByRole(
       "link",
-      { name: "Sign in" },
+      { name: "Log in" },
       { timeout: 10_000 },
     );
     expect(signIn.getAttribute("href")).toBe(

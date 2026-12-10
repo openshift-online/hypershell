@@ -125,7 +125,7 @@ describe("HomepagePageSurface", () => {
     expect(screen.getByText("Scheduled downtime")).toBeTruthy();
     expect(
       screen.getByText(
-        "HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT while we upgrade the platform.",
+        "HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT during a platform upgrade.",
       ),
     ).toBeTruthy();
   });
@@ -312,6 +312,6 @@ describe("HomepagePageSurface", () => {
   it("renders a stable gateway-summary loading state", () => {
     renderSurface({ summaryIsLoading: true });
 
-    expect(screen.getByLabelText("Loading")).toBeTruthy();
+    expect(screen.getByLabelText("Loading gateway health")).toBeTruthy();
   });
 });

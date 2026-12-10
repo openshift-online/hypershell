@@ -326,7 +326,7 @@ function PolicyDrawerPanel({
         <Stack hasGutter>
           <StackItem>
             <Title headingLevel="h4" size="md">
-              Message for users
+              Message for gateway members
             </Title>
             <Content component="blockquote">{policy.userMessage}</Content>
             {policy.documentationUrl ? (

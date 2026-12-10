@@ -148,9 +148,9 @@ test("makes gateway management the primary HyperShell experience", async ({
   await page.goto("/gateways");
 
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
-  await expect(page).toHaveTitle("HyperShell - OpenShell Gateways");
+  await expect(page).toHaveTitle("HyperShell - OpenShell gateways");
   await expect(
     page.getByRole("link", { name: "HyperShell", exact: true }),
   ).toBeVisible();
@@ -159,12 +159,12 @@ test("makes gateway management the primary HyperShell experience", async ({
     page.getByText("Provision and manage OpenShell gateways."),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Provision gateway" }),
   ).toBeVisible();
-  const gatewayGrid = page.getByRole("grid", { name: "OpenShell Gateways" });
+  const gatewayGrid = page.getByRole("grid", { name: "OpenShell gateways" });
   await expect(gatewayGrid.getByText("Not available")).toBeVisible();
   await expect(
     gatewayGrid.getByRole("columnheader", { name: "Created", exact: true }),
@@ -178,7 +178,7 @@ test("makes gateway management the primary HyperShell experience", async ({
     primaryNavigation.getByRole("link", { name: "Overview" }),
   ).toBeVisible();
   await expect(
-    primaryNavigation.getByRole("link", { name: "OpenShell Gateways" }),
+    primaryNavigation.getByRole("link", { name: "OpenShell gateways" }),
   ).toBeVisible();
   await expect(
     primaryNavigation.getByRole("link", { name: "Dashboard" }),
@@ -220,7 +220,7 @@ test("keeps unknown gateway status readable in every theme", async ({
 
   await page.goto("/gateways");
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
   await expect(page.getByText("Future status", { exact: true })).toBeVisible();
   let results = await new AxeBuilder({ page }).analyze();
@@ -428,7 +428,7 @@ test("deletes a gateway from its row after confirmation", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Delete gateway" }).click();
 
   let dialog = page.getByRole("dialog", {
-    name: "Delete openshell-gateway-test?",
+    name: "Permanently delete openshell-gateway-test?",
   });
   await expect(dialog).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
@@ -443,9 +443,9 @@ test("deletes a gateway from its row after confirmation", async ({ page }) => {
     .click();
   await page.getByRole("menuitem", { name: "Delete gateway" }).click();
   dialog = page.getByRole("dialog", {
-    name: "Delete openshell-gateway-test?",
+    name: "Permanently delete openshell-gateway-test?",
   });
-  await dialog.getByRole("button", { name: "Delete gateway" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
 
   await expect(
     page.getByText("Gateway openshell-gateway-test deleted"),
@@ -462,9 +462,9 @@ test("deletes a gateway from its details and returns to the list", async ({
   await page.getByRole("button", { name: "Actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete gateway" }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Delete openshell-gateway-test?",
+    name: "Permanently delete openshell-gateway-test?",
   });
-  await dialog.getByRole("button", { name: "Delete gateway" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
 
   await expect(page).toHaveURL(/\/gateways$/u);
   await expect(
@@ -588,7 +588,7 @@ test("provisions a gateway on an existing managed cluster", async ({
     .getByRole("button", { name: "2 Add this gateway One-time" })
     .click();
   await expect(
-    page.getByText("Waiting for gateway provisioning..."),
+    page.getByText("Waiting for gateway provisioning"),
   ).toBeVisible();
   // Operational values remain under the Details tab.
   await page.getByRole("tab", { name: "Details" }).click();
@@ -645,7 +645,7 @@ test("reflows the gateway table without horizontal page overflow", async ({
   await page.goto("/gateways");
 
   await expect(
-    page.getByRole("heading", { level: 1, name: "OpenShell Gateways" }),
+    page.getByRole("heading", { level: 1, name: "OpenShell gateways" }),
   ).toBeVisible();
   const hasOverflow = await page.evaluate(
     () =>
@@ -655,7 +655,7 @@ test("reflows the gateway table without horizontal page overflow", async ({
   expect(hasOverflow).toBe(false);
 
   const gatewayRow = page
-    .getByRole("grid", { name: "OpenShell Gateways" })
+    .getByRole("grid", { name: "OpenShell gateways" })
     .getByRole("row")
     .filter({ hasText: "openshell-gateway-test" });
   const actionsButton = gatewayRow.getByRole("button", {

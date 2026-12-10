@@ -255,7 +255,7 @@ describe("AccessPage", () => {
     expect(screen.getByText("Unavailable")).toBeTruthy();
     expect(screen.getByText("All workspaces")).toBeTruthy();
     expect(screen.queryByText("None")).toBeNull();
-    expect(screen.queryByText("Access could not be loaded")).toBeNull();
+    expect(screen.queryByText("Couldn't load access")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Filter by workspace" }),
     ).toBeNull();
@@ -323,7 +323,7 @@ describe("AccessPage", () => {
 
     await user1.type(
       screen.getByRole("textbox", {
-        name: "Find people or service accounts...",
+        name: "Find people or service accounts",
       }),
       "ali",
     );
@@ -723,7 +723,7 @@ describe("AccessPage", () => {
     await user1.click(await screen.findByText(/Dana Scully/u));
     await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
     const defaultWorkspace = within(dialog).getByRole("checkbox", {
-      name: "Automatically add this user to the default workspace",
+      name: "Automatically add this person to the default workspace",
     });
     expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
     await user1.click(defaultWorkspace);
@@ -811,7 +811,7 @@ describe("AccessPage", () => {
         await screen.findByText("Added to the default workspace"),
       ).toBeTruthy();
       expect(
-        screen.getByText("Adding to the default workspace..."),
+        screen.getByText("Adding to the default workspace"),
       ).toBeTruthy();
       expect(
         screen.getAllByText("Not added to the default workspace"),
@@ -846,7 +846,7 @@ describe("AccessPage", () => {
       renderPage();
 
       expect(
-        await screen.findByText("Adding to the default workspace..."),
+        await screen.findByText("Adding to the default workspace"),
       ).toBeTruthy();
       const ready = await screen.findByText(
         "Added to the default workspace",
@@ -878,7 +878,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         within(result).getByText(
-          "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+          "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
       expect(result.textContent).not.toContain("can now use");
@@ -898,7 +898,7 @@ describe("AccessPage", () => {
       );
       expect(
         await within(result).findByText(
-          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+          "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
     });
@@ -933,7 +933,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         await within(result).findByText(
-          "Access granted. HyperShell could not add this user to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
+          "Access granted. HyperShell couldn't add this person to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
         ),
       ).toBeTruthy();
       expect(
@@ -972,7 +972,7 @@ describe("AccessPage", () => {
         // The result keeps the state that the grant answered.
         expect(
           within(result).getByText(
-            "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+            "Access granted. Adding this person to the default workspace. The default workspace is shared with other gateway users.",
           ),
         ).toBeTruthy();
       },
@@ -989,7 +989,7 @@ describe("AccessPage", () => {
       const result = await grantDana();
       expect(
         within(result).getByText(
-          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+          "Access granted. This person can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
       expect(mocks.list).not.toHaveBeenCalledWith(
@@ -1029,7 +1029,7 @@ describe("AccessPage", () => {
       name: "Add workspace access",
     });
     expect(commandDialog.textContent).toContain(
-      "Run this command to add this user to a workspace:",
+      "Run this command to add this person to a workspace:",
     );
     expect(commandDialog.textContent).toContain(
       "Available workspaces: default, research",
@@ -1201,7 +1201,7 @@ describe("AccessPage", () => {
 
       await user1.type(
         screen.getByRole("textbox", {
-          name: "Find people or service accounts...",
+          name: "Find people or service accounts",
         }),
         "hs-psa-35GtY7",
       );
@@ -1726,14 +1726,14 @@ describe("AccessPage", () => {
           "Access granted. The account ml-training-scheduler can now use the default workspace. The default workspace is shared with other gateway users.",
         ),
       ).toBeTruthy();
-      expect(within(result).queryByText(/This user can now use/u)).toBeNull();
+      expect(within(result).queryByText(/This person can now use/u)).toBeNull();
     });
 
     const accountResults = [
       {
         name: "pending",
         state: { status: "pending" },
-        text: "Access granted. Adding the account ml-training-scheduler to the default workspace... The default workspace is shared with other gateway users.",
+        text: "Access granted. Adding the account ml-training-scheduler to the default workspace. The default workspace is shared with other gateway users.",
       },
       {
         name: "failed",
@@ -1741,7 +1741,7 @@ describe("AccessPage", () => {
           message: "gateway OIDC client is not ready",
           status: "failed",
         },
-        text: "Access granted. HyperShell could not add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
+        text: "Access granted. HyperShell couldn't add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
       },
       {
         name: "untracked",
@@ -1804,7 +1804,7 @@ describe("AccessPage", () => {
 
       expect(
         await within(dialog).findByText(
-          "release-pipeline is not ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+          "release-pipeline isn't ready or is disabled. An owner of the account must make it ready before it can be granted access.",
         ),
       ).toBeTruthy();
       expect(
@@ -1894,7 +1894,7 @@ describe("AccessPage", () => {
       const hidden = await screen.findByRole("dialog");
       expect(
         within(hidden).getByText(
-          "The workspace command is not available for this account. An owner of the account can find its subject on the account page.",
+          "The workspace command isn't available for this account. An owner of the account can find its subject on the account page.",
         ),
       ).toBeTruthy();
       expect(mocks.accountSubject).toHaveBeenCalledTimes(1);
@@ -1954,7 +1954,7 @@ describe("AccessPage", () => {
 
       expect(
         await within(dialog).findByText(
-          "You are not allowed to perform this action.",
+          "You don't have permission to make this change. Ask a gateway owner for help.",
         ),
       ).toBeTruthy();
       await waitFor(() => {

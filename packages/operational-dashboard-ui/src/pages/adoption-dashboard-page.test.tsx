@@ -143,7 +143,7 @@ describe("AdoptionDashboardPage", () => {
     ).toBeTruthy();
     expect(screen.getAllByText("Metric unavailable").length).toBeGreaterThan(1);
     expect(
-      screen.getAllByText("This information is not currently available.")
+      screen.getAllByText("This information isn't currently available.")
         .length,
     ).toBeGreaterThan(1);
   });

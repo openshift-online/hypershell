@@ -85,7 +85,7 @@ export function MyCostDashboardPageSurface({
           </Title>
           <p>
             Directional operational estimates for capacity planning. This view
-            is not billing-grade reporting.
+            isn't billing-grade reporting.
           </p>
         </Content>
       </PageSection>

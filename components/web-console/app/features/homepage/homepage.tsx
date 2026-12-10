@@ -45,7 +45,7 @@ import {
   TerminalIcon,
 } from "@patternfly/react-icons";
 import { ChartDonut } from "@patternfly/react-charts/victory";
-import { FormattedMessage, useIntl } from "react-intl";
+import { FormattedMessage, useIntl, type MessageDescriptor } from "react-intl";
 import { Link, useNavigate } from "react-router";
 import { useId, useState } from "react";
 
@@ -156,7 +156,7 @@ function HomepageCard({
   );
 }
 
-function LoadingContent() {
+function LoadingContent({ label }: Readonly<{ label: MessageDescriptor }>) {
   const intl = useIntl();
   return (
     <Flex
@@ -166,12 +166,12 @@ function LoadingContent() {
       <FlexItem>
         <Spinner
           size="lg"
-          aria-label={intl.formatMessage(messages.homepageLoading)}
+          aria-label={intl.formatMessage(label)}
         />
       </FlexItem>
       <FlexItem>
         <Content>
-          <FormattedMessage {...messages.homepageLoading} />
+          <FormattedMessage {...label} />
         </Content>
       </FlexItem>
     </Flex>
@@ -357,7 +357,7 @@ function GatewayHealthCard({
       <Stack hasGutter>
         <StackItem>
           {isLoading ? (
-            <LoadingContent />
+            <LoadingContent label={messages.homepageGatewayHealthLoading} />
           ) : unavailable ? (
             <UnavailableContent
               title={intl.formatMessage(
@@ -564,7 +564,9 @@ function PlatformOverviewCard({
       title={<FormattedMessage {...messages.homepagePlatformOverviewTitle} />}
     >
       <Stack hasGutter>
-        {isLoading ? <LoadingContent /> : null}
+        {isLoading ? (
+          <LoadingContent label={messages.homepagePlatformOverviewLoading} />
+        ) : null}
         {!isLoading && gatewayStatuses?.available ? (
           <>
             <StackItem>
@@ -901,7 +903,7 @@ export function HomepagePageSurface({
                     <FormattedMessage {...messages.homepageRoleLoadingTitle} />
                   }
                 >
-                  <LoadingContent />
+                  <LoadingContent label={messages.homepageRoleLoading} />
                 </HomepageCard>
               ) : isAdmin ? (
                 <PlatformOverviewCard

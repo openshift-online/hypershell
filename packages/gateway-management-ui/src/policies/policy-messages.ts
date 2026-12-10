@@ -32,7 +32,7 @@ export const policyMessages = defineMessages({
   },
   reasonCannotEnforce: {
     id: "app.policy.reason.cannotEnforce",
-    defaultMessage: "Cannot enforce",
+    defaultMessage: "Can't enforce",
     description:
       "Reason shown when the gateway cannot enforce the policy (unsupported).",
   },
@@ -130,7 +130,7 @@ export const policyMessages = defineMessages({
   howEnforcementWorksWho: {
     id: "app.policy.howEnforcementWorksWho",
     defaultMessage:
-      "A policy is enforced when platform enforcement or the policy itself is set to Enforced. Platform policy administrators manage both.",
+      "A policy is enforced when platform enforcement or the policy itself is set to Enforced. Platform administrators with the platform-policy:admin role manage both.",
     description: "Second paragraph of the enforcement explanation.",
   },
   platformEnforcementIs: {
@@ -161,7 +161,7 @@ export const policyMessages = defineMessages({
   },
   messageForUsers: {
     id: "app.policy.messageForUsers",
-    defaultMessage: "Message for users",
+    defaultMessage: "Message for gateway members",
     description: "Heading for the policy userMessage.",
   },
   policyDocumentation: {
