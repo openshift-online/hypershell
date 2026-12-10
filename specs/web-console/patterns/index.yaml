@@ -28,6 +28,10 @@ foundations:
     path: foundations/content-and-data.md
     status: approved
     tags: [content, data, dates, fixtures]
+  - id: voice-and-tone
+    path: foundations/voice-and-tone.md
+    status: approved
+    tags: [content, voice, tone, grammar, copy, localization]
 patterns:
   - id: collection-table
     path: patterns/collection-table.md
