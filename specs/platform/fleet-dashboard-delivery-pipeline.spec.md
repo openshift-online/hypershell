@@ -263,6 +263,18 @@ replaced this way, Build and Policy check SHALL be Not needed with the reason
 Policy check SHALL be Not needed with the reason "No component changed", and
 the change SHALL ride with its first bundle.
 
+**Group policy check.** Konflux also runs one policy check on the commit's
+group Snapshot, the Snapshot a release is cut from. Its check run's last name
+segment is `pr group`. A per-component Snapshot holds the newly built image and
+the latest earlier image of every other component, so its policy check can fail
+on another component's older image while the group check passes. When the
+commit has a finished group policy check (not `cancelled`, `skipped`, or
+`stale`), the Policy check stage, the train's policy step (FLT-DLV-22), and
+whether the commit's check runs are settled (FLT-DLV-12) SHALL follow the
+newest such run instead of the per-component policy checks. Until it finishes,
+the per-component rule above SHALL apply, and a queued or running group check
+SHALL NOT hold the stage.
+
 Builds and policy checks of outside-bundle components SHALL still show in the
 Build and Policy check stages and in the change panel, marked "Ships outside
 the bundle" there. They SHALL NOT decide bundle containment (FLT-DLV-06).
@@ -309,6 +321,15 @@ extra call for them.
 - WHEN C's row renders
 - THEN C's Build cell SHALL read Passed with "Rebuilt in <D's short sha>"
 - AND C's Policy check and Release SHALL follow D's api-server and cli policy checks and bundles
+
+#### Scenario: FLT-DLV-05.05 -- The group policy check decides
+
+- GIVEN a change whose commit built the agent component successfully
+- AND the commit's agent policy check concluded `failure` because its Snapshot held another component's older image
+- AND the commit's `pr group` policy check concluded `neutral`
+- WHEN the row renders
+- THEN the Policy check cell SHALL read Passed
+- AND the change's check runs SHALL count as settled
 
 ### Requirement: FLT-DLV-06 -- Release from the shared bundle source
 
