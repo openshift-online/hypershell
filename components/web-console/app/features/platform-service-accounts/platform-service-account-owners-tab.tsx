@@ -239,7 +239,10 @@ export function PlatformServiceAccountOwnersTab({
     sortField,
     sortDirection,
   );
-  const onlyOwner = owners.data.length === 1 ? owners.data[0] : undefined;
+  // The repository declaration owns the owners of a repository-managed
+  // account, so it has no last owner alert (WEB-PSA-18).
+  const hasOneOwner = owners.data.length === 1 && !repositoryManaged;
+  const onlyOwner = hasOneOwner ? owners.data[0] : undefined;
   const atLimit = owners.data.length >= platformServiceAccountOwnerLimit;
   // A repository-managed account takes its owners from the repository
   // declaration, so Add owner is disabled with that reason (WEB-PSA-25).

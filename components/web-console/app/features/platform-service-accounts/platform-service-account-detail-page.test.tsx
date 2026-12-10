@@ -931,15 +931,15 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
 
   // Verifies: WEB-PSA-25.02, WEB-PSA-25.08, WEB-PSA-17
   it("lists federated credentials in place of the Connection section", async () => {
-    operations.getPlatformServiceAccount.mockResolvedValue(
-      repositoryAccount(),
-    );
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
     renderPage();
 
     expect(
       await screen.findByRole("heading", { name: "Federated credentials" }),
     ).toBeTruthy();
-    expect(screen.getByText(/from the HyperShell CI token broker/u)).toBeTruthy();
+    expect(
+      screen.getByText(/from the HyperShell CI token broker/u),
+    ).toBeTruthy();
     const table = screen.getByLabelText(
       "Federated credentials of fullsend-hosted",
     );
@@ -962,9 +962,7 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     expect(screen.queryByLabelText("Copy client ID")).toBeNull();
     expect(screen.queryByLabelText("Copy hsctl login command")).toBeNull();
     expect(document.body.textContent).not.toMatch(/hsctl login/u);
-    expect(
-      screen.getByText("This account has no client secret"),
-    ).toBeTruthy();
+    expect(screen.getByText("This account has no client secret")).toBeTruthy();
   });
 
   // Verifies: WEB-PSA-25
@@ -1008,9 +1006,7 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
 
   // Verifies: WEB-PSA-25.03, WEB-PSA-18
   it("shows the repository alert and disables owner changes", async () => {
-    operations.getPlatformServiceAccount.mockResolvedValue(
-      repositoryAccount(),
-    );
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
     renderPage("owners");
 
     expect(
@@ -1067,9 +1063,7 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
 
   // Verifies: WEB-PSA-25.01, WEB-PSA-08
   it("disables Edit, Regenerate secret, and Delete in the Actions menu", async () => {
-    operations.getPlatformServiceAccount.mockResolvedValue(
-      repositoryAccount(),
-    );
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
     renderPage();
 
     await userEvent.click(
@@ -1116,14 +1110,12 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
         "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
       ),
     ).toBeTruthy();
-    expect(
-      screen.queryByText(/enabling it needs no new secret/u),
-    ).toBeNull();
+    expect(screen.queryByText(/enabling it needs no new secret/u)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Enable" }));
     expect(enable).toHaveBeenCalledWith(disabled);
   });
 
-  // Verifies: WEB-PSA-16, WEB-PSA-25
+  // Verifies: WEB-PSA-16, WEB-PSA-25.09
   it("explains provisioning of a repository-managed account", async () => {
     operations.getPlatformServiceAccount.mockResolvedValue(
       repositoryAccount({ status: "provisioning" }),
@@ -1156,9 +1148,7 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
       screen.getByRole("menuitem", { name: "Remove owner" }),
     );
     const accountReads = operations.getPlatformServiceAccount.mock.calls.length;
-    operations.getPlatformServiceAccount.mockResolvedValue(
-      repositoryAccount(),
-    );
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
 
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
@@ -1176,6 +1166,23 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
         operations.getPlatformServiceAccount.mock.calls.length,
       ).toBeGreaterThan(accountReads);
     });
+  });
+
+  // Verifies: WEB-PSA-18, WEB-PSA-25.03
+  it("shows no last owner alert for a repository-managed account", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("lokafor", "Lee Okafor"),
+    ]);
+    renderPage("owners");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    expect(screen.queryByText("Lee Okafor is the only owner")).toBeNull();
+    expect(
+      screen.queryByText("An account must keep at least one owner."),
+    ).toBeNull();
   });
 
   // Verifies: WEB-PSA-25.06

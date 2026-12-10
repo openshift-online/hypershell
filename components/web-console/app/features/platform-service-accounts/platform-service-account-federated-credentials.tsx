@@ -123,7 +123,7 @@ export function PlatformServiceAccountFederatedCredentials({
           <EmptyState
             headingLevel="h3"
             titleText={intl.formatMessage(messages.federatedEmptyTitle)}
-            variant={EmptyStateVariant.xs}
+            variant={EmptyStateVariant.sm}
           >
             <EmptyStateBody>
               {intl.formatMessage(messages.federatedEmptyBody)}

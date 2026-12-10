@@ -1444,14 +1444,14 @@ function DeleteDialog({
         });
         return;
       }
-      const refusal = repositoryRefusalAlert(
+      const repositoryRefusal = repositoryRefusalAlert(
         intl,
         error,
         invalidate,
         account.id,
       );
-      if (refusal) {
-        setAlert(refusal);
+      if (repositoryRefusal) {
+        setAlert(repositoryRefusal);
         return;
       }
       if (failure?.kind === "not-found") {

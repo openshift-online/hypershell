@@ -481,10 +481,15 @@ export function RemovePlatformServiceAccountOwnerDialog({
       } else if (
         failure?.code === platformServiceAccountManagedByRepositoryCode
       ) {
-        // Refresh the account and its owners (WEB-PSA-25).
-        void queryClient.invalidateQueries({
-          queryKey: platformServiceAccountQueryKeys.detail(account.id),
-        });
+        // Refresh the account, its owners, and the list (WEB-PSA-25).
+        void Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.lists(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.detail(account.id),
+          }),
+        ]);
       } else if (failure?.kind === "not-found") {
         // The API answers `404` both for a deleted account and for a person
         // who is no longer an owner, so refresh the account (whose key
