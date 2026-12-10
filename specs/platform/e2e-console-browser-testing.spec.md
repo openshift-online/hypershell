@@ -205,7 +205,18 @@ The existing distributed tracing test remains in the same Playwright live suite.
   and tracing suites with `E2E_VIDEO_REEL=failed`, so the uploaded
   `e2e-console-artifacts` artifact of a failed run includes the reel.
 - `E2E_VIDEO_REEL_SPEED` is the playback rate of the test videos in the reel
-  (default `0.5`, above 0 and up to 4).
+  (default `0.75`, above 0 and up to 4).
+- Videos mark each click and fill with Playwright's action overlay
+  (`video.show.actions`): a highlight on the element and the action's title,
+  for 500 ms. Playwright holds each such action while its overlay shows, so the
+  overlay adds that time to every click and fill whenever video is recorded.
+  It SHALL be off when `CI` is set, so CI runs are not slowed.
+  `E2E_VIDEO_SHOW_ACTIONS=off` turns it off locally.
+- `E2E_SLOW_MO` is the pause in milliseconds before every browser action
+  (Playwright's `slowMo`), so a video shows each step instead of skipping the
+  frames between fast actions. It applies only when every test is recorded
+  (`E2E_VIDEO=on`, `E2E_VIDEO_REEL=all`, or `E2E_RECORD_VIDEO=1`), defaults to
+  `500` there, and `0` turns it off. It SHALL be ignored when `CI` is set.
 - `E2E_TRACE=on` keeps a Playwright trace of every test in the artifact
   directory, for local debugging. It SHALL be ignored when `CI` is set, because
   a trace records session cookies, network bodies, and one-time secrets. By

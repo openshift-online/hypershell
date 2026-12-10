@@ -51,9 +51,36 @@ process.env.HYPERSHELL_E2E_LIVE_STATE_FILE ??= join(
   `hypershell-e2e-live-${randomUUID()}.json`,
 );
 const chromium = { ...devices["Desktop Chrome"] };
+// Recording on purpose: a video of every test was asked for.
+const recordingEveryTest =
+  process.env.E2E_VIDEO === "on" ||
+  process.env.E2E_RECORD_VIDEO === "1" ||
+  videoReelMode === "all";
+// The video marks each click and fill with an overlay on the element and the
+// action's title. Playwright holds each such action for the overlay's
+// duration, so it is off in CI (to keep CI fast) and E2E_VIDEO_SHOW_ACTIONS=off
+// turns it off locally.
+const showActions =
+  !process.env.CI && process.env.E2E_VIDEO_SHOW_ACTIONS !== "off";
+const slowMo = slowMoMs();
+
+// E2E_SLOW_MO waits that many milliseconds before every browser action, so a
+// video shows each step instead of skipping frames between fast actions. It
+// applies only when recording every test (default 500; 0 turns it off), and
+// never in CI.
+function slowMoMs() {
+  if (process.env.CI || !recordingEveryTest) return 0;
+  const ms = Number(process.env.E2E_SLOW_MO ?? "500");
+  if (!(Number.isInteger(ms) && ms >= 0 && ms <= 5_000)) {
+    throw new Error(
+      "E2E_SLOW_MO must be a whole number of milliseconds from 0 to 5000",
+    );
+  }
+  return ms;
+}
 
 function videoReelSpeed() {
-  const speed = Number(process.env.E2E_VIDEO_REEL_SPEED ?? "0.5");
+  const speed = Number(process.env.E2E_VIDEO_REEL_SPEED ?? "0.75");
   if (!(Number.isFinite(speed) && speed > 0 && speed <= 4)) {
     throw new Error(
       "E2E_VIDEO_REEL_SPEED must be a number above 0 and up to 4",
@@ -104,16 +131,18 @@ export default defineConfig({
         ? "on"
         : "retain-on-failure",
     // E2E_VIDEO=on (or E2E_RECORD_VIDEO=1, which the live hub runner uses)
-    // keeps a video of every test, not only failed ones.
-    video:
-      process.env.E2E_VIDEO === "on" ||
-      process.env.E2E_RECORD_VIDEO === "1" ||
-      videoReelMode === "all"
-        ? "on"
-        : "retain-on-failure",
-    launchOptions: hostResolverRules
-      ? { args: [`--host-resolver-rules=${hostResolverRules}`] }
-      : {},
+    // keeps a video of every test, not only failed ones. See showActions and
+    // slowMo above for the action overlay and pacing.
+    video: {
+      mode: recordingEveryTest ? "on" : "retain-on-failure",
+      ...(showActions ? { show: { actions: { duration: 500 } } } : {}),
+    },
+    launchOptions: {
+      ...(hostResolverRules
+        ? { args: [`--host-resolver-rules=${hostResolverRules}`] }
+        : {}),
+      ...(slowMo > 0 ? { slowMo } : {}),
+    },
   },
   // The console journey (specs/platform/e2e-console-browser-testing.spec.md):
   // console-setup provisions the gateway, the console feature files use it,

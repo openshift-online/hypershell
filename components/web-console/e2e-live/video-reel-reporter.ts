@@ -43,7 +43,7 @@ export type VideoReelMode = "all" | "failed";
 export interface VideoReelOptions {
   /** Which tests go into the reel. Default "all". */
   readonly mode?: VideoReelMode;
-  /** Playback rate of the test videos. Default 0.5. */
+  /** Playback rate of the test videos. Default 0.75. */
   readonly speed?: number;
   /** Output file. Default: `console-reel.webm` in the project outputDir. */
   readonly outputFile?: string;
@@ -295,7 +295,7 @@ export default class VideoReelReporter implements Reporter {
       );
       return;
     }
-    const speed = this.options.speed ?? 0.5;
+    const speed = this.options.speed ?? 0.75;
     const outputFile =
       this.options.outputFile ?? join(this.outputDir, "console-reel.webm");
     const cardDir = join(dirname(outputFile), ".video-reel-cards");
