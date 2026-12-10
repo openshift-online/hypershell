@@ -4,7 +4,7 @@
 
 **Date:** 2026-12-08
 **Status:** Draft
-**Applies to:** `components/web-console` (host routes, primary navigation, the platform service accounts feature, API adapter, composition root, BFF runtime configuration), `packages/gateway-management-ui` (shared resource table, status, command, and secret components that this area reuses through the package's public exports)
+**Applies to:** `components/web-console` (host routes, primary navigation, the platform service accounts feature, API adapter, composition root, BFF runtime configuration), `packages/gateway-management-ui` (shared resource table, status, command, secret, and dialog typeahead components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
 **Related:** `platform/platform-service-accounts.spec.md` (PLAT-PSA) -- the PlatformServiceAccount API, owners, gateways, delete refusal, and cost center rules this surface consumes; `platform/openshell-gateway-service-accounts.spec.md` -- gateway-scoped service accounts, the comparison point for this area; `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-21 tab loading); `web-console/gateway-access-management.spec.md` (WEB-ACC directory picker and self-change confirmation precedents); `web-console/architecture.spec.md` (WEB-UIEX-05 one-time credential handling, WEB-DATA-02 validated search parameters, WEB-DPLY-02 runtime configuration); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** interactive mockup (design intent, not a contract). The story names below are the state vocabulary for this area.
@@ -855,7 +855,7 @@ The tab SHALL show loading, load error with retry, and refresh states like the o
 
 ### Requirement: WEB-PSA-19 -- Add and Remove Owners
 
-**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
+**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. The Person field is a dialog typeahead picker and SHALL meet `web-console/architecture.spec.md` WEB-UIEX-09, using the shared picker behavior of the gateway management UI package (WEB-PSA-23). Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
 
 On submit, the console SHALL send `POST .../owners` with `{"username": "<selected username>"}` (PLAT-PSA-22) and map the response:
 
@@ -1027,7 +1027,7 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
 - Status SHALL never be shown by color or icon alone.
 - Toasts SHALL use a live region and SHALL NOT take focus.
 - Form errors SHALL be associated with their fields, and the error summary SHALL link to the invalid fields.
-- A typeahead or menu inside a modal, such as the Person field of Add owner (WEB-PSA-19), SHALL keep its options reachable by assistive technologies and unclipped while the modal is open. An open modal hides the rest of the page from assistive technologies, so the options SHALL NOT render in that hidden content, and the modal's scrolling content SHALL NOT cut them off. `modalMenuAppendTo` from the gateway management UI package places such a menu next to the dialog, inside the modal.
+- A typeahead inside a modal, such as the Person field of Add owner (WEB-PSA-19), SHALL meet the dialog typeahead picker behavior of `web-console/architecture.spec.md` WEB-UIEX-09. Its options SHALL stay reachable by assistive technologies and SHALL NOT be cut off while the modal is open and changes. The user SHALL be able to move through the options with ArrowUp and ArrowDown, select one with Enter, and close the menu with Escape without closing the modal, and a screen reader SHALL announce the focused option. The area SHALL use the shared picker hook or component and `modalMenuAppendTo` that the gateway management UI package exports.
 
 At narrow widths, the tables SHALL use the responsive table treatment with each row's action menu kept available, and commands and copyable values SHALL remain usable without page-level horizontal overflow (`foundations/responsive-behavior.md`).
 
@@ -1050,6 +1050,17 @@ At narrow widths, the tables SHALL use the responsive table treatment with each 
 - WHEN the user searches the Person field for `da` and the directory returns `Dana Diaz`
 - THEN `Dana Diaz` SHALL be exposed to assistive technologies as an option
 - AND a screen reader SHALL be able to reach and select it
+
+#### Scenario: WEB-PSA-23.04 -- Add an owner with the keyboard only
+
+- GIVEN the Add owner modal of `fleet-bot` is open and focus is in the Person field
+- WHEN the user types `da`, the directory returns `Dana Diaz`, and the user presses ArrowDown
+- THEN `Dana Diaz` SHALL be the focused option and SHALL be announced with the username
+- WHEN the user presses Enter
+- THEN `Dana Diaz` SHALL be selected, the menu SHALL close, and the submit action SHALL be enabled
+- AND the modal SHALL stay open, with no `POST .../owners` request sent
+- WHEN the user opens the menu again and presses Escape
+- THEN the menu SHALL close and the modal SHALL stay open with `Dana Diaz` selected
 
 ---
 
@@ -1155,7 +1166,8 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 - the secret dialog, including reveal, copy success and failure, regenerated text, and the absence of the secret from the query cache, URL, and probes;
 - edit, regenerate, disable and enable with `200` and `202`, and the three delete outcomes with the `409 service_account_sole_gateway_owner` backstop;
 - repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected` and an unknown key, the repository alert with and without `repository_url`, the repository-managed Disable modal, Enable toast, disabled and provisioning alerts, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
-- the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways; and
+- the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways;
+- the Person field of Add owner as WEB-UIEX-09 requires: options that stay exposed to assistive technologies after the modal renders again with the menu open, ArrowUp and ArrowDown with `aria-activedescendant`, selection with Enter, skipped status options, Escape that closes the menu before the modal, and Enter that never submits the modal; and
 - probe emission: one started and one terminal fact per operation, including denied and conflicted.
 
 The host API adapter SHALL have contract tests for every endpoint and error code in this specification. The BFF SHALL have configuration tests for `COST_CENTER_LOOKUP_URL` (unset, valid, and invalid values).

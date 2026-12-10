@@ -247,7 +247,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 14 |
 | `WEB-TRC` | `web-console/tracing.spec.md` | 11 |
 | `WEB-UDOC` | `web-console/user-documentation.spec.md` | 13 |
-| `WEB-UIEX` | `web-console/architecture.spec.md` | 8 |
+| `WEB-UIEX` | `web-console/architecture.spec.md` | 9 |
 | `WEB-USE` | `web-console/usage-dashboard.spec.md` | 11 |
 | `WEB-VER` | `web-console/gateway-version-visibility.spec.md` | 4 |
 

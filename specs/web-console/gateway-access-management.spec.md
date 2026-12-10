@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway detail pages, application ports, probes), `components/web-console` (host routes, API adapter, composition root, BFF)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1253](https://github.com/openshift-online/hypershell/issues/1253) - platform service accounts in gateway access; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, client ID lookup (GTW-ACC-16), and last-owner protection this surface consumes; `platform/platform-service-accounts.spec.md` (PLAT-PSA-06, PLAT-PSA-09, PLAT-PSA-10) -- platform service account visibility, grants, and default-workspace membership; `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- the platform service accounts area that account names link to; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02)
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1253](https://github.com/openshift-online/hypershell/issues/1253) - platform service accounts in gateway access; [Issue #1317](https://github.com/openshift-online/hypershell/issues/1317) - keyboard and assistive technology access to the dialog typeahead pickers; `web-console/architecture.spec.md` (WEB-UIEX-09) -- the shared behavior of typeahead pickers in dialogs; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, client ID lookup (GTW-ACC-16), and last-owner protection this surface consumes; `platform/platform-service-accounts.spec.md` (PLAT-PSA-06, PLAT-PSA-09, PLAT-PSA-10) -- platform service account visibility, grants, and default-workspace membership; `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- the platform service accounts area that account names link to; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02)
 **Design reference:** `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` -- `UserAccess`, `UserAccessWorkspaceFilter`, and `AddUsers` (design intent, not a contract). The platform service account states are in this interactive mockup (design intent, not a contract):
 
 ```markdown
@@ -160,7 +160,9 @@ The toolbar SHALL provide one **Grant access** action that opens the **Grant acc
 
 With **Person** selected, the dialog SHALL show a searchable picker of people from the Keycloak realm directory (GTW-ACC-09). With **Platform service account** selected, it SHALL show the account finder of WEB-ACC-12.
 
-The person picker SHALL be a PatternFly typeahead with its own search box, modeled on the existing async typeahead (`gateway-placement-select`): debounced input, cancellation, a loading sentinel, a localized no-results state, and an error state with retry. It SHALL list candidates by display name and username and SHALL allow selecting any realm user, including users who have never signed in to HyperShell.
+The person picker SHALL be a PatternFly typeahead with its own search box: debounced input, cancellation, a loading sentinel, a localized no-results state, and an error state with retry. It SHALL list candidates by display name and username and SHALL allow selecting any realm user, including users who have never signed in to HyperShell.
+
+The person picker and the account finder of WEB-ACC-12 are dialog typeahead pickers. Both SHALL meet `web-console/architecture.spec.md` WEB-UIEX-09: their options stay reachable by assistive technologies and are not cut off while the dialog is open and changes, and the user can move through the options with ArrowUp and ArrowDown, select one with Enter, and close the menu with Escape, with the focused option announced.
 
 Selecting a person SHALL show the role assignment (WEB-ACC-05) for that person in the same dialog. The grant request for a person SHALL send `username` and SHALL NOT send `service_account_id`.
 
@@ -177,6 +179,17 @@ Selecting a person SHALL show the role assignment (WEB-ACC-05) for that person i
 - WHEN the administrator selects **Platform service account** and then **Person** again
 - THEN no person SHALL be selected
 - AND the confirm action SHALL be disabled until a subject is selected
+
+#### Scenario: WEB-ACC-04.03 -- Select a person with the keyboard
+
+- GIVEN an administrator opened **Grant access** with **Person** selected
+- WHEN the administrator types `da` and the picker lists `dana`
+- THEN `dana` SHALL be exposed to assistive technologies as an option, with no ancestor that has `aria-hidden="true"`
+- WHEN the administrator presses ArrowDown
+- THEN `dana` SHALL be the focused option and SHALL be announced with its username
+- WHEN the administrator presses Enter
+- THEN `dana` SHALL be selected and the role assignment for `dana` SHALL appear
+- AND the dialog SHALL stay open and no grant request SHALL be sent
 
 ---
 
@@ -344,6 +357,8 @@ The gateway management UI package SHALL include unit/component tests (running th
 
 The tests SHALL also cover platform service accounts: the row marker, client ID, and the name link shown only when `can_view_service_account` is `true`; the subject type filter request parameter; the Person and Platform service account choice and its reset; owned-account options, including disabled options with their reasons; a pasted client ID that is found, found but already has access, found but not grantable, and not found; the lookup on selecting an owned account; a grant that sends the looked-up `id` as `service_account_id` and no `username`; the account wording of the default-workspace checkbox and result; a `409` grant response; and the platform service account remove confirmation.
 
+The tests SHALL cover the person picker and the account finder as WEB-UIEX-09 requires: options that stay exposed to assistive technologies after the dialog renders again with the menu open, ArrowUp and ArrowDown with `aria-activedescendant`, selection with Enter, status options that are skipped, unavailable accounts that are reached but not selected, Escape that closes the menu before the dialog, and Enter that never submits the dialog.
+
 The production API adapter SHALL have contract tests mapping the access endpoints, the client ID lookup, and their error codes to domain types. Storybook/fixtures SHALL include an access list with two owners, an admin, a user, and two platform service accounts (one the caller can open and one it cannot), and Grant access dialog stories for the platform service account states named in the design reference.
 
 #### Scenario: WEB-ACC-11.01 -- CI exercises last-owner protection and probes in the UI
@@ -360,11 +375,11 @@ With **Platform service account** selected in the Grant access dialog (WEB-ACC-0
 
 **Accounts the caller can see.** When the entered text is not in the client ID form defined below, the finder SHALL list platform service accounts from `GET /api/hypershell/v1/platform_service_accounts` with the entered text as `search`, `sort=name`, `order=asc`, and `size=20`. The API returns only the accounts the caller owns, or every account for a `platform:admin` (PLAT-PSA-06). Input SHALL be debounced, SHALL cancel superseded requests, SHALL treat the text as a literal, and SHALL issue a bounded number of requests. The finder SHALL show a loading sentinel, a localized no-results state, and an error state with retry. When `total` is greater than the number of options shown, the menu SHALL say that more accounts match and ask the user to refine the search. The helper text SHALL explain that the list shows the accounts the caller owns (every account, for a platform admin) and that another team's account is found by pasting its full client ID. The no-results state SHALL repeat the paste hint.
 
-Each option SHALL show the account name with its `client_id` as the option description. An option whose `status` is `provisioning`, `disabled`, `deleting`, or `error` SHALL be a disabled option whose description gives the unavailable reason in place of the client ID, because the grant API refuses an account that is not ready or is disabled (PLAT-PSA-09). An option whose `status` is `ready` or `degraded` SHALL be selectable.
+Each option SHALL show the account name with its `client_id` as the option description. An option whose `status` is `provisioning`, `disabled`, `deleting`, or `error` SHALL be a disabled option whose description gives the unavailable reason in place of the client ID, because the grant API refuses an account that is not ready or is disabled (PLAT-PSA-09). An option whose `status` is `ready` or `degraded` SHALL be selectable. With the keyboard, a disabled option is an unavailable option and the loading, no-results, and more-accounts entries are status options, as WEB-UIEX-09 defines them.
 
-**Pasted client ID.** When the entered text, with surrounding white space removed, starts with `hs-psa-`, has at least one more character, and has no white space, the finder SHALL treat it as a client ID. It SHALL NOT search the account list. It SHALL look the client ID up on this gateway with `GET .../gateways/{gateway_id}/access/service_account?client_id=` (GTW-ACC-16), debounced and with cancellation, one request per distinct value. This finds any platform service account, including one the caller does not own and cannot read.
+**Pasted client ID.** When the entered text, with surrounding white space removed, starts with `hs-psa-`, has at least one more character, and has no white space, the finder SHALL treat it as a client ID. It SHALL NOT search the account list, and its menu SHALL stay closed, also when the user presses ArrowDown or ArrowUp; the helper text gives the lookup result. It SHALL look the client ID up on this gateway with `GET .../gateways/{gateway_id}/access/service_account?client_id=` (GTW-ACC-16), debounced and with cancellation, one request per distinct value. This finds any platform service account, including one the caller does not own and cannot read.
 
-**Selecting an owned account.** The account list does not report access on this gateway. When the user selects an option, the console SHALL look up that option's `client_id` with the same request before it offers the grant, because a grant to an account that already has access changes its role (GTW-ACC-10).
+**Selecting an owned account.** The account list does not report access on this gateway. When the user selects an option, with the pointer or with Enter, the console SHALL look up that option's `client_id` with the same request before it offers the grant, because a grant to an account that already has access changes its role (GTW-ACC-10).
 
 **Lookup result.** While a lookup runs, the confirm action SHALL be disabled and the helper text SHALL say the account is being checked. Then:
 
@@ -424,6 +439,16 @@ The console SHALL NOT derive a PlatformServiceAccount ID from a client ID, for e
 - GIVEN a non-owner admin of gw-1 selects a grantable platform service account
 - WHEN the role choice appears
 - THEN only **User** and **Admin** SHALL be selectable, as for a person (WEB-ACC-05, WEB-ACC-07)
+
+#### Scenario: WEB-ACC-12.07 -- Find and select an account with the keyboard
+
+- GIVEN the caller owns `release-pipeline` (ready) and `payments-ci` (disabled), and neither has access to gw-1
+- WHEN the caller types `p` in the finder and the dialog renders again with the results
+- THEN both accounts SHALL be exposed to assistive technologies as options
+- WHEN the caller presses ArrowDown until `payments-ci` is focused and presses Enter
+- THEN `payments-ci` SHALL be announced as disabled with its unavailable reason, and SHALL NOT be selected
+- WHEN the caller moves focus to `release-pipeline` and presses Enter
+- THEN `release-pipeline` SHALL be selected and the console SHALL look up its client ID on gw-1, as for a pointer selection
 
 ---
 
