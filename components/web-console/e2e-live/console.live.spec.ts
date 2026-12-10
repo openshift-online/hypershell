@@ -84,7 +84,7 @@ async function signInToOpenShellConsole(
 async function openAccessTab(page: Page, id: string) {
   await page.goto(`/gateways/${id}`);
   await page.getByRole("tab", { name: "User access" }).click();
-  await expect(page.getByRole("button", { name: "Add users" })).toBeVisible({
+  await expect(page.getByRole("button", { name: "Grant access" })).toBeVisible({
     timeout: pageTimeout,
   });
 }
@@ -390,7 +390,7 @@ test.describe("live console user journey", () => {
     expect(renderedInstall).toBe(expectedCommand);
   });
 
-  test("grants a realm user access through Add users", async ({ page }) => {
+  test("grants a realm user access through Grant access", async ({ page }) => {
     // GTW-ACC-03, GTW-ACC-04.01, GTW-ACC-04.02, GTW-ACC-09.01
     test.setTimeout(directoryTimeout + pageTimeout + 60_000);
     expect(
@@ -403,8 +403,8 @@ test.describe("live console user journey", () => {
     await waitForDirectoryUser(page.request, createdGatewayId, devUsername);
     await openAccessTab(page, createdGatewayId);
 
-    await page.getByRole("button", { name: "Add users" }).click();
-    const dialog = page.getByRole("dialog", { name: "Add users" });
+    await page.getByRole("button", { name: "Grant access" }).click();
+    const dialog = page.getByRole("dialog", { name: "Grant access" });
     await dialog
       .getByRole("combobox", { name: "Search the identity directory" })
       .fill(devUsername);
@@ -566,8 +566,8 @@ test.describe("live console user journey", () => {
     await logIn(page);
     await openAccessTab(page, gatewayId);
 
-    await page.getByRole("button", { name: "Add users" }).click();
-    const dialog = page.getByRole("dialog", { name: "Add users" });
+    await page.getByRole("button", { name: "Grant access" }).click();
+    const dialog = page.getByRole("dialog", { name: "Grant access" });
     await dialog
       .getByRole("combobox", { name: "Search the identity directory" })
       .fill(`ghost-${runId}`);
@@ -578,7 +578,7 @@ test.describe("live console user journey", () => {
       dialog.getByRole("button", { name: "Grant access" }),
     ).toBeDisabled();
     // Close the open results list (it overlaps the footer) before cancelling.
-    await dialog.getByRole("heading", { name: "Add users" }).click();
+    await dialog.getByRole("heading", { name: "Grant access" }).click();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
   });

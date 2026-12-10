@@ -28,6 +28,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
+| `API-DBP` | `platform/api-server-database-pool.spec.md` | 3 |
 | `API-OBS` | `platform/api-server-observability.spec.md` | 13 |
 
 ### CICD
@@ -151,13 +152,14 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
-| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 16 |
+| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 23 |
+| `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
 | `PLAT-DATA` | `platform/data-model.spec.md` | 36 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
 | `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 24 |
-| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 22 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 28 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL
@@ -185,7 +187,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
 | `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
 | `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
-| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 33 |
+| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 39 |
 | `SEC-STD` | `standards/security/security.spec.md` | 4 |
 
 ### STD
@@ -221,7 +223,7 @@ the rest of `WEB` here for lookup convenience.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 11 |
+| `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 13 |
 | `WEB-API` | `web-console/architecture.spec.md` | 1 |
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
 | `WEB-AUTH` | `web-console/architecture.spec.md` | 4 |
@@ -230,7 +232,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
-| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 25 |
+| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 28 |
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
@@ -238,7 +240,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 13 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
-| `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 24 |
+| `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |

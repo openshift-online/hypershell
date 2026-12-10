@@ -260,24 +260,20 @@ jobs:
           bash .hypershell/execute-sdlc/hosted-install.sh openshell hsctl
           # Harness validation_loop preflight checks run on the runner's python3.
           python3 -I -c 'import jsonschema' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-jsonschema; }
+          # github_provider.py prepare rewrites harness YAML.
+          python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }
 
       - name: Create gateway + admin SA (keyless)
         if: steps.select.outputs.run == 'true'
         id: gw
         run: |
           set -euo pipefail
+          # Keyless exchange with retries for transient failures (keyless-exchange.sh).
           relogin() {
-            local tok access
-            tok="$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_AUD}" | jq -r '.value')"
-            echo "::add-mask::$tok"
-            access="$(curl -sS -X POST "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
-              -d 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
-              -d "client_id=${REQUESTER}" --data-urlencode "subject_token=${tok}" -d "subject_issuer=${IDP_ALIAS}" \
-              -d 'subject_token_type=urn:ietf:params:oauth:token-type:jwt' | jq -r '.access_token // empty')"
-            [ -n "$access" ] || { echo "keyless token exchange failed" >&2; return 1; }
-            echo "::add-mask::$access"
-            printf '%s' "$access" | hsctl login --token-file /dev/stdin --url "${HYPERSHELL_API_URL}" >/dev/null
+            local f="${RUNNER_TEMP}/kc-access"
+            bash .hypershell/execute-sdlc/keyless-exchange.sh "$f" || return 1
+            hsctl login --token-file "$f" --url "${HYPERSHELL_API_URL}" >/dev/null
+            rm -f "$f"
           }
           relogin
           GW_NAME="fs-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ITEM}"
@@ -310,9 +306,11 @@ jobs:
         run: |
           set -euo pipefail
           ok=false
-          for i in $(seq 1 24); do
+          # The control plane realizes the new service-account client in Keycloak
+          # asynchronously; allow up to 5 minutes, and show why each attempt failed.
+          for i in $(seq 1 30); do
             if ${DISPATCH} gateway-login --bundle "${RUNNER_TEMP}/gw-admin.json" --gateway "${GW_NAME}" >/dev/null; then ok=true; break; fi
-            echo "  waiting for the service-account token endpoint..."; sleep 10
+            echo "  waiting for the service-account token endpoint (attempt ${i}/30)..."; sleep 10
           done
           [ "$ok" = true ] || { echo "could not log in to the gateway" >&2; exit 1; }
           for i in $(seq 1 24); do
@@ -329,6 +327,15 @@ jobs:
           python3 .hypershell/execute-sdlc/vertex_provider.py ensure --fullsend-dir .fullsend \
             --credentials-file "${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
             --project "${ANTHROPIC_VERTEX_PROJECT_ID}" --region "${CLOUD_ML_REGION}" --gateway "${GW_NAME}"
+
+      - name: Prepare hosted harnesses
+        if: steps.select.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          # Hosted copy of .fullsend whose harnesses use the gateway-refreshed
+          # hypershell-github provider instead of the built-in github provider
+          # (SDLC-HOST-07). Canonical harnesses and local runs are unchanged.
+          python3 .hypershell/execute-sdlc/github_provider.py prepare --fullsend-dir .fullsend --out "${RUNNER_TEMP}/fullsend"
 
       - name: Run agents
         if: steps.select.outputs.run == 'true'
@@ -375,10 +382,17 @@ jobs:
             token_file="${RUNNER_TEMP}/gh-${role}"
             ${DISPATCH} app-token --role "${role}" --out "${token_file}" >/dev/null
             # SDLC-HOST-07: keep the role identity valid for the whole harness timeout.
-            ${DISPATCH} refresh-token --role "${role}" --file "${token_file}" --gateway "${OPENSHELL_GATEWAY}" &
+            # Keeps the HOST token file fresh for pre/post scripts. The sandbox's
+            # GitHub token is refreshed by the gateway itself (below).
+            ${DISPATCH} refresh-token --role "${role}" --file "${token_file}" &
             refresher=$!
             # SDLC-AGT-18: best-effort sdlc_* telemetry for the fleet dashboard (never fails the step).
             python3 .hypershell/execute-sdlc/sdlc_metrics.py push --agent "${agent}" --status 1 || true
+            # The run's GitHub provider: the gateway mints and rotates this role
+            # App's installation tokens itself, so runs longer than the 1-hour token
+            # lifetime keep GitHub access in the sandbox (SDLC-HOST-07).
+            python3 .hypershell/execute-sdlc/github_provider.py ensure --role "${role}" \
+              --repo "${GITHUB_REPOSITORY}" --fullsend-dir "${RUNNER_TEMP}/fullsend" --gateway "${OPENSHELL_GATEWAY}"
             echo "::group::fullsend run ${agent} (role ${role})"
             # Per-agent folder for issue images staged by the pre-script
             # (.fullsend/scripts/lib/issue-images.sh) and mounted via host_files.
@@ -388,18 +402,22 @@ jobs:
             jira_token=""
             case "${agent}" in ingest|reconcile) [ -s "${HYPERSHELL_JIRA_TOKEN_FILE:-}" ] && jira_token="$(cat "${HYPERSHELL_JIRA_TOKEN_FILE}")" ;; esac
             # Under GITHUB_ACTIONS, fullsend refuses a Vertex agent unless the runner
-            # process has GOOGLE_APPLICATION_CREDENTIALS (or WIF inputs). It only
-            # validates the file: no harness mounts it (host_files), so the sandbox
-            # still sees only the hypershell-vertex provider placeholder (SDLC-HOST-09).
+            # process names a credential file (or WIF inputs). It only checks that
+            # the file is non-empty JSON with a "type", so a placeholder satisfies it
+            # and the real key (gateway refresh material) is never visible to fullsend.
+            # No harness mounts it (host_files); the sandbox sees only the
+            # hypershell-vertex provider placeholder (SDLC-HOST-09).
+            gac_placeholder="${RUNNER_TEMP}/fullsend-gac-placeholder.json"
+            printf '{"type":"service_account","note":"placeholder: Vertex credentials live in the hypershell-vertex gateway provider"}\n' > "${gac_placeholder}"
             # The linked PR the dispatcher resolved for this agent (review and
             # implementation phases read it through PR_NUMBER/PR_URL); empty otherwise.
             # Looked up by name, not read as TSV columns: read collapses empty fields.
             pr_number="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_number // ""' <<<"${AGENTS}")"
             pr_url="$(jq -r --arg a "${agent}" '.[] | select(.agent == $a) | .pr_url // ""' <<<"${AGENTS}")"
             GH_TOKEN="$(cat "${token_file}")" FULLSEND_GH_TOKEN_FILE="${token_file}" HYPERSHELL_JIRA_API_TOKEN="${jira_token}" \
-              GOOGLE_APPLICATION_CREDENTIALS="${HYPERSHELL_VERTEX_CREDENTIALS_FILE}" \
+              GOOGLE_APPLICATION_CREDENTIALS="${gac_placeholder}" \
               PR_NUMBER="${pr_number}" PR_URL="${pr_url}" \
-              fullsend run "${agent}" --fullsend-dir .fullsend --target-repo .
+              fullsend run "${agent}" --fullsend-dir "${RUNNER_TEMP}/fullsend" --target-repo .
             agent_rc=$?
             unset jira_token
             set -e
@@ -426,14 +444,12 @@ jobs:
         if: always() && steps.gw.outputs.id != ''
         run: |
           set -euo pipefail
-          tok="$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_AUD}" | jq -r '.value')" || tok=""
-          echo "::add-mask::$tok"
-          access="$(curl -sS -X POST "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
-            -d 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
-            -d "client_id=${REQUESTER}" --data-urlencode "subject_token=${tok}" -d "subject_issuer=${IDP_ALIAS}" \
-            -d 'subject_token_type=urn:ietf:params:oauth:token-type:jwt' | jq -r '.access_token // empty')" || access=""
-          [ -n "$access" ] && { echo "::add-mask::$access"; printf '%s' "$access" | hsctl login --token-file /dev/stdin --url "${HYPERSHELL_API_URL}"; } || true
+          # Same retried exchange as gateway creation; a leaked gateway costs more than a slow teardown.
+          f="${RUNNER_TEMP}/kc-access"
+          if bash .hypershell/execute-sdlc/keyless-exchange.sh "$f"; then
+            hsctl login --token-file "$f" --url "${HYPERSHELL_API_URL}" >/dev/null
+          fi
+          rm -f "$f"
           hsctl delete gateway "${{ steps.gw.outputs.id }}" --yes
           echo "Teardown requested for gateway ${{ steps.gw.outputs.id }}."
 

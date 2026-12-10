@@ -116,3 +116,26 @@ func migrationAddRepositoryOwnership() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSubjectWorkflowRef adds the nullable subject_workflow_ref matcher
+// key (PLAT-DATA-25: the GitHub job_workflow_ref claim) under a NEW migration ID,
+// because editing a shipped body is skipped on upgraded hubs (the #862 lesson).
+// The change is additive: existing rows keep NULL, which does not restrict the
+// match. Raw ALTER TABLE is used instead of AutoMigrate (SDLC-CONF-02).
+func migrationAddSubjectWorkflowRef() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026120911000002",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS subject_workflow_ref TEXT
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS subject_workflow_ref
+			`).Error
+		},
+	}
+}

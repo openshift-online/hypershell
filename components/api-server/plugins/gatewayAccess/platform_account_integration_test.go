@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	. "github.com/onsi/gomega"
 
@@ -30,7 +31,7 @@ func platformAccount(t *testing.T, name, creatorID, status string) *psa.Platform
 	accountUserID, err := userService().UpsertByUsername(context.Background(), "service-account-"+clientID, nil, &name)
 	Expect(err).NotTo(HaveOccurred())
 	account := &psa.PlatformServiceAccount{
-		Name: name, Status: status, UserID: &accountUserID, CreatedByUserID: creatorID,
+		Name: name, Status: status, UserID: &accountUserID, CreatedByUserID: &creatorID,
 		KeycloakClientID: clientID, Subject: "subject-" + id,
 	}
 	account.ID = id
@@ -151,6 +152,63 @@ func TestAccessList_TypeFilterAppliesBeforeTotalAndPaging(t *testing.T) {
 	_, _, total, _, aerr = svc.List(context.Background(), gw, owner, gatewayAccess.ListOptions{Page: 1, Size: 50})
 	Expect(aerr).To(BeNil())
 	Expect(total).To(Equal(int64(5)))
+}
+
+// Verifies: GTW-ACC-03.09
+func TestAccessList_CanViewServiceAccount(t *testing.T) {
+	test.RegisterIntegration(t)
+	defer gatewayAccess.SetDirectoryResolver(nil)
+	defer withDefaultWorkspaceBootstrap()()
+	gw := "gw-list-psa-can-view"
+	owner := seed(t, gw, "psa-view-owner", roles.RoleGatewayOwner)
+	otherTeam := seed(t, "gw-list-psa-can-view-other", "psa-view-other-team", roles.RoleGatewayOwner)
+	seed(t, gw, "psa-view-person", roles.RoleGatewayViewer)
+
+	fleet := platformAccount(t, "view-fleet-bot", owner, psa.StatusReady)
+	scanner := platformAccount(t, "view-security-scanner", otherTeam, psa.StatusReady)
+	for account, accountOwner := range map[*psa.PlatformServiceAccount]string{fleet: owner, scanner: otherTeam} {
+		Expect(session().Create(&psa.PlatformServiceAccountOwner{ServiceAccountID: account.ID, UserID: accountOwner, CreatedAt: time.Now()}).Error).NotTo(HaveOccurred())
+	}
+	_, serr := rbService().SetGatewayRole(context.Background(), *fleet.UserID, gw, roles.RoleGatewayAdmin)
+	Expect(serr).To(BeNil())
+	_, serr = rbService().SetGatewayRole(context.Background(), *scanner.UserID, gw, roles.RoleGatewayViewer)
+	Expect(serr).To(BeNil())
+	padmin := seedPlatformAdmin(t, "psa-view-padmin")
+	svc := accessSvc(realm())
+
+	canView := func(callerID string) map[string]*bool {
+		items, _, _, _, aerr := svc.List(context.Background(), gw, callerID, gatewayAccess.ListOptions{Page: 1, Size: 50})
+		Expect(aerr).To(BeNil())
+		out := map[string]*bool{}
+		for _, item := range items {
+			out[item.UserID] = item.CanViewServiceAccount
+		}
+		return out
+	}
+
+	byOwner := canView(owner)
+	Expect(byOwner).To(HaveLen(4))
+	Expect(byOwner[*fleet.UserID]).To(HaveValue(BeTrue()))
+	Expect(byOwner[*scanner.UserID]).To(HaveValue(BeFalse()))
+	for userID, value := range byOwner {
+		if userID != *fleet.UserID && userID != *scanner.UserID {
+			Expect(value).To(BeNil(), "people rows carry no can_view_service_account")
+		}
+	}
+
+	byAdmin := canView(padmin)
+	Expect(byAdmin[*fleet.UserID]).To(HaveValue(BeTrue()))
+	Expect(byAdmin[*scanner.UserID]).To(HaveValue(BeTrue()))
+
+	// The account itself may read its own record (PLAT-PSA-06).
+	byScanner := canView(*scanner.UserID)
+	Expect(byScanner[*scanner.UserID]).To(HaveValue(BeTrue()))
+	Expect(byScanner[*fleet.UserID]).To(HaveValue(BeFalse()))
+
+	// The grant response is computed for the caller the same way.
+	item, aerr := svc.ChangeRole(context.Background(), gw, owner, *scanner.UserID, gatewayAccess.TierAdmin)
+	Expect(aerr).To(BeNil())
+	Expect(item.CanViewServiceAccount).To(HaveValue(BeFalse()))
 }
 
 // Verifies: GTW-ACC-16.01, GTW-ACC-16.02, GTW-ACC-16.03, GTW-ACC-16.04, GTW-ACC-16.05, GTW-ACC-16.06

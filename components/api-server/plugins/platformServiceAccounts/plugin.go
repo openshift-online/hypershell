@@ -10,16 +10,19 @@ import (
 	"sync"
 	"time"
 
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/audit"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/authz"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/registry"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
+	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
@@ -110,7 +113,25 @@ func init() {
 		router.HandleFunc("/{id}/owners/{user_id}", handler.RemoveOwner).Methods(http.MethodDelete)
 	})
 
+	pkgserver.RegisterGRPCService("platform_service_accounts", func(grpcServer *grpc.Server, services pkgserver.ServicesInterface) {
+		envServices := services.(*environments.Services)
+		pb.RegisterPlatformServiceAccountServiceServer(grpcServer, newImportGRPCHandler(func() (*importService, error) {
+			return newImportService(ServiceFrom(envServices))
+		}))
+	}, importGRPCResources())
+
 	db.RegisterMigration(migration())
+	db.RegisterMigration(migrationImportedAccounts())
+}
+
+// importGRPCResources declares every method of the import write path
+// (PLAT-PSA-28). It has no Watch method, and Disable is an update.
+func importGRPCResources() authz.GRPCResources {
+	service := pb.PlatformServiceAccountService_ServiceDesc.ServiceName
+	resources := authz.CRUDResources(service, ResourceName, "PlatformServiceAccount", "PlatformServiceAccounts")
+	delete(resources, "/"+service+"/WatchPlatformServiceAccounts")
+	resources["/"+service+"/DisablePlatformServiceAccount"] = authz.GRPCResource{Kind: ResourceName, Action: authz.ActionUpdate}
+	return resources
 }
 
 func reconcileInterval() time.Duration {

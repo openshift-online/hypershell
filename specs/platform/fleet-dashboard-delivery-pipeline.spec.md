@@ -263,6 +263,18 @@ replaced this way, Build and Policy check SHALL be Not needed with the reason
 Policy check SHALL be Not needed with the reason "No component changed", and
 the change SHALL ride with its first bundle.
 
+**Group policy check.** Konflux also runs one policy check on the commit's
+group Snapshot, the Snapshot a release is cut from. Its check run's last name
+segment is `pr group`. A per-component Snapshot holds the newly built image and
+the latest earlier image of every other component, so its policy check can fail
+on another component's older image while the group check passes. When the
+commit has a finished group policy check (not `cancelled`, `skipped`, or
+`stale`), the Policy check stage, the train's policy step (FLT-DLV-22), and
+whether the commit's check runs are settled (FLT-DLV-12) SHALL follow the
+newest such run instead of the per-component policy checks. Until it finishes,
+the per-component rule above SHALL apply, and a queued or running group check
+SHALL NOT hold the stage.
+
 Builds and policy checks of outside-bundle components SHALL still show in the
 Build and Policy check stages and in the change panel, marked "Ships outside
 the bundle" there. They SHALL NOT decide bundle containment (FLT-DLV-06).
@@ -310,6 +322,15 @@ extra call for them.
 - THEN C's Build cell SHALL read Passed with "Rebuilt in <D's short sha>"
 - AND C's Policy check and Release SHALL follow D's api-server and cli policy checks and bundles
 
+#### Scenario: FLT-DLV-05.05 -- The group policy check decides
+
+- GIVEN a change whose commit built the agent component successfully
+- AND the commit's agent policy check concluded `failure` because its Snapshot held another component's older image
+- AND the commit's `pr group` policy check concluded `neutral`
+- WHEN the row renders
+- THEN the Policy check cell SHALL read Passed
+- AND the change's check runs SHALL count as settled
+
 ### Requirement: FLT-DLV-06 -- Release from the shared bundle source
 
 The delivery source SHALL take locked bundles, their aliases, revisions,
@@ -356,7 +377,10 @@ position: its first bundle is the oldest bundle whose revision is the change or
 a later commit on the application repository's linear `main` history.
 
 A change's Release stage SHALL be Passed when a locked or pending bundle
-contains it, showing the first bundle's alias and publication time. When the
+contains it, showing the first bundle's alias and publication time. A
+bundle's publication time is when its tag was pushed to the registry. When the
+registry does not list the tag, it is the Snapshot time in the tag name, which
+can be earlier than the policy check before it. When the
 change's Policy check has passed and no bundle contains it yet, the Release
 stage SHALL be Running and SHALL be labelled "Releasing (inferred)", because
 the Konflux managed release is not observable. When every component the change
@@ -1157,8 +1181,11 @@ Each step SHALL state the stage name, its state as text, and one time
 whenever one can be associated: the finish time for a Passed step (with its
 start time and duration when known), the elapsed time and start time for a
 Running or Waiting step, the expected time for the next step (FLT-DLV-10), and
-the arrival time or range for an environment group not reached yet. A Not
-needed step SHALL state why instead of a time. The step's icon and color SHALL
+the arrival time or range for an environment group not reached yet. A step
+without its own start time starts when the closest earlier step with a finish
+time finished. When the step finished before that time, its start is unknown,
+and a Passed step SHALL show only its finish time, never a range that ends
+before it starts. A Not needed step SHALL state why instead of a time. The step's icon and color SHALL
 follow the state (FLT-DLV-04) and SHALL never be the only carrier of it.
 
 The Release step SHALL show the bundle's identicon and alias next to its time
@@ -1202,6 +1229,13 @@ SHALL be omitted. The percent SHALL be exposed to assistive technology.
 - WHEN C's panel renders
 - THEN E SHALL appear once, on the Int step, as a link that opens the Fleet Map with E selected
 - AND the panel SHALL NOT repeat the environments in a separate list
+
+#### Scenario: FLT-DLV-19.05 -- Release finished before the policy check
+
+- GIVEN change C's policy check finished at 14:15
+- AND C's first bundle has publication time 14:13
+- WHEN C's panel renders
+- THEN the Release step SHALL read Passed at 14:13 with no start time and no duration
 
 ### Requirement: FLT-DLV-20 -- Where to look
 

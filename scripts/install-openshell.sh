@@ -67,14 +67,17 @@ case "$version" in
         #
         # Browser login receives its result on a local callback listener in
         # the CLI. Inside a container that listener is only reachable when its
-        # port is fixed and published, so for "gateway login" and "gateway add"
-        # (the only commands that start a browser login) the wrapper pins the
+        # port is fixed and published, so for browser-capable "gateway login"
+        # and "gateway add" invocations the wrapper pins the
         # port with OPENSHELL_CALLBACK_PORT (default 18080, or the caller's
         # value), publishes it on host loopback only, and binds the listener
         # to 0.0.0.0 inside the container (OPENSHELL_CALLBACK_* need OpenShell
         # v0.1.7 or later; older CLIs ignore them). Other commands publish no
-        # port, so a long-running command never blocks a login, and with
-        # OPENSHELL_NO_BROWSER set the device-code flow needs no port.
+        # port, so a long-running command never blocks a login. OpenShell's
+        # browser suppression setting also disables port publication.
+        #
+        # OPENSHELL_FORWARD_ENV names more caller variables to forward by name,
+        # such as a provider credential read by provider create --from-existing.
         cat > "${work_dir}/openshell" <<EOF
 #!/bin/sh
 set -eu
@@ -98,24 +101,74 @@ openshell_config="\${config_root}/openshell"
 gcloud_config=\${CLOUDSDK_CONFIG:-"\${HOME}/.config/gcloud"}
 mkdir -p "\$openshell_config"
 
-# Find "gateway login" or "gateway add" (also "gw"), skipping global options.
-browser_login=
-seen_gateway=
-for arg in "\$@"; do
-  case "\$arg" in
-    gateway | gw) seen_gateway=1 ;;
-    login | add) if [ -n "\$seen_gateway" ]; then browser_login=1; break; fi ;;
+# Follow OpenShell's browser suppression and command selection rules.
+needs_callback() {
+  case "\${OPENSHELL_NO_BROWSER:-}" in
+    1 | [Tt][Rr][Uu][Ee]) return 1 ;;
   esac
-done
-if [ -n "\${OPENSHELL_NO_BROWSER:-}" ]; then
-  browser_login=
-fi
+
+  command_level=root
+  skip_value=
+  endpoint=
+  explicit_registration=
+  oidc=
+  for arg in "\$@"; do
+    if [ -n "\$skip_value" ]; then
+      skip_value=
+      continue
+    fi
+    case "\$arg" in
+      -h | --help | -V | --version) return 1 ;;
+      -g | --gateway | --gateway-endpoint | --workspace | --color)
+        skip_value=1
+        continue
+        ;;
+      -*) ;;
+      *)
+        case "\$command_level:\$arg" in
+          root:gateway | root:gw) command_level=gateway; continue ;;
+          gateway:login) command_level=login; continue ;;
+          gateway:add) command_level=add; continue ;;
+          root:* | gateway:*) return 1 ;;
+        esac
+        ;;
+    esac
+    if [ "\$command_level" = add ]; then
+      case "\$arg" in
+        --oidc-issuer | --oidc-issuer=*)
+          oidc=1
+          [ "\$arg" != --oidc-issuer ] || skip_value=1
+          ;;
+        --remote | --remote=* | --local)
+          explicit_registration=1
+          [ "\$arg" != --remote ] || skip_value=1
+          ;;
+        --name | --oidc-client-id | --oidc-audience | --oidc-scopes) skip_value=1 ;;
+        -*) ;;
+        *) endpoint=\$arg ;;
+      esac
+    fi
+  done
+
+  [ "\$command_level" != login ] || return 0
+  [ "\$command_level" = add ] && [ -n "\$endpoint" ] || return 1
+  # An explicit OIDC issuer takes precedence over plaintext or local mTLS.
+  if [ -n "\$oidc" ]; then
+    [ -z "\${OPENSHELL_OIDC_CLIENT_SECRET+x}" ]
+    return
+  fi
+  case "\$endpoint" in
+    http://* | ssh://*) return 1 ;;
+  esac
+  [ -z "\$explicit_registration" ]
+}
 
 callback_port=
-if [ -n "\$browser_login" ]; then
+if needs_callback "\$@"; then
   callback_port=\${OPENSHELL_CALLBACK_PORT:-\$default_callback_port}
+  # Limit the number of digits before invoking the shell's integer comparison.
   case "\$callback_port" in
-    '' | *[!0-9]* | 0*) callback_port=invalid ;;
+    '' | *[!0-9]* | 0* | ??????*) callback_port=invalid ;;
   esac
   if [ "\$callback_port" = invalid ] || [ "\$callback_port" -gt 65535 ]; then
     printf 'OPENSHELL_CALLBACK_PORT must be a port number from 1 to 65535.\n' >&2
@@ -133,6 +186,21 @@ if [ "\$engine" = podman ]; then
 fi
 
 set -- "\$image" "\$@"
+# OPENSHELL_FORWARD_ENV lists more caller variables, separated by spaces or
+# commas, for the CLI in the container (for example ANTHROPIC_API_KEY for
+# provider create --from-existing). Each name is forwarded by name only, so
+# its value never appears in process arguments.
+set -f
+for name in \$(printf '%s' "\${OPENSHELL_FORWARD_ENV:-}" | tr ',' ' '); do
+  case "\$name" in
+    [!A-Za-z_]* | *[!A-Za-z0-9_]*)
+      printf 'OPENSHELL_FORWARD_ENV must list environment variable names only.\n' >&2
+      exit 1
+      ;;
+  esac
+  set -- -e "\$name" "\$@"
+done
+set +f
 if [ -d "\$gcloud_config" ]; then
   set -- \
     -e CLOUDSDK_CONFIG=/home/cli/.config/gcloud \
@@ -170,7 +238,7 @@ if [ "\$status" -eq 125 ] || [ "\$status" -eq 126 ]; then
   # The engine could not start the container (docker exits 125; rootless
   # podman with pasta exits 126 when it cannot publish the port), most often
   # because another program, or another OpenShell login, already uses it.
-  printf 'OpenShell CLI could not start for browser login. If port %s on 127.0.0.1 is in use, set OPENSHELL_CALLBACK_PORT to a free port, or set OPENSHELL_NO_BROWSER=1 to use the device-code flow.\n' "\$callback_port" >&2
+  printf 'OpenShell CLI could not start for browser login. If port %s on 127.0.0.1 is in use, set OPENSHELL_CALLBACK_PORT to a free port. For an OIDC gateway that supports device codes, you can also set OPENSHELL_NO_BROWSER=1.\n' "\$callback_port" >&2
 fi
 exit "\$status"
 EOF

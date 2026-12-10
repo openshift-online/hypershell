@@ -717,9 +717,13 @@ func checksSettled(runs []CheckRun, mergedAt string, delivered bool, now time.Ti
 	for _, b := range builds {
 		relevant = append(relevant, b.run)
 	}
-	for _, p := range policies {
-		if built[p.component] {
-			relevant = append(relevant, p.run)
+	if g, ok := finishedGroupPolicy(policies); ok && len(built) > 0 {
+		relevant = append(relevant, g.run)
+	} else {
+		for _, p := range policies {
+			if built[p.component] {
+				relevant = append(relevant, p.run)
+			}
 		}
 	}
 	for _, r := range relevant {
@@ -1330,6 +1334,12 @@ func buildChange(in deliveryInput, pl placement, groups []envGroup, l listedChan
 				mine = append(mine, r.policies...)
 			}
 		}
+		// A finished group policy check decides: Konflux releases the group
+		// Snapshot, whose images are all from this commit. A per-component
+		// Snapshot also holds the other components' older images.
+		if g, ok := finishedGroupPolicy(policies); ok && len(mine) > 0 {
+			mine = []componentCheck{g}
+		}
 		switch st {
 		case StagePassed:
 			if len(mine) == 0 {
@@ -1484,12 +1494,14 @@ func buildChange(in deliveryInput, pl placement, groups []envGroup, l listedChan
 }
 
 // withStartTimes starts each stage when the closest earlier stage with an end
-// finished.
+// finished. A stage that finished before that time keeps no start, so its
+// start is unknown rather than after its end: a bundle's snapshot can be cut
+// before the policy check that precedes it finishes (FLT-DLV-19).
 func withStartTimes(stages []DeliveryStage) []DeliveryStage {
 	prevEnd := ""
 	for i := range stages {
 		s := &stages[i]
-		if s.StartedAt == "" && prevEnd != "" && (s.State == StageRunning || s.State == StageWaiting || s.State == StagePassed || s.State == StageFailed) {
+		if s.StartedAt == "" && prevEnd != "" && (s.State == StageRunning || s.State == StageWaiting || s.State == StagePassed || s.State == StageFailed) && !endsBefore(s.FinishedAt, prevEnd) {
 			s.StartedAt = prevEnd
 		}
 		if s.FinishedAt != "" {
@@ -1497,6 +1509,16 @@ func withStartTimes(stages []DeliveryStage) []DeliveryStage {
 		}
 	}
 	return stages
+}
+
+// endsBefore reports whether the end time is known and earlier than start.
+func endsBefore(end, start string) bool {
+	e, ok := parseTime(end)
+	if !ok {
+		return false
+	}
+	st, ok := parseTime(start)
+	return ok && e.Before(st)
 }
 
 // partlyStage marks a later stage of a partly shipped change: it cannot pass

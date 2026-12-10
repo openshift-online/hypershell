@@ -109,7 +109,7 @@ function buildEnmaasProviderCreateCommand(
     "",
     '  : "${ENMAAS_KEY:?ENMAAS_KEY must not be empty}"',
     "",
-    '  ANTHROPIC_API_KEY="$ENMAAS_KEY" openshell provider create \\',
+    '  ANTHROPIC_API_KEY="$ENMAAS_KEY" OPENSHELL_FORWARD_ENV=ANTHROPIC_API_KEY openshell provider create \\',
     `    -g ${shellArgument(gatewayName)} \\`,
     `    --name ${shellArgument(providerName)} \\`,
     "    --type enmaas \\",

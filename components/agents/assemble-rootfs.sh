@@ -10,6 +10,9 @@ dnf --installroot=/rootfs --releasever=20251124 --disablerepo='*' \
     --setopt=install_weak_deps=False --setopt=localpkg_gpgcheck=True \
     --setopt=keepcache=False -y install --allowerasing /rpms/*.rpm
 rm -rf /rootfs/var/cache/* /rootfs/var/log/* /rpms
+# The base image's pip ships CycloneDX documents the roxctl-scan task cannot
+# index (CICD-ECC-08); RPM-owned files are kept.
+bash /inputs/strip-python-cyclonedx.sh /rootfs/usr /rootfs
 # No system package manager in either final image. RPM inventory remains for scanners.
 install -d -m 0755 /rootfs/usr/local/bin /rootfs/usr/share/hypershell/agent-runtime
 cp /inputs/locks/*.json /rootfs/usr/share/hypershell/agent-runtime/

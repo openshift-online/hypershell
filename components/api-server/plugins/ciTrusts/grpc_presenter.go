@@ -22,6 +22,7 @@ func ciTrustToProto(t *CITrust) *pb.CITrust {
 		SubjectRef:             t.SubjectRef,
 		SubjectEnvironment:     t.SubjectEnvironment,
 		SubjectRefProtected:    t.SubjectRefProtected,
+		SubjectWorkflowRef:     t.SubjectWorkflowRef,
 		Role:                   t.Role,
 		RepositoryId:           t.RepositoryID,
 		StatusExchangeEndpoint: t.StatusExchangeEndpoint,
