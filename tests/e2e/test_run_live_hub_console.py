@@ -71,6 +71,7 @@ class RunnerTests(unittest.TestCase):
             "E2E_OIDC_USERNAME": "owner", "E2E_OIDC_PASSWORD": "owner-password",
             "E2E_DEV_USERNAME": "member", "E2E_DEV_PASSWORD": "member-password",
         } if existing else {}
+        env["E2E_RECORD_VIDEO"] = "0"
         prompts = ["hyp0"]
         with patch.dict(os.environ, env, clear=True), \
              patch.dict(GLOBALS, {"kubectl": kubectl, "request": request,
@@ -88,6 +89,23 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(test_env["E2E_OIDC_PASSWORD"], "generated-owner")
                 self.assertEqual(test_env["E2E_DEV_PASSWORD"], "generated-member")
         self.assertEqual(deleted, [] if existing else [IDS["member"], IDS["owner"]])
+
+    def test_video_recording_is_enabled_by_default_and_can_be_disabled(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(RUNNER["video_recording_enabled"]())
+        with patch.dict(os.environ, {"E2E_RECORD_VIDEO": "0"}, clear=True):
+            self.assertFalse(RUNNER["video_recording_enabled"]())
+
+    def test_default_recording_is_forwarded_to_playwright(self):
+        owner = {"name": "owner", "password": "pw", "user": {"id": "owner"}}
+        member = {"name": "member", "password": "pw", "user": {"id": "member"}}
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.dict(GLOBALS, {"prepare_identity": unittest.mock.Mock(side_effect=[owner, member]),
+                                  "create_identity": unittest.mock.Mock(),
+                                  "combine_videos": unittest.mock.Mock()}), \
+             patch.object(GLOBALS["subprocess"], "call", return_value=0) as call:
+            self.assertEqual(RUNNER["run_suite"]("https://kc", "token", "hyp0", "example", True, []), 0)
+            self.assertEqual(call.call_args.kwargs["env"]["E2E_RECORD_VIDEO"], "1")
 
     def test_created_users_are_deleted_after_success(self):
         self.run_scenario(False, 0)

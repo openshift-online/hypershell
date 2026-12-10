@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the browser journey on a confirmed hyp0, hyp1, or hyp2 hub.
 
-Set E2E_RECORD_VIDEO=1 to keep a titled video for every test.
+Titled video recording is on by default; set E2E_RECORD_VIDEO=0 to disable it.
 Set E2E_OIDC_USERNAME and/or E2E_DEV_USERNAME to reuse existing local users;
 E2E_OIDC_PASSWORD and E2E_DEV_PASSWORD can supply their passwords.
 """
@@ -92,8 +92,12 @@ def preflight_tools(record_video):
         raise RuntimeError("E2E_MODE must be short or long")
 
 
+def video_recording_enabled():
+    return os.environ.get("E2E_RECORD_VIDEO", "1") == "1"
+
+
 def main():
-    record_video = os.environ.get("E2E_RECORD_VIDEO") == "1"
+    record_video = video_recording_enabled()
     preflight_tools(record_video)
     context = kubectl("config", "current-context")
     kubectl("get", "--raw=/version")
@@ -240,6 +244,7 @@ def run_suite(kc, token, hub, console_host, record_video, created_users):
     member_name, member_password = member["name"], member["password"]
     del token
     env = os.environ.copy()
+    env["E2E_RECORD_VIDEO"] = "1" if record_video else "0"
     env.update({"E2E_CONSOLE_URL": f"https://{console_host}", "E2E_INFRA_DRIVER": "openshift",
                 "E2E_LOCAL_KEYCLOAK_ORIGIN": kc,
                 "E2E_SEED_CLUSTER_NAME": f"{hub}-hub", "E2E_OIDC_USERNAME": username,
