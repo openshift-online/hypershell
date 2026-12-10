@@ -19,6 +19,21 @@ import (
 type fakeRepoClient struct {
 	pb.RepositoryServiceClient
 	repos []*pb.Repository
+	// statusWrites records every UpdateRepository request, and statusOwners the
+	// import ownership metadata each one carried.
+	statusWrites []*pb.UpdateRepositoryRequest
+	statusOwners []string
+	updateErr    error
+}
+
+func (f *fakeRepoClient) UpdateRepository(ctx context.Context, in *pb.UpdateRepositoryRequest, opts ...grpc.CallOption) (*pb.UpdateRepositoryResponse, error) {
+	f.statusWrites = append(f.statusWrites, in)
+	md, _ := metadata.FromOutgoingContext(ctx)
+	f.statusOwners = append(f.statusOwners, md.Get(importRepositoryMetadataKey)...)
+	if f.updateErr != nil {
+		return nil, f.updateErr
+	}
+	return &pb.UpdateRepositoryResponse{}, nil
 }
 
 func (f *fakeRepoClient) ListRepositories(ctx context.Context, in *pb.ListRepositoriesRequest, opts ...grpc.CallOption) (*pb.ListRepositoriesResponse, error) {
@@ -223,6 +238,13 @@ apiVersion: hypershell.redhat.io/v1
 kind: RoleBinding
 metadata:
   name: rb-1
+---
+apiVersion: hypershell.redhat.io/v1
+kind: PlatformServiceAccount
+metadata:
+  name: psa-1
+spec:
+  owners: [user-a]
 `,
 	})
 
@@ -231,16 +253,17 @@ metadata:
 		t.Fatalf("renderImportables() error = %v", err)
 	}
 
-	// Exactly the eight importable kinds, Repository + admin kinds excluded.
+	// Exactly the nine importable kinds, Repository + admin kinds excluded.
 	want := map[string]string{
-		"SandboxTemplate": "tmpl-1",
-		"ProviderSpec":    "ps-1",
-		"ProviderBinding": "pb-1",
-		"SecretSource":    "ss-1",
-		"InferenceRoute":  "ws-1|pb-1|gpt",
-		"AgentRuntime":    "ar-1",
-		"Gateway":         "gw-1",
-		"CITrust":         "ct-1",
+		"PlatformServiceAccount": "psa-1",
+		"SandboxTemplate":        "tmpl-1",
+		"ProviderSpec":           "ps-1",
+		"ProviderBinding":        "pb-1",
+		"SecretSource":           "ss-1",
+		"InferenceRoute":         "ws-1|pb-1|gpt",
+		"AgentRuntime":           "ar-1",
+		"Gateway":                "gw-1",
+		"CITrust":                "ct-1",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("renderImportables() returned %d resources, want %d: %+v", len(got), len(want), got)
@@ -516,10 +539,13 @@ func TestHandle_WatchEventForcesImport(t *testing.T) {
 	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
 		t.Fatalf("seed reconcile error = %v", err)
 	}
-	// A watch update at the SAME revision (e.g. the Repository's import_path changed)
+	// A watch update at the SAME revision that changes the Repository's import_path
 	// must still force a full re-import, because a field change can select a different
 	// subtree at an unchanged branch head.
-	if err := r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventUpdated, Resource: rp}); err != nil {
+	changed := repo("abc")
+	importPath := "deploy/.hypershell"
+	changed.ImportPath = &importPath
+	if err := r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventUpdated, Resource: changed}); err != nil {
 		t.Fatalf("Handle error = %v", err)
 	}
 	if fetcher.fetchCount != 2 {
@@ -540,7 +566,7 @@ func TestHandle_DeleteForgetsRevision(t *testing.T) {
 	if err := r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventDeleted, Resource: rp}); err != nil {
 		t.Fatalf("Handle delete error = %v", err)
 	}
-	if r.revisionUnchanged("abc", "sha-1") {
+	if r.revisionUnchanged("abc", "sha-1", contentKey(rp)) {
 		t.Error("delete did not forget the cached revision")
 	}
 	// A later periodic pass at the same revision now reads in full again.
@@ -593,9 +619,11 @@ spec:
 	}
 }
 
-// TestReconcileRepository_AllEightKindsImport confirms every importable Kind flows
-// through the writer's upsert path (no not-writable branch) in a single import.
-func TestReconcileRepository_AllEightKindsImport(t *testing.T) {
+// TestReconcileRepository_AllExtKindsImport confirms every importable Kind other
+// than PlatformServiceAccount, which has its own write path (see
+// repository_psa_import_test.go), flows through the writer's upsert path (no
+// not-writable branch) in a single import.
+func TestReconcileRepository_AllExtKindsImport(t *testing.T) {
 	writer := newFakeImportWriter()
 	fetcher := &fakeFetcher{fsys: inMemFS(t, map[string]string{
 		"/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - r.yaml\n",
@@ -670,7 +698,7 @@ spec:
 		t.Fatalf("reconcile error = %v", err)
 	}
 	if len(writer.upserts) != 8 {
-		t.Fatalf("upserts = %d, want 8 (all importable kinds)", len(writer.upserts))
+		t.Fatalf("upserts = %d, want 8 (all importable ext kinds)", len(writer.upserts))
 	}
 	for _, kind := range []string{"SandboxTemplate", "ProviderSpec", "ProviderBinding", "SecretSource", "InferenceRoute", "AgentRuntime", "Gateway", "CITrust"} {
 		found := false

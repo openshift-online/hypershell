@@ -1065,13 +1065,17 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 
 **Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). The import SHALL check the manifest against PLAT-PSA-26 before it calls the API server, and SHALL report `invalid_manifest` for a break without a write. When the API server refuses a write, the import SHALL take the reason code from the refusal (PLAT-PSA-28). The API server uses the same reason codes, so one error has one code on both paths. Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_url_not_unique`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
 
+**Status format.** The `RepositoryReconciler` SHALL be the only writer of the `Repository` `status`. The value SHALL hold one line for each report, in the form `PlatformServiceAccount/<name>: <reason>: <detail>`, ordered by account name and then by reason code. `<detail>` SHALL be on one line and SHALL name the item that failed, as PLAT-PSA-28 ("Refusals") defines for the API server message. When there is no report, the value SHALL be the empty string. The import SHALL write the value through the status-only `Repository` write of SEC-RBAC-38, and only when the new value differs from the stored value, so a pass over unchanged repository state makes no write. A pass that cannot read or render the content of the `Repository` SHALL leave the value unchanged.
+
+**Re-evaluation.** A pass that ends with at least one report SHALL NOT count as a successful import for the conditional fetch (`control-plane.spec.md`, CTRL-CORE-06). The next pass SHALL read the content again and check each refused declaration again, because the cause can go away without a commit: for example, an owner joins the realm directory, a conflicting account is deleted, or the sole-owned gateway gets another owner.
+
 **Owners.** The owners of an imported account SHALL be the users that its manifest lists in `spec.owners`. Each import pass SHALL converge the account's owners to that list. The owner maximum and the human-owner rule of PLAT-PSA-05 apply. The user who registered the `Repository` SHALL get no right on the account from the registration.
 
 **Managed by the repository.** The REST API SHALL refuse a change of an imported account as PLAT-PSA-06 defines. The owners and a `platform:admin` MAY disable and enable it (PLAT-PSA-12). A disable is an emergency stop: the import SHALL NOT enable an account that is disabled, and SHALL NOT change the disabled state in any other case except the refused prune below.
 
 **Gateways.** A gateway that an imported account creates SHALL be owned by the account user, not by the `Repository` (PLAT-PSA-08).
 
-**Prune.** When a declaration is removed from the `.hypershell` root, the import SHALL delete the account under PLAT-PSA-13. When PLAT-PSA-13 refuses the delete because the account is the only owner of a gateway, the import SHALL disable the account, so that no CI run can act as it, and SHALL report the refusal. It SHALL retry the delete on later import passes.
+**Prune.** When a declaration is removed from the `.hypershell` root, the import SHALL delete the account under PLAT-PSA-13. When PLAT-PSA-13 refuses the delete because the account is the only owner of a gateway, the import SHALL disable the account, so that no CI run can act as it, and SHALL report the refusal. When the account is already disabled, the import SHALL NOT disable it again. It SHALL retry the delete on later import passes.
 
 #### Scenario: PLAT-PSA-27.01 -- Repository declares its own CI identity
 
@@ -1167,6 +1171,30 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 - WHEN the declaration of `fullsend-hosted` is added back to R1's `.hypershell` root and the import runs
 - THEN the import SHALL converge the declared fields and remove the `prune_refused` report
 - AND `fullsend-hosted` SHALL stay `disabled` until an owner or a `platform:admin` enables it (PLAT-PSA-12)
+
+#### Scenario: PLAT-PSA-27.14 -- Report is written once and removed when its cause goes away
+
+- GIVEN R1's `.hypershell` root declares `ci-bot` and `fullsend-hosted`, and `ci-bot` is the name of a REST-created account
+- WHEN the import runs
+- THEN the `status` of R1 SHALL be the one line `PlatformServiceAccount/ci-bot: name_taken: <detail>`, and `fullsend-hosted` SHALL be imported
+- AND a second pass against unchanged repository state SHALL read the content again, SHALL change no account, and SHALL NOT write the `status`
+- AND after the REST-created `ci-bot` is deleted, the next pass SHALL import `ci-bot` and SHALL set the `status` of R1 to the empty string
+
+#### Scenario: PLAT-PSA-27.15 -- Forge default branch cannot be read
+
+- GIVEN R1 imported `fullsend-hosted` earlier
+- AND the forge request for the default branch of R1's repository fails
+- WHEN the import runs
+- THEN the import SHALL create, change, prune, and disable no PlatformServiceAccount of R1
+- AND the `status` of R1 SHALL report `not_default_branch_root` for each declared account and say that the forge default branch could not be read
+- AND the other importable Kinds of R1 SHALL still be imported under PLAT-DATA-11
+
+#### Scenario: PLAT-PSA-27.16 -- Refused prune is retried without a second disable
+
+- GIVEN the import disabled `fullsend-hosted` after a refused prune, and `fullsend-hosted` is still the only owner of gateway `fs-123`
+- WHEN the import runs again against unchanged repository state
+- THEN the import SHALL try the delete again and SHALL NOT call the disable again
+- AND after `fs-123` gets another owner, the next pass SHALL delete `fullsend-hosted` and remove the `prune_refused` report
 
 ### Requirement: PLAT-PSA-28 -- Import Write Path
 
