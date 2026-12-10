@@ -556,10 +556,14 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   import-write kinds among them (all except `RepositoryService`), declarative-import writes
   are authorized only for the control-plane identity (see below); `RepositoryService` is NOT
   on the import-write path because the import never upserts `Repository` resources. The
-  single `RepositoryService` write that is authorized is the control-plane identity's
-  status-only `UpdateRepository` for the `Repository` it reconciles (SEC-RBAC-38,
-  "Repository status write"). Every other `CreateRepository`, `UpdateRepository`, and
-  `DeleteRepository` SHALL return `PermissionDenied` for every caller.
+  only `RepositoryService` writes that are authorized are the control-plane identity's
+  status-only `UpdateRepository` and its `ReportRepositoryObservation`
+  (`platform/data-model.spec.md`, PLAT-DATA-40), each for the `Repository` it reconciles
+  (SEC-RBAC-38, "Repository status write"). Every other `CreateRepository`,
+  `UpdateRepository`, `DeleteRepository`, and `ReportRepositoryObservation` SHALL return
+  `PermissionDenied` for every caller. No `RepositoryService` message carries the
+  registration challenge, except the raw registration file that the control plane
+  reports (PLAT-DATA-40, PLAT-DATA-41).
 - `CIProviderService`: authored over HTTP (`hsctl` and the SDKs), like
   `AgentWorkspaceService`. A registered control-plane identity MAY READ it
   (list/watch/get) to drive `CIProvider` reconciliation; `platform:admin` MAY also
@@ -653,6 +657,11 @@ bootstrap bypass:
   `Repository`; a write that would affect a resource owned by a different
   `Repository`, or a resource created directly through the REST API or `hsctl apply`
   (no ownership mark), SHALL be refused.
+- A create or update SHALL be refused with `FailedPrecondition`, whose message starts
+  with `repository_not_verified`, when the reconciled `Repository`'s `import_allowed`
+  is `false` (`platform/data-model.spec.md`, PLAT-DATA-38). This applies to every
+  importable Kind, including `Gateway` and `AgentRuntime`. A delete is not gated by
+  this rule. The import itself prunes nothing from such a `Repository` (PLAT-DATA-38).
 - The bootstrap-service-account allowlist exemption remains a distinct, pre-existing
   mechanism for fully-trusted internal identities; the import write authority derives
   from the control-plane identity and `Repository` ownership, not from that allowlist.
@@ -773,6 +782,13 @@ so these rules are the only boundary between tenants, and between clusters, on t
 - THEN the request SHALL still return `PERMISSION_DENIED`
 - AND a user caller (without a control-plane identity) calling `FinalizeGatewayDeletion` SHALL be denied whatever its bindings
 
+#### Scenario: SEC-RBAC-09.11 -- Import writes need a Repository whose import is allowed
+
+- GIVEN the import reconciler reconciling the `Pending` `Repository` R1, whose `import_allowed` is `false`, and R1 owns the `SandboxTemplate` `st-1`
+- WHEN it calls `CreateSandboxTemplate`, `UpdateSandboxTemplate`, or `CreateGateway` with R1's import metadata
+- THEN each call SHALL return `FailedPrecondition` whose message starts with `repository_not_verified`, and SHALL change nothing
+- AND `DeleteSandboxTemplate` for `st-1` with R1's import metadata SHALL be authorized
+
 ### Requirement: SEC-RBAC-18 -- Gateway Field Write Policy
 
 The gateway write surface SHALL enforce a single, default-deny, field-level write
@@ -892,6 +908,13 @@ their own gateways:
 - The `SecretSource` secret-store write SHALL happen only after the tenancy
   check passes; a rejected submission SHALL leave the store and the database
   unchanged.
+- `Repository` create SHALL be allowed for every caller that passes the gate, and the
+  caller becomes the registrant. `Repository` `PATCH` SHALL require an owner of the
+  registration (a username in its `owners`, which come from the repository's
+  registration file) or `platform:admin`. `Repository` delete SHALL require an owner
+  or `platform:admin`, or the registrant for a registration that has no owners. The
+  registration challenge SHALL be shown only to the registrant and the owners. The
+  full contract is in `platform/data-model.spec.md` (PLAT-DATA-41).
 - `CITrust` create, update, and delete SHALL require `gateway:owner` or
   `gateway:admin` on the referenced gateway, or `platform:admin`, through the
   same `CanManageGatewayResources` check the other gateway-scoped kinds use.
@@ -2526,8 +2549,9 @@ forge:
    case-insensitively, and the referenced `CIProvider`'s `forge` equals the
    `Repository`'s `provider`. A repository can never create an identity that another
    repository's CI can use.
-3. **Unique repository.** An import-marked create or update SHALL be refused when
-   another `Repository` record has the same normalized `url` (PLAT-DATA-10).
+3. **Verified repository.** An import-marked create or update SHALL be refused when
+   the reconciled `Repository`'s `import_allowed` is `false` (PLAT-DATA-38). Two
+   `Verified` registrations never name the same repository (PLAT-DATA-10).
 4. **No client secret.** HyperShell SHALL NOT generate or deliver a client secret for
    an imported account (PLAT-PSA-23).
 5. **Owners from the manifest.** The owners of an imported account SHALL be the human
@@ -2563,7 +2587,13 @@ import-marked. The only disabled-state change it MAY make is the disable after a
 refused prune (PLAT-PSA-27).
 
 **Repository status write.** The import reports each refusal on the `Repository`
-`status` (PLAT-PSA-27, "Reporting" and "Status format"). The API server SHALL authorize
+`status` (PLAT-PSA-27, "Reporting" and "Status format"), and reports what it reads of
+the repository and its registration file with `ReportRepositoryObservation`
+(`platform/data-model.spec.md`, PLAT-DATA-40). The API server SHALL authorize
+`ReportRepositoryObservation` for a registered control-plane identity only when the
+call carries the import metadata `x-hypershell-import-repository-id`, the metadata
+names an existing `Repository` (a failed lookup gives `Unavailable`), and the request
+`id` is that same `Repository`. The API server SHALL authorize
 a gRPC `UpdateRepository` for a registered control-plane identity only when all of these
 hold:
 
@@ -2578,7 +2608,7 @@ a `platform:admin`, SHALL get `PermissionDenied` from every `RepositoryService` 
 whatever fields it sets. The REST API keeps `status` read-only: no REST request can set
 it. The status-only write SHALL change only `status`. It SHALL NOT re-validate or
 normalize `url`, and it SHALL NOT fail because of a uniqueness conflict of `url`
-(PLAT-DATA-10), so the import can report `repository_url_not_unique`.
+(PLAT-DATA-10). It SHALL NOT change a verification field (PLAT-DATA-38).
 
 #### Scenario: SEC-RBAC-38.01 -- Import writes a self-trusting account
 

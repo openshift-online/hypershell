@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-04
 **Status:** Draft
-**Related:** [`data-model.spec.md`](./data-model.spec.md) (CIProvider / CITrust kinds, PLAT-DATA-24/25), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (CIProvider `ci-federation:admin` authorization SEC-RBAC-21, CITrust per-gateway tenancy SEC-RBAC-22), gitops `specs/ci-oidc-federation.spec.md` (platform Keycloak federation design), [`control-plane.spec.md`](./control-plane.spec.md) (reconciler, late-bound placement CTRL-CORE-10), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md) (gateway Keycloak client id = immutable gateway resource id, used as the exchange audience), [`agent-workspace-gateway-api.spec.md`](./agent-workspace-gateway-api.spec.md) (AGT-WSP OpenShell admin workspace realization reused for the derived CI workspace), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (OSG-CORE-18 workspace mode), `gateway-access-management.spec.md` (GTW-ACC Keycloak role bridge), [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md) (PLAT-PSA-23 to PLAT-PSA-27 imported PlatformServiceAccounts and their federated credentials)
+**Related:** [`data-model.spec.md`](./data-model.spec.md) (CIProvider / CITrust kinds, PLAT-DATA-24/25; Repository verification and the registered repository of a CITrust, PLAT-DATA-37 to PLAT-DATA-42), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (CIProvider `ci-federation:admin` authorization SEC-RBAC-21, CITrust per-gateway tenancy SEC-RBAC-22), gitops `specs/ci-oidc-federation.spec.md` (platform Keycloak federation design), [`control-plane.spec.md`](./control-plane.spec.md) (reconciler, late-bound placement CTRL-CORE-10), [`openshell-gateway-keycloak.spec.md`](./openshell-gateway-keycloak.spec.md) (gateway Keycloak client id = immutable gateway resource id, used as the exchange audience), [`agent-workspace-gateway-api.spec.md`](./agent-workspace-gateway-api.spec.md) (AGT-WSP OpenShell admin workspace realization reused for the derived CI workspace), [`openshell-gateway.spec.md`](./openshell-gateway.spec.md) (OSG-CORE-18 workspace mode), `gateway-access-management.spec.md` (GTW-ACC Keycloak role bridge), [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md) (PLAT-PSA-23 to PLAT-PSA-27 imported PlatformServiceAccounts and their federated credentials)
 **Transitional:** [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md) (PLAT-CITT: the direct Keycloak exchange kept while CI moves to the broker)
 
 ## Overview
@@ -22,8 +22,14 @@ HyperShell resource explicitly trusts it:
   (`platform-service-accounts.spec.md`, PLAT-PSA-24 and PLAT-PSA-27) lets CI that
   matches it act as that account, with the account's rights (`gateway:creator` and the
   gateways it was granted or created). Only the `.hypershell` declaration of a
-  registered `Repository` can set a federated credential, and it can trust only that
+  `Verified` `Repository` can set a federated credential, and it can trust only that
   same repository.
+
+Both kinds of trust are anchored to a `Repository` registration that the repository
+itself verified (`data-model.spec.md`, PLAT-DATA-38). A `CITrust` requires a `Verified`
+`Repository` for the repository that its subject names (PLAT-DATA-42), and the broker
+matches the token's immutable forge identity against that `Repository`'s recorded
+forge identity (PLAT-DATA-25, "Forge identity binding").
 
 The API server is the only token-exchange broker for CI. It checks the CI token
 against these resources, and calls Keycloak only when one matches (PLAT-CITR-17,
@@ -49,7 +55,11 @@ in [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md
 per-gateway tenancy gate in PLAT-CITR-03.
 
 There is no secret in the repo, no OAuth app to register on the forge, and no
-operator Terraform per tenant: a `CITrust` is the entire self-service act. This is
+operator Terraform per tenant. The self-service flow has three steps: a user registers
+the repository as a `Repository` (`data-model.spec.md`, PLAT-DATA-10 and PLAT-DATA-37),
+the repository verifies that registration with a challenge file on its default branch
+(PLAT-DATA-38, PLAT-DATA-39), and a gateway owner or admin then creates the `CITrust`
+(PLAT-DATA-42). This is
 the declarative, user-owned face of the platform federation described in the
 gitops `ci-oidc-federation.spec.md`; a `CIProvider` IS that spec's per-forge IdP.
 
@@ -453,6 +463,12 @@ The import SHALL:
   gate is specified canonically in
   [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
   (SEC-RBAC-26).
+- Require a `Verified` `Repository` for the repository that the subject names, and
+  record it as `registered_repository_id`, exactly as for a REST write
+  ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-42). The API server refuses
+  an import write without one with `FailedPrecondition` (`repository_not_registered`).
+  It also refuses every import create and update of a `Repository` whose
+  `import_allowed` is `false` (PLAT-DATA-38, SEC-RBAC-09).
 - Accept the manifest shape without a 400: the nested `spec.subject.{repository,
   ref_protected}` already matches the presenter; `metadata.description` SHALL be accepted
   and persisted like the other importable Kinds (gateway and repository manifests also
@@ -755,14 +771,19 @@ For a valid request the API server SHALL:
      account under PLAT-PSA-25. Only an imported, enabled account can match.
    - When `service_account` is not set, `audience` SHALL be a gateway ID, and the
      trust is a Ready `CITrust` whose `gateway_id` is that gateway, whose
-     `ci_provider_id` is the named provider, and whose `subject` matches the CI
-     token's claims under the claim matching rule of PLAT-DATA-25. The result is the
-     `CITrust` session: the derived workspace with the trust's `role`.
+     `ci_provider_id` is the named provider, whose `repository_registration` is
+     `verified` (PLAT-DATA-42), and whose `subject` matches the CI token's claims
+     under the claim matching rule and the forge identity binding of PLAT-DATA-25.
+     The result is the `CITrust` session: the derived workspace with the trust's
+     `role`.
 3. **Refuse when the token fails verification or nothing matches.** It SHALL return
    `403 Forbidden` with the code `ci_token_rejected` and SHALL NOT call Keycloak. The
    status, the code, and the body SHALL be the same for every cause: an unknown
    provider, a token that fails any check of step 1, no matching `CITrust` or
-   federated credential, an unknown, disabled, or REST-created account, an unknown
+   federated credential, a `CITrust` or an account whose `Repository` is not
+   `Verified` or is not registered (PLAT-DATA-38, PLAT-DATA-42), a token whose forge
+   identity is not the recorded one (PLAT-DATA-25), an unknown, disabled, or
+   REST-created account, an unknown
    gateway, no role on the gateway, an `audience` that the trust does not allow, or
    the telemetry audience for an account outside the telemetry allowlist (PLAT-PSA-25).
    The response SHALL name no resource, so that it reveals no resource of another
@@ -783,7 +804,7 @@ label, or a trace attribute.
 
 #### Scenario: PLAT-CITR-17.01 -- Matching CITrust gets a workspace token
 
-- GIVEN a Ready `CITrust` for `subject.repository = acme/app` on gateway `gw-1`, referencing the `CIProvider` `github-actions`
+- GIVEN a Ready `CITrust` for `subject.repository = acme/app` on gateway `gw-1`, referencing the `CIProvider` `github-actions`, whose registered `Repository` is `Verified` with the forge identity of `acme/app`
 - WHEN a CI run of `acme/app` posts its token with `provider` `github-actions` and `audience` set to the ID of `gw-1`
 - THEN the broker SHALL return `200 OK` with an access token that `gw-1` accepts with the trust's `role` in the derived workspace
 - AND the response SHALL include `Cache-Control: no-store`
@@ -1063,8 +1084,13 @@ same body as for the other cases, and no Keycloak call:
 - a `service_account` that names a disabled account;
 - a `service_account` that names no account;
 - an expired token;
-- a token with the wrong audience; and
-- a token signed by a key that is not in the provider's JWKS.
+- a token with the wrong audience;
+- a token signed by a key that is not in the provider's JWKS;
+- a token whose `repository_id` or `repository_owner_id` claim is not the recorded
+  forge identity of the trust's `Repository`, or that lacks one of these claims
+  (PLAT-DATA-25, "Forge identity binding"); and
+- a trust or an account whose `Repository` is `Pending`, `Unverified`, or deleted,
+  and a `CITrust` with no `registered_repository_id` (PLAT-DATA-42).
 
 The tests SHALL run each subject case on both the `CITrust` path and the
 PlatformServiceAccount path. They SHALL also cover a successful exchange on both

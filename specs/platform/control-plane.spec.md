@@ -41,7 +41,7 @@ The Reconciler receives resource events from the Watcher and converges the Kuber
 - Inject OIDC authentication configuration into gateway deployments
 - Provision and reconcile OpenShellGatewayServiceAccount identities in Keycloak through an internal in-cluster gRPC service
 - Reconcile AgentRuntime resources into cluster scheduling resources and gateway-side workspace objects (see "AgentRuntime Reconciliation" below)
-- Run the `RepositoryReconciler` (the declarative `.hypershell` import reconciler): for each registered `Repository`, read only its `import_path` subtree through the GitHub API (no git clone), render that subtree in memory with the shared kustomize library, and reconcile (create/update/prune) the rendered `Repository`-owned ext resources into the API over the gRPC write path (see "Declarative `.hypershell` Import Reconciliation" below)
+- Run the `RepositoryReconciler` (the declarative `.hypershell` import reconciler): for each `Repository` whose `import_allowed` is `true` (`data-model.spec.md` PLAT-DATA-38), read only its `.hypershell` root through the GitHub API (no git clone), render that subtree in memory with the shared kustomize library, and reconcile (create/update/prune) the rendered `Repository`-owned ext resources into the API over the gRPC write path (see "Declarative `.hypershell` Import Reconciliation" below)
 - Update resource status back to the API server
 
 #### Gateway Provisioning Specifications
@@ -486,7 +486,8 @@ the same component referred to as the declarative `.hypershell` import reconcile
 elsewhere, and there is no separate "PlatformReconciler" or second GitOps sync
 engine. The `RepositoryReconciler` does not exist in the code yet; it is desired
 state to be built. The import SHALL NOT be hosted by the API server: the API server
-has no read access to the secret store and no repository read access, whereas the
+has no read access to the secret store and reads no repository content (it reads
+only the public repository metadata of `data-model.spec.md` PLAT-DATA-37), whereas the
 control plane holds read-only access to the secret store (through its
 `pkg/secretstore` client) and the platform GitHub App credential used to read the
 `import_path` subtree over the GitHub API.
@@ -553,16 +554,41 @@ removes the rate-limit pressure even on the anonymous public read path, where th
 unauthenticated GitHub API allows only roughly 60 requests per hour, and it is what
 keeps the steady-state import from exhausting that limit.
 
-For each registered `Repository` the control plane SHALL:
+**Verification gate.** The reconciler SHALL import only from a `Repository` whose
+`import_allowed` is `true` ([`data-model.spec.md`](./data-model.spec.md),
+PLAT-DATA-38). For a `Verified` `Repository` it SHALL read every importable Kind from
+the `.hypershell` root of the forge-reported default branch, whatever
+`default_branch` and `import_path` say (PLAT-DATA-10, "Import source"). Those two
+fields select the content only for the transitional grace import
+(`data-model.transitional.spec.md`, PLAT-DATT-01). From a `Repository` whose
+`import_allowed` is `false` it SHALL create, change, and prune nothing; only the
+delete of the `Repository` prunes its resources.
 
-1. Resolve the credential used to read the `Repository` subtree. The platform
-   GitHub App credential is the DEFAULT transport and reads any GitHub-hosted
-   repository subtree. The `secret_source_id` is OPTIONAL (see
-   [`data-model.spec.md`](./data-model.spec.md), "Repository as a Top-Level
+**Verification reads.** For each `Repository` in the state `Pending`, `Verified`, or
+`Unverified`, the control plane SHALL report what it reads of the repository and of its
+registration file to the API server, which applies the verification state
+(PLAT-DATA-39, PLAT-DATA-40). It SHALL send a report after a create event of the
+`Repository`, and with each periodic drift re-check. Each pass SHALL address the
+repository by its `forge_repository_id`, SHALL resolve the forge-reported default
+branch to one commit once, and SHALL read the registration file and the `.hypershell`
+root at that commit only. It SHALL import the content of that commit only when the
+report of the same commit made the `Repository` `Verified`, so that a proof removed at a
+commit stops the import of that commit and of every later one. For a `Repository` that
+is not `Verified`, it SHALL also search the repository's open pull requests for
+`challenge_id` and report one that it finds. The forge reads are anonymous, or send the
+credential of step 1 below only to raise the rate limit; the result rules of
+PLAT-DATA-40 are the same with and without it.
+
+For each `Repository` that passes the verification gate the control plane SHALL:
+
+1. Resolve the credential used to read the `Repository` subtree. Every
+   `Repository` names a public repository
+   ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-37), so a credential only
+   raises the anonymous rate limit and never makes a private repository importable.
+   The platform GitHub credential is the DEFAULT. The `secret_source_id` is OPTIONAL
+   (see [`data-model.spec.md`](./data-model.spec.md), "Repository as a Top-Level
    Resource"). When the `Repository` declares a `secret_source_id`, that
-   per-`Repository` credential takes precedence and supplies a repository-specific
-   git credential - for example a private or non-GitHub-App-covered source; the
-   control plane reads its value from the secret store through its read-only
+   per-`Repository` credential takes precedence; the control plane reads its value from the secret store through its read-only
    `pkg/secretstore` client. This is the same read-only store access the control
    plane uses to place `AgentRuntime` secrets; it does not create an `ExternalSecret`
    and does not depend on External Secrets Operator. When the `Repository` declares
@@ -705,9 +731,9 @@ The authorization contract is specified in
 
 #### Scenario: CTRL-CORE-06.01 -- Import reconciles declared resources through the API
 
-- GIVEN a registered `Repository` whose `.hypershell` directory declares a `SandboxTemplate` and an `AgentRuntime`
+- GIVEN a `Verified` `Repository` whose `.hypershell` directory declares a `SandboxTemplate` and an `AgentRuntime`
 - WHEN the control-plane import reconciler runs
-- THEN it SHALL read only the `import_path` subtree through the GitHub API at the `default_branch`, without cloning the repository
+- THEN it SHALL read only the `.hypershell` root of the forge-reported default branch through the GitHub API, without cloning the repository
 - AND it SHALL render that subtree in memory through the shared `pkg/kustomize` `Build` and upsert both resources into the API over the gRPC write path
 - AND the resources SHALL be owned by the `Repository`
 
