@@ -64,20 +64,12 @@ type Identity struct {
 // Namespace is the namespace of the account ServiceAccounts.
 func (i *Identity) Namespace() string { return i.ServiceAccounts.Namespace }
 
-// Ensure reads the kubernetes identity provider, applies the ServiceAccount,
-// and only after Kubernetes confirms it creates or converges the client. It
+// Ensure applies the ServiceAccount, and only after Kubernetes confirms it
+// reads the kubernetes identity provider and creates or converges the client. It
 // returns the converged client, or a *StepError.
 func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccountkeycloak.ImportedClientResult, error) {
 	ns := i.Namespace()
 	name := ServiceAccountName(account.ID)
-	exists, err := i.Keycloak.KubernetesIdentityProviderExists(ctx)
-	if err != nil {
-		return nil, &StepError{Message: "read the realm kubernetes identity provider", Err: errors.Join(ErrUnknown, err)}
-	}
-	if !exists {
-		return nil, &StepError{Reason: ReasonIdentityProviderMissing,
-			Message: "the realm has no kubernetes identity provider", Err: serviceaccountkeycloak.ErrIdentityProviderMissing}
-	}
 	if _, err := i.ServiceAccounts.Ensure(ctx, account.ID); err != nil {
 		var conflict *ConflictError
 		switch {
@@ -86,7 +78,8 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 		case errors.Is(err, ErrNamespaceMissing):
 			return nil, &StepError{Reason: ReasonNamespaceMissing,
 				Message: fmt.Sprintf("namespace %s does not exist", ns), Err: err}
-		case ctx.Err() != nil:
+		case ctx.Err() != nil, errors.Is(err, ErrUnknown):
+			// A failed read leaves the state unknown, not pending.
 			return nil, &StepError{Message: "apply ServiceAccount " + ns + "/" + name, Err: errors.Join(ErrUnknown, err)}
 		default:
 			return nil, &StepError{Reason: ReasonServiceAccountPending,
@@ -95,6 +88,16 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, &StepError{Message: "converge client " + clientID(account.ID), Err: errors.Join(ErrUnknown, err)}
+	}
+	// The identity provider is read after the ServiceAccount step, so that the
+	// IdentityReady reason is the first row of the PLAT-PSA-29 table that holds.
+	exists, err := i.Keycloak.KubernetesIdentityProviderExists(ctx)
+	if err != nil {
+		return nil, &StepError{Message: "read the realm kubernetes identity provider", Err: errors.Join(ErrUnknown, err)}
+	}
+	if !exists {
+		return nil, &StepError{Reason: ReasonIdentityProviderMissing,
+			Message: "the realm has no kubernetes identity provider", Err: serviceaccountkeycloak.ErrIdentityProviderMissing}
 	}
 	issuer := account.ExpectedIssuer
 	if issuer == "" {

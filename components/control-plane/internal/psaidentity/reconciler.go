@@ -60,6 +60,10 @@ type Reconciler struct {
 	// watchRetry is the initial backoff of a broken watch stream.
 	watchRetry time.Duration
 
+	// runMu serializes Run, so that a new run never resets the queue of a run
+	// that has not returned.
+	runMu sync.Mutex
+
 	mu              sync.Mutex
 	desired         map[string]*pb.ImportedPlatformServiceAccount
 	desiredComplete bool
@@ -67,6 +71,11 @@ type Reconciler struct {
 	orphanSince     map[key]time.Time
 	clientsComplete bool
 	observedClients map[string]bool
+	// eventSeq counts applied watch events; changedAt is the eventSeq of the
+	// last event of each account. A list keeps the watch state of an account
+	// that changed after the list started.
+	eventSeq  uint64
+	changedAt map[string]uint64
 
 	queue    workqueue.TypedRateLimitingInterface[key]
 	lister   corelisters.ServiceAccountLister
@@ -93,6 +102,7 @@ func NewReconciler(identity *Identity, api IdentityAPI, kube kubernetes.Interfac
 		clock: clock.RealClock{}, logger: slog.Default(), watchRetry: time.Second,
 		desired: map[string]*pb.ImportedPlatformServiceAccount{}, seenDeleted: map[string]bool{},
 		orphanSince: map[key]time.Time{}, observedClients: map[string]bool{},
+		changedAt: map[string]uint64{},
 	}
 	for _, opt := range opts {
 		opt(r)
@@ -104,6 +114,8 @@ func NewReconciler(identity *Identity, api IdentityAPI, kube kubernetes.Interfac
 // ends. ctx must be the leader context: it ends before any further write when
 // the lease is lost.
 func (r *Reconciler) Run(ctx context.Context) error {
+	r.runMu.Lock()
+	defer r.runMu.Unlock()
 	r.reset()
 	stop, err := r.startInformer(ctx)
 	if err != nil {
@@ -161,6 +173,8 @@ func (r *Reconciler) reset() {
 	r.orphanSince = map[key]time.Time{}
 	r.clientsComplete = false
 	r.observedClients = map[string]bool{}
+	r.eventSeq = 0
+	r.changedAt = map[string]uint64{}
 	r.queue = workqueue.NewTypedRateLimitingQueueWithConfig(
 		workqueue.DefaultTypedControllerRateLimiter[key](),
 		workqueue.TypedRateLimitingQueueConfig[key]{Name: "platform-service-account-identity"})
@@ -238,6 +252,9 @@ func (r *Reconciler) FullPass(ctx context.Context) {
 // set. On failure the set stays and is marked incomplete only when the watch
 // is also down.
 func (r *Reconciler) listDesired(ctx context.Context) error {
+	r.mu.Lock()
+	since := r.eventSeq
+	r.mu.Unlock()
 	all := map[string]*pb.ImportedPlatformServiceAccount{}
 	deleting := map[string]bool{}
 	for page := int32(1); ; page++ {
@@ -259,6 +276,18 @@ func (r *Reconciler) listDesired(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A watch event that arrived during the list is newer than the list.
+	for id, seq := range r.changedAt {
+		if seq <= since {
+			continue
+		}
+		delete(deleting, id)
+		if account, ok := r.desired[id]; ok {
+			all[id] = account
+		} else {
+			delete(all, id)
+		}
+	}
 	for id := range r.desired {
 		if _, ok := all[id]; !ok {
 			r.queueLocked(key{AccountID: id})
@@ -334,6 +363,8 @@ func (r *Reconciler) applyEvent(event *pb.WatchImportedPlatformServiceAccountsRe
 		return
 	}
 	r.mu.Lock()
+	r.eventSeq++
+	r.changedAt[id] = r.eventSeq
 	switch {
 	case event.GetType() == pb.EventType_EVENT_TYPE_DELETED || account.GetStatus() == statusDeleting:
 		delete(r.desired, id)
@@ -408,7 +439,10 @@ func (r *Reconciler) ensure(ctx context.Context, account *pb.ImportedPlatformSer
 		return err
 	}
 	request := &pb.ReportPlatformServiceAccountIdentityRequest{Id: account.GetId(), Condition: condition}
-	recreated := result != nil && result.Created && result.ClientUUID != account.GetKeycloakClientUuid()
+	// Compare with the API record, not with Created, so that a report that
+	// failed after a recreate is retried on the next pass.
+	recreated := result != nil && (result.ClientUUID != account.GetKeycloakClientUuid() ||
+		result.ServiceAccountUserID != account.GetSubject())
 	if recreated {
 		uuid, subject := result.ClientUUID, result.ServiceAccountUserID
 		request.KeycloakClientUuid, request.Subject = &uuid, &subject

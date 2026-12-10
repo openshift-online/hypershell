@@ -101,7 +101,7 @@ func (s *ServiceAccounts) Ensure(ctx context.Context, accountID string) (changed
 			return false, nsErr
 		}
 	default:
-		return false, fmt.Errorf("read ServiceAccount %s/%s: %w", s.Namespace, name, err)
+		return false, fmt.Errorf("read ServiceAccount %s/%s: %w", s.Namespace, name, errors.Join(ErrUnknown, err))
 	}
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("apply ServiceAccount %s/%s: %w", s.Namespace, name, err)
@@ -135,7 +135,7 @@ func (s *ServiceAccounts) namespaceExists(ctx context.Context) error {
 	case apierrors.IsNotFound(err):
 		return fmt.Errorf("namespace %s: %w", s.Namespace, ErrNamespaceMissing)
 	default:
-		return fmt.Errorf("read namespace %s: %w", s.Namespace, err)
+		return fmt.Errorf("read namespace %s: %w", s.Namespace, errors.Join(ErrUnknown, err))
 	}
 }
 

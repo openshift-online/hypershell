@@ -539,12 +539,84 @@ func TestApplyNotFoundIsNamespaceMissing(t *testing.T) {
 
 // A failed Keycloak write reports KeycloakClientPending; a failed read does
 // not change the condition.
-// Verifies: PLAT-PSA-29.15
+// Verifies: PLAT-PSA-29.16
 func TestFailedClientWriteReportsKeycloakClientPending(t *testing.T) {
 	h := newHarness(t, true, nil, account(testID, 1))
 	h.kc.convErr = errors.Join(serviceaccountkeycloak.ErrImportedClientWrite, errors.New("keycloak write failed"))
 	h.pass()
 	if lastCondition(t, h.api, testID).GetReason() != ReasonKeycloakClientPending {
 		t.Fatal("want KeycloakClientPending")
+	}
+}
+
+// A watch event that arrives while a full-pass list is in flight is kept: the
+// older list does not drop a created account or restore a deleted one.
+// Verifies: PLAT-PSA-29.09
+func TestListKeepsWatchEventsThatArriveDuringTheList(t *testing.T) {
+	const created, deleted = "35GtY7Created", "35GtY7Deleted"
+	h := newHarness(t, true, nil, account(deleted, 1))
+	h.pass()
+	h.api.onList = func() {
+		h.api.onList = nil
+		h.r.applyEvent(&pb.WatchImportedPlatformServiceAccountsResponse{Type: pb.EventType_EVENT_TYPE_CREATED, Account: account(created, 1)})
+		h.r.applyEvent(&pb.WatchImportedPlatformServiceAccountsResponse{Type: pb.EventType_EVENT_TYPE_DELETED, ResourceId: deleted, Account: account(deleted, 1)})
+	}
+	if err := h.r.listDesired(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.r.mu.Lock()
+	_, hasCreated := h.r.desired[created]
+	_, hasDeleted := h.r.desired[deleted]
+	h.r.mu.Unlock()
+	if !hasCreated || hasDeleted {
+		t.Fatalf("desired has created=%t deleted=%t; want the watch state", hasCreated, hasDeleted)
+	}
+}
+
+// A new client UUID is reported on a later pass when the report after the
+// recreate did not reach the API server.
+// Verifies: PLAT-PSA-29.08
+func TestRecreatedClientIsReportedUntilTheAPIHasIt(t *testing.T) {
+	h := newHarness(t, true, nil, account(testID, 1))
+	h.pass()
+	current := h.kc.client(testID)
+	if current == nil {
+		t.Fatal("client not created")
+	}
+	stale := h.api.get(testID)
+	stale.KeycloakClientUuid = "uuid-stale"
+	h.api.put(stale)
+	h.pass()
+	got := h.api.get(testID)
+	if got.GetKeycloakClientUuid() != current.uuid || got.GetSubject() != current.userID {
+		t.Fatalf("API has client %q subject %q; want %q %q", got.GetKeycloakClientUuid(), got.GetSubject(), current.uuid, current.userID)
+	}
+}
+
+// A failed ServiceAccount read leaves IdentityReady unchanged.
+// Verifies: PLAT-PSA-29.14
+func TestFailedServiceAccountReadKeepsCondition(t *testing.T) {
+	h := newHarness(t, true, nil, account(testID, 1))
+	h.kube.PrependReactor("get", "serviceaccounts", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("apiserver read failed")
+	})
+	h.pass()
+	if len(h.api.Reports()) != 0 {
+		t.Fatalf("a failed read wrote IdentityReady: %v", h.api.Reports())
+	}
+	if len(h.errs) == 0 {
+		t.Fatal("a failed read must requeue with backoff")
+	}
+}
+
+// With both the namespace and the identity provider missing, the reason is
+// NamespaceMissing, the first row of the table that holds.
+// Verifies: PLAT-PSA-29.11
+func TestNamespaceMissingOutranksIdentityProviderMissing(t *testing.T) {
+	h := newHarness(t, false, nil, account(testID, 1))
+	h.kc.idpExists = false
+	h.pass()
+	if got := lastCondition(t, h.api, testID).GetReason(); got != ReasonNamespaceMissing {
+		t.Fatalf("reason %q, want NamespaceMissing", got)
 	}
 }

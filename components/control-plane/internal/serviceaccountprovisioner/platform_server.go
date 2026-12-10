@@ -214,6 +214,16 @@ func (s *PlatformServer) provisionImported(ctx context.Context, spec *pb.Platfor
 		return nil, status.Error(codes.Unavailable, "Keycloak service-account provisioning is unavailable")
 	}
 	accountID := spec.GetServiceAccountId()
+	// Step 1: read the kubernetes identity provider before any write.
+	exists, err := s.identity.Keycloak.KubernetesIdentityProviderExists(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "Imported platform service-account provision: identity provider read failed",
+			"service_account_id", accountID, "error", err)
+		return nil, status.Error(codes.Unavailable, "read of the realm kubernetes identity provider failed")
+	}
+	if !exists {
+		return nil, status.Error(codes.FailedPrecondition, "the realm has no kubernetes identity provider")
+	}
 	result, err := s.identity.Ensure(ctx, psaidentity.Account{
 		ID: accountID, Enabled: true, ExpectedIssuer: spec.GetExpectedIssuer(),
 	})

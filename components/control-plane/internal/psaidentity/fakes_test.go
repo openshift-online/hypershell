@@ -156,8 +156,10 @@ type fakeAPI struct {
 	accounts map[string]*pb.ImportedPlatformServiceAccount
 	order    []string
 	listErr  error
-	reports  []*pb.ReportPlatformServiceAccountIdentityRequest
-	events   chan *pb.WatchImportedPlatformServiceAccountsResponse
+	// onList runs at the start of each list call, before the snapshot is read.
+	onList  func()
+	reports []*pb.ReportPlatformServiceAccountIdentityRequest
+	events  chan *pb.WatchImportedPlatformServiceAccountsResponse
 }
 
 func newFakeAPI(accounts ...*pb.ImportedPlatformServiceAccount) *fakeAPI {
@@ -196,6 +198,9 @@ func (f *fakeAPI) Reports() []*pb.ReportPlatformServiceAccountIdentityRequest {
 }
 
 func (f *fakeAPI) ListImportedPlatformServiceAccounts(_ context.Context, in *pb.ListImportedPlatformServiceAccountsRequest, _ ...grpc.CallOption) (*pb.ListImportedPlatformServiceAccountsResponse, error) {
+	if f.onList != nil {
+		f.onList()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.listErr != nil {

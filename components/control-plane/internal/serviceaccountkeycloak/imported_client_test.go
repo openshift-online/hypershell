@@ -830,7 +830,7 @@ func TestSetPlatformServiceAccountEnabledChangesOnlyEnabledOfImportedClient(t *t
 
 // A failure after a write attempt carries ErrImportedClientWrite; a failure of
 // a read before any write does not.
-// Verifies: PLAT-PSA-29.15
+// Verifies: PLAT-PSA-29.16
 func TestConvergeImportedClientMarksWriteFailures(t *testing.T) {
 	f := newImportedKeycloak(t)
 	f.failMatch = func(method, path string) bool {

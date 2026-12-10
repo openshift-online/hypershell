@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,7 +51,11 @@ func RunWithLeaderElection(ctx context.Context, cfg LeaderConfig, run func(conte
 		Client:     cfg.Kube.CoordinationV1(),
 		LockConfig: resourcelock.ResourceLockConfig{Identity: cfg.Identity},
 	}
-	elector, err := leaderelection.NewLeaderElector(leaderelection.LeaderElectionConfig{
+	// client-go starts OnStartedLeading in a goroutine and does not wait for it.
+	// runMu makes the run of a new term wait until the run of the last term
+	// returned, so two runs never overlap after a quick re-acquire.
+	var runMu sync.Mutex
+	config := leaderelection.LeaderElectionConfig{
 		Lock:            lock,
 		LeaseDuration:   cfg.LeaseDuration,
 		RenewDeadline:   cfg.RenewDeadline,
@@ -58,18 +63,26 @@ func RunWithLeaderElection(ctx context.Context, cfg LeaderConfig, run func(conte
 		ReleaseOnCancel: true,
 		Name:            LeaseName,
 		Callbacks: leaderelection.LeaderCallbacks{
-			OnStartedLeading: run,
+			OnStartedLeading: func(leaderCtx context.Context) {
+				runMu.Lock()
+				defer runMu.Unlock()
+				if leaderCtx.Err() != nil {
+					return
+				}
+				run(leaderCtx)
+			},
 			OnStoppedLeading: func() {
 				slog.InfoContext(ctx, "Platform service-account identity reconciler stopped: not the leader", "identity", cfg.Identity)
 			},
 		},
-	})
-	if err != nil {
-		return fmt.Errorf("configure leader election for Lease %s/%s: %w", cfg.Namespace, LeaseName, err)
 	}
 	for ctx.Err() == nil {
-		// Run blocks while competing and leading; it returns after the lease is
-		// lost, and the run context has then been cancelled.
+		// A new elector per term: Run blocks while competing and leading, and
+		// returns after the lease is lost, when the run context is cancelled.
+		elector, err := leaderelection.NewLeaderElector(config)
+		if err != nil {
+			return fmt.Errorf("configure leader election for Lease %s/%s: %w", cfg.Namespace, LeaseName, err)
+		}
 		elector.Run(ctx)
 	}
 	return nil
