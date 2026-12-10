@@ -45,8 +45,10 @@ type PlatformServiceAccountSecretResponse struct {
 	CreatedAt            time.Time                                   `json:"created_at"`
 	UpdatedAt            time.Time                                   `json:"updated_at"`
 	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
-	Owners     []PlatformServiceAccountOwner    `json:"owners,omitempty"`
-	Credential PlatformServiceAccountCredential `json:"credential"`
+	Owners []PlatformServiceAccountOwner `json:"owners,omitempty"`
+	// The observed state the control plane reports for an imported account, at most one condition of each type (PLAT-PSA-29); empty for a REST-created account.
+	Conditions []PlatformServiceAccountCondition `json:"conditions"`
+	Credential PlatformServiceAccountCredential  `json:"credential"`
 }
 
 type _PlatformServiceAccountSecretResponse PlatformServiceAccountSecretResponse
@@ -55,7 +57,7 @@ type _PlatformServiceAccountSecretResponse PlatformServiceAccountSecretResponse
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, credential PlatformServiceAccountCredential) *PlatformServiceAccountSecretResponse {
+func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, conditions []PlatformServiceAccountCondition, credential PlatformServiceAccountCredential) *PlatformServiceAccountSecretResponse {
 	this := PlatformServiceAccountSecretResponse{}
 	this.Id = id
 	this.Name = name
@@ -68,6 +70,7 @@ func NewPlatformServiceAccountSecretResponse(id string, name string, status stri
 	this.Subject = subject
 	this.CreatedAt = createdAt
 	this.UpdatedAt = updatedAt
+	this.Conditions = conditions
 	this.Credential = credential
 	return &this
 }
@@ -640,6 +643,30 @@ func (o *PlatformServiceAccountSecretResponse) SetOwners(v []PlatformServiceAcco
 	o.Owners = v
 }
 
+// GetConditions returns the Conditions field value
+func (o *PlatformServiceAccountSecretResponse) GetConditions() []PlatformServiceAccountCondition {
+	if o == nil {
+		var ret []PlatformServiceAccountCondition
+		return ret
+	}
+
+	return o.Conditions
+}
+
+// GetConditionsOk returns a tuple with the Conditions field value
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccountSecretResponse) GetConditionsOk() ([]PlatformServiceAccountCondition, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Conditions, true
+}
+
+// SetConditions sets field value
+func (o *PlatformServiceAccountSecretResponse) SetConditions(v []PlatformServiceAccountCondition) {
+	o.Conditions = v
+}
+
 // GetCredential returns the Credential field value
 func (o *PlatformServiceAccountSecretResponse) GetCredential() PlatformServiceAccountCredential {
 	if o == nil {
@@ -706,6 +733,7 @@ func (o PlatformServiceAccountSecretResponse) ToMap() (map[string]interface{}, e
 	if !IsNil(o.Owners) {
 		toSerialize["owners"] = o.Owners
 	}
+	toSerialize["conditions"] = o.Conditions
 	toSerialize["credential"] = o.Credential
 	return toSerialize, nil
 }
@@ -726,6 +754,7 @@ func (o *PlatformServiceAccountSecretResponse) UnmarshalJSON(data []byte) (err e
 		"subject",
 		"created_at",
 		"updated_at",
+		"conditions",
 		"credential",
 	}
 

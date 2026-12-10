@@ -281,6 +281,7 @@ Class | Method | HTTP request | Description
  - [PlatformPolicySettingsDefaults](docs/PlatformPolicySettingsDefaults.md)
  - [PlatformPolicySettingsPatchRequest](docs/PlatformPolicySettingsPatchRequest.md)
  - [PlatformServiceAccount](docs/PlatformServiceAccount.md)
+ - [PlatformServiceAccountCondition](docs/PlatformServiceAccountCondition.md)
  - [PlatformServiceAccountConnection](docs/PlatformServiceAccountConnection.md)
  - [PlatformServiceAccountCreateRequest](docs/PlatformServiceAccountCreateRequest.md)
  - [PlatformServiceAccountCredential](docs/PlatformServiceAccountCredential.md)
