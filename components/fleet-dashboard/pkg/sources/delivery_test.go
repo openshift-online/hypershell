@@ -660,6 +660,35 @@ func TestDeliveryCallBudget(t *testing.T) {
 	}
 }
 
+func TestDeliveryGroupPolicyCheckDecides(t *testing.T) {
+	// Verifies: FLT-DLV-05.05
+	f := newFixture(t)
+	passed, failed := f.repo.sha(10), f.repo.sha(9)
+	f.gh.checks[passed] = []CheckRun{
+		konflux("demo-agent-main-on-push", "completed", "success"),
+		// The per-component Snapshot held another component's older image.
+		konflux("demo-main-enterprise-contract / demo-agent-main", "completed", "failure"),
+		konflux("demo-main-enterprise-contract / pr group", "completed", "neutral"),
+	}
+	f.gh.checks[failed] = []CheckRun{
+		konflux("demo-agent-main-on-push", "completed", "success"),
+		konflux("demo-main-enterprise-contract / demo-agent-main", "completed", "neutral"),
+		konflux("demo-main-enterprise-contract / pr group", "completed", "failure"),
+	}
+	p := f.refresh(t)
+	if s := stage(t, change(t, p, passed), stagePolicy); s.State != StagePassed {
+		t.Errorf("group passed: policy = %+v, want passed", s)
+	}
+	if s := stage(t, change(t, p, failed), stagePolicy); s.State != StageFailed {
+		t.Errorf("group failed: policy = %+v, want failed", s)
+	}
+	before := f.gh.checkCalls[passed]
+	f.refresh(t)
+	if f.gh.checkCalls[passed] != before {
+		t.Errorf("check runs settled by a passed group check were read again")
+	}
+}
+
 func TestDeliveryStopsReadingSettledCheckRuns(t *testing.T) {
 	// Verifies: FLT-DLV-12.01
 	f := newFixture(t)
