@@ -566,6 +566,28 @@ describe("AccessPage", () => {
     });
   });
 
+  // Verifies: WEB-UIEX-09.06
+  it("closes the person menu with Tab and moves to the next control", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    const { dialog, picker } = await searchPeople(user1);
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).not.toBeNull();
+
+    await user1.keyboard("{Tab}");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    expect((picker as HTMLInputElement).value).toBe("da");
+    expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
+    // Focus moves on to a control in the dialog, not into the menu.
+    expect(document.activeElement).not.toBe(picker);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
   // Verifies: WEB-UIEX-09.05
   it("skips the person loading option and does not submit on Enter", async () => {
     const user1 = userEvent.setup();
@@ -1181,6 +1203,35 @@ describe("AccessPage", () => {
           screen.queryByRole("dialog", { name: "Grant access" }),
         ).toBeNull();
       });
+    });
+
+    // Verifies: WEB-UIEX-09.06
+    it("closes the account menu with Tab and moves to the next control", async () => {
+      mocks.findAccounts.mockResolvedValue(ownedAccounts);
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.type(finder, "rel");
+      await waitFor(
+        () => {
+          expect(mocks.findAccounts).toHaveBeenCalledWith(
+            "rel",
+            expect.any(AbortSignal),
+          );
+        },
+        { timeout: 2_000 },
+      );
+      await screen.findByRole("option", { name: /release-pipeline/u });
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).not.toBeNull();
+
+      await user1.keyboard("{Tab}");
+      expect(finder.getAttribute("aria-expanded")).toBe("false");
+      expect(finder.getAttribute("aria-activedescendant")).toBeNull();
+      expect((finder as HTMLInputElement).value).toBe("rel");
+      expect(mocks.lookup).not.toHaveBeenCalled();
+      // Focus moves on to a control in the dialog, not into the menu.
+      expect(document.activeElement).not.toBe(finder);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
     });
 
     // Verifies: WEB-ACC-12.02

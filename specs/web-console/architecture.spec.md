@@ -800,6 +800,8 @@ A dialog typeahead picker is a form field inside a PatternFly `Modal` where the 
 
 Enter in the input SHALL NOT submit the dialog. A selection made with Enter SHALL have the same effect as a selection made with the pointer, for example the client ID lookup of WEB-ACC-12. A selection SHALL keep focus in the input.
 
+The Enter and Tab behavior follows the PatternFly 6 `Select` typeahead example (`SelectTypeahead.tsx` in `@patternfly/react-core` 6.6.1) and the WAI-ARIA Authoring Practices combobox pattern: Enter in the input acts only on the picker, and Tab leaves the picker without a selection change.
+
 **Focused option.** The focused option SHALL have the PatternFly focused treatment, which does not rely on color alone, and SHALL scroll into view inside the menu. A screen reader SHALL announce its label and its description (a username, a client ID, or an unavailable reason) when it gets focus. When the options change, for example when new results arrive, no option SHALL be focused until the user presses ArrowUp or ArrowDown again.
 
 **Option types.** A picker shows three types of option:
@@ -819,7 +821,8 @@ Status options and unavailable options SHALL use `aria-disabled`, so they stay v
 - move focus with ArrowDown and ArrowUp, including the wrap at each end, and check `aria-activedescendant`;
 - select an option with Enter;
 - skip status options and reach an unavailable option without selecting it;
-- close the menu with Escape and keep the modal open, and close the modal with a second Escape; and
+- close the menu with Escape and keep the modal open, and close the modal with a second Escape;
+- close the menu with Tab without a selection change, and move focus to the next control in the modal; and
 - press Enter with no option focused, with no dialog submission.
 
 The tests SHALL also check that the options have no ancestor with `aria-hidden="true"` after the dialog renders again while the menu is open. Each test SHALL fail without the behavior it checks. The Grant access and Add owner dialogs SHALL pass the checks of `standards/ui/accessibility.spec.md` for a typeahead in a modal, including keyboard-only completion (UIS-A11Y-03) and screen-reader announcement of the focused option (UIS-A11Y-02).
@@ -867,6 +870,15 @@ The tests SHALL also check that the options have no ancestor with `aria-hidden="
 - WHEN the user presses ArrowDown
 - THEN no option SHALL be focused and the input SHALL have no `aria-activedescendant`
 - AND when the user presses Enter, the dialog SHALL NOT be submitted
+
+#### Scenario: WEB-UIEX-09.06 -- Tab closes the menu and moves on
+
+- GIVEN the Grant access dialog is open with **Person** selected, the user typed `da`, and the Person picker menu lists `Dana Scully`
+- WHEN the user presses Tab
+- THEN the menu SHALL close and no person SHALL be selected
+- AND the input SHALL keep the entered text `da`
+- AND focus SHALL move to the next control in the dialog, not into the menu
+- AND the dialog SHALL stay open
 
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 
