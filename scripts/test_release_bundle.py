@@ -67,10 +67,17 @@ class ReleaseBundleTests(unittest.TestCase):
 
     def test_excluded_components_are_ignored_not_rejected(self):
         # Independently distributed images can occur in a full application
-        # Snapshot and its release artifacts without changing the six-image bundle.
+        # Snapshot and its release artifacts without changing the four-image bundle.
+        # The agent images occur in hypershell-main Snapshots from before they
+        # moved to the hypershell-agents application; the default fixture is the
+        # Snapshot after the move.
         release, snapshot = fixtures()
+        self.assertEqual(set(bundle.COMPONENTS), {
+            "hypershell-api-server-main", "hypershell-control-plane-main",
+            "hypershell-web-console-main", "hypershell-cli-main"})
         expected = bundle.make_bundle(release, snapshot)
-        for name in ("hypershell-fleet-dashboard-main", "hypershell-fullsend-sandbox-main", "ldap-sync-main"):
+        for name in ("hypershell-fleet-dashboard-main", "hypershell-agent-runtime-main",
+                     "hypershell-agent-runtime-slim-main", "hypershell-fullsend-sandbox-main", "ldap-sync-main"):
             digest = "sha256:" + "f" * 64
             snapshot["spec"]["components"].append({
                 "name": name, "containerImage": bundle.BUILD_PREFIX + name + "@" + digest,
