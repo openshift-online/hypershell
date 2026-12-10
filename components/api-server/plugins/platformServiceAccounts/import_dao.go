@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -21,7 +22,10 @@ type importRepository struct {
 
 // importDao holds the queries of the import write path (PLAT-PSA-28). It
 // shares the session factory of the account Dao.
-type importDao struct{ sessionFactory *db.SessionFactory }
+type importDao struct {
+	sessionFactory *db.SessionFactory
+	events         EventPublisher
+}
 
 func (d importDao) session(ctx context.Context) *gorm.DB { return (*d.sessionFactory).New(ctx) }
 
@@ -125,7 +129,7 @@ func (d importDao) attach(ctx context.Context, dao Dao, accounts []PlatformServi
 // completeCreate marks a provisioned imported account ready and writes its
 // owner and federated credential rows in one transaction (PLAT-PSA-28).
 func (d importDao) completeCreate(ctx context.Context, account *PlatformServiceAccount, ownerUserIDs []string, credentials []FederatedCredential) error {
-	return d.session(ctx).Transaction(func(tx *gorm.DB) error {
+	err := d.session(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Model(&PlatformServiceAccount{}).Where("id = ?", account.ID).Updates(map[string]any{
 			"user_id": account.UserID, "keycloak_client_uuid": account.KeycloakClientUUID,
 			"subject": account.Subject, "status": StatusReady, "last_error": nil,
@@ -139,16 +143,21 @@ func (d importDao) completeCreate(ctx context.Context, account *PlatformServiceA
 		}
 		return insertCredentials(tx, account.ID, credentials)
 	})
+	if err != nil {
+		return err
+	}
+	return publishImported(ctx, d.events, account, api.UpdateEventType)
 }
 
 // replaceDeclared replaces the declared fields, owners, and federated
-// credentials of an imported account in one transaction. It never writes
-// status or disabled_at (PLAT-PSA-28).
+// credentials of an imported account in one transaction and increments its
+// generation (PLAT-PSA-29). It never writes status or disabled_at
+// (PLAT-PSA-28).
 func (d importDao) replaceDeclared(ctx context.Context, account *PlatformServiceAccount, ownerUserIDs []string, credentials []FederatedCredential) error {
-	return d.session(ctx).Transaction(func(tx *gorm.DB) error {
+	err := d.session(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Model(&PlatformServiceAccount{}).Where("id = ?", account.ID).Updates(map[string]any{
 			"description": account.Description, "cost_center": account.CostCenter,
-			"updated_at": time.Now().UTC(),
+			"generation": gorm.Expr("generation + 1"), "updated_at": time.Now().UTC(),
 		}).Error
 		if err != nil {
 			return fmt.Errorf("save account: %w", err)
@@ -169,24 +178,40 @@ func (d importDao) replaceDeclared(ctx context.Context, account *PlatformService
 		}
 		return insertCredentials(tx, account.ID, credentials)
 	})
+	if err != nil {
+		return err
+	}
+	account.Generation++
+	return publishImported(ctx, d.events, account, api.UpdateEventType)
 }
 
 // markDeleting moves the account to deleting and deletes its federated
 // credential rows in one transaction, so a deleting account trusts no CI run.
+// The move to deleting increments the generation (PLAT-PSA-29); an account
+// that is already deleting keeps its generation.
 func (d importDao) markDeleting(ctx context.Context, account *PlatformServiceAccount) error {
-	return d.session(ctx).Transaction(func(tx *gorm.DB) error {
+	bump := account.Status != StatusDeleting
+	err := d.session(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("service_account_id = ?", account.ID).Delete(&FederatedCredential{}).Error; err != nil {
 			return fmt.Errorf("remove federated credentials: %w", err)
 		}
-		account.Status = StatusDeleting
-		err := tx.Model(&PlatformServiceAccount{}).Where("id = ?", account.ID).Updates(map[string]any{
-			"status": StatusDeleting, "updated_at": time.Now().UTC(),
-		}).Error
-		if err != nil {
+		updates := map[string]any{"status": StatusDeleting, "updated_at": time.Now().UTC()}
+		if bump {
+			updates["generation"] = gorm.Expr("generation + 1")
+		}
+		if err := tx.Model(&PlatformServiceAccount{}).Where("id = ?", account.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("mark account deleting: %w", err)
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	account.Status = StatusDeleting
+	if bump {
+		account.Generation++
+	}
+	return publishImported(ctx, d.events, account, api.UpdateEventType)
 }
 
 func insertOwners(tx *gorm.DB, accountID string, ownerUserIDs []string) error {
