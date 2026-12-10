@@ -215,7 +215,7 @@ func (s *PlatformServer) provisionImported(ctx context.Context, spec *pb.Platfor
 	}
 	accountID := spec.GetServiceAccountId()
 	result, err := s.identity.Ensure(ctx, psaidentity.Account{
-		ID: accountID, DisplayName: spec.GetDisplayName(), Enabled: true, ExpectedIssuer: spec.GetExpectedIssuer(),
+		ID: accountID, Enabled: true, ExpectedIssuer: spec.GetExpectedIssuer(),
 	})
 	if err != nil {
 		return nil, importedStepError(ctx, accountID, err)

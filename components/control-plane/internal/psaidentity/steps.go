@@ -41,10 +41,12 @@ func (e *StepError) Error() string {
 
 func (e *StepError) Unwrap() error { return e.Err }
 
-// Account is the desired identity of one imported account.
+// Account is the desired identity of one imported account. The account name is
+// deliberately absent: the ID selects every object, and the provisioner and the
+// reconciler must give the client the same name (its client ID), so that they
+// converge without alternating writes.
 type Account struct {
 	ID             string
-	DisplayName    string
 	Enabled        bool
 	ExpectedIssuer string
 }
@@ -99,7 +101,7 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 		issuer = i.ExpectedIssuer
 	}
 	result, err := i.Keycloak.ConvergeImportedClient(ctx, serviceaccountkeycloak.ImportedClientSpec{
-		AccountID: account.ID, DisplayName: account.DisplayName, Subject: Subject(ns, account.ID),
+		AccountID: account.ID, DisplayName: clientID(account.ID), Subject: Subject(ns, account.ID),
 		Enabled: account.Enabled, ExpectedIssuer: issuer,
 	})
 	switch {

@@ -391,7 +391,7 @@ func (r *Reconciler) ensure(ctx context.Context, account *pb.ImportedPlatformSer
 	delete(r.orphanSince, key{AccountID: account.GetId()})
 	r.mu.Unlock()
 	enabled := account.GetDisabledAt() == nil
-	result, err := r.identity.Ensure(ctx, Account{ID: account.GetId(), DisplayName: account.GetKeycloakClientId(), Enabled: enabled})
+	result, err := r.identity.Ensure(ctx, Account{ID: account.GetId(), Enabled: enabled})
 	var condition *pb.PlatformServiceAccountCondition
 	var stepErr *StepError
 	switch {
