@@ -38,6 +38,7 @@ import { Link } from "react-router";
 
 import {
   isPlatformServiceAccountCostCenter,
+  isRepositoryManagedPlatformServiceAccount,
   type PlatformServiceAccount,
   type PlatformServiceAccountCreateInput,
   type PlatformServiceAccountDeleteOutcome,
@@ -49,7 +50,12 @@ import {
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { buildPlatformServiceAccountLoginCommand } from "./platform-service-account-details-tab";
 import { platformServiceAccountDialogMessages as messages } from "./platform-service-account-dialog-messages";
-import { platformServiceAccountError } from "./platform-service-account-errors";
+import {
+  hasPlatformServiceAccountErrorCode,
+  isPlatformServiceAccountRepositoryRefusal,
+  platformServiceAccountError,
+  platformServiceAccountFederationOnlyCode,
+} from "./platform-service-account-errors";
 import { usePlatformServiceAccountToasts } from "./platform-service-account-toasts";
 import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import {
@@ -194,6 +200,36 @@ function deniedOrGoneAlert(
     };
   }
   return undefined;
+}
+
+/**
+ * The alert for a refusal of a change to a repository-managed account
+ * (WEB-PSA-25): `409 service_account_managed_by_repository` or
+ * `409 service_account_federation_only`. Refreshes the account, whose menus
+ * then show the actions as disabled.
+ */
+function repositoryRefusalAlert(
+  intl: IntlShape,
+  error: unknown,
+  invalidate: (accountId?: string) => Promise<void>,
+  accountId: string,
+): DialogAlert | undefined {
+  if (!isPlatformServiceAccountRepositoryRefusal(error)) {
+    return undefined;
+  }
+  void invalidate(accountId);
+  return {
+    body: intl.formatMessage(
+      hasPlatformServiceAccountErrorCode(
+        error,
+        platformServiceAccountFederationOnlyCode,
+      )
+        ? sharedMessages.repositoryFederationOnlyRefusal
+        : sharedMessages.repositoryManagedRefusal,
+    ),
+    title: intl.formatMessage(sharedMessages.repositoryRefusalTitle),
+    variant: "danger",
+  };
 }
 
 /**
@@ -672,6 +708,16 @@ function EditDialog({
         if (form.mapFieldFailure(error)) {
           return;
         }
+        const refusal = repositoryRefusalAlert(
+          intl,
+          error,
+          invalidate,
+          account.id,
+        );
+        if (refusal) {
+          form.setAlert(refusal);
+          return;
+        }
         const unknown = unknownOutcomeAlert(
           intl,
           error,
@@ -966,6 +1012,16 @@ function RegenerateDialog({
         setAlert(unknown);
         return;
       }
+      const refusal = repositoryRefusalAlert(
+        intl,
+        error,
+        invalidate,
+        account.id,
+      );
+      if (refusal) {
+        setAlert(refusal);
+        return;
+      }
       if (failure?.code === notMutableCode) {
         setAlert({
           title: intl.formatMessage(messages.regenerateNotMutable),
@@ -1152,7 +1208,11 @@ function DisableDialog({
         <Stack hasGutter>
           <StackItem>
             <Content component="p">
-              {intl.formatMessage(messages.disableBody)}
+              {intl.formatMessage(
+                isRepositoryManagedPlatformServiceAccount(account)
+                  ? messages.disableRepositoryBody
+                  : messages.disableBody,
+              )}
             </Content>
           </StackItem>
           {alert ? (
@@ -1202,7 +1262,11 @@ export function useEnablePlatformServiceAccount() {
                 variant: "info",
               }
             : {
-                body: intl.formatMessage(messages.enabledToastBody),
+                body: intl.formatMessage(
+                  isRepositoryManagedPlatformServiceAccount(account)
+                    ? messages.enabledRepositoryToastBody
+                    : messages.enabledToastBody,
+                ),
                 title: intl.formatMessage(messages.enabledToastTitle, {
                   name: account.name,
                 }),
@@ -1378,6 +1442,16 @@ function DeleteDialog({
           title: intl.formatMessage(messages.unknownOutcomeTitle),
           variant: "warning",
         });
+        return;
+      }
+      const refusal = repositoryRefusalAlert(
+        intl,
+        error,
+        invalidate,
+        account.id,
+      );
+      if (refusal) {
+        setAlert(refusal);
         return;
       }
       if (failure?.kind === "not-found") {

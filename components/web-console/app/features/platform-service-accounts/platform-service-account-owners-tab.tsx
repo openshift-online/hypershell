@@ -34,6 +34,7 @@ import { useId, useState } from "react";
 import { useIntl } from "react-intl";
 
 import {
+  isRepositoryManagedPlatformServiceAccount,
   platformServiceAccountOwnerLimit,
   type PlatformServiceAccount,
   type PlatformServiceAccountOwner,
@@ -44,6 +45,7 @@ import {
   RemovePlatformServiceAccountOwnerDialog,
 } from "./platform-service-account-owner-dialogs";
 import { platformServiceAccountOwnerMessages as messages } from "./platform-service-account-owner-messages";
+import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 import { usePlatformServiceAccountOwners } from "./use-platform-service-account-detail";
 
 type OwnerSortField = "added" | "name" | "userId";
@@ -81,10 +83,13 @@ export function sortPlatformServiceAccountOwners(
 
 function OwnerRowActions({
   isLastOwner,
+  isRepositoryManaged,
   onRemove,
   owner,
 }: {
   isLastOwner: boolean;
+  /** Owners come from the repository declaration (WEB-PSA-25). */
+  isRepositoryManaged: boolean;
   onRemove: () => void;
   owner: PlatformServiceAccountOwner;
 }) {
@@ -118,11 +123,13 @@ function OwnerRowActions({
       <DropdownList>
         <DropdownItem
           description={
-            isLastOwner
-              ? intl.formatMessage(messages.lastOwnerReason)
-              : undefined
+            isRepositoryManaged
+              ? intl.formatMessage(sharedMessages.repositoryOwnersReason)
+              : isLastOwner
+                ? intl.formatMessage(messages.lastOwnerReason)
+                : undefined
           }
-          isAriaDisabled={isLastOwner}
+          isAriaDisabled={isLastOwner || isRepositoryManaged}
           onClick={onRemove}
         >
           {intl.formatMessage(messages.removeOwner)}
@@ -144,6 +151,7 @@ export function PlatformServiceAccountOwnersTab({
 }) {
   const intl = useIntl();
   const limitReasonId = useId();
+  const repositoryManaged = isRepositoryManagedPlatformServiceAccount(account);
   const owners = usePlatformServiceAccountOwners(account.id, true);
   const [sortField, setSortField] = useState<OwnerSortField>("name");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
@@ -178,7 +186,11 @@ export function PlatformServiceAccountOwnersTab({
             {intl.formatMessage(messages.title)}
           </Title>
           <Content component="p">
-            {intl.formatMessage(messages.description)}
+            {intl.formatMessage(
+              repositoryManaged
+                ? messages.repositoryDescription
+                : messages.description,
+            )}
           </Content>
         </FlexItem>
         <FlexItem>
@@ -229,6 +241,9 @@ export function PlatformServiceAccountOwnersTab({
   );
   const onlyOwner = owners.data.length === 1 ? owners.data[0] : undefined;
   const atLimit = owners.data.length >= platformServiceAccountOwnerLimit;
+  // A repository-managed account takes its owners from the repository
+  // declaration, so Add owner is disabled with that reason (WEB-PSA-25).
+  const addDisabled = repositoryManaged || atLimit;
 
   return (
     <Stack hasGutter>
@@ -251,8 +266,8 @@ export function PlatformServiceAccountOwnersTab({
           <ToolbarContent>
             <ToolbarItem>
               <Button
-                aria-describedby={atLimit ? limitReasonId : undefined}
-                isAriaDisabled={atLimit}
+                aria-describedby={addDisabled ? limitReasonId : undefined}
+                isAriaDisabled={addDisabled}
                 onClick={() => {
                   setIsAddOpen(true);
                 }}
@@ -261,13 +276,17 @@ export function PlatformServiceAccountOwnersTab({
                 {intl.formatMessage(messages.addOwner)}
               </Button>
             </ToolbarItem>
-            {atLimit ? (
+            {addDisabled ? (
               <ToolbarItem>
                 <HelperText id={limitReasonId}>
                   <HelperTextItem>
-                    {intl.formatMessage(messages.ownerLimitReason, {
-                      limit: platformServiceAccountOwnerLimit,
-                    })}
+                    {repositoryManaged
+                      ? intl.formatMessage(
+                          sharedMessages.repositoryOwnersReason,
+                        )
+                      : intl.formatMessage(messages.ownerLimitReason, {
+                          limit: platformServiceAccountOwnerLimit,
+                        })}
                   </HelperTextItem>
                 </HelperText>
               </ToolbarItem>
@@ -321,6 +340,7 @@ export function PlatformServiceAccountOwnersTab({
                   <Td isActionCell modifier="fitContent">
                     <OwnerRowActions
                       isLastOwner={owners.data.length <= 1}
+                      isRepositoryManaged={repositoryManaged}
                       onRemove={() => {
                         setRemoving(owner);
                       }}

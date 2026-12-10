@@ -5683,6 +5683,10 @@
     "defaultMessage": "It cannot get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
     "description": "Body of the info alert of a disabled account."
   },
+  "app.platformServiceAccounts.detail.alertDisabledRepositoryBody": {
+    "defaultMessage": "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    "description": "Body of the info alert of a disabled repository-managed account."
+  },
   "app.platformServiceAccounts.detail.alertDisabledTitle": {
     "defaultMessage": "{accountName} is disabled",
     "description": "Title of the info alert of a disabled account."
@@ -5698,6 +5702,10 @@
   "app.platformServiceAccounts.detail.alertProvisioningBody": {
     "defaultMessage": "HyperShell is setting up the account's identity. Connection details appear when it is ready.",
     "description": "Body of the info alert of a provisioning account."
+  },
+  "app.platformServiceAccounts.detail.alertProvisioningRepositoryBody": {
+    "defaultMessage": "HyperShell is setting up the account's identity. When it is ready, CI runs that match its federated credentials can get tokens.",
+    "description": "Body of the info alert of a provisioning repository-managed account."
   },
   "app.platformServiceAccounts.detail.alertProvisioningTitle": {
     "defaultMessage": "Setting up {accountName}",
@@ -5799,6 +5807,38 @@
     "defaultMessage": "Cancels the disable that is still being applied.",
     "description": "Description of Enable while a disable is pending."
   },
+  "app.platformServiceAccounts.detail.federatedColumnName": {
+    "defaultMessage": "Name",
+    "description": "Column header: federated credential name."
+  },
+  "app.platformServiceAccounts.detail.federatedColumnProvider": {
+    "defaultMessage": "Provider",
+    "description": "Column header: federated credential provider."
+  },
+  "app.platformServiceAccounts.detail.federatedColumnSubject": {
+    "defaultMessage": "Subject",
+    "description": "Column header: the claims a CI token must match for the credential."
+  },
+  "app.platformServiceAccounts.detail.federatedEmptyBody": {
+    "defaultMessage": "No CI run can act as this account until the repository declaration lists a federated credential.",
+    "description": "Body of the empty Federated credentials section."
+  },
+  "app.platformServiceAccounts.detail.federatedEmptyTitle": {
+    "defaultMessage": "No federated credentials",
+    "description": "Title of the empty Federated credentials section."
+  },
+  "app.platformServiceAccounts.detail.federatedIntro": {
+    "defaultMessage": "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists.",
+    "description": "Introduction of the Federated credentials section."
+  },
+  "app.platformServiceAccounts.detail.federatedTableLabel": {
+    "defaultMessage": "Federated credentials of {accountName}",
+    "description": "Accessible name of the federated credentials table."
+  },
+  "app.platformServiceAccounts.detail.federatedTitle": {
+    "defaultMessage": "Federated credentials",
+    "description": "Heading of the Federated credentials section."
+  },
   "app.platformServiceAccounts.detail.headingLoading": {
     "defaultMessage": "Loading platform service account name",
     "description": "Screen reader label of the heading skeleton while loading."
@@ -5826,6 +5866,10 @@
   "app.platformServiceAccounts.detail.managementScope": {
     "defaultMessage": "Management scope",
     "description": "Term for the token scope used for management."
+  },
+  "app.platformServiceAccounts.detail.noClientSecret": {
+    "defaultMessage": "This account has no client secret",
+    "description": "Secret generated value for a repository-managed account, which has no client secret."
   },
   "app.platformServiceAccounts.detail.notFoundBody": {
     "defaultMessage": "The account may have been deleted, or you may not be one of its owners. Only owners and platform admins can see a platform service account.",
@@ -5871,6 +5915,22 @@
     "defaultMessage": "Regenerate secret",
     "description": "Actions menu item that regenerates the client secret."
   },
+  "app.platformServiceAccounts.detail.repositoryAlertBody": {
+    "defaultMessage": "The account is declared in the repository {repository} and is changed there. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    "description": "Body of the repository alert. {repository} is a link to the repository."
+  },
+  "app.platformServiceAccounts.detail.repositoryAlertTitle": {
+    "defaultMessage": "{accountName} is managed by a repository",
+    "description": "Title of the info alert of a repository-managed account."
+  },
+  "app.platformServiceAccounts.detail.repositoryAlertUnknownBody": {
+    "defaultMessage": "The account is declared in a repository and is changed there, but the repository is unknown. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    "description": "Body of the repository alert when the repository URL is unknown."
+  },
+  "app.platformServiceAccounts.detail.repositoryLinkLabel": {
+    "defaultMessage": "Repository {repository} (opens in a new tab)",
+    "description": "Accessible name of the external link to the declaring repository."
+  },
   "app.platformServiceAccounts.detail.retry": {
     "defaultMessage": "Retry",
     "description": "Action that requests a failed query again."
@@ -5882,6 +5942,42 @@
   "app.platformServiceAccounts.detail.status": {
     "defaultMessage": "Status",
     "description": "Term for the account status."
+  },
+  "app.platformServiceAccounts.detail.subjectEntry": {
+    "defaultMessage": "{label}: {value}",
+    "description": "One line of the Subject cell: a claim label and the value it must match."
+  },
+  "app.platformServiceAccounts.detail.subjectEnvironment": {
+    "defaultMessage": "Environment",
+    "description": "Claim label of the federated credential subject key environment."
+  },
+  "app.platformServiceAccounts.detail.subjectNo": {
+    "defaultMessage": "No",
+    "description": "Value of a false boolean subject claim, such as Protected ref."
+  },
+  "app.platformServiceAccounts.detail.subjectProjectPath": {
+    "defaultMessage": "Project path",
+    "description": "Claim label of the federated credential subject key project_path."
+  },
+  "app.platformServiceAccounts.detail.subjectRef": {
+    "defaultMessage": "Ref",
+    "description": "Claim label of the federated credential subject key ref."
+  },
+  "app.platformServiceAccounts.detail.subjectRefProtected": {
+    "defaultMessage": "Protected ref",
+    "description": "Claim label of the federated credential subject key ref_protected."
+  },
+  "app.platformServiceAccounts.detail.subjectRepository": {
+    "defaultMessage": "Repository",
+    "description": "Claim label of the federated credential subject key repository."
+  },
+  "app.platformServiceAccounts.detail.subjectWorkflowRef": {
+    "defaultMessage": "Workflow ref",
+    "description": "Claim label of the federated credential subject key workflow_ref."
+  },
+  "app.platformServiceAccounts.detail.subjectYes": {
+    "defaultMessage": "Yes",
+    "description": "Value of a true boolean subject claim, such as Protected ref."
   },
   "app.platformServiceAccounts.detail.tabDetails": {
     "defaultMessage": "Details",
@@ -6111,6 +6207,10 @@
     "defaultMessage": "Disable",
     "description": "Primary confirm action of the disable confirmation."
   },
+  "app.platformServiceAccounts.dialog.disableRepositoryBody": {
+    "defaultMessage": "A disabled account cannot get new tokens. CI runs of the declaring repository get no new tokens for it. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and federated credentials stay unchanged. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    "description": "Body of the disable confirmation for a repository-managed account."
+  },
   "app.platformServiceAccounts.dialog.disableTitle": {
     "defaultMessage": "Disable {name}?",
     "description": "Title of the disable confirmation."
@@ -6166,6 +6266,10 @@
   "app.platformServiceAccounts.dialog.enableFailedTitle": {
     "defaultMessage": "{name} could not be enabled",
     "description": "Danger toast title when an enable fails."
+  },
+  "app.platformServiceAccounts.dialog.enabledRepositoryToastBody": {
+    "defaultMessage": "CI runs that match its federated credentials can get tokens again.",
+    "description": "Success toast body after enabling a repository-managed account."
   },
   "app.platformServiceAccounts.dialog.enabledToastBody": {
     "defaultMessage": "It can get tokens again with its existing client secret.",
@@ -6775,6 +6879,10 @@
     "defaultMessage": "Removing owner",
     "description": "Progress text of the Remove owner confirm action."
   },
+  "app.platformServiceAccounts.owners.repositoryDescription": {
+    "defaultMessage": "The owners come from the repository declaration and change only there. Owners can disable and enable the account. Owning an account gives no access to its gateways.",
+    "description": "Description of the Owners tab section for a repository-managed account."
+  },
   "app.platformServiceAccounts.owners.retry": {
     "defaultMessage": "Retry",
     "description": "Action that requests the owners again."
@@ -6818,6 +6926,30 @@
   "app.platformServiceAccounts.page.title": {
     "defaultMessage": "Platform service accounts",
     "description": "Browser title and heading of the collection page."
+  },
+  "app.platformServiceAccounts.repository.federationOnlyRefusal": {
+    "defaultMessage": "This account is managed by its repository and has no client secret. CI uses its federated credentials.",
+    "description": "Message when regenerate returns 409 service_account_federation_only."
+  },
+  "app.platformServiceAccounts.repository.managedReason": {
+    "defaultMessage": "Managed by its repository. Change the account in the repository declaration.",
+    "description": "Reason Edit and Delete are disabled for a repository-managed account."
+  },
+  "app.platformServiceAccounts.repository.managedRefusal": {
+    "defaultMessage": "This account is managed by its repository, so this change is not allowed here. Change it in the repository declaration.",
+    "description": "Message when the API returns 409 service_account_managed_by_repository."
+  },
+  "app.platformServiceAccounts.repository.noSecretReason": {
+    "defaultMessage": "This account has no client secret. CI uses its federated credentials.",
+    "description": "Reason Regenerate secret is disabled for a repository-managed account."
+  },
+  "app.platformServiceAccounts.repository.ownersReason": {
+    "defaultMessage": "The owners come from the repository declaration. Change them there.",
+    "description": "Reason Add owner and Remove owner are disabled for a repository-managed account."
+  },
+  "app.platformServiceAccounts.repository.refusalTitle": {
+    "defaultMessage": "Nothing was changed",
+    "description": "Title of the dialog alert when the API refuses a change to a repository-managed account."
   },
   "app.platformServiceAccounts.status.applyingChange": {
     "defaultMessage": "Applying change",

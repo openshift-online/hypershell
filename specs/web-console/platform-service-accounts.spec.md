@@ -716,7 +716,7 @@ Below the header and above the tabs, the page SHALL show an inline info alert fo
 | Status | Alert content |
 | --- | --- |
 | `disabled` | The account is disabled and cannot get new tokens; its gateway access, owners, and client secret are kept, so enabling it needs no new secret. For a repository-managed account, the alert SHALL instead say that its gateway access, owners, and federated credentials are kept, and that the repository import does not enable it again. The alert SHALL offer Enable as an action |
-| `provisioning` | HyperShell is setting up the account's identity, and connection details appear when it is ready |
+| `provisioning` | HyperShell is setting up the account's identity, and connection details appear when it is ready. For a repository-managed account, the alert SHALL instead say that HyperShell is setting up the account's identity, and that CI runs that match its federated credentials can get tokens when it is ready; it SHALL NOT mention connection details or a client secret |
 | `degraded` with a pending disable | The disable was accepted and is still being applied; until then the account may still get new tokens |
 | `degraded` with a pending enable | The enable was accepted and is still being applied; until then the account may not get new tokens |
 
@@ -1057,6 +1057,7 @@ For a repository-managed account the console SHALL show:
 - **Federated credentials section.** The Details tab SHALL show a Federated credentials section in place of the Connection section. The section description SHALL say that CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for the account from the HyperShell CI token broker, and that no client secret exists. The section SHALL list `federated_credentials` in the shared resource table, without paging and in API order, with these columns: Name (`name`), Provider (`provider`), and Subject (each key that `subject` sets, shown as its localized claim label and its value, one per line). The Subject keys are `repository`, `project_path`, `ref`, `environment`, `workflow_ref`, and `ref_protected` (`platform/data-model.spec.md`, PLAT-DATA-25), and the column SHALL show them in that order. The boolean `ref_protected` SHALL show as a localized yes or no value, never as the raw `true` or `false`. A key that `subject` does not set SHALL NOT appear. A key that the console does not know SHALL show with the key name as its label and its value as text, so that no part of the matcher is hidden. Values SHALL be text that the user can select; they SHALL NOT be links. The section SHALL NOT show the `hsctl login` command.
 - **No credentials.** The API returns 1 to 20 federated credentials for a repository-managed account. When the list is still empty, the section SHALL show an empty state that says no CI run can act as the account until the repository declaration lists a federated credential (`patterns/empty-state.md`).
 - **Disable and enable.** The Disable modal, the Enable success toast, and the disabled status alert SHALL use the repository-managed content of WEB-PSA-14 and WEB-PSA-16. They SHALL NOT mention a client secret.
+- **Provisioning alert.** The `provisioning` status alert SHALL use the repository-managed content of WEB-PSA-16. It SHALL NOT mention connection details or a client secret, because a repository-managed account has no Connection section.
 - **Owners tab description.** The Owners tab SHALL use the repository-managed description of WEB-PSA-18.
 - **API refusals.** When an Edit, Delete, or owner change still returns `409 service_account_managed_by_repository`, or a regenerate returns `409 service_account_federation_only`, the open dialog SHALL say that the account is managed by its repository and has no client secret, as applicable, and the console SHALL refresh the account.
 
@@ -1064,7 +1065,7 @@ The console SHALL NOT create, edit, or remove federated credentials, and SHALL o
 
 All new text SHALL follow WEB-PSA-23. Each disabled action SHALL keep the focusable disabled item behavior of WEB-PSA-08.
 
-Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), the missing-value rule (`foundations/content-and-data.md`), the disable and import rules of PLAT-PSA-12 and PLAT-PSA-27 for the Disable, Enable, and disabled alert content, and the subject keys of PLAT-DATA-25 for the Subject column.
+Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), the missing-value rule (`foundations/content-and-data.md`), the disable and import rules of PLAT-PSA-12 and PLAT-PSA-27 for the Disable, Enable, and disabled alert content, the provisioning of an imported account as PLAT-PSA-01 defines (PLAT-PSA-27) and the Federated credentials section of this requirement for the provisioning alert content (WEB-PSA-17), and the subject keys of PLAT-DATA-25 for the Subject column.
 
 #### Scenario: WEB-PSA-25.01 -- Repository-managed account offers no secret action
 
@@ -1125,6 +1126,13 @@ Sources for the states that the work item does not show: the disabled menu item 
 - THEN the Subject cell of `gl-main` SHALL show the project path `acme/app` and a localized yes value for the protected ref
 - AND it SHALL show no line for `repository`, `ref`, `environment`, or `workflow_ref`
 
+#### Scenario: WEB-PSA-25.09 -- Provisioning alert of a repository-managed account
+
+- GIVEN the repository-managed account `fullsend-hosted` has the status `provisioning`
+- WHEN the user opens its detail page
+- THEN the status alert SHALL say that HyperShell is setting up the account's identity and that CI runs that match its federated credentials can get tokens when it is ready
+- AND the alert SHALL NOT mention connection details or a client secret
+
 ---
 
 ### Requirement: WEB-PSA-24 -- Verification
@@ -1138,7 +1146,7 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 - the cost center lookup link with and without `cost_center_lookup_url`;
 - the secret dialog, including reveal, copy success and failure, regenerated text, and the absence of the secret from the query cache, URL, and probes;
 - edit, regenerate, disable and enable with `200` and `202`, and the three delete outcomes with the `409 service_account_sole_gateway_owner` backstop;
-- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected` and an unknown key, the repository alert with and without `repository_url`, the repository-managed Disable modal, Enable toast, disabled alert, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
+- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected` and an unknown key, the repository alert with and without `repository_url`, the repository-managed Disable modal, Enable toast, disabled and provisioning alerts, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
 - the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways; and
 - probe emission: one started and one terminal fact per operation, including denied and conflicted.
 
