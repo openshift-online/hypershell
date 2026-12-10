@@ -32,11 +32,11 @@ Opening SHALL move focus to the terminal input; closing SHALL return focus to th
 element that had it before the drawer opened, or to the trigger.
 
 While closed, the drawer SHALL render nothing except the trigger. When the reader
-is signed out, the open drawer SHALL show only a "Sign in to use the hsctl
+is signed out, the open drawer SHALL show only a "Log in to use the hsctl
 terminal" link to `/auth/login?return_to=<current path and query>` and SHALL NOT
 load the runtime. While the session store is unavailable (SEC-OIDC-16), the open
 drawer SHALL show a status that says the session cannot be checked and that the
-console retries automatically. It SHALL NOT show the sign-in link, on any route,
+console retries automatically. It SHALL NOT show the login link, on any route,
 because the session is unknown and not signed out.
 
 #### Scenario: WEB-TERM-01.01 -- Keyboard toggle and focus return
@@ -50,7 +50,7 @@ because the session is unknown and not signed out.
 
 - GIVEN a signed-out reader on a docs page
 - WHEN the reader opens the drawer
-- THEN the drawer SHALL show the sign-in link with the current docs path as `return_to`
+- THEN the drawer SHALL show the login link with the current docs path as `return_to`
 - AND no runtime asset SHALL be requested
 
 ### Requirement: WEB-TERM-02 -- Bottom and Right Docking
@@ -268,11 +268,11 @@ The worker SHALL send API requests only to the same-origin `/api/hypershell/`
 paths, with the session cookie and without an `Authorization` header
 (CLI-WASM-03). These requests SHALL pass the existing BFF CSRF check because the
 browser marks them same-origin. When a request needs re-authentication, the
-terminal SHALL print a localized message with a sign-in link that uses the
+terminal SHALL print a localized message with a login link that uses the
 current path and query as `return_to`, and SHALL NOT navigate by itself. A
 request that fails while the session store is unavailable (SEC-OIDC-16) is not an
 expired session: the terminal SHALL NOT print the expired-session message or the
-sign-in link for it.
+login link for it.
 
 #### Scenario: WEB-TERM-10.01 -- Only the worker may compile WebAssembly
 
@@ -285,7 +285,7 @@ sign-in link for it.
 
 - GIVEN a signed-in user whose session can no longer be renewed
 - WHEN the user runs `hsctl list gateways`
-- THEN the terminal SHALL print that the session expired with a sign-in link
+- THEN the terminal SHALL print that the session expired with a login link
 - AND the page SHALL stay where it is
 
 #### Scenario: WEB-TERM-10.03 -- Session store outage in the terminal
@@ -293,7 +293,7 @@ sign-in link for it.
 - GIVEN a signed-in user and a session store that is unavailable
 - WHEN the user runs `hsctl list gateways` and it fails
 - THEN the terminal SHALL NOT print that the session expired
-- AND it SHALL NOT print a sign-in link
+- AND it SHALL NOT print a login link
 
 ### Requirement: WEB-TERM-11 -- Installable App Window
 

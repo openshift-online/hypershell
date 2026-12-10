@@ -205,14 +205,14 @@ When the selected role is **User**, the dialog SHALL show a checkbox labeled **A
 
 | `default_workspace` | Result |
 | --- | --- |
-| `pending` | **Access granted. Adding this user to the default workspace...** and the shared-workspace note |
+| `pending` | **Access granted. Adding this user to the default workspace** and the shared-workspace note |
 | `ready` | **Access granted. This user can now use the default workspace.** and the shared-workspace note |
-| `failed` | **Access granted. HyperShell could not add this user to the default workspace yet.** followed by the server's `message` as the reason (or a localized fallback when there is none) and **HyperShell retries automatically.** The result SHALL NOT ask the user to act, because HyperShell retries a failed membership (GTW-ACC-19) |
+| `failed` | **Access granted. HyperShell couldn't add this user to the default workspace yet.** followed by the server's `message` as the reason (or a localized fallback when there is none) and **HyperShell retries automatically.** The result SHALL NOT ask the user to act, because HyperShell retries a failed membership (GTW-ACC-19) |
 | Absent (the gateway has no completed default-workspace bootstrap, or the API server predates GTW-ACC-19) | **Access granted.** with no claim about the default workspace |
 
 While the state is `pending`, the dialog SHALL read the access list again every 3 seconds, with one request searched by the grantee's username (`size=10`, newest grant first), and SHALL update the result from the grantee's row. It SHALL stop reading when the row is `ready` or `failed`, when the row is not in the result, when the read fails, or when the dialog closes. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** For a platform service account, the result SHALL name the account and say "account" instead of "user" in the same messages. The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created. A grant does not fail because of the default workspace (GTW-ACC-19), so the dialog SHALL NOT offer a default-workspace retry.
 
-**Row status.** In the **Workspaces** cell of a `user` row (WEB-ACC-02), the console SHALL show the row's `default_workspace` state under the workspace list with the shared inline status treatment (an icon and text, never color alone): **Adding to the default workspace...** for `pending`, **Added to the default workspace** for `ready`, and **Not added to the default workspace** for `failed`, followed by the reason and **HyperShell retries automatically.** A row without `default_workspace` SHALL show no status. While any row on the current page is `pending`, the access list query SHALL refetch the current page every 3 seconds, and it SHALL stop when no row on the page is `pending` (TanStack Query `refetchInterval`). The status comes from the list response; the console SHALL NOT issue a request per row (UIS-PERF-02). A role change to **User** answers with a `pending` membership (GTW-ACC-05), so the refreshed row shows the state and the list follows it in the same way.
+**Row status.** In the **Workspaces** cell of a `user` row (WEB-ACC-02), the console SHALL show the row's `default_workspace` state under the workspace list with the shared inline status treatment (an icon and text, never color alone): **Adding to the default workspace** for `pending`, **Added to the default workspace** for `ready`, and **Not added to the default workspace** for `failed`, followed by the reason and **HyperShell retries automatically.** A row without `default_workspace` SHALL show no status. While any row on the current page is `pending`, the access list query SHALL refetch the current page every 3 seconds, and it SHALL stop when no row on the page is `pending` (TanStack Query `refetchInterval`). The status comes from the list response; the console SHALL NOT issue a request per row (UIS-PERF-02). A role change to **User** answers with a `pending` membership (GTW-ACC-05), so the refreshed row shows the state and the list follows it in the same way.
 
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
@@ -238,7 +238,7 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 - GIVEN the access list has a `user` row with `default_workspace` `pending`, one with `ready`, one with `failed` and a `message`, and one with `failed` and no `message`
 - WHEN the access list is shown
-- THEN the rows SHALL show **Adding to the default workspace...**, **Added to the default workspace**, and **Not added to the default workspace** twice
+- THEN the rows SHALL show **Adding to the default workspace**, **Added to the default workspace**, and **Not added to the default workspace** twice
 - AND each failed row SHALL show its reason (the server's `message`, or the localized fallback) followed by **HyperShell retries automatically.**
 - AND a `default_workspace` status the console does not know SHALL show no status
 
@@ -253,7 +253,7 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 - GIVEN an owner grants `dana` the **User** role with the default-workspace checkbox checked
 - WHEN the grant answers with `default_workspace` `pending`
-- THEN the result SHALL state **Access granted. Adding this user to the default workspace...** and SHALL NOT say that `dana` can use the default workspace
+- THEN the result SHALL state **Access granted. Adding this user to the default workspace** and SHALL NOT say that `dana` can use the default workspace
 - AND the dialog SHALL read the access list searched by `dana`
 - AND when that read returns `ready`, the result SHALL state **Access granted. This user can now use the default workspace.**
 - AND a grant that answers with `ready` SHALL show the ready result without that read
@@ -262,7 +262,7 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 - GIVEN an owner granted `dana` the **User** role and the grant answered `pending`
 - WHEN the access list returns `dana` with `default_workspace` `failed` and a `message`
-- THEN the result SHALL state that access was granted, that HyperShell could not add this user to the default workspace yet, the `message` as the reason, and **HyperShell retries automatically.**
+- THEN the result SHALL state that access was granted, that HyperShell couldn't add this user to the default workspace yet, the `message` as the reason, and **HyperShell retries automatically.**
 - AND the dialog SHALL offer no retry action
 
 #### Scenario: WEB-ACC-05.12 -- An untracked membership makes no default-workspace claim
