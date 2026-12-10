@@ -40,6 +40,7 @@ const readyAccount: PlatformServiceAccountDetail = {
   createdAt: "2026-11-02T10:00:00Z",
   createdByUserId: "user-ada",
   description: "Provisions CI gateways for the fleet team.",
+  federatedCredentials: [],
   id: "psa-1",
   name: "fleet-bot",
   owners: [],
@@ -275,4 +276,69 @@ export const DeleteBlocked: Story = {
       await body.findByRole("menuitem", { name: /^Delete/ }),
     );
   },
+};
+
+const repositoryManagedAccount: PlatformServiceAccountDetail = {
+  ...readyAccount,
+  clientId: "psa-fullsend-hosted",
+  connection: {},
+  costCenter: undefined,
+  description: "Runs the hosted Fullsend agents from CI.",
+  federatedCredentials: [
+    {
+      name: "fullsend-main",
+      provider: "github-actions",
+      subject: [
+        { key: "repository", value: "openshift-online/hypershell" },
+        { key: "environment", value: "production" },
+        {
+          key: "workflow_ref",
+          value:
+            "openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main",
+        },
+      ],
+    },
+    {
+      name: "gl-main",
+      provider: "gitlab-ci",
+      subject: [
+        { key: "ref_protected", value: true },
+        { key: "project_path", value: "acme/app" },
+      ],
+    },
+  ],
+  name: "fullsend-hosted",
+  repositoryId: "repo-1",
+  repositoryUrl: "https://github.com/openshift-online/hypershell",
+  secretGeneratedAt: undefined,
+  subject: "service-account-psa-fullsend-hosted",
+};
+
+export const RepositoryManaged: Story = {
+  args: { account: repositoryManagedAccount, tab: "details" },
+  name: "Repository-managed",
+};
+
+export const RepositoryManagedDisabled: Story = {
+  args: {
+    account: {
+      ...repositoryManagedAccount,
+      disabledAt: "2026-11-20T12:00:00Z",
+      status: "disabled",
+    },
+    tab: "details",
+  },
+  name: "Repository-managed disabled",
+};
+
+export const RepositoryManagedUnknownRepository: Story = {
+  args: {
+    account: {
+      ...repositoryManagedAccount,
+      federatedCredentials: [],
+      repositoryUrl: undefined,
+    },
+    tab: "owners",
+  },
+  name: "Repository-managed unknown repository",
 };

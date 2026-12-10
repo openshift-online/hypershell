@@ -24,6 +24,7 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { TimesIcon } from "@patternfly/react-icons";
+import { modalMenuAppendTo } from "@openshift-online/hypershell-gateway-management-ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useIntl, type IntlShape } from "react-intl";
@@ -37,7 +38,10 @@ import {
   type PlatformServiceAccountDirectoryUser,
   type PlatformServiceAccountOwner,
 } from "../../application/platform-service-accounts/platform-service-account-types";
-import { platformServiceAccountError } from "./platform-service-account-errors";
+import {
+  platformServiceAccountError,
+  platformServiceAccountManagedByRepositoryCode,
+} from "./platform-service-account-errors";
 import { platformServiceAccountOwnerMessages as messages } from "./platform-service-account-owner-messages";
 import { platformServiceAccountQueryKeys } from "./platform-service-account-query-keys";
 import {
@@ -94,6 +98,11 @@ function addOwnerFailure(intl: IntlShape, error: unknown): OwnerFailure {
             accountGone: true,
           });
     case "conflicted":
+      if (failure.code === platformServiceAccountManagedByRepositoryCode) {
+        return result(
+          intl.formatMessage(sharedMessages.repositoryManagedRefusal),
+        );
+      }
       return failure.code === "service_account_owner_limit"
         ? result(
             intl.formatMessage(messages.ownerLimitError, {
@@ -217,7 +226,14 @@ function DirectoryTypeahead({
               choose(value);
             }
           }}
-          popperProps={{ preventOverflow: true }}
+          // Rendered next to the dialog, where screen readers can reach the
+          // people it lists and the dialog does not clip them (WEB-PSA-23).
+          popperProps={{
+            appendTo: modalMenuAppendTo(
+              "platform-service-account-owner-person",
+            ),
+            preventOverflow: true,
+          }}
           selected={selected?.username}
           toggle={toggle}
           variant="typeahead"
@@ -297,6 +313,12 @@ export function AddPlatformServiceAccountOwnerDialog({
         if (code === "service_account_owner_limit") {
           void queryClient.invalidateQueries({
             queryKey: platformServiceAccountQueryKeys.owners(account.id),
+          });
+        }
+        if (code === platformServiceAccountManagedByRepositoryCode) {
+          // Refresh the account and its owners (WEB-PSA-25).
+          void queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.detail(account.id),
           });
         }
         if (mapped.accountGone) {
@@ -414,6 +436,9 @@ function removeOwnerFailure(intl: IntlShape, error: unknown): string {
   if (failure?.code === "service_account_last_owner") {
     return intl.formatMessage(messages.lastOwnerError);
   }
+  if (failure?.code === platformServiceAccountManagedByRepositoryCode) {
+    return intl.formatMessage(sharedMessages.repositoryManagedRefusal);
+  }
   if (failure?.kind === "not-found") {
     return intl.formatMessage(sharedMessages.accountGone);
   }
@@ -461,6 +486,18 @@ export function RemovePlatformServiceAccountOwnerDialog({
         void queryClient.invalidateQueries({
           queryKey: platformServiceAccountQueryKeys.owners(account.id),
         });
+      } else if (
+        failure?.code === platformServiceAccountManagedByRepositoryCode
+      ) {
+        // Refresh the account, its owners, and the list (WEB-PSA-25).
+        void Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.lists(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.detail(account.id),
+          }),
+        ]);
       } else if (failure?.kind === "not-found") {
         // The API answers `404` both for a deleted account and for a person
         // who is no longer an owner, so refresh the account (whose key

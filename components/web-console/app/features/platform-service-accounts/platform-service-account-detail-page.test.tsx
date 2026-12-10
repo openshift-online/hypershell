@@ -69,6 +69,7 @@ function account(
     },
     createdAt: "2026-11-02T10:00:00Z",
     createdByUserId: "user-ada",
+    federatedCredentials: [],
     id: "psa-1",
     name: "fleet-bot",
     owners: [],
@@ -162,8 +163,9 @@ function renderPage(
 /**
  * Types into the Add owner typeahead and picks Dana Diaz. The directory search
  * is debounced by 250 ms and then fetched, so wait past the default timeout.
- * The option text is matched directly because the menu content is not always
- * exposed by role while the modal is open.
+ * The option is found by role, which skips content the open modal hides from
+ * assistive technologies (aria-hidden), so it must be reachable
+ * (WEB-PSA-23.03).
  */
 async function chooseDirectoryPerson(modal: HTMLElement) {
   await userEvent.type(
@@ -179,7 +181,11 @@ async function chooseDirectoryPerson(modal: HTMLElement) {
     { timeout: 3000 },
   );
   await userEvent.click(
-    await screen.findByText("Dana Diaz", undefined, { timeout: 3000 }),
+    await screen.findByRole(
+      "option",
+      { name: /Dana Diaz/u },
+      { timeout: 3000 },
+    ),
   );
 }
 
@@ -473,7 +479,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     ).toBeTruthy();
   });
 
-  // Verifies: WEB-PSA-19.01, WEB-PSA-21.01
+  // Verifies: WEB-PSA-19.01, WEB-PSA-21.01, WEB-PSA-23.03
   it("adds an owner by username and refreshes the owners", async () => {
     operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([
       { name: "Dana Diaz", username: "dana" },
@@ -879,5 +885,337 @@ describe("PlatformServiceAccountDetailPage high volume", () => {
       const url = `/api/hypershell/v1/platform_service_accounts/${accountId}/gateways?${params.toString()}`;
       expect(url.length).toBeLessThan(2048);
     }
+  });
+});
+
+describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
+  const repositoryUrl = "https://github.com/openshift-online/hypershell";
+  const repositoryLinkName =
+    "Repository openshift-online/hypershell (opens in a new tab)";
+
+  function repositoryAccount(
+    overrides: Partial<PlatformServiceAccountDetail> = {},
+  ): PlatformServiceAccountDetail {
+    return account({
+      connection: {},
+      federatedCredentials: [
+        {
+          name: "fullsend-main",
+          provider: "github-actions",
+          subject: [
+            { key: "workflow_ref", value: "acme/app/.github/workflows/ci.yml" },
+            { key: "environment", value: "production" },
+            { key: "repository", value: "openshift-online/hypershell" },
+          ],
+        },
+        {
+          name: "gl-main",
+          provider: "gitlab-ci",
+          subject: [
+            { key: "job_kind", value: "deploy" },
+            { key: "ref_protected", value: true },
+            { key: "project_path", value: "acme/app" },
+          ],
+        },
+      ],
+      name: "fullsend-hosted",
+      repositoryId: "repo-1",
+      repositoryUrl,
+      secretGeneratedAt: undefined,
+      ...overrides,
+    });
+  }
+
+  function subjectLines(credentialName: string): string[] {
+    const row = screen.getByText(credentialName).closest("tr");
+    expect(row).not.toBeNull();
+    return within(row as HTMLElement)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+  }
+
+  // Verifies: WEB-PSA-25.02, WEB-PSA-25.08, WEB-PSA-17
+  it("lists federated credentials in place of the Connection section", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Federated credentials" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/from the HyperShell CI token broker/u),
+    ).toBeTruthy();
+    const table = screen.getByLabelText(
+      "Federated credentials of fullsend-hosted",
+    );
+    expect(within(table).getByText("github-actions")).toBeTruthy();
+    // Known keys in the order of PLAT-DATA-25, one per line.
+    expect(subjectLines("fullsend-main")).toEqual([
+      "Repository: openshift-online/hypershell",
+      "Environment: production",
+      "Workflow ref: acme/app/.github/workflows/ci.yml",
+    ]);
+    // A boolean is a localized yes or no; an unknown key keeps its name;
+    // unset keys get no line.
+    expect(subjectLines("gl-main")).toEqual([
+      "Project path: acme/app",
+      "Protected ref: Yes",
+      "job_kind: deploy",
+    ]);
+    expect(within(table).queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Connection" })).toBeNull();
+    expect(screen.queryByLabelText("Copy client ID")).toBeNull();
+    expect(screen.queryByLabelText("Copy hsctl login command")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/hsctl login/u);
+    expect(screen.getByText("This account has no client secret")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-25
+  it("shows a protected ref of false as No", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      repositoryAccount({
+        federatedCredentials: [
+          {
+            name: "gl-any",
+            provider: "gitlab-ci",
+            subject: [{ key: "ref_protected", value: false }],
+          },
+        ],
+      }),
+    );
+    renderPage();
+
+    await screen.findByText("gl-any");
+    expect(subjectLines("gl-any")).toEqual(["Protected ref: No"]);
+  });
+
+  // Verifies: WEB-PSA-25
+  it("shows the empty state without federated credentials", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      repositoryAccount({ federatedCredentials: [] }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "No federated credentials" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "No CI run can act as this account until the repository declaration lists a federated credential.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByLabelText("Federated credentials of fullsend-hosted"),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.03, WEB-PSA-18
+  it("shows the repository alert and disables owner changes", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
+    renderPage("owners");
+
+    expect(
+      await screen.findByText("fullsend-hosted is managed by a repository"),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: repositoryLinkName });
+    expect(link.getAttribute("href")).toBe(repositoryUrl);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(
+      screen.getByText(
+        "The owners come from the repository declaration and change only there. Owners can disable and enable the account. Owning an account gives no access to its gateways.",
+      ),
+    ).toBeTruthy();
+    const add = await screen.findByRole("button", { name: "Add owner" });
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    const remove = screen.getByRole("menuitem", { name: /Remove owner/u });
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen.getAllByText(
+        "The owners come from the repository declaration. Change them there.",
+      ),
+    ).toHaveLength(2);
+  });
+
+  // Verifies: WEB-PSA-25.04
+  it("says that the repository is unknown without a repository URL", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      repositoryAccount({ repositoryUrl: undefined }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(/but the repository is unknown/u),
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Repository/u })).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25
+  it("treats a repository URL that is not HTTP as unknown", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      repositoryAccount({ repositoryUrl: "javascript:alert(1)" }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(/but the repository is unknown/u),
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Repository/u })).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.01, WEB-PSA-08
+  it("disables Edit, Regenerate secret, and Delete in the Actions menu", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Actions for fullsend-hosted",
+      }),
+    );
+    for (const name of [/^Edit/u, /Regenerate secret/u, /^Delete/u]) {
+      expect(
+        screen.getByRole("menuitem", { name }).getAttribute("aria-disabled"),
+      ).toBe("true");
+    }
+    expect(
+      screen.getAllByText(
+        "Managed by its repository. Change the account in the repository declaration.",
+      ),
+    ).toHaveLength(2);
+    expect(
+      screen.getByText(
+        "This account has no client secret. CI uses its federated credentials.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("menuitem", { name: /^Disable/u })
+        .getAttribute("aria-disabled"),
+    ).not.toBe("true");
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Delete/u }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.07, WEB-PSA-16
+  it("explains a disabled repository-managed account and offers Enable", async () => {
+    const disabled = repositoryAccount({
+      disabledAt: "2026-11-05T00:00:00Z",
+      status: "disabled",
+    });
+    operations.getPlatformServiceAccount.mockResolvedValue(disabled);
+    renderPage();
+
+    expect(await screen.findByText("fullsend-hosted is disabled")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/enabling it needs no new secret/u)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Enable" }));
+    expect(enable).toHaveBeenCalledWith(disabled);
+  });
+
+  // Verifies: WEB-PSA-16, WEB-PSA-25.09
+  it("explains provisioning of a repository-managed account", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      repositoryAccount({ status: "provisioning" }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Setting up fullsend-hosted")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "HyperShell is setting up the account's identity. When it is ready, CI runs that match its federated credentials can get tokens.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Connection details appear/u)).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.05
+  it("explains a managed refusal of an owner change and refreshes the account", async () => {
+    operations.removePlatformServiceAccountOwner.mockRejectedValue(
+      new PlatformServiceAccountOperationError("conflicted", {
+        code: "service_account_managed_by_repository",
+        statusCode: 409,
+      }),
+    );
+    // The page has not refreshed the account since the import.
+    renderPage("owners");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Remove owner" }),
+    );
+    const accountReads = operations.getPlatformServiceAccount.mock.calls.length;
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
+
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Remove owner",
+      }),
+    );
+
+    expect(
+      await within(screen.getByRole("dialog")).findByText(
+        /This account is managed by its repository/u,
+      ),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        operations.getPlatformServiceAccount.mock.calls.length,
+      ).toBeGreaterThan(accountReads);
+    });
+  });
+
+  // Verifies: WEB-PSA-18, WEB-PSA-25.03
+  it("shows no last owner alert for a repository-managed account", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(repositoryAccount());
+    operations.listPlatformServiceAccountOwners.mockResolvedValue([
+      owner("lokafor", "Lee Okafor"),
+    ]);
+    renderPage("owners");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    expect(screen.queryByText("Lee Okafor is the only owner")).toBeNull();
+    expect(
+      screen.queryByText("An account must keep at least one owner."),
+    ).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.06
+  it("keeps a REST-created account unchanged", async () => {
+    renderPage("owners");
+
+    expect(
+      await screen.findByText(
+        /Owners can edit the account, regenerate its secret, disable it, and delete it/u,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/is managed by a repository/u)).toBeNull();
+    const add = await screen.findByRole("button", { name: "Add owner" });
+    expect(add.getAttribute("aria-disabled")).not.toBe("true");
+    await userEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(
+      await screen.findByRole("heading", { name: "Connection" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "Federated credentials" }),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for fleet-bot" }),
+    );
+    expect(
+      screen
+        .getByRole("menuitem", { name: /^Edit/u })
+        .getAttribute("aria-disabled"),
+    ).not.toBe("true");
   });
 });

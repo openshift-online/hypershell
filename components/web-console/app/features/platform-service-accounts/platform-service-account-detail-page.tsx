@@ -1,6 +1,7 @@
 import {
   Alert,
   AlertActionLink,
+  Button,
   Content,
   Divider,
   Dropdown,
@@ -24,14 +25,16 @@ import {
   TabTitleText,
   Title,
 } from "@patternfly/react-core";
+import { ExternalLinkAltIcon } from "@patternfly/react-icons";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { Link, useLocation, useNavigate } from "react-router";
 
-import type {
-  PlatformServiceAccount,
-  PlatformServiceAccountDeleteOutcome,
-  PlatformServiceAccountDetail,
+import {
+  isRepositoryManagedPlatformServiceAccount,
+  type PlatformServiceAccount,
+  type PlatformServiceAccountDeleteOutcome,
+  type PlatformServiceAccountDetail,
 } from "../../application/platform-service-accounts/platform-service-account-types";
 import { platformServiceAccountActionAvailability } from "./platform-service-account-actions";
 import { platformServiceAccountDetailMessages as messages } from "./platform-service-account-detail-messages";
@@ -85,6 +88,7 @@ function StatusAlert({
   const intl = useIntl();
   const accountName = account.name;
   const pending = platformServiceAccountPendingChange(account);
+  const repositoryManaged = isRepositoryManagedPlatformServiceAccount(account);
   let alert: React.ReactNode = null;
   if (account.status === "disabled") {
     alert = (
@@ -100,7 +104,11 @@ function StatusAlert({
         })}
         variant="info"
       >
-        {intl.formatMessage(messages.alertDisabledBody)}
+        {intl.formatMessage(
+          repositoryManaged
+            ? messages.alertDisabledRepositoryBody
+            : messages.alertDisabledBody,
+        )}
       </Alert>
     );
   } else if (account.status === "provisioning") {
@@ -112,7 +120,11 @@ function StatusAlert({
         })}
         variant="info"
       >
-        {intl.formatMessage(messages.alertProvisioningBody)}
+        {intl.formatMessage(
+          repositoryManaged
+            ? messages.alertProvisioningRepositoryBody
+            : messages.alertProvisioningBody,
+        )}
       </Alert>
     );
   } else if (pending === "disable") {
@@ -139,6 +151,74 @@ function StatusAlert({
   return alert === null ? null : <StackItem>{alert}</StackItem>;
 }
 
+/**
+ * The repository as a link target and display name, or undefined when the URL
+ * is missing or is not an HTTP(S) URL, which the console treats as unknown.
+ */
+export function platformServiceAccountRepositoryLink(
+  repositoryUrl: string | undefined,
+): { href: string; name: string } | undefined {
+  if (repositoryUrl === undefined) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(repositoryUrl);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return undefined;
+  }
+  const path = url.pathname.replace(/^\/+|\/+$/gu, "").replace(/\.git$/u, "");
+  return { href: url.href, name: path === "" ? url.host : path };
+}
+
+/** The info alert of a repository-managed account (WEB-PSA-25). */
+function RepositoryAlert({ account }: { account: PlatformServiceAccount }) {
+  const intl = useIntl();
+  if (!isRepositoryManagedPlatformServiceAccount(account)) {
+    return null;
+  }
+  const repository = platformServiceAccountRepositoryLink(
+    account.repositoryUrl,
+  );
+  return (
+    <StackItem>
+      <Alert
+        isInline
+        title={intl.formatMessage(messages.repositoryAlertTitle, {
+          accountName: account.name,
+        })}
+        variant="info"
+      >
+        {repository
+          ? intl.formatMessage(messages.repositoryAlertBody, {
+              repository: (
+                <Button
+                  aria-label={intl.formatMessage(messages.repositoryLinkLabel, {
+                    repository: repository.name,
+                  })}
+                  component="a"
+                  href={repository.href}
+                  icon={<ExternalLinkAltIcon />}
+                  iconPosition="end"
+                  isInline
+                  key="repository"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                  variant="link"
+                >
+                  {repository.name}
+                </Button>
+              ),
+            })
+          : intl.formatMessage(messages.repositoryAlertUnknownBody)}
+      </Alert>
+    </StackItem>
+  );
+}
+
 function ActionsMenu({
   account,
   isDisabled,
@@ -161,6 +241,15 @@ function ActionsMenu({
         ? intl.formatMessage(messages.reasonDeleting)
         : intl.formatMessage(messages.reasonStatus);
   const reasonUnless = (available: boolean) => (available ? undefined : reason);
+  // A repository-managed account explains Edit, Delete, and Regenerate secret
+  // by its origin, not by its status (WEB-PSA-25).
+  const repositoryReason = (
+    available: boolean,
+    repositoryMessage: typeof sharedMessages.repositoryManagedReason,
+  ) =>
+    availability.repositoryManaged
+      ? intl.formatMessage(repositoryMessage)
+      : reasonUnless(available);
   const enabling = availability.toggleAction === "enable";
   const toggleDescription = !availability.canToggle
     ? reason
@@ -195,7 +284,10 @@ function ActionsMenu({
     >
       <DropdownList>
         <DropdownItem
-          description={reasonUnless(availability.canEdit)}
+          description={repositoryReason(
+            availability.canEdit,
+            sharedMessages.repositoryManagedReason,
+          )}
           isAriaDisabled={!availability.canEdit}
           onClick={() => {
             onRequest({ account, kind: "edit" });
@@ -204,7 +296,10 @@ function ActionsMenu({
           {intl.formatMessage(messages.edit)}
         </DropdownItem>
         <DropdownItem
-          description={reasonUnless(availability.canRegenerate)}
+          description={repositoryReason(
+            availability.canRegenerate,
+            sharedMessages.repositoryNoSecretReason,
+          )}
           isAriaDisabled={!availability.canRegenerate}
           onClick={() => {
             onRequest({ account, kind: "regenerate" });
@@ -227,7 +322,10 @@ function ActionsMenu({
         </DropdownItem>
         <Divider component="li" />
         <DropdownItem
-          description={reasonUnless(availability.canDelete)}
+          description={repositoryReason(
+            availability.canDelete,
+            sharedMessages.repositoryManagedReason,
+          )}
           isAriaDisabled={!availability.canDelete}
           isDanger
           onClick={() => {
@@ -392,6 +490,7 @@ function LoadedDetailPage({
               enable(account);
             }}
           />
+          <RepositoryAlert account={account} />
           <StackItem>
             <Tabs
               activeKey={tab}

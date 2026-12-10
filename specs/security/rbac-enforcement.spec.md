@@ -555,7 +555,11 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   These kinds are platform-wide, so a user caller never writes them over gRPC. For the
   import-write kinds among them (all except `RepositoryService`), declarative-import writes
   are authorized only for the control-plane identity (see below); `RepositoryService` is NOT
-  on the import-write path because the import never upserts `Repository` resources.
+  on the import-write path because the import never upserts `Repository` resources. The
+  single `RepositoryService` write that is authorized is the control-plane identity's
+  status-only `UpdateRepository` for the `Repository` it reconciles (SEC-RBAC-38,
+  "Repository status write"). Every other `CreateRepository`, `UpdateRepository`, and
+  `DeleteRepository` SHALL return `PermissionDenied` for every caller.
 - `CIProviderService`: authored over HTTP (`hsctl` and the SDKs), like
   `AgentWorkspaceService`. A registered control-plane identity MAY READ it
   (list/watch/get) to drive `CIProvider` reconciliation; `platform:admin` MAY also
@@ -644,7 +648,9 @@ SHALL NEVER upsert `Repository` resources discovered in an import (it is exclude
 the canonical importable set in
 [`platform/data-model.spec.md`](../platform/data-model.spec.md) to prevent recursive
 import), so the import write path SHALL NOT create, update, or delete `Repository`
-resources. These writes
+resources. The only `Repository` write of the import reconciler is the status-only write
+of SEC-RBAC-38 ("Repository status write"), which changes no field that the registrant
+sets. These writes
 are `Repository`-scoped through the `repository_id` ownership mark, not an open
 bootstrap bypass:
 
@@ -2564,6 +2570,24 @@ NOT regenerate a secret, manage owners over REST, or write an account that is no
 import-marked. The only disabled-state change it MAY make is the disable after a
 refused prune (PLAT-PSA-27).
 
+**Repository status write.** The import reports each refusal on the `Repository`
+`status` (PLAT-PSA-27, "Reporting" and "Status format"). The API server SHALL authorize
+a gRPC `UpdateRepository` for a registered control-plane identity only when all of these
+hold:
+
+- the call carries the import metadata `x-hypershell-import-repository-id`, and the
+  metadata names an existing `Repository` (a failed lookup gives `Unavailable`);
+- the request `id` is that same `Repository`;
+- the request sets `status` and sets no other field (`secret_source_id`,
+  `default_branch`, `import_path`).
+
+Any other `UpdateRepository` SHALL return `PermissionDenied`. A user caller, including
+a `platform:admin`, SHALL get `PermissionDenied` from every `RepositoryService` write,
+whatever fields it sets. The REST API keeps `status` read-only: no REST request can set
+it. The status-only write SHALL change only `status`. It SHALL NOT re-validate or
+normalize `url`, and it SHALL NOT fail because of a uniqueness conflict of `url`
+(PLAT-DATA-10), so the import can report `repository_url_not_unique`.
+
 #### Scenario: SEC-RBAC-38.01 -- Import writes a self-trusting account
 
 - GIVEN the import reconciler reconciling `Repository` R1 with `url` `https://github.com/acme/app`
@@ -2610,6 +2634,14 @@ refused prune (PLAT-PSA-27).
 - WHEN user-x sets `default_branch` to a branch or `import_path` to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
 - THEN the import SHALL refuse that account and write no PlatformServiceAccount for it
 - AND the `status` of R1 SHALL report `not_default_branch_root`
+
+#### Scenario: SEC-RBAC-38.08 -- Import writes only the status of the Repository it reconciles
+
+- GIVEN the import reconciler reconciling `Repository` R1, and another `Repository` R2
+- WHEN it calls `UpdateRepository` with R1's import metadata, `id` R1, and only `status` set
+- THEN the write SHALL be authorized and only the `status` of R1 SHALL change
+- AND a call with R1's import metadata and `id` R2, a call that also sets `default_branch` or `import_path`, and a call without import metadata SHALL each return `PermissionDenied` and change nothing
+- AND a `platform:admin` user calling `UpdateRepository` with only `status` set SHALL get `PermissionDenied`
 
 ### Requirement: SEC-RBAC-39 -- CI Identities and Platform Roles
 

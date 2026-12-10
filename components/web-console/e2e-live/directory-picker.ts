@@ -7,10 +7,9 @@ export async function selectDirectoryUser(
   dialog: Locator,
   username: string,
   timeout = 45_000,
+  searchLabel = "Search the identity directory",
 ) {
-  const search = dialog.getByRole("combobox", {
-    name: "Search the identity directory",
-  });
+  const search = dialog.getByRole("combobox", { name: searchLabel });
   const option = page.getByRole("option").filter({
     has: page.getByText(username, { exact: true }),
   });

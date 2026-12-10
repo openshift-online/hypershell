@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
@@ -67,6 +68,15 @@ func (h *repositoryGRPCHandler) CreateRepository(ctx context.Context, req *pb.Cr
 func (h *repositoryGRPCHandler) UpdateRepository(ctx context.Context, req *pb.UpdateRepositoryRequest) (*pb.UpdateRepositoryResponse, error) {
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
+	}
+	if rbac.IsRepositoryStatusOnlyUpdate(req) {
+		// The import reconciler's status write (SEC-RBAC-38) changes only status:
+		// no import_path default, no url validation, no url uniqueness check.
+		updated, svcErr := h.service.UpdateStatus(ctx, req.Id, req.Status)
+		if svcErr != nil {
+			return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		}
+		return &pb.UpdateRepositoryResponse{Repository: repositoryToProto(updated)}, nil
 	}
 	found, svcErr := h.service.Get(ctx, req.Id)
 	if svcErr != nil {

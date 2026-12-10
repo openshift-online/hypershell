@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -52,6 +54,20 @@ type fakeRepositoryDao struct {
 	// otherURLs are the stored urls of the other live repositories the
 	// unique-url writes compare against.
 	otherURLs []string
+	// statusWrites counts UpdateStatus calls; statusSet is the last value.
+	statusWrites int
+	statusSet    *string
+}
+
+func (f *fakeRepositoryDao) UpdateStatus(ctx context.Context, id string, status *string) (*repositories.Repository, error) {
+	f.statusWrites++
+	f.statusSet = status
+	if f.stored == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	cp := *f.stored
+	cp.Status = status
+	return &cp, nil
 }
 
 func (f *fakeRepositoryDao) Get(ctx context.Context, id string) (*repositories.Repository, error) {
@@ -361,5 +377,41 @@ func TestReplace_ChangedURLConflicts(t *testing.T) {
 	}
 	if dao.replaced != nil {
 		t.Fatal("expected no write on conflict")
+	}
+}
+
+// The status-only write changes only status: it keeps a stored url that is not
+// normalized and that another Repository shares, keeps an empty import_path, and
+// never runs the url uniqueness check (SEC-RBAC-38, "Repository status write").
+// Verifies: SEC-RBAC-38.08
+func TestUpdateStatus_ChangesOnlyStatus(t *testing.T) {
+	stored := validRepo()
+	stored.ID = "repo-1"
+	stored.Url = "https://GitHub.com/acme/app.git"
+	empty := ""
+	stored.ImportPath = &empty
+	dao := &fakeRepositoryDao{stored: stored, otherURLs: []string{"https://github.com/acme/app"}}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+	line := "PlatformServiceAccount/ci-bot: repository_url_not_unique: shared url"
+	got, err := svc.UpdateStatus(context.Background(), "repo-1", &line)
+	if err != nil {
+		t.Fatalf("UpdateStatus error = %v", err)
+	}
+	if got.Status == nil || *got.Status != line {
+		t.Fatalf("status = %v, want %q", got.Status, line)
+	}
+	if got.Url != stored.Url || got.ImportPath == nil || *got.ImportPath != "" {
+		t.Fatalf("other fields changed: url=%q import_path=%v", got.Url, got.ImportPath)
+	}
+	if dao.uniqueWrites != 0 || dao.replaced != nil {
+		t.Fatalf("status write ran a full replace (uniqueWrites=%d replaced=%v)", dao.uniqueWrites, dao.replaced)
+	}
+}
+
+func TestUpdateStatus_NotFound(t *testing.T) {
+	svc := repositories.NewRepositoryService(&fakeRepositoryDao{}, &fakeEventService{})
+	empty := ""
+	if _, err := svc.UpdateStatus(context.Background(), "ghost", &empty); err == nil || err.Code != errors.ErrorNotFound {
+		t.Fatalf("expected not found, got %v", err)
 	}
 }

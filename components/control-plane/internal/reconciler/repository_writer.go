@@ -22,7 +22,9 @@ const importRepositoryMetadataKey = "x-hypershell-import-repository-id"
 // Repository-owned ext resources over the generated gRPC write path, attaching the
 // x-hypershell-import-repository-id ownership binding (#585) to every write so the
 // API server sets and enforces Repository ownership server-side (the client-side
-// repository_id is never trusted). It supports all eight importable Kinds:
+// repository_id is never trusted). It supports all nine importable Kinds. The
+// PlatformServiceAccount writes go through the PlatformServiceAccountWriter
+// methods (repository_psa_import.go); the other eight go through UpsertAll:
 // SandboxTemplate, ProviderSpec, ProviderBinding, SecretSource and Gateway (name
 // identity, create/update/delete), AgentRuntime (name identity,
 // create/update/delete), InferenceRoute (tuple identity, immutable, create/delete),
@@ -47,6 +49,7 @@ type grpcImportWriter struct {
 	agentRuntimes    pb.AgentRuntimeServiceClient
 	ciTrusts         pb.CITrustServiceClient
 	ciProviders      pb.CIProviderServiceClient
+	psas             pb.PlatformServiceAccountServiceClient
 	pageSize         int32
 }
 
@@ -63,6 +66,7 @@ func NewGRPCImportWriter(conn *grpc.ClientConn) ImportWriter {
 		agentRuntimes:    pb.NewAgentRuntimeServiceClient(conn),
 		ciTrusts:         pb.NewCITrustServiceClient(conn),
 		ciProviders:      pb.NewCIProviderServiceClient(conn),
+		psas:             pb.NewPlatformServiceAccountServiceClient(conn),
 		pageSize:         100,
 	}
 }

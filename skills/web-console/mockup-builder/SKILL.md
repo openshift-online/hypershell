@@ -71,11 +71,16 @@ Search before asking. Read:
 
 ## 2. Select the patterns (mandatory)
 
-1. Open `specs/web-console/patterns/index.yaml`. Match the request against
-   every entry's `id` and `tags` (a list of items matches `collection-table`
-   and `filter-toolbar`; a detail view matches `detail-page`; and so on).
-   Always include the foundations.
-2. Read every matched pattern and foundation in full. When an entry names a
+1. Open `specs/web-console/patterns/index.yaml`. Do not open pattern files
+   before selecting from the index.
+   - Foundations: include every `load: always` entry, plus each
+     `load: when-matched` entry whose `use_when` matches the request.
+   - Patterns: match the request against each entry's `intent`, `use_when`,
+     and `tags` (a list of items matches `collection-table` and
+     `filter-toolbar`; a detail view matches `detail-page`; and so on). When
+     two entries both seem to fit, follow `not_when`; its `use` field names
+     the pattern that owns that situation.
+2. Read every selected pattern and foundation in full. When an entry names a
    `story`, open that mockup too; it is the canonical example to follow.
 3. For each matched pattern, turn its **HyperShell decision**, **Required
    states**, **Do**, and **Don't** sections into a checklist. Every item is a
@@ -135,8 +140,9 @@ Apply these while building, from
   screen when layout changes.
 - **Usability heuristics:** visible status and progress, clear primary action,
   recovery from errors, consistent wording.
-- **Content and status:** terminology, status vocabulary, and icon and color
-  mapping from `specs/web-console/patterns/foundations/`.
+- **Content and status:** terminology, voice and tone, status vocabulary, and
+  icon and color mapping from `specs/web-console/patterns/foundations/`. Write
+  all visible copy to `foundations/voice-and-tone.md`.
 - **Patterns:** every checklist item from section 2 is met, or is a recorded,
   developer-approved departure. Name any new pattern you propose.
 
