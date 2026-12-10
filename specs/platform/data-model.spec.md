@@ -2178,6 +2178,7 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 | `subject` | object | A forge-discriminated claim matcher (see below). Only tokens whose claims match SHALL be accepted |
 | `gateway` | ref | The `Gateway` this CI may operate. The caller MUST be able to manage it (`gateway:owner` or `gateway:admin`, or `platform:admin`); see security below |
 | `role` | string | The gateway role granted to the federated session. It SHALL NOT exceed the caller's own rights on the gateway |
+| `subject_ids` | object, read-only | The immutable forge IDs that the API server resolved for `subject` (see "Immutable forge identity" below). Never set by a caller |
 
 `CITrust.subject` is discriminated by the referenced `CIProvider.forge`:
 
@@ -2189,6 +2190,55 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 
 The same matcher, with the same keys, is the `subject` of a PlatformServiceAccount
 federated credential (`platform-service-accounts.spec.md`, PLAT-PSA-24).
+
+**Immutable forge identity.** A repository, group, or organization name is not a
+stable identity: after a rename or a delete, anyone can register the old name. For a
+matcher of a `github` or `gitlab` provider, the API server SHALL therefore record the
+immutable forge IDs of the named repository or project, and the claim matching rule
+below SHALL require them:
+
+| Forge | Recorded in `subject_ids` | Forge API that the API server reads | Token claims |
+| --- | --- | --- | --- |
+| `github` | `repository_id` and `repository_owner_id` | `GET <GitHub API URL>/repos/<subject.repository>`: `id` and `owner.id`. The response's `full_name` SHALL equal `subject.repository`, compared ASCII case-insensitively | `repository_id` and `repository_owner_id` |
+| `gitlab` | `project_id` and `namespace_id` | `GET <CIProvider issuer>/api/v4/projects/<subject.project_path, URL-encoded>`: `id` and `namespace.id`. The response's `path_with_namespace` SHALL equal `subject.project_path`, compared ASCII case-insensitively | `project_id` and `namespace_id` |
+
+The rules for the recorded IDs:
+
+- **When.** The API server SHALL resolve the IDs when it accepts a matcher: on a
+  `CITrust` create, on a `CITrust` update that changes `subject` or `ci_provider_id`,
+  over REST and over the import write path, and on each import write of a
+  PlatformServiceAccount federated credential that is new or whose `subject` or
+  `provider` changed (PLAT-PSA-28). A write that does not change the matcher SHALL keep
+  the recorded IDs and SHALL NOT call the forge.
+- **Source.** The IDs SHALL come only from the forge API response. No REST body, gRPC
+  request message, or manifest SHALL carry them. The gRPC request messages SHALL have
+  no field for them, and the API server SHALL ignore a `subject_ids` value in a REST
+  body. The lookup SHALL NOT follow a redirect: a renamed repository or project is not
+  found under its old name.
+- **Refusals.** When the forge reports that the repository or project does not exist,
+  answers with a redirect, or returns a name that differs from the matcher, the API
+  server SHALL reject the write with `400 Bad Request` over REST and `InvalidArgument`
+  over gRPC, and the message SHALL name the subject key. When the forge cannot be
+  reached, rate-limits the request, or returns a server error, the API server SHALL
+  reject the write with `503 Service Unavailable` over REST and `Unavailable` over
+  gRPC. A rejected write SHALL change nothing.
+- **Representation.** Every `CITrust` representation and every federated credential
+  object SHALL carry the recorded IDs in the read-only `subject_ids` object, as decimal
+  strings, for example `{"repository_id": "123", "repository_owner_id": "456"}`. It is
+  empty for a `forgejo` matcher.
+
+The API server SHALL read the forge APIs with these settings:
+
+| Setting | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `HYPERSHELL_FORGE_GITHUB_API_URL` | No | `https://api.github.com` | The GitHub REST API base URL for the lookup |
+| `HYPERSHELL_FORGE_GITHUB_TOKEN_FILE` | No | none | The path of a read-only GitHub token for the lookup. When it is unset, the lookup is anonymous, and only public repositories resolve. The token SHALL follow the handling rules of PLAT-PSA-03 |
+
+The GitLab lookup SHALL be anonymous, so only public GitLab projects resolve. When
+`HYPERSHELL_FORGE_GITHUB_API_URL` is not an `https` URL, or
+`HYPERSHELL_FORGE_GITHUB_TOKEN_FILE` names a missing or empty file, the API server SHALL
+fail to start and name the setting. The lookup is the API server's only read from a
+forge. It reads repository metadata, never repository content.
 
 **Subject validation.** On every `CITrust` create, and on every update that changes
 `subject` or `ci_provider_id`, over REST and over the import write path, the API server
@@ -2212,7 +2262,12 @@ GitHub `job_workflow_ref` claim (for example
 boolean: `true` requires the claim to be `true`, and `false` requires it to be
 `false`; the claim's string form `"true"` or `"false"` SHALL compare as the boolean.
 Comparison of the other keys SHALL be exact and case-sensitive. A key the `subject` sets that the token lacks SHALL NOT
-match. A key the `subject` does not set SHALL NOT restrict the match. The CI token
+match. A key the `subject` does not set SHALL NOT restrict the match. For a `github` or
+`gitlab` matcher, each recorded ID SHALL also equal the token claim of the same name in
+the table above. The claim SHALL compare as a decimal integer, in its string or its
+number form. A token that lacks the claim SHALL NOT match, and a `github` or `gitlab`
+matcher that has no recorded IDs SHALL match no token. Names alone SHALL NOT
+authorize. The CI token
 broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) and the compiled Keycloak predicate
 SHALL apply this one rule. In the API server, one matching function SHALL implement
 the rule for both the `CITrust` path and the federated-credential path, so that the two
@@ -2266,6 +2321,27 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 - WHEN the control plane writes only its `status`, or a caller changes only its `role`
 - THEN the write SHALL succeed
 - AND an update that changes its `subject` SHALL return `400 Bad Request` (REST) or `InvalidArgument` (gRPC) and SHALL change nothing
+
+#### Scenario: PLAT-DATA-25.07 -- Immutable IDs come from the forge
+
+- GIVEN the GitHub API reports `id` `123` and `owner.id` `456` for `acme/app`
+- WHEN a caller creates a `CITrust` for a `github` provider with `subject.repository = acme/app`, and the body also carries `subject_ids` with `repository_id` `999`
+- THEN the stored trust SHALL carry `subject_ids` `{"repository_id": "123", "repository_owner_id": "456"}`
+- AND a CI token of `acme/app` whose `repository_id` claim is `999` SHALL NOT match the trust
+
+#### Scenario: PLAT-DATA-25.08 -- A repository that the forge does not report is rejected
+
+- GIVEN the GitHub API answers `404 Not Found` for `acme/gone`, and answers with a redirect for the renamed `acme/old-name`
+- WHEN a caller creates a `CITrust` with `subject.repository = acme/gone`, or with `subject.repository = acme/old-name`
+- THEN the API server SHALL return `400 Bad Request` and name `subject.repository`
+- AND no `CITrust` SHALL be created
+
+#### Scenario: PLAT-DATA-25.09 -- Forge outage does not store a trust without IDs
+
+- GIVEN the GitHub API cannot be reached
+- WHEN a caller creates a `CITrust` for a `github` provider, or the import writes a federated credential for a `github` provider
+- THEN the REST create SHALL return `503 Service Unavailable`, and the import write SHALL return `Unavailable`
+- AND nothing SHALL be stored
 
 ---
 

@@ -79,7 +79,9 @@ later, at CI time (no control-plane involvement):
    CI run -> mint OIDC token (aud pinned) -> POST /api/hypershell/v1/ci/token (API Server)
           -> API Server verifies the token and matches a CITrust or a federated credential
              (no match -> 403; Keycloak is not called)
-          -> API Server exchanges at the cluster Keycloak as the confidential federation client
+          -> CITrust: API Server exchanges at the cluster Keycloak as the confidential federation client
+             PlatformServiceAccount: API Server gets a TokenRequest token for the account's own
+             Kubernetes ServiceAccount and authenticates as the account's own client
           -> OpenShell token (workspace-scoped) or account token -> gateway or management API
 ```
 
@@ -109,8 +111,10 @@ different token-exchange generations. Two modes exist:
 Selecting the mode by configuration lets the fleet revert to v2 (RHBK >= 26.7,
 once v2 wires IdP token-exchange permissions) with a configuration change and no
 code change. The CI exchange requester is a **confidential** federation client in
-every mode. Only the API server holds its client secret, in-cluster; the CI run's OIDC
-token is the only credential that CI presents (PLAT-CITR-17). The fgap-v1 grants reuse the
+every mode. It has no client secret: Keycloak authenticates it only with the API
+server's client assertion, the API server's projected Kubernetes service-account token
+(PLAT-CITR-19). The CI run's OIDC token is the only credential that CI presents
+(PLAT-CITR-17). The fgap-v1 grants reuse the
 same admin-REST flow as the e2e helper `EnsureE2ETokenExchange` /
 `enableTokenExchangePermissions`, generalized from the fixed `hypershell-e2e`
 requester to the CI federation requester (PLAT-CITR-11); that helper's own
@@ -209,8 +213,9 @@ used for quota; it is a display/quota namespace, not the RBAC group the role bin
 to.
 
 The control plane SHALL render no raw credential, PEM, or `Secret` for a
-`CITrust`; the requester's client secret belongs to the API server's configuration
-(PLAT-CITR-19), not to a `CITrust`. Deleting a `CITrust` SHALL
+`CITrust`. The requester authenticates with the API server's client assertion
+(PLAT-CITR-19), which belongs to the API server's deployment configuration, not to a
+`CITrust`. Deleting a `CITrust` SHALL
 remove the per-trust subject mapper, which is the authoritative revocation (the
 deleted subject can no longer enter its group and so holds no role); the inert
 per-trust group and the gateway's shared exchange opt-in MAY be left in place.
@@ -268,9 +273,12 @@ audience SHALL be rejected at exchange. The pinned audience is necessary but NOT
 sufficient: because any repository on the forge can mint a token carrying that
 audience, the exchange SHALL additionally succeed only for a token whose
 `repository` and `repository_owner` claims (and any tighter claims the `subject`
-sets) match a `CITrust` predicate for the requested gateway. A token that carries
-the right audience but a non-matching `repository` or `repository_owner` SHALL be
-rejected. Claims that do not match any `CITrust` subject predicate SHALL yield no
+sets) match a `CITrust` predicate for the requested gateway. For a `github` or
+`gitlab` provider, the token's immutable ID claims (`repository_id` and
+`repository_owner_id`, or `project_id` and `namespace_id`) SHALL also equal the IDs that
+the API server recorded for the predicate (PLAT-DATA-25). A token that carries the
+right audience but a non-matching `repository`, `repository_owner`, or immutable ID
+SHALL be rejected. Claims that do not match any `CITrust` subject predicate SHALL yield no
 roles; the gateway SHALL reject a session that carries no workspace role
 (default-deny). Once any `CITrust` exists for a gateway, the exchange SHALL remain
 closed to every repository that no `CITrust` predicate admits.
@@ -328,6 +336,33 @@ CI token broker, `/api/hypershell/v1/ci/token` on the public API URL, PLAT-CITR-
 CI snippet for the provider's forge that mints the OIDC token with the pinned audience
 and sends it to the broker with the trust's gateway ID as `audience`). The
 `workflow_hint` SHALL NOT contain any secret.
+
+A `CITrust` SHALL be **Ready** when all of these hold:
+
+- its `status.exchange_endpoint` and `status.workspace` are set. The control plane
+  writes them only after it has realized the trust (PLAT-CITR-02, PLAT-CITR-15);
+- the referenced `CIProvider`'s `status.idp_alias` is set (PLAT-CITR-01). The broker
+  sends it as the `subject_issuer` of the exchange (PLAT-CITR-17).
+
+An update that changes `subject` or `ci_provider_id`, over REST or the import write
+path, SHALL clear `status.exchange_endpoint`, `status.workspace`, and
+`status.workflow_hint` in the same write. The trust is then not Ready until the control
+plane realizes the new values and writes the status again. The CI token broker uses
+only a Ready `CITrust` (PLAT-CITR-17).
+
+#### Scenario: PLAT-CITR-06.01 -- A changed subject is not Ready until it is realized
+
+- GIVEN a Ready `CITrust` for `subject.repository = acme/app`
+- WHEN its owner changes `subject.environment` to `prod`
+- THEN the update SHALL clear `status.exchange_endpoint`, `status.workspace`, and `status.workflow_hint`
+- AND the broker SHALL refuse a token for that trust with `403 Forbidden` and no Keycloak call until the control plane writes the status again
+
+#### Scenario: PLAT-CITR-06.02 -- A provider without an identity provider alias
+
+- GIVEN a `CITrust` whose status is set, and whose `CIProvider` has no `status.idp_alias`
+- WHEN a CI run whose token matches the trust posts it to the broker
+- THEN the broker SHALL return `403 Forbidden` with `ci_token_rejected`
+- AND it SHALL NOT call Keycloak
 
 ---
 
@@ -741,8 +776,11 @@ object with these fields:
 
 The endpoint SHALL NOT require a HyperShell bearer token: the CI token in the body
 is the caller's only credential (`security/rbac-enforcement.spec.md`, SEC-RBAC-11).
-The API server SHALL return `400 Bad Request` with the code `ci_token_request_invalid`
-for a body that is not such an object, lacks a required field, or has another field.
+The API server SHALL first apply the availability rules of PLAT-CITR-19: while the
+broker is disabled, it SHALL return `503 Service Unavailable` with the code
+`ci_broker_unavailable` for every request, before it reads the body. It SHALL then
+return `400 Bad Request` with the code `ci_token_request_invalid` for a body that is not
+such an object, lacks a required field, or has another field.
 
 For a valid request the API server SHALL:
 
@@ -750,31 +788,44 @@ For a valid request the API server SHALL:
    (RSA or ECDSA; never `none` or an HMAC algorithm) by a key from the provider's
    `jwks_url`, `iss` equal to the provider's `issuer`, `aud` containing the provider's
    `audience`, and `exp` and `nbf` valid with at most 60 seconds of clock skew.
-2. **Find the trust.**
+2. **Find the trust.** Every match uses the claim matching rule of PLAT-DATA-25,
+   which includes the immutable forge IDs that the platform recorded for the matcher.
    - When `service_account` is set, the trust is a federated credential of that
-     account under PLAT-PSA-25. Only an imported, enabled account can match.
+     account under PLAT-PSA-25. Only an imported, enabled account whose
+     `IdentityReady` condition is `True` can match.
    - When `service_account` is not set, `audience` SHALL be a gateway ID, and the
-     trust is a Ready `CITrust` whose `gateway_id` is that gateway, whose
-     `ci_provider_id` is the named provider, and whose `subject` matches the CI
-     token's claims under the claim matching rule of PLAT-DATA-25. The result is the
-     `CITrust` session: the derived workspace with the trust's `role`.
+     trust is a Ready `CITrust` (PLAT-CITR-06) whose `gateway_id` is that gateway,
+     whose `ci_provider_id` is the named provider, and whose `subject` matches the CI
+     token's claims. The result is the `CITrust` session: the derived workspace with
+     the trust's `role`.
 3. **Refuse when the token fails verification or nothing matches.** It SHALL return
    `403 Forbidden` with the code `ci_token_rejected` and SHALL NOT call Keycloak. The
    status, the code, and the body SHALL be the same for every cause: an unknown
    provider, a token that fails any check of step 1, no matching `CITrust` or
-   federated credential, an unknown, disabled, or REST-created account, an unknown
-   gateway, no role on the gateway, an `audience` that the trust does not allow, or
-   the telemetry audience for an account outside the telemetry allowlist (PLAT-PSA-25).
+   federated credential, a matcher whose name keys match but whose recorded
+   immutable IDs do not match or are not recorded, a `CITrust` that is not Ready, an
+   unknown, disabled, or REST-created account, an account whose `IdentityReady`
+   condition is not `True`, an unknown gateway, no role on the gateway, an `audience`
+   that the trust does not allow, or the telemetry audience for an account outside the
+   telemetry allowlist (PLAT-PSA-25).
    The response SHALL name no resource, so that it reveals no resource of another
    tenant and does not show whether a named account or gateway exists.
 4. **Exchange on a match.** For a `CITrust`, it SHALL send the token-exchange grant
-   of PLAT-CITR-08 to Keycloak, authenticated as the confidential federation client.
-   For a PlatformServiceAccount, it SHALL obtain a federated token under PLAT-PSA-25.
+   of PLAT-CITR-08 to the Keycloak token endpoint as the federation client, with the
+   client authentication of PLAT-CITR-19. The form SHALL carry `grant_type`
+   `urn:ietf:params:oauth:grant-type:token-exchange`, `client_id` (the federation
+   client ID), `subject_token` (the CI token), `subject_token_type`
+   `urn:ietf:params:oauth:token-type:jwt`, `subject_issuer` (the `CIProvider`'s
+   `status.idp_alias`), and `audience` (the gateway's Keycloak client ID, which is the
+   gateway ID, PLAT-CITR-13). It SHALL NOT send a `scope` parameter: the gateway
+   client's own scopes shape the token. For a PlatformServiceAccount, it SHALL obtain a
+   federated token under PLAT-PSA-25.
    It SHALL return `200 OK` with `access_token`, `token_type` `Bearer`, `expires_in`,
    and `audience`, and no refresh token. The response SHALL include
    `Cache-Control: no-store` and `Pragma: no-cache`.
 5. **Report a Keycloak failure** as `502 Bad Gateway` with the code
-   `ci_exchange_failed`, with no token.
+   `ci_exchange_failed`, with no token. A failed Kubernetes TokenRequest on the
+   PlatformServiceAccount path (PLAT-PSA-25) SHALL get the same response.
 
 The API server SHALL cache each `CIProvider`'s JWKS and SHALL fetch it again at most
 once every 60 seconds per provider when a token names an unknown key ID. The CI token
@@ -815,38 +866,74 @@ label, or a trace attribute.
 - WHEN the run requests a token for `ci-bot`, for `fleet-bot`, and for `ghost-bot`
 - THEN all three responses SHALL be `403 Forbidden` with the same code and the same body
 
+#### Scenario: PLAT-CITR-17.06 -- A new repository with a reused name is refused
+
+- GIVEN a Ready `CITrust` for `subject.repository = acme/app` whose recorded `repository_id` is `111` and `repository_owner_id` is `222`
+- AND `acme/app` was deleted, and someone created a new repository with the same name
+- WHEN a CI run of the new repository posts its token, whose `repository` claim is `acme/app` and whose `repository_id` claim is `999`
+- THEN the broker SHALL return `403 Forbidden` with `ci_token_rejected`, with the same body as for a token that no trust matches
+- AND it SHALL NOT call Keycloak
+
 ---
 
 ### Requirement: PLAT-CITR-18 -- Broker Decision Facts
 
 Each broker request SHALL publish exactly one typed decision fact through an
 application-owned probe port (the pattern of `standards/ui/domain-observability.spec.md`,
-UIS-OBS-03), which the API server fans out to its structured log and metrics. The fact
-SHALL carry:
+UIS-OBS-03), which the API server fans out to its structured log and metrics. This
+includes a request that the broker refuses before it reads the body. The fact SHALL
+carry:
 
 | Field | Content |
 | --- | --- |
-| `outcome` | `allowed`, `denied`, `invalid`, or `failed` |
-| `provider` | The requested `CIProvider` name |
+| `outcome` | `allowed` (`200`), `denied` (`403`), `invalid` (`400`), `failed` (`502`), or `unavailable` (`503`) |
+| `path` | `service_account` when the request names an account, `citrust` when a valid request names no account, and `none` when the broker refused the request before it read a valid body (`invalid`, and `unavailable` because the broker is disabled) |
+| `provider` | The requested `CIProvider` name; absent when the body was not read or is not valid |
 | `repository` | The CI token's `repository` claim (`github`, `forgejo`) or `project_path` claim (`gitlab`); absent when the token did not verify |
-| `audience_kind` | `management`, `gateway`, or `telemetry`, and the gateway ID for `gateway` |
-| `matched_kind` and `matched_id` | `CITrust` or `PlatformServiceAccount` and its ID, on `allowed` only |
-| `reason` | The internal denial or failure category, for example `no_match`, `account_not_imported`, `account_disabled`, `no_gateway_role`, `telemetry_not_allowed`, `signature`, `audience`, `expired`, `keycloak_error` |
+| `audience_kind` | `management`, `gateway`, or `telemetry`, and the gateway ID for `gateway`; absent when the body was not read or is not valid |
+| `matched_kind` and `matched_id` | `CITrust` or `PlatformServiceAccount` and its ID, on `allowed` and `failed` only |
+| `reason` | The internal category, on every outcome except `allowed` (see below) |
 
-The fact SHALL NOT carry the CI token, the issued token, or a client secret. The
-internal `reason` SHALL NOT be returned to the caller (PLAT-CITR-17).
+The `reason` SHALL be one of these values:
+
+| `outcome` | `reason` |
+| --- | --- |
+| `denied` | `unknown_provider`, `malformed_token`, `signature`, `issuer`, `audience` (the CI token's `aud`), `expired`, `account_unknown`, `account_not_imported`, `account_disabled`, `identity_not_ready`, `trust_not_ready` (the only trusts that match are not Ready), `subject_ids_missing` (the name keys of a matcher match, and it has no recorded IDs), `immutable_id_mismatch` (the name keys of a matcher match, and its recorded IDs do not), `no_match` (the name keys of no matcher match), `audience_not_allowed` (the requested `audience` is not allowed on the path), `no_gateway_role`, `telemetry_not_allowed` |
+| `invalid` | `request_invalid` |
+| `failed` | `keycloak_error`, `service_account_token_error` (the Kubernetes TokenRequest of PLAT-PSA-25 failed) |
+| `unavailable` | `broker_disabled` (every request, PLAT-CITR-19), `account_path_disabled` (a request that names an account while `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE` is unset) |
+
+When more than one `denied` reason applies, the fact SHALL carry the first one in the
+order of the table. The fact SHALL NOT carry the CI token, the issued token, a
+Kubernetes service-account token, or a client assertion. The internal `reason` SHALL NOT
+be returned to the caller (PLAT-CITR-17).
 
 The API server SHALL expose the counter `hypershell_ci_token_exchange_total` with the
-labels `outcome`, `provider`, and `path` (`citrust`, `service_account`, or `none`). It
-SHALL NOT use the repository, the gateway, or the account as a metric label.
+labels `outcome` and `provider`, with the same values as the fact (`provider` is empty
+when the fact has none), and `path`, with the values of the fact. It SHALL NOT use the
+repository, the gateway, the account, or the reason as a metric label.
 
 #### Scenario: PLAT-CITR-18.01 -- Denied request is recorded without the token
 
 - GIVEN a CI token from `other/repo` that no trust matches
-- WHEN it is posted to the broker
-- THEN the API server log SHALL contain one decision with `outcome` `denied`, `provider`, and `repository` `other/repo`
-- AND `hypershell_ci_token_exchange_total{outcome="denied",path="none"}` SHALL increase by one
+- WHEN it is posted to the broker with a gateway ID as `audience` and no `service_account`
+- THEN the API server log SHALL contain one decision with `outcome` `denied`, `path` `citrust`, `provider`, `repository` `other/repo`, and `reason` `no_match`
+- AND `hypershell_ci_token_exchange_total{outcome="denied",path="citrust"}` SHALL increase by one
 - AND no log line SHALL contain the CI token
+
+#### Scenario: PLAT-CITR-18.02 -- Refused account request is on the service_account path
+
+- GIVEN no account named `ghost-bot` exists
+- WHEN a CI run posts a valid token with `service_account` `ghost-bot`
+- THEN the decision SHALL have `outcome` `denied`, `path` `service_account`, and `reason` `account_unknown`
+- AND `hypershell_ci_token_exchange_total{outcome="denied",path="service_account"}` SHALL increase by one
+
+#### Scenario: PLAT-CITR-18.03 -- Disabled broker records an unavailable decision
+
+- GIVEN a broker that is disabled (PLAT-CITR-19)
+- WHEN any request is posted to it
+- THEN the decision SHALL have `outcome` `unavailable`, `path` `none`, and `reason` `broker_disabled`
+- AND `hypershell_ci_token_exchange_total{outcome="unavailable",path="none"}` SHALL increase by one
 
 ---
 
@@ -857,43 +944,70 @@ The API server SHALL read the broker settings from its deployment configuration:
 | Setting | Required | Default | Meaning |
 | --- | --- | --- | --- |
 | `HYPERSHELL_CI_BROKER_CLIENT_ID` | No | `ci-federation` | The client ID of the confidential federation client |
-| `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` | No | none | The path of the API server's projected Kubernetes service-account token whose audience is the realm issuer. The broker sends it as the client assertion (`client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`) for the federation client and for each imported account's service-account client |
+| `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` | No | none | The path of the API server's projected Kubernetes service-account token whose audience is the realm issuer. The broker sends it as the client assertion of the federation client, and of no other client |
+| `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE` | No | none | The namespace on the hub cluster that holds the ServiceAccount of each imported PlatformServiceAccount (PLAT-PSA-25) |
 | `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` | No | empty | A comma-separated list of repository URLs whose imported PlatformServiceAccounts may get a token for the `hypershell-sdlc-telemetry` audience (PLAT-PSA-25). When it is empty, no account gets that audience |
 
-When `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is unset, the broker SHALL be disabled:
-every request SHALL return `503 Service Unavailable` with the code
+**Availability.** When `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` is unset, the broker
+SHALL be disabled: every request SHALL return `503 Service Unavailable` with the code
 `ci_broker_unavailable`, and the API server SHALL log once at start that the broker is
 disabled. When it is set to a file that is missing or empty, the API server SHALL fail
-to start and name the setting.
+to start and name the setting. While the broker is enabled and
+`HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE` is unset, the PlatformServiceAccount path SHALL
+be disabled: a valid request that sets `service_account` SHALL return
+`503 Service Unavailable` with `ci_broker_unavailable` before the broker verifies the CI
+token or reads the account, and the API server SHALL log once at start that the path is
+disabled. When `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE` is set to a value that is not a
+Kubernetes namespace name (an RFC 1123 label), the API server SHALL fail to start and
+name the setting. The transitional setting `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` also
+enables the broker (PLAT-CITT-02).
 
-The API server SHALL read `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` at start. It
-SHALL ignore spaces around each entry and empty entries, and SHALL normalize each entry
-as a `Repository` `url` (`data-model.spec.md`, PLAT-DATA-10). When an entry is not an
-`https` URL with a host and a path, the API server SHALL fail to start and name the
-setting. The broker SHALL use this list as the only telemetry allowlist (PLAT-PSA-25);
-the list SHALL NOT be in code. The hyp0 value is
+**Telemetry allowlist.** The API server SHALL read
+`HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` at start. It SHALL ignore spaces around
+each entry and empty entries, and SHALL normalize each entry as a `Repository` `url`
+(`data-model.spec.md`, PLAT-DATA-10). When an entry is not an `https` URL with a host
+and a path, the API server SHALL fail to start and name the setting. The broker SHALL
+use this list as the only telemetry allowlist (PLAT-PSA-25); the list SHALL NOT be in
+code. The hyp0 value is
 `https://github.com/openshift-online/hypershell,https://github.com/openshift-online/hypershell-gitops`.
 
-The API server SHALL derive the Keycloak token endpoint
-from its configured JWT issuer. The broker SHALL re-read the token file for each
-Keycloak request, because the kubelet rotates projected tokens.
+**Keycloak endpoint.** The API server SHALL derive the realm issuer and the Keycloak
+token endpoint (`<issuer>/protocol/openid-connect/token`) from its configured JWT
+issuer.
 
-**Client authentication.** The broker SHALL authenticate to Keycloak only with a client assertion: the API server's projected Kubernetes service-account token (audience: the realm issuer), validated by the realm's `kubernetes` identity provider (`jwt.credential.issuer: kubernetes`, the federated client authentication that the prober client already uses).
-The federation client and every imported account's service-account client SHALL accept
-only that assertion, with the API server's service-account subject
-(`system:serviceaccount:<namespace>:<name>`) as `jwt.credential.sub`. No client in this
-design SHALL have a usable client secret, and no secret SHALL be created or delivered for
-the broker. The control plane SHALL realize this client configuration (PLAT-PSA-25). The broker setting that the move to a confidential client needs is
-defined in [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md)
+**Client authentication.** The broker SHALL authenticate to Keycloak only with client
+assertions (`client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`)
+that are Kubernetes service-account tokens whose audience is the realm issuer. The
+realm's `kubernetes` identity provider validates them (`jwt.credential.issuer:
+kubernetes`, the federated client authentication that the prober client already uses,
+`outside-prober.spec.md`). Keycloak selects the client from the identity provider and
+the assertion `sub` only, so each client SHALL trust a different Kubernetes
+ServiceAccount:
+
+| Client | Assertion | `jwt.credential.sub` | Configured by |
+| --- | --- | --- | --- |
+| The federation client (`HYPERSHELL_CI_BROKER_CLIENT_ID`) | The API server's projected token from `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` | The API server's ServiceAccount, `system:serviceaccount:<namespace>:<name>` | The platform federation configuration (PLAT-CITR-14) |
+| The service-account client of an imported account (`hs-psa-<id>`) | A TokenRequest token of the account's own ServiceAccount (PLAT-PSA-25) | `system:serviceaccount:<HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE>:<the account's ServiceAccount name>` | The control plane (PLAT-PSA-25) |
+
+No client in this design SHALL have a usable client secret, and no secret SHALL be
+created or delivered for the broker. The broker SHALL re-read the token file for each
+request to Keycloak on the federation client, because the kubelet rotates projected
+tokens. The broker setting that the move to a confidential client needs is defined in
+[`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md)
 (PLAT-CITT-02).
 
-The service-account token SHALL follow the handling rules of PLAT-PSA-03: it SHALL
+**Kubernetes access.** For the broker, the API server's ServiceAccount SHALL need only
+`create` on `serviceaccounts/token` in `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE`. The
+broker SHALL make no other Kubernetes request. The deployment configuration grants this
+permission with a Role in that namespace.
+
+Every service-account token SHALL follow the handling rules of PLAT-PSA-03: it SHALL
 NOT be returned by any API, and it SHALL NOT enter the database, an event, a log, a
 metric label, or a trace attribute.
 
 #### Scenario: PLAT-CITR-19.01 -- Broker without a client assertion
 
-- GIVEN an API server with `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` unset
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE` unset, and `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` unset
 - WHEN a CI run posts a token to the broker
 - THEN the broker SHALL return `503 Service Unavailable` with `ci_broker_unavailable`
 
@@ -902,6 +1016,22 @@ metric label, or a trace attribute.
 - GIVEN `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` is `openshift-online/hypershell`
 - WHEN the API server starts
 - THEN it SHALL fail to start and name `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES`
+
+#### Scenario: PLAT-CITR-19.03 -- Account path without the account namespace
+
+- GIVEN an enabled broker with `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE` unset
+- WHEN a CI run posts a valid request with `service_account` `fullsend-hosted`
+- THEN the broker SHALL return `503 Service Unavailable` with `ci_broker_unavailable`
+- AND it SHALL NOT call Keycloak or the Kubernetes API
+- AND a valid request without `service_account` SHALL still follow PLAT-CITR-17
+
+#### Scenario: PLAT-CITR-19.04 -- Each client trusts its own ServiceAccount
+
+- GIVEN the federation client trusts `system:serviceaccount:hypershell:hypershell-api-server`
+- AND the imported accounts `acct-a` and `acct-b` have clients that trust their own ServiceAccounts in the account namespace
+- WHEN the broker obtains a `CITrust` token, and a federated token for each account
+- THEN Keycloak SHALL authenticate the `CITrust` request as the federation client, and each account request as that account's own client
+- AND no request SHALL fail because two enabled clients trust the same issuer and subject
 
 ---
 
@@ -942,10 +1072,10 @@ in place while it moves to a confidential client is defined in
 - THEN the broker SHALL return `403 Forbidden`
 - AND Keycloak SHALL create no user for that token
 
-#### Scenario: PLAT-CITR-20.02 -- Direct Keycloak exchange without the client secret fails
+#### Scenario: PLAT-CITR-20.02 -- Direct Keycloak exchange without client authentication fails
 
 - GIVEN a valid GitHub Actions token with the pinned audience
-- WHEN a caller sends a token-exchange grant to the Keycloak token endpoint with `client_id=ci-federation` and no client secret
+- WHEN a caller sends a token-exchange grant to the Keycloak token endpoint with `client_id=ci-federation` and no client assertion
 - THEN Keycloak SHALL reject the request
 - AND no access token SHALL be issued
 
@@ -1053,12 +1183,14 @@ server is the only code that sends a CI OIDC token to Keycloak.
 
 The API server tests SHALL cover the broker with signed test tokens and a test JWKS,
 and SHALL assert, for each case below, `403 Forbidden` with `ci_token_rejected`, the
-same body as for the other cases, and no Keycloak call:
+same body as for the other cases, and no Keycloak call and no Kubernetes call:
 
 - a token from the wrong repository;
 - a token whose `environment` claim differs from the trust's `environment`;
 - a token whose `job_workflow_ref` claim differs from the trust's `workflow_ref`;
 - a token whose `ref_protected` claim is not `true` for a trust that sets `ref_protected: true`;
+- a token whose `repository` claim matches, and whose `repository_id` claim differs from the recorded `repository_id`;
+- a token whose `repository` claim matches, and whose `repository_owner_id` claim differs from the recorded `repository_owner_id`;
 - a `service_account` that names an account created over REST;
 - a `service_account` that names a disabled account;
 - a `service_account` that names no account;
@@ -1067,23 +1199,44 @@ same body as for the other cases, and no Keycloak call:
 - a token signed by a key that is not in the provider's JWKS.
 
 The tests SHALL run each subject case on both the `CITrust` path and the
-PlatformServiceAccount path. They SHALL also cover a successful exchange on both
-paths, the telemetry audience for an account inside and outside the telemetry
-allowlist (PLAT-PSA-25), the `503 ci_broker_unavailable` response (PLAT-CITR-19), the decision fact
-(PLAT-CITR-18), and the absence of the CI token and the issued token from logs.
+PlatformServiceAccount path. They SHALL also cover:
+
+- a successful exchange on both paths, with the exact Keycloak request form of
+  PLAT-CITR-17 step 4 and PLAT-PSA-25;
+- on the PlatformServiceAccount path, the exact TokenRequest of PLAT-PSA-25 (the
+  namespace, the ServiceAccount name, the realm issuer as the only audience, and
+  `expirationSeconds` `600`), the refusal of an account whose `IdentityReady` condition
+  is not `True`, and the `502 ci_exchange_failed` response when the TokenRequest fails;
+- on the `CITrust` path, the refusal of a trust that is not Ready, and of a provider
+  without `status.idp_alias` (PLAT-CITR-06);
+- a GitLab matcher whose `project_path` matches and whose `project_id` or
+  `namespace_id` differs, and a matcher with no recorded IDs (PLAT-DATA-25);
+- the telemetry audience for an account inside and outside the telemetry allowlist
+  (PLAT-PSA-25);
+- the `503 ci_broker_unavailable` responses of PLAT-CITR-19;
+- the decision fact and each `path` value (PLAT-CITR-18); and
+- the absence of the CI token, the issued token, and every service-account token from
+  logs.
 
 The control-plane tests SHALL cover each condition of PLAT-CITR-21 in both
-authorization modes. The CI e2e suite SHALL show, against a real Keycloak, that a token
-from a repository without a matching trust gets `403` and creates no Keycloak user, and
-that a direct token-exchange grant with `client_id=ci-federation` and no client secret
-fails once the federation client is confidential (PLAT-CITR-20).
+authorization modes. A Keycloak integration test against a real Keycloak, whose
+`kubernetes` identity provider trusts a test service-account issuer, SHALL show that two
+imported accounts each authenticate as their own client with a token of their own
+ServiceAccount, that the federation client authenticates with the API server's token at
+the same time, and that the token of one account's ServiceAccount does not authenticate
+as the other account's client. A fake Keycloak is not enough for this test, because
+Keycloak's lookup of the client by issuer and subject is the behavior under test. The CI
+e2e suite SHALL show, against a real Keycloak, that a token from a repository without a
+matching trust gets `403` and creates no Keycloak user, and that a direct token-exchange
+grant with `client_id=ci-federation` and no client assertion fails once the federation
+client is confidential (PLAT-CITR-20).
 
 #### Scenario: PLAT-CITR-23.01 -- Every denial looks the same
 
 - GIVEN the broker test suite
-- WHEN it runs the ten denial cases on both paths
+- WHEN it runs each denial case of this requirement on both paths
 - THEN every response SHALL be `403 Forbidden` with `ci_token_rejected` and the same body
-- AND the fake Keycloak SHALL have received no request
+- AND the fake Keycloak and the fake Kubernetes API SHALL have received no request
 
 ---
 
@@ -1112,10 +1265,18 @@ fails once the federation client is confidential (PLAT-CITR-20).
   for its own CI only (PLAT-PSA-24, PLAT-PSA-27). A HyperShell user cannot make
   another repository's CI act as the user's account. The broker is the only path to
   Keycloak, and the control plane reports any other requester (PLAT-CITR-21).
-- **No secret in CI** (PLAT-CITR-08, PLAT-CITR-19): the exchange requester is a
-  confidential client whose secret only the API server holds, in-cluster; the only
-  credential CI presents is the per-run CI OIDC token, short-lived and
+- **No secret anywhere** (PLAT-CITR-08, PLAT-CITR-19, PLAT-PSA-25): the exchange
+  requester and each imported account's client are confidential clients with no client
+  secret. Keycloak authenticates them only with short-lived Kubernetes service-account
+  tokens: the API server's own projected token for the federation client, and a
+  TokenRequest token of the account's own ServiceAccount for an account client. The
+  only credential CI presents is the per-run CI OIDC token, short-lived and
   audience-pinned.
+- **Immutable forge identity** (PLAT-DATA-25): a GitHub matcher binds the repository
+  and owner IDs, and a GitLab matcher binds the project and namespace IDs, that the
+  platform resolved from the forge when it accepted the record. A repository or
+  organization that is renamed or deleted, and whose name someone else then
+  registers, does not match.
 - **Blast radius** of a compromised tenant CI is one gateway workspace on the
   `CITrust` path, or the rights of the repository's own imported PlatformServiceAccount
   on the federated path. An owner or a `platform:admin` stops the latter at once by

@@ -486,7 +486,9 @@ the same component referred to as the declarative `.hypershell` import reconcile
 elsewhere, and there is no separate "PlatformReconciler" or second GitOps sync
 engine. The `RepositoryReconciler` does not exist in the code yet; it is desired
 state to be built. The import SHALL NOT be hosted by the API server: the API server
-has no read access to the secret store and no repository read access, whereas the
+has no read access to the secret store and does not read repository content (its
+only forge read is the repository metadata lookup of `data-model.spec.md`,
+PLAT-DATA-25), whereas the
 control plane holds read-only access to the secret store (through its
 `pkg/secretstore` client) and the platform GitHub App credential used to read the
 `import_path` subtree over the GitHub API.

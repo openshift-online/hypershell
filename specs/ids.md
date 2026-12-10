@@ -153,7 +153,7 @@ listed in `specs/id-rename-map.md`, not here.
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
 | `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 23 |
-| `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
+| `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 4 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
 | `PLAT-DATA` | `platform/data-model.spec.md` | 36 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
