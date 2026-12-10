@@ -37,6 +37,7 @@ import (
 	cpotel "github.com/openshift-online/hypershell/components/control-plane/internal/otel"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/policyevents"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/prober"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/psaidentity"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/reconciler"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/registration"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/selfcheck"
@@ -394,7 +395,50 @@ func main() {
 		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
 		// PlatformServiceAccounts share the Keycloak client and the channel
 		// (specs/platform/platform-service-accounts.spec.md).
-		platformProvisionerServer := serviceaccountprovisioner.NewPlatformServer(serviceAccountProvider)
+		// Imported accounts (PLAT-PSA-29) share the per-account steps with the
+		// identity reconciler. The reconciler runs only on the Lease holder; the
+		// provisioner serves on every replica.
+		var platformOptions []serviceaccountprovisioner.PlatformOption
+		// INTEGRATION: *serviceaccountkeycloak.Client implements
+		// ImportedIdentityKeycloak once the Keycloak slice of #1294 is merged;
+		// the assertion can then become a plain assignment.
+		importedKeycloak, importedKeycloakOK := any(serviceAccountProvider).(serviceaccountkeycloak.ImportedIdentityKeycloak)
+		if serviceAccountProvider != nil && !importedKeycloakOK && cfg.PlatformServiceAccountNamespace != "" {
+			fatal("The Keycloak client does not support imported platform service accounts", "setting", "HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE")
+		}
+		if serviceAccountProvider != nil && importedKeycloakOK {
+			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedKeycloak(importedKeycloak))
+			if cfg.PlatformServiceAccountNamespace != "" && clientset != nil {
+				identity := &psaidentity.Identity{
+					ServiceAccounts: &psaidentity.ServiceAccounts{Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace},
+					Keycloak:        importedKeycloak,
+					ExpectedIssuer:  cfg.OIDCIssuer,
+				}
+				platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))
+				identityReconciler := psaidentity.NewReconciler(identity,
+					pb.NewPlatformServiceAccountIdentityServiceClient(conn), clientset, cfg.PlatformServiceAccountResyncInterval)
+				leaseHolder := os.Getenv("HYPERSHELL_POD_NAME")
+				if leaseHolder == "" {
+					leaseHolder, _ = os.Hostname()
+				}
+				supervise("platform service-account identity reconciler", func(ctx context.Context) error {
+					return psaidentity.RunWithLeaderElection(ctx, psaidentity.LeaderConfig{
+						Kube: clientset, Namespace: cfg.Namespace, Identity: leaseHolder,
+					}, func(leaderCtx context.Context) {
+						if err := identityReconciler.Run(leaderCtx); err != nil {
+							slog.ErrorContext(leaderCtx, "Platform service-account identity reconciler stopped", "error", err)
+						}
+					})
+				})
+				slog.InfoContext(ctx, "Platform service-account identity reconciler enabled (leader only)",
+					"namespace", cfg.PlatformServiceAccountNamespace, "lease", psaidentity.LeaseName,
+					"resync_interval", cfg.PlatformServiceAccountResyncInterval)
+			}
+		}
+		if cfg.PlatformServiceAccountNamespace == "" {
+			slog.InfoContext(ctx, "Platform service-account identity reconciler disabled: HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE is unset")
+		}
+		platformProvisionerServer := serviceaccountprovisioner.NewPlatformServer(serviceAccountProvider, platformOptions...)
 		transportConfig := serviceaccountprovisioner.TransportConfig{
 			Address: cfg.ServiceAccountProvisionerAddress,
 		}

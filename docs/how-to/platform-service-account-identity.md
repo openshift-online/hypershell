@@ -1,0 +1,270 @@
+# Platform service-account identity for imported accounts
+
+This guide describes how to deploy the per-account identity of imported
+PlatformServiceAccounts on the hub cluster
+(`specs/platform/platform-service-accounts.spec.md`, PLAT-PSA-29).
+
+For each imported account, the control plane keeps two objects:
+
+- the account ServiceAccount `hs-psa-<lowercase account ID>` in the namespace of
+  `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE`; and
+- the Keycloak service-account client `hs-psa-<account ID>`, which uses the
+  `federated-jwt` authenticator and trusts only that ServiceAccount.
+
+No client secret exists for an imported account. The CI token broker
+authenticates as the client with a short-lived token of the account
+ServiceAccount.
+
+## Control-plane settings
+
+| Setting | Required | Default | Rule |
+| --- | --- | --- | --- |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` | No | None | A DNS-1123 label: the namespace of the account ServiceAccounts. |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` | No | `10m` | A Go duration from `1m` to `1h`, inclusive: the interval of the full pass. |
+
+- A value that breaks its rule stops the control plane at start, and the error
+  names the setting.
+- Set the namespace only on the control plane of the hub cluster, and only
+  together with `HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_BIND_ADDRESS`. Without
+  the provisioner setting the control plane fails to start and names both
+  settings.
+- When the namespace setting is unset, the reconciler does not run and does not
+  take part in leader election. A provision of an imported account then fails
+  with `FailedPrecondition` and makes no Kubernetes or Keycloak write.
+- Give the API server the same namespace, because the CI token broker requests
+  ServiceAccount tokens there.
+
+Example patch of the control-plane Deployment on the hub cluster:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hypershell-controller
+  namespace: hypershell-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          env:
+            - name: HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE
+              value: hypershell-psa
+            - name: HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL
+              value: 10m
+```
+
+## Deployment configuration (hypershell-gitops)
+
+The deployment configuration creates and owns the namespace and every object in
+this section. The control plane never creates, changes, or deletes the
+namespace or any object in it, except account ServiceAccounts. A missing
+namespace is reported as `NamespaceMissing`; the control plane does not repair
+it. The examples use the namespace `hypershell-psa` and the base-manifest
+namespace `hypershell-system`.
+
+### Namespace
+
+The namespace holds only account ServiceAccounts and the objects below.
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hypershell-psa
+  labels:
+    app.kubernetes.io/part-of: hypershell
+```
+
+### ResourceQuota
+
+`pods: 0`, so that no pod can run as an account ServiceAccount.
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: no-pods
+  namespace: hypershell-psa
+spec:
+  hard:
+    pods: "0"
+```
+
+### NetworkPolicy
+
+Default deny: an empty `podSelector`, and `policyTypes` `Ingress` and `Egress`
+with no rule.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: hypershell-psa
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+```
+
+### No legacy token Secrets
+
+No object of type `kubernetes.io/service-account-token` exists in the
+namespace, and the control plane creates none. The account ServiceAccounts set
+`automountServiceAccountToken: false` and list no `secrets`. Check it with:
+
+```shell
+kubectl get secrets -n hypershell-psa \
+  --field-selector type=kubernetes.io/service-account-token
+```
+
+The command must return no object.
+
+### Role and RoleBinding of the control plane
+
+For the control-plane ServiceAccount (`hypershell-controller`): `get`, `list`,
+`watch`, `create`, `patch`, and `delete` on `serviceaccounts` in this namespace
+only.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hypershell-controller-psa
+  namespace: hypershell-psa
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hypershell-controller-psa
+  namespace: hypershell-psa
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hypershell-controller-psa
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-controller
+    namespace: hypershell-system
+```
+
+### Role and RoleBinding of the API server
+
+For the API server ServiceAccount (`hypershell-api-server`): `create` on
+`serviceaccounts/token` in this namespace only, and no other right in it. The
+broker's TokenRequest uses the realm issuer as its only audience and a lifetime
+of 10 minutes or less.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hypershell-api-server-psa-token
+  namespace: hypershell-psa
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hypershell-api-server-psa-token
+  namespace: hypershell-psa
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hypershell-api-server-psa-token
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-api-server
+    namespace: hypershell-system
+```
+
+### Realm `kubernetes` identity provider
+
+The platform realm configuration owns the identity provider with the alias
+`kubernetes`. It trusts the service-account issuer of the hub cluster. The
+control plane reads it before it creates or converges a client, and reports
+`IdentityProviderMissing` when it does not exist. Example realm import excerpt
+(replace the issuer and JWKS URL with the values of the hub cluster, from
+`kubectl get --raw /.well-known/openid-configuration`):
+
+```json
+{
+  "identityProviders": [
+    {
+      "alias": "kubernetes",
+      "providerId": "kubernetes",
+      "enabled": true,
+      "config": {
+        "issuer": "https://kubernetes.default.svc",
+        "jwksUrl": "https://hub-api.example.com/openid/v1/jwks"
+      }
+    }
+  ]
+}
+```
+
+## Leader election
+
+Only the leader replica of the hub control plane runs the reconciler. It holds
+the `coordination.k8s.io/v1` Lease `hypershell-platform-service-account-identity`
+in its own namespace (`HYPERSHELL_NAMESPACE`), with a lease duration of 15
+seconds, a renew deadline of 10 seconds, and a retry period of 2 seconds. The
+base manifests of this repository grant the control-plane ServiceAccount `get`,
+`create`, and `update` on that Lease (Role and RoleBinding
+`hypershell-controller-psa-identity-lease` in
+`deploy/base/platform-resources/controller-rbac.yaml`). The provisioner serves
+on every replica and collects no orphan.
+
+Check the current holder:
+
+```shell
+kubectl get lease -n hypershell-system hypershell-platform-service-account-identity \
+  -o jsonpath='{.spec.holderIdentity}{"\n"}'
+```
+
+## Verify IdentityReady
+
+Each imported account carries the `IdentityReady` condition. Read it from the
+API (`GET /api/hypershell/v1/platform_service_accounts/{id}`, field
+`conditions`). The reason is the first row that holds:
+
+| `status` | `reason` | Meaning |
+| --- | --- | --- |
+| `False` | `NamespaceMissing` | The namespace does not exist. Create it from the deployment configuration. |
+| `False` | `ServiceAccountConflict` | An object named `hs-psa-<lowercase ID>` names another account ID. Remove or rename that object. |
+| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. Check the control-plane Role. |
+| `False` | `IdentityProviderMissing` | The realm has no `kubernetes` identity provider. |
+| `False` | `KeycloakClientPending` | The client does not exist or does not match yet. |
+| `False` | `Disabled` | The account is disabled; its client is disabled and its ServiceAccount exists. |
+| `True` | `Ready` | The ServiceAccount and the client exist and match. |
+
+The message names the object that does not match, or the failed step. Check the
+ServiceAccount directly:
+
+```shell
+kubectl get serviceaccounts -n hypershell-psa \
+  -l app.kubernetes.io/managed-by=hypershell-control-plane \
+  -L hypershell.redhat.io/platform-service-account-id
+```
+
+## Rollback
+
+1. Remove `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` from the control plane
+   and the API server. The reconciler stops and releases the Lease; new imported
+   provisions fail with `FailedPrecondition`. Existing clients and
+   ServiceAccounts stay, and the CI token broker issues no federated token for
+   an account whose `IdentityReady` condition is not `True`.
+2. To remove the identities as well, delete the imported accounts through the
+   API while the setting is still present. The control plane deletes each client,
+   confirms that it is absent, and only then deletes the ServiceAccount.
+3. Remove the namespace and the objects of the deployment configuration only
+   after no account ServiceAccount remains in it.
