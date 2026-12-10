@@ -513,6 +513,103 @@ describe("PlatformServiceAccountDetailPage", () => {
     ).toHaveBeenCalledWith("psa-1", "da", expect.any(AbortSignal));
   });
 
+  // Verifies: WEB-PSA-23.04, WEB-UIEX-09.02, WEB-UIEX-09.03
+  it("chooses an owner with the keyboard without submitting the modal", async () => {
+    const user1 = userEvent.setup();
+    operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([
+      { name: "Dana Diaz", username: "dana" },
+      { name: "Dan Ortiz", username: "dortiz" },
+    ]);
+    renderPage("owners");
+    await user1.click(await screen.findByRole("button", { name: "Add owner" }));
+    const modal = screen.getByRole("dialog");
+    const picker = within(modal).getByRole("combobox", { name: "Person" });
+    await user1.type(picker, "da");
+    await waitFor(
+      () => {
+        expect(
+          operations.searchPlatformServiceAccountOwnerDirectory,
+        ).toHaveBeenCalledWith("psa-1", "da", expect.any(AbortSignal));
+      },
+      { timeout: 3000 },
+    );
+    const dana = await screen.findByRole(
+      "option",
+      { name: /Dana Diaz/u },
+      { timeout: 3000 },
+    );
+    const dan = screen.getByRole("option", { name: /Dan Ortiz/u });
+    expect(dana.closest('[aria-hidden="true"]')).toBeNull();
+    const submit = within(modal).getByRole("button", { name: "Add owner" });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+
+    // Enter with no focused option selects nothing and submits nothing.
+    await user1.keyboard("{Enter}");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    expect(submit.hasAttribute("disabled")).toBe(true);
+
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dana.id);
+    expect(dana.textContent).toContain("dana");
+    // Focus wraps at each end.
+    await user1.keyboard("{ArrowUp}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dan.id);
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dana.id);
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dan.id);
+    await user1.keyboard("{Enter}");
+
+    expect((picker as HTMLInputElement).value).toBe("Dan Ortiz");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(picker);
+    expect(submit.hasAttribute("disabled")).toBe(false);
+    expect(operations.addPlatformServiceAccountOwner).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBe(modal);
+
+    // The first Escape closes the menu, the second closes the modal.
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-expanded")).toBe("true");
+    await user1.keyboard("{Escape}");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect((picker as HTMLInputElement).value).toBe("Dan Ortiz");
+    expect(screen.getByRole("dialog")).toBe(modal);
+    await user1.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(operations.addPlatformServiceAccountOwner).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UIEX-09.05
+  it("skips the loading option and does not submit on Enter", async () => {
+    const user1 = userEvent.setup();
+    operations.searchPlatformServiceAccountOwnerDirectory.mockReturnValue(
+      new Promise(() => undefined),
+    );
+    renderPage("owners");
+    await user1.click(await screen.findByRole("button", { name: "Add owner" }));
+    const modal = screen.getByRole("dialog");
+    const picker = within(modal).getByRole("combobox", { name: "Person" });
+    await user1.type(picker, "da");
+    await waitFor(
+      () => {
+        expect(
+          operations.searchPlatformServiceAccountOwnerDirectory,
+        ).toHaveBeenCalledWith("psa-1", "da", expect.any(AbortSignal));
+      },
+      { timeout: 3000 },
+    );
+    expect(picker.getAttribute("aria-expanded")).toBe("true");
+
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    await user1.keyboard("{Enter}");
+    expect(picker.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("dialog")).toBe(modal);
+    expect(operations.addPlatformServiceAccountOwner).not.toHaveBeenCalled();
+  });
+
   // Verifies: WEB-PSA-19
   it.each([
     [
