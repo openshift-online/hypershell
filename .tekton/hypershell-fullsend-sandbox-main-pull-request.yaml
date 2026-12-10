@@ -10,7 +10,7 @@ metadata:
     pipelinesascode.tekton.dev/max-keep-runs: "3"
     pipelinesascode.tekton.dev/on-cel-expression: event == "pull_request" && target_branch == "main" && ( "components/cli/***".pathChanged() || "components/agents/***".pathChanged() || ".dockerignore".pathChanged() || ".tekton/hypershell-fullsend-sandbox-main-pull-request.yaml".pathChanged() )
   labels:
-    appstudio.openshift.io/application: hypershell-main
+    appstudio.openshift.io/application: hypershell-agents
     appstudio.openshift.io/component: hypershell-fullsend-sandbox-main
     pipelines.appstudio.openshift.io/type: build
   name: hypershell-fullsend-sandbox-main-on-pull-request
