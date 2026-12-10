@@ -568,7 +568,13 @@ For each registered `Repository` the control plane SHALL:
    the default platform GitHub App credential.
    The reconciler SHALL fetch only that subtree, NOT the whole repository, and
    SHALL NOT perform a git clone or checkout, SHALL NOT create a working directory,
-   and SHALL NOT use any persistent disk or PVC.
+   and SHALL NOT use any persistent disk or PVC. For `PlatformServiceAccount`
+   declarations the reconciler SHALL also read the default branch that the forge
+   reports, and SHALL import them only when the subtree is the `.hypershell` root of
+   that branch ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+   PLAT-PSA-27, refusal 7). It SHALL read the forge default branch on each pass of a
+   `Repository` that owns an imported account or whose content declares one, also
+   when the conditional fetch finds no change on the branch it reads.
 3. Render that subtree IN MEMORY using the shared kustomize library: the exported
    `Build` of the `pkg/kustomize` package that lives in `components/cli` and is
    consumed by exactly two callers, `hsctl` and the control plane's
@@ -593,8 +599,8 @@ created directly through the REST API or `hsctl apply`.
 control-plane path that writes HyperShell API desired-state resources. Outside it
 the control plane remains a reader of desired state: it writes back only derived
 resource `status` and realizes gateway-side objects through OpenShell's existing provisioning API.
-The `RepositoryReconciler` SHALL write ONLY ext resources owned by the originating
-`Repository`, SHALL perform only create / update / prune on those Repository-owned
+The `RepositoryReconciler` SHALL write ONLY ext resources and PlatformServiceAccounts
+owned by the originating `Repository`, SHALL perform only create / update / prune on those Repository-owned
 resources, and SHALL mark each written resource with its owning `Repository`. This
 resolves the apparent conflict with the "control plane is a reader of desired
 state" principle: the principle holds everywhere except this one named,
@@ -614,6 +620,22 @@ repository owner" without a human identity; the writer SHALL NOT import a `CITru
 onto a `Gateway` the `Repository` does not own. This tenancy-via-ownership rule is
 specified canonically in [`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
 (SEC-RBAC-26) and [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md) (PLAT-CITR-10).
+`PlatformServiceAccount` is written through `PlatformServiceAccountService` on the same
+`Repository`-scoped terms, with an ADDITIONAL gate: the import is the only writer of
+federated credentials, every federated credential trusts only the reconciled
+`Repository`'s own repository, the account has no client secret, its owners are the
+users its manifest lists in `spec.owners`, and the import never adopts an account it
+did not create
+([`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
+SEC-RBAC-38, [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+PLAT-PSA-27 and PLAT-PSA-28). When the API server refuses a write, the writer SHALL
+report the `ErrorInfo` reason of the refusal (PLAT-PSA-28) for that account on the
+`Repository` `status`. The writer SHALL resolve each federated credential's `provider` to the
+`CIProvider` of that `name`, and SHALL refuse the account when it does not resolve. The
+writer SHALL write a `PlatformServiceAccount` only from the `.hypershell` root of the
+forge-reported default branch, whatever the `Repository`'s `default_branch` and
+`import_path` say, and SHALL write each refusal reason to the `Repository` `status`
+(PLAT-PSA-27).
 The remaining importable Kinds, `Gateway` and `AgentRuntime`
 (see the canonical importable-Kinds list in
 [`data-model.spec.md`](./data-model.spec.md)), are cluster-assigned: their gRPC
@@ -632,7 +654,7 @@ point read is fleet-wide (it resolves any gateway by id across clusters, canonic
 [`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 SEC-RBAC-09 and [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)
 PLAT-CLUS-11); gateway writes stay own-cluster.
-The `RepositoryReconciler` upserts and prunes all eight importable Kinds under the same
+The `RepositoryReconciler` upserts and prunes all nine importable Kinds under the same
 `Repository`-scoped ownership mark.
 `Repository` is NOT on the import-write path. The `RepositoryReconciler` reconciles
 the `Repository` Kind but SHALL NEVER upsert `Repository` resources discovered in an

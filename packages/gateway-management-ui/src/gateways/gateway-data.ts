@@ -426,6 +426,9 @@ export function toGatewayConnection(
     ...(gateway.consoleUrl ? { consoleUrl: gateway.consoleUrl } : {}),
     ...(gateway.createdAt ? { createdAt: gateway.createdAt } : {}),
     ...(gateway.createdBy ? { createdBy: gateway.createdBy } : {}),
+    ...(gateway.createdByServiceAccountId
+      ? { createdByServiceAccountId: gateway.createdByServiceAccountId }
+      : {}),
     endpoint: gatewayEndpoint(gateway),
     ...(gateway.gatewayVersion?.trim()
       ? { gatewayVersion: gateway.gatewayVersion.trim() }

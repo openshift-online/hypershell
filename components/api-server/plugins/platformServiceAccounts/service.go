@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -25,6 +26,11 @@ const (
 	ManagementScope = "hypershell-api-access"
 
 	AccessTokenLifetimeSeconds = 300
+
+	// MaxOwners is the owner maximum of an account (PLAT-PSA-05). It is also
+	// the most owners an account representation carries (PLAT-PSA-20), which
+	// keeps that embedded array bounded (STD-API-01).
+	MaxOwners = 20
 
 	lockType db.LockType = "platform-service-accounts"
 
@@ -125,11 +131,18 @@ type Service interface {
 	// Keycloak has not converged yet.
 	SetEnabled(ctx context.Context, userID, id string, enabled bool) (account *PlatformServiceAccount, complete bool, problem *APIError)
 	Delete(ctx context.Context, userID, id string) (account *PlatformServiceAccount, complete bool, problem *APIError)
-	Owners(ctx context.Context, userID, id string) ([]PlatformServiceAccountOwner, *APIError)
+	Owners(ctx context.Context, userID, id string) ([]Owner, *APIError)
 	// Gateways lists the gateways of the account that the caller can access
 	// and counts the others (PLAT-PSA-19).
 	Gateways(ctx context.Context, userID, id string, options GatewayListOptions) (*GatewayPage, *APIError)
-	AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError)
+	AddOwner(ctx context.Context, userID, id, ownerUserID string) (*Owner, *APIError)
+	// AddOwnerByUsername adds the realm user with this username as an owner
+	// and creates its user record when it has none (PLAT-PSA-22). added is
+	// false when the user already was an owner.
+	AddOwnerByUsername(ctx context.Context, userID, id, username string) (owner *Owner, added bool, problem *APIError)
+	// SearchOwnerDirectory returns realm users who can be added as owners
+	// (PLAT-PSA-21).
+	SearchOwnerDirectory(ctx context.Context, userID, id, query string) ([]directory.User, *APIError)
 	RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError
 	// AccountForUser returns the account whose account user is userID, or nil.
 	AccountForUser(ctx context.Context, userID string) (*PlatformServiceAccount, error)
@@ -142,13 +155,19 @@ type service struct {
 	bindings    BindingStore
 	users       UserStore
 	provisioner Provisioner
+	// directory is the Keycloak realm directory projection, shared with the
+	// gateway access facade (PLAT-PSA-21, PLAT-PSA-22).
+	directory   directory.Resolver
 	lockFactory db.LockFactory
 	issuer      string
 	now         func() time.Time
 }
 
-func NewService(dao Dao, bindings BindingStore, userStore UserStore, provisioner Provisioner, lockFactory db.LockFactory, issuer string) Service {
-	return &service{dao: dao, bindings: bindings, users: userStore, provisioner: provisioner, lockFactory: lockFactory, issuer: strings.TrimRight(issuer, "/"), now: time.Now}
+func NewService(dao Dao, bindings BindingStore, userStore UserStore, provisioner Provisioner, resolver directory.Resolver, lockFactory db.LockFactory, issuer string) Service {
+	if resolver == nil {
+		resolver = directory.Unconfigured{}
+	}
+	return &service{dao: dao, bindings: bindings, users: userStore, provisioner: provisioner, directory: resolver, lockFactory: lockFactory, issuer: strings.TrimRight(issuer, "/"), now: time.Now}
 }
 
 // caller is what the service knows about the authenticated user.
@@ -291,7 +310,7 @@ func (s *service) Create(ctx context.Context, userID string, input CreateInput) 
 
 	account := &PlatformServiceAccount{
 		Name: input.Name, Description: input.Description, CostCenter: input.CostCenter,
-		Status: StatusProvisioning, CreatedByUserID: userID,
+		Status: StatusProvisioning, CreatedByUserID: &userID,
 	}
 	account.ID = api.NewID()
 	account.KeycloakClientID = "hs-psa-" + account.ID
@@ -346,8 +365,10 @@ func (s *service) finishCreate(ctx context.Context, account *PlatformServiceAcco
 	if err != nil {
 		return fmt.Errorf("create account user: %w", err)
 	}
-	if err := s.dao.AddOwner(ctx, account.ID, creatorUserID); err != nil {
+	if _, full, err := s.dao.AddOwner(ctx, account.ID, creatorUserID, MaxOwners); err != nil {
 		return fmt.Errorf("add first owner: %w", err)
+	} else if full {
+		return errors.New("add first owner: the new account already has the maximum number of owners")
 	}
 	now := s.now().UTC()
 	account.UserID = &accountUserID
@@ -384,7 +405,79 @@ func (s *service) List(ctx context.Context, userID string, options ListOptions) 
 	if err != nil {
 		return nil, 0, internalProblem()
 	}
+	if err := s.attachOwners(ctx, accounts); err != nil {
+		return nil, 0, internalProblem()
+	}
+	if err := s.attachFederation(ctx, accounts); err != nil {
+		return nil, 0, internalProblem()
+	}
 	return accounts, total, nil
+}
+
+// attachOwners loads the owners of every account on a page in one query, so
+// the query count does not grow with the page size (PLAT-PSA-20). Every
+// account gets a non-nil Owners slice with at most MaxOwners owners: an
+// account with more owners from before the maximum shows its first ones, and
+// the owners list returns all of them.
+func (s *service) attachOwners(ctx context.Context, accounts []PlatformServiceAccount) error {
+	ids := make([]string, 0, len(accounts))
+	for i := range accounts {
+		ids = append(ids, accounts[i].ID)
+	}
+	owners, err := s.dao.FirstOwners(ctx, MaxOwners, ids...)
+	if err != nil {
+		return err
+	}
+	byAccount := make(map[string][]Owner, len(accounts))
+	for _, owner := range owners {
+		byAccount[owner.ServiceAccountID] = append(byAccount[owner.ServiceAccountID], owner)
+	}
+	for i := range accounts {
+		accounts[i].Owners = byAccount[accounts[i].ID]
+		if accounts[i].Owners == nil {
+			accounts[i].Owners = []Owner{}
+		}
+	}
+	return nil
+}
+
+// attachFederation loads the federated credentials and the repository URL of
+// every account on a page, with one query each, so the query count does not
+// grow with the page size (PLAT-PSA-24, STD-API-01). Every account gets a
+// non-nil FederatedCredentials slice; RepositoryURL stays nil when the
+// account has no repository or the repository no longer exists.
+func (s *service) attachFederation(ctx context.Context, accounts []PlatformServiceAccount) error {
+	accountIDs := make([]string, 0, len(accounts))
+	var repositoryIDs []string
+	for i := range accounts {
+		accountIDs = append(accountIDs, accounts[i].ID)
+		if accounts[i].IsImported() {
+			repositoryIDs = append(repositoryIDs, *accounts[i].RepositoryID)
+		}
+	}
+	credentials, err := s.dao.FederatedCredentials(ctx, accountIDs...)
+	if err != nil {
+		return err
+	}
+	urls := map[string]string{}
+	if len(repositoryIDs) > 0 {
+		if urls, err = s.dao.RepositoryURLs(ctx, repositoryIDs...); err != nil {
+			return err
+		}
+	}
+	for i := range accounts {
+		accounts[i].FederatedCredentials = credentials[accounts[i].ID]
+		if accounts[i].FederatedCredentials == nil {
+			accounts[i].FederatedCredentials = []FederatedCredential{}
+		}
+		accounts[i].RepositoryURL = nil
+		if accounts[i].IsImported() {
+			if url, found := urls[*accounts[i].RepositoryID]; found {
+				accounts[i].RepositoryURL = &url
+			}
+		}
+	}
+	return nil
 }
 
 func (s *service) Get(ctx context.Context, userID, id string) (*PlatformServiceAccount, *APIError) {
@@ -393,11 +486,23 @@ func (s *service) Get(ctx context.Context, userID, id string) (*PlatformServiceA
 		return nil, problem
 	}
 	account, _, problem := s.visible(ctx, c, id)
-	return account, problem
+	if problem != nil {
+		return nil, problem
+	}
+	// The single-account response carries the same owners as a list item
+	// (PLAT-PSA-20).
+	page := []PlatformServiceAccount{*account}
+	if err := s.attachOwners(ctx, page); err != nil {
+		return nil, internalProblem()
+	}
+	if err := s.attachFederation(ctx, page); err != nil {
+		return nil, internalProblem()
+	}
+	return &page[0], nil
 }
 
 func (s *service) Update(ctx context.Context, userID, id string, input UpdateInput) (*PlatformServiceAccount, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
 		return nil, problem
 	}
 	unlock, problem := s.lock(ctx, id)
@@ -408,6 +513,9 @@ func (s *service) Update(ctx context.Context, userID, id string, input UpdateInp
 	account, err := s.dao.Get(ctx, id)
 	if err != nil {
 		return nil, notFoundProblem()
+	}
+	if account.IsImported() {
+		return nil, managedByRepositoryProblem()
 	}
 	if input.Name != nil {
 		if problem := validateName(input.Name); problem != nil {
@@ -439,8 +547,14 @@ func (s *service) Update(ctx context.Context, userID, id string, input UpdateInp
 }
 
 func (s *service) RegenerateSecret(ctx context.Context, userID, id string) (*SecretResult, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	account, problem := s.manageable(ctx, userID, id)
+	if problem != nil {
 		return nil, problem
+	}
+	// An imported account has no client secret: refuse before any Keycloak
+	// call (PLAT-PSA-04).
+	if account.IsImported() {
+		return nil, federationOnlyProblem()
 	}
 	if problem := s.provisionerReady(); problem != nil {
 		return nil, problem
@@ -453,6 +567,9 @@ func (s *service) RegenerateSecret(ctx context.Context, userID, id string) (*Sec
 	account, err := s.dao.Get(ctx, id)
 	if err != nil {
 		return nil, notFoundProblem()
+	}
+	if account.IsImported() {
+		return nil, federationOnlyProblem()
 	}
 	if account.Status != StatusReady && account.Status != StatusDisabled {
 		return nil, notMutableProblem()
@@ -505,11 +622,21 @@ func (s *service) SetEnabled(ctx context.Context, userID, id string, enabled boo
 	if err := s.dao.Update(ctx, account); err != nil {
 		return nil, false, internalProblem()
 	}
+	complete := true
 	if err := s.converge(ctx, account); err != nil {
 		slog.WarnContext(ctx, "Keycloak platform service-account enable state is pending", "service_account_id", account.ID, "enabled", enabled, "error", err)
-		return account, false, nil
+		complete = false
 	}
-	return account, true, nil
+	// The response is an account representation, so it carries the
+	// federated credentials and repository of an imported account too.
+	// The Keycloak change may already be made, so a failed read must not
+	// fail the request and roll back the recorded state.
+	page := []PlatformServiceAccount{*account}
+	if err := s.attachFederation(ctx, page); err != nil {
+		slog.ErrorContext(ctx, "federated credentials of a platform service account could not be read", "service_account_id", account.ID, "error", err)
+		return account, complete, nil
+	}
+	return &page[0], complete, nil
 }
 
 // converge makes the Keycloak client match DisabledAt and records the result.
@@ -532,7 +659,7 @@ func (s *service) converge(ctx context.Context, account *PlatformServiceAccount)
 }
 
 func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServiceAccount, bool, *APIError) {
-	_, c, problem := s.manageableBy(ctx, userID, id)
+	_, c, problem := s.manageableREST(ctx, userID, id)
 	if problem != nil {
 		return nil, false, problem
 	}
@@ -547,6 +674,9 @@ func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServi
 	account, err := s.dao.Get(ctx, id)
 	if err != nil {
 		return nil, false, notFoundProblem()
+	}
+	if account.IsImported() {
+		return nil, false, managedByRepositoryProblem()
 	}
 	if account.Status != StatusDeleting && account.UserID != nil {
 		filter := c.gatewayFilter(*account.UserID, true)
@@ -634,7 +764,7 @@ func (s *service) removeBindings(ctx context.Context, accountUserID string) erro
 	return nil
 }
 
-func (s *service) Owners(ctx context.Context, userID, id string) ([]PlatformServiceAccountOwner, *APIError) {
+func (s *service) Owners(ctx context.Context, userID, id string) ([]Owner, *APIError) {
 	if _, problem := s.manageable(ctx, userID, id); problem != nil {
 		return nil, problem
 	}
@@ -678,8 +808,8 @@ func (s *service) Gateways(ctx context.Context, userID, id string, options Gatew
 	return page, nil
 }
 
-func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) (*PlatformServiceAccountOwner, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) (*Owner, *APIError) {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
 		return nil, problem
 	}
 	if _, svcErr := s.users.Get(ctx, ownerUserID); svcErr != nil {
@@ -688,32 +818,154 @@ func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) 
 		}
 		return nil, internalProblem()
 	}
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, problem
+	}
+	defer unlock()
+	owner, _, problem := s.addHumanOwner(ctx, id, ownerUserID)
+	return owner, problem
+}
+
+// AddOwnerByUsername follows the steps of a gateway grant: reject an account
+// user, resolve the username in the realm directory, check the owner maximum,
+// create the user record when needed, then add the owner (PLAT-PSA-22). The
+// checks run before the first write, and the owner maximum is checked again
+// under the account lock. A refusal at that second check comes after the
+// upsert; the 409 rolls back the request transaction, so a rejected request
+// changes no user record and no owner.
+func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username string) (*Owner, bool, *APIError) {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
+		return nil, false, problem
+	}
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, false, validationProblem("username is required")
+	}
+	// The realm directory holds no service-account users, so the account
+	// user check runs first; otherwise the lookup would answer 404 for it
+	// (PLAT-PSA-05).
+	if rbac.IsPlatformServiceAccountUsername(username) {
+		return nil, false, serviceAccountOwnerProblem()
+	}
+	if accountUser, err := s.dao.IsAccountUsername(ctx, username); err != nil {
+		slog.ErrorContext(ctx, "account username lookup failed", "service_account_id", id, "error", err)
+		return nil, false, internalProblem()
+	} else if accountUser {
+		return nil, false, serviceAccountOwnerProblem()
+	}
+	person, found, err := s.directory.Resolve(ctx, username)
+	if err != nil {
+		slog.WarnContext(ctx, "identity directory lookup for a new owner failed", "service_account_id", id, "error", err)
+		return nil, false, directoryUnavailableProblem()
+	}
+	if !found {
+		return nil, false, &APIError{Status: http.StatusNotFound, Code: "user_not_found", Message: fmt.Sprintf("User %q does not exist in the identity directory; the person must exist in the realm to become an owner", username)}
+	}
+	// A full account refuses a new person before a user record is written
+	// (PLAT-PSA-05).
+	if problem := s.ownerLimitReached(ctx, id, person.Username); problem != nil {
+		return nil, false, problem
+	}
+	// The same upsert keyed on username that a gateway grant uses
+	// (GTW-ACC-04). It never touches an account user record: those were
+	// rejected above.
+	ownerUserID, err := s.users.UpsertByUsername(ctx, strings.ToLower(person.Username), optional(person.Email), optional(person.Name))
+	if err != nil {
+		slog.ErrorContext(ctx, "owner user record could not be provisioned", "service_account_id", id, "error", err)
+		return nil, false, internalProblem()
+	}
+	// The account lock is taken after the upsert, which may take the user
+	// profile lock: the request authorizer takes that lock first too, so the
+	// two locks are always taken in the same order. The add re-checks the
+	// maximum under the account lock; when a concurrent add filled the last
+	// place, the 409 rolls back the request transaction with the upsert.
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return nil, false, problem
+	}
+	defer unlock()
+	return s.addHumanOwner(ctx, id, ownerUserID)
+}
+
+// ownerLimitReached refuses a person who is not yet an owner of a full
+// account. An existing owner passes, so re-adding one changes nothing. It is
+// an early check without the lock; dao.AddOwner enforces the maximum.
+func (s *service) ownerLimitReached(ctx context.Context, id, username string) *APIError {
+	count, err := s.dao.CountOwners(ctx, id)
+	if err != nil {
+		slog.ErrorContext(ctx, "owner count failed", "service_account_id", id, "error", err)
+		return internalProblem()
+	}
+	if count < MaxOwners {
+		return nil
+	}
+	if owner, err := s.dao.IsOwnerUsername(ctx, id, username); err != nil {
+		slog.ErrorContext(ctx, "owner lookup by username failed", "service_account_id", id, "error", err)
+		return internalProblem()
+	} else if owner {
+		return nil
+	}
+	return ownerLimitProblem()
+}
+
+// addHumanOwner adds ownerUserID as an owner unless it is an account user or
+// the account is at the owner maximum, and returns the owner with its user
+// details. The caller holds the account lock.
+func (s *service) addHumanOwner(ctx context.Context, id, ownerUserID string) (*Owner, bool, *APIError) {
 	// Owners are humans. A service account that owned accounts could keep
 	// itself or others alive with no person responsible (PLAT-PSA-05).
 	if other, err := s.dao.FindByUserID(ctx, ownerUserID); err != nil {
-		return nil, internalProblem()
+		return nil, false, internalProblem()
 	} else if other != nil {
-		return nil, validationProblem("A service account cannot be an owner")
+		return nil, false, serviceAccountOwnerProblem()
 	}
-	if err := s.dao.AddOwner(ctx, id, ownerUserID); err != nil {
-		return nil, internalProblem()
+	added, full, err := s.dao.AddOwner(ctx, id, ownerUserID, MaxOwners)
+	if err != nil {
+		return nil, false, internalProblem()
+	}
+	if full {
+		return nil, false, ownerLimitProblem()
 	}
 	owners, err := s.dao.Owners(ctx, id)
 	if err != nil {
-		return nil, internalProblem()
+		return nil, false, internalProblem()
 	}
 	for i := range owners {
 		if owners[i].UserID == ownerUserID {
-			return &owners[i], nil
+			return &owners[i], added, nil
 		}
 	}
-	return nil, internalProblem()
+	return nil, false, internalProblem()
+}
+
+func (s *service) SearchOwnerDirectory(ctx context.Context, userID, id, query string) ([]directory.User, *APIError) {
+	// The "manage owners" rule: owners and platform:admin. The account itself
+	// gets 403 and anyone who cannot see the account gets 404. Gateway roles
+	// grant nothing here (PLAT-PSA-21).
+	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+		return nil, problem
+	}
+	candidates, err := directory.Search(ctx, s.directory, query)
+	if err != nil {
+		slog.WarnContext(ctx, "owner directory search failed", "service_account_id", id, "error", err)
+		return nil, directoryUnavailableProblem()
+	}
+	return candidates, nil
 }
 
 func (s *service) RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
 		return problem
 	}
+	// Under READ COMMITTED, two removals of different owners could both see
+	// two owners in the one-statement check; the account lock serializes them
+	// so the account always keeps an owner (PLAT-PSA-05).
+	unlock, problem := s.lock(ctx, id)
+	if problem != nil {
+		return problem
+	}
+	defer unlock()
 	removed, lastOwner, err := s.dao.RemoveOwner(ctx, id, ownerUserID)
 	if err != nil {
 		return internalProblem()
@@ -870,8 +1122,61 @@ func soleGatewayOwnerProblem(visible []AccountGateway, hidden int64) *APIError {
 	}
 }
 
+// ownerLimitProblem is the refusal of a new owner for a full account
+// (PLAT-PSA-05).
+func ownerLimitProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_owner_limit", Message: fmt.Sprintf("A service account can have at most %d owners; remove an owner before you add another", MaxOwners)}
+}
+
+func serviceAccountOwnerProblem() *APIError {
+	return validationProblem("A service account cannot be an owner")
+}
+
+func directoryUnavailableProblem() *APIError {
+	return &APIError{Status: http.StatusServiceUnavailable, Code: "directory_unavailable", Message: "The identity directory is not available"}
+}
+
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
 func notMutableProblem() *APIError {
 	return &APIError{Status: http.StatusConflict, Code: "service_account_not_mutable", Message: "The service account is not in a state that allows this operation"}
+}
+
+// federatedCredentialsImportOnlyProblem refuses a REST create or PATCH whose
+// body names federated_credentials (PLAT-PSA-24).
+func federatedCredentialsImportOnlyProblem() *APIError {
+	return &APIError{Status: http.StatusForbidden, Code: "federated_credentials_import_only", Message: "Federated credentials can be set only by the .hypershell declaration of the account's repository"}
+}
+
+// managedByRepositoryProblem refuses a REST change of an imported account
+// (PLAT-PSA-23).
+func managedByRepositoryProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_managed_by_repository", Message: "The service account is managed by the .hypershell declaration of its repository; change the declaration instead"}
+}
+
+// federationOnlyProblem refuses a secret regeneration of an imported account,
+// which has no client secret (PLAT-PSA-04).
+func federationOnlyProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_federation_only", Message: "The service account authenticates only with federated credentials and has no client secret"}
+}
+
+// manageableREST is manageable that also refuses an imported account with
+// 409 service_account_managed_by_repository, after the authorization
+// (PLAT-PSA-23).
+func (s *service) manageableREST(ctx context.Context, userID, id string) (*PlatformServiceAccount, caller, *APIError) {
+	account, c, problem := s.manageableBy(ctx, userID, id)
+	if problem != nil {
+		return nil, caller{}, problem
+	}
+	if account.IsImported() {
+		return nil, caller{}, managedByRepositoryProblem()
+	}
+	return account, c, nil
 }
 
 func internalProblem() *APIError {

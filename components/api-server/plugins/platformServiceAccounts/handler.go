@@ -1,6 +1,7 @@
 package platformServiceAccounts
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,8 +31,13 @@ type updateRequest struct {
 const invalidBody = "The request body is not valid JSON or contains an unknown field"
 
 func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
+	body, problem := readMutationBody(r)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
 	var request createRequest
-	if err := decodeStrictJSON(r, &request); err != nil {
+	if err := decodeStrictJSONBytes(body, &request); err != nil {
 		writeProblem(w, validationProblem(invalidBody))
 		return
 	}
@@ -57,7 +63,7 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	response := listResponse{Page: options.Page, Size: options.Size, Total: total, Items: make([]itemResponse, 0, len(items))}
 	for i := range items {
-		response.Items = append(response.Items, presentItem(&items[i]))
+		response.Items = append(response.Items, presentItemWithOwners(&items[i]))
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -68,12 +74,17 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, problem)
 		return
 	}
-	writeJSON(w, http.StatusOK, getResponse{itemResponse: presentItem(account), Connection: h.service.ConnectionFor(account)})
+	writeJSON(w, http.StatusOK, presentGet(account, h.service.ConnectionFor(account)))
 }
 
 func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
+	body, problem := readMutationBody(r)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
 	var request updateRequest
-	if err := decodeStrictJSON(r, &request); err != nil {
+	if err := decodeStrictJSONBytes(body, &request); err != nil {
 		writeProblem(w, validationProblem(invalidBody))
 		return
 	}
@@ -168,6 +179,45 @@ func (h *handler) AddOwner(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, presentOwner(owner))
 }
 
+type addOwnerRequest struct {
+	Username string `json:"username"`
+}
+
+// AddOwnerByUsername adds an owner named by a realm username (PLAT-PSA-22):
+// 201 for a new owner, 200 when the user already was one.
+func (h *handler) AddOwnerByUsername(w http.ResponseWriter, r *http.Request) {
+	var request addOwnerRequest
+	if err := decodeStrictJSON(r, &request); err != nil {
+		writeProblem(w, validationProblem(invalidBody))
+		return
+	}
+	owner, added, problem := h.service.AddOwnerByUsername(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], request.Username)
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	status := http.StatusOK
+	if added {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, presentOwner(owner))
+}
+
+// SearchOwnerDirectory returns realm users who can be added as owners
+// (PLAT-PSA-21).
+func (h *handler) SearchOwnerDirectory(w http.ResponseWriter, r *http.Request) {
+	candidates, problem := h.service.SearchOwnerDirectory(r.Context(), rbac.GetUserIDFromContext(r.Context()), mux.Vars(r)["id"], r.URL.Query().Get("search"))
+	if problem != nil {
+		writeProblem(w, problem)
+		return
+	}
+	response := directoryResponse{Items: make([]directoryCandidateResponse, 0, len(candidates))}
+	for _, candidate := range candidates {
+		response.Items = append(response.Items, presentCandidate(candidate))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 func (h *handler) RemoveOwner(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	if problem := h.service.RemoveOwner(r.Context(), rbac.GetUserIDFromContext(r.Context()), vars["id"], vars["user_id"]); problem != nil {
@@ -246,8 +296,41 @@ func parsePaging(pageValue, sizeValue string) (int, int, *APIError) {
 	return page, size, nil
 }
 
+// maxBodyBytes bounds every request body this handler reads.
+const maxBodyBytes = 1 << 20
+
+// readMutationBody reads the body of a REST create or PATCH and refuses it
+// when it contains the federated_credentials key, with any value
+// (PLAT-PSA-24). The route authorization lets every provisioned caller reach
+// the handler, so this refusal comes after authentication and before the
+// service authorizes the request, reads the account, or validates the rest
+// of the body: its answer does not depend on the caller's rights or on
+// whether the account exists. A body that is not a JSON object is left to
+// the strict decoder.
+func readMutationBody(r *http.Request) ([]byte, *APIError) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	if err != nil {
+		return nil, validationProblem(invalidBody)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) == nil {
+		if _, found := fields["federated_credentials"]; found {
+			return nil, federatedCredentialsImportOnlyProblem()
+		}
+	}
+	return body, nil
+}
+
+func decodeStrictJSONBytes(body []byte, target any) error {
+	return decodeStrictJSONReader(bytes.NewReader(body), target)
+}
+
 func decodeStrictJSON(r *http.Request, target any) error {
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	return decodeStrictJSONReader(io.LimitReader(r.Body, maxBodyBytes), target)
+}
+
+func decodeStrictJSONReader(reader io.Reader, target any) error {
+	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err

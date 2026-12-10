@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -32,10 +33,44 @@ type memoryDao struct {
 	// canAccess stands in for the per-gateway visibility join.
 	canAccess func(callerUserID, gatewayID string) bool
 	failSave  bool
+	// users stands in for the users table that owner details join.
+	users *fakeUsers
+	// ownerQueries counts owner reads, to show that a page is one read.
+	ownerQueries int
+	// addOwnerFull makes AddOwner report a full account, as when a
+	// concurrent add took the last place after the early limit check.
+	addOwnerFull bool
+	// federated and repositoryURLs stand in for the federated credential and
+	// repositories tables; federationQueries counts their reads.
+	federated         map[string][]FederatedCredential
+	repositoryURLs    map[string]string
+	federationQueries int
 }
 
 func newMemoryDao() *memoryDao {
 	return &memoryDao{accounts: map[string]*PlatformServiceAccount{}, deleted: map[string]bool{}, owners: map[string][]PlatformServiceAccountOwner{}, gateways: map[string][]AccountGateway{}}
+}
+
+func (d *memoryDao) FederatedCredentials(_ context.Context, accountIDs ...string) (map[string][]FederatedCredential, error) {
+	d.federationQueries++
+	result := map[string][]FederatedCredential{}
+	for _, id := range accountIDs {
+		if credentials, ok := d.federated[id]; ok {
+			result[id] = append([]FederatedCredential(nil), credentials...)
+		}
+	}
+	return result, nil
+}
+
+func (d *memoryDao) RepositoryURLs(_ context.Context, repositoryIDs ...string) (map[string]string, error) {
+	d.federationQueries++
+	result := map[string]string{}
+	for _, id := range repositoryIDs {
+		if url, ok := d.repositoryURLs[id]; ok {
+			result[id] = url
+		}
+	}
+	return result, nil
 }
 
 func (d *memoryDao) NameExists(_ context.Context, name, exceptID string) (bool, error) {
@@ -172,15 +207,70 @@ func (d *memoryDao) IsOwner(_ context.Context, accountID, userID string) (bool, 
 	return false, nil
 }
 
-func (d *memoryDao) Owners(_ context.Context, accountID string) ([]PlatformServiceAccountOwner, error) {
-	return append([]PlatformServiceAccountOwner(nil), d.owners[accountID]...), nil
+func (d *memoryDao) Owners(_ context.Context, accountIDs ...string) ([]Owner, error) {
+	d.ownerQueries++
+	ids := append([]string(nil), accountIDs...)
+	sort.Strings(ids)
+	owners := []Owner{}
+	for _, id := range ids {
+		for _, owner := range d.owners[id] {
+			record := d.users.record(owner.UserID)
+			owners = append(owners, Owner{
+				ServiceAccountID: owner.ServiceAccountID, UserID: owner.UserID, Username: record.Username,
+				Name: record.Name, Email: record.Email, CreatedAt: owner.CreatedAt,
+			})
+		}
+	}
+	return owners, nil
 }
 
-func (d *memoryDao) AddOwner(ctx context.Context, accountID, userID string) error {
-	if owner, _ := d.IsOwner(ctx, accountID, userID); !owner {
-		d.owners[accountID] = append(d.owners[accountID], PlatformServiceAccountOwner{ServiceAccountID: accountID, UserID: userID, CreatedAt: time.Now().UTC()})
+func (d *memoryDao) FirstOwners(ctx context.Context, perAccount int, accountIDs ...string) ([]Owner, error) {
+	all, err := d.Owners(ctx, accountIDs...)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	kept := []Owner{}
+	perID := map[string]int{}
+	for _, owner := range all {
+		if perID[owner.ServiceAccountID] < perAccount {
+			kept = append(kept, owner)
+			perID[owner.ServiceAccountID]++
+		}
+	}
+	return kept, nil
+}
+
+func (d *memoryDao) CountOwners(_ context.Context, accountID string) (int64, error) {
+	return int64(len(d.owners[accountID])), nil
+}
+
+func (d *memoryDao) IsOwnerUsername(_ context.Context, accountID, username string) (bool, error) {
+	for _, owner := range d.owners[accountID] {
+		if strings.EqualFold(d.users.record(owner.UserID).Username, username) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (d *memoryDao) AddOwner(ctx context.Context, accountID, userID string, maxOwners int) (bool, bool, error) {
+	if owner, _ := d.IsOwner(ctx, accountID, userID); owner {
+		return false, false, nil
+	}
+	if d.addOwnerFull || len(d.owners[accountID]) >= maxOwners {
+		return false, true, nil
+	}
+	d.owners[accountID] = append(d.owners[accountID], PlatformServiceAccountOwner{ServiceAccountID: accountID, UserID: userID, CreatedAt: time.Now().UTC()})
+	return true, false, nil
+}
+
+func (d *memoryDao) IsAccountUsername(_ context.Context, username string) (bool, error) {
+	for _, account := range d.accounts {
+		if account.UserID != nil && strings.EqualFold(d.users.record(*account.UserID).Username, username) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (d *memoryDao) RemoveOwner(ctx context.Context, accountID, userID string) (bool, bool, error) {
@@ -284,7 +374,20 @@ func (b *fakeBindings) SyncJWTRoles(_ context.Context, userID string, jwtRoles [
 	return nil
 }
 
-type fakeUsers struct{ byUsername map[string]string }
+type fakeUsers struct {
+	byUsername map[string]string
+	// records holds the user records by ID. A user ID without a record, such
+	// as "dana", reads as a record whose username is the ID.
+	records map[string]users.User
+	upserts int
+}
+
+func (u *fakeUsers) record(id string) users.User {
+	if record, ok := u.records[id]; ok {
+		return record
+	}
+	return users.User{Username: id}
+}
 
 func (u *fakeUsers) Get(_ context.Context, id string) (*users.User, *trexerrors.ServiceError) {
 	if id == "missing" {
@@ -293,14 +396,59 @@ func (u *fakeUsers) Get(_ context.Context, id string) (*users.User, *trexerrors.
 	return &users.User{}, nil
 }
 
-func (u *fakeUsers) UpsertByUsername(_ context.Context, username string, _ *string, _ *string) (string, error) {
+func (u *fakeUsers) UpsertByUsername(_ context.Context, username string, email *string, name *string) (string, error) {
+	u.upserts++
 	if u.byUsername == nil {
 		u.byUsername = map[string]string{}
+	}
+	if u.records == nil {
+		u.records = map[string]users.User{}
 	}
 	if _, ok := u.byUsername[username]; !ok {
 		u.byUsername[username] = "user-of-" + username
 	}
-	return u.byUsername[username], nil
+	id := u.byUsername[username]
+	u.records[id] = users.User{Username: username, Email: email, Name: name}
+	return id, nil
+}
+
+// fakeDirectory is the Keycloak realm directory projection.
+type fakeDirectory struct {
+	users []directory.User
+	err   error
+	// resolves counts Resolve calls, to show that a rejected username is not
+	// looked up.
+	resolves int
+}
+
+func (d *fakeDirectory) Search(_ context.Context, query string, limit int) ([]directory.User, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	var found []directory.User
+	for _, user := range d.users {
+		if strings.Contains(user.Username, query) && len(found) < limit {
+			found = append(found, user)
+		}
+	}
+	return found, nil
+}
+
+func (d *fakeDirectory) Resolve(_ context.Context, username string) (directory.User, bool, error) {
+	d.resolves++
+	if d.err != nil {
+		return directory.User{}, false, d.err
+	}
+	for _, user := range d.users {
+		if strings.EqualFold(user.Username, username) {
+			return user, true, nil
+		}
+	}
+	return directory.User{}, false, nil
+}
+
+func (d *fakeDirectory) ResolveMany(context.Context, []string) ([]directory.User, error) {
+	return nil, errors.New("not used")
 }
 
 type noopLocks struct{}
@@ -318,6 +466,7 @@ type fixture struct {
 	provisioner *fakeProvisioner
 	bindings    *fakeBindings
 	users       *fakeUsers
+	directory   *fakeDirectory
 	service     Service
 }
 
@@ -325,7 +474,7 @@ type fixture struct {
 // and "nobody" no role.
 func newFixture() *fixture {
 	f := &fixture{
-		dao: newMemoryDao(), provisioner: &fakeProvisioner{}, users: &fakeUsers{},
+		dao: newMemoryDao(), provisioner: &fakeProvisioner{}, users: &fakeUsers{}, directory: &fakeDirectory{},
 		bindings: &fakeBindings{roles: map[string][]string{"dana": {"gateway:creator"}, "lee": {"gateway:creator"}, "root": {"platform:admin"}}, gateways: map[string][]string{}},
 	}
 	f.dao.canAccess = func(callerUserID, gatewayID string) bool {
@@ -336,7 +485,8 @@ func newFixture() *fixture {
 		}
 		return false
 	}
-	f.service = NewService(f.dao, f.bindings, f.users, f.provisioner, noopLocks{}, testIssuer+"/")
+	f.dao.users = f.users
+	f.service = NewService(f.dao, f.bindings, f.users, f.provisioner, f.directory, noopLocks{}, testIssuer+"/")
 	return f
 }
 

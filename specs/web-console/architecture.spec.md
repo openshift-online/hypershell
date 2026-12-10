@@ -764,6 +764,16 @@ Every Clipboard Copy control SHALL have a localized accessible name and visible 
 - WHEN the user reads the combined script in its single Clipboard Copy value
 - THEN a command that downloads the provider profile file SHALL appear before the `openshell provider profile import` command
 
+#### Scenario: WEB-UIEX-05.07 -- Provider Credential Reaches a Containerized CLI
+
+On macOS, `scripts/install-openshell.sh` installs downstream OpenShell builds as a wrapper that runs the CLI in a podman or docker container. The wrapper forwards a fixed set of variables into the container, plus each variable named in `OPENSHELL_FORWARD_ENV` (names separated by spaces or commas). It forwards every variable by name only, so the value never appears in process arguments. The native CLI on Linux ignores `OPENSHELL_FORWARD_ENV`.
+
+- GIVEN the `Connection` tab renders the provider-create command for a provider that reads its credential from the user's environment with `--from-existing`
+- WHEN the user copies the command
+- THEN the command SHALL set `OPENSHELL_FORWARD_ENV` to the name of each credential variable the provider reads (for EnMaaS, `ANTHROPIC_API_KEY`) on the same `openshell provider create` invocation
+- AND the command SHALL NOT place the credential value in `OPENSHELL_FORWARD_ENV` or in any command argument
+- AND the same command SHALL work unchanged with the native CLI and with the macOS wrapper
+
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 
 React Intl / FormatJS SHALL own user-facing application messages from the first implementation. Messages SHALL use complete ICU expressions; concatenated translatable fragments and ad hoc pluralization are prohibited. CI SHALL extract and validate message catalogs and reject missing or malformed messages for supported release locales.
@@ -828,7 +838,7 @@ The runtime container and Kubernetes workload SHALL run as non-root, disallow pr
 
 Content-hashed static assets SHALL use long-lived immutable caching and compression. The application HTML and deployment configuration SHALL not use long-lived caching. Source maps SHALL be uploaded privately to the selected error system or retained as protected build artifacts; they SHALL NOT be publicly served by default.
 
-`VITE_*` variables SHALL be treated as public compile-time constants and SHALL never contain credentials, tokens, private origins, or other secrets. Environment-specific server settings and sensitive configuration SHALL be read and validated by the BFF at runtime. Any browser-visible runtime configuration endpoint SHALL expose only an allowlisted, non-sensitive schema. Build identification is non-sensitive: the runtime configuration allowlist SHALL include the console build version stamped into the image and the API server build version relayed by the BFF from the API metadata endpoint. A missing, unreachable, or malformed version SHALL degrade to an `unknown` placeholder rather than disabling the console or its tracing configuration. The allowlist SHALL also include the optional `hsctl` release download location `hsctl_download_base_url` (`user-documentation.spec.md` WEB-UDOC-08).
+`VITE_*` variables SHALL be treated as public compile-time constants and SHALL never contain credentials, tokens, private origins, or other secrets. Environment-specific server settings and sensitive configuration SHALL be read and validated by the BFF at runtime. Any browser-visible runtime configuration endpoint SHALL expose only an allowlisted, non-sensitive schema. Build identification is non-sensitive: the runtime configuration allowlist SHALL include the console build version stamped into the image and the API server build version relayed by the BFF from the API metadata endpoint. A missing, unreachable, or malformed version SHALL degrade to an `unknown` placeholder rather than disabling the console or its tracing configuration. The allowlist SHALL also include the optional `hsctl` release download location `hsctl_download_base_url` (`user-documentation.spec.md` WEB-UDOC-08) and the optional cost center lookup page `cost_center_lookup_url` (`platform-service-accounts.spec.md` WEB-PSA-10).
 
 No service worker or offline mutation queue SHALL ship initially. The public web app manifest (`hsctl-browser-terminal.spec.md` WEB-TERM-11) registers no service worker. Either feature requires an explicit cache invalidation, privacy, session-transition, update, conflict, and recovery design.
 

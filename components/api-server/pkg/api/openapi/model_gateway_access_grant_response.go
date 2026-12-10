@@ -29,8 +29,12 @@ type GatewayAccessGrantResponse struct {
 	Email         NullableString    `json:"email,omitempty"`
 	Role          GatewayAccessRole `json:"role"`
 	// Set when the grant belongs to a PlatformServiceAccount
-	ServiceAccountId *string   `json:"service_account_id,omitempty"`
-	GrantedAt        time.Time `json:"granted_at"`
+	ServiceAccountId *string `json:"service_account_id,omitempty"`
+	// The client ID of the PlatformServiceAccount; absent for people
+	ClientId *string `json:"client_id,omitempty"`
+	// True when the caller may read the PlatformServiceAccount (an owner of the account, a platform admin, or the account itself); absent for people
+	CanViewServiceAccount *bool     `json:"can_view_service_account,omitempty"`
+	GrantedAt             time.Time `json:"granted_at"`
 	// Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
 	Workspaces []string `json:"workspaces"`
 }
@@ -274,6 +278,70 @@ func (o *GatewayAccessGrantResponse) SetServiceAccountId(v string) {
 	o.ServiceAccountId = &v
 }
 
+// GetClientId returns the ClientId field value if set, zero value otherwise.
+func (o *GatewayAccessGrantResponse) GetClientId() string {
+	if o == nil || IsNil(o.ClientId) {
+		var ret string
+		return ret
+	}
+	return *o.ClientId
+}
+
+// GetClientIdOk returns a tuple with the ClientId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessGrantResponse) GetClientIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ClientId) {
+		return nil, false
+	}
+	return o.ClientId, true
+}
+
+// HasClientId returns a boolean if a field has been set.
+func (o *GatewayAccessGrantResponse) HasClientId() bool {
+	if o != nil && !IsNil(o.ClientId) {
+		return true
+	}
+
+	return false
+}
+
+// SetClientId gets a reference to the given string and assigns it to the ClientId field.
+func (o *GatewayAccessGrantResponse) SetClientId(v string) {
+	o.ClientId = &v
+}
+
+// GetCanViewServiceAccount returns the CanViewServiceAccount field value if set, zero value otherwise.
+func (o *GatewayAccessGrantResponse) GetCanViewServiceAccount() bool {
+	if o == nil || IsNil(o.CanViewServiceAccount) {
+		var ret bool
+		return ret
+	}
+	return *o.CanViewServiceAccount
+}
+
+// GetCanViewServiceAccountOk returns a tuple with the CanViewServiceAccount field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessGrantResponse) GetCanViewServiceAccountOk() (*bool, bool) {
+	if o == nil || IsNil(o.CanViewServiceAccount) {
+		return nil, false
+	}
+	return o.CanViewServiceAccount, true
+}
+
+// HasCanViewServiceAccount returns a boolean if a field has been set.
+func (o *GatewayAccessGrantResponse) HasCanViewServiceAccount() bool {
+	if o != nil && !IsNil(o.CanViewServiceAccount) {
+		return true
+	}
+
+	return false
+}
+
+// SetCanViewServiceAccount gets a reference to the given bool and assigns it to the CanViewServiceAccount field.
+func (o *GatewayAccessGrantResponse) SetCanViewServiceAccount(v bool) {
+	o.CanViewServiceAccount = &v
+}
+
 // GetGrantedAt returns the GrantedAt field value
 func (o *GatewayAccessGrantResponse) GetGrantedAt() time.Time {
 	if o == nil {
@@ -344,6 +412,12 @@ func (o GatewayAccessGrantResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["role"] = o.Role
 	if !IsNil(o.ServiceAccountId) {
 		toSerialize["service_account_id"] = o.ServiceAccountId
+	}
+	if !IsNil(o.ClientId) {
+		toSerialize["client_id"] = o.ClientId
+	}
+	if !IsNil(o.CanViewServiceAccount) {
+		toSerialize["can_view_service_account"] = o.CanViewServiceAccount
 	}
 	toSerialize["granted_at"] = o.GrantedAt
 	toSerialize["workspaces"] = o.Workspaces

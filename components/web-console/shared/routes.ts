@@ -21,6 +21,8 @@ export const routes = {
   home: "/",
   login: "login",
   metrics: "metrics",
+  platformServiceAccountDetail: "platform-service-accounts/:accountId",
+  platformServiceAccounts: "platform-service-accounts",
 } as const;
 
 export type RouteName = keyof typeof routes;
@@ -53,6 +55,8 @@ export const routePaths = {
   home: routes.home,
   login: routePath("login"),
   metrics: routePath("metrics"),
+  platformServiceAccountDetail: routePath("platformServiceAccountDetail"),
+  platformServiceAccounts: routePath("platformServiceAccounts"),
 } as const;
 
 /**
@@ -85,5 +89,12 @@ export function platformPolicyEditPath(policyId: string): string {
   return routePaths.adminPlatformPolicyEdit.replace(
     ":policyId",
     encodeURIComponent(policyId),
+  );
+}
+
+export function platformServiceAccountDetailPath(accountId: string): string {
+  return routePaths.platformServiceAccountDetail.replace(
+    ":accountId",
+    encodeURIComponent(accountId),
   );
 }

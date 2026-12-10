@@ -34,6 +34,7 @@ docs/GatewayAccessGrantResponse.md
 docs/GatewayAccessList.md
 docs/GatewayAccessListItem.md
 docs/GatewayAccessRole.md
+docs/GatewayAccessServiceAccountLookup.md
 docs/GatewayAccessWorkspaceVisibility.md
 docs/GatewayAllOfProvisioningConditions.md
 docs/GatewayCreateRequest.md
@@ -91,11 +92,14 @@ docs/PlatformServiceAccount.md
 docs/PlatformServiceAccountConnection.md
 docs/PlatformServiceAccountCreateRequest.md
 docs/PlatformServiceAccountCredential.md
+docs/PlatformServiceAccountFederatedCredential.md
+docs/PlatformServiceAccountFederatedCredentialSubject.md
 docs/PlatformServiceAccountGateway.md
 docs/PlatformServiceAccountGatewayList.md
 docs/PlatformServiceAccountGetResponse.md
 docs/PlatformServiceAccountList.md
 docs/PlatformServiceAccountOwner.md
+docs/PlatformServiceAccountOwnerAddRequest.md
 docs/PlatformServiceAccountOwnerList.md
 docs/PlatformServiceAccountPatchRequest.md
 docs/PlatformServiceAccountSecretResponse.md
@@ -164,6 +168,7 @@ model_gateway_access_grant_response.go
 model_gateway_access_list.go
 model_gateway_access_list_item.go
 model_gateway_access_role.go
+model_gateway_access_service_account_lookup.go
 model_gateway_access_workspace_visibility.go
 model_gateway_all_of_provisioning_conditions.go
 model_gateway_create_request.go
@@ -221,11 +226,14 @@ model_platform_service_account.go
 model_platform_service_account_connection.go
 model_platform_service_account_create_request.go
 model_platform_service_account_credential.go
+model_platform_service_account_federated_credential.go
+model_platform_service_account_federated_credential_subject.go
 model_platform_service_account_gateway.go
 model_platform_service_account_gateway_list.go
 model_platform_service_account_get_response.go
 model_platform_service_account_list.go
 model_platform_service_account_owner.go
+model_platform_service_account_owner_add_request.go
 model_platform_service_account_owner_list.go
 model_platform_service_account_patch_request.go
 model_platform_service_account_secret_response.go

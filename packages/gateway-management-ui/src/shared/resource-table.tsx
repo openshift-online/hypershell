@@ -88,6 +88,12 @@ interface ResourceTableProps<Row> {
   renderRowSelection?: (row: Row) => React.ReactNode;
   rows: readonly Row[];
   /**
+   * Longest search text the input accepts. A caller that sends the search in a
+   * request URL sets it to keep the URL bounded (UIS-PERF-02 rule 1). Longer
+   * input, including pasted text, is cut to this length.
+   */
+  searchMaxLength?: number;
+  /**
    * Controls rendered on a second toolbar row directly below the first row,
    * for a persistent list filter that reads as its own row (for example the
    * gateway ownership switch, per WEB-UIEX-07). The whole row is omitted when
@@ -124,6 +130,7 @@ export function ResourceTable<Row>({
   renderRowAction,
   renderRowSelection,
   rows,
+  searchMaxLength,
   secondaryFilterControls,
   selectionColumnLabel,
   showBottomPagination = true,
@@ -204,8 +211,23 @@ export function ResourceTable<Row>({
           <ToolbarItem>
             <SearchInput
               aria-label={labels.searchAriaLabel}
+              inputProps={
+                searchMaxLength === undefined
+                  ? undefined
+                  : { maxLength: searchMaxLength }
+              }
               onChange={(_event, value) => {
-                onStateChange({ ...state, page: 1, query: value }, "filter");
+                onStateChange(
+                  {
+                    ...state,
+                    page: 1,
+                    query:
+                      searchMaxLength === undefined
+                        ? value
+                        : value.slice(0, searchMaxLength),
+                  },
+                  "filter",
+                );
               }}
               onClear={clearFilter}
               placeholder={labels.searchPlaceholder}

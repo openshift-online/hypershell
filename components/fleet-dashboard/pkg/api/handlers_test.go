@@ -127,6 +127,33 @@ func TestSDLCRouteNotMountedWhenNil(t *testing.T) {
 	}
 }
 
+// TestVersionRoute confirms /api/version reports the dashboard's build stamp in
+// the usual envelope.
+// Verifies: SDLC-VIS-07.05
+func TestVersionRoute(t *testing.T) {
+	h := &Handlers{}
+	mux := http.NewServeMux()
+	h.Register(mux)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/version", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	var body struct {
+		Data        VersionPayload `json:"data"`
+		GeneratedAt time.Time      `json:"generatedAt"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Data.Version != "unknown" || body.Data.BuildTime != "unknown" {
+		t.Fatalf("data = %+v, want the unknown defaults of a test build", body.Data)
+	}
+	if body.GeneratedAt.IsZero() {
+		t.Fatal("generatedAt is zero")
+	}
+}
+
 // TestE2ERunsFeatureOff confirms the always-mounted recent-runs route reports
 // the feature off (not an error) when the plane is unconfigured (E2E-LOG-01/02).
 // Verifies: E2E-LOG-01.03

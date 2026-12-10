@@ -21,6 +21,8 @@
   "gatewayNew": "gateways/new",
   "login": "login",
   "metrics": "metrics",
+  "platformServiceAccountDetail": "platform-service-accounts/:accountId",
+  "platformServiceAccounts": "platform-service-accounts",
   "directNavigationExamples": [
     "/",
     "/dashboard",
@@ -44,6 +46,8 @@
     "/docs/runbooks/github-jira",
     "/docs/runbooks/gitlab-jira",
     "/docs/cli/install-hsctl",
-    "/docs/refusals/resource-limits"
+    "/docs/refusals/resource-limits",
+    "/platform-service-accounts",
+    "/platform-service-accounts/account-1"
   ]
 }

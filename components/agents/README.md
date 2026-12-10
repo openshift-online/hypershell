@@ -11,6 +11,7 @@ Build context: repository root. Containerfiles: `Containerfile.agent-runtime` an
 | Node.js 24, npm and pnpm 11.15.1 | | yes |
 | GCC/G++, linker, make, pkg-config, OpenSSL and Python development headers | | yes |
 | `buf`, headless JRE + `openapi-generator-cli` 7.16.0 JAR, PostgreSQL server binaries (`initdb`/`pg_ctl`/`postgres`), headless Chromium (container-free generation/test toolchain, ARI-01) | | yes |
+| Fullsend sandbox contract: `sandbox`/`supervisor` users, `tirith`, `gitleaks`, `fd`, `shellcheck`, `pre-commit`, `gitlint`, `jsonschema` (ARI-08) | | yes |
 
 Both variants bake the same reviewed, SHA-256-locked CLI tools via
 `install-tools.py`, so tooling never drifts between images. The `fullsend` CLI is
@@ -23,17 +24,44 @@ via the pipeline `prefetch-input` (see
 `specs/platform/konflux-enterprise-contract-conformance.spec.md`, CICD-ECC-02 and
 CICD-ECC-04).
 
-## Fullsend sandbox image
+## Fullsend sandbox images
 
-`Containerfile.fullsend-sandbox` builds the image a **Fullsend harness runs the
-agent inside** (the sandbox, not the runner). It extends Fullsend's sandbox base
-(`ghcr.io/fullsend-ai/fullsend-sandbox`, which ships the `tirith` security-hook
-binary, pinned Claude Code, pi, codex and the python hooks) with the Go toolchain
-plus `make`/`gcc`, so coder and update-openshell agents can `go build`/`go vet`/`go
-test` and `make check` in-sandbox. A plain `agent-runtime` image cannot be a
-Fullsend sandbox: it lacks `tirith` and every Bash `PreToolUse` hook fails. Per
-Fullsend's design, per-org sandboxes extend `fullsend-sandbox` rather than replace
-it.
+A Fullsend harness (`.fullsend/harness/*.yaml`) runs its agent inside a sandbox
+image (the sandbox, not the runner). Two images satisfy the Fullsend sandbox
+contract:
+
+- `Containerfile.fullsend-sandbox` is a self-contained UBI9 image with Claude
+  Code, `tirith`, Go, Node/pnpm, python and the skill CLIs. Most harnesses use it.
+- The full `agent-runtime` image also satisfies the contract (ARI-08), so code
+  agents get its whole toolchain: buf, the JRE with `openapi-generator-cli`, the
+  PostgreSQL server, headless Chromium, Go, Rust and Node/pnpm. The slim image
+  does not.
+
+The contract the full image adds, mirroring `Containerfile.fullsend-sandbox`:
+
+- `supervisor` (10002) and `sandbox` (10003) users and groups. The Fullsend base
+  policy runs the agent as `sandbox`, and OpenShell sets `HOME=/sandbox` from its
+  passwd entry.
+- `sandbox`-owned `/sandbox/.claude.json` (onboarding and workspace trust),
+  `/sandbox/.claude`, `/sandbox/.config`, `/sandbox/.cache/go-build` and
+  `/sandbox/go/pkg/mod`, plus the `/etc/openshell-tls/ca-bundle.pem` symlink.
+- `tirith` (the Bash `PreToolUse` hook binary; every Bash hook fails without it),
+  `gitleaks`, `fd`, `shellcheck`, and the Python `pre-commit`, `gitlint` and
+  `jsonschema` packages.
+
+The image default user stays `agent` (10001, group 0, `HOME=/home/agent`), so the
+HyperShell platform sandbox templates are unaffected. The image environment
+points Go, Cargo, npm, pnpm and XDG caches at `/home/agent`, which the Fullsend
+base policy does not grant. A harness that runs in `agent-runtime` must therefore
+set those variables under `/sandbox` in `env.sandbox`; `code-implementation` and
+`update-openshell` already do. `fullsend-sandbox-contract_test.sh` checks the
+definition, the locks and those harnesses.
+
+The push pipeline stamps a floating `main` tag on every `agent-runtime` build.
+Renovate follows it to keep a harness digest pin of
+`quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main`
+current. Moving a harness to `agent-runtime` is a one-line `image:` change to that
+repository at the first `main` digest that contains the contract.
 
 Rust comes from Red Hat's signed RPM toolchain, including its standard library
 and source; rustup and automatic toolchain downloads are not installed. Claude
@@ -146,7 +174,18 @@ identically from two independent mirrors (`cdn.playwright.dev` and
 `playwright.download.prss.microsoft.com` for arm64). When the repository's
 Playwright version changes, update the Chromium entries from that version's
 `browsers.json` and the directory name in `Containerfile.agent-runtime`. `buf`
-v1.75.0 is built from source from the `tools/buf` tool module, like `gh`.
+v1.75.0 and `gitleaks` v8.30.1 are built from source from the `tools/buf` and
+`tools/gitleaks` tool modules, like `gh`. The full-tools locks also pin the
+prebuilt `tirith` 0.4.2 (same checksums as `Containerfile.fullsend-sandbox`), `fd`
+10.5.0 (static musl) and `shellcheck` 0.10.0 release archives.
+`locks/full-python-*.json` pins the Fullsend sandbox Python packages
+(`pre-commit` 4.5.1, `gitlint-core` 0.19.1, `jsonschema` 4.23.0) and their complete
+dependency closure as PyPI wheels with PyPI's SHA-256 digests; only `pyyaml` and
+`rpds-py` are architecture-specific (CPython 3.15 manylinux) wheels. The build
+installs them with `pip install --no-index --no-deps` and runs `pip check`. To
+update, resolve the closure for CPython 3.15 on both architectures (for example
+`uv pip compile --python-version 3.15 --python-platform x86_64-manylinux_2_28
+--only-binary :all:`) and record each wheel's URL and digest.
 `locks/tools-*.json` pins native Claude Code, gh, acli, and ripgrep archives or
 executables. Checksums come from vendor release manifests: [Claude installer](https://claude.ai/install.sh),
 [GitHub CLI releases](https://github.com/cli/cli/releases),

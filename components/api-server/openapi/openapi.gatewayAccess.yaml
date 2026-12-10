@@ -9,6 +9,7 @@ paths:
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/size'
         - $ref: '#/components/parameters/role'
+        - $ref: '#/components/parameters/subjectType'
         - $ref: '#/components/parameters/search'
         - $ref: '#/components/parameters/workspace'
         - $ref: '#/components/parameters/sort'
@@ -79,6 +80,35 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '503':
           $ref: '#/components/responses/ServiceUnavailableError'
+  /api/hypershell/v1/gateways/{gateway_id}/access/service_account:
+    parameters:
+      - $ref: '#/components/parameters/gatewayId'
+    get:
+      operationId: lookupGatewayAccessServiceAccount
+      summary: Find a platform service account by its client ID before a grant
+      description: >
+        Exact, case-sensitive match on the client ID of any platform service
+        account, including one the caller does not own. No search and no
+        listing. Requires owner or admin on the gateway, or platform:admin.
+        A client ID that matches no account, including a malformed one,
+        returns 404.
+      parameters:
+        - $ref: '#/components/parameters/clientId'
+      responses:
+        '200':
+          description: The platform service account and whether it already has access to this gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayAccessServiceAccountLookup'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
   /api/hypershell/v1/gateways/{gateway_id}/access/{user_id}:
     parameters:
       - $ref: '#/components/parameters/gatewayId'
@@ -164,11 +194,26 @@ components:
       description: Filter by console role tier
       schema:
         $ref: '#/components/schemas/GatewayAccessRole'
+    subjectType:
+      name: type
+      in: query
+      required: false
+      description: Keep only people (user) or only platform service accounts (service_account); omit for both
+      schema:
+        type: string
+        enum: [user, service_account]
+    clientId:
+      name: client_id
+      in: query
+      required: true
+      description: The full client ID of a platform service account (hs-psa-{id})
+      schema:
+        type: string
     search:
       name: search
       in: query
       required: false
-      description: Case-insensitive literal substring over username and name
+      description: Case-insensitive literal substring over username, name, and client_id
       schema:
         type: string
     workspace:
@@ -282,6 +327,12 @@ components:
         service_account_id:
           type: string
           description: Set when the grant belongs to a PlatformServiceAccount
+        client_id:
+          type: string
+          description: The client ID of the PlatformServiceAccount; absent for people
+        can_view_service_account:
+          type: boolean
+          description: True when the caller may read the PlatformServiceAccount (an owner of the account, a platform admin, or the account itself); absent for people
         granted_at:
           type: string
           format: date-time
@@ -344,6 +395,24 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GatewayAccessListItem'
+    GatewayAccessServiceAccountLookup:
+      type: object
+      required: [id, name, status, has_access]
+      properties:
+        id:
+          type: string
+          description: The PlatformServiceAccount ID; the service_account_id of a grant request
+        name:
+          type: string
+          description: The current name of the PlatformServiceAccount
+        status:
+          type: string
+          enum: [provisioning, ready, degraded, disabled, deleting, error]
+        has_access:
+          type: boolean
+          description: True when the account holds a role on this gateway; role is then set
+        role:
+          $ref: '#/components/schemas/GatewayAccessRole'
     GatewayDirectoryUser:
       type: object
       required: [username]
