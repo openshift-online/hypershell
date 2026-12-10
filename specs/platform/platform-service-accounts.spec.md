@@ -876,7 +876,7 @@ Only an imported account SHALL hold federated credentials, and only the `.hypers
 | gRPC create, update, or delete of a PlatformServiceAccount by a caller that is not the control-plane import identity | `PermissionDenied` (`security/rbac-enforcement.spec.md`, SEC-RBAC-09, SEC-RBAC-38) |
 | `hsctl apply` of a `PlatformServiceAccount` manifest | Refused by `hsctl` before any request (PLAT-PSA-26); the API refusals above apply to any other client |
 
-The API server SHALL make this refusal before it validates the rest of the request. A refused request SHALL change nothing and SHALL create no Keycloak object.
+The API server SHALL make the REST refusal after it authenticates the caller and before it authorizes the request, reads the account, or validates the rest of the body. The response therefore does not depend on the caller's rights or on whether the account exists: a caller who cannot see the account also gets `403` with `federated_credentials_import_only`, not `404`. A refused request SHALL change nothing and SHALL create no Keycloak object.
 
 **Validation by the import.** The import SHALL refuse the declared account (PLAT-PSA-27) when the list is empty or has more than 20 entries, when two entries share a name, when `provider` names no `CIProvider`, when `subject` lacks the forge's required key or has an empty value, or when `subject` has a key that the forge does not define (for example `workflow_ref` for a `gitlab` provider).
 
@@ -898,6 +898,7 @@ A CI token matches a federated credential under the claim matching rule of PLAT-
 - WHEN an owner or a `platform:admin` patches either account with `federated_credentials`, including an empty list
 - THEN the API SHALL return `403 Forbidden` with `federated_credentials_import_only`
 - AND the federated credentials of both accounts SHALL be unchanged
+- AND a caller who cannot see `fullsend-hosted` SHALL get the same `403` response for the same request, not `404`
 
 #### Scenario: PLAT-PSA-24.03 -- Subject key from another forge is refused
 
@@ -1046,7 +1047,7 @@ A manifest SHALL NOT contain any other field. In particular, it SHALL NOT declar
 
 ### Requirement: PLAT-PSA-27 -- Imported Accounts
 
-`PlatformServiceAccount` SHALL be an importable Kind (`data-model.spec.md`, PLAT-DATA-11). The `RepositoryReconciler` SHALL write a declared account through the API server's gRPC write path as the control-plane import identity (`security/rbac-enforcement.spec.md`, SEC-RBAC-09 and SEC-RBAC-38). The API server SHALL provision an imported account as PLAT-PSA-01 and PLAT-PSA-23 define, SHALL set `repository_id` from the reconciled `Repository`, and SHALL leave `created_by_user_id` `null`. The import SHALL create, update, and prune imported accounts per `Repository`, SHALL be idempotent against unchanged repository state, and SHALL NOT write or prune an account that is REST-created or that another `Repository` imported.
+`PlatformServiceAccount` SHALL be an importable Kind (`data-model.spec.md`, PLAT-DATA-11). The `RepositoryReconciler` SHALL write a declared account through the API server's gRPC write path (PLAT-PSA-28) as the control-plane import identity (`security/rbac-enforcement.spec.md`, SEC-RBAC-09 and SEC-RBAC-38). The API server SHALL provision an imported account as PLAT-PSA-01 and PLAT-PSA-23 define, SHALL set `repository_id` from the reconciled `Repository`, and SHALL leave `created_by_user_id` `null`. The import SHALL create, update, and prune imported accounts per `Repository`, SHALL be idempotent against unchanged repository state, and SHALL NOT write or prune an account that is REST-created or that another `Repository` imported.
 
 The import SHALL refuse a declared account, write nothing for it, and report the reason for it, when any of these holds:
 
@@ -1062,7 +1063,7 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 
 **Default branch and root only.** `Repository.default_branch` and `Repository.import_path` SHALL NOT select which PlatformServiceAccount declarations are imported. The user who registers a `Repository` sets both fields, so without refusal 7 that user could point the import at content that the user controls, for example a branch, a tag, a pull request ref, or a test fixture directory, and declare an account that the repository's real CI then uses. The other importable Kinds keep the `default_branch` and `import_path` behavior of PLAT-DATA-11. While refusal 7 holds for a `Repository`, the import SHALL NOT create, change, or prune any PlatformServiceAccount of that `Repository`. The import SHALL read the forge default branch on each pass of a `Repository` that owns an imported account or whose rendered content declares one, also when the conditional fetch of `control-plane.spec.md` (CTRL-CORE-06) finds no change on the branch that the import reads.
 
-**Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_url_not_unique`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
+**Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). The import SHALL check the manifest against PLAT-PSA-26 before it calls the API server, and SHALL report `invalid_manifest` for a break without a write. When the API server refuses a write, the import SHALL take the reason code from the refusal (PLAT-PSA-28). The API server uses the same reason codes, so one error has one code on both paths. Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_url_not_unique`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
 
 **Owners.** The owners of an imported account SHALL be the users that its manifest lists in `spec.owners`. Each import pass SHALL converge the account's owners to that list. The owner maximum and the human-owner rule of PLAT-PSA-05 apply. The user who registered the `Repository` SHALL get no right on the account from the registration.
 
@@ -1166,6 +1167,107 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 - WHEN the declaration of `fullsend-hosted` is added back to R1's `.hypershell` root and the import runs
 - THEN the import SHALL converge the declared fields and remove the `prune_refused` report
 - AND `fullsend-hosted` SHALL stay `disabled` until an owner or a `platform:admin` enables it (PLAT-PSA-12)
+
+### Requirement: PLAT-PSA-28 -- Import Write Path
+
+The API server SHALL serve the gRPC service `hypershell.v1.PlatformServiceAccountService`. It is the only path that creates an imported account, changes it, or sets federated credentials (PLAT-PSA-24, PLAT-PSA-27).
+
+**Authorization.** Every method SHALL require the import metadata `x-hypershell-import-repository-id`. That metadata names the `Repository` that the caller reconciles, and the `Repository` SHALL exist. Every method SHALL be authorized only for a control-plane identity, under SEC-RBAC-09 and SEC-RBAC-38. A user caller, including a `platform:admin`, SHALL get `PermissionDenied` from every method. The API server SHALL set `repository_id` only from the metadata. No request message SHALL have a `repository_id` field.
+
+| Method | Effect |
+| --- | --- |
+| `ListPlatformServiceAccounts` | Returns, in pages, only the non-deleted accounts whose `repository_id` is the metadata `Repository`. |
+| `GetPlatformServiceAccount` | Returns one account by ID. Returns `NotFound` when the account's `repository_id` is not the metadata `Repository`. |
+| `CreatePlatformServiceAccount` | Creates an imported account from the declared fields. |
+| `UpdatePlatformServiceAccount` | Replaces the declared fields of an account of the same `Repository`. |
+| `DeletePlatformServiceAccount` | Deletes an account of the same `Repository` under PLAT-PSA-13. |
+| `DisablePlatformServiceAccount` | Disables an account of the same `Repository` after a refused prune (PLAT-PSA-27), under PLAT-PSA-12. |
+
+The service SHALL have no method that enables an account or regenerates a secret, and no separate owner method: the create and update requests carry the owners.
+
+**Declared fields.** The create and update requests SHALL carry the fields of the manifest (PLAT-PSA-26):
+
+| Field | Rule |
+| --- | --- |
+| `name` | Create only. The account `name` (`metadata.name`). The update SHALL NOT change it. |
+| `description` | Optional. |
+| `cost_center` | Optional. The format rule of "Data Model". |
+| `owners` | 1 to 20 distinct usernames (`spec.owners`). |
+| `federated_credentials` | 1 to 20 entries. Each entry has `name`, `ci_provider_id`, and the subject keys `subject_repository`, `subject_project_path`, `subject_ref`, `subject_environment`, `subject_workflow_ref`, and `subject_ref_protected` (an optional boolean). The import resolves the manifest's `provider` name to `ci_provider_id` (`control-plane.spec.md`). |
+
+An update SHALL replace every declared field with the request value. An optional field that the request omits SHALL clear the stored value. An update whose fields equal the stored state SHALL change nothing, including `updated_at`. An update SHALL NOT change `status` or `disabled_at`: a disabled account stays disabled.
+
+Each response SHALL carry the account with the fields of the REST representation (`id`, `name`, `description`, `cost_center`, `status`, `repository_id`, the owner usernames, `federated_credentials`, `disabled_at`, `created_at`, and `updated_at`). It SHALL carry no client secret and no `connection` object.
+
+**Order of checks.** The API server SHALL check a create or update in this order. It SHALL stop at the first refusal:
+
+| Step | Check | gRPC code | Reason |
+| --- | --- | --- | --- |
+| 1 | Authorization, as above | `PermissionDenied` (`Unavailable` when the `Repository` lookup fails) | none |
+| 2 | No adoption: on create, no non-deleted account has the `name`; on update, the account's `repository_id` is the metadata `Repository` | `AlreadyExists` on create, `PermissionDenied` on update | `name_taken` |
+| 3 | Unique repository: no other `Repository` has the same normalized `url` (PLAT-DATA-10) | `FailedPrecondition` | `repository_url_not_unique` |
+| 4 | Manifest shape: `name` is set on create, and `owners` has 1 to 20 distinct usernames (PLAT-PSA-26) | `InvalidArgument` | `invalid_manifest` |
+| 5 | Field validation: PLAT-PSA-14 for `cost_center`, PLAT-PSA-24 for the list and for each `subject` under the forge of its `CIProvider` (PLAT-DATA-25), and an existing `CIProvider` for each `ci_provider_id` | `InvalidArgument` | `invalid_content` |
+| 6 | Self-trust (PLAT-PSA-27, refusal 2) | `PermissionDenied` | `foreign_repository` |
+| 7 | Owners: each username is resolved as PLAT-PSA-22 steps 1, 2, and 4 define. A refusal at step 1 or step 2 refuses the write. | `InvalidArgument` | `invalid_owner` |
+
+At step 7, the API server SHALL complete PLAT-PSA-22 steps 1 and 2 for every username before it creates any user record under PLAT-PSA-22 step 4. Thus a request with one valid owner and one unknown owner creates no user record. When the realm directory is not available at step 7, the API server SHALL return `Unavailable` with no reason. The import then keeps the last imported state and tries again on a later pass.
+
+An update, delete, or disable of an account ID that does not exist or is deleted SHALL return `NotFound` with no reason. A delete or disable of an account whose `repository_id` is not the metadata `Repository` SHALL return `PermissionDenied` with the reason `name_taken`. A delete that PLAT-PSA-13 refuses because of sole gateway ownership SHALL return `FailedPrecondition` with the reason `prune_refused`.
+
+**Refusals.** Each refusal that has a reason SHALL carry a `google.rpc.ErrorInfo` detail with the domain `hypershell.platform-service-accounts` and the reason from the table above. These reasons are the same codes that the import writes to the `Repository` `status` (PLAT-PSA-27). The status message SHALL name the account and the item that failed, for example the credential name or the owner username. It SHALL contain no secret and no token. A refused write SHALL change nothing and SHALL create no Keycloak object.
+
+**Provisioning.** A create SHALL provision the account through the provisioner path of PLAT-PSA-01. It SHALL set `created_by_user_id` to `null`. The provisioner request SHALL say that the account is imported, so that the service-account client gets no client secret (PLAT-PSA-23, item 5). The API server SHALL NOT store, log, or return a client secret for an imported account. A create, an update, and a change of owners SHALL commit the account row, its owner rows, and its federated credential rows in one transaction.
+
+#### Scenario: PLAT-PSA-28.01 -- Import creates an imported account
+
+- GIVEN `Repository` R1 with `url` `https://github.com/acme/app` and the `github` `CIProvider` `github-actions`
+- WHEN the control-plane identity calls `CreatePlatformServiceAccount` with R1's import metadata, `owners` `[user-a]`, and one credential that trusts `subject_repository` `acme/app`
+- THEN the response SHALL carry the account with `repository_id` R1, user-a as the only owner, and the credential
+- AND the response SHALL carry no client secret, and `secret_generated_at` SHALL be `null`
+
+#### Scenario: PLAT-PSA-28.02 -- Refusal carries the reason for the Repository status
+
+- GIVEN `Repository` R1 with `url` `https://github.com/acme/app`
+- WHEN the control-plane identity calls `CreatePlatformServiceAccount` with R1's import metadata and a credential that trusts `subject_repository` `acme/other`
+- THEN the call SHALL return `PermissionDenied` with an `ErrorInfo` reason `foreign_repository`
+- AND no account, no credential, and no Keycloak object SHALL be created
+
+#### Scenario: PLAT-PSA-28.03 -- Name of a REST-created account
+
+- GIVEN the REST-created account `ci-bot`
+- WHEN the control-plane identity calls `CreatePlatformServiceAccount` for `ci-bot` with R1's import metadata
+- THEN the call SHALL return `AlreadyExists` with the reason `name_taken`
+- AND `ci-bot` SHALL be unchanged
+
+#### Scenario: PLAT-PSA-28.04 -- Update keeps a disabled account disabled
+
+- GIVEN the imported account `fullsend-hosted` of R1 is disabled
+- WHEN the control-plane identity updates its `description` with R1's import metadata
+- THEN the description SHALL change
+- AND the status SHALL stay `disabled` and `disabled_at` SHALL be unchanged
+
+#### Scenario: PLAT-PSA-28.05 -- Refused prune, then disable
+
+- GIVEN the imported account `fullsend-hosted` of R1 is the only owner of gateway `fs-123`
+- WHEN the control-plane identity calls `DeletePlatformServiceAccount` with R1's import metadata
+- THEN the call SHALL return `FailedPrecondition` with the reason `prune_refused`, and the account SHALL stay in place
+- AND a following `DisablePlatformServiceAccount` call SHALL disable the account
+
+#### Scenario: PLAT-PSA-28.06 -- List and get are scoped to the Repository
+
+- GIVEN R1 imported `fullsend-hosted`, R2 imported `acme-ci`, and `fleet-bot` was created over REST
+- WHEN the control-plane identity lists accounts with R1's import metadata
+- THEN the list SHALL contain `fullsend-hosted` only
+- AND a get of `acme-ci` or `fleet-bot` with R1's import metadata SHALL return `NotFound`
+
+#### Scenario: PLAT-PSA-28.07 -- Unknown owner
+
+- GIVEN the realm directory has no user `ghost`
+- WHEN the control-plane identity creates an account with R1's import metadata and `owners` `[ghost]`
+- THEN the call SHALL return `InvalidArgument` with the reason `invalid_owner`, and the message SHALL name `ghost`
+- AND no user record SHALL be created
+- AND a create with `owners` `[dana, ghost]`, where realm user `dana` has no HyperShell user record, SHALL get the same response and SHALL create no user record for `dana`
 
 ### Requirement: PLAT-PSA-15 -- hsctl Account Management
 

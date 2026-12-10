@@ -30,6 +30,8 @@ message CITrust {
   // server-side from the reconciled-Repository metadata, never by a client
   // (data-model.spec.md PLAT-DATA-25, SEC-RBAC-26).
   optional string repository_id = 15;
+  // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+  optional string subject_workflow_ref = 16;
 }
 
 message GetCITrustRequest {
@@ -56,6 +58,8 @@ message CreateCITrustRequest {
   // repository_id is ignored server-side: import ownership is taken from the
   // trusted reconciled-Repository metadata, never the request body (SEC-RBAC-26).
   optional string repository_id = 10;
+  // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+  optional string subject_workflow_ref = 11;
 }
 
 message CreateCITrustResponse {
@@ -78,6 +82,8 @@ message UpdateCITrustRequest {
   // not immutable identity.
   optional string subject_repository = 10;
   optional string subject_project_path = 11;
+  // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+  optional string subject_workflow_ref = 12;
 }
 
 message UpdateCITrustResponse {

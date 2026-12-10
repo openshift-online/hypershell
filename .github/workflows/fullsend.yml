@@ -306,9 +306,11 @@ jobs:
         run: |
           set -euo pipefail
           ok=false
-          for i in $(seq 1 24); do
+          # The control plane realizes the new service-account client in Keycloak
+          # asynchronously; allow up to 5 minutes, and show why each attempt failed.
+          for i in $(seq 1 30); do
             if ${DISPATCH} gateway-login --bundle "${RUNNER_TEMP}/gw-admin.json" --gateway "${GW_NAME}" >/dev/null; then ok=true; break; fi
-            echo "  waiting for the service-account token endpoint..."; sleep 10
+            echo "  waiting for the service-account token endpoint (attempt ${i}/30)..."; sleep 10
           done
           [ "$ok" = true ] || { echo "could not log in to the gateway" >&2; exit 1; }
           for i in $(seq 1 24); do

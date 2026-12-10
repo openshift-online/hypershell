@@ -310,7 +310,7 @@ func (s *service) Create(ctx context.Context, userID string, input CreateInput) 
 
 	account := &PlatformServiceAccount{
 		Name: input.Name, Description: input.Description, CostCenter: input.CostCenter,
-		Status: StatusProvisioning, CreatedByUserID: userID,
+		Status: StatusProvisioning, CreatedByUserID: &userID,
 	}
 	account.ID = api.NewID()
 	account.KeycloakClientID = "hs-psa-" + account.ID
@@ -408,6 +408,9 @@ func (s *service) List(ctx context.Context, userID string, options ListOptions) 
 	if err := s.attachOwners(ctx, accounts); err != nil {
 		return nil, 0, internalProblem()
 	}
+	if err := s.attachFederation(ctx, accounts); err != nil {
+		return nil, 0, internalProblem()
+	}
 	return accounts, total, nil
 }
 
@@ -438,6 +441,45 @@ func (s *service) attachOwners(ctx context.Context, accounts []PlatformServiceAc
 	return nil
 }
 
+// attachFederation loads the federated credentials and the repository URL of
+// every account on a page, with one query each, so the query count does not
+// grow with the page size (PLAT-PSA-24, STD-API-01). Every account gets a
+// non-nil FederatedCredentials slice; RepositoryURL stays nil when the
+// account has no repository or the repository no longer exists.
+func (s *service) attachFederation(ctx context.Context, accounts []PlatformServiceAccount) error {
+	accountIDs := make([]string, 0, len(accounts))
+	var repositoryIDs []string
+	for i := range accounts {
+		accountIDs = append(accountIDs, accounts[i].ID)
+		if accounts[i].IsImported() {
+			repositoryIDs = append(repositoryIDs, *accounts[i].RepositoryID)
+		}
+	}
+	credentials, err := s.dao.FederatedCredentials(ctx, accountIDs...)
+	if err != nil {
+		return err
+	}
+	urls := map[string]string{}
+	if len(repositoryIDs) > 0 {
+		if urls, err = s.dao.RepositoryURLs(ctx, repositoryIDs...); err != nil {
+			return err
+		}
+	}
+	for i := range accounts {
+		accounts[i].FederatedCredentials = credentials[accounts[i].ID]
+		if accounts[i].FederatedCredentials == nil {
+			accounts[i].FederatedCredentials = []FederatedCredential{}
+		}
+		accounts[i].RepositoryURL = nil
+		if accounts[i].IsImported() {
+			if url, found := urls[*accounts[i].RepositoryID]; found {
+				accounts[i].RepositoryURL = &url
+			}
+		}
+	}
+	return nil
+}
+
 func (s *service) Get(ctx context.Context, userID, id string) (*PlatformServiceAccount, *APIError) {
 	c, problem := s.caller(ctx, userID)
 	if problem != nil {
@@ -453,11 +495,14 @@ func (s *service) Get(ctx context.Context, userID, id string) (*PlatformServiceA
 	if err := s.attachOwners(ctx, page); err != nil {
 		return nil, internalProblem()
 	}
+	if err := s.attachFederation(ctx, page); err != nil {
+		return nil, internalProblem()
+	}
 	return &page[0], nil
 }
 
 func (s *service) Update(ctx context.Context, userID, id string, input UpdateInput) (*PlatformServiceAccount, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
 		return nil, problem
 	}
 	unlock, problem := s.lock(ctx, id)
@@ -468,6 +513,9 @@ func (s *service) Update(ctx context.Context, userID, id string, input UpdateInp
 	account, err := s.dao.Get(ctx, id)
 	if err != nil {
 		return nil, notFoundProblem()
+	}
+	if account.IsImported() {
+		return nil, managedByRepositoryProblem()
 	}
 	if input.Name != nil {
 		if problem := validateName(input.Name); problem != nil {
@@ -499,8 +547,14 @@ func (s *service) Update(ctx context.Context, userID, id string, input UpdateInp
 }
 
 func (s *service) RegenerateSecret(ctx context.Context, userID, id string) (*SecretResult, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	account, problem := s.manageable(ctx, userID, id)
+	if problem != nil {
 		return nil, problem
+	}
+	// An imported account has no client secret: refuse before any Keycloak
+	// call (PLAT-PSA-04).
+	if account.IsImported() {
+		return nil, federationOnlyProblem()
 	}
 	if problem := s.provisionerReady(); problem != nil {
 		return nil, problem
@@ -513,6 +567,9 @@ func (s *service) RegenerateSecret(ctx context.Context, userID, id string) (*Sec
 	account, err := s.dao.Get(ctx, id)
 	if err != nil {
 		return nil, notFoundProblem()
+	}
+	if account.IsImported() {
+		return nil, federationOnlyProblem()
 	}
 	if account.Status != StatusReady && account.Status != StatusDisabled {
 		return nil, notMutableProblem()
@@ -565,11 +622,21 @@ func (s *service) SetEnabled(ctx context.Context, userID, id string, enabled boo
 	if err := s.dao.Update(ctx, account); err != nil {
 		return nil, false, internalProblem()
 	}
+	complete := true
 	if err := s.converge(ctx, account); err != nil {
 		slog.WarnContext(ctx, "Keycloak platform service-account enable state is pending", "service_account_id", account.ID, "enabled", enabled, "error", err)
-		return account, false, nil
+		complete = false
 	}
-	return account, true, nil
+	// The response is an account representation, so it carries the
+	// federated credentials and repository of an imported account too.
+	// The Keycloak change may already be made, so a failed read must not
+	// fail the request and roll back the recorded state.
+	page := []PlatformServiceAccount{*account}
+	if err := s.attachFederation(ctx, page); err != nil {
+		slog.ErrorContext(ctx, "federated credentials of a platform service account could not be read", "service_account_id", account.ID, "error", err)
+		return account, complete, nil
+	}
+	return &page[0], complete, nil
 }
 
 // converge makes the Keycloak client match DisabledAt and records the result.
@@ -592,7 +659,7 @@ func (s *service) converge(ctx context.Context, account *PlatformServiceAccount)
 }
 
 func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServiceAccount, bool, *APIError) {
-	_, c, problem := s.manageableBy(ctx, userID, id)
+	_, c, problem := s.manageableREST(ctx, userID, id)
 	if problem != nil {
 		return nil, false, problem
 	}
@@ -607,6 +674,9 @@ func (s *service) Delete(ctx context.Context, userID, id string) (*PlatformServi
 	account, err := s.dao.Get(ctx, id)
 	if err != nil {
 		return nil, false, notFoundProblem()
+	}
+	if account.IsImported() {
+		return nil, false, managedByRepositoryProblem()
 	}
 	if account.Status != StatusDeleting && account.UserID != nil {
 		filter := c.gatewayFilter(*account.UserID, true)
@@ -739,7 +809,7 @@ func (s *service) Gateways(ctx context.Context, userID, id string, options Gatew
 }
 
 func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) (*Owner, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
 		return nil, problem
 	}
 	if _, svcErr := s.users.Get(ctx, ownerUserID); svcErr != nil {
@@ -765,7 +835,7 @@ func (s *service) AddOwner(ctx context.Context, userID, id, ownerUserID string) 
 // upsert; the 409 rolls back the request transaction, so a rejected request
 // changes no user record and no owner.
 func (s *service) AddOwnerByUsername(ctx context.Context, userID, id, username string) (*Owner, bool, *APIError) {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
 		return nil, false, problem
 	}
 	username = strings.TrimSpace(username)
@@ -885,7 +955,7 @@ func (s *service) SearchOwnerDirectory(ctx context.Context, userID, id, query st
 }
 
 func (s *service) RemoveOwner(ctx context.Context, userID, id, ownerUserID string) *APIError {
-	if _, problem := s.manageable(ctx, userID, id); problem != nil {
+	if _, _, problem := s.manageableREST(ctx, userID, id); problem != nil {
 		return problem
 	}
 	// Under READ COMMITTED, two removals of different owners could both see
@@ -1075,6 +1145,38 @@ func optional(value string) *string {
 
 func notMutableProblem() *APIError {
 	return &APIError{Status: http.StatusConflict, Code: "service_account_not_mutable", Message: "The service account is not in a state that allows this operation"}
+}
+
+// federatedCredentialsImportOnlyProblem refuses a REST create or PATCH whose
+// body names federated_credentials (PLAT-PSA-24).
+func federatedCredentialsImportOnlyProblem() *APIError {
+	return &APIError{Status: http.StatusForbidden, Code: "federated_credentials_import_only", Message: "Federated credentials can be set only by the .hypershell declaration of the account's repository"}
+}
+
+// managedByRepositoryProblem refuses a REST change of an imported account
+// (PLAT-PSA-23).
+func managedByRepositoryProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_managed_by_repository", Message: "The service account is managed by the .hypershell declaration of its repository; change the declaration instead"}
+}
+
+// federationOnlyProblem refuses a secret regeneration of an imported account,
+// which has no client secret (PLAT-PSA-04).
+func federationOnlyProblem() *APIError {
+	return &APIError{Status: http.StatusConflict, Code: "service_account_federation_only", Message: "The service account authenticates only with federated credentials and has no client secret"}
+}
+
+// manageableREST is manageable that also refuses an imported account with
+// 409 service_account_managed_by_repository, after the authorization
+// (PLAT-PSA-23).
+func (s *service) manageableREST(ctx context.Context, userID, id string) (*PlatformServiceAccount, caller, *APIError) {
+	account, c, problem := s.manageableBy(ctx, userID, id)
+	if problem != nil {
+		return nil, caller{}, problem
+	}
+	if account.IsImported() {
+		return nil, caller{}, managedByRepositoryProblem()
+	}
+	return account, c, nil
 }
 
 func internalProblem() *APIError {

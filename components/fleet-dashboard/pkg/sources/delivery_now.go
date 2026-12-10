@@ -324,7 +324,11 @@ func inferredBundles(in deliveryInput, pl placement, est map[string]PhaseEstimat
 			}
 			p.comps = append(p.comps, shortComponent(b.component, in.appName))
 			p.built = max(p.built, b.run.CompletedAt)
-			pst, _, _, pfin := aggregate(policiesOf(policies, b.component), "")
+			pchecks := policiesOf(policies, b.component)
+			if g, ok := finishedGroupPolicy(policies); ok {
+				pchecks = []componentCheck{g}
+			}
+			pst, _, _, pfin := aggregate(pchecks, "")
 			if pst != StagePassed && pst != StageNotNeeded {
 				p.policyDone = false
 			} else {

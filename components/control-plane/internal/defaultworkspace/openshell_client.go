@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"sync"
 
 	datamodelv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/datamodelv1"
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
@@ -23,24 +24,66 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
+// GRPCOpenShellClient calls OpenShell gateways for default-workspace
+// bootstrap. It keeps one gRPC connection per gateway target and reuses it
+// across calls, so a call does not pay a fresh DNS lookup, TCP connect and TLS
+// handshake. A new connection is made only when the target's TLS material
+// changes (for example after the client certificate rotates).
 type GRPCOpenShellClient struct {
 	kube kubernetes.Interface
+
+	mu    sync.Mutex
+	conns map[string]*gatewayConnection
+}
+
+type gatewayConnection struct {
+	fingerprint string
+	conn        *grpc.ClientConn
 }
 
 func NewGRPCOpenShellClient(kube kubernetes.Interface) *GRPCOpenShellClient {
-	return &GRPCOpenShellClient{kube: kube}
+	return &GRPCOpenShellClient{kube: kube, conns: map[string]*gatewayConnection{}}
 }
 
-func (c *GRPCOpenShellClient) AddMember(ctx context.Context, gateway GatewayTarget, accessToken, subject, role string) error {
-	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
+// connection returns the shared connection for gateway, dialing one when none
+// exists or when the gateway's TLS material changed since the last dial.
+func (c *GRPCOpenShellClient) connection(ctx context.Context, gateway GatewayTarget) (*grpc.ClientConn, error) {
+	target, transportCredentials, fingerprint, err := c.grpcTarget(ctx, gateway)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if existing, ok := c.conns[target]; ok {
+		if existing.fingerprint == fingerprint {
+			return existing.conn, nil
+		}
+		_ = existing.conn.Close()
+		delete(c.conns, target)
 	}
 	connection, err := grpc.NewClient(target, grpc.WithTransportCredentials(transportCredentials))
 	if err != nil {
+		return nil, err
+	}
+	c.conns[target] = &gatewayConnection{fingerprint: fingerprint, conn: connection}
+	return connection, nil
+}
+
+// Close closes every shared gateway connection.
+func (c *GRPCOpenShellClient) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for target, existing := range c.conns {
+		_ = existing.conn.Close()
+		delete(c.conns, target)
+	}
+}
+
+func (c *GRPCOpenShellClient) AddMember(ctx context.Context, gateway GatewayTarget, accessToken, subject, role string) error {
+	connection, err := c.connection(ctx, gateway)
+	if err != nil {
 		return err
 	}
-	defer func() { _ = connection.Close() }()
 
 	workspaceRole := openshellv1.WorkspaceRole_WORKSPACE_ROLE_USER
 	if role == "admin" {
@@ -61,15 +104,10 @@ func (c *GRPCOpenShellClient) AddMember(ctx context.Context, gateway GatewayTarg
 func (c *GRPCOpenShellClient) HasWorkspaceMember(
 	ctx context.Context, gateway GatewayTarget, accessToken, workspace, subject string,
 ) (bool, error) {
-	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
+	connection, err := c.connection(ctx, gateway)
 	if err != nil {
 		return false, err
 	}
-	connection, err := grpc.NewClient(target, grpc.WithTransportCredentials(transportCredentials))
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = connection.Close() }()
 
 	client := openshellv1.NewOpenShellClient(connection)
 	callCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
@@ -96,15 +134,10 @@ func (c *GRPCOpenShellClient) HasWorkspaceMember(
 }
 
 func (c *GRPCOpenShellClient) ListWorkspaceVisibility(ctx context.Context, gateway GatewayTarget, accessToken string) (WorkspaceVisibility, error) {
-	target, transportCredentials, err := c.grpcTarget(ctx, gateway)
+	connection, err := c.connection(ctx, gateway)
 	if err != nil {
 		return WorkspaceVisibility{}, err
 	}
-	connection, err := grpc.NewClient(target, grpc.WithTransportCredentials(transportCredentials))
-	if err != nil {
-		return WorkspaceVisibility{}, err
-	}
-	defer func() { _ = connection.Close() }()
 	client := openshellv1.NewOpenShellClient(connection)
 	callCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
 
@@ -162,45 +195,55 @@ func bootstrapRequestID(namespace, subject, role string) string {
 	)
 }
 
-func (c *GRPCOpenShellClient) grpcTarget(ctx context.Context, gateway GatewayTarget) (string, credentials.TransportCredentials, error) {
+// grpcTarget returns the dial target, its transport credentials, and a
+// fingerprint of the TLS material behind them. The fingerprint changes when
+// the gateway's client certificate, key or CA changes.
+func (c *GRPCOpenShellClient) grpcTarget(ctx context.Context, gateway GatewayTarget) (string, credentials.TransportCredentials, string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(gateway.Endpoint))
 	if err != nil || parsed.Host == "" {
-		return "", nil, errInvalidGatewayEndpoint()
+		return "", nil, "", errInvalidGatewayEndpoint()
 	}
 	if gateway.Public {
-		return publicGRPCTarget(parsed)
+		target, transportCredentials, err := publicGRPCTarget(parsed)
+		return target, transportCredentials, "public", err
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "https":
-		clientCertificate, rootCAs, err := c.clientTLS(ctx, gateway.Namespace)
+		clientCertificate, rootCAs, fingerprint, err := c.clientTLS(ctx, gateway.Namespace)
 		if err != nil {
-			return "", nil, fmt.Errorf("%w: %w", errGatewayTLS, err)
+			return "", nil, "", fmt.Errorf("%w: %w", errGatewayTLS, err)
 		}
 		tlsConfig := &tls.Config{
 			MinVersion: tls.VersionTLS12, RootCAs: rootCAs, Certificates: []tls.Certificate{clientCertificate},
 		}
-		return "passthrough:///" + parsed.Host, credentials.NewTLS(tlsConfig), nil
+		return "passthrough:///" + parsed.Host, credentials.NewTLS(tlsConfig), fingerprint, nil
 	case "http":
-		return "passthrough:///" + parsed.Host, insecure.NewCredentials(), nil
+		return "passthrough:///" + parsed.Host, insecure.NewCredentials(), "insecure", nil
 	default:
-		return "", nil, errInvalidGatewayEndpoint()
+		return "", nil, "", errInvalidGatewayEndpoint()
 	}
 }
 
-func (c *GRPCOpenShellClient) clientTLS(ctx context.Context, namespace string) (tls.Certificate, *x509.CertPool, error) {
+func (c *GRPCOpenShellClient) clientTLS(ctx context.Context, namespace string) (tls.Certificate, *x509.CertPool, string, error) {
 	secret, err := c.kube.CoreV1().Secrets(namespace).Get(ctx, clientTLSSecretName, metav1.GetOptions{})
 	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("read gateway client TLS secret: %w", err)
+		return tls.Certificate{}, nil, "", fmt.Errorf("read gateway client TLS secret: %w", err)
 	}
 	clientCertificate, err := tls.X509KeyPair(secret.Data[corev1.TLSCertKey], secret.Data[corev1.TLSPrivateKeyKey])
 	if err != nil {
-		return tls.Certificate{}, nil, fmt.Errorf("load gateway client TLS certificate: %w", err)
+		return tls.Certificate{}, nil, "", fmt.Errorf("load gateway client TLS certificate: %w", err)
 	}
 	rootCAs := x509.NewCertPool()
 	if !rootCAs.AppendCertsFromPEM(secret.Data[corev1.ServiceAccountRootCAKey]) {
-		return tls.Certificate{}, nil, fmt.Errorf("gateway client TLS secret %s/%s contains no valid CA certificates", namespace, clientTLSSecretName)
+		return tls.Certificate{}, nil, "", fmt.Errorf("gateway client TLS secret %s/%s contains no valid CA certificates", namespace, clientTLSSecretName)
 	}
-	return clientCertificate, rootCAs, nil
+	digest := sha256.New()
+	for _, key := range []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey, corev1.ServiceAccountRootCAKey} {
+		value := secret.Data[key]
+		_, _ = fmt.Fprintf(digest, "%s:%d:", key, len(value))
+		_, _ = digest.Write(value)
+	}
+	return clientCertificate, rootCAs, fmt.Sprintf("%x", digest.Sum(nil)), nil
 }
 
 // publicGRPCTarget dials a gateway's public route. The route serves a publicly
