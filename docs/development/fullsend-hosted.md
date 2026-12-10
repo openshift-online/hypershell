@@ -127,8 +127,8 @@ gcloud iam service-accounts keys create /dev/stdout --project "$PROJECT" \
     --secret-id hypershell/fullsend/vertex --secret-string file:///dev/stdin
 ```
 
-Optional repository variables: `FULLSEND_VERTEX_PROJECT_ID` (default
-`hypershell-976970`) and `FULLSEND_VERTEX_REGION` (default `global`). The
+The optional variables `FULLSEND_VERTEX_PROJECT_ID` and
+`FULLSEND_VERTEX_REGION` choose the project and region (see step 3). The
 project must have the harness model (`claude-opus-5-5`) enabled.
 
 ### 2a. Jira (lifecycle agents)
@@ -143,14 +143,30 @@ token for the supervisor to swap.
 
 ### 3. Optional variables
 
+Each row is a repository variable that `.github/workflows/fullsend.yml` reads.
+The default is the value the workflow uses when the variable is unset. The
+required `FULLSEND_AWS_ROLE_ARN` is set in step 1a and has no default.
+
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `FULLSEND_SCOPE` | `agent/scope/hyp0` | The scope label the workflow serves |
 | `FULLSEND_DRY_RUN` | `false` | `true` logs decisions only: no gateway, no writes |
-| `FULLSEND_MAX_FAILURES` | `3` | Failures before an item is blocked |
 | `FULLSEND_LIFECYCLE` | `github-only` | Jira lifecycle (`jira`) scheduling is not enabled yet; the credential path is ready |
-| `FULLSEND_API_URL`, `FULLSEND_KEYCLOAK_URL`, `FULLSEND_GATEWAY_PLACEMENT`, ... | hyp0 values | Gateway federation and placement |
+| `FULLSEND_MAX_FAILURES` | `3` | Failures before an item is blocked |
+| `FULLSEND_AWS_REGION` | `us-east-1` | AWS region of the Secrets Manager secrets |
+| `FULLSEND_AWS_SECRET_PREFIX` | `hypershell/fullsend/github-app/` | Name prefix of the GitHub App secrets; the secret for a role is `<prefix><role>` |
+| `FULLSEND_OPENSHELL_VERSION` | `v0.1.11-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the gateway |
+| `FULLSEND_API_URL` | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the gateway |
+| `FULLSEND_KEYCLOAK_URL` | `https://keycloak.hyp0.infra.hypershell.app` | Platform Keycloak that exchanges the job's GitHub OIDC token |
+| `FULLSEND_REALM` | `hypershell` | Keycloak realm of the token exchange |
+| `FULLSEND_FLEET_AUDIENCE` | `openshell-fleet` | Audience requested for the job's GitHub OIDC token |
+| `FULLSEND_REQUESTER_CLIENT` | `ci-federation` | Keycloak client that requests the token exchange |
+| `FULLSEND_IDP_ALIAS` | `github-actions` | Keycloak identity provider alias for GitHub Actions tokens |
+| `FULLSEND_GATEWAY_PLACEMENT` | `network/public,provider/ibm` | Capability labels the gateway's cluster must have |
 | `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | `runtime/kata` | Capability labels the gateway's cluster must not have. A selector alone still matches clusters with extra labels, such as the Kata spoke. `none` disables. |
+| `FULLSEND_VERTEX_PROJECT_ID` | `hypershell-976970` | Google Cloud project for Vertex inference (step 2) |
+| `FULLSEND_VERTEX_REGION` | `global` | Vertex region |
+| `FULLSEND_TELEMETRY_URL` | `https://otlp.hyp0.infra.hypershell.app/v1/metrics` | OTLP/HTTP endpoint for agent `sdlc_*` metrics. `none` disables. |
 
 Gateways are created keylessly. The job's GitHub OIDC token is exchanged at
 the platform Keycloak, whose `github-actions` identity provider grants CI

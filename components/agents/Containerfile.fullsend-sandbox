@@ -255,10 +255,15 @@ RUN set -eux; \
 ARG PRECOMMIT_VERSION=4.5.1
 ARG GITLINT_VERSION=0.19.1
 ARG JSONSCHEMA_VERSION=4.23.0
+# Wheel SBOMs (*.dist-info/sboms/*.cdx.json) are removed after install: the
+# roxctl-scan task cannot index a layer that carries them (CICD-ECC-08).
+COPY components/agents/strip-python-cyclonedx.sh /tmp/strip-python-cyclonedx.sh
 RUN python3.12 -m pip install --no-cache-dir \
       "pre-commit==${PRECOMMIT_VERSION}" \
       "gitlint-core==${GITLINT_VERSION}" \
-      "jsonschema==${JSONSCHEMA_VERSION}"
+      "jsonschema==${JSONSCHEMA_VERSION}" && \
+    bash /tmp/strip-python-cyclonedx.sh /usr/local && \
+    rm -f /tmp/strip-python-cyclonedx.sh
 
 # --- user model (mirrors the OpenShell sandbox: supervisor + sandbox users) ---
 # System uids are auto-assigned (UBI9 already occupies some low gids such as 998);

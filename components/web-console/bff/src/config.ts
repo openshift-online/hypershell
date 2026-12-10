@@ -137,9 +137,12 @@ function hasWhitespaceOrControl(value: string): boolean {
  * `https://` and a host with no userinfo, with no backslash anywhere.
  */
 function hasLiteralHttpsAuthority(value: string): boolean {
-  // The authority (up to the first `/`) holds only the host and port: no `@`,
-  // so even empty userinfo (`https://@host`, `https://:@host`) is rejected.
-  return /^https:\/\/[^/\\@?#]+(?:\/|$)/u.test(value) && !value.includes("\\");
+  // The authority (up to the first `/`, `?`, or `#`) holds only the host and
+  // port: no `@`, so even empty userinfo (`https://@host`, `https://:@host`)
+  // is rejected.
+  return (
+    /^https:\/\/[^/\\@?#]+(?:[/?#]|$)/u.test(value) && !value.includes("\\")
+  );
 }
 
 /**
@@ -180,6 +183,39 @@ const hsctlDownloadBaseUrl = z
   .transform((value) =>
     value === undefined ? undefined : value.replace(/\/+$/u, ""),
   );
+
+/**
+ * Optional cost center lookup page (WEB-PSA-10): the absolute HTTPS URL the
+ * cost center helper text links to, with no credentials, whitespace,
+ * backslashes, or control or format characters. A query and a fragment are
+ * allowed, and the value is kept as written. A blank value means the setting
+ * is omitted.
+ */
+const costCenterLookupUrl = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) =>
+    value === undefined || value === "" ? undefined : value,
+  )
+  .refine((value) => {
+    if (value === undefined) {
+      return true;
+    }
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    return (
+      url.protocol === "https:" &&
+      hasLiteralHttpsAuthority(value) &&
+      !url.username &&
+      !url.password &&
+      !hasWhitespaceOrControl(value)
+    );
+  }, "must be an absolute HTTPS URL written as https://host/path, without credentials, backslashes, whitespace, or control or format characters");
 
 /**
  * Default cadence for the BFF's background API build-version refresh (5 min).
@@ -260,6 +296,9 @@ const configSchema = z.object({
   COST_PROMETHEUS_URL: httpOrigin.optional(),
   COST_PROMETHEUS_TOKEN_FILE: z.string().trim().min(1).optional(),
   COST_PROMETHEUS_CA_FILE: z.string().trim().min(1).optional(),
+  // Optional cost center lookup page linked from the platform service account
+  // create and edit modals (WEB-PSA-10).
+  COST_CENTER_LOOKUP_URL: costCenterLookupUrl,
   COST_CLUSTERS: z
     .string()
     .trim()
@@ -356,6 +395,11 @@ export interface ServerConfig {
   clusterPrometheusUrl?: string;
   clusterPrometheusTokenFile?: string;
   clusterPrometheusCaFile?: string;
+  /**
+   * Optional cost center lookup page (WEB-PSA-10). Browser-visible through
+   * the runtime configuration allowlist.
+   */
+  costCenterLookupUrl?: string;
   costClusters?: string[];
   costPrometheusCaFile?: string;
   costPrometheusTokenFile?: string;
@@ -382,6 +426,12 @@ export interface ServerConfig {
 export interface BrowserRuntimeConfig {
   /** API server build version, relayed from its metadata endpoint. */
   apiVersion: string;
+  /**
+   * Optional cost center lookup page linked from the platform service account
+   * Cost center helper text (WEB-PSA-10, WEB-DPLY-02). The key name is the
+   * one the spec defines. Omitted when the BFF setting is not configured.
+   */
+  cost_center_lookup_url?: string;
   /**
    * Optional `hsctl` release download directory for the Install `hsctl` docs
    * page (WEB-UDOC-08, WEB-DPLY-02). The key name is the one the spec defines.
@@ -410,6 +460,9 @@ export function browserRuntimeConfig(
 ): BrowserRuntimeConfig {
   return {
     apiVersion,
+    ...(config.costCenterLookupUrl === undefined
+      ? {}
+      : { cost_center_lookup_url: config.costCenterLookupUrl }),
     ...(config.hsctlDownloadBaseUrl === undefined
       ? {}
       : { hsctl_download_base_url: config.hsctlDownloadBaseUrl }),
@@ -520,6 +573,7 @@ export function loadConfig(
     clusterPrometheusUrl: result.data.CLUSTER_PROMETHEUS_URL,
     clusterPrometheusTokenFile: result.data.CLUSTER_PROMETHEUS_TOKEN_FILE,
     clusterPrometheusCaFile: result.data.CLUSTER_PROMETHEUS_CA_FILE,
+    costCenterLookupUrl: result.data.COST_CENTER_LOOKUP_URL,
     costClusters: result.data.COST_CLUSTERS,
     costPrometheusCaFile: result.data.COST_PROMETHEUS_CA_FILE,
     costPrometheusTokenFile: result.data.COST_PROMETHEUS_TOKEN_FILE,

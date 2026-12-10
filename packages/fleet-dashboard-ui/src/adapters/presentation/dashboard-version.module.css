@@ -1,0 +1,7 @@
+/* Subtle on purpose: small, muted, monospace, never wrapping (SDLC-VIS-07). */
+.version {
+  color: var(--pf-t--global--text--color--subtle);
+  font-family: var(--pf-t--global--font--family--mono);
+  font-size: var(--pf-t--global--font--size--body--sm);
+  white-space: nowrap;
+}

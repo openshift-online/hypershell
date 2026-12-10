@@ -123,7 +123,7 @@ The remaining controller settings are administrator-owned:
 | `GATEWAY_OPERATOR_NAMESPACE_LABEL_KEY` | Controller | Scopes tenant namespace discovery to this gateway. |
 | `GATEWAY_OPERATOR_SANDBOX_RUNTIME_CLASS` | Controller | Selects the operator sandbox RuntimeClass, which must exist before provisioning. |
 | `GATEWAY_OPERATOR_WORKSPACE` | Controller | OCE trust settings: namespace label, allowed Pod labels, and explicit driver, resource-admission, and mTLS-auth permissions. |
-| `GATEWAY_ALLOWED_POD_LABELS` | Controller | Optional, every workspace mode: comma-separated Pod label keys or `prefix/*` patterns a gateway client may set on its sandbox Pods. An operator gateway renders this list in addition to the operator JSON's `allowedPodLabels`. Unset allows none. This installation does not need it, because its OCE gateway is operator mode and carries its labels in the operator JSON. |
+| `GATEWAY_ALLOWED_POD_LABELS` | Controller | Every workspace mode: comma-separated Pod label keys or `prefix/*` patterns a gateway client may set on its sandbox Pods. An operator gateway renders this list in addition to the operator JSON's `allowedPodLabels`; a managed gateway renders it alone. This installation sets it in [`hypershell-operator.yaml`](hypershell-operator.yaml) to the same three patterns the operator JSON carries, because the `dev-gateway` above is not the only gateway the environment can host: a managed gateway created here to check the allowlist takes the labels from this setting and would otherwise render none (OSG-CORE-21). Another environment opts in with [`deploy/components/oce-sandbox-pod-labels`](../../deploy/components/oce-sandbox-pod-labels/README.md); [`docs/runbooks/oce-gateway.md`](../../docs/runbooks/oce-gateway.md) covers both OCE integration modes. |
 
 The controller combines the configured label key with each gateway's own
 namespace as the value. For this installation, OCE labels each tenant namespace
@@ -210,6 +210,36 @@ ordinary Kind manifests and can recreate gateway ingress addresses; if rerun,
 reapply these patches and reverify OIDC URLs and network peers. Do not manually
 upgrade the gateway's Helm release:
 HyperShell reconciles it with `--reset-values` and would overwrite those edits.
+
+## Verify the Pod label allowlist on a managed gateway
+
+`dev-gateway` is operator mode because this environment exercises OCE's
+`legacy` integration, and an operator gateway takes its sandbox Pod labels from
+the operator JSON. Operator mode is not a requirement of the current OCE, so a
+managed gateway is a legitimate second check, and it is the one that proves the
+deployment-wide allowlist reaches a gateway with no operator JSON of its own.
+Create one with `hsctl create gateway --name <name> --placement-selector
+provider/kind` (no `--operator-workspaces`), wait for it to reach Running, and
+run the block below. It reads the configuration the control plane rendered into
+the gateway's own namespace, which `hsctl get gateway <id>` shows.
+
+```bash
+if bash -euo pipefail <<'VERIFY_POD_LABELS'
+kubectl -n "$GATEWAY_NAMESPACE" get configmap -o json \
+  | jq -r '.items[].data["gateway.toml"] // empty' | grep allowed_pod_labels
+VERIFY_POD_LABELS
+then
+  echo 'Pod label allowlist rendered for this gateway.'
+else
+  echo 'No allowed_pod_labels rendered. Check that the controller runs with GATEWAY_ALLOWED_POD_LABELS.' >&2
+fi
+```
+
+The line must list `openclaw.dev/*`, `app.kubernetes.io/name` and
+`app.kubernetes.io/managed-by`. No line at all means the controller is running
+without `GATEWAY_ALLOWED_POD_LABELS`: for a managed gateway that setting is the
+only source, and a gateway that has already converged needs re-rendering before
+it picks the setting up.
 
 ## Build and load OCE
 

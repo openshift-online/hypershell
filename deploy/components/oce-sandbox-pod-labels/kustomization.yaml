@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# OPTIONAL component: allow an integration that labels its own sandbox Pods
+# (OpenClaw Enterprise's Harness labels) to run on this control plane's
+# gateways, by setting the controller's deployment-wide
+# GATEWAY_ALLOWED_POD_LABELS (OSG-CORE-21). It is opt-in on purpose: the setting
+# is a trust decision about what a gateway client may label Pods with, and a
+# deployment that runs no such integration must not carry it.
+#
+# Both OCE integration modes are covered by deploy/oce-kind's committed
+# configuration (operator, for OCE's legacy integration) and by this component
+# (managed, for OCE's `service` integration). See README.md and
+# docs/runbooks/oce-gateway.md.
+#
+# Usage (from an environment overlay):
+#   components:
+#     - ../components/oce-sandbox-pod-labels
+#
+# The component commits OCE's own required list as the default. An environment
+# that needs a different list adds its own patch to the same env var after this
+# component; the later strategic-merge patch wins per env entry name.
+patches:
+  - path: controller.yaml
+    target:
+      kind: Deployment
+      name: hypershell-controller
+      namespace: hypershell-system

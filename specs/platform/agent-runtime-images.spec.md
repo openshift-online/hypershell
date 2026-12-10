@@ -1,7 +1,7 @@
 # Agent runtime images
 
-**Status:** Implemented in source (ARI-05 agent switch pending the post-merge image repin; see ARI-05 Rollout)
-**Applies to:** `components/agents/Containerfile.*`, `components/agents/install-tools.py`, `components/agents/locks/*`, `.tekton/hypershell-agent-runtime*-*.yaml`, `.hypershell/agents`, `.hypershell/base/platform/sandbox-template.yaml`, the api-server generation and integration-test targets reached by the `agent-runtime` sandbox, release bundle publisher and GitOps bundle consumers.
+**Status:** Implemented in source (ARI-05 agent switch and ARI-08 Fullsend harness switch pending post-merge image repins; see their Rollout notes)
+**Applies to:** `components/agents/Containerfile.*`, `components/agents/install-tools.py`, `components/agents/assemble-rootfs.sh`, `components/agents/locks/*`, `.fullsend/harness/*.yaml` (sandbox `image:` and `env.sandbox` for harnesses that run in `agent-runtime`), `renovate.json`, `.tekton/hypershell-agent-runtime*-*.yaml`, `.hypershell/agents`, `.hypershell/base/platform/sandbox-template.yaml`, the api-server generation and integration-test targets reached by the `agent-runtime` sandbox, release bundle publisher and GitOps bundle consumers.
 
 ## ARI-01 -- Two runtime profiles
 
@@ -202,3 +202,92 @@ end-to-end suite. The agent SHALL NOT run e2e locally and SHALL NOT report e2e a
 passing from a run it did not perform. It SHALL push its branch and treat the pull
 request's CI e2e jobs as the e2e gate, per
 [`e2e-testing.spec.md`](./e2e-testing.spec.md) (`E2E-CORE-51`).
+
+## ARI-08 -- Full image as a Fullsend sandbox
+
+The full `agent-runtime` image SHALL also be a valid Fullsend harness sandbox, so
+Fullsend code agents (`.fullsend/harness/*.yaml`, hosted runs and `make
+fullsend`) get the ARI-01 toolchain instead of the narrower `fullsend-sandbox`
+image. This extends `agent-runtime`; it SHALL NOT add a new image or Konflux
+component. The `agent-runtime-slim` image is unchanged.
+
+### Requirement: AGT-IMG-01 -- Full agent-runtime image satisfies the Fullsend sandbox contract
+
+**Verification:** Test -- `components/agents/fullsend-sandbox-contract_test.sh`
+checks the image definition and locks; a local image build is inspected for the
+runtime checks.
+
+The full image SHALL provide what the Fullsend base policy
+(`.fullsend/policies/base.yaml`) and the Fullsend agents need, mirroring
+`components/agents/Containerfile.fullsend-sandbox`:
+
+- `supervisor` and `sandbox` users and groups in `/etc/passwd` and `/etc/group`.
+  The OpenShell supervisor resolves `run_as_user: sandbox` and `run_as_group:
+  sandbox` by name and sets `HOME` from the `sandbox` entry, which SHALL be
+  `/sandbox`.
+- `/sandbox/.claude.json` with completed onboarding and `/sandbox` workspace
+  trust, and `sandbox`-owned `/sandbox/.claude`, `/sandbox/.config`,
+  `/sandbox/.cache/go-build` and `/sandbox/go/pkg/mod`.
+- `/etc/openshell-tls/ca-bundle.pem`, pointing at the system TLS CA bundle until
+  OpenShell injects its proxy CA.
+- `tirith` (the Bash `PreToolUse` security-hook binary), `gitleaks`, `fd`,
+  `shellcheck`, and the Python `pre-commit`, `gitlint` and `jsonschema` packages
+  importable by `/usr/local/bin/python3 -I`.
+
+Each addition SHALL follow ARI-02 and `konflux-enterprise-contract-conformance.spec.md`
+(`CICD-ECC-02`): `gitleaks` SHALL be built from the pinned
+`components/agents/tools/gitleaks` module through Hermeto; `tirith`, `fd` and
+`shellcheck` (prebuilt non-Go binaries) SHALL be SHA-256-locked per architecture
+in `components/agents/locks/full-tools-*.json`; the Python packages and their
+complete dependency closure SHALL be SHA-256-locked wheels per architecture in
+`components/agents/locks/full-python-*.json`, installed by pip with no index, no
+dependency resolution and no source build.
+
+The HyperShell platform contract SHALL be unchanged: the image default user stays
+`agent` (UID 10001, group 0) with `HOME=/home/agent`, and `/home/agent` and
+`/sandbox` stay mode 1777. Because the image environment points Go, Cargo, npm,
+pnpm and XDG caches at `/home/agent`, which the Fullsend base policy does not
+grant, every Fullsend harness that runs in this image SHALL set those locations
+under `/sandbox` in `env.sandbox` (`GOPATH`, `GOMODCACHE`, `GOCACHE`,
+`XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `CARGO_HOME`, `npm_config_cache`,
+`npm_config_prefix`, `pnpm_config_store_dir`).
+
+The `agent-runtime` push pipeline SHALL stamp a floating `main` tag on every push
+build, and Renovate SHALL keep a `.fullsend/harness/*.yaml` digest pin of
+`quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main`
+current from that tag, as it does for `fullsend-sandbox`.
+
+#### Scenario: AGT-IMG-01.01 -- The Fullsend sandbox user resolves with a /sandbox home
+
+- GIVEN the full `agent-runtime` image
+- WHEN the Fullsend base policy starts the agent as user and group `sandbox`
+- THEN `/etc/passwd` and `/etc/group` SHALL contain `sandbox` and `supervisor` entries
+- AND the `sandbox` home SHALL be `/sandbox`, with `/sandbox/.claude.json` and the `/sandbox` cache directories owned by `sandbox`
+
+#### Scenario: AGT-IMG-01.02 -- Fullsend hook and agent tools are present and locked
+
+- GIVEN the full `agent-runtime` image built for amd64 or arm64
+- WHEN a Fullsend Bash hook or agent runs `tirith`, `gitleaks`, `fd`, `shellcheck` or `pre-commit`, or runs `python3 -I -c "import jsonschema"`
+- THEN each SHALL succeed
+- AND each downloaded input SHALL come from a SHA-256-locked entry for that architecture, and `gitleaks` SHALL be built from its pinned tool module
+
+#### Scenario: AGT-IMG-01.03 -- The HyperShell platform user is unaffected
+
+- GIVEN the full `agent-runtime` image
+- WHEN it runs with its default user
+- THEN the user SHALL be UID 10001, group 0, with `HOME=/home/agent`
+- AND `/home/agent` and `/sandbox` SHALL be mode 1777
+
+#### Scenario: AGT-IMG-01.04 -- Fullsend harnesses in this image keep caches under /sandbox
+
+- GIVEN a `.fullsend/harness/*.yaml` that runs in the full `agent-runtime` image
+- WHEN the harness is loaded
+- THEN its `env.sandbox` SHALL set `GOPATH`, `GOMODCACHE`, `GOCACHE`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `CARGO_HOME`, `npm_config_cache`, `npm_config_prefix` and `pnpm_config_store_dir` under `/sandbox`
+
+**Rollout.** The harness image switch is a follow-up. A digest that contains this
+contract exists only after the `main` push pipeline builds it, so
+`code-implementation` and `update-openshell` keep the `fullsend-sandbox` image
+until a follow-up change repins their `image:` to
+`quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main@<digest>`,
+where `<digest>` is the first `main`-tagged index built with this contract.
+Renovate keeps the pin current after that.

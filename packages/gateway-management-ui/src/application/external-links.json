@@ -3,6 +3,7 @@
   "enmaasDocs": "https://source.redhat.com/departments/products_and_global_engineering/workload_management/enmaas",
   "hyperShellReleases": "https://github.com/openshift-online/hypershell/releases",
   "hyperShellRepository": "https://github.com/openshift-online/hypershell/",
+  "hyperShellApiUrlPlaceholder": "https://hypershell-api.local",
   "localInferenceEndpoint": "https://inference.local",
   "openShellDocs": "https://docs.nvidia.com/openshell/about/overview",
   "openShellInstallerScript": "https://raw.githubusercontent.com/openshift-online/hypershell/main/scripts/install-openshell.sh",
