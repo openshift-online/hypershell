@@ -104,3 +104,50 @@ func TestBackfillLoop_WaitsForReadyAndRunsAtStart(t *testing.T) {
 	cancel()
 	<-stopped
 }
+
+// A rate-limited lookup stops the run, so the backfill does not spend more
+// of the shared forge quota.
+// Verifies: PLAT-CITT-04
+func TestBackfill_StopsOnRateLimit(t *testing.T) {
+	store := &fakeStore{rows: []BackfillRow{
+		{Kind: "CITrust", ID: "t1", Forge: "github", Subject: cisubject.Subject{Repository: ptr("a/limited")}},
+		{Kind: "CITrust", ID: "t2", Forge: "github", Subject: cisubject.Subject{Repository: ptr("a/ok")}},
+	}}
+	resolver := mapResolver{"a/limited": &UnavailableError{Key: "subject.repository", Detail: "429", RateLimited: true}}
+	recorded, err := Backfill(context.Background(), store, resolver)
+	if recorded != 0 || len(store.recorded) != 0 {
+		t.Fatalf("the run continued after a rate limit: recorded %d", recorded)
+	}
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("error = %v, want the rate limit reported", err)
+	}
+}
+
+type lockingStore struct {
+	fakeStore
+	free     bool
+	unlocked bool
+}
+
+func (s *lockingStore) TryLock(context.Context) (func(), bool, error) {
+	if !s.free {
+		return nil, false, nil
+	}
+	return func() { s.unlocked = true }, true, nil
+}
+
+// Only the replica that holds the advisory lock runs the backfill.
+// Verifies: PLAT-CITT-04
+func TestBackfill_RunsOnlyWithTheLock(t *testing.T) {
+	rows := []BackfillRow{{Kind: "CITrust", ID: "t1", Forge: "github", Subject: cisubject.Subject{Repository: ptr("a/ok")}}}
+	held := &lockingStore{fakeStore: fakeStore{rows: rows}}
+	runBackfillOnce(context.Background(), held, mapResolver{})
+	if len(held.recorded) != 0 {
+		t.Fatal("the backfill ran while another replica held the lock")
+	}
+	free := &lockingStore{fakeStore: fakeStore{rows: rows}, free: true}
+	runBackfillOnce(context.Background(), free, mapResolver{})
+	if len(free.recorded) != 1 || !free.unlocked {
+		t.Fatalf("recorded %d, unlocked %v", len(free.recorded), free.unlocked)
+	}
+}

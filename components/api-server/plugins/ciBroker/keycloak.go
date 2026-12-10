@@ -41,7 +41,7 @@ func (k *keycloakClient) Token(ctx context.Context, form url.Values) (TokenRespo
 		// The error names the endpoint only; the form is never included.
 		return TokenResponse{}, fmt.Errorf("token request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTokenResponseBytes))
 	if err != nil {
 		return TokenResponse{}, fmt.Errorf("reading token response: %w", err)

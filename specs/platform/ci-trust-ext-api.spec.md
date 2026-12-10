@@ -769,10 +769,10 @@ object with these fields:
 
 | Field | Type | Required | Rule |
 | --- | --- | --- | --- |
-| `provider` | string | Yes | The `name` of a `CIProvider` (PLAT-DATA-24) |
+| `provider` | string | Yes | The `name` of a `CIProvider` (PLAT-DATA-24), at most 256 bytes |
 | `subject_token` | string | Yes | The CI run's native OIDC token (a JWT), at most 16 KiB |
-| `audience` | string | Yes | `hypershell-api` for a management token, the ID of a `Gateway` for a token on that gateway, or `hypershell-sdlc-telemetry` for the SDLC telemetry ingest |
-| `service_account` | string | No | The `name` of an imported PlatformServiceAccount to act as (PLAT-PSA-25) |
+| `audience` | string | Yes | `hypershell-api` for a management token, the ID of a `Gateway` for a token on that gateway, or `hypershell-sdlc-telemetry` for the SDLC telemetry ingest; at most 256 bytes |
+| `service_account` | string | No | The `name` of an imported PlatformServiceAccount to act as (PLAT-PSA-25), at most 256 bytes |
 
 The endpoint SHALL NOT require a HyperShell bearer token: the CI token in the body
 is the caller's only credential (`security/rbac-enforcement.spec.md`, SEC-RBAC-11).
@@ -780,7 +780,8 @@ The API server SHALL first apply the availability rules of PLAT-CITR-19: while t
 broker is disabled, it SHALL return `503 Service Unavailable` with the code
 `ci_broker_unavailable` for every request, before it reads the body. It SHALL then
 return `400 Bad Request` with the code `ci_token_request_invalid` for a body that is not
-such an object, lacks a required field, or has another field.
+such an object, lacks a required field, has a field longer than its limit, or has
+another field.
 
 For a valid request the API server SHALL:
 
@@ -825,10 +826,19 @@ For a valid request the API server SHALL:
    `Cache-Control: no-store` and `Pragma: no-cache`.
 5. **Report a Keycloak failure** as `502 Bad Gateway` with the code
    `ci_exchange_failed`, with no token. A failed Kubernetes TokenRequest on the
-   PlatformServiceAccount path (PLAT-PSA-25) SHALL get the same response.
+   PlatformServiceAccount path (PLAT-PSA-25), a provider JWKS that the broker cannot
+   fetch, and a failed read of the broker's own database SHALL get the same
+   response; none of them SHALL be reported as `403 ci_token_rejected`.
 
 The API server SHALL cache each `CIProvider`'s JWKS and SHALL fetch it again at most
-once every 60 seconds per provider when a token names an unknown key ID. The CI token
+once every 60 seconds per provider when a token names an unknown key ID. It SHALL
+fetch the JWKS only over `https`, SHALL NOT follow a redirect, and SHALL bound each
+fetch with its own timeout that does not end when the caller disconnects. It SHALL
+refetch a key set older than 15 minutes, SHALL wait at least 5 seconds after a failed
+fetch before it tries again, and SHALL keep using the last fetched key set for at most
+one hour while fetches fail. It SHALL ignore an RSA key shorter than 2048 bits, and
+SHALL refuse a token whose `alg` differs from the `alg` of the matching JWK when the
+JWK sets one. The CI token
 and the issued access token SHALL NOT enter the database, an event, a log, a metric
 label, or a trace attribute.
 
@@ -900,7 +910,7 @@ The `reason` SHALL be one of these values:
 | --- | --- |
 | `denied` | `unknown_provider`, `malformed_token`, `signature`, `issuer`, `audience` (the CI token's `aud`), `expired`, `account_unknown`, `account_not_imported`, `account_disabled`, `identity_not_ready`, `trust_not_ready` (the only trusts that match are not Ready), `subject_ids_missing` (the name keys of a matcher match, and it has no recorded IDs), `immutable_id_mismatch` (the name keys of a matcher match, and its recorded IDs do not), `no_match` (the name keys of no matcher match), `audience_not_allowed` (the requested `audience` is not allowed on the path), `no_gateway_role`, `telemetry_not_allowed` |
 | `invalid` | `request_invalid` |
-| `failed` | `keycloak_error`, `service_account_token_error` (the Kubernetes TokenRequest of PLAT-PSA-25 failed) |
+| `failed` | `keycloak_error`, `service_account_token_error` (the Kubernetes TokenRequest of PLAT-PSA-25 failed), `jwks_unavailable` (the provider's JWKS could not be fetched and no usable key set is cached), `store_error` (the broker could not read the API server database) |
 | `unavailable` | `broker_disabled` (every request, PLAT-CITR-19), `account_path_disabled` (a request that names an account while `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE` is unset) |
 
 When more than one `denied` reason applies, the fact SHALL carry the first one in the
@@ -909,8 +919,9 @@ Kubernetes service-account token, or a client assertion. The internal `reason` S
 be returned to the caller (PLAT-CITR-17).
 
 The API server SHALL expose the counter `hypershell_ci_token_exchange_total` with the
-labels `outcome` and `provider`, with the same values as the fact (`provider` is empty
-when the fact has none), and `path`, with the values of the fact. It SHALL NOT use the
+labels `outcome`, `provider`, and `path`. `outcome` and `path` SHALL have the values
+of the fact. `provider` SHALL be the requested name only when it names an existing
+`CIProvider`, and empty otherwise, so that a caller cannot add label values. It SHALL NOT use the
 repository, the gateway, the account, or the reason as a metric label.
 
 #### Scenario: PLAT-CITR-18.01 -- Denied request is recorded without the token
@@ -934,6 +945,14 @@ repository, the gateway, the account, or the reason as a metric label.
 - WHEN any request is posted to it
 - THEN the decision SHALL have `outcome` `unavailable`, `path` `none`, and `reason` `broker_disabled`
 - AND `hypershell_ci_token_exchange_total{outcome="unavailable",path="none"}` SHALL increase by one
+
+#### Scenario: PLAT-CITR-18.04 -- Unreachable JWKS is a failure, not a denial
+
+- GIVEN a `CIProvider` whose `jwks_url` cannot be fetched and whose key set the broker has not cached
+- WHEN a CI run posts a token that names that provider
+- THEN the broker SHALL return `502 Bad Gateway` with `ci_exchange_failed`
+- AND the decision SHALL have `outcome` `failed` and `reason` `jwks_unavailable`
+- AND the API server log SHALL contain the fetch error without the CI token
 
 ---
 

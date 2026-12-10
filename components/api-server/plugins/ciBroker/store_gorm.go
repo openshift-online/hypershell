@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// maxTrusts and maxCredentials bound every read (STD-API-01).
+// maxTrusts and maxCredentials bound every query (STD-API-01).
 const (
 	maxTrusts      = 500
 	maxCredentials = 20
@@ -45,24 +45,33 @@ func (s *gormStore) ProviderByName(ctx context.Context, name string) (*Provider,
 }
 
 func (s *gormStore) CITrusts(ctx context.Context, providerID, gatewayID string) ([]Trust, error) {
-	q := s.session(ctx).Where("ci_provider_id = ? AND deleted_at IS NULL", providerID)
-	if gatewayID != "" {
-		q = q.Where("gateway_id = ?", gatewayID)
+	// Each query reads at most maxTrusts rows (STD-API-01). The broker reads
+	// every page, so a provider with more trusts than one page has no trust
+	// that the broker skips.
+	var out []Trust
+	lastID := ""
+	for {
+		q := s.session(ctx).Where("ci_provider_id = ? AND deleted_at IS NULL AND id > ?", providerID, lastID)
+		if gatewayID != "" {
+			q = q.Where("gateway_id = ?", gatewayID)
+		}
+		var rows []ciTrusts.CITrust
+		if err := q.Order("id").Limit(maxTrusts).Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("listing CI trusts: %w", err)
+		}
+		for i := range rows {
+			t := &rows[i]
+			out = append(out, Trust{
+				ID: t.ID, GatewayID: t.GatewayID, Subject: t.Subject(), IDs: t.SubjectIDs,
+				Realized: t.StatusExchangeEndpoint != nil && *t.StatusExchangeEndpoint != "" &&
+					t.StatusWorkspace != nil && *t.StatusWorkspace != "",
+			})
+		}
+		if len(rows) < maxTrusts {
+			return out, nil
+		}
+		lastID = rows[len(rows)-1].ID
 	}
-	var rows []ciTrusts.CITrust
-	if err := q.Order("id").Limit(maxTrusts).Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("listing CI trusts: %w", err)
-	}
-	out := make([]Trust, 0, len(rows))
-	for i := range rows {
-		t := &rows[i]
-		out = append(out, Trust{
-			ID: t.ID, GatewayID: t.GatewayID, Subject: t.Subject(), IDs: t.SubjectIDs,
-			Realized: t.StatusExchangeEndpoint != nil && *t.StatusExchangeEndpoint != "" &&
-				t.StatusWorkspace != nil && *t.StatusWorkspace != "",
-		})
-	}
-	return out, nil
 }
 
 func (s *gormStore) AccountByName(ctx context.Context, name string) (*Account, error) {

@@ -51,6 +51,18 @@ var ErrNotFound = errors.New("not found on the forge")
 // Unavailable or Unavailable.
 var ErrUnavailable = errors.New("forge unavailable")
 
+// ErrRateLimited is matched by an UnavailableError of a lookup that the
+// forge rate-limited. The backfill stops its run on it.
+var ErrRateLimited = errors.New("forge rate limit")
+
+// GitHubTokenHint names the setting that lets private GitHub repositories
+// resolve. It is added to a GitHub not-found error of an anonymous lookup.
+const GitHubTokenHint = "a private GitHub repository resolves only when HYPERSHELL_FORGE_GITHUB_TOKEN_FILE is set"
+
+// GitLabPrivateHint is added to a GitLab not-found error: GitLab lookups are
+// anonymous.
+const GitLabPrivateHint = "GitLab lookups are anonymous, so a private GitLab project does not resolve"
+
 // NotFoundError reports a refused lookup. Key is the subject key that names
 // the repository or project ("subject.repository" or "subject.project_path").
 type NotFoundError struct {
@@ -71,6 +83,8 @@ func (e *NotFoundError) Unwrap() error { return ErrNotFound }
 type UnavailableError struct {
 	Key    string
 	Detail string
+	// RateLimited is true when the forge rate-limited the lookup.
+	RateLimited bool
 }
 
 func (e *UnavailableError) Error() string {
@@ -79,6 +93,9 @@ func (e *UnavailableError) Error() string {
 
 // Unwrap makes errors.Is(err, ErrUnavailable) true.
 func (e *UnavailableError) Unwrap() error { return ErrUnavailable }
+
+// Is makes errors.Is(err, ErrRateLimited) true for a rate-limited lookup.
+func (e *UnavailableError) Is(target error) bool { return target == ErrRateLimited && e.RateLimited }
 
 // Resolver resolves the immutable forge IDs of a subject matcher. forge is
 // the CIProvider forge and issuer the CIProvider issuer URL.
@@ -273,9 +290,19 @@ func (r *HTTPResolver) get(ctx context.Context, endpoint, token, key, value stri
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		return &NotFoundError{Key: key, Value: value, Detail: "the forge answered with a redirect; the repository may have been renamed"}
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
-		return &NotFoundError{Key: key, Value: value, Detail: "the forge does not report it"}
+		detail := "the forge does not report it"
+		switch {
+		case key == keyRepository && token == "":
+			detail += "; " + GitHubTokenHint
+		case key == keyProjectPath:
+			detail += "; " + GitLabPrivateHint
+		}
+		return &NotFoundError{Key: key, Value: value, Detail: detail}
 	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		return &UnavailableError{Key: key, Detail: "the forge rate-limited or refused the request (HTTP " + strconv.Itoa(resp.StatusCode) + ")"}
+		limited := resp.StatusCode == http.StatusTooManyRequests ||
+			resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
+		return &UnavailableError{Key: key, RateLimited: limited,
+			Detail: "the forge rate-limited or refused the request (HTTP " + strconv.Itoa(resp.StatusCode) + ")"}
 	case resp.StatusCode == http.StatusUnauthorized:
 		return &UnavailableError{Key: key, Detail: "the forge refused the lookup credentials (HTTP 401)"}
 	case resp.StatusCode >= 500:

@@ -78,7 +78,7 @@ func newTestKeys(t *testing.T) *testKeys {
 	jwks := fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"k1","use":"sig","alg":"RS256","n":%q,"e":%q}]}`,
 		base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
 		base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()))
-	k.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	k.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		k.mu.Lock()
 		k.fetches++
 		k.mu.Unlock()
@@ -289,7 +289,7 @@ func newHarness(t *testing.T) *harness {
 		ReadFile:        func(string) ([]byte, error) { return []byte(h.assert + "\n"), nil },
 	}
 	logger := slog.New(slog.NewJSONHandler(h.logs, nil))
-	h.handler = &Handler{Broker: h.broker, Probe: FanOut{h.probe, LogProbe{Logger: logger}, metrics}}
+	h.handler = &Handler{Broker: h.broker, Probe: FanOut{h.probe, LogProbe{Logger: logger}, metrics}, Logger: logger}
 	return h
 }
 
@@ -622,6 +622,10 @@ func TestExchangeFailures(t *testing.T) {
 		if f := h.lastFact(); f.Outcome != outcomeFailed || f.Reason != reasonSATokenError || f.MatchedID != testAccountID {
 			t.Fatalf("fact = %+v", f)
 		}
+		// The underlying error is logged once, never discarded.
+		if logs := h.logs.String(); strings.Count(logs, "CI token broker request failed") != 1 || !strings.Contains(logs, "forbidden") {
+			t.Fatalf("logs do not carry the TokenRequest error once: %s", logs)
+		}
 	})
 	for _, path := range []string{pathCITrust, pathServiceAccount} {
 		t.Run("Keycloak fails on "+path, func(t *testing.T) {
@@ -640,8 +644,57 @@ func TestExchangeFailures(t *testing.T) {
 			if f := h.lastFact(); f.Outcome != outcomeFailed || f.Reason != reasonKeycloakError || f.MatchedKind == "" {
 				t.Fatalf("fact = %+v", f)
 			}
+			if logs := h.logs.String(); !strings.Contains(logs, "invalid_grant") || strings.Contains(logs, h.token(githubClaims())) {
+				t.Fatalf("logs do not carry the Keycloak error, or carry the token: %s", logs)
+			}
 		})
 	}
+}
+
+// failingStore fails every provider lookup.
+type failingStore struct{ *fakeStore }
+
+func (failingStore) ProviderByName(context.Context, string) (*Provider, error) {
+	return nil, errors.New("connection reset by peer")
+}
+
+// PLAT-CITR-17, PLAT-CITR-18.04: an unreachable JWKS and a failed database
+// read answer 502 ci_exchange_failed, never 403, and log their error.
+func TestBrokerDependencyFailures(t *testing.T) {
+	const failedBody = `{"kind":"Error","code":"ci_exchange_failed","reason":"The token exchange failed."}` + "\n"
+	check := func(t *testing.T, h *harness, reason, logged string) {
+		t.Helper()
+		tok := h.token(githubClaims())
+		rec := h.post(reqBody("github-actions", tok, "gw-1", ""))
+		if rec.Code != http.StatusBadGateway || rec.Body.String() != failedBody {
+			t.Fatalf("status = %d, body %q", rec.Code, rec.Body)
+		}
+		if f := h.lastFact(); f.Outcome != outcomeFailed || f.Reason != reason {
+			t.Fatalf("fact = %+v", f)
+		}
+		if len(h.keycloak.forms) != 0 {
+			t.Fatal("keycloak was called")
+		}
+		logs := h.logs.String()
+		if !strings.Contains(logs, logged) || strings.Contains(logs, tok) {
+			t.Fatalf("logs do not carry %q, or carry the token: %s", logged, logs)
+		}
+	}
+	t.Run("JWKS unavailable", func(t *testing.T) {
+		h := newHarness(t)
+		down := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		defer down.Close()
+		h.store.providers["github-actions"].JWKSURL = down.URL
+		h.broker.Verifier = NewVerifier(down.Client(), func() time.Time { return testNow })
+		check(t, h, reasonJWKSUnavailable, "503")
+	})
+	t.Run("store error", func(t *testing.T) {
+		h := newHarness(t)
+		h.broker.Store = failingStore{h.store}
+		check(t, h, reasonStoreError, "connection reset by peer")
+	})
 }
 
 // PLAT-CITR-19.01, PLAT-CITR-18.03: a disabled broker answers 503 before it
@@ -709,19 +762,23 @@ func TestAccountPathDisabled(t *testing.T) {
 // PLAT-CITR-17: invalid bodies are 400 ci_token_request_invalid, path none.
 func TestInvalidRequests(t *testing.T) {
 	big := strings.Repeat("a", maxSubjectTokenBytes+1)
+	long := strings.Repeat("a", maxNameBytes+1)
 	for name, body := range map[string]string{
-		"array":            `[]`,
-		"string":           `"x"`,
-		"not JSON":         `provider=github`,
-		"empty":            ``,
-		"missing provider": `{"subject_token":"t","audience":"gw-1"}`,
-		"missing token":    `{"provider":"github-actions","audience":"gw-1"}`,
-		"missing audience": `{"provider":"github-actions","subject_token":"t"}`,
-		"unknown field":    `{"provider":"github-actions","subject_token":"t","audience":"gw-1","scope":"x"}`,
-		"wrong type":       `{"provider":"github-actions","subject_token":1,"audience":"gw-1"}`,
-		"token too large":  `{"provider":"github-actions","subject_token":"` + big + `","audience":"gw-1"}`,
-		"trailing data":    `{"provider":"github-actions","subject_token":"t","audience":"gw-1"}{}`,
-		"empty account":    `{"provider":"github-actions","subject_token":"t","audience":"gw-1","service_account":""}`,
+		"array":             `[]`,
+		"string":            `"x"`,
+		"not JSON":          `provider=github`,
+		"empty":             ``,
+		"missing provider":  `{"subject_token":"t","audience":"gw-1"}`,
+		"missing token":     `{"provider":"github-actions","audience":"gw-1"}`,
+		"missing audience":  `{"provider":"github-actions","subject_token":"t"}`,
+		"unknown field":     `{"provider":"github-actions","subject_token":"t","audience":"gw-1","scope":"x"}`,
+		"wrong type":        `{"provider":"github-actions","subject_token":1,"audience":"gw-1"}`,
+		"token too large":   `{"provider":"github-actions","subject_token":"` + big + `","audience":"gw-1"}`,
+		"trailing data":     `{"provider":"github-actions","subject_token":"t","audience":"gw-1"}{}`,
+		"empty account":     `{"provider":"github-actions","subject_token":"t","audience":"gw-1","service_account":""}`,
+		"provider too long": `{"provider":"` + long + `","subject_token":"t","audience":"gw-1"}`,
+		"audience too long": `{"provider":"github-actions","subject_token":"t","audience":"` + long + `"}`,
+		"account too long":  `{"provider":"github-actions","subject_token":"t","audience":"gw-1","service_account":"` + long + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)

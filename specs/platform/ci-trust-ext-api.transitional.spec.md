@@ -222,7 +222,11 @@ SHALL:
 - when the lookup fails, log the record ID and the reason, with no token, and try the
   matcher again on the next pass.
 
-One pass SHALL make at most one forge request for each such matcher. A matcher that the
+One pass SHALL make at most one forge request for each such matcher. Only one API
+server replica SHALL run a pass at a time; a replica that finds a pass already running
+SHALL skip its own. When the forge rate-limits a lookup, the pass SHALL stop and leave
+the remaining matchers to the next pass, so that it does not spend more of the shared
+quota. A matcher that the
 forge does not report stays without IDs, and the broker does not match it, until its
 owner changes or deletes it.
 

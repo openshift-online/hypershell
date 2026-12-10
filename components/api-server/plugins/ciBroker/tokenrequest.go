@@ -91,7 +91,7 @@ func (c *tokenRequestClient) CreateToken(ctx context.Context, namespace, name st
 	if err != nil {
 		return "", fmt.Errorf("TokenRequest failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return "", fmt.Errorf("reading TokenRequest response: %w", err)

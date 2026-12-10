@@ -144,6 +144,9 @@ func TestResolveGitHub(t *testing.T) {
 			if strings.Contains(err.Error(), "ghs_secret") {
 				t.Fatal("error carries the token")
 			}
+			if strings.Contains(err.Error(), GitHubTokenHint) {
+				t.Fatalf("error %q carries the token hint although a token is set", err)
+			}
 		})
 	}
 }
@@ -159,6 +162,47 @@ func TestResolveGitHubAnonymous(t *testing.T) {
 	ids, err := New(Settings{GitHubAPIURL: srv.URL}, nil).Resolve(context.Background(), "github", "", cisubject.Subject{Repository: ptr("a/b")})
 	if err != nil || ids != (cisubject.IDs{RepositoryID: "7", RepositoryOwnerID: "8"}) {
 		t.Fatalf("ids=%+v err=%v", ids, err)
+	}
+}
+
+func TestResolveGitHubHintsAndRateLimits(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/a/private":
+			w.WriteHeader(http.StatusNotFound)
+		case "/repos/a/exhausted":
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+		case "/repos/a/secondary":
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusForbidden)
+		case "/repos/a/many":
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "/repos/a/denied":
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	r := New(Settings{GitHubAPIURL: srv.URL}, nil)
+	_, err := r.Resolve(context.Background(), "github", "", cisubject.Subject{Repository: ptr("a/private")})
+	if !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), GitHubTokenHint) {
+		t.Fatalf("anonymous not found: error = %v, want ErrNotFound with the token hint", err)
+	}
+	for _, tt := range []struct {
+		repo    string
+		limited bool
+	}{
+		{"a/exhausted", true},
+		{"a/secondary", true},
+		{"a/many", true},
+		{"a/denied", false},
+	} {
+		t.Run(tt.repo, func(t *testing.T) {
+			_, err := r.Resolve(context.Background(), "github", "", cisubject.Subject{Repository: ptr(tt.repo)})
+			if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrRateLimited) != tt.limited {
+				t.Fatalf("error = %v, want ErrUnavailable with rate limited = %v", err, tt.limited)
+			}
+		})
 	}
 }
 
@@ -231,6 +275,9 @@ func TestResolveGitLab(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), "subject.project_path") {
 				t.Fatalf("error %q does not name subject.project_path", err)
+			}
+			if tt.path == "group/gone" && !strings.Contains(err.Error(), GitLabPrivateHint) {
+				t.Fatalf("error %q does not carry the GitLab private project hint", err)
 			}
 		})
 	}

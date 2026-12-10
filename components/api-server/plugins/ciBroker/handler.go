@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 )
 
@@ -13,6 +14,9 @@ const Route = "/ci/token"
 
 const (
 	maxSubjectTokenBytes = 16 * 1024
+	// maxNameBytes bounds provider, audience, and service_account. These
+	// values reach the decision log, so an oversized value is refused.
+	maxNameBytes = 256
 	// maxBodyBytes bounds the read; a body that contains a 16 KiB token
 	// and the other fields is far below it.
 	maxBodyBytes = 64 * 1024
@@ -46,6 +50,9 @@ var outcomeStatus = map[string]int{
 type Handler struct {
 	Broker *Broker
 	Probe  Probe
+	// Logger records the underlying error of a failed request. Nil uses
+	// slog.Default().
+	Logger *slog.Logger
 }
 
 // ServeHTTP publishes exactly one decision fact for each request
@@ -66,6 +73,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.Probe != nil {
 		h.Probe.Decision(r.Context(), result.Fact)
+	}
+	if result.Err != nil {
+		// The decision fact carries only the reason category. Log the cause
+		// once so that operators can find it. Broker errors never carry a
+		// token (see Result.Err).
+		logger := h.Logger
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.WarnContext(r.Context(), "CI token broker request failed",
+			"outcome", result.Fact.Outcome, "path", result.Fact.Path,
+			"reason", result.Fact.Reason, "error", result.Err.Error())
 	}
 	writeResult(w, result, h.audience(result))
 }
@@ -130,14 +149,14 @@ func parseRequest(body io.Reader) (Request, bool) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Request{}, false
 	}
-	if raw.Provider == nil || *raw.Provider == "" ||
+	if raw.Provider == nil || *raw.Provider == "" || len(*raw.Provider) > maxNameBytes ||
 		raw.SubjectToken == nil || *raw.SubjectToken == "" || len(*raw.SubjectToken) > maxSubjectTokenBytes ||
-		raw.Audience == nil || *raw.Audience == "" {
+		raw.Audience == nil || *raw.Audience == "" || len(*raw.Audience) > maxNameBytes {
 		return Request{}, false
 	}
 	req := Request{Provider: *raw.Provider, SubjectToken: *raw.SubjectToken, Audience: *raw.Audience}
 	if raw.ServiceAccount != nil {
-		if *raw.ServiceAccount == "" {
+		if *raw.ServiceAccount == "" || len(*raw.ServiceAccount) > maxNameBytes {
 			return Request{}, false
 		}
 		req.ServiceAccount = *raw.ServiceAccount

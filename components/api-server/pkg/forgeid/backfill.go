@@ -27,6 +27,13 @@ type BackfillRow struct {
 	Subject      cisubject.Subject
 }
 
+// BackfillLocker is implemented by a store that can make one API server
+// replica run the backfill at a time. TryLock returns ok false, and no
+// error, when another replica holds the lock.
+type BackfillLocker interface {
+	TryLock(ctx context.Context) (unlock func(), ok bool, err error)
+}
+
 // BackfillStore reads the matchers without IDs and records resolved IDs.
 type BackfillStore interface {
 	// MissingIDs returns every stored github or gitlab matcher with no
@@ -61,6 +68,12 @@ func Backfill(ctx context.Context, store BackfillStore, resolver Resolver) (int,
 		if err != nil {
 			slog.WarnContext(ctx, "forge identity backfill: matcher not resolved", "kind", row.Kind, "id", row.ID, "error", err)
 			errs = append(errs, fmt.Errorf("%s %s: %w", row.Kind, row.ID, err))
+			if errors.Is(err, ErrRateLimited) {
+				// Each further lookup would also be refused and would use
+				// more of the shared quota. The next run continues.
+				errs = append(errs, errors.New("the forge rate-limited the backfill; the run stopped and the next run continues"))
+				break
+			}
 			continue
 		}
 		if err := store.RecordIDs(ctx, row, ids); err != nil {
@@ -101,6 +114,18 @@ func runBackfillLoop(ctx context.Context, store BackfillStore, resolver Resolver
 }
 
 func runBackfillOnce(ctx context.Context, store BackfillStore, resolver Resolver) {
+	if locker, ok := store.(BackfillLocker); ok {
+		unlock, locked, err := locker.TryLock(ctx)
+		if err != nil {
+			slog.WarnContext(ctx, "forge identity backfill: the run lock is not available; the run is skipped", "error", err)
+			return
+		}
+		if !locked {
+			// Another replica runs the backfill now.
+			return
+		}
+		defer unlock()
+	}
 	recorded, err := Backfill(ctx, store, resolver)
 	if err != nil {
 		slog.WarnContext(ctx, "forge identity backfill finished with failures", "recorded", recorded, "error", err)

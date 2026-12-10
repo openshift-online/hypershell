@@ -67,9 +67,8 @@ const (
 	reasonSATokenError        = "service_account_token_error"
 	reasonBrokerDisabled      = "broker_disabled"
 	reasonAccountPathDisabled = "account_path_disabled"
-	// reasonStoreError is not in the PLAT-CITR-18 table: the broker could not
-	// read its own database. It is reported as a 502.
-	reasonStoreError = "store_error"
+	reasonStoreError          = "store_error"
+	reasonJWKSUnavailable     = "jwks_unavailable"
 )
 
 // Request is a valid broker request body (PLAT-CITR-17).
@@ -86,6 +85,9 @@ type Result struct {
 	Fact        Fact
 	AccessToken string
 	ExpiresIn   int64
+	// Err is the underlying error of a failed or unavailable request. It
+	// never carries a token; the handler logs it once with the decision.
+	Err error
 }
 
 // Broker is the application core of the CI token broker. It depends only on
@@ -130,7 +132,7 @@ func (b *Broker) Exchange(ctx context.Context, req Request) Result {
 
 	provider, err := b.Store.ProviderByName(ctx, req.Provider)
 	if err != nil {
-		return finish(fact, outcomeFailed, reasonStoreError)
+		return fail(fact, outcomeFailed, reasonStoreError, err)
 	}
 	if provider == nil {
 		return finish(fact, outcomeDenied, reasonUnknownProvider)
@@ -143,6 +145,12 @@ func (b *Broker) Exchange(ctx context.Context, req Request) Result {
 		if errors.As(err, &ve) {
 			return finish(fact, outcomeDenied, ve.reason)
 		}
+		var je *JWKSError
+		if errors.As(err, &je) {
+			return fail(fact, outcomeFailed, reasonJWKSUnavailable, err)
+		}
+		// A denial is not logged with its cause: any caller can cause one,
+		// and the fact's reason is enough.
 		return finish(fact, outcomeDenied, reasonSignature)
 	}
 	fact.Repository = repositoryClaim(provider.Forge, claims)
@@ -157,6 +165,13 @@ func finish(fact Fact, outcome, reason string) Result {
 	fact.Outcome = outcome
 	fact.Reason = reason
 	return Result{Fact: fact}
+}
+
+// fail is finish with the underlying error, which is never discarded.
+func fail(fact Fact, outcome, reason string, err error) Result {
+	r := finish(fact, outcome, reason)
+	r.Err = err
+	return r
 }
 
 func repositoryClaim(forge string, claims map[string]any) string {
@@ -199,7 +214,7 @@ func (m matchReason) reason() string {
 func (b *Broker) exchangeCITrust(ctx context.Context, req Request, p *Provider, claims map[string]any, fact Fact) Result {
 	trusts, err := b.Store.CITrusts(ctx, p.ID, fact.GatewayID)
 	if err != nil {
-		return finish(fact, outcomeFailed, reasonStoreError)
+		return fail(fact, outcomeFailed, reasonStoreError, err)
 	}
 	var matched *Trust
 	var why matchReason
@@ -222,7 +237,7 @@ func (b *Broker) exchangeCITrust(ctx context.Context, req Request, p *Provider, 
 	}
 	exists, err := b.Store.GatewayExists(ctx, fact.GatewayID)
 	if err != nil {
-		return finish(fact, outcomeFailed, reasonStoreError)
+		return fail(fact, outcomeFailed, reasonStoreError, err)
 	}
 	if !exists {
 		return finish(fact, outcomeDenied, reasonAudienceNotAllowed)
@@ -239,7 +254,7 @@ func (b *Broker) exchangeCITrust(ctx context.Context, req Request, p *Provider, 
 	}
 	token, err := b.federationExchange(ctx, form)
 	if err != nil {
-		return finish(fact, outcomeFailed, reasonKeycloakError)
+		return fail(fact, outcomeFailed, reasonKeycloakError, err)
 	}
 	fact.Outcome = outcomeAllowed
 	return Result{Fact: fact, AccessToken: token.AccessToken, ExpiresIn: token.ExpiresIn}
@@ -293,7 +308,7 @@ func (b *Broker) readAssertion() (string, error) {
 func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, claims map[string]any, fact Fact) Result {
 	account, err := b.Store.AccountByName(ctx, req.ServiceAccount)
 	if err != nil {
-		return finish(fact, outcomeFailed, reasonStoreError)
+		return fail(fact, outcomeFailed, reasonStoreError, err)
 	}
 	switch {
 	case account == nil:
@@ -335,7 +350,7 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 	default:
 		exists, err := b.Store.GatewayExists(ctx, fact.GatewayID)
 		if err != nil {
-			return finish(fact, outcomeFailed, reasonStoreError)
+			return fail(fact, outcomeFailed, reasonStoreError, err)
 		}
 		if !exists {
 			return finish(fact, outcomeDenied, reasonAudienceNotAllowed)
@@ -343,7 +358,7 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 		hasRole := false
 		if account.UserID != "" {
 			if hasRole, err = b.Store.UserHasGatewayRole(ctx, account.UserID, fact.GatewayID); err != nil {
-				return finish(fact, outcomeFailed, reasonStoreError)
+				return fail(fact, outcomeFailed, reasonStoreError, err)
 			}
 		}
 		if !hasRole {
@@ -354,12 +369,16 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 
 	fact.MatchedKind, fact.MatchedID = matchedAccount, account.ID
 	if b.ServiceAccounts == nil {
-		return finish(fact, outcomeFailed, reasonSATokenError)
+		return fail(fact, outcomeFailed, reasonSATokenError,
+			errors.New("the Kubernetes TokenRequest client is not configured (the API server is not running in a cluster)"))
 	}
 	saToken, err := b.ServiceAccounts.CreateToken(ctx, b.Config.AccountNamespace,
 		ServiceAccountName(account.ID), []string{b.Config.Issuer}, serviceAccountTokenSecs)
-	if err != nil || saToken == "" {
-		return finish(fact, outcomeFailed, reasonSATokenError)
+	if err == nil && saToken == "" {
+		err = errors.New("TokenRequest returned an empty token")
+	}
+	if err != nil {
+		return fail(fact, outcomeFailed, reasonSATokenError, err)
 	}
 	token, err := b.Keycloak.Token(ctx, url.Values{
 		"grant_type":            {grantClientCredentials},
@@ -369,7 +388,7 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 		"scope":                 {scope},
 	})
 	if err != nil {
-		return finish(fact, outcomeFailed, reasonKeycloakError)
+		return fail(fact, outcomeFailed, reasonKeycloakError, err)
 	}
 	// PLAT-PSA-25: a telemetry token must carry exactly the requested audience.
 	if fact.AudienceKind == kindTelemetry && !exactAudience(token.AccessToken, AudienceTelemetry) {
