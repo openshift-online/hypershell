@@ -32,7 +32,7 @@ an appearance.
 | `danger` | `error`, `failed` | `ExclamationCircleIcon` | `danger` | `--pf-t--global--icon--color--status--danger--default` | `.pf-v6-c-icon__content.pf-m-danger` |
 | `pending` | `pending` | `PendingIcon` | `info` | `--pf-t--global--icon--color--status--info--default` | `.pf-v6-c-icon__content.pf-m-info` |
 | `progress` | `provisioning`, `reconciling`, `revoking`, `deleting`, `updating` | PatternFly `Spinner` | none | PatternFly spinner token set | `.pf-v6-c-spinner` |
-| `inactive` | `expired`, `revoked` | `BanIcon` | none | wrapper subtle text color | no status modifier |
+| `inactive` | `expired`, `revoked`, `disabled` | `BanIcon` | none | wrapper subtle text color | no status modifier |
 | `unknown` | any unrecognized value | `UnknownIcon` | none | wrapper subtle text color | no status modifier |
 
 `inactive` and `unknown` use the shared wrapper's `.unknown` source class, which
@@ -134,6 +134,16 @@ mean `Save`, and `ExclamationTriangleIcon` does not mean `Cancel`.
 - Map unknown or inactive values to success.
 - Reuse a semantic icon for a different meaning.
 - Hardcode PatternFly class names in application markup.
+
+## Resource-specific status words
+
+A resource API can use a shared status word with a different meaning. Map it
+to the right appearance in that resource's single status mapping before it
+reaches the shared component, and record the mapping in the owning spec. For
+example, a platform service account's `degraded` only means that a disable or
+enable is still being applied, so it uses the `progress` appearance
+(`web-console/platform-service-accounts.spec.md`, WEB-PSA-07). Gateway
+`degraded` keeps the `warning` appearance.
 
 ## Related
 

@@ -131,6 +131,9 @@ rules:
 - id: "PE3"
   path: ".hypershell/agents/release-verification/SKILL.md"
   reason: "Read-only kubeconfig accepted as a documented skill input for Argo CD/kube verification - no agent credential access"
+- id: "PE3"
+  path: "skills/tooling/test-openshell-upgrade/SKILL.md"
+  reason: "Documents KUBECONFIG and a test-user login as inputs for a live upgrade test on a throwaway cluster; tells the agent to keep credentials out of the repo and replies - no credential harvesting"
 
 # PE3: Fullsend harnesses declare the credential env the fullsend RUNNER injects
 # per role (GH_TOKEN from the minted GitHub App token; GOOGLE_APPLICATION_CREDENTIALS
@@ -342,5 +345,16 @@ rules:
 - id: "E1"
   path: ".hypershell/execute-sdlc/hosted-keys.sh"
   reason: "Runner-side staging reads the site's public tenant_info cloud ID; secret values are written only to mode-0600 files and never transmitted or printed."
+
+# Retried keyless exchange shared by gateway creation and teardown (PR #1309).
+- id: "PE3"
+  path: ".hypershell/execute-sdlc/keyless-exchange.sh"
+  reason: "Workflow-side keyless exchange: mints the job's own GitHub OIDC token and exchanges it at the platform Keycloak; the access token is masked, written only to a mode-0600 file, and never printed or sent elsewhere."
+- id: "E1"
+  path: ".hypershell/execute-sdlc/keyless-exchange.sh"
+  reason: "Sends the job's own OIDC token only to GitHub's OIDC endpoint and the platform Keycloak token endpoint, both set by the workflow; no other destination and no repository data leave the runner."
+- id: "PE2"
+  path: ".hypershell/execute-sdlc/keyless-exchange.sh"
+  reason: "Obtaining a short-lived access token is the purpose of the keyless exchange; the token is masked, kept in a mode-0600 file, and grants only what the platform federation gives the workflow identity."
 
 fingerprints: []

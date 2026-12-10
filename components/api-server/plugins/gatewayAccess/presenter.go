@@ -22,6 +22,9 @@ type grantItemResponse struct {
 	// WorkspaceCreator reports the automation workspace creation grant
 	// (GTW-ACC-17).
 	WorkspaceCreator bool `json:"workspace_creator"`
+	// CanViewServiceAccount tells whether the caller may read the account;
+	// absent for people (GTW-ACC-03).
+	CanViewServiceAccount *bool `json:"can_view_service_account,omitempty"`
 }
 
 // ownedWorkspaceResponse is one workspace an automation identity created on the

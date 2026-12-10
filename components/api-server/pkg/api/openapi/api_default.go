@@ -36,7 +36,7 @@ func (r ApiAddPlatformServiceAccountOwnerRequest) Execute() (*PlatformServiceAcc
 /*
 AddPlatformServiceAccountOwner Add an owner
 
-Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
+Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409. An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -1981,7 +1981,7 @@ func (r ApiCreatePlatformServiceAccountRequest) Execute() (*PlatformServiceAccou
 /*
 CreatePlatformServiceAccount Create a platform service account
 
-Create the account and its Keycloak client in one request. The client secret is returned once, in this response only.
+Create the account and its Keycloak client in one request. The client secret is returned once, in this response only. A body that contains the key federated_credentials, with any value including null or an empty array, is refused with 403 federated_credentials_import_only before authorization and before the rest of the body is validated (PLAT-PSA-24).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreatePlatformServiceAccountRequest
@@ -2060,6 +2060,17 @@ func (a *DefaultAPIService) CreatePlatformServiceAccountExecute(r ApiCreatePlatf
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -4150,7 +4161,7 @@ func (r ApiDeletePlatformServiceAccountRequest) Execute() (*PlatformServiceAccou
 /*
 DeletePlatformServiceAccount Delete a platform service account
 
-Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13).
+Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13). An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -13309,7 +13320,7 @@ func (r ApiRegeneratePlatformServiceAccountSecretRequest) Execute() (*PlatformSe
 /*
 RegeneratePlatformServiceAccountSecret Replace the client secret
 
-The old secret stops working at once. The new secret is returned once, in this response only.
+The old secret stops working at once. The new secret is returned once, in this response only. An imported account has no client secret and is refused with 409 service_account_federation_only, with no Keycloak call (PLAT-PSA-04).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -13617,7 +13628,7 @@ func (r ApiRemovePlatformServiceAccountOwnerRequest) Execute() (*http.Response, 
 /*
 RemovePlatformServiceAccountOwner Remove an owner
 
-Rejected with 409 when the user is the only remaining owner.
+Rejected with 409 when the user is the only remaining owner, and with 409 service_account_managed_by_repository for an imported account, whose owners come from its .hypershell declaration (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -15671,7 +15682,7 @@ func (r ApiUpdatePlatformServiceAccountRequest) Execute() (*PlatformServiceAccou
 /*
 UpdatePlatformServiceAccount Change the name, description or cost center
 
-Only the fields present in the body change. An empty description or cost center clears the stored value.
+Only the fields present in the body change. An empty description or cost center clears the stored value. A body that contains the key federated_credentials, with any value, is refused with 403 federated_credentials_import_only for every caller, before authorization and before the account is read, so an unknown or invisible account also gets 403 (PLAT-PSA-24). An imported account is refused with 409 service_account_managed_by_repository after authorization (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -15753,6 +15764,17 @@ func (a *DefaultAPIService) UpdatePlatformServiceAccountExecute(r ApiUpdatePlatf
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

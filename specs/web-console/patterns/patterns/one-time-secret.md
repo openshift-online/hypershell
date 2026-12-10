@@ -73,6 +73,14 @@ browser navigation and in-app route changes use the same guard.
 - Close the dialog without confirmation while the secret is unacknowledged.
 - Rely on a browser `beforeunload` handler alone.
 
+## Recorded exceptions
+
+- The platform service account secret dialog has no acknowledgement checkbox
+  and no leave confirmation; an info alert is the only reminder
+  (`web-console/platform-service-accounts.spec.md`, WEB-PSA-11). The work item
+  author approved this departure. Other flows keep the guard until this pattern
+  is changed.
+
 ## Related
 
 - `command-steps`

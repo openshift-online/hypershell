@@ -141,8 +141,6 @@ func newWorkspaceTestDeps(t *testing.T) *workspaceTestDeps {
 	return &workspaceTestDeps{service: service, dao: dao, bindings: bindings, bootstrap: bootstrap}
 }
 
-func boolPtr(value bool) *bool { return &value }
-
 // Verifies: GTW-ACC-17.02
 func TestWorkspaceCreatorWritePolicyCensus(t *testing.T) {
 	cases := []struct {

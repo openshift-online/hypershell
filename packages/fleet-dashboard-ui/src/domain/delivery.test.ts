@@ -87,6 +87,7 @@ function change(
     gitopsPr: null,
     environments: [],
     imageCheck: null,
+    releaseSteps: [],
     ...extra,
   };
 }

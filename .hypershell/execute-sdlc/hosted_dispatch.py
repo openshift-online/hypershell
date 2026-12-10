@@ -203,11 +203,8 @@ def candidates(forge, event_name, event, issue_input):
     if event_name == 'push':
         return [(item['number'], 'refresh') for item in forge.scoped()
                 if CODE_LABELS & set(LocalGitHub.labels(item))]
-    if event_name in ('pull_request_target', 'workflow_run'):
-        if event_name == 'pull_request_target':
-            prs = [event['pull_request']]
-        else:
-            prs = [forge.pull(pr['number']) for pr in (event.get('workflow_run') or {}).get('pull_requests') or []]
+    if event_name == 'workflow_run':
+        prs = [forge.pull(pr['number']) for pr in (event.get('workflow_run') or {}).get('pull_requests') or []]
         if not prs:
             return []
         return [(item['number'], 'refresh') for item in forge.scoped()
@@ -302,8 +299,20 @@ def cmd_select(args, forge):
         agents = dispatch_native(args.fullsend_dir)
     else:
         agents, _ = state_agents(forge, item, item_events, args.bot_login, time.time())
-    return dict(agents=[dict(agent=agent, role=roles.get(agent, '')) for agent in agents],
-                reason='' if agents else 'no harness selected')
+    # The harnesses read PR_NUMBER/PR_URL (review and implementation phases).
+    # Resolve them with the local dispatcher's own rule (GitHub.phase_job), so a
+    # hosted run gets the same single linked open PR, or skips an ambiguous item.
+    selected, skipped = [], []
+    for agent in agents:
+        try:
+            job = forge.phase_job(forge.scope, agent, item, include_review_request=False)
+        except DispatchError as exc:
+            skipped.append(f'{agent}: {exc}')
+            continue
+        selected.append(dict(agent=agent, role=roles.get(agent, ''),
+                             pr_number=job.get('pr_number', ''), pr_url=job.get('pr_url', '')))
+    reason = '; '.join(skipped) if skipped else ('' if selected else 'no harness selected')
+    return dict(agents=selected, reason=reason)
 
 
 def cmd_gate(args, forge):
@@ -461,7 +470,17 @@ def gateway_login(bundle_path, gateway):
     try:
         with urlopen(request, timeout=30) as response:
             access = json.loads(response.read()).get('access_token')
-    except (HTTPError, OSError, ValueError) as exc:
+    except HTTPError as exc:
+        # Report Keycloak's error code and description only; the response never
+        # carries a token when the grant fails.
+        try:
+            detail = json.loads(exc.read() or b'{}')
+        except ValueError:
+            detail = {}
+        reason = ': '.join(str(detail[k]) for k in ('error', 'error_description') if detail.get(k))
+        raise HostedError(f'gateway service-account token request failed: HTTP {exc.code}'
+                          + (f' ({reason})' if reason else '')) from None
+    except (OSError, ValueError) as exc:
         raise HostedError(f'gateway service-account token request failed: {exc.__class__.__name__}') from None
     if not access:
         raise HostedError('gateway service-account token response had no access_token')

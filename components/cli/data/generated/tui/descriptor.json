@@ -1762,6 +1762,12 @@
           "type": "string"
         },
         {
+          "property": "can_view_service_account",
+          "label": "CAN VIEW SERVICE ACCOUNT",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "client_id",
           "label": "CLIENT ID",
           "priority": 0,
@@ -2698,6 +2704,18 @@
           "type": "string"
         },
         {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "secret_generated_at",
           "label": "SECRET GENERATED AT",
           "priority": 0,
@@ -2802,6 +2820,18 @@
         {
           "property": "last_error",
           "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
           "priority": 0,
           "type": "string"
         },
@@ -3056,6 +3086,18 @@
           "type": "string"
         },
         {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "secret_generated_at",
           "label": "SECRET GENERATED AT",
           "priority": 0,
@@ -3160,6 +3202,18 @@
         {
           "property": "last_error",
           "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
           "priority": 0,
           "type": "string"
         },
@@ -4593,6 +4647,12 @@
           "type": "string"
         },
         {
+          "property": "can_view_service_account",
+          "label": "CAN VIEW SERVICE ACCOUNT",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "client_id",
           "label": "CLIENT ID",
           "priority": 0,
@@ -5207,6 +5267,18 @@
         {
           "property": "last_error",
           "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
           "priority": 0,
           "type": "string"
         },

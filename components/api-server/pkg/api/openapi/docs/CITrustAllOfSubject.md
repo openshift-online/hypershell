@@ -8,7 +8,8 @@ Name | Type | Description | Notes
 **ProjectPath** | Pointer to **string** | GitLab: group/project path identifier | [optional]
 **Ref** | Pointer to **string** | Optional git ref constraint (e.g. refs/heads/main) | [optional]
 **Environment** | Pointer to **string** | Optional deployment environment constraint | [optional]
-**RefProtected** | Pointer to **bool** | GitLab: require a protected ref | [optional]
+**RefProtected** | Pointer to **bool** | GitHub/GitLab: require the ref_protected claim to equal this value | [optional]
+**WorkflowRef** | Pointer to **string** | GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main) | [optional]
 
 ## Methods
 
@@ -153,6 +154,31 @@ SetRefProtected sets RefProtected field to given value.
 `func (o *CITrustAllOfSubject) HasRefProtected() bool`
 
 HasRefProtected returns a boolean if a field has been set.
+
+### GetWorkflowRef
+
+`func (o *CITrustAllOfSubject) GetWorkflowRef() string`
+
+GetWorkflowRef returns the WorkflowRef field if non-nil, zero value otherwise.
+
+### GetWorkflowRefOk
+
+`func (o *CITrustAllOfSubject) GetWorkflowRefOk() (*string, bool)`
+
+GetWorkflowRefOk returns a tuple with the WorkflowRef field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetWorkflowRef
+
+`func (o *CITrustAllOfSubject) SetWorkflowRef(v string)`
+
+SetWorkflowRef sets WorkflowRef field to given value.
+
+### HasWorkflowRef
+
+`func (o *CITrustAllOfSubject) HasWorkflowRef() bool`
+
+HasWorkflowRef returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

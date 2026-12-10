@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_hosted_dispatch.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_sdlc_metrics.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_github_provider.py
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_vertex_provider.py
 
 # SDLC-HOST-07: lifecycle hooks prefer a renewed token file over GH_TOKEN, and
@@ -47,3 +49,14 @@ grep -q 'JIRA_EMAIL=bot@example.com' "${env_file}" || { echo "FAIL: jira email n
 grep -q 'JIRA_API_BASE_URL=https://api.atlassian.com/ex/jira/cloud-123' "${env_file}" || { echo "FAIL: jira API base not exported"; exit 1; }
 ! grep -q JIRATOK "${env_file}" || { echo "FAIL: jira token leaked into GITHUB_ENV"; exit 1; }
 echo "AWS key staging: ok"
+
+# SDLC-HOST-09: the runner exports GOOGLE_APPLICATION_CREDENTIALS only to satisfy
+# fullsend's host-side Vertex check. No harness may mount or forward it into a sandbox.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+! grep -n 'GOOGLE_APPLICATION_CREDENTIALS' "${root}"/.fullsend/harness/*.yaml || { echo "FAIL: a harness forwards GOOGLE_APPLICATION_CREDENTIALS into the sandbox"; exit 1; }
+# ...and the variable the runner passes to fullsend names a placeholder, never the staged key.
+! grep -n 'GOOGLE_APPLICATION_CREDENTIALS="${HYPERSHELL_VERTEX_CREDENTIALS_FILE}"' "${root}/.github/workflows/fullsend.yml" || { echo "FAIL: fullsend run receives the real Vertex key"; exit 1; }
+grep -q 'GOOGLE_APPLICATION_CREDENTIALS="${gac_placeholder}"' "${root}/.github/workflows/fullsend.yml" || { echo "FAIL: fullsend run does not receive the placeholder"; exit 1; }
+# The agent's exit status must be captured immediately after fullsend run.
+grep -A1 -E '^\s+fullsend run "\$\{agent\}"' "${root}/.github/workflows/fullsend.yml" | grep -q 'agent_rc=\$?' || { echo "FAIL: agent_rc is not captured right after fullsend run"; exit 1; }
+echo "Harness credential isolation and exit status: ok"

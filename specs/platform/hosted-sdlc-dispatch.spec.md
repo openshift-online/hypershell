@@ -1,6 +1,6 @@
 # Hosted SDLC Dispatch
 
-**Date:** 2026-12-04
+**Date:** 2026-12-08
 **Status:** Draft
 **ID prefix:** SDLC-HOST
 **Related:** [Local SDLC dispatch](local-sdlc-dispatch.spec.md) (SDLC-LOC: the
@@ -8,7 +8,9 @@ interactive dispatcher this mirrors), [Fullsend lifecycle label hooks](../standa
 (SDLC-HOOK: pre/post scripts, the code-state maintenance hook SDLC-HOOK-14),
 [Jira/GitHub synchronization](../standards/sdlc/jira-github-sync.spec.md)
 (SDLC-JIRA: the `agent/allowed` gate), [CI trust](ci-trust-ext-api.spec.md)
-(PLAT-CITR: keyless GitHub Actions federation)
+(PLAT-CITR: keyless GitHub Actions federation, PLAT-CITR-17 CI token broker),
+[PlatformServiceAccounts](platform-service-accounts.spec.md) (PLAT-PSA-25 federated
+tokens, PLAT-PSA-27 imported accounts)
 
 ## Purpose and scope
 
@@ -43,8 +45,14 @@ as a workflow input, except the manual-run inputs in SDLC-HOST-01.
 | `FULLSEND_AWS_REGION` | variable | no | `us-east-1` | Region of the credential secrets |
 | `FULLSEND_AWS_SECRET_PREFIX` | variable | no | `hypershell/fullsend/github-app/` | Secrets Manager name prefix; the secret for a role is `<prefix><role>` |
 | `FULLSEND_AWS_SECRET_ROOT` | variable | no | `hypershell/fullsend/` | Prefix of the `vertex` (SDLC-HOST-09) and `jira` (SDLC-HOST-10) secrets |
-| `FULLSEND_API_URL`, `FULLSEND_KEYCLOAK_URL`, `FULLSEND_REALM`, `FULLSEND_FLEET_AUDIENCE`, `FULLSEND_REQUESTER_CLIENT`, `FULLSEND_IDP_ALIAS`, `FULLSEND_GATEWAY_PLACEMENT`, `FULLSEND_OPENSHELL_VERSION` | variables | no | the hyp0 platform values | Keyless federation and gateway placement (SDLC-HOST-08) |
+| `FULLSEND_OPENSHELL_VERSION` | variable | no | `v0.1.11-rhaiv.1` | OpenShell release whose CLI the workflow installs to drive the run's gateway; the default is the repository's pinned `OPENSHELL_TAG` (`OPENSHELL_VERSION` file) |
+| `FULLSEND_API_URL` | variable | no | `https://api.hyp0.infra.hypershell.app` | HyperShell API server that creates and deletes the run's gateway and serves the CI token broker (SDLC-HOST-08) |
+| `FULLSEND_SERVICE_ACCOUNT` | variable | no | `fullsend-hosted` | PlatformServiceAccount the run acts as through the CI token broker (SDLC-HOST-08) |
+| `FULLSEND_CI_PROVIDER` | variable | no | `github-actions` | `CIProvider` name the workflow sends to the CI token broker |
+| `FULLSEND_FLEET_AUDIENCE` | variable | no | `openshell-fleet` | Audience the workflow requests for the job's GitHub OIDC token; it equals the `CIProvider` audience |
+| `FULLSEND_GATEWAY_PLACEMENT` | variable | no | `network/public,provider/ibm` | Comma-separated capability labels the gateway's cluster must advertise (placement selector, SDLC-HOST-08) |
 | `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` | variable | no | `runtime/kata` | Comma-separated capability labels the gateway's cluster must not advertise (placement `excludedSelector`); `none` sends no exclusion |
+| `FULLSEND_TELEMETRY_URL` | variable | no | `https://otlp.hyp0.infra.hypershell.app/v1/metrics` | OTLP/HTTP endpoint that receives the workflow's `sdlc_*` agent metrics (SDLC-AGT-18); `none` disables the push |
 
 Each role in SDLC-HOST-07 (`triage`, `coder`, `review`, `dispatch`) has one
 AWS Secrets Manager secret, `<prefix><role>`, holding a JSON object with
@@ -64,7 +72,6 @@ Fullsend agents for this repository. It SHALL subscribe to:
 | Trigger | Purpose |
 |---------|---------|
 | `issues`: `labeled`, `reopened` | Phase routing (SDLC-HOST-03) |
-| `pull_request_target`: `labeled`, `synchronize`, `closed`, `reopened` | Code-state convergence (SDLC-HOST-04) |
 | `workflow_run` of `Checks` and `Tests`: `completed` | Code-state convergence after CI (SDLC-HOST-04) |
 | `push` to the default branch | Code-state convergence for conflicts caused by base movement (SDLC-HOST-04) |
 | `schedule` | Sweep (SDLC-HOST-06) |
@@ -72,7 +79,11 @@ Fullsend agents for this repository. It SHALL subscribe to:
 
 The workflow SHALL check out and execute only the default-branch revision of
 the repository. It SHALL NOT check out or execute pull-request head code on the
-runner, including under `pull_request_target`. The workflow's own
+runner. It SHALL NOT subscribe to `pull_request_target`: GitHub blocks that
+trigger on public repositories by default, and pull-request updates converge
+through `workflow_run` instead (CI runs on every pull-request push), merges
+through the default-branch `push`, and abandoned pull requests through the
+sweep. The workflow's own
 `GITHUB_TOKEN` SHALL be limited to read access plus `id-token: write`. All
 repository writes SHALL use the role identities in SDLC-HOST-07.
 
@@ -84,7 +95,7 @@ repository writes SHALL use the role identities in SDLC-HOST-07.
 
 #### Scenario: SDLC-HOST-01.02 -- Pull request head is never executed
 
-- GIVEN a `pull_request_target` event for a pull request whose head modifies `.fullsend/scripts/`
+- GIVEN a `workflow_run` event for CI on a pull request whose head modifies `.fullsend/scripts/`
 - WHEN the workflow runs
 - THEN every script and harness it executes SHALL come from the default branch
 
@@ -130,7 +141,7 @@ conditions 1-3 inside each run (SDLC-HOOK). This gate does not replace it.
 authorization gate before evaluating harness `trigger` expressions. The
 workflow SHALL NOT reimplement harness matching or bypass the gate.
 
-- For a native `issues` or `pull_request_target` label event, the workflow SHALL
+- For a native `issues` label event, the workflow SHALL
   pass the native event to `fullsend dispatch` through its GitHub Actions event
   input driver, so Fullsend normalizes the actor, labels and transition itself.
 - For a sweep or operator run, the workflow SHALL submit one normalized
@@ -141,9 +152,15 @@ workflow SHALL NOT reimplement harness matching or bypass the gate.
 
 The union of matched harnesses, excluding `ingest` and `reconcile` (scheduled
 separately, SDLC-HOST-10), is the item's agent set. Native non-label events
-(`synchronize`, `closed`, CI completion, default-branch push) SHALL NOT select
+(CI completion, default-branch push) SHALL NOT select
 phase agents directly. They converge labels through SDLC-HOST-04, and the
 resulting label events route through this requirement.
+
+For each selected review or implementation agent, the workflow SHALL resolve
+the item's linked pull request with the local dispatcher's rule (SDLC-LOC: the
+single linked, open PR) and pass it to `fullsend run` as `PR_NUMBER` and
+`PR_URL`. An agent whose item has zero or several linked PRs SHALL be skipped
+with the reason reported, as the local dispatcher does.
 
 Labels written by the role identities SHALL start further workflow runs, so a
 post-script's phase transition triggers the next phase without polling.
@@ -164,7 +181,7 @@ post-script's phase transition triggers the next phase without polling.
 
 ### Requirement: SDLC-HOST-04 -- Mechanical code-state convergence
 
-For `pull_request_target` events, `Checks`/`Tests` completion, default-branch
+For `Checks`/`Tests` completion, default-branch
 pushes, and every sweep, the workflow SHALL run the shared maintenance hook
 `.fullsend/scripts/refresh-code-state.py` (SDLC-HOOK-14). It SHALL run for each
 affected authorized, scoped, open execution record that carries a code-stage
@@ -270,13 +287,24 @@ only to read the secrets under `FULLSEND_AWS_SECRET_PREFIX`. The workflow
 uses the installation token as the run's `GH_TOKEN`,
 for both the host-side pre/post scripts and the sandbox's GitHub provider. A
 role's token SHALL NOT be passed to a harness of a different role. Private keys
-SHALL stay on the runner and never enter a sandbox.
+SHALL stay on the runner and the run's gateway (as refresh material) and SHALL
+never enter a sandbox.
 
 The role identity SHALL remain usable for the whole harness timeout, even
 though an installation token expires after one hour. Before the current token
-expires, the workflow SHALL mint a replacement. It SHALL update the sandbox's
-GitHub provider credential on the run's gateway, and the token file named by
-`FULLSEND_GH_TOKEN_FILE`. The pre/post scripts SHALL prefer a non-empty token
+expires, the workflow SHALL mint a replacement for the token file named by
+`FULLSEND_GH_TOKEN_FILE`. A running sandbox does not pick up a provider
+credential that is overwritten later, so the sandbox's GitHub provider SHALL be
+refreshed by the gateway itself: the run's `hypershell-github` provider
+(`.fullsend/profiles/hypershell-github.yaml`) uses OpenShell's
+`github-app-installation` refresh, with the role App's client ID, installation
+ID, this repository's ID, and the App's permissions as material and the App
+private key as secret material, given to `openshell` only through the
+environment. Before each agent, the workflow SHALL configure that provider for
+the agent's role and wait until the gateway reports the token refreshed. Hosted
+runs SHALL use a copy of `.fullsend` whose harnesses use `hypershell-github`
+instead of the built-in `github` provider; the canonical harnesses, and local
+runs, keep the built-in provider. The pre/post scripts SHALL prefer a non-empty token
 file over the `GH_TOKEN` they inherited. When the variable is unset (local
 dispatch), the scripts SHALL use `GH_TOKEN` unchanged.
 
@@ -309,6 +337,14 @@ pull request's author.
 - WHEN the agent pushes after 80 minutes and the post-script then applies `agent/reviewable-code`
 - THEN both SHALL succeed with renewed `CODER` tokens
 
+#### Scenario: SDLC-HOST-07.05 -- Gateway refresh for the sandbox's GitHub token
+
+- GIVEN a hosted run of `code-implementation`
+- WHEN the workflow prepares the run
+- THEN the hosted harness copy SHALL use the `hypershell-github` provider and the canonical harness SHALL be unchanged
+- AND `openshell provider refresh status hypershell-github` SHALL report `GH_TOKEN` with strategy `github_app_installation` and status `refreshed`
+- AND neither the App private key nor an installation token SHALL appear on a command line
+
 #### Scenario: SDLC-HOST-07.04 -- Keys are unreachable from other branches
 
 - GIVEN a branch that adds a workflow assuming `FULLSEND_AWS_ROLE_ARN`
@@ -318,18 +354,47 @@ pull request's author.
 
 ### Requirement: SDLC-HOST-08 -- Disposable gateway per run
 
-For each run with a non-empty agent set, the workflow SHALL obtain a HyperShell
-API token without a stored secret. It exchanges the job's GitHub OIDC token at
-the platform Keycloak (PLAT-CITR), applies a `Gateway` placed by the
-`FULLSEND_GATEWAY_PLACEMENT` capability selector and excluded from clusters that
-advertise any `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` label (default `runtime/kata`;
-a selector alone does not exclude clusters that carry extra labels,
-WEB-PLC-01), mints a gateway service
-account, waits for the gateway to answer, and runs the item's agents on it.
+For each run with a non-empty agent set, the workflow SHALL act as the
+imported PlatformServiceAccount named by `FULLSEND_SERVICE_ACCOUNT`
+(default `fullsend-hosted`) and SHALL hold no stored secret. This repository
+declares that account in its `.hypershell` root, with its owners in
+`spec.owners` (PLAT-PSA-26, PLAT-PSA-27). Its one federated credential trusts
+only this repository, the `fullsend` GitHub environment, and the default-branch
+revision of `.github/workflows/fullsend.yml` (`workflow_ref`).
+
+The workflow SHALL:
+
+1. Obtain a management token from the CI token broker (PLAT-CITR-17): post the
+   job's GitHub OIDC token with `provider` `FULLSEND_CI_PROVIDER`, `audience`
+   `hypershell-api`, and `service_account` `FULLSEND_SERVICE_ACCOUNT`.
+2. Apply a `Gateway` placed by the `FULLSEND_GATEWAY_PLACEMENT` capability
+   selector and excluded from clusters that advertise any
+   `FULLSEND_GATEWAY_EXCLUDED_PLACEMENT` label (default `runtime/kata`; a
+   selector alone does not exclude clusters that carry extra labels,
+   WEB-PLC-01). The account owns the gateway, so the gateway shows the account
+   as its creator and is billed to it (PLAT-PSA-14, PLAT-DATA-36).
+3. Obtain gateway tokens for that gateway from the broker, with the gateway ID
+   as `audience` and the same `service_account` (PLAT-PSA-25), and renew them
+   with a new broker request before they expire, for as long as the run uses the
+   gateway. The workflow SHALL NOT mint a gateway service account: a
+   PlatformServiceAccount cannot create one (PLAT-PSA-11).
+4. Wait for the gateway to answer, and run the item's agents on it.
+
 The workflow SHALL request deletion of the gateway whenever one was created,
-regardless of agent outcome. Gateway names SHALL be unique per run. The
-gateway endpoint SHALL be given to Fullsend as a remote OpenShell gateway, so
-the runner hosts no local sandbox runtime.
+regardless of agent outcome, with a management token from the broker. Gateway
+names SHALL be unique per run. The gateway endpoint SHALL be given to Fullsend
+as a remote OpenShell gateway, so the runner hosts no local sandbox runtime.
+When the broker refuses a token request with `403`, the workflow SHALL fail
+the run before it creates a gateway, and SHALL report that the account is
+disabled or does not trust the run. The workflow SHALL NOT send a CI token to a
+Keycloak token endpoint (PLAT-CITR-22).
+
+Every token request the workflow makes for gateway creation and teardown (the
+GitHub OIDC token and the exchange) SHALL retry transient failures (a network
+error, HTTP 5xx, or HTTP 429) with exponential backoff, at most 5 attempts in
+total, with a per-request timeout. A 4xx answer is a denial: the workflow SHALL
+NOT retry it, and SHALL report the error code and description without any
+token.
 
 #### Scenario: SDLC-HOST-08.01 -- Gateway removed after failure
 
@@ -342,6 +407,27 @@ the runner hosts no local sandbox runtime.
 - GIVEN a sweep in which no item selects an agent
 - WHEN it completes
 - THEN no gateway SHALL have been created
+
+#### Scenario: SDLC-HOST-08.03 -- Run acts as the hosted account
+
+- GIVEN the imported account `fullsend-hosted` trusts this repository's `fullsend` environment on `fullsend.yml` at the default branch
+- WHEN a run creates its gateway
+- THEN the gateway SHALL show `fullsend-hosted` as its creator, marked as a service account
+- AND the run SHALL have used no client secret and no gateway service account
+
+#### Scenario: SDLC-HOST-08.04 -- Disabled account stops the next run
+
+- GIVEN an owner disabled `fullsend-hosted`
+- WHEN the next run requests its management token
+- THEN the broker SHALL return `403 Forbidden`
+- AND the run SHALL fail without creating a gateway
+
+#### Scenario: SDLC-HOST-08.05 -- Long run renews its gateway token
+
+- GIVEN a run whose agents use the gateway for longer than one gateway token lifetime
+- WHEN the current gateway token nears expiry
+- THEN the workflow SHALL obtain a new gateway token from the broker
+- AND the agents SHALL keep working on the gateway
 
 ### Requirement: SDLC-HOST-09 -- Vertex inference through a gateway provider
 
@@ -362,6 +448,12 @@ and refresh the access token from that material for the life of the run. The
 key SHALL exist only in AWS Secrets Manager, on the runner, and on the gateway,
 never in the repository, its GitHub secrets, logs, or a sandbox. The service
 account SHALL hold only `roles/aiplatform.user` on the Vertex project.
+Fullsend refuses to start a Vertex agent under GitHub Actions unless the
+runner process names a credential file. The workflow SHALL therefore set
+`GOOGLE_APPLICATION_CREDENTIALS`, for the `fullsend run` process only, to a
+placeholder file that holds no credential (a JSON object with a `type` field
+only). It SHALL NOT point that variable at the staged key, and no harness SHALL
+reference that variable.
 
 #### Scenario: SDLC-HOST-09.03 -- Sandbox holds only a placeholder
 
@@ -432,3 +524,29 @@ summaries, matrix data or job outputs.
 - WHEN the workflow runs
 - THEN the summary SHALL state that `triage` would run
 - AND no gateway, label, comment or failure marker SHALL be created
+
+### Requirement: SDLC-HOST-12 -- Operator guide lists every optional variable
+
+The operator guide, `docs/development/fullsend-hosted.md`, SHALL list each
+optional repository variable that `.github/workflows/fullsend.yml` reads as
+`vars.FULLSEND_*`, in one table with one row per variable. Each row SHALL name
+one variable, give as its default the literal fallback of that variable's
+`${{ vars.<name> || '<default>' }}` expression in the workflow, and state what
+the variable controls. No row SHALL group several variables or stand for
+unnamed variables. A required variable, such as `FULLSEND_AWS_ROLE_ARN`, has
+no default; the guide SHALL describe it in its setup steps, not in this table.
+When a change adds, removes, renames, or changes the default
+of an optional variable, the same change SHALL update the guide's table.
+
+#### Scenario: SDLC-HOST-12.01 -- Every optional variable has its own row
+
+- GIVEN the workflow reads `vars.FULLSEND_AWS_REGION || 'us-east-1'`
+- WHEN an operator reads the guide's optional-variables table
+- THEN the table SHALL have a row for `FULLSEND_AWS_REGION` with the default `us-east-1`
+- AND every other optional `vars.FULLSEND_*` variable the workflow reads SHALL have its own row
+
+#### Scenario: SDLC-HOST-12.02 -- Guide default follows a workflow change
+
+- GIVEN a change that sets the workflow fallback of `FULLSEND_OPENSHELL_VERSION` to a new release
+- WHEN the change is ready to merge
+- THEN the guide's row for `FULLSEND_OPENSHELL_VERSION` SHALL show the new release as its default

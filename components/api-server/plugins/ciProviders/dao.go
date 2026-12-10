@@ -18,6 +18,10 @@ type CIProviderDao interface {
 	All(ctx context.Context) (CIProviderList, error)
 	FindByIssuer(ctx context.Context, issuer string) (*CIProvider, error)
 	ReferencingCITrustIDs(ctx context.Context, ciProviderID string) ([]string, error)
+	// ReferencingServiceAccountIDs returns the IDs of the live platform
+	// service accounts that have a federated credential referencing the
+	// provider (PLAT-CITR-05, PLAT-PSA-24).
+	ReferencingServiceAccountIDs(ctx context.Context, ciProviderID string) ([]string, error)
 }
 
 var _ CIProviderDao = &sqlCIProviderDao{}
@@ -99,6 +103,23 @@ func (d *sqlCIProviderDao) ReferencingCITrustIDs(ctx context.Context, ciProvider
 	if err := g2.Table("ci_trusts").
 		Where("ci_provider_id = ? AND deleted_at IS NULL", ciProviderID).
 		Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+// ReferencingServiceAccountIDs reads the federated credential table of the
+// platformServiceAccounts plugin by name, so this plugin does not import it.
+// Every server registers that plugin, so the table always exists.
+func (d *sqlCIProviderDao) ReferencingServiceAccountIDs(ctx context.Context, ciProviderID string) ([]string, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	var ids []string
+	if err := g2.Table("platform_service_account_federated_credentials AS fc").
+		Joins("JOIN platform_service_accounts psa ON psa.id = fc.service_account_id AND psa.deleted_at IS NULL").
+		Where("fc.ci_provider_id = ?", ciProviderID).
+		Distinct("psa.id").
+		Order("psa.id").
+		Pluck("psa.id", &ids).Error; err != nil {
 		return nil, err
 	}
 	return ids, nil

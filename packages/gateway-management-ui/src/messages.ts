@@ -392,7 +392,7 @@ export const messages = defineMessages({
   connectionTabsLabel: {
     id: "app.gateway.connection.tabsLabel",
     defaultMessage:
-      "Gateway details, connection, user access, service accounts, and policies",
+      "Gateway details, connection, user access, gateway service accounts, and policies",
     description: "Accessible label for the gateway detail tabs.",
   },
   connectionWaitingForProvisioning: {
@@ -1043,34 +1043,36 @@ export const messages = defineMessages({
   /* eslint-disable sort-keys -- Keep this secret-sensitive workflow's descriptors together so localization review can audit the complete journey as one unit. */
   serviceAccountsTab: {
     id: "app.gateway.serviceAccounts.tab",
-    defaultMessage: "Service accounts",
+    defaultMessage: "Gateway service accounts",
     description: "Label for the gateway detail service-accounts tab.",
   },
   serviceAccountsHeading: {
     id: "app.gateway.serviceAccounts.heading",
-    defaultMessage: "Service accounts",
+    defaultMessage: "Gateway service accounts",
     description: "Heading for gateway-scoped service-account management.",
   },
   serviceAccountsDescription: {
     id: "app.gateway.serviceAccounts.description",
     defaultMessage:
-      "Use service accounts for automation. Each account exchanges client credentials for short-lived JWTs that work only with this gateway.",
-    description: "Introductory text for gateway service accounts.",
+      "Use gateway service accounts for automation on this gateway. Each account exchanges client credentials for short-lived JWTs that work only with this gateway. For automation that spans gateways, use a <link>platform service account</link> and grant it access on the User access tab.",
+    description:
+      "Introductory text for gateway service accounts. The link tag wraps the words that open the platform service accounts area.",
   },
   createServiceAccount: {
     id: "app.gateway.serviceAccounts.create",
-    defaultMessage: "Create service account",
-    description: "Action that creates a gateway service account.",
+    defaultMessage: "Create gateway service account",
+    description:
+      "Action and dialog title that create a gateway service account.",
   },
   creatingServiceAccount: {
     id: "app.gateway.serviceAccounts.creating",
-    defaultMessage: "Creating service account",
-    description: "Progress text while a service account is created.",
+    defaultMessage: "Creating gateway service account",
+    description: "Progress text while a gateway service account is created.",
   },
   refreshServiceAccounts: {
     id: "app.gateway.serviceAccounts.refresh",
-    defaultMessage: "Refresh service accounts",
-    description: "Accessible label for refreshing service accounts.",
+    defaultMessage: "Refresh gateway service accounts",
+    description: "Accessible label for refreshing gateway service accounts.",
   },
   filterServiceAccounts: {
     id: "app.gateway.serviceAccounts.filter",
@@ -1137,18 +1139,18 @@ export const messages = defineMessages({
   },
   serviceAccountsEmptyTitle: {
     id: "app.gateway.serviceAccounts.empty.title",
-    defaultMessage: "No service accounts",
-    description: "Heading for a gateway with no service accounts.",
+    defaultMessage: "No gateway service accounts",
+    description: "Heading for a gateway with no gateway service accounts.",
   },
   serviceAccountsEmptyBody: {
     id: "app.gateway.serviceAccounts.empty.body",
     defaultMessage:
-      "Create a service account when automation needs this gateway.",
-    description: "Guidance for a gateway with no service accounts.",
+      "Create a gateway service account when automation needs this gateway.",
+    description: "Guidance for a gateway with no gateway service accounts.",
   },
   noMatchingServiceAccounts: {
     id: "app.gateway.serviceAccounts.noResults.title",
-    defaultMessage: "No matching service accounts",
+    defaultMessage: "No matching gateway service accounts",
     description: "Heading when service-account filters have no matches.",
   },
   noMatchingServiceAccountsBody: {
@@ -1159,7 +1161,7 @@ export const messages = defineMessages({
   },
   serviceAccountsLoadError: {
     id: "app.gateway.serviceAccounts.loadError.title",
-    defaultMessage: "Service accounts could not be loaded",
+    defaultMessage: "Gateway service accounts could not be loaded",
     description: "Title for a service-account collection error.",
   },
   serviceAccountsLoadErrorBody: {
@@ -1169,27 +1171,28 @@ export const messages = defineMessages({
   },
   serviceAccountsNoAccess: {
     id: "app.gateway.serviceAccounts.noAccess.title",
-    defaultMessage: "You do not have access to this gateway's service accounts",
+    defaultMessage:
+      "You do not have access to the gateway service accounts on this gateway",
     description:
       "Title shown when the caller has no role on the gateway, so the service-account list is not available to them.",
   },
   serviceAccountsNoAccessBody: {
     id: "app.gateway.serviceAccounts.noAccess.body",
     defaultMessage:
-      "Service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
+      "Gateway service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
     description:
       "Explains which gateway roles can view service accounts and how to get one.",
   },
   serviceAccountOwnScope: {
     id: "app.gateway.serviceAccounts.ownScope",
     defaultMessage:
-      "This list contains only service accounts that you created.",
+      "This list contains only gateway service accounts that you created.",
     description: "Explains creator-scoped service-account visibility.",
   },
   serviceAccountCreateDenied: {
     id: "app.gateway.serviceAccounts.createDenied",
     defaultMessage:
-      "You do not have permission to create a service account for this gateway.",
+      "You do not have permission to create a gateway service account for this gateway.",
     description: "Explanation for a disabled service-account create action.",
   },
   gatewayNeedsAttention: {
@@ -1214,8 +1217,9 @@ export const messages = defineMessages({
   serviceAccountExpiringTitle: {
     id: "app.gateway.detail.attention.serviceAccountExpiring.title",
     defaultMessage:
-      "{count, plural, one {# service account expires} other {# service accounts expire}} within 7 days",
-    description: "Title for service accounts expiring within seven days.",
+      "{count, plural, one {# gateway service account expires} other {# gateway service accounts expire}} within 7 days",
+    description:
+      "Title for gateway service accounts expiring within seven days.",
   },
   serviceAccountExpiringBody: {
     id: "app.gateway.detail.attention.serviceAccountExpiring.body",
@@ -1237,8 +1241,8 @@ export const messages = defineMessages({
   },
   reviewServiceAccounts: {
     id: "app.gateway.detail.attention.serviceAccountExpiring.action",
-    defaultMessage: "Review service accounts",
-    description: "Action that opens the service-accounts tab.",
+    defaultMessage: "Review gateway service accounts",
+    description: "Action that opens the Gateway service accounts tab.",
   },
   dismissGatewayAttention: {
     id: "app.gateway.detail.attention.dismiss",
@@ -1705,7 +1709,7 @@ export const messages = defineMessages({
   accessDescription: {
     id: "app.gateway.access.description",
     defaultMessage:
-      "Manage who can access this gateway and at what gateway role.",
+      "Manage which people and platform service accounts can access this gateway and at what gateway role.",
     description: "Description under the Manage access heading.",
   },
   accessUserName: {
@@ -1835,10 +1839,16 @@ export const messages = defineMessages({
     defaultMessage: "All workspaces",
     description: "Workspace filter option that clears the filter.",
   },
-  accessAddUsers: {
-    id: "app.gateway.access.addUsers",
-    defaultMessage: "Add users",
-    description: "Button that opens the directory picker.",
+  accessGrantAccessOpen: {
+    id: "app.gateway.access.grantAccess.open",
+    defaultMessage: "Grant access",
+    description:
+      "Toolbar button that opens the Grant access dialog for a person or a platform service account.",
+  },
+  accessGrantDialogTitle: {
+    id: "app.gateway.access.grantAccess.title",
+    defaultMessage: "Grant access",
+    description: "Title of the Grant access dialog.",
   },
   accessDirectorySearchLabel: {
     id: "app.gateway.access.directory.searchLabel",
@@ -2050,6 +2060,225 @@ export const messages = defineMessages({
     description:
       "Error shown when a user's subject cannot be resolved for the workspace command.",
   },
+  accessFindSubjects: {
+    id: "app.gateway.access.findSubjects",
+    defaultMessage: "Find people or service accounts...",
+    description:
+      "Placeholder and accessible name for the access list search, which matches people and platform service accounts.",
+  },
+  accessTypeFilterLabel: {
+    id: "app.gateway.access.typeFilter.label",
+    defaultMessage: "Filter by type",
+    description:
+      "Accessible label for the filter that shows people, platform service accounts, or both.",
+  },
+  accessTypeFilterAll: {
+    id: "app.gateway.access.typeFilter.all",
+    defaultMessage: "All types",
+    description: "Type filter option that shows people and service accounts.",
+  },
+  accessTypeFilterPeople: {
+    id: "app.gateway.access.typeFilter.people",
+    defaultMessage: "People",
+    description: "Type filter option that shows only people.",
+  },
+  accessTypeFilterServiceAccounts: {
+    id: "app.gateway.access.typeFilter.serviceAccounts",
+    defaultMessage: "Platform service accounts",
+    description:
+      "Type filter option that shows only platform service accounts.",
+  },
+  serviceAccountMarker: {
+    id: "app.gateway.access.serviceAccountMarker",
+    defaultMessage: "Service account",
+    description:
+      "Compact label after a name that identifies a platform service account, in the access list and in Created by.",
+  },
+  accessSubjectChoiceLabel: {
+    id: "app.gateway.access.subjectChoice.label",
+    defaultMessage: "Grant access to",
+    description:
+      "Accessible name of the choice between a person and a platform service account.",
+  },
+  accessSubjectPerson: {
+    id: "app.gateway.access.subjectChoice.person",
+    defaultMessage: "Person",
+    description: "Subject choice that grants access to a person.",
+  },
+  accessSubjectPlatformServiceAccount: {
+    id: "app.gateway.access.subjectChoice.platformServiceAccount",
+    defaultMessage: "Platform service account",
+    description:
+      "Subject choice that grants access to a platform service account.",
+  },
+  accessDefaultWorkspaceAccountLabel: {
+    id: "app.gateway.access.defaultWorkspace.accountLabel",
+    defaultMessage: "Automatically add this account to the default workspace",
+    description:
+      "Checkbox that controls default-workspace membership for a platform service account.",
+  },
+  accessGrantDefaultWorkspaceAccountResult: {
+    id: "app.gateway.access.grant.defaultWorkspaceAccount",
+    defaultMessage:
+      "Access granted. The account {name} can now use the default workspace. The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after granting a platform service account user access with default-workspace membership.",
+  },
+  accessGrantWithoutDefaultWorkspaceAccountResult: {
+    id: "app.gateway.access.grant.withoutDefaultWorkspaceAccount",
+    defaultMessage:
+      "Access granted to the account {name} without default-workspace access.",
+    description:
+      "Result shown after granting a platform service account access without default-workspace membership.",
+  },
+  accessAccountSubjectUnavailable: {
+    id: "app.gateway.access.workspaceGrant.accountSubjectUnavailable",
+    defaultMessage:
+      "The workspace command is not available for this account. An owner of the account can find its subject on the account page.",
+    description:
+      "Shown in place of the workspace command when a platform service account's subject cannot be read.",
+  },
+  serviceAccountFinderLabel: {
+    id: "app.gateway.access.serviceAccountFinder.label",
+    defaultMessage: "Find a platform service account",
+    description: "Label of the platform service account finder.",
+  },
+  serviceAccountFinderPlaceholder: {
+    id: "app.gateway.access.serviceAccountFinder.placeholder",
+    defaultMessage: "Find by name or paste a client ID",
+    description: "Placeholder of the platform service account finder.",
+  },
+  serviceAccountFinderHelp: {
+    id: "app.gateway.access.serviceAccountFinder.help",
+    defaultMessage:
+      "The list shows the platform service accounts you own (every account, for a platform admin). To add another team's account, paste its full client ID.",
+    description: "Helper text of the platform service account finder.",
+  },
+  serviceAccountFinderLoading: {
+    id: "app.gateway.access.serviceAccountFinder.loading",
+    defaultMessage: "Searching platform service accounts...",
+    description: "Loading option of the platform service account finder.",
+  },
+  serviceAccountFinderNoResults: {
+    id: "app.gateway.access.serviceAccountFinder.noResults",
+    defaultMessage:
+      "No matching platform service accounts. To add another team's account, paste its full client ID.",
+    description: "No-results option of the platform service account finder.",
+  },
+  serviceAccountFinderMore: {
+    id: "app.gateway.access.serviceAccountFinder.more",
+    defaultMessage: "More accounts match. Refine your search to see them.",
+    description:
+      "Shown after the finder options when more accounts match than are listed.",
+  },
+  serviceAccountFinderError: {
+    id: "app.gateway.access.serviceAccountFinder.error",
+    defaultMessage: "Platform service accounts could not be loaded",
+    description: "Error title when the finder cannot list accounts.",
+  },
+  serviceAccountFinderClear: {
+    id: "app.gateway.access.serviceAccountFinder.clear",
+    defaultMessage: "Clear platform service account search",
+    description: "Accessible label for clearing the finder input.",
+  },
+  serviceAccountFinderOptions: {
+    id: "app.gateway.access.serviceAccountFinder.options",
+    defaultMessage: "Platform service accounts",
+    description: "Accessible name of the finder option list.",
+  },
+  serviceAccountUnavailableProvisioning: {
+    id: "app.gateway.access.serviceAccountUnavailable.provisioning",
+    defaultMessage: "Provisioning - grant access when it is ready",
+    description:
+      "Why a provisioning platform service account cannot be granted access yet.",
+  },
+  serviceAccountUnavailableDisabled: {
+    id: "app.gateway.access.serviceAccountUnavailable.disabled",
+    defaultMessage: "Disabled - enable it before granting access",
+    description: "Why a disabled platform service account cannot be granted.",
+  },
+  serviceAccountUnavailableDeleting: {
+    id: "app.gateway.access.serviceAccountUnavailable.deleting",
+    defaultMessage: "Being deleted - it cannot be granted access",
+    description:
+      "Why a platform service account that is being deleted cannot be granted.",
+  },
+  serviceAccountUnavailableError: {
+    id: "app.gateway.access.serviceAccountUnavailable.error",
+    defaultMessage: "Failed - an owner must fix it before granting access",
+    description:
+      "Why a platform service account in the error status cannot be granted.",
+  },
+  serviceAccountLookupChecking: {
+    id: "app.gateway.access.serviceAccountLookup.checking",
+    defaultMessage: "Checking the account...",
+    description:
+      "Helper text while the console checks a platform service account on this gateway.",
+  },
+  serviceAccountLookupFound: {
+    id: "app.gateway.access.serviceAccountLookup.found",
+    defaultMessage: "Found {name}",
+    description:
+      "Helper text when a pasted client ID finds a grantable account.",
+  },
+  serviceAccountLookupSelected: {
+    id: "app.gateway.access.serviceAccountLookup.selected",
+    defaultMessage: "Client ID {clientId}",
+    description:
+      "Helper text that shows the client ID of the selected platform service account.",
+  },
+  serviceAccountLookupHasAccess: {
+    id: "app.gateway.access.serviceAccountLookup.hasAccess",
+    defaultMessage:
+      "Found {name}. It already has access to this gateway ({role}). To change its role, use the access list.",
+    description:
+      "Helper text when the found platform service account already has a role on this gateway.",
+  },
+  serviceAccountLookupUnavailable: {
+    id: "app.gateway.access.serviceAccountLookup.unavailable",
+    defaultMessage: "Found {name}. {reason}",
+    description:
+      "Helper text when the found platform service account cannot be granted; reason is a status reason.",
+  },
+  serviceAccountLookupNotFound: {
+    id: "app.gateway.access.serviceAccountLookup.notFound",
+    defaultMessage:
+      "No platform service account has the client ID {clientId}. Check the ID with the account's owner.",
+    description:
+      "Helper text when no platform service account has the client ID.",
+  },
+  serviceAccountLookupError: {
+    id: "app.gateway.access.serviceAccountLookup.error",
+    defaultMessage: "The account could not be checked.",
+    description: "Helper text when the client ID lookup fails.",
+  },
+  serviceAccountGrantConflict: {
+    id: "app.gateway.access.serviceAccountGrant.conflict",
+    defaultMessage:
+      "{name} is not ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+    description:
+      "Error when the grant API refuses a platform service account that is not ready or is disabled.",
+  },
+  serviceAccountGrantNotFound: {
+    id: "app.gateway.access.serviceAccountGrant.notFound",
+    defaultMessage: "The platform service account was not found.",
+    description:
+      "Error when the platform service account no longer exists at grant time.",
+  },
+  accessRemoveServiceAccountBody: {
+    id: "app.gateway.access.remove.serviceAccountBody",
+    defaultMessage:
+      "{name} is a platform service account. Automation that uses it will no longer be able to manage or use this gateway.",
+    description:
+      "First paragraph of the remove-access confirmation for a platform service account.",
+  },
+  accessRemoveServiceAccountKeepsAccount: {
+    id: "app.gateway.access.remove.serviceAccountKeepsAccount",
+    defaultMessage:
+      "The account itself isn't changed, and it keeps its access to other gateways.",
+    description:
+      "Second paragraph of the remove-access confirmation for a platform service account.",
+  },
   /* eslint-enable sort-keys */
   /* eslint-disable sort-keys -- Keep gateway version-visibility descriptors together so localization review can audit the running-version column, chip, and drift indicator as one unit. */
   version: {
@@ -2191,13 +2420,15 @@ export const messages = defineMessages({
   },
   automateThisGatewayDescription: {
     id: "app.gateway.connection.automateThisGatewayDescription",
-    defaultMessage: "CI/CD pipelines and bots should use service accounts.",
+    defaultMessage:
+      "CI/CD pipelines and bots should use gateway service accounts.",
     description: "Description for the automation entry point card.",
   },
   viewServiceAccounts: {
     id: "app.gateway.connection.viewServiceAccounts",
-    defaultMessage: "View service accounts",
-    description: "Link to the service accounts tab from the automation card.",
+    defaultMessage: "View gateway service accounts",
+    description:
+      "Link to the Gateway service accounts tab from the automation card.",
   },
   /* eslint-enable sort-keys */
 });

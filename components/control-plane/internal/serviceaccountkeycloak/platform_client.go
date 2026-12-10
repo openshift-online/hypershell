@@ -709,8 +709,10 @@ func scopeMapperConverged(live kcScopeMapper, want managedProtocolMapper) bool {
 // ensureManagementScopeRoles leaves gateway:creator as the only role of the
 // scope and returns that role. The provisioner client has manage-clients and
 // manage-users but not view-realm, so it may not read a realm role by name.
-// The role comes from the scope's own mappings, or from the roles Keycloak
-// offers for the scope.
+// The role comes from the scope's own mappings, from the roles Keycloak
+// offers for the scope, or from the provisioner's own service-account user.
+// Keycloak without the v1 fine-grained admin permissions (RHBK 26.6) offers
+// that client no roles for the scope, so the last source is needed there.
 func (c *Client) ensureManagementScopeRoles(ctx context.Context, scopeID string) (kcRole, error) {
 	path := fmt.Sprintf("/admin/realms/%s/client-scopes/%s/scope-mappings", c.realm, url.PathEscape(scopeID))
 	body, status, err := c.admin(ctx, http.MethodGet, path, nil)
@@ -756,16 +758,59 @@ func (c *Client) ensureManagementScopeRoles(ctx context.Context, scopeID string)
 	if err := json.Unmarshal(body, &available); err != nil {
 		return kcRole{}, errors.New("parse realm roles available to the management scope")
 	}
-	for _, role := range available {
-		if role.Name != PlatformServiceAccountRole || role.ID == "" {
-			continue
-		}
-		if err := c.changeRoles(ctx, http.MethodPost, path+"/realm", []kcRole{role}, "assign management scope realm role"); err != nil {
+	role, found := findRole(available, PlatformServiceAccountRole)
+	if !found {
+		role, found, err = c.ownRealmRole(ctx, PlatformServiceAccountRole)
+		if err != nil {
 			return kcRole{}, err
 		}
-		return role, nil
 	}
-	return kcRole{}, fmt.Errorf("required realm role %s does not exist in realm %s", PlatformServiceAccountRole, c.realm)
+	if !found {
+		return kcRole{}, fmt.Errorf("realm role %s is neither offered for the management scope nor held by the provisioner client %s in realm %s", PlatformServiceAccountRole, c.clientID, c.realm)
+	}
+	if err := c.changeRoles(ctx, http.MethodPost, path+"/realm", []kcRole{role}, "assign management scope realm role"); err != nil {
+		return kcRole{}, err
+	}
+	return role, nil
+}
+
+func findRole(roles []kcRole, name string) (kcRole, bool) {
+	for _, role := range roles {
+		if role.Name == name && role.ID != "" {
+			return role, true
+		}
+	}
+	return kcRole{}, false
+}
+
+// ownRealmRole finds a realm role among the direct realm roles of the
+// provisioner client's own service-account user. view-users is enough for
+// this read, so it works where the client may not read realm roles.
+func (c *Client) ownRealmRole(ctx context.Context, name string) (kcRole, bool, error) {
+	ownUUID, err := c.clientUUID(ctx, c.clientID)
+	if err != nil {
+		return kcRole{}, false, err
+	}
+	if ownUUID == "" {
+		return kcRole{}, false, nil
+	}
+	subject, err := c.serviceAccountUserID(ctx, ownUUID)
+	if err != nil {
+		return kcRole{}, false, err
+	}
+	body, status, err := c.admin(ctx, http.MethodGet, fmt.Sprintf("/admin/realms/%s/users/%s/role-mappings/realm", c.realm, url.PathEscape(subject)), nil)
+	if err != nil {
+		return kcRole{}, false, err
+	}
+	if status != http.StatusOK {
+		return kcRole{}, false, statusError("list provisioner realm roles", status)
+	}
+	var roles []kcRole
+	if err := json.Unmarshal(body, &roles); err != nil {
+		return kcRole{}, false, errors.New("parse provisioner realm roles")
+	}
+	role, found := findRole(roles, name)
+	return role, found, nil
 }
 
 type platformGrant struct {
