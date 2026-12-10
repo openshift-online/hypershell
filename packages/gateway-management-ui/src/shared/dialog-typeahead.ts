@@ -33,6 +33,14 @@ interface FocusState {
 }
 
 /**
+ * The keys that let the PatternFly `Select` close the menu. Escape is handled
+ * by the hook before the modal sees it; Tab is not listed, so it moves focus
+ * on. A module constant, so the `Select` keeps its key listeners between
+ * renders.
+ */
+const selectOpenChangeKeys = ["Escape"];
+
+/**
  * The focus belongs to one open menu with one set of options: when the menu
  * closes or the options change, no option is focused until the user presses
  * ArrowUp or ArrowDown again (WEB-UIEX-09).
@@ -215,8 +223,7 @@ export function useDialogTypeahead({
           close();
         }
       },
-      // Escape is handled above; Tab is not listed, so it moves focus on.
-      onOpenChangeKeys: ["Escape"],
+      onOpenChangeKeys: selectOpenChangeKeys,
       // A selection keeps focus in the input (WEB-UIEX-09). Status options
       // have values that are not strings, or keys `onChoose` ignores.
       onSelect: (_event: unknown, value: unknown) => {
