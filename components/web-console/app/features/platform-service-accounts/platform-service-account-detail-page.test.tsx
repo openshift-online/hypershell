@@ -610,6 +610,46 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(operations.addPlatformServiceAccountOwner).not.toHaveBeenCalled();
   });
 
+  // Verifies: WEB-UIEX-09.06
+  it("closes the owner menu with Tab and moves to the next control", async () => {
+    const user1 = userEvent.setup();
+    operations.searchPlatformServiceAccountOwnerDirectory.mockResolvedValue([
+      { name: "Dana Diaz", username: "dana" },
+    ]);
+    renderPage("owners");
+    await user1.click(await screen.findByRole("button", { name: "Add owner" }));
+    const modal = screen.getByRole("dialog");
+    const picker = within(modal).getByRole("combobox", { name: "Person" });
+    await user1.type(picker, "da");
+    await waitFor(
+      () => {
+        expect(
+          operations.searchPlatformServiceAccountOwnerDirectory,
+        ).toHaveBeenCalledWith("psa-1", "da", expect.any(AbortSignal));
+      },
+      { timeout: 3000 },
+    );
+    await screen.findByRole(
+      "option",
+      { name: /Dana Diaz/u },
+      { timeout: 3000 },
+    );
+    const submit = within(modal).getByRole("button", { name: "Add owner" });
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).not.toBeNull();
+
+    await user1.keyboard("{Tab}");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    expect((picker as HTMLInputElement).value).toBe("da");
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    // Focus moves on to a control in the modal, not into the menu.
+    expect(document.activeElement).not.toBe(picker);
+    expect(modal.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole("dialog")).toBe(modal);
+    expect(operations.addPlatformServiceAccountOwner).not.toHaveBeenCalled();
+  });
+
   // Verifies: WEB-PSA-19
   it.each([
     [
