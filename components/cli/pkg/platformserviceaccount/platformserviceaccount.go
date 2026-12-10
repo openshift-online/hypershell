@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
@@ -65,7 +66,53 @@ func Call(method, path string, query url.Values, body any, accepted ...int) ([]b
 		return nil, 0, err
 	}
 	defer conn.Close()
-	return serviceaccount.Request(conn, method, path, query, reader, accepted...)
+	response, status, err := serviceaccount.Request(conn, method, path, query, reader, accepted...)
+	return response, status, Explain(err)
+}
+
+// The API refuses a change to an imported account, which its Repository
+// manages, with one of these 409 codes (PLAT-PSA-15, PLAT-PSA-23).
+const (
+	CodeManagedByRepository = "service_account_managed_by_repository"
+	CodeFederationOnly      = "service_account_federation_only"
+)
+
+// RepositoryManagedError reports that the API refused a command because the
+// account is imported and managed by its Repository.
+type RepositoryManagedError struct {
+	// Code is the API error code.
+	Code string
+	// Err is the error that carried the API response.
+	Err error
+}
+
+func (e *RepositoryManagedError) Error() string {
+	if e.Code == CodeFederationOnly {
+		return "the platform service account is managed by its Repository and has no client secret (API returned 409 " + e.Code + "); CI that acts as this account gets its tokens from the CI token broker"
+	}
+	return "the platform service account is managed by its Repository (API returned 409 " + e.Code + "); change it in the .hypershell declaration of the Repository instead"
+}
+
+func (e *RepositoryManagedError) Unwrap() error { return e.Err }
+
+// Explain turns an API 409 refusal for an imported account into a
+// RepositoryManagedError and returns every other error unchanged. It reads the
+// error text, so it works both for Call and for the generated get, update and
+// delete commands, which put the API response body in their error.
+func Explain(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	if !strings.Contains(message, "409") {
+		return err
+	}
+	for _, code := range []string{CodeFederationOnly, CodeManagedByRepository} {
+		if strings.Contains(message, code) {
+			return &RepositoryManagedError{Code: code, Err: err}
+		}
+	}
+	return err
 }
 
 // CallWithSecret runs a request whose response carries a client secret. It

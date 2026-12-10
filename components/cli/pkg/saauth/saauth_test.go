@@ -280,6 +280,10 @@ func TestSecretOnTheCommandLineIsRefused(t *testing.T) {
 	}
 }
 
+// The client ID of an imported account has no client secret, so the token
+// endpoint rejects the grant like a wrong secret. hsctl cannot tell the cases
+// apart, so the message names every one of them.
+// Verifies: PLAT-PSA-16.05
 func TestRejectedCredentialsExplainTheLikelyCauses(t *testing.T) {
 	platform := newFakePlatform(t)
 	file := isolate(t)
@@ -288,6 +292,14 @@ func TestRejectedCredentialsExplainTheLikelyCauses(t *testing.T) {
 	err := cmd.Execute()
 	if !errors.Is(err, ErrCredentialsRejected) {
 		t.Fatalf("error = %v, want ErrCredentialsRejected", err)
+	}
+	for _, want := range []string{"wrong or was regenerated", "disabled or deleted", "imported account", "no client secret"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name the case %q", err, want)
+		}
+	}
+	if _, ok := Active(); ok {
+		t.Fatal("a rejected login saved a service account login")
 	}
 	if _, statErr := os.Stat(file); !os.IsNotExist(statErr) {
 		t.Fatal("a failed login wrote a configuration file")

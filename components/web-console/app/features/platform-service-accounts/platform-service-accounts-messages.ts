@@ -122,6 +122,47 @@ export const platformServiceAccountsMessages = defineMessages({
     description:
       "Message shown when an operation returns 404 because the account was deleted.",
   },
+  repositoryManagedReason: {
+    id: "app.platformServiceAccounts.repository.managedReason",
+    defaultMessage:
+      "Managed by its repository. Change the account in the repository declaration.",
+    description:
+      "Reason Edit and Delete are disabled for a repository-managed account.",
+  },
+  repositoryNoSecretReason: {
+    id: "app.platformServiceAccounts.repository.noSecretReason",
+    defaultMessage:
+      "This account has no client secret. CI uses its federated credentials.",
+    description:
+      "Reason Regenerate secret is disabled for a repository-managed account.",
+  },
+  repositoryOwnersReason: {
+    id: "app.platformServiceAccounts.repository.ownersReason",
+    defaultMessage:
+      "The owners come from the repository declaration. Change them there.",
+    description:
+      "Reason Add owner and Remove owner are disabled for a repository-managed account.",
+  },
+  repositoryManagedRefusal: {
+    id: "app.platformServiceAccounts.repository.managedRefusal",
+    defaultMessage:
+      "This account is managed by its repository, so this change is not allowed here. Change it in the repository declaration.",
+    description:
+      "Message when the API returns 409 service_account_managed_by_repository.",
+  },
+  repositoryFederationOnlyRefusal: {
+    id: "app.platformServiceAccounts.repository.federationOnlyRefusal",
+    defaultMessage:
+      "This account is managed by its repository and has no client secret. CI uses its federated credentials.",
+    description:
+      "Message when regenerate returns 409 service_account_federation_only.",
+  },
+  repositoryRefusalTitle: {
+    id: "app.platformServiceAccounts.repository.refusalTitle",
+    defaultMessage: "Nothing was changed",
+    description:
+      "Title of the dialog alert when the API refuses a change to a repository-managed account.",
+  },
   notifications: {
     id: "app.platformServiceAccounts.toast.region",
     defaultMessage: "Platform service account notifications",
