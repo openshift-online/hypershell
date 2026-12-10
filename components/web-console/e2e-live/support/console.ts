@@ -135,7 +135,17 @@ export async function signInToOpenShellConsole(
 
 export async function openAccessTab(page: Page, id: string) {
   await page.goto(`/gateways/${id}`);
-  await page.getByRole("tab", { name: "User access" }).click();
+  const tab = page.getByRole("tab", { name: "User access" });
+  // Fail at once, with the reason, when the page could not load the gateway,
+  // instead of waiting out the test timeout for a tab that never appears.
+  const loadError = page.getByText("Gateways could not be loaded");
+  await expect(tab.or(loadError)).toBeVisible({ timeout: pageTimeout });
+  if (await loadError.isVisible()) {
+    throw new Error(
+      `The page of gateway ${id} showed "Gateways could not be loaded": the console could not get the gateway from the API server`,
+    );
+  }
+  await tab.click();
   await expect(page.getByRole("button", { name: "Grant access" })).toBeVisible({
     timeout: pageTimeout,
   });

@@ -83,6 +83,11 @@ export default defineConfig({
   // Trace export is asynchronous (batch span processor timer plus flush on page
   // hide), so a single test polls Jaeger and needs a generous ceiling.
   timeout: pageTimeout + 120_000,
+  // Assertions wait for a real deployment. In CI the Go suite runs on the
+  // same small cluster, so a server round-trip (a filtered list, a toast) can
+  // take longer than Playwright's 5 second default. Passing assertions return
+  // as soon as they hold; only a failure waits this long.
+  expect: { timeout: 30_000 },
   outputDir:
     process.env.E2E_CONSOLE_ARTIFACT_DIR ?? "../../e2e-console-artifacts",
   use: {
