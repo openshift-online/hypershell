@@ -67,6 +67,9 @@ func TestNewRevisionAppliesWithoutRestart(t *testing.T) {
 	if res, err := srv.Evaluate(ctx, validateEval(t, "CreateSandbox", op)); err != nil || res.GetAllowed() {
 		t.Fatalf("second revision should deny: %+v, %v", res, err)
 	}
+	// The watcher stores the revision before it calls OnApplied, so wait for
+	// the callback rather than reading the channel length right away.
+	waitFor(t, "second OnApplied call", func() bool { return len(applied) >= 2 })
 	if got := len(applied); got != 2 {
 		t.Fatalf("OnApplied called %d times, want 2", got)
 	}

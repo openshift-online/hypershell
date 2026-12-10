@@ -109,6 +109,19 @@ describe("RequireDashboardAdmin", () => {
     expect(await screen.findByTestId("dashboard-content")).toBeTruthy();
   });
 
+  // Verifies: WEB-OPS-04.08
+  it("renders children for dashboard:viewer without platform:admin", async () => {
+    getSessionMock.mockResolvedValue({
+      authenticated: true,
+      authEnabled: true,
+      roles: ["dashboard:viewer"],
+    });
+
+    renderGuard(RequireDashboardAdmin);
+
+    expect(await screen.findByTestId("dashboard-content")).toBeTruthy();
+  });
+
   it("shows access denied for authenticated non-admin users", async () => {
     getSessionMock.mockResolvedValue({
       authenticated: true,

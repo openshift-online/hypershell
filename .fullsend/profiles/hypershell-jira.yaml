@@ -1,0 +1,27 @@
+# OpenShell provider profile for the Jira lifecycle agents (ingest, reconcile;
+# SDLC-HOST-10). The Jira credential is an Atlassian service account's scoped
+# API token, accepted only as `Authorization: Bearer` on the Atlassian API
+# gateway (https://api.atlassian.com/ex/jira/<cloudId>). The sandbox receives
+# JIRA_API_TOKEN only as a placeholder; scripts/jira-request.mjs sends it as the
+# bearer token and the supervisor proxy swaps in the real token on egress. The
+# real token never enters the sandbox.
+id: hypershell-jira
+display_name: HyperShell Jira
+description: Jira REST API via the Atlassian API gateway with a gateway-injected bearer token
+category: data
+credentials:
+  - name: api_token
+    description: Scoped API token of the Jira service account
+    env_vars:
+      - JIRA_API_TOKEN
+    auth_style: bearer
+    header_name: authorization
+endpoints:
+  - host: api.atlassian.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+binaries:
+  - "**/node"
+inference_capable: false

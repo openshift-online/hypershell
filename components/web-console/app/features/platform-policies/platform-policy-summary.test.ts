@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   baselinePolicy,
+  globalEnforcementImpact,
   gpuPolicy,
   platformPolicies,
 } from "./fixtures/platform-policy-fixtures";
 import {
-  affectedGateways,
-  enforcementImpact,
   filterAndSortPolicies,
+  gatewayLabel,
+  impactRows,
   policyTargetSummary,
   rolloutSummary,
   writeFailureFor,
@@ -16,13 +17,10 @@ import {
 
 describe("platform policy summaries", () => {
   // Verifies: WEB-PADM-03
-  it("computes the gateways and 24-hour findings an enforce change affects", () => {
-    const impact = enforcementImpact(platformPolicies("audit"));
-    expect(impact.gatewayCount).toBe(14);
-    expect(impact.wouldReject).toBe(12);
-    expect(impact.wouldAddDefaults).toBe(41);
+  it("maps the server impact summary's most affected gateways", () => {
+    const impact = globalEnforcementImpact();
     expect(
-      impact.rows.map(({ gatewayId, note, wouldReject }) => [
+      impactRows(impact).map(({ gatewayId, note, wouldReject }) => [
         gatewayId,
         note,
         wouldReject,
@@ -32,9 +30,29 @@ describe("platform policy summaries", () => {
       ["payments-gateway", undefined, 2],
       ["edge-lab-gateway", "unsupported", 0],
     ]);
+    const unnamed = impactRows({
+      ...impact,
+      topGateways: [
+        { condition: "applied", gatewayId: "gw-unnamed", wouldReject24h: 3 },
+      ],
+    });
+    expect(unnamed[0]?.label).toBe("gw-unnamed");
   });
 
-  it("summarizes targets, rollout, and affected gateways", () => {
+  // Verifies: WEB-PADM-03
+  it("shows at most 10 gateways from an impact summary", () => {
+    const topGateways = Array.from({ length: 12 }, (_, index) => ({
+      condition: "applied" as const,
+      gatewayId: `gw-${String(index)}`,
+      wouldReject24h: 1,
+    }));
+    expect(
+      impactRows({ ...globalEnforcementImpact(), topGateways }),
+    ).toHaveLength(10);
+  });
+
+  // Verifies: WEB-PADM-02
+  it("summarizes targets and server-computed rollout counts", () => {
     expect(policyTargetSummary(baselinePolicy().target)).toEqual({
       count: 0,
       kind: "all",
@@ -51,15 +69,20 @@ describe("platform policy summaries", () => {
       applied: 2,
       total: 4,
     });
-    expect(rolloutSummary({ ...gpuPolicy(), gateways: [] })).toMatchObject({
+    expect(rolloutSummary(gpuPolicy())).toMatchObject({
       appearance: "good",
       applied: 12,
       total: 12,
     });
-    expect(affectedGateways(platformPolicies("audit"))).toEqual({
-      affected: 2,
-      total: 14,
-    });
+    expect(
+      rolloutSummary({
+        rollout: { applied: 7, pending: 6, total: 13, unsupported: 0 },
+      }),
+    ).toMatchObject({ appearance: "warning", applied: 7, total: 13 });
+    expect(gatewayLabel({ gatewayId: "gw-1" })).toBe("gw-1");
+    expect(gatewayLabel({ gatewayId: "gw-1", gatewayName: "payments" })).toBe(
+      "payments",
+    );
   });
 
   it("filters, sorts, and maps write failures", () => {

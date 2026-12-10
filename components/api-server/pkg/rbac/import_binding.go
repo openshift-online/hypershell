@@ -62,6 +62,26 @@ func isImportExtKindService(service string) bool {
 	return ok
 }
 
+// importOnlyServices are the gRPC services whose every method, reads included, is
+// the declarative-import reconciler's exclusive path. PlatformServiceAccountService
+// is the import write path of imported platform service accounts (PLAT-PSA-28): a
+// user caller, a platform:admin included, and a bootstrap-allowlisted account that
+// is not a registered control plane are refused on every method.
+var importOnlyServices = map[string]struct{}{
+	"PlatformServiceAccountService": {},
+}
+
+// IsImportOnlyMethod reports whether fullMethod belongs to a service whose every
+// method requires import authorization (importOnlyServices).
+func IsImportOnlyMethod(fullMethod string) bool {
+	service, _, ok := splitHypershellMethod(fullMethod)
+	if !ok {
+		return false
+	}
+	_, only := importOnlyServices[service]
+	return only
+}
+
 // IsImportExtKindWrite reports whether fullMethod is a write (non-read) method on an
 // owned import ext kind. The gRPC interceptor uses it to keep the bootstrap-service-
 // account allowlist exemption from reaching these writes: an allowlisted account that

@@ -13,7 +13,7 @@ import {
   type QuickCreatePlacement,
 } from "../../application/homepage/quick-create";
 import { gatewayOperations } from "../../composition/gateway-composition";
-import { hasDashboardAdminRole } from "../../lib/session-roles";
+import { hasDashboardViewerRole } from "../../lib/session-roles";
 import { useSession } from "../shell/use-session";
 
 const homepageGateway = createHomepageAdapter();
@@ -39,7 +39,7 @@ export function useHomepageSummary() {
 
 export function useHomepagePlatformOverview() {
   const sessionQuery = useSession();
-  const isAdmin = hasDashboardAdminRole(sessionQuery.data?.roles ?? []);
+  const isAdmin = hasDashboardViewerRole(sessionQuery.data?.roles ?? []);
   return useQuery({
     enabled: sessionQuery.isSuccess && isAdmin,
     queryFn: ({ signal }) =>

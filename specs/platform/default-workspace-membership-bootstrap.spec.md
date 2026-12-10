@@ -20,7 +20,7 @@ This specification supersedes the desired-state and control-plane reconciliation
 
 - **Gateway bootstrap admin** is a persistent HyperShell-owned automation identity scoped to one gateway. The identity is not a user login.
 - **Eligible human user** is a user granted the HyperShell gateway `user` tier, which maps to the OpenShell `openshell-user` role.
-- **Eligible service account** is an OpenShellGatewayServiceAccount created with the `openshell-user` role.
+- **Eligible service account** is an OpenShellGatewayServiceAccount created with the `openshell-user` role, or a PlatformServiceAccount granted the HyperShell gateway `user` tier (`platform-service-accounts.spec.md`, PLAT-PSA-10).
 - **Originating request** is the gateway-access grant or OpenShellGatewayServiceAccount creation request that triggers the bootstrap.
 - **One-shot bootstrap** is the synchronous OpenShell `AddMember` call made during the originating request.
 

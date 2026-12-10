@@ -52,7 +52,7 @@ RUN python3 /inputs/install-tools.py tools /inputs/locks/tools-${TARGETARCH}.jso
 FROM registry.access.redhat.com/hi/python:3.15.2-builder@sha256:10ed0d7bbc96458cd2112e8b4b5ec77bc364a35e7aba4241b38fc75ba7ba4e73 AS assembler
 USER 0
 COPY --from=runtime-base / /rootfs/
-COPY components/agents/install-tools.py components/agents/assemble-rootfs.sh /inputs/
+COPY components/agents/install-tools.py components/agents/assemble-rootfs.sh components/agents/strip-python-cyclonedx.sh /inputs/
 COPY components/agents/locks/ /inputs/locks/
 ARG TARGETARCH
 RUN bash /inputs/assemble-rootfs.sh slim ${TARGETARCH}

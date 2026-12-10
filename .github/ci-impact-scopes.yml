@@ -310,8 +310,13 @@ scopes:
           - .github/workflows/pr-environment-*.yml
           - .github/workflows/ci-federation-test.yml
           - .github/workflows/ci-federation-e2e-sandbox.yml
-          - .github/workflows/fullsend-dispatch.yml
-          - .github/workflows/fullsend-agent-run.yml
+          - .github/workflows/fullsend.yml
+          - .hypershell/execute-sdlc/hosted_dispatch.py
+          - .hypershell/execute-sdlc/hosted-install.sh
+          - .hypershell/execute-sdlc/hosted-keys.sh
+          - .hypershell/execute-sdlc/github-apps/**
+          - scripts/test_hosted_dispatch.py
+          - scripts/hosted-dispatch_test.sh
         exclude:
           - '**/README.md'
           - '**/AGENTS.md'

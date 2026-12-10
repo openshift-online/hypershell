@@ -7,6 +7,7 @@ import {
   CardBody,
   CardHeader,
   CardTitle,
+  Content,
   ExpandableSection,
   Form,
   FormGroup,
@@ -15,17 +16,18 @@ import {
   GridItem,
   Label,
   LabelGroup,
+  PageSection,
   Radio,
   TextInput,
+  Title,
   Tooltip,
 } from "@patternfly/react-core";
 import { SlidersHIcon, StarIcon } from "@patternfly/react-icons";
 import { useState } from "react";
 
-import awsLogo from "../../../../packages/gateway-management-ui/src/assets/aws-logo.svg";
-import ibmCloudLogo from "../../../../packages/gateway-management-ui/src/assets/ibm-cloud.svg";
+import awsLogo from "./assets/aws-logo.svg";
+import ibmCloudLogo from "./assets/ibm-cloud.svg";
 import { MockupShell } from "../shell/mockup-template";
-import { ProvisionGatewayPageSurface } from "./provision-gateway-page-surface";
 import "./provision-gateway.css";
 
 type Provider = "aws" | "ibm";
@@ -337,7 +339,38 @@ export function ProvisionGatewayForm({
   );
 }
 
-export function ProvisionGatewayParityMockup({
+export function ProvisionGatewayPageSurface({
+  localDevelopmentOnly = false,
+}: {
+  localDevelopmentOnly?: boolean;
+}) {
+  return (
+    <>
+      <PageSection
+        data-page-region="header"
+        hasBodyWrapper={false}
+        variant="default"
+      >
+        <Content>
+          <Title headingLevel="h1" size="2xl">
+            Provision gateway
+          </Title>
+          <p>Configure a new OpenShell gateway.</p>
+        </Content>
+      </PageSection>
+      <PageSection
+        data-page-region="body"
+        hasBodyWrapper={false}
+        isFilled
+        variant="secondary"
+      >
+        <ProvisionGatewayForm localDevelopmentOnly={localDevelopmentOnly} />
+      </PageSection>
+    </>
+  );
+}
+
+export function ProvisionGatewayMockup({
   localDevelopmentOnly = false,
 }: {
   localDevelopmentOnly?: boolean;

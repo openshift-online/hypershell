@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Navigate } from "react-router";
 
 import { createPageMeta } from "../lib/page-meta";
-import { hasDashboardAdminRole } from "../lib/session-roles";
+import { hasDashboardViewerRole } from "../lib/session-roles";
 import { useSession } from "../features/shell/use-session";
 import { routePaths } from "../../shared/routes";
 
@@ -24,7 +24,7 @@ export default function DashboardProvisioningRoute() {
   if (
     !isLoading &&
     session?.authenticated &&
-    !hasDashboardAdminRole(session.roles)
+    !hasDashboardViewerRole(session.roles)
   ) {
     return <Navigate replace to={routePaths.dashboard} />;
   }

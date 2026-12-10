@@ -27,7 +27,6 @@ const DEPLOYED_BUNDLES = [
 // Design-review wrapper: the shared shell plus the Glass masthead, whose
 // top-level tabs sit to the right of the page title (SDLC-VIS-07). The tabs are
 // shell chrome owned by the Glass app, not by the Delivery page (FLT-DLV-01).
-// The parity story renders the page surface without them.
 function GlassTabs() {
   return (
     <PageSection hasBodyWrapper={false} variant="default">

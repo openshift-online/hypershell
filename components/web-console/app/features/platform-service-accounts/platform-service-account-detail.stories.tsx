@@ -1,0 +1,278 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { MemoryRouter } from "react-router";
+import { userEvent, within } from "storybook/test";
+
+import {
+  PlatformServiceAccountOperationError,
+  type PlatformServiceAccountDetail,
+  type PlatformServiceAccountGateway,
+  type PlatformServiceAccountGatewayPage,
+  type PlatformServiceAccountOperations,
+  type PlatformServiceAccountOwner,
+} from "../../application/platform-service-accounts/platform-service-account-types";
+import { PlatformServiceAccountDetailPage } from "./platform-service-account-detail-page";
+import { PlatformServiceAccountToastProvider } from "./platform-service-account-toasts";
+import type { PlatformServiceAccountDetailTab } from "./platform-service-account-url-state";
+import { PlatformServiceAccountOperationsContext } from "./use-platform-service-account-list";
+
+interface Scenario {
+  account?: PlatformServiceAccountDetail;
+  gateways?: PlatformServiceAccountGatewayPage;
+  notFound?: boolean;
+  owners?: readonly PlatformServiceAccountOwner[];
+  soleOwner?: PlatformServiceAccountGatewayPage;
+  tab: PlatformServiceAccountDetailTab;
+}
+
+const readyAccount: PlatformServiceAccountDetail = {
+  clientId: "psa-fleet-bot",
+  connection: {
+    accessTokenLifetimeSeconds: 300,
+    clientId: "psa-fleet-bot",
+    issuer: "https://sso.example.com/realms/hypershell",
+    managementScope: "hypershell-api-access",
+    tokenEndpoint:
+      "https://sso.example.com/realms/hypershell/protocol/openid-connect/token",
+  },
+  costCenter: "cc-1042",
+  createdAt: "2026-11-02T10:00:00Z",
+  createdByUserId: "user-ada",
+  description: "Provisions CI gateways for the fleet team.",
+  id: "psa-1",
+  name: "fleet-bot",
+  owners: [],
+  secretGeneratedAt: "2026-11-02T10:00:05Z",
+  status: "ready",
+  subject: "service-account-psa-fleet-bot",
+  updatedAt: "2026-11-02T10:00:05Z",
+};
+
+const owners: readonly PlatformServiceAccountOwner[] = [
+  {
+    createdAt: "2026-11-02T10:00:00Z",
+    name: "Ada Lovelace",
+    userId: "user-ada",
+    username: "alovelace",
+  },
+  {
+    createdAt: "2026-11-04T08:30:00Z",
+    name: "Lee Okafor",
+    userId: "user-lee",
+    username: "lokafor",
+  },
+];
+
+const soleOwnedGateway: PlatformServiceAccountGateway = {
+  id: "gw-1",
+  name: "gw-ci",
+  role: "owner",
+  soleOwner: true,
+};
+
+const gatewayItems: readonly PlatformServiceAccountGateway[] = [
+  soleOwnedGateway,
+  { id: "gw-2", name: "gw-team", role: "user", soleOwner: false },
+  { id: "gw-3", name: "payments-gateway", role: "admin", soleOwner: false },
+  { id: "gw-4", name: "release-gateway", role: "owner", soleOwner: false },
+];
+
+function page(
+  items: readonly PlatformServiceAccountGateway[],
+  hiddenCount = 0,
+): PlatformServiceAccountGatewayPage {
+  return { hiddenCount, items, page: 1, size: 20, total: items.length };
+}
+
+const pending = () => new Promise<never>(() => undefined);
+
+function fakeOperations(scenario: Scenario): PlatformServiceAccountOperations {
+  const account = scenario.account;
+  return {
+    addPlatformServiceAccountOwner: pending,
+    createPlatformServiceAccount: pending,
+    deletePlatformServiceAccount: pending,
+    disablePlatformServiceAccount: pending,
+    enablePlatformServiceAccount: pending,
+    getPlatformServiceAccount: () => {
+      if (scenario.notFound) {
+        return Promise.reject(
+          new PlatformServiceAccountOperationError("not-found", {
+            statusCode: 404,
+          }),
+        );
+      }
+      return account ? Promise.resolve(account) : pending();
+    },
+    listPlatformServiceAccountGateways: (_accountId, request) =>
+      Promise.resolve(
+        request.soleOwner
+          ? (scenario.soleOwner ?? page([]))
+          : (scenario.gateways ?? page([])),
+      ),
+    listPlatformServiceAccountOwners: () =>
+      Promise.resolve(scenario.owners ?? owners),
+    listPlatformServiceAccounts: pending,
+    regeneratePlatformServiceAccountSecret: pending,
+    removePlatformServiceAccountOwner: pending,
+    searchPlatformServiceAccountOwnerDirectory: () =>
+      Promise.resolve([{ name: "Dana Diaz", username: "dana" }]),
+    updatePlatformServiceAccount: pending,
+  };
+}
+
+function DetailPreview(scenario: Scenario) {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          mutations: { retry: false },
+          queries: { retry: false },
+        },
+      }),
+  );
+  const [operations] = useState(() => fakeOperations(scenario));
+  const [tab, setTab] = useState(scenario.tab);
+  return (
+    <MemoryRouter initialEntries={["/platform-service-accounts/psa-1"]}>
+      <QueryClientProvider client={queryClient}>
+        <PlatformServiceAccountOperationsContext value={operations}>
+          <PlatformServiceAccountToastProvider>
+            <PlatformServiceAccountDetailPage
+              accountId="psa-1"
+              collectionHref="/platform-service-accounts"
+              currentUser={{ isPlatformAdmin: false, username: "alovelace" }}
+              gatewayHref={(gatewayId) => `/gateways/${gatewayId}`}
+              onTabChange={setTab}
+              tab={tab}
+            />
+          </PlatformServiceAccountToastProvider>
+        </PlatformServiceAccountOperationsContext>
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+}
+
+const meta = {
+  component: DetailPreview,
+  parameters: { layout: "fullscreen" },
+  title: "Production/Platform service accounts/Detail",
+} satisfies Meta<typeof DetailPreview>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const DetailsTab: Story = {
+  args: { account: readyAccount, tab: "details" },
+  name: "Details",
+};
+
+export const OwnersTab: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  name: "Owners",
+};
+
+export const GatewaysTab: Story = {
+  args: {
+    account: readyAccount,
+    gateways: page(gatewayItems, 2),
+    soleOwner: page([soleOwnedGateway], 1),
+    tab: "gateways",
+  },
+  name: "Gateways",
+};
+
+export const LastOwner: Story = {
+  args: {
+    account: readyAccount,
+    owners: owners.slice(0, 1),
+    tab: "owners",
+  },
+};
+
+export const GatewaysEmpty: Story = {
+  args: { account: readyAccount, tab: "gateways" },
+};
+
+export const Disabled: Story = {
+  args: {
+    account: {
+      ...readyAccount,
+      disabledAt: "2026-11-20T12:00:00Z",
+      status: "disabled",
+    },
+    tab: "details",
+  },
+};
+
+export const Provisioning: Story = {
+  args: {
+    account: {
+      ...readyAccount,
+      secretGeneratedAt: undefined,
+      status: "provisioning",
+    },
+    tab: "details",
+  },
+};
+
+export const ApplyingChange: Story = {
+  args: {
+    account: {
+      ...readyAccount,
+      disabledAt: "2026-11-20T12:00:00Z",
+      status: "degraded",
+    },
+    tab: "details",
+  },
+};
+
+export const Loading: Story = {
+  args: { tab: "details" },
+};
+
+export const NotFound: Story = {
+  args: { notFound: true, tab: "details" },
+};
+
+export const AddOwner: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Add owner" }),
+    );
+  },
+};
+
+export const RemoveOwner: Story = {
+  args: { account: readyAccount, tab: "owners" },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for Lee Okafor" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: "Remove owner" }),
+    );
+  },
+};
+
+export const DeleteBlocked: Story = {
+  args: {
+    account: readyAccount,
+    soleOwner: page([soleOwnedGateway], 1),
+    tab: "details",
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Actions for fleet-bot" }),
+    );
+    await userEvent.click(
+      await body.findByRole("menuitem", { name: /^Delete/ }),
+    );
+  },
+};
