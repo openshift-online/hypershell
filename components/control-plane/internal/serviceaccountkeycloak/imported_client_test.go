@@ -767,7 +767,12 @@ func TestIsImportedClient(t *testing.T) {
 		{name: "REST-created", account: "rest", wantHit: true},
 		{name: "REST-created by UUID", uuid: rest.rep.ID, account: "rest", wantHit: true},
 		{name: "absent", account: "missing"},
-		{name: "UUID of another account", uuid: imported.rep.ID, account: "rest"},
+		// A UUID of another client falls back to the client ID of the account.
+		{name: "UUID of another account", uuid: imported.rep.ID, account: "rest", wantHit: true},
+		// A stale UUID (the client was recreated out of band and the new UUID is
+		// not reported yet) still finds the live client by its client ID.
+		{name: "stale UUID of a recreated client", uuid: "0b5c3f6e-0000-4000-8000-000000000000", account: "acme", wantImported: true, wantHit: true},
+		{name: "stale UUID and no client", uuid: "0b5c3f6e-0000-4000-8000-000000000000", account: "missing"},
 	} {
 		isImported, found, err := client.IsImportedClient(t.Context(), test.uuid, test.account)
 		if err != nil || isImported != test.wantImported || found != test.wantHit {

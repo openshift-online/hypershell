@@ -275,9 +275,7 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 			if err == nil {
 				return
 			}
-			// The request context may be the reason for the failure; clean up
-			// anyway, so that no partial client remains (PLAT-PSA-03.02).
-			if cleanupErr := c.deleteClient(context.WithoutCancel(ctx), clientUUID); cleanupErr != nil {
+			if cleanupErr := c.cleanupPartialClient(ctx, clientUUID, spec.DetachedCleanup); cleanupErr != nil {
 				err = fmt.Errorf("%w; cleanup of the partial client also failed: %w", err, cleanupErr)
 			}
 		}()
@@ -320,6 +318,25 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 		ServiceAccountUserID: subject, Username: username,
 		Created: created, Changed: writes.Load() > 0,
 	}, nil
+}
+
+// errCleanupSkipped means the context was cancelled, so the partial client was
+// left for the orphan collection instead of being deleted.
+var errCleanupSkipped = errors.New("context cancelled; the partial client is left for orphan collection")
+
+// cleanupPartialClient deletes a client that this call created and could not
+// finish. With detached set (the provisioner path) the delete outlives a
+// cancelled request context, so that no partial client stays (PLAT-PSA-03.02).
+// Without it (the reconciler path) a cancelled context, for example a lost
+// lease, makes no further write (PLAT-PSA-29).
+func (c *Client) cleanupPartialClient(ctx context.Context, clientUUID string, detached bool) error {
+	if detached {
+		return c.deleteClient(context.WithoutCancel(ctx), clientUUID)
+	}
+	if ctx.Err() != nil {
+		return errCleanupSkipped
+	}
+	return c.deleteClient(ctx, clientUUID)
 }
 
 // findImportedCandidate returns the client of the client ID, nil when none
@@ -372,7 +389,7 @@ func (c *Client) createImportedClient(ctx context.Context, spec ImportedClientSp
 		}
 		client, err := c.getClient(ctx, clientUUID)
 		if err != nil {
-			cleanupErr := c.deleteClient(context.WithoutCancel(ctx), clientUUID)
+			cleanupErr := c.cleanupPartialClient(ctx, clientUUID, spec.DetachedCleanup)
 			if cleanupErr != nil {
 				return nil, false, fmt.Errorf("read created client %s: %w; cleanup of the partial client also failed: %w", clientID, err, cleanupErr)
 			}
@@ -430,6 +447,9 @@ func (c *Client) restoreImportedClient(ctx context.Context, clientUUID string, s
 		}
 		representation[key] = encoded
 	}
+	// No client secret is written back or used (PLAT-PSA-29). Keycloak keeps
+	// its stored value when the field is absent from the update.
+	delete(representation, "secret")
 	// The scope links are converged through their own endpoints.
 	delete(representation, "defaultClientScopes")
 	delete(representation, "optionalClientScopes")
@@ -673,16 +693,26 @@ func (c *Client) IsImportedClient(ctx context.Context, clientUUID, accountID str
 		return false, false, fmt.Errorf("%w: account ID is required", ErrInvalidPlatformSpec)
 	}
 	clientID := PlatformServiceAccountClientIDPrefix + accountID
-	if clientUUID == "" {
-		clientUUID, err = c.clientUUID(ctx, clientID)
-		if err != nil {
-			return false, false, fmt.Errorf("resolve client %s: %w", clientID, err)
+	if clientUUID != "" {
+		client, err := c.getClient(ctx, clientUUID)
+		switch {
+		case err == nil && client.ClientID == clientID:
+			return isImportedOrigin(client), true, nil
+		case err != nil && !errors.Is(err, ErrNotFound):
+			return false, false, fmt.Errorf("read client %s: %w", clientID, err)
 		}
-		if clientUUID == "" {
-			return false, false, nil
-		}
+		// The stored UUID is stale (the client was recreated and the new UUID
+		// is not reported yet) or names another client: look the client up by
+		// its client ID, so that a delete never skips a live client.
 	}
-	client, err := c.getClient(ctx, clientUUID)
+	resolved, err := c.clientUUID(ctx, clientID)
+	if err != nil {
+		return false, false, fmt.Errorf("resolve client %s: %w", clientID, err)
+	}
+	if resolved == "" {
+		return false, false, nil
+	}
+	client, err := c.getClient(ctx, resolved)
 	if errors.Is(err, ErrNotFound) {
 		return false, false, nil
 	}
@@ -690,7 +720,6 @@ func (c *Client) IsImportedClient(ctx context.Context, clientUUID, accountID str
 		return false, false, fmt.Errorf("read client %s: %w", clientID, err)
 	}
 	if client.ClientID != clientID {
-		// The UUID names a client of another account or another kind.
 		return false, false, nil
 	}
 	return isImportedOrigin(client), true, nil

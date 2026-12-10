@@ -49,6 +49,12 @@ type Account struct {
 	ID             string
 	Enabled        bool
 	ExpectedIssuer string
+	// DetachedCleanup lets the cleanup of a partial client outlive a cancelled
+	// context. The provisioner sets it, so that no partial client stays after a
+	// cancelled request (PLAT-PSA-03.02). The reconciler leaves it unset: a
+	// replica that lost the lease makes no further write, and the new leader
+	// collects the partial client as an orphan (PLAT-PSA-29).
+	DetachedCleanup bool
 }
 
 // Identity runs the per-account steps that the provisioner and the reconciler
@@ -89,23 +95,17 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 	if err := ctx.Err(); err != nil {
 		return nil, &StepError{Message: "converge client " + clientID(account.ID), Err: errors.Join(ErrUnknown, err)}
 	}
-	// The identity provider is read after the ServiceAccount step, so that the
-	// IdentityReady reason is the first row of the PLAT-PSA-29 table that holds.
-	exists, err := i.Keycloak.KubernetesIdentityProviderExists(ctx)
-	if err != nil {
-		return nil, &StepError{Message: "read the realm kubernetes identity provider", Err: errors.Join(ErrUnknown, err)}
-	}
-	if !exists {
-		return nil, &StepError{Reason: ReasonIdentityProviderMissing,
-			Message: "the realm has no kubernetes identity provider", Err: serviceaccountkeycloak.ErrIdentityProviderMissing}
-	}
+	// ConvergeImportedClient reads the kubernetes identity provider before any
+	// client write and returns ErrIdentityProviderMissing when it is absent. It
+	// runs after the ServiceAccount step, so that the IdentityReady reason is the
+	// first row of the PLAT-PSA-29 table that holds.
 	issuer := account.ExpectedIssuer
 	if issuer == "" {
 		issuer = i.ExpectedIssuer
 	}
 	result, err := i.Keycloak.ConvergeImportedClient(ctx, serviceaccountkeycloak.ImportedClientSpec{
 		AccountID: account.ID, DisplayName: clientID(account.ID), Subject: Subject(ns, account.ID),
-		Enabled: account.Enabled, ExpectedIssuer: issuer,
+		Enabled: account.Enabled, ExpectedIssuer: issuer, DetachedCleanup: account.DetachedCleanup,
 	})
 	switch {
 	case err == nil && result != nil:

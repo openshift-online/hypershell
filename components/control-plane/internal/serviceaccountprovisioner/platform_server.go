@@ -31,31 +31,23 @@ type PlatformServer struct {
 	// identity reconciler shares (PLAT-PSA-29). Nil when
 	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE is unset.
 	identity *psaidentity.Identity
-	// imported detects the client of an imported account for RegenerateSecret
-	// and Delete. It is set even when identity is nil.
+	// imported detects the client of an imported account for Delete. It is
+	// nil when HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE is unset, so that
+	// the unconfigured feature makes no Keycloak admin call (#1294 Decision 25).
 	imported serviceaccountkeycloak.ImportedIdentityKeycloak
 }
 
 // PlatformOption configures optional dependencies of a PlatformServer.
 type PlatformOption func(*PlatformServer)
 
-// WithImportedIdentity enables the imported provision path. identity also
-// provides the Keycloak port that detects imported clients.
+// WithImportedIdentity enables the imported path. identity also provides the
+// Keycloak port that detects imported clients. Install it only when
+// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE is set.
 func WithImportedIdentity(identity *psaidentity.Identity) PlatformOption {
 	return func(s *PlatformServer) {
 		s.identity = identity
 		if identity != nil && identity.Keycloak != nil {
 			s.imported = identity.Keycloak
-		}
-	}
-}
-
-// WithImportedKeycloak sets the Keycloak port that detects the client of an
-// imported account, without enabling the imported provision path.
-func WithImportedKeycloak(keycloak serviceaccountkeycloak.ImportedIdentityKeycloak) PlatformOption {
-	return func(s *PlatformServer) {
-		if s.imported == nil {
-			s.imported = keycloak
 		}
 	}
 }
@@ -110,15 +102,9 @@ func (s *PlatformServer) RegenerateSecret(ctx context.Context, request *pb.Platf
 	if request.GetClientUuid() == "" || request.GetServiceAccountId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "client UUID and service-account ID are required")
 	}
-	if s.imported != nil {
-		imported, _, err := s.imported.IsImportedClient(ctx, request.GetClientUuid(), request.GetServiceAccountId())
-		if err != nil {
-			return nil, platformProviderError(ctx, "regenerate secret", request.GetServiceAccountId(), err)
-		}
-		if imported {
-			return nil, status.Error(codes.FailedPrecondition, "the client of an imported platform service account has no client secret")
-		}
-	}
+	// The provider reads the client and refuses a client with the imported
+	// origin marker with ErrImportedNoSecret before any write (PLAT-PSA-29), so
+	// no separate origin read is needed.
 	secret, err := s.provider.RegeneratePlatformServiceAccountSecret(ctx, request.GetClientUuid(), request.GetServiceAccountId())
 	if err != nil {
 		return nil, platformProviderError(ctx, "regenerate secret", request.GetServiceAccountId(), err)
@@ -225,7 +211,7 @@ func (s *PlatformServer) provisionImported(ctx context.Context, spec *pb.Platfor
 		return nil, status.Error(codes.FailedPrecondition, "the realm has no kubernetes identity provider")
 	}
 	result, err := s.identity.Ensure(ctx, psaidentity.Account{
-		ID: accountID, Enabled: true, ExpectedIssuer: spec.GetExpectedIssuer(),
+		ID: accountID, Enabled: true, ExpectedIssuer: spec.GetExpectedIssuer(), DetachedCleanup: true,
 	})
 	if err != nil {
 		return nil, importedStepError(ctx, accountID, err)

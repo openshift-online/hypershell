@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
@@ -392,10 +393,9 @@ func TestFailedReadsDeleteNothingAndKeepCondition(t *testing.T) {
 	}
 	// A failed API list also blocks orphan deletion.
 	h.kc.idpErr, h.kc.listErr = nil, nil
+	// The real list path marks the desired set incomplete (STD-RCON-08): the
+	// complete list of the earlier pass does not authorize a deletion.
 	h.api.listErr = errors.New("api down")
-	h.r.mu.Lock()
-	h.r.desiredComplete = false
-	h.r.mu.Unlock()
 	h.pass()
 	if h.sa("Gone") == nil {
 		t.Fatal("orphan deleted without a complete desired list")
@@ -412,8 +412,8 @@ func TestIdentityProviderMissing(t *testing.T) {
 	if lastCondition(t, h.api, testID).GetReason() != ReasonIdentityProviderMissing {
 		t.Fatal("want IdentityProviderMissing")
 	}
-	if indexOf(h.kc.Calls(), "converge:") >= 0 {
-		t.Fatal("client converged without the identity provider")
+	if h.kc.client(testID) != nil {
+		t.Fatal("client written without the identity provider")
 	}
 }
 
@@ -467,6 +467,44 @@ func TestOnlyLeaderRuns(t *testing.T) {
 	}
 	cancel()
 	wg.Wait()
+}
+
+// A run that returns while this replica leads releases the Lease, so the
+// other replica takes over without waiting for the lease to expire.
+func TestEarlyRunReturnReleasesLease(t *testing.T) {
+	kube := fake.NewClientset()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := func(id string) LeaderConfig {
+		return LeaderConfig{Kube: kube, Namespace: "hypershell-system", Identity: id,
+			LeaseDuration: time.Minute, RenewDeadline: 30 * time.Second, RetryPeriod: 100 * time.Millisecond}
+	}
+	firstDone := make(chan struct{})
+	go func() {
+		_ = RunWithLeaderElection(ctx, cfg("replica-a"), func(context.Context) {
+			select {
+			case <-firstDone:
+			default:
+				close(firstDone)
+			}
+		})
+	}()
+	<-firstDone
+	took := make(chan struct{}, 1)
+	go func() {
+		_ = RunWithLeaderElection(ctx, cfg("replica-b"), func(leaderCtx context.Context) {
+			select {
+			case took <- struct{}{}:
+			default:
+			}
+			<-leaderCtx.Done()
+		})
+	}()
+	select {
+	case <-took:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the lease was not released after run returned; replica-b waited for expiry")
+	}
 }
 
 // A cancelled leader context stops writes before the next write.
@@ -618,5 +656,17 @@ func TestNamespaceMissingOutranksIdentityProviderMissing(t *testing.T) {
 	h.pass()
 	if got := lastCondition(t, h.api, testID).GetReason(); got != ReasonNamespaceMissing {
 		t.Fatalf("reason %q, want NamespaceMissing", got)
+	}
+}
+
+// A long message is cut to the API limit on a rune boundary.
+func TestConditionMessageIsTruncated(t *testing.T) {
+	long := strings.Repeat("é", MaxConditionMessage)
+	got := newCondition("False", ReasonServiceAccountConflict, long, 1).GetMessage()
+	if len(got) > MaxConditionMessage || !utf8.ValidString(got) || !strings.HasSuffix(got, "...") {
+		t.Fatalf("message length %d, valid %t", len(got), utf8.ValidString(got))
+	}
+	if short := newCondition("True", ReasonReady, "ok", 1).GetMessage(); short != "ok" {
+		t.Fatalf("short message changed: %q", short)
 	}
 }

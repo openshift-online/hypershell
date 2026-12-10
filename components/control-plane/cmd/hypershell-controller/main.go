@@ -398,43 +398,55 @@ func main() {
 		// Imported accounts (PLAT-PSA-29) share the per-account steps with the
 		// identity reconciler. The reconciler runs only on the Lease holder; the
 		// provisioner serves on every replica.
+		// Without HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE the imported
+		// path makes no Keycloak admin call: the provisioner gets no imported
+		// port and refuses imported creates, and every imported account reports
+		// IdentityReady=False/NotConfigured (#1294 Decision 25).
 		var platformOptions []serviceaccountprovisioner.PlatformOption
-		if serviceAccountProvider != nil {
-			var importedKeycloak serviceaccountkeycloak.ImportedIdentityKeycloak = serviceAccountProvider
-			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedKeycloak(importedKeycloak))
-			if cfg.PlatformServiceAccountNamespace != "" && clientset != nil {
-				identity := &psaidentity.Identity{
-					ServiceAccounts: &psaidentity.ServiceAccounts{Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace},
-					Keycloak:        importedKeycloak,
-					ExpectedIssuer:  cfg.OIDCIssuer,
-				}
-				platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))
-				identityReconciler := psaidentity.NewReconciler(identity,
-					pb.NewPlatformServiceAccountIdentityServiceClient(conn), clientset, cfg.PlatformServiceAccountResyncInterval)
-				leaseHolder := os.Getenv("HYPERSHELL_POD_NAME")
-				if leaseHolder == "" {
-					hostname, err := os.Hostname()
-					if err != nil {
-						fatal("Failed to determine the leader-election identity", "error", err)
-					}
-					leaseHolder = hostname
-				}
-				supervise("platform service-account identity reconciler", func(ctx context.Context) error {
-					return psaidentity.RunWithLeaderElection(ctx, psaidentity.LeaderConfig{
-						Kube: clientset, Namespace: cfg.Namespace, Identity: leaseHolder,
-					}, func(leaderCtx context.Context) {
-						if err := identityReconciler.Run(leaderCtx); err != nil {
-							slog.ErrorContext(leaderCtx, "Platform service-account identity reconciler stopped", "error", err)
-						}
-					})
-				})
-				slog.InfoContext(ctx, "Platform service-account identity reconciler enabled (leader only)",
-					"namespace", cfg.PlatformServiceAccountNamespace, "lease", psaidentity.LeaseName,
-					"resync_interval", cfg.PlatformServiceAccountResyncInterval)
+		identityAPI := pb.NewPlatformServiceAccountIdentityServiceClient(conn)
+		if serviceAccountProvider != nil && cfg.PlatformServiceAccountNamespace != "" && clientset != nil {
+			identity := &psaidentity.Identity{
+				ServiceAccounts: &psaidentity.ServiceAccounts{Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace},
+				Keycloak:        serviceAccountProvider,
+				ExpectedIssuer:  cfg.OIDCIssuer,
 			}
-		}
-		if cfg.PlatformServiceAccountNamespace == "" {
-			slog.InfoContext(ctx, "Platform service-account identity reconciler disabled: HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE is unset")
+			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))
+			// The namespace self-check (#1294 Decision 24) runs at the start of
+			// every full pass of the leader.
+			namespaceChecker := &psaidentity.NamespaceChecker{
+				Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace,
+				Observer: psaidentity.ProbeObserver{Logger: slog.Default(), Record: cpotel.RecordPSANamespaceDrift},
+			}
+			identityReconciler := psaidentity.NewReconciler(identity, identityAPI, clientset,
+				cfg.PlatformServiceAccountResyncInterval, psaidentity.WithNamespaceCheck(namespaceChecker))
+			leaseHolder := os.Getenv("HYPERSHELL_POD_NAME")
+			if leaseHolder == "" {
+				hostname, err := os.Hostname()
+				if err != nil {
+					fatal("Failed to determine the leader-election identity", "error", err)
+				}
+				leaseHolder = hostname
+			}
+			supervise("platform service-account identity reconciler", func(ctx context.Context) error {
+				return psaidentity.RunWithLeaderElection(ctx, psaidentity.LeaderConfig{
+					Kube: clientset, Namespace: cfg.Namespace, Identity: leaseHolder,
+				}, func(leaderCtx context.Context) {
+					if err := identityReconciler.Run(leaderCtx); err != nil {
+						slog.ErrorContext(leaderCtx, "Platform service-account identity reconciler stopped", "error", err)
+					}
+				})
+			})
+			slog.InfoContext(ctx, "Platform service-account identity reconciler enabled (leader only)",
+				"namespace", cfg.PlatformServiceAccountNamespace, "lease", psaidentity.LeaseName,
+				"resync_interval", cfg.PlatformServiceAccountResyncInterval)
+		} else {
+			reporter := &psaidentity.NotConfiguredReporter{API: identityAPI, Resync: cfg.PlatformServiceAccountResyncInterval}
+			supervise("platform service-account identity NotConfigured reporter", func(ctx context.Context) error {
+				reporter.Run(ctx)
+				return nil
+			})
+			slog.InfoContext(ctx, "Platform service-account identity reconciler disabled; imported accounts report NotConfigured",
+				"namespace_set", cfg.PlatformServiceAccountNamespace != "")
 		}
 		platformProvisionerServer := serviceaccountprovisioner.NewPlatformServer(serviceAccountProvider, platformOptions...)
 		transportConfig := serviceaccountprovisioner.TransportConfig{

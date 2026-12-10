@@ -70,6 +70,12 @@ rules:
   - apiGroups: ["authentication.k8s.io"]
     resources: ["tokenreviews"]
     verbs: ["create"]
+  # The platform service-account namespace self-check (PLAT-PSA-29, #1294
+  # Decision 24) proves with SubjectAccessReviews that broad groups cannot
+  # mint tokens or write ServiceAccounts in the account namespace.
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
   - apiGroups: ["agents.x-k8s.io"]
     resources: ["sandboxes", "sandboxes/status"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

@@ -62,6 +62,12 @@ type ImportedClientSpec struct {
 	Enabled bool
 	// ExpectedIssuer is the realm issuer that a verified token must carry.
 	ExpectedIssuer string
+	// DetachedCleanup lets the delete of a partial client that this call
+	// created outlive a cancelled context (the provisioner path). When it is
+	// false, a cancelled context skips the cleanup and makes no further write:
+	// the identity reconciler then leaves the partial client to the orphan
+	// collection of the next leader (PLAT-PSA-29).
+	DetachedCleanup bool
 }
 
 // ImportedClient is one observed client with the imported origin marker.

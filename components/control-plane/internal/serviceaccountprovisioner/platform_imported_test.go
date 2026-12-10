@@ -119,18 +119,22 @@ func TestImportedProvisionAppliesServiceAccountThenClient(t *testing.T) {
 }
 
 // Namespace setting unset: FailedPrecondition naming the setting, and no
-// Kubernetes or Keycloak write.
-// Verifies: PLAT-PSA-29.17
+// Kubernetes or Keycloak call. Without the setting the server has no imported
+// Keycloak port at all, so Delete and RegenerateSecret make no origin read
+// either (#1294 Decision 25).
+// Verifies: PLAT-PSA-29.17, PLAT-PSA-29.20
 func TestImportedProvisionWithoutNamespaceSetting(t *testing.T) {
 	provider := &fakePlatformProvider{configured: true}
-	kc := &fakeImportedKeycloak{idpExists: true}
-	server := NewPlatformServer(provider, WithImportedKeycloak(kc))
+	server := NewPlatformServer(provider)
 	_, err := server.Provision(t.Context(), importedRequest())
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), psaidentity.NamespaceSetting) {
 		t.Fatalf("err = %v", err)
 	}
-	if provider.calls != 0 || len(kc.calls) != 0 {
-		t.Fatalf("writes without the namespace setting: provider %d keycloak %v", provider.calls, kc.calls)
+	if provider.calls != 0 {
+		t.Fatalf("Keycloak calls without the namespace setting: provider %d", provider.calls)
+	}
+	if server.imported != nil || server.identity != nil {
+		t.Fatal("imported Keycloak port installed without the namespace setting")
 	}
 }
 
@@ -188,12 +192,18 @@ func TestRESTProvisionOriginMismatch(t *testing.T) {
 }
 
 // RegenerateSecret for an imported client is refused with no write.
+// The provider refuses the client of an imported account before any write; the
+// server maps that to FailedPrecondition and makes no separate origin read.
 func TestRegenerateSecretRefusedForImportedClient(t *testing.T) {
 	server, provider, kc, _ := importedServer(t, true)
 	kc.imported, kc.found = true, true
+	provider.err = serviceaccountkeycloak.ErrImportedNoSecret
 	_, err := server.RegenerateSecret(t.Context(), &pb.PlatformServiceAccountRegenerateSecretRequest{ClientUuid: "u", ServiceAccountId: "35GtY7Example"})
-	if status.Code(err) != codes.FailedPrecondition || provider.calls != 0 {
-		t.Fatalf("err = %v, provider calls %d", err, provider.calls)
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("err = %v", err)
+	}
+	if len(kc.calls) != 0 {
+		t.Fatalf("imported Keycloak port calls = %v, want none", kc.calls)
 	}
 }
 

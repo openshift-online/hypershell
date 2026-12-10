@@ -55,35 +55,50 @@ func RunWithLeaderElection(ctx context.Context, cfg LeaderConfig, run func(conte
 	// runMu makes the run of a new term wait until the run of the last term
 	// returned, so two runs never overlap after a quick re-acquire.
 	var runMu sync.Mutex
-	config := leaderelection.LeaderElectionConfig{
-		Lock:            lock,
-		LeaseDuration:   cfg.LeaseDuration,
-		RenewDeadline:   cfg.RenewDeadline,
-		RetryPeriod:     cfg.RetryPeriod,
-		ReleaseOnCancel: true,
-		Name:            LeaseName,
-		Callbacks: leaderelection.LeaderCallbacks{
-			OnStartedLeading: func(leaderCtx context.Context) {
-				runMu.Lock()
-				defer runMu.Unlock()
-				if leaderCtx.Err() != nil {
-					return
-				}
-				run(leaderCtx)
-			},
-			OnStoppedLeading: func() {
-				slog.InfoContext(ctx, "Platform service-account identity reconciler stopped: not the leader", "identity", cfg.Identity)
-			},
-		},
-	}
 	for ctx.Err() == nil {
 		// A new elector per term: Run blocks while competing and leading, and
 		// returns after the lease is lost, when the run context is cancelled.
+		// When run returns while this replica still leads, the term context is
+		// cancelled so that the lease is released (ReleaseOnCancel) instead of
+		// held by a replica that does no work.
+		termCtx, cancelTerm := context.WithCancel(ctx)
+		config := leaderelection.LeaderElectionConfig{
+			Lock:            lock,
+			LeaseDuration:   cfg.LeaseDuration,
+			RenewDeadline:   cfg.RenewDeadline,
+			RetryPeriod:     cfg.RetryPeriod,
+			ReleaseOnCancel: true,
+			Name:            LeaseName,
+			Callbacks: leaderelection.LeaderCallbacks{
+				OnStartedLeading: func(leaderCtx context.Context) {
+					runMu.Lock()
+					defer runMu.Unlock()
+					defer cancelTerm()
+					if leaderCtx.Err() != nil {
+						return
+					}
+					run(leaderCtx)
+				},
+				OnStoppedLeading: func() {
+					slog.InfoContext(ctx, "Platform service-account identity reconciler stopped: not the leader", "identity", cfg.Identity)
+				},
+			},
+		}
 		elector, err := leaderelection.NewLeaderElector(config)
 		if err != nil {
+			cancelTerm()
 			return fmt.Errorf("configure leader election for Lease %s/%s: %w", cfg.Namespace, LeaseName, err)
 		}
-		elector.Run(ctx)
+		elector.Run(termCtx)
+		cancelTerm()
+		if ctx.Err() == nil {
+			// Wait one retry period before competing again, so a run that
+			// returns at once does not spin.
+			select {
+			case <-ctx.Done():
+			case <-time.After(cfg.RetryPeriod):
+			}
+		}
 	}
 	return nil
 }

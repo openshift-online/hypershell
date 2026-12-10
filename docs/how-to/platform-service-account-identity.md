@@ -30,7 +30,10 @@ ServiceAccount.
   settings.
 - When the namespace setting is unset, the reconciler does not run and does not
   take part in leader election. A provision of an imported account then fails
-  with `FailedPrecondition` and makes no Kubernetes or Keycloak write.
+  with `FailedPrecondition` and makes no Kubernetes or Keycloak write. The
+  imported path makes no Keycloak administrator call at all, and the control
+  plane that runs the provisioner reports every imported account as
+  `IdentityReady` `False` with reason `NotConfigured`.
 - Give the API server the same namespace, because the CI token broker requests
   ServiceAccount tokens there.
 
@@ -125,8 +128,10 @@ The command must return no object.
 ### Role and RoleBinding of the control plane
 
 For the control-plane ServiceAccount (`hypershell-controller`): `get`, `list`,
-`watch`, `create`, `patch`, and `delete` on `serviceaccounts` in this namespace
-only.
+`watch`, `create`, `patch`, and `delete` on `serviceaccounts`, and `get` on
+`resourcequotas` and `networkpolicies` for the namespace self-check, in this
+namespace only. No other right of the control plane, including a cluster-wide
+one, may cover the namespace (see "Namespace self-check").
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -138,6 +143,14 @@ rules:
   - apiGroups: [""]
     resources: ["serviceaccounts"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    resourceNames: ["no-pods"]
+    verbs: ["get"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    resourceNames: ["default-deny"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -231,6 +244,31 @@ kubectl get lease -n hypershell-system hypershell-platform-service-account-ident
   -o jsonpath='{.spec.holderIdentity}{"\n"}'
 ```
 
+## Namespace self-check
+
+At the start of each full pass (at start and at least once an hour) the leader
+checks the namespace:
+
+- A `SelfSubjectRulesReview` must show exactly `get`, `list`, `watch`,
+  `create`, `patch`, and `delete` on `serviceaccounts`, and no right on
+  `serviceaccounts/token`, `secrets`, `pods`, `roles`, `rolebindings`, or `*`.
+  The review includes cluster-wide rights, so a ClusterRole that grants any of
+  these cluster-wide also fails the check.
+- A `SubjectAccessReview` for each of `system:authenticated`,
+  `system:unauthenticated`, and `system:serviceaccounts` must show that the
+  group cannot `create` `serviceaccounts/token` and cannot `create` or `patch`
+  `serviceaccounts`. The base ClusterRole grants `create` on
+  `subjectaccessreviews` for this.
+- The `ResourceQuota` `no-pods` must set `pods: 0`, and the `NetworkPolicy`
+  `default-deny` must be default deny.
+
+A `Forbidden` answer counts as drift. On drift every imported account reports
+`RBACDrift` or `NamespaceHardeningDrift`, the control plane logs the event
+`psa.namespace_drift` with the failing `check`, and the gauge
+`hypershell_psa_namespace_drift{check}` is `1` for that check (`self_rules`,
+`group_access`, `resource_quota`, or `network_policy`). Fix the namespace; the
+next full pass reports `Ready` again.
+
 ## Verify IdentityReady
 
 Each imported account carries the `IdentityReady` condition. Read it from the
@@ -239,7 +277,10 @@ API (`GET /api/hypershell/v1/platform_service_accounts/{id}`, field
 
 | `status` | `reason` | Meaning |
 | --- | --- | --- |
+| `False` | `NotConfigured` | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is unset on the control plane. |
 | `False` | `NamespaceMissing` | The namespace does not exist. Create it from the deployment configuration. |
+| `False` | `RBACDrift` | The namespace self-check found a control-plane right that differs, or a broad group that can mint a token or write a ServiceAccount. |
+| `False` | `NamespaceHardeningDrift` | The `ResourceQuota` `no-pods` or the `NetworkPolicy` `default-deny` is missing or changed. |
 | `False` | `ServiceAccountConflict` | An object named `hs-psa-<lowercase ID>` names another account ID. Remove or rename that object. |
 | `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. Check the control-plane Role. |
 | `False` | `IdentityProviderMissing` | The realm has no `kubernetes` identity provider. |

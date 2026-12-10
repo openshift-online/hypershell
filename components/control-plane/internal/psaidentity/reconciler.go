@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"google.golang.org/grpc"
@@ -80,6 +81,9 @@ type Reconciler struct {
 	queue    workqueue.TypedRateLimitingInterface[key]
 	lister   corelisters.ServiceAccountLister
 	hasSyncd func() bool
+
+	// guard is the namespace self-check (#1294 Decision 24); nil disables it.
+	guard *namespaceGuard
 }
 
 // Option configures a Reconciler.
@@ -94,6 +98,19 @@ func WithLogger(l *slog.Logger) Option { return func(r *Reconciler) { r.logger =
 // WithWatchRetry sets the initial backoff of a broken watch stream.
 func WithWatchRetry(d time.Duration) Option { return func(r *Reconciler) { r.watchRetry = d } }
 
+// WithNamespaceCheck enables the namespace self-check. It runs at the start
+// of every full pass, so at start and at least once per resync interval (at
+// most one hour). On drift every desired account reports IdentityReady=False
+// with RBACDrift or NamespaceHardeningDrift; before the first complete check no
+// account is reported.
+func WithNamespaceCheck(checker *NamespaceChecker) Option {
+	return func(r *Reconciler) {
+		if checker != nil {
+			r.guard = &namespaceGuard{checker: checker}
+		}
+	}
+}
+
 // NewReconciler returns a reconciler of the account identities in the
 // namespace of identity.
 func NewReconciler(identity *Identity, api IdentityAPI, kube kubernetes.Interface, resync time.Duration, opts ...Option) *Reconciler {
@@ -106,6 +123,9 @@ func NewReconciler(identity *Identity, api IdentityAPI, kube kubernetes.Interfac
 	}
 	for _, opt := range opts {
 		opt(r)
+	}
+	if r.guard != nil {
+		r.guard.logger = r.logger
 	}
 	return r
 }
@@ -201,6 +221,9 @@ func saKey(sa *corev1.ServiceAccount) key {
 // FullPass refreshes the desired list and the observed clients, converges the
 // telemetry scope, and enqueues every desired and every observed account.
 func (r *Reconciler) FullPass(ctx context.Context) {
+	if r.guard != nil && ctx.Err() == nil {
+		r.guard.refresh(ctx)
+	}
 	if err := r.listDesired(ctx); err != nil {
 		r.logger.WarnContext(ctx, "Platform service-account identity: list failed; no orphan is deleted until a complete list", "error", err)
 	}
@@ -249,8 +272,7 @@ func (r *Reconciler) FullPass(ctx context.Context) {
 }
 
 // listDesired reads every page of imported accounts and replaces the desired
-// set. On failure the set stays and is marked incomplete only when the watch
-// is also down.
+// set. On failure the set stays and is marked incomplete.
 func (r *Reconciler) listDesired(ctx context.Context) error {
 	r.mu.Lock()
 	since := r.eventSeq
@@ -260,6 +282,11 @@ func (r *Reconciler) listDesired(ctx context.Context) error {
 	for page := int32(1); ; page++ {
 		resp, err := r.api.ListImportedPlatformServiceAccounts(ctx, &pb.ListImportedPlatformServiceAccountsRequest{Page: page, Size: listPageSize})
 		if err != nil {
+			// A failed read is not proof of absence (STD-RCON-08): the watch may
+			// have missed an event, so no orphan is deleted until a complete list.
+			r.mu.Lock()
+			r.desiredComplete = false
+			r.mu.Unlock()
 			return fmt.Errorf("list imported platform service accounts page %d: %w", page, err)
 		}
 		for _, account := range resp.GetItems() {
@@ -438,6 +465,16 @@ func (r *Reconciler) ensure(ctx context.Context, account *pb.ImportedPlatformSer
 		// Unknown state: no condition change, retry with backoff.
 		return err
 	}
+	if r.guard != nil && condition.GetReason() != ReasonNamespaceMissing {
+		drift, known := r.guard.state()
+		switch {
+		case !known:
+			// The namespace self-check has not completed: no account is Ready.
+			return errors.Join(errors.New("the namespace self-check has not completed"), err)
+		case !drift.OK():
+			condition = newCondition("False", drift.Reason, drift.Message, account.GetGeneration())
+		}
+	}
 	request := &pb.ReportPlatformServiceAccountIdentityRequest{Id: account.GetId(), Condition: condition}
 	// Compare with the API record, not with Created, so that a report that
 	// failed after a recreate is retried on the next pass.
@@ -478,9 +515,27 @@ func (r *Reconciler) storeReported(account *pb.ImportedPlatformServiceAccount, r
 	}
 }
 
+// MaxConditionMessage is the longest IdentityReady message the API server
+// accepts.
+const MaxConditionMessage = 1024
+
 func newCondition(status, reason, message string, generation int64) *pb.PlatformServiceAccountCondition {
 	return &pb.PlatformServiceAccountCondition{Type: ConditionType, Status: status, Reason: reason,
-		Message: message, ObservedGeneration: generation, LastTransitionTime: timestamppb.Now()}
+		Message: truncateMessage(message), ObservedGeneration: generation, LastTransitionTime: timestamppb.Now()}
+}
+
+// truncateMessage shortens message to MaxConditionMessage bytes on a rune
+// boundary, so that a long error text does not make every report fail.
+func truncateMessage(message string) string {
+	if len(message) <= MaxConditionMessage {
+		return message
+	}
+	const suffix = "..."
+	cut := MaxConditionMessage - len(suffix)
+	for cut > 0 && !utf8.RuneStart(message[cut]) {
+		cut--
+	}
+	return message[:cut] + suffix
 }
 
 func conditionChanged(account *pb.ImportedPlatformServiceAccount, c *pb.PlatformServiceAccountCondition) bool {

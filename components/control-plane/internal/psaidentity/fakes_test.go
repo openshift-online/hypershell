@@ -94,8 +94,17 @@ func (f *fakeKeycloak) ConvergeImportedClient(ctx context.Context, spec servicea
 			f.mu.Unlock()
 		}
 	}
+	// Like the real client, converge reads the identity provider before any
+	// write.
+	f.record("idp")
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.idpErr != nil {
+		return nil, f.idpErr
+	}
+	if !f.idpExists {
+		return nil, serviceaccountkeycloak.ErrIdentityProviderMissing
+	}
 	if f.convErr != nil {
 		return nil, f.convErr
 	}
