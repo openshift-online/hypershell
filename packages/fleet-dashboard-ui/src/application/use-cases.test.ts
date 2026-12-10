@@ -89,6 +89,7 @@ function fakeApi(overrides: Partial<FleetApi> = {}): FleetApi {
     getSdlcAgents: vi.fn().mockResolvedValue(plane(sdlcAgents)),
     getE2eRuns: vi.fn().mockResolvedValue(plane(e2eRuns)),
     getDelivery: vi.fn(),
+    getVersion: vi.fn(),
     getE2eRun: vi.fn().mockResolvedValue(plane(e2eRun)),
     getE2eDiagnostics: vi.fn().mockResolvedValue(plane({ diagnostics: [] })),
     getE2eRunLogs: vi

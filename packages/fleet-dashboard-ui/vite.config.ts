@@ -706,6 +706,17 @@ function e2eMockPlugin(): Plugin {
             return;
           }
 
+          if (path === "/api/version") {
+            sendJson(
+              res,
+              envelope({
+                version: "3ad06c50e891ff75d87258f7b20bbde0d147e4c7",
+                buildTime: "2026-12-10T07:22:58Z",
+              }),
+            );
+            return;
+          }
+
           if (path === "/api/e2e/stream") {
             res.setHeader("Content-Type", "text/event-stream");
             res.setHeader("Cache-Control", "no-cache");
