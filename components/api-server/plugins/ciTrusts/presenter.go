@@ -2,6 +2,7 @@ package ciTrusts
 
 import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/util"
@@ -64,5 +65,26 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 			WorkflowHint:     t.StatusWorkflowHint,
 		}
 	}
+	if !t.SubjectIDs.IsZero() {
+		result.SubjectIds = presentSubjectIDs(t.SubjectIDs)
+	}
 	return result
+}
+
+// presentSubjectIDs returns the read-only immutable forge IDs (PLAT-DATA-25).
+// ConvertCITrust never reads them: the server resolves them from the forge.
+func presentSubjectIDs(ids cisubject.IDs) *openapi.CITrustAllOfSubjectIds {
+	return &openapi.CITrustAllOfSubjectIds{
+		RepositoryId:      optionalString(ids.RepositoryID),
+		RepositoryOwnerId: optionalString(ids.RepositoryOwnerID),
+		ProjectId:         optionalString(ids.ProjectID),
+		NamespaceId:       optionalString(ids.NamespaceID),
+	}
+}
+
+func optionalString(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
 }

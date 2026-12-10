@@ -35,7 +35,8 @@ func forgeProviders() providerRefs {
 	}
 }
 
-// Verifies: PLAT-PSA-28 step 7, PLAT-DATA-25.07
+// PLAT-PSA-28 step 7 resolves the forge identity of new and changed credentials.
+// Verifies: PLAT-PSA-28, PLAT-DATA-25.07
 func TestResolveForgeIdentity_NewAndChangedCredentialsAreResolved(t *testing.T) {
 	_, _, decl := importFixture()
 	decl.FederatedCredentials = append(decl.FederatedCredentials,

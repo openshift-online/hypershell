@@ -46,7 +46,7 @@ type PlatformServiceAccount struct {
 	DisabledAt         *time.Time `json:"disabled_at,omitempty"`
 	LastError          *string    `json:"last_error,omitempty"`
 	// Conditions is read-only for every API caller. The control plane writes
-	// IdentityReady for an imported account (PLAT-PSA-25, PLAT-PSA-29); the
+	// IdentityReady for an imported account (PLAT-PSA-25); the
 	// CI token broker reads it.
 	Conditions Conditions `json:"conditions,omitempty" gorm:"column:conditions;type:jsonb"`
 	// Owners is not stored on the record. List and Get fill it from the owner

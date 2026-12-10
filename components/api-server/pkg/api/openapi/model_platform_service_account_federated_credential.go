@@ -23,8 +23,9 @@ var _ MappedNullable = &PlatformServiceAccountFederatedCredential{}
 type PlatformServiceAccountFederatedCredential struct {
 	Name string `json:"name"`
 	// The name of the CIProvider that issues the trusted CI tokens
-	Provider string                                           `json:"provider"`
-	Subject  PlatformServiceAccountFederatedCredentialSubject `json:"subject"`
+	Provider   string                                               `json:"provider"`
+	Subject    PlatformServiceAccountFederatedCredentialSubject     `json:"subject"`
+	SubjectIds *PlatformServiceAccountFederatedCredentialSubjectIds `json:"subject_ids,omitempty"`
 }
 
 type _PlatformServiceAccountFederatedCredential PlatformServiceAccountFederatedCredential
@@ -121,6 +122,38 @@ func (o *PlatformServiceAccountFederatedCredential) SetSubject(v PlatformService
 	o.Subject = v
 }
 
+// GetSubjectIds returns the SubjectIds field value if set, zero value otherwise.
+func (o *PlatformServiceAccountFederatedCredential) GetSubjectIds() PlatformServiceAccountFederatedCredentialSubjectIds {
+	if o == nil || IsNil(o.SubjectIds) {
+		var ret PlatformServiceAccountFederatedCredentialSubjectIds
+		return ret
+	}
+	return *o.SubjectIds
+}
+
+// GetSubjectIdsOk returns a tuple with the SubjectIds field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccountFederatedCredential) GetSubjectIdsOk() (*PlatformServiceAccountFederatedCredentialSubjectIds, bool) {
+	if o == nil || IsNil(o.SubjectIds) {
+		return nil, false
+	}
+	return o.SubjectIds, true
+}
+
+// HasSubjectIds returns a boolean if a field has been set.
+func (o *PlatformServiceAccountFederatedCredential) HasSubjectIds() bool {
+	if o != nil && !IsNil(o.SubjectIds) {
+		return true
+	}
+
+	return false
+}
+
+// SetSubjectIds gets a reference to the given PlatformServiceAccountFederatedCredentialSubjectIds and assigns it to the SubjectIds field.
+func (o *PlatformServiceAccountFederatedCredential) SetSubjectIds(v PlatformServiceAccountFederatedCredentialSubjectIds) {
+	o.SubjectIds = &v
+}
+
 func (o PlatformServiceAccountFederatedCredential) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -134,6 +167,9 @@ func (o PlatformServiceAccountFederatedCredential) ToMap() (map[string]interface
 	toSerialize["name"] = o.Name
 	toSerialize["provider"] = o.Provider
 	toSerialize["subject"] = o.Subject
+	if !IsNil(o.SubjectIds) {
+		toSerialize["subject_ids"] = o.SubjectIds
+	}
 	return toSerialize, nil
 }
 

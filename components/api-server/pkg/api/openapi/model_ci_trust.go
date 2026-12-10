@@ -37,8 +37,9 @@ type CITrust struct {
 	// The gateway role granted to the federated CI session
 	Role string `json:"role"`
 	// Repository that owns this CITrust through the control-plane .hypershell import. Null for trusts created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
-	RepositoryId *string             `json:"repository_id,omitempty"`
-	Status       *CITrustAllOfStatus `json:"status,omitempty"`
+	RepositoryId *string                 `json:"repository_id,omitempty"`
+	Status       *CITrustAllOfStatus     `json:"status,omitempty"`
+	SubjectIds   *CITrustAllOfSubjectIds `json:"subject_ids,omitempty"`
 }
 
 type _CITrust CITrust
@@ -416,6 +417,38 @@ func (o *CITrust) SetStatus(v CITrustAllOfStatus) {
 	o.Status = &v
 }
 
+// GetSubjectIds returns the SubjectIds field value if set, zero value otherwise.
+func (o *CITrust) GetSubjectIds() CITrustAllOfSubjectIds {
+	if o == nil || IsNil(o.SubjectIds) {
+		var ret CITrustAllOfSubjectIds
+		return ret
+	}
+	return *o.SubjectIds
+}
+
+// GetSubjectIdsOk returns a tuple with the SubjectIds field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CITrust) GetSubjectIdsOk() (*CITrustAllOfSubjectIds, bool) {
+	if o == nil || IsNil(o.SubjectIds) {
+		return nil, false
+	}
+	return o.SubjectIds, true
+}
+
+// HasSubjectIds returns a boolean if a field has been set.
+func (o *CITrust) HasSubjectIds() bool {
+	if o != nil && !IsNil(o.SubjectIds) {
+		return true
+	}
+
+	return false
+}
+
+// SetSubjectIds gets a reference to the given CITrustAllOfSubjectIds and assigns it to the SubjectIds field.
+func (o *CITrust) SetSubjectIds(v CITrustAllOfSubjectIds) {
+	o.SubjectIds = &v
+}
+
 func (o CITrust) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -453,6 +486,9 @@ func (o CITrust) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Status) {
 		toSerialize["status"] = o.Status
+	}
+	if !IsNil(o.SubjectIds) {
+		toSerialize["subject_ids"] = o.SubjectIds
 	}
 	return toSerialize, nil
 }

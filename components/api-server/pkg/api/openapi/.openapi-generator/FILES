@@ -19,6 +19,7 @@ docs/CIProviderPatchRequest.md
 docs/CITrust.md
 docs/CITrustAllOfStatus.md
 docs/CITrustAllOfSubject.md
+docs/CITrustAllOfSubjectIds.md
 docs/CITrustList.md
 docs/CITrustPatchRequest.md
 docs/CITrustPatchRequestSubject.md
@@ -94,6 +95,7 @@ docs/PlatformServiceAccountCreateRequest.md
 docs/PlatformServiceAccountCredential.md
 docs/PlatformServiceAccountFederatedCredential.md
 docs/PlatformServiceAccountFederatedCredentialSubject.md
+docs/PlatformServiceAccountFederatedCredentialSubjectIds.md
 docs/PlatformServiceAccountGateway.md
 docs/PlatformServiceAccountGatewayList.md
 docs/PlatformServiceAccountGetResponse.md
@@ -154,6 +156,7 @@ model_ci_provider_patch_request.go
 model_ci_trust.go
 model_ci_trust_all_of_status.go
 model_ci_trust_all_of_subject.go
+model_ci_trust_all_of_subject_ids.go
 model_ci_trust_list.go
 model_ci_trust_patch_request.go
 model_ci_trust_patch_request_subject.go
@@ -228,6 +231,7 @@ model_platform_service_account_create_request.go
 model_platform_service_account_credential.go
 model_platform_service_account_federated_credential.go
 model_platform_service_account_federated_credential_subject.go
+model_platform_service_account_federated_credential_subject_ids.go
 model_platform_service_account_gateway.go
 model_platform_service_account_gateway_list.go
 model_platform_service_account_get_response.go

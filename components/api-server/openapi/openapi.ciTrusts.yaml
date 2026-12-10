@@ -217,6 +217,22 @@ components:
                 workflow_hint:
                   type: string
                   description: A runnable CI snippet the tenant pastes to mint and exchange the token
+            subject_ids:
+              type: object
+              readOnly: true
+              properties:
+                repository_id:
+                  type: string
+                  description: "GitHub: the immutable repository ID (the repository_id claim)"
+                repository_owner_id:
+                  type: string
+                  description: "GitHub: the immutable repository owner ID (the repository_owner_id claim)"
+                project_id:
+                  type: string
+                  description: "GitLab: the immutable project ID (the project_id claim)"
+                namespace_id:
+                  type: string
+                  description: "GitLab: the immutable namespace ID (the namespace_id claim)"
     CITrustList:
       allOf:
         - $ref: 'openapi.yaml#/components/schemas/List'

@@ -16,6 +16,7 @@ Name | Type | Description | Notes
 **Role** | **string** | The gateway role granted to the federated CI session |
 **RepositoryId** | Pointer to **string** | Repository that owns this CITrust through the control-plane .hypershell import. Null for trusts created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract. | [optional] [readonly]
 **Status** | Pointer to [**CITrustAllOfStatus**](CITrustAllOfStatus.md) |  | [optional]
+**SubjectIds** | Pointer to [**CITrustAllOfSubjectIds**](CITrustAllOfSubjectIds.md) |  | [optional]
 
 ## Methods
 
@@ -315,6 +316,31 @@ SetStatus sets Status field to given value.
 `func (o *CITrust) HasStatus() bool`
 
 HasStatus returns a boolean if a field has been set.
+
+### GetSubjectIds
+
+`func (o *CITrust) GetSubjectIds() CITrustAllOfSubjectIds`
+
+GetSubjectIds returns the SubjectIds field if non-nil, zero value otherwise.
+
+### GetSubjectIdsOk
+
+`func (o *CITrust) GetSubjectIdsOk() (*CITrustAllOfSubjectIds, bool)`
+
+GetSubjectIdsOk returns a tuple with the SubjectIds field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSubjectIds
+
+`func (o *CITrust) SetSubjectIds(v CITrustAllOfSubjectIds)`
+
+SetSubjectIds sets SubjectIds field to given value.
+
+### HasSubjectIds
+
+`func (o *CITrust) HasSubjectIds() bool`
+
+HasSubjectIds returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
