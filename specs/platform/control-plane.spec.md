@@ -514,6 +514,14 @@ be idempotent so repeated runs over unchanged repository state are side-effect f
   HTTP/2 keepalive, idle-watchdog, and seed-on-reconnect machinery as the other
   watch streams ("gRPC Watch Streams", "Watch Stream Liveness"), and every RPC SHALL
   carry the control plane's OIDC bearer token as per-RPC credentials.
+  An update event SHALL force a full read, skipping the conditional fetch, only when it
+  changes a field that selects or reaches the content: `url`, `provider`,
+  `secret_source_id`, `default_branch`, or `import_path`. An update event that changes
+  no field other than `status` SHALL NOT force a full read. The reconciler SHALL handle
+  it as a periodic pass, with the conditional fetch. The import writes `status` itself
+  (PLAT-PSA-27), so a forced read on each `status` event would repeat the import after
+  each status write. When the reconciler has no record of the earlier field values of
+  the `Repository`, for example after a restart, it SHALL treat the event as a change.
 - **Periodic drift re-check (secondary).** The control plane SHALL additionally run
   a SLOW periodic pass that enumerates every registered `Repository` and reconciles
   each one, to catch UPSTREAM changes that produce no `Repository` event (a commit to
@@ -635,7 +643,10 @@ report the `ErrorInfo` reason of the refusal (PLAT-PSA-28) for that account on t
 writer SHALL write a `PlatformServiceAccount` only from the `.hypershell` root of the
 forge-reported default branch, whatever the `Repository`'s `default_branch` and
 `import_path` say, and SHALL write each refusal reason to the `Repository` `status`
-(PLAT-PSA-27).
+(PLAT-PSA-27). It SHALL write `status` in the format of PLAT-PSA-27 ("Status format"),
+through the status-only `UpdateRepository` of
+[`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
+SEC-RBAC-38 ("Repository status write"), and only when the value changes.
 The remaining importable Kinds, `Gateway` and `AgentRuntime`
 (see the canonical importable-Kinds list in
 [`data-model.spec.md`](./data-model.spec.md)), are cluster-assigned: their gRPC
@@ -766,6 +777,14 @@ The authorization contract is specified in
 - THEN it SHALL resolve `ci_provider_id` and `gateway_id` by name and upsert the `CITrust` owned by the `Repository`
 - AND the import-marked `CITrust` write SHALL be authorized because the referenced `Gateway` is owned by the same reconciled `Repository`
 - AND a re-run against unchanged repository state SHALL make no write, and removing the `CITrust` from `.hypershell` SHALL prune only the imported `CITrust`
+
+#### Scenario: CTRL-CORE-06.13 -- The import's own status write does not repeat the import
+
+- GIVEN a `Repository` R1 whose `.hypershell` root declares a `PlatformServiceAccount` that the import refuses
+- WHEN the import writes the refusal to the `status` of R1 and the update event of that write arrives on the `WatchRepositories` stream
+- THEN the reconciler SHALL NOT force a full read for that event
+- AND it SHALL handle the event as a periodic pass with the conditional fetch, and SHALL NOT write `status` again when the value is unchanged
+- AND an update event that changes the `default_branch` of R1 SHALL force a full read
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 

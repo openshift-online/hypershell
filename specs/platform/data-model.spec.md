@@ -1255,7 +1255,7 @@ Fields:
 | `secret_source_id` | string (FK, OPTIONAL) | OPTIONAL reference to a `SecretSource` holding the durable import credential material. A `Repository` MAY be registered with NO `secret_source_id`: a PUBLIC repository needs no credential and is read anonymously. When set, for a GitHub `Repository` the referenced material is the GitHub App PEM (plus `app_id` / `installation_id`), not a static installation token; the `RepositoryReconciler` mints the short-lived installation token from the PEM when it reads the subtree (see [`agent-secret-late-binding.spec.md`](./agent-secret-late-binding.spec.md), "GitHub App Credentials via app-installation-token"). The abstract secret model keeps material in a backend, not in the database |
 | `default_branch` | string | Branch the import process reads when none is otherwise specified. It does not select `PlatformServiceAccount` declarations (see "Default branch and root for PlatformServiceAccounts" below) |
 | `import_path` | string | Directory within the repository to import (default `.hypershell`). It does not select `PlatformServiceAccount` declarations (see below) |
-| `status` | string | Registration/import health, including each `PlatformServiceAccount` import refusal (PLAT-PSA-27) |
+| `status` | string | Read-only registration/import health, including each `PlatformServiceAccount` import refusal (PLAT-PSA-27, "Status format"). Only the `RepositoryReconciler` writes it, through the status-only write of SEC-RBAC-38; no REST request sets it |
 
 `provider` SHALL be validated against the supported provider set. `secret_source_id`
 is OPTIONAL. When `secret_source_id` is set it SHALL reference an existing
