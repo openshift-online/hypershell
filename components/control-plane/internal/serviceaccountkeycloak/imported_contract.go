@@ -42,6 +42,10 @@ var (
 	// ErrImportedNoSecret refuses every client-secret operation on the client
 	// of an imported account.
 	ErrImportedNoSecret = errors.New("the client of an imported platform service account has no client secret")
+	// ErrImportedClientWrite marks a ConvergeImportedClient failure after it
+	// attempted a Keycloak write: the client does not match yet. A failure
+	// before any write is a failed read and does not carry this error.
+	ErrImportedClientWrite = errors.New("a keycloak write to the imported client failed")
 )
 
 // ImportedClientSpec is the desired Keycloak state of the client of one

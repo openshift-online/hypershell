@@ -230,6 +230,13 @@ func (c *Client) ConvergeImportedClient(ctx context.Context, spec ImportedClient
 	}
 	ctx, writes := withAdminWriteRecorder(ctx)
 	clientID := PlatformServiceAccountClientIDPrefix + spec.AccountID
+	defer func() {
+		// Mark a failure after a write attempt, so that the caller reports the
+		// client as pending instead of treating it as a failed read.
+		if err != nil && writes.Load() > 0 && !errors.Is(err, ErrOriginMismatch) && !errors.Is(err, ErrIdentityProviderMissing) {
+			err = errors.Join(ErrImportedClientWrite, err)
+		}
+	}()
 
 	exists, err := c.KubernetesIdentityProviderExists(ctx)
 	if err != nil {

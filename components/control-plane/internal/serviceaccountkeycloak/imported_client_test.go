@@ -827,3 +827,26 @@ func TestSetPlatformServiceAccountEnabledChangesOnlyEnabledOfImportedClient(t *t
 	assertImportedClientConfiguration(t, f, f.clients[uuid], false)
 	f.mu.Unlock()
 }
+
+// A failure after a write attempt carries ErrImportedClientWrite; a failure of
+// a read before any write does not.
+// Verifies: PLAT-PSA-29.15
+func TestConvergeImportedClientMarksWriteFailures(t *testing.T) {
+	f := newImportedKeycloak(t)
+	f.failMatch = func(method, path string) bool {
+		return method == http.MethodPut && strings.Contains(path, "/optional-client-scopes/")
+	}
+	_, err := f.client().ConvergeImportedClient(t.Context(), f.spec())
+	if !errors.Is(err, ErrImportedClientWrite) {
+		t.Fatalf("ConvergeImportedClient() error = %v, want ErrImportedClientWrite", err)
+	}
+
+	f = newImportedKeycloak(t)
+	f.failMatch = func(method, path string) bool {
+		return method == http.MethodGet && strings.Contains(path, "/identity-provider/instances/")
+	}
+	_, err = f.client().ConvergeImportedClient(t.Context(), f.spec())
+	if err == nil || errors.Is(err, ErrImportedClientWrite) {
+		t.Fatalf("ConvergeImportedClient() error = %v, want a read failure without ErrImportedClientWrite", err)
+	}
+}

@@ -115,8 +115,11 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 	case errors.Is(err, serviceaccountkeycloak.ErrOriginMismatch):
 		return nil, &StepError{Reason: ReasonKeycloakClientPending,
 			Message: "client " + clientID(account.ID) + " exists without the imported origin marker", Err: err}
+	case errors.Is(err, serviceaccountkeycloak.ErrImportedClientWrite):
+		return nil, &StepError{Reason: ReasonKeycloakClientPending,
+			Message: "converge client " + clientID(account.ID) + " failed", Err: err}
 	default:
-		// Converge reads before it writes; its failure is an unknown state.
+		// A failure before any write is a failed read: an unknown state.
 		return nil, &StepError{Message: "converge client " + clientID(account.ID), Err: errors.Join(ErrUnknown, err)}
 	}
 }

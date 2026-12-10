@@ -11,6 +11,7 @@ import (
 	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -533,5 +534,17 @@ func TestApplyNotFoundIsNamespaceMissing(t *testing.T) {
 	s := &ServiceAccounts{Kube: kube, Namespace: testNamespace}
 	if _, err := s.Ensure(context.Background(), testID); !errors.Is(err, ErrNamespaceMissing) {
 		t.Fatalf("err = %v, want ErrNamespaceMissing", err)
+	}
+}
+
+// A failed Keycloak write reports KeycloakClientPending; a failed read does
+// not change the condition.
+// Verifies: PLAT-PSA-29.15
+func TestFailedClientWriteReportsKeycloakClientPending(t *testing.T) {
+	h := newHarness(t, true, nil, account(testID, 1))
+	h.kc.convErr = errors.Join(serviceaccountkeycloak.ErrImportedClientWrite, errors.New("keycloak write failed"))
+	h.pass()
+	if lastCondition(t, h.api, testID).GetReason() != ReasonKeycloakClientPending {
+		t.Fatal("want KeycloakClientPending")
 	}
 }
