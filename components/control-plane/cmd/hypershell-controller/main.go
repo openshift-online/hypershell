@@ -399,14 +399,8 @@ func main() {
 		// identity reconciler. The reconciler runs only on the Lease holder; the
 		// provisioner serves on every replica.
 		var platformOptions []serviceaccountprovisioner.PlatformOption
-		// INTEGRATION: *serviceaccountkeycloak.Client implements
-		// ImportedIdentityKeycloak once the Keycloak slice of #1294 is merged;
-		// the assertion can then become a plain assignment.
-		importedKeycloak, importedKeycloakOK := any(serviceAccountProvider).(serviceaccountkeycloak.ImportedIdentityKeycloak)
-		if serviceAccountProvider != nil && !importedKeycloakOK && cfg.PlatformServiceAccountNamespace != "" {
-			fatal("The Keycloak client does not support imported platform service accounts", "setting", "HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE")
-		}
-		if serviceAccountProvider != nil && importedKeycloakOK {
+		if serviceAccountProvider != nil {
+			var importedKeycloak serviceaccountkeycloak.ImportedIdentityKeycloak = serviceAccountProvider
 			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedKeycloak(importedKeycloak))
 			if cfg.PlatformServiceAccountNamespace != "" && clientset != nil {
 				identity := &psaidentity.Identity{
@@ -419,7 +413,11 @@ func main() {
 					pb.NewPlatformServiceAccountIdentityServiceClient(conn), clientset, cfg.PlatformServiceAccountResyncInterval)
 				leaseHolder := os.Getenv("HYPERSHELL_POD_NAME")
 				if leaseHolder == "" {
-					leaseHolder, _ = os.Hostname()
+					hostname, err := os.Hostname()
+					if err != nil {
+						fatal("Failed to determine the leader-election identity", "error", err)
+					}
+					leaseHolder = hostname
 				}
 				supervise("platform service-account identity reconciler", func(ctx context.Context) error {
 					return psaidentity.RunWithLeaderElection(ctx, psaidentity.LeaderConfig{
