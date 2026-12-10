@@ -519,8 +519,10 @@ be idempotent so repeated runs over unchanged repository state are side-effect f
   `secret_source_id`, `default_branch`, or `import_path`. An update event that changes
   no field other than `status` SHALL NOT force a full read. The reconciler SHALL handle
   it as a periodic pass, with the conditional fetch. The import writes `status` itself
-  (PLAT-PSA-27), so a forced read on each `status` event would repeat the import after
-  each status write. When the reconciler has no record of the earlier field values of
+  (PLAT-PSA-27), and that write changes no field that selects the content. A
+  `status` event therefore gets a full read only when the conditional fetch asks for
+  one, for example after a pass that ended with a report (PLAT-PSA-27,
+  "Re-evaluation"). When the reconciler has no record of the earlier field values of
   the `Repository`, for example after a restart, it SHALL treat the event as a change.
 - **Periodic drift re-check (secondary).** The control plane SHALL additionally run
   a SLOW periodic pass that enumerates every registered `Repository` and reconciles
@@ -543,7 +545,10 @@ commit SHA against the SHA recorded at the last successful import. When nothing
 changed, the reconciler SHALL skip the heavy git-tree and per-file reads and the
 re-render, and SHALL make no API write. Only when the conditional check reports a
 change (or no prior import state exists for that `Repository`) SHALL the reconciler
-perform the full read, render, and reconcile described below. This conditional fetch
+perform the full read, render, and reconcile described below. A pass that ends with
+a `PlatformServiceAccount` report is not a successful import for this check
+([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md),
+PLAT-PSA-27, "Re-evaluation"). This conditional fetch
 removes the rate-limit pressure even on the anonymous public read path, where the
 unauthenticated GitHub API allows only roughly 60 requests per hour, and it is what
 keeps the steady-state import from exhausting that limit.
@@ -609,7 +614,12 @@ the control plane remains a reader of desired state: it writes back only derived
 resource `status` and realizes gateway-side objects through OpenShell's existing provisioning API.
 The `RepositoryReconciler` SHALL write ONLY ext resources and PlatformServiceAccounts
 owned by the originating `Repository`, SHALL perform only create / update / prune on those Repository-owned
-resources, and SHALL mark each written resource with its owning `Repository`. This
+resources, and SHALL mark each written resource with its owning `Repository`. Its one
+other write is the derived `status` of the `Repository` it reconciles, through the
+status-only `UpdateRepository` of
+[`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
+SEC-RBAC-38 ("Repository status write"); that write changes no field the registrant
+sets and is a derived-status write-back, not a desired-state write. This
 resolves the apparent conflict with the "control plane is a reader of desired
 state" principle: the principle holds everywhere except this one named,
 ownership-scoped reconciler.
@@ -675,8 +685,10 @@ import (infinite recursion). Whether `Repository`'s own gRPC Create / Update / D
 methods are authorized for any identity is a separate gRPC-authorization (RBAC)
 concern governed by
 [`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md); it
-does NOT make `Repository` importable, and the import SHALL NOT write the `Repository`
-Kind.
+does NOT make `Repository` importable. The import SHALL NOT create, update, or delete
+a `Repository` from repository content. Its single `Repository` write is the
+status-only write of SEC-RBAC-38 ("Repository status write") to the `status` of the
+`Repository` it reconciles.
 The authorization contract is specified in
 [`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md),
 "Requirement: gRPC Authorization". In particular:
@@ -780,10 +792,11 @@ The authorization contract is specified in
 
 #### Scenario: CTRL-CORE-06.13 -- The import's own status write does not repeat the import
 
-- GIVEN a `Repository` R1 whose `.hypershell` root declares a `PlatformServiceAccount` that the import refuses
-- WHEN the import writes the refusal to the `status` of R1 and the update event of that write arrives on the `WatchRepositories` stream
+- GIVEN a `Repository` R1 whose `status` reports a refused `PlatformServiceAccount`
+- AND the cause of the refusal goes away, so the next pass imports the account, records a successful import, and sets the `status` of R1 to the empty string
+- WHEN the update event of that `status` write arrives on the `WatchRepositories` stream
 - THEN the reconciler SHALL NOT force a full read for that event
-- AND it SHALL handle the event as a periodic pass with the conditional fetch, and SHALL NOT write `status` again when the value is unchanged
+- AND it SHALL handle the event as a periodic pass, whose conditional fetch reports no change, so it SHALL make no full read and no API write
 - AND an update event that changes the `default_branch` of R1 SHALL force a full read
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement

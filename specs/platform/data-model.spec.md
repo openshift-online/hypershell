@@ -1567,6 +1567,10 @@ resources and PlatformServiceAccounts that are owned by the originating `Reposit
 create / update / prune on those Repository-owned resources over the generated gRPC
 write path, SHALL mark each written resource with its owning `Repository` so
 ownership is explicit, and SHALL be idempotent against unchanged repository state.
+Its one other write is the derived `status` of the `Repository` it reconciles
+(PLAT-PSA-27, "Status format"), through the status-only `UpdateRepository` of
+SEC-RBAC-38 ("Repository status write"). That write changes no field the registrant
+sets, and the import SHALL NOT otherwise create, update, or delete a `Repository`.
 On create the server SHALL set `repository_id` from the reconciled `Repository` and
 SHALL ignore any client-supplied `repository_id`, so ownership cannot be forged.
 These gRPC writes SHALL be authorized as the control-plane identity and
