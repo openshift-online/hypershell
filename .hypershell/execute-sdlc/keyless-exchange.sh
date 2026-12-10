@@ -60,7 +60,6 @@ attempt() {
     'urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt' "${subject}" > "$work/form"
   call "${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token" \
     -X POST -H 'Content-Type: application/x-www-form-urlencoded' --data @"$work/form" || return 2
-  rm -f "$work/form"
   access=$(jq -r '.access_token // empty' "$work/body" 2>/dev/null)
   if [ -z "$access" ]; then
     echo "keyless token exchange failed (HTTP ${status}): $(jq -c '{error, error_description}' "$work/body" 2>/dev/null || echo 'non-JSON response')" >&2
