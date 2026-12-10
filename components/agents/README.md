@@ -224,12 +224,15 @@ existing application's mapping:
 - `quay.io/redhat-services-prod/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-main`
 - `quay.io/redhat-services-prod/hcm-eng-prod-tenant/hypershell-main/hypershell-agent-runtime-slim-main`
 
-Both images are required in new six-component bundles and listed in matching
-GitHub release notes with commit tags and digests. GitHub binary assets continue
-to come only from `hypershell-cli-main`. Each runtime records its own source SHA;
-unchanged runtime builds can be reused across bundles.
+Both images, and the Fullsend sandbox, belong to the `hypershell-agents`
+Konflux application. That application has its own Enterprise Contract check
+and auto-release ReleasePlan, so an agent image failure does not block the
+`hypershell-main` services, and the reverse. The image paths above did not
+change with that move. New release bundles no longer include the agent
+runtimes; six-component bundles published before the move remain valid
+historical records.
 
-Rollout order:
+Original rollout order (six-component bundles, before the move):
 
 1. Merge the GitOps reader compatibility change; historical bundles still work.
 2. Merge the managed release-data MR adding both image mappings.

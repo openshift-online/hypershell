@@ -1,6 +1,6 @@
 # Release bundle
 
-This pipeline publishes the six Snapshot images after a successful Konflux
+This pipeline publishes the four Snapshot images after a successful Konflux
 managed release as one OCI artifact. It uses the existing API server build repository:
 
 ```text
@@ -36,12 +36,15 @@ The publisher requires all of these conditions:
 
 - The Release uses `hypershell-releaseplan` in `hcm-eng-prod-tenant`.
 - The managed pipeline has status `True` and reason `Succeeded`.
-- The Snapshot contains all six required bundle components. Fleet-dashboard and
-  Fullsend sandbox are accepted but excluded from the bundle.
+- The Snapshot contains all four required bundle components: API server,
+  control plane, web console and CLI. Fleet dashboard, LDAP Sync and the agent
+  images (agent-runtime, agent-runtime-slim, Fullsend sandbox) are accepted but
+  excluded from the bundle. The agent images moved to the separate
+  `hypershell-agents` Konflux application, which releases them on its own.
 - After those exclusions, the release artifact list may be partial or empty;
   unknown or duplicate bundle components are rejected.
 - Each image listed in the release matches the Snapshot digest and release repository.
-- All six Snapshot digests are available in their fixed release repositories.
+- All four Snapshot digests are available in their fixed release repositories.
 - Each source revision belongs to the history of `hypershell` main.
 - Any event-type metadata identifies a push event.
 
@@ -61,7 +64,7 @@ it writes the bundle. An omitted image that is unavailable there stops publicati
 the publisher does not substitute a tag or another digest.
 
 Konflux can keep an earlier image for an unchanged component. The bundle keeps
-all six source revisions. A Snapshot can also contain an earlier image while
+all four source revisions. A Snapshot can also contain an earlier image while
 another component build is still running. This pipeline preserves the accepted
 Snapshot; it does not add a test that waits for all builds from one commit.
 
@@ -127,8 +130,8 @@ and [Promoter delivery specification](https://github.com/openshift-online/hypers
 1. Merge the source PR and then the tenant config MR.
 2. Let a main component build complete and pass the configured release checks.
 3. Check the final PipelineRun. Its `bundle` result must contain an OCI digest.
-4. Download that digest and check the six component digests and source revisions.
-5. Verify Renovate expands the six-component bundle and the existing GitOps
+4. Download that digest and check the four component digests and source revisions.
+5. Verify Renovate expands the four-component bundle and the existing GitOps
    promotion checks accept it.
 
 No cluster login is required to submit these changes. The first Konflux run is
@@ -154,7 +157,7 @@ References:
 ## CLI and GitHub release
 
 See [the release specification](../../specs/platform/hsctl-release.spec.md).
-The CLI and both agent runtime images are required bundle components. Its released image contains all five
+The CLI is a required bundle component. Its released image contains all five
 platform binaries under `/releases/`; the publisher extracts these by digest.
 The default runtime container is Linux amd64. Downloads cover Linux and macOS
 amd64/arm64 and Windows amd64. Download a binary, rename it to `hsctl` (or
@@ -179,6 +182,11 @@ not an atomic transaction across the two services. A new Release UID intentional
 creates a new identity, even for the same Snapshot. Old bundles are not backfilled.
 
 ### Rollout order
+
+This is the historical rollout of the six-component bundle. Since the agent
+images moved to the `hypershell-agents` Konflux application, new bundles have
+four components and GitOps consumers keep accepting the older six-component
+bundles.
 
 1. Merge GitOps reader compatibility first: accept historical three- and four-component
    bundles and new six-component bundles, retaining the CLI and agent runtimes without deploying them.
