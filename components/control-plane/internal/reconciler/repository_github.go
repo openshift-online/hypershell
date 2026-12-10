@@ -199,6 +199,30 @@ func (f *GitHubSubtreeFetcher) HeadRevision(ctx context.Context, repo *pb.Reposi
 	return sha, nil
 }
 
+// ForgeDefaultBranch returns the default branch that GitHub reports for the
+// repository of repo, the `default_branch` of the GitHub repository API. The
+// PlatformServiceAccount import refuses every declaration unless the content
+// it read is the `.hypershell` root of this branch (platform-service-accounts.spec.md,
+// PLAT-PSA-27, refusal 7).
+func (f *GitHubSubtreeFetcher) ForgeDefaultBranch(ctx context.Context, repo *pb.Repository, token string) (string, error) {
+	owner, name, err := parseGitHubOwnerRepo(repo.GetUrl())
+	if err != nil {
+		return "", err
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/%s", f.apiBase, url.PathEscape(owner), url.PathEscape(name))
+	var meta struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := f.getJSON(ctx, endpoint, token, &meta); err != nil {
+		return "", fmt.Errorf("get repository %s/%s: %w", owner, name, err)
+	}
+	branch := strings.TrimSpace(meta.DefaultBranch)
+	if branch == "" {
+		return "", fmt.Errorf("github returned no default branch for %s/%s", owner, name)
+	}
+	return branch, nil
+}
+
 func (f *GitHubSubtreeFetcher) getJSON(ctx context.Context, endpoint, token string, out interface{}) error {
 	body, err := f.doGet(ctx, endpoint, "application/vnd.github+json", token)
 	if err != nil {

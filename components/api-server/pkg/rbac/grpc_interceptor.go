@@ -72,6 +72,12 @@ func authorizeGRPC(ctx context.Context, fullMethod string, req interface{}, look
 		if IsImportExtKindWrite(fullMethod) || IsImportOnlyMethod(fullMethod) {
 			return denied()
 		}
+		// Every RepositoryService write other than the registered control plane's
+		// status-only write is denied for every caller (SEC-RBAC-09, SEC-RBAC-38),
+		// so the allowlist does not reach them either.
+		if IsRepositoryWrite(fullMethod) {
+			return denied()
+		}
 		return nil
 	}
 

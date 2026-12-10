@@ -82,6 +82,15 @@ func IsImportOnlyMethod(fullMethod string) bool {
 	return only
 }
 
+// IsRepositoryWrite reports whether fullMethod is a write (non-read) method of
+// RepositoryService. Repositories are registered and managed over HTTP; over gRPC
+// only the registered control plane's status-only UpdateRepository is authorized
+// (SEC-RBAC-38), so the interceptor keeps the bootstrap allowlist off these writes.
+func IsRepositoryWrite(fullMethod string) bool {
+	service, method, ok := splitHypershellMethod(fullMethod)
+	return ok && service == "RepositoryService" && !isReadMethodName(method)
+}
+
 // IsImportExtKindWrite reports whether fullMethod is a write (non-read) method on an
 // owned import ext kind. The gRPC interceptor uses it to keep the bootstrap-service-
 // account allowlist exemption from reaching these writes: an allowlisted account that
