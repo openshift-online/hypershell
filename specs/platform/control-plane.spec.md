@@ -10,7 +10,7 @@ The HyperShell control plane is a Go service that watches the API server via gRP
 
 Every control plane is a registered spoke of exactly one hub. There is one control plane per managed cluster, it runs inside that cluster, and it reconciles only the gateways assigned to its own `cluster_id`. The control plane co-located with the hub API server is not special: it registers, filters, and dials the hub exactly like a control plane on a remote cluster.
 
-The reconcilers specified here refine the control-plane reconciliation contract ([`../standards/control-plane/reconciliation-contract.spec.md`](../standards/control-plane/reconciliation-contract.spec.md), STD-RCON-01 through STD-RCON-11, with the STD-RCON-12 exception mechanism and the STD-RCON-13 review rule), which is the single normative behavior contract for every reconciler. This spec refines that contract and does not weaken it; the one recorded exception is the `RepositoryReconciler` import loop (CTRL-CORE-06), noted in the contract under STD-RCON-12.
+The reconcilers specified here refine the control-plane reconciliation contract ([`../standards/control-plane/reconciliation-contract.spec.md`](../standards/control-plane/reconciliation-contract.spec.md), STD-RCON-01 through STD-RCON-11, with the STD-RCON-12 exception mechanism and the STD-RCON-13 review rule), which is the single normative behavior contract for every reconciler. This spec refines that contract and does not weaken it; the recorded exceptions are the `RepositoryReconciler` import loop (CTRL-CORE-06) and the leader election of the PlatformServiceAccount identity reconciler (`platform-service-accounts.spec.md`, PLAT-PSA-29), noted in the contract under STD-RCON-12.
 
 ## Architecture
 
@@ -40,6 +40,7 @@ The Reconciler receives resource events from the Watcher and converges the Kuber
 - Create GRPCRoute and BackendTLSPolicy for external gateway exposure
 - Inject OIDC authentication configuration into gateway deployments
 - Provision and reconcile OpenShellGatewayServiceAccount identities in Keycloak through an internal in-cluster gRPC service
+- On the hub cluster, as the Lease leader only, converge one Kubernetes ServiceAccount and one Keycloak client for each imported PlatformServiceAccount, collect orphans, and report the `IdentityReady` condition through `PlatformServiceAccountIdentityService` (`platform-service-accounts.spec.md`, PLAT-PSA-29)
 - Reconcile AgentRuntime resources into cluster scheduling resources and gateway-side workspace objects (see "AgentRuntime Reconciliation" below)
 - Run the `RepositoryReconciler` (the declarative `.hypershell` import reconciler): for each registered `Repository`, read only its `import_path` subtree through the GitHub API (no git clone), render that subtree in memory with the shared kustomize library, and reconcile (create/update/prune) the rendered `Repository`-owned ext resources into the API over the gRPC write path (see "Declarative `.hypershell` Import Reconciliation" below)
 - Update resource status back to the API server
@@ -59,7 +60,7 @@ Gateway reconciliation is defined in detail across dedicated sub-specs:
 
 ### Config
 
-Holds connection configuration for the API server (REST URL for registration, gRPC address for watch streams), the control plane's own cluster name and OIDC client credentials, Kubernetes client initialization, and the internal service-account provisioner. The provisioner listens on an in-cluster gRPC port that a NetworkPolicy restricts to the API server pod. The API server does not receive Keycloak administrator credentials. For imported PlatformServiceAccounts the provisioner reads `HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT` and `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` (`platform-service-accounts.spec.md`, PLAT-PSA-29). `HYPERSHELL_GRPC_SERVER_ADDR` selects the gRPC transport credentials (plaintext vs. TLS) as described in "Requirement: gRPC Transport Security" below.
+Holds connection configuration for the API server (REST URL for registration, gRPC address for watch streams), the control plane's own cluster name and OIDC client credentials, Kubernetes client initialization, and the internal service-account provisioner. The provisioner listens on an in-cluster gRPC port that a NetworkPolicy restricts to the API server pod. The API server does not receive Keycloak administrator credentials. On the hub cluster, `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` and `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` configure the identity reconciler of imported PlatformServiceAccounts (`platform-service-accounts.spec.md`, PLAT-PSA-29). When the namespace setting is unset, that reconciler does not run. `HYPERSHELL_GRPC_SERVER_ADDR` selects the gRPC transport credentials (plaintext vs. TLS) as described in "Requirement: gRPC Transport Security" below.
 
 ## Requirements
 

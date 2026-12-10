@@ -883,28 +883,13 @@ The federation client and every imported account's service-account client SHALL 
 only that assertion, with the API server's service-account subject
 (`system:serviceaccount:<namespace>:<name>`) as `jwt.credential.sub`. No client in this
 design SHALL have a usable client secret, and no secret SHALL be created or delivered for
-the broker. The control plane SHALL realize the client configuration of each imported
-account's service-account client (PLAT-PSA-29). The platform federation configuration
-(hypershell-gitops) owns the federation client (PLAT-CITR-14). The broker setting that the move to a confidential client needs is
+the broker. The control plane SHALL realize this client configuration (PLAT-PSA-25). The broker setting that the move to a confidential client needs is
 defined in [`ci-trust-ext-api.transitional.spec.md`](./ci-trust-ext-api.transitional.spec.md)
 (PLAT-CITT-02).
 
 The service-account token SHALL follow the handling rules of PLAT-PSA-03: it SHALL
 NOT be returned by any API, and it SHALL NOT enter the database, an event, a log, a
 metric label, or a trace attribute.
-
-**Deployment.** A deployment that enables the broker SHALL mount, in the API server
-pod, a projected service-account token of the API server's service account with the
-realm issuer as its audience, and SHALL set `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE`
-to its path. The realm issuer differs for each fleet, so the fleet deployment
-configuration in hypershell-gitops sets the volume, the mount, and the setting. The base
-manifests in this repository hold no realm issuer, so they SHALL NOT set them; without
-the setting the broker is disabled, as defined above. The `sub` claim of that token SHALL
-equal the subject that the control plane configures on each imported account's client
-(`HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT`, PLAT-PSA-29). The document
-`docs/how-to/ci-token-broker-deployment.md` SHALL describe this hypershell-gitops change:
-the projected volume and its audience, the mount and the setting, the realm's
-`kubernetes` identity provider, and the control-plane setting.
 
 #### Scenario: PLAT-CITR-19.01 -- Broker without a client assertion
 
