@@ -986,6 +986,25 @@ func TestSandboxEventsAuthorizationRequiresGatewayBinding(t *testing.T) {
 	}
 }
 
+// Verifies: GTW-ACC-16
+func TestExtractResourceInfoFromPath_AccessCollectionReads(t *testing.T) {
+	cases := []struct {
+		path       string
+		resourceID string
+	}{
+		{"/api/hypershell/v1/gateways/gw-1/access", ""},
+		{"/api/hypershell/v1/gateways/gw-1/access/directory", ""},
+		{"/api/hypershell/v1/gateways/gw-1/access/service_account", ""},
+		{"/api/hypershell/v1/gateways/gw-1/access/user-1", "user-1"},
+	}
+	for _, c := range cases {
+		resource, resourceID := extractResourceInfoFromPath(c.path)
+		if resource != "access" || resourceID != c.resourceID {
+			t.Errorf("extractResourceInfoFromPath(%q) = (%q, %q), want (access, %q)", c.path, resource, resourceID, c.resourceID)
+		}
+	}
+}
+
 // Verifies: SEC-RBAC-19
 func TestExtractResourceInfoFromPath_ExtKinds(t *testing.T) {
 	cases := []struct {

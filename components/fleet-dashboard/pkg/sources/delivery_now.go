@@ -8,7 +8,8 @@ import (
 
 // The bundle train and the Pipeline now panel (fleet-dashboard-delivery-
 // pipeline.spec FLT-DLV-22, FLT-DLV-23). Both come from data the payload
-// already reads: no extra source call.
+// already reads: no extra source call. The merge queue has its own source
+// (delivery_queue.go, FLT-DLV-26).
 
 // trainLimit bounds the bundles listed in the train.
 const trainLimit = 10
@@ -73,6 +74,8 @@ type DeliveryNow struct {
 	BundlePR     *DeliveryNowPR      `json:"bundlePr,omitempty"`
 	Environments []DeliveryEnvNow    `json:"environments"`
 	Next         []DeliveryNextEvent `json:"next"`
+	// Queue is the merge queue, nil when it is not configured (FLT-DLV-26).
+	Queue *DeliveryQueue `json:"queue,omitempty"`
 }
 
 // DeliveryAppHead is the application repository's main head.
@@ -321,7 +324,11 @@ func inferredBundles(in deliveryInput, pl placement, est map[string]PhaseEstimat
 			}
 			p.comps = append(p.comps, shortComponent(b.component, in.appName))
 			p.built = max(p.built, b.run.CompletedAt)
-			pst, _, _, pfin := aggregate(policiesOf(policies, b.component), "")
+			pchecks := policiesOf(policies, b.component)
+			if g, ok := finishedGroupPolicy(policies); ok {
+				pchecks = []componentCheck{g}
+			}
+			pst, _, _, pfin := aggregate(pchecks, "")
 			if pst != StagePassed && pst != StageNotNeeded {
 				p.policyDone = false
 			} else {

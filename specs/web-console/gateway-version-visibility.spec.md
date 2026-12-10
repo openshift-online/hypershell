@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list and detail pages, application ports, probes), `components/web-console` (host routes, API adapter, composition root, BFF)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** `platform/openshell-gateway-health.spec.md` -- how the control plane observes a gateway's running `gateway_version`; `web-console/user_flows.md` -- the gateway Details tab; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** `platform/openshell-gateway-health.spec.md` -- how the control plane observes a gateway's running `gateway_version`; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
 
 ---
 

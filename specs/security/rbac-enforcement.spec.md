@@ -122,6 +122,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `ci-federation:admin` | global | DB (RoleBinding API, granted by platform:admin or ci-federation:grantor) | Authorizes the `ci_providers` extension kind (register/read/update/delete a CI OIDC forge, PLAT-DATA-24) and nothing else. Granted through the RoleBinding API (not JWT-synced): HyperShell owns the authorization decision rather than delegating it to a Keycloak realm role. The gitops CI-federation seeder holds only this role instead of `platform:admin`. It confers no gateway, platform, or other ext-kind authority. See "Requirement: CI Federation Admin Role" (SEC-RBAC-21) |
 | `ci-federation:grantor` | global | Keycloak JWT | Narrow bootstrap role: authorizes creating/deleting a global `ci-federation:admin` RoleBinding and nothing else. Held by a gitops bootstrap identity so the seeder's `ci_providers` authorization can be granted declaratively without `platform:admin`. Confers no `ci_providers`, gateway, or platform authority and cannot grant any other role. See "Requirement: CI Federation Grantor Role" (SEC-RBAC-23) |
 | `fleet:reader` | global | Keycloak JWT | Narrow read-only fleet role: authorizes listing all gateways and reading any gateway (the same read surface as `platform:admin` view) and nothing else. Grants no delete, no access management, no create, no configuration modify, no ManagedCluster access, no gateway login, and no sandbox-events read. Held by the outside availability prober's workload identity (`platform/outside-prober.spec.md` OBS-PRB-06) and any read-only fleet observer that needs fleet-wide gateway visibility without `platform:admin`. See "Requirement: Fleet Reader Role" (SEC-RBAC-29) |
+| `dashboard:viewer` | global | Keycloak JWT | Narrow operational-dashboard role: opens the platform-wide operational dashboard in the web console (`web-console/operational-dashboard.spec.md` WEB-OPS-04) and authorizes only the API reads its panels need - listing all gateways, reading any gateway, listing any gateway's access grants, and reading ManagedClusters. Grants no create, modify, delete, access management, gateway login, sandbox-events read, or gRPC list/watch. `platform:admin` implies it. See "Requirement: Dashboard Viewer Role" (SEC-RBAC-37) |
 | `platform-policy:admin` | global | DB (RoleBinding API, granted by platform:admin) | Authorizes the `platform_gateway_policies` extension kind and the `platform_policy_settings` toggle (create/read/update/delete policies, change policy enforcement modes, and move the global toggle, PLAT-DATA-28/29) and nothing else. Granted through the RoleBinding API (not JWT-synced), so an IT or security group can receive it without Keycloak changes. `platform:admin` implies it. Confers no gateway, ManagedCluster, or other ext-kind authority. See "Requirement: Platform Policy Admin Role" (SEC-RBAC-30) |
 
 ### Permission Matrix
@@ -141,6 +142,7 @@ Role        ||--o{ RoleBinding : "granted_by"
 | `ci-federation:grantor` | none | none | create/delete a `ci-federation:admin` binding only | none | none | none (bootstrap grantor; see SEC-RBAC-23) |
 | `fleet:reader` | view all (read only) | view all, no writes (no delete) | none | None (no gateway login) | none | none (authorizes only fleet-wide gateway read; see SEC-RBAC-29) |
 | `platform-policy:admin` | none | none | none | None (no gateway login) | none | none (authorizes only `platform_gateway_policies` and the enforcement toggle; see SEC-RBAC-30) |
+| `dashboard:viewer` | view all (read only) | view all, no writes (no delete); read any gateway's access grants | none | None (no gateway login) | none | View all records; no writes (see SEC-RBAC-37) |
 
 `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` is a gateway-bound diagnostic read. It requires a `gateway:viewer`, `gateway:admin`, or `gateway:owner` binding on the requested Gateway. A `platform:admin` without such a binding SHALL receive `404`, so the endpoint does not disclose Gateway or sandbox-event existence. See `platform/gateway-sandbox-events.spec.md` (OSG-SEVT-05).
 
@@ -172,7 +174,7 @@ granted `gateway:admin` or `gateway:viewer` on that gateway.
 
 ### Requirement: SEC-RBAC-01 -- Keycloak as Authority for Platform Roles
 
-Keycloak is the source of truth for the `gateway:creator`, `gateway:dedicated-route-creator`, `gateway:operator-workspace-creator`, `gateway:cluster-targeting`, `ci-federation:grantor`, `fleet:reader`, and `platform:admin` roles. A
+Keycloak is the source of truth for the `gateway:creator`, `gateway:dedicated-route-creator`, `gateway:operator-workspace-creator`, `gateway:cluster-targeting`, `ci-federation:grantor`, `fleet:reader`, `dashboard:viewer`, and `platform:admin` roles. A
 Keycloak administrator assigns these roles to users and service accounts via Keycloak's
 admin console or API. (`ci-federation:admin` is the exception: it is granted
 through the RoleBinding API by a `platform:admin` or `ci-federation:grantor`, not
@@ -579,6 +581,15 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   authorized under "Control-Plane Status Write-Back on Platform-Authored CI Kinds"
   (SEC-RBAC-27), scoped to a `CITrust` whose referenced `Gateway` belongs to the
   writing control plane's cluster.
+- `PlatformServiceAccountService` (the declarative-import write path for
+  `PlatformServiceAccount`, PLAT-PSA-27): a registered control-plane identity MAY list
+  and get the accounts owned by the `Repository` it is reconciling. Its create, update,
+  delete, and disable SHALL be authorized ONLY for the control-plane identity on the
+  `Repository`-scoped import terms below, with the additional gate of SEC-RBAC-38, and
+  SHALL return `PermissionDenied` for every user caller, including a `platform:admin`.
+  It is the only write path that sets federated credentials. Users manage
+  REST-created PlatformServiceAccounts over HTTP
+  (`platform/platform-service-accounts.spec.md`).
 - With authentication on -- every deployment, because enforcement follows
   authentication (SEC-RBAC-14) -- an unauthenticated call reaches no `hypershell.v1`
   method.
@@ -613,11 +624,13 @@ declarative `.hypershell` import reconciler (see
 `.hypershell` Import Reconciliation") is the single bounded path by which the control
 plane writes HyperShell API desired state. The gRPC `Create`, `Update`, and `Delete`
 methods for the import-write kinds (`SandboxTemplate`, `ProviderSpec`,
-`ProviderBinding`, `InferenceRoute`, `SecretSource`, `CITrust`) SHALL be authorized for the
-control-plane identity and SHALL remain denied for every other caller. `CITrust`
-additionally requires the per-gateway tenancy gate of SEC-RBAC-26 on the import path: an
-import-marked `CITrust` write is authorized only when the referenced `Gateway` is owned
-by the same reconciled `Repository`. `Repository`
+`ProviderBinding`, `InferenceRoute`, `SecretSource`, `CITrust`, `PlatformServiceAccount`)
+SHALL be authorized for the control-plane identity and SHALL remain denied for every
+other caller. `CITrust` additionally requires the per-gateway tenancy gate of
+SEC-RBAC-26 on the import path: an import-marked `CITrust` write is authorized only when
+the referenced `Gateway` is owned by the same reconciled `Repository`.
+`PlatformServiceAccount` additionally requires the import-only, self-trust, and no-adoption gate of
+SEC-RBAC-38. `Repository`
 is NOT an import-write kind: the import reconciler reconciles the `Repository` Kind but
 SHALL NEVER upsert `Repository` resources discovered in an import (it is excluded from
 the canonical importable set in
@@ -1518,6 +1531,13 @@ The following endpoints SHALL require only authentication (valid JWT), not autho
 Health, metrics, and version endpoints are already bypassed at the authentication
 layer.
 
+The CI token broker, `POST /api/hypershell/v1/ci/token`
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-17), SHALL also be bypassed at the
+authentication layer: its caller has no HyperShell token yet. The CI OIDC token in its
+body is its credential, and the broker's own trust check (a matching `CITrust` or
+PlatformServiceAccount federated credential) is its authorization. No other path SHALL
+share this bypass.
+
 ### Requirement: SEC-RBAC-12 -- Audit Logging
 
 The request-level audit trail for platform administrator actions SHALL be produced by
@@ -1559,6 +1579,10 @@ decision, not an API server feature: it requires no code path, no startup warnin
 and no per-environment flag. Because the realm default role is an ordinary Keycloak
 role composite, an administrator can narrow or remove it from an individual user, or
 remove it from the realm entirely, through Keycloak alone.
+
+The realm default role applies to human users. An identity that Keycloak brokers from a
+CI token SHALL NOT receive `gateway:creator` or any other platform-wide role from it
+(SEC-RBAC-39, `platform/ci-trust-ext-api.spec.md` PLAT-CITR-20).
 
 #### Scenario: SEC-RBAC-13.01 -- Realm default role grants an initial role to every new user
 
@@ -1661,6 +1685,11 @@ SEC-RBAC-29). Like `gateway:dedicated-route-creator` and unlike
 `ci-federation:admin`, it IS JWT-synced: it is in `JWTSyncedRoles`, its bindings
 are assigned via Keycloak and reconciled by `SyncJWTRoles` exactly like
 `gateway:creator` and `platform:admin`.
+
+A migration SHALL also seed the `dashboard:viewer` role record with
+`built_in: true` ("Dashboard Viewer", a description naming its scope as
+read-only operational-dashboard access; see "Requirement: Dashboard Viewer
+Role", SEC-RBAC-37). Like `fleet:reader` it IS JWT-synced.
 
 These migrations SHALL run alongside the existing migrations that seed `gateway:creator`,
 `gateway:owner`, and `gateway:viewer` roles.
@@ -2080,6 +2109,15 @@ creation, no per-gateway access, no OpenShell mapping, no ManagedCluster authori
 no gateway login, and no other ext-kind authority. `platform:admin` remains
 owner-equivalent and also qualifies.
 
+**Gateway names in policy reads.** A policy read that shows per-gateway data - the
+policy gateways sub-collection (PLAT-PGP-23), the per-policy findings (PLAT-PGP-21),
+and the enforcement impact summary (PLAT-PGP-24) - SHALL include a gateway's id for
+every row, and SHALL include the gateway's name only when the caller may read that
+gateway under the gateway read rules (`platform:admin`, `fleet:reader`, or a
+binding on that gateway). For any other gateway the server SHALL omit the name,
+SHALL still return the row, and SHALL NOT let a search or a sort on the name reveal
+it (STD-API-02). These reads SHALL NOT widen gateway read authority.
+
 #### Scenario: SEC-RBAC-30.01 -- Policy Admin Manages Policies and the Toggle
 
 - GIVEN a caller holding only `platform-policy:admin`
@@ -2107,6 +2145,13 @@ owner-equivalent and also qualifies.
 - GIVEN a caller holding only `platform-policy:admin`
 - WHEN the caller attempts to create a `Gateway`, read another gateway's records, or write any other ext kind
 - THEN every such request SHALL be denied (the role authorizes only policies and the toggle)
+
+#### Scenario: SEC-RBAC-30.05 -- Policy Reads Name Only Readable Gateways
+
+- GIVEN a caller holding `platform-policy:admin` and a `gateway:viewer` binding on gateway G, and no binding on gateway H
+- WHEN the caller lists the gateways sub-collection of a policy that targets G and H
+- THEN G's row SHALL carry G's name, and H's row SHALL carry H's id without a name
+- AND the request SHALL succeed, and a search for H's name SHALL return no row
 
 ---
 
@@ -2390,6 +2435,204 @@ its operators intend.
 - GIVEN a user caller holding only `gateway:creator`
 - WHEN the caller creates a Gateway whose excluded selector contains `purpose/release-check` and whose required selector holds ordinary capability labels
 - THEN the purpose-label gate SHALL NOT apply
+
+### Requirement: SEC-RBAC-37 -- Dashboard Viewer Role
+
+The `dashboard:viewer` role SHALL let a principal use the platform-wide
+operational dashboard in the web console without `platform:admin`. It is the
+role the web console checks for dashboard-operator access
+(`web-console/operational-dashboard.spec.md` WEB-OPS-04), and `platform:admin`
+SHALL imply it: every check that admits `dashboard:viewer` SHALL also admit
+`platform:admin`, so no principal needs both roles.
+
+At the API server, a caller holding `dashboard:viewer` SHALL be able to:
+
+- List all gateways across the platform (`GET /api/hypershell/v1/gateways`
+  returns the unfiltered fleet, as for `platform:admin` and `fleet:reader`)
+- View any specific gateway (`GET /api/hypershell/v1/gateways/{id}`)
+- List any gateway's access grants
+  (`GET /api/hypershell/v1/gateways/{gateway_id}/access`), so the dashboard can
+  attribute cost to each gateway's billing owner. The access facade SHALL report
+  no management capability for this caller.
+- List and read ManagedClusters (`GET /api/hypershell/v1/managed_clusters`)
+
+A caller holding only `dashboard:viewer` SHALL NOT be able to:
+
+- Create, modify, or delete any gateway or ManagedCluster
+- Grant, change, or revoke gateway access, search the access directory, or
+  create or delete `RoleBinding` records
+- Obtain `openshell` CLI gateway login (the role maps to no OpenShell client
+  role)
+- Read sandbox Events, gateway service accounts, or the users inventory
+- Use the gRPC `ListGateways` or `WatchGateways` streams (SEC-RBAC-09)
+
+`dashboard:viewer` is global, assigned via Keycloak, and synced to the database
+identically to `fleet:reader` (SEC-RBAC-01, SEC-RBAC-15). Introducing it SHALL
+NOT change what `platform:admin` can do.
+
+#### Scenario: SEC-RBAC-37.01 -- Dashboard viewer lists the whole fleet
+
+- GIVEN user A has only `dashboard:viewer` (from Keycloak)
+- AND user B owns a gateway
+- WHEN user A sends `GET /api/hypershell/v1/gateways`
+- THEN the response SHALL include user B's gateway
+
+#### Scenario: SEC-RBAC-37.02 -- Dashboard viewer reads access grants but cannot manage them
+
+- GIVEN user A has only `dashboard:viewer`
+- WHEN user A sends `GET /api/hypershell/v1/gateways/{id}/access` for any gateway
+- THEN the response SHALL be `200` with the gateway's grants
+- AND `POST`, `PATCH`, and `DELETE` on the access facade SHALL be refused
+
+#### Scenario: SEC-RBAC-37.03 -- Dashboard viewer cannot write
+
+- GIVEN user A has only `dashboard:viewer`
+- WHEN user A attempts to delete a gateway or a ManagedCluster
+- THEN the request SHALL be refused
+
+#### Scenario: SEC-RBAC-37.04 -- Dashboard viewer has no gRPC fleet list
+
+- GIVEN user A has only `dashboard:viewer`
+- WHEN user A calls gRPC `ListGateways`
+- THEN the call SHALL fail with `PermissionDenied`
+
+### Requirement: SEC-RBAC-38 -- Imported PlatformServiceAccounts: Import-Only Federation, Self-Trust, and Manifest Owners
+
+Only the repository can consent that its CI acts as a PlatformServiceAccount, through a
+declaration in the `.hypershell` root of its own default branch. The API server SHALL
+enforce these rules (`platform/platform-service-accounts.spec.md`, PLAT-PSA-23 to
+PLAT-PSA-27). The control-plane import enforces rule 7, because only it reads the
+forge:
+
+1. **Federated credentials are import-only.** Only an import-marked
+   `PlatformServiceAccount` create or update by the control-plane import identity
+   (SEC-RBAC-09) SHALL set or change `federated_credentials`. Every other write that
+   sets or changes them SHALL be refused for every caller, including a
+   `platform:admin`, the account owners, and the account itself: over REST with
+   `403 Forbidden` and `federated_credentials_import_only`, over gRPC with
+   `PermissionDenied`, and in `hsctl apply` before any request (PLAT-PSA-24,
+   PLAT-PSA-26).
+2. **Self-trust.** An import-marked create or update SHALL be authorized only when
+   every federated credential of the account trusts the reconciled `Repository`'s own
+   repository: `subject.repository` (forges `github` and `forgejo`) or
+   `subject.project_path` (forge `gitlab`) equals the path of the normalized
+   `Repository.url` (`platform/data-model.spec.md`, PLAT-DATA-10), compared ASCII
+   case-insensitively, and the referenced `CIProvider`'s `forge` equals the
+   `Repository`'s `provider`. A repository can never create an identity that another
+   repository's CI can use.
+3. **Unique repository.** An import-marked create or update SHALL be refused when
+   another `Repository` record has the same normalized `url` (PLAT-DATA-10).
+4. **No client secret.** HyperShell SHALL NOT generate or deliver a client secret for
+   an imported account (PLAT-PSA-23).
+5. **Owners from the manifest.** The owners of an imported account SHALL be the human
+   users that its manifest lists in `spec.owners`. The user who registered or updated
+   the `Repository` SHALL get no right on the account from that registration. The
+   owners and a `platform:admin` MAY read the account, list its gateways, and disable
+   or enable it. The REST API SHALL refuse every other change by them with
+   `409 Conflict` (PLAT-PSA-06), and the import SHALL NOT enable an account that is
+   disabled.
+6. **No adoption.** An import-marked write SHALL be authorized only for a new account
+   or for an account already owned by the same `Repository` (same `repository_id`).
+   It SHALL be refused for an account that was created over REST or that another
+   `Repository` imported. Account names are unique platform-wide, so the import
+   reports a conflict for such a declaration.
+7. **Consent from the default branch and root only.** The import SHALL write a
+   `PlatformServiceAccount` only from the `.hypershell` root of the default branch
+   that the forge reports at import time. `Repository.default_branch` and
+   `Repository.import_path`, which the registrant sets, SHALL NOT select which
+   declarations are imported. When the content that the import read is another
+   branch, a tag, a pull request ref, or another directory, or when the forge default
+   branch cannot be read, the import SHALL refuse each declared account and report
+   the reason on the `Repository` `status` (PLAT-PSA-27, refusal 7).
+
+An import-marked delete SHALL be authorized only for an account owned by the same
+`Repository`, and SHALL keep the sole-gateway-ownership refusal of PLAT-PSA-13.
+`platform/platform-service-accounts.spec.md` PLAT-PSA-28 defines the methods of
+`PlatformServiceAccountService`, the order of these checks, and the gRPC code and
+`ErrorInfo` reason of each refusal.
+
+The import identity SHALL NOT gain any other PlatformServiceAccount authority: it SHALL
+NOT regenerate a secret, manage owners over REST, or write an account that is not
+import-marked. The only disabled-state change it MAY make is the disable after a
+refused prune (PLAT-PSA-27).
+
+#### Scenario: SEC-RBAC-38.01 -- Import writes a self-trusting account
+
+- GIVEN the import reconciler reconciling `Repository` R1 with `url` `https://github.com/acme/app`
+- WHEN it calls `CreatePlatformServiceAccount` with R1's import metadata for an account with `spec.owners` `[user-a]` whose only credential trusts `repository: acme/app` through a `github` `CIProvider`
+- THEN the write SHALL be authorized, `repository_id` SHALL be R1, and user-a SHALL be the only owner
+
+#### Scenario: SEC-RBAC-38.02 -- Import cannot trust another repository
+
+- GIVEN the import reconciler reconciling `Repository` R1 with `url` `https://github.com/acme/app`
+- WHEN it writes an account whose credential trusts `repository: acme/other`
+- THEN the write SHALL be refused
+- AND no account and no Keycloak client SHALL be created for it
+
+#### Scenario: SEC-RBAC-38.03 -- Import cannot take over an existing account
+
+- GIVEN an account `ci-bot` created over REST by user-a
+- WHEN the import reconciler for R1 creates, updates, or deletes an account named `ci-bot`
+- THEN the write SHALL be refused
+- AND `ci-bot` SHALL be unchanged
+
+#### Scenario: SEC-RBAC-38.04 -- No caller can set federated credentials outside the import
+
+- GIVEN a `platform:admin`, an owner of the REST-created account `fleet-bot`, and an owner of the imported account `fullsend-hosted`
+- WHEN each of them sends a REST create or `PATCH` that contains `federated_credentials`
+- THEN the API server SHALL return `403 Forbidden` with `federated_credentials_import_only`
+- AND no federated credential SHALL be stored
+
+#### Scenario: SEC-RBAC-38.05 -- User caller cannot use the import write path
+
+- GIVEN a caller that is not a control-plane identity, including a `platform:admin`
+- WHEN it calls `CreatePlatformServiceAccount`, `UpdatePlatformServiceAccount`, `DeletePlatformServiceAccount`, or `DisablePlatformServiceAccount` over gRPC
+- THEN the request SHALL return PermissionDenied
+
+#### Scenario: SEC-RBAC-38.06 -- Registering a Repository grants nothing on its accounts
+
+- GIVEN user-r registered `Repository` R1 and is not a `platform:admin`
+- AND R1 imported `fullsend-hosted` with `spec.owners` `[jsell-rh]`
+- WHEN user-r reads or disables `fullsend-hosted`
+- THEN the API server SHALL return `404 Not Found`
+
+#### Scenario: SEC-RBAC-38.07 -- The registrant cannot choose the declaring branch
+
+- GIVEN user-x registered `Repository` R1 for `https://github.com/openshift-online/hypershell`, whose forge default branch is `main`
+- WHEN user-x sets `default_branch` to a branch or `import_path` to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
+- THEN the import SHALL refuse that account and write no PlatformServiceAccount for it
+- AND the `status` of R1 SHALL report `not_default_branch_root`
+
+### Requirement: SEC-RBAC-39 -- CI Identities and Platform Roles
+
+A CI run SHALL hold `gateway:creator` only as the account user of an imported
+PlatformServiceAccount, through a federated token that the CI token broker issued
+(`platform/platform-service-accounts.spec.md`, PLAT-PSA-25). The management API SHALL
+authorize such a token exactly as a management token of that account (PLAT-PSA-08), so
+the account's rights, ownership, billing attribution, and disable state apply to every
+CI run that acts as it.
+
+An identity that Keycloak brokers from a CI token on the `CITrust` path
+(`platform/ci-trust-ext-api.spec.md`, PLAT-CITR-17) SHALL hold no platform-wide role,
+and its tokens SHALL carry only the requested gateway's audience. The management API
+SHALL therefore reject them (`platform/oidc-integration.spec.md`, SEC-OIDC-01).
+The realm configuration realizes this (PLAT-CITR-14, PLAT-CITR-20); the API server SHALL
+NOT add a platform role to such an identity.
+
+#### Scenario: SEC-RBAC-39.01 -- Hosted CI creates a gateway as its account
+
+- GIVEN the imported account `fullsend-hosted` holds `gateway:creator`
+- AND a CI run obtained a federated management token for it
+- WHEN the run creates a gateway
+- THEN the request SHALL be authorized as the account user of `fullsend-hosted`
+- AND the gateway SHALL be owned by that account user
+
+#### Scenario: SEC-RBAC-39.02 -- A CITrust identity cannot create a gateway
+
+- GIVEN a CI run that obtained a gateway token through a matching `CITrust`
+- WHEN it calls `POST /api/hypershell/v1/gateways` with that token
+- THEN the management API SHALL reject the request
+- AND no `gateway:creator` RoleBinding SHALL be created for that identity
 
 ## API Reference
 

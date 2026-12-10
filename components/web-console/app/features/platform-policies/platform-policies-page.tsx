@@ -65,11 +65,10 @@ import {
   navigationLinkProps,
   PlatformPolicyDialogs,
   PlatformPolicyWriteAlert,
+  type PlatformPolicyImpactView,
 } from "./platform-policy-dialogs";
 import {
-  affectedGateways,
   filterAndSortPolicies,
-  gatewayLabel,
   policyTargetSummary,
   rolloutStatusToken,
   rolloutSummary,
@@ -88,7 +87,11 @@ export interface PlatformPolicyLinks {
 
 export interface PlatformPoliciesPageProps {
   dialog?: PlatformPolicyDialog;
+  /** The impact summary of the open confirmation (WEB-PADM-03). */
+  dialogImpact: PlatformPolicyImpactView;
   filterText: string;
+  /** The global enforcement impact summary (WEB-PADM-02, PLAT-PGP-24). */
+  globalImpact: PlatformPolicyImpactView;
   isError: boolean;
   isLoading: boolean;
   isWriting: boolean;
@@ -356,7 +359,9 @@ function CardHeading({ children }: { children: React.ReactNode }) {
  */
 export function PlatformPoliciesPage({
   dialog,
+  dialogImpact,
   filterText,
+  globalImpact,
   isError,
   isLoading,
   isWriting,
@@ -377,24 +382,15 @@ export function PlatformPoliciesPage({
   const globalEnforced = globalMode === "enforce";
   const isEmpty = !isLoading && !isError && policies.length === 0;
   const visible = filterAndSortPolicies(policies, filterText, sortDirection);
-  const unsupported = policies.flatMap((policy) => {
-    const gateways = policy.gateways.filter(
-      ({ condition }) => condition === "unsupported",
-    );
-    return gateways.length ? [{ gateways, policy }] : [];
-  });
+  // Rollout problems come from the server-computed counts (UIS-PERF-02 rule 4).
+  const unsupported = policies.filter(({ rollout }) => rollout.unsupported > 0);
   const auditPolicies = policies.filter(
     ({ effectiveMode }) => effectiveMode === "audit",
   );
-  const wouldReject = auditPolicies.reduce(
-    (total, policy) => total + policy.findingsLast24h.wouldReject,
-    0,
-  );
-  const wouldAddDefaults = auditPolicies.reduce(
-    (total, policy) => total + policy.findingsLast24h.wouldAddDefaults,
-    0,
-  );
-  const gateways = affectedGateways(policies);
+  // The fleet-wide summary comes from the global enforcement impact summary
+  // (WEB-PADM-02, PLAT-PGP-24), never from per-gateway rows.
+  const fleet = globalImpact.data;
+  const wouldReject = fleet?.wouldReject24h ?? 0;
   const noAuditFindings = globalEnforced || auditPolicies.length === 0;
 
   let body: React.ReactNode;
@@ -429,8 +425,7 @@ export function PlatformPoliciesPage({
             />
           </GridItem>
         ) : null}
-        {unsupported.map(({ gateways: blocked, policy }) => {
-          const [first] = blocked;
+        {unsupported.map((policy) => {
           return (
             <GridItem key={policy.id}>
               <Alert
@@ -447,19 +442,12 @@ export function PlatformPoliciesPage({
                 }
                 isInline
                 title={intl.formatMessage(messages.unsupportedAlertTitle, {
-                  count: blocked.length,
+                  count: policy.rollout.unsupported,
                   name: policy.name,
                 })}
                 variant="warning"
               >
-                {first?.message
-                  ? intl.formatMessage(messages.unsupportedAlertBody, {
-                      gateway: gatewayLabel(first),
-                      message: first.message,
-                    })
-                  : intl.formatMessage(messages.unsupportedAlertBodyNoReason, {
-                      gateway: first ? gatewayLabel(first) : "",
-                    })}
+                {intl.formatMessage(messages.unsupportedAlertBodyCount)}
               </Alert>
             </GridItem>
           );
@@ -540,7 +528,7 @@ export function PlatformPoliciesPage({
                   {intl.formatMessage(messages.findingsTitle)}
                 </Title>
               </FlexItem>
-              {!noAuditFindings && wouldReject > 0 ? (
+              {!noAuditFindings && fleet && wouldReject > 0 ? (
                 <FlexItem>
                   <GatewayStatus
                     label={intl.formatMessage(
@@ -556,6 +544,17 @@ export function PlatformPoliciesPage({
               {noAuditFindings ? (
                 <Content component="p">
                   {intl.formatMessage(messages.findingsNothing)}
+                </Content>
+              ) : globalImpact.isLoading ? (
+                <Spinner
+                  aria-label={intl.formatMessage(
+                    messages.findingsSummaryLoading,
+                  )}
+                  size="lg"
+                />
+              ) : !fleet ? (
+                <Content component="p">
+                  {intl.formatMessage(messages.findingsSummaryError)}
                 </Content>
               ) : (
                 <DescriptionList
@@ -578,7 +577,7 @@ export function PlatformPoliciesPage({
                     </DescriptionListTerm>
                     <DescriptionListDescription>
                       {intl.formatMessage(messages.operationsCount, {
-                        count: wouldAddDefaults,
+                        count: fleet.wouldAddDefaults24h,
                       })}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
@@ -588,8 +587,8 @@ export function PlatformPoliciesPage({
                     </DescriptionListTerm>
                     <DescriptionListDescription>
                       {intl.formatMessage(messages.countOfTotal, {
-                        count: gateways.affected,
-                        total: gateways.total,
+                        count: fleet.affectedGateways,
+                        total: fleet.gateways,
                       })}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
@@ -739,6 +738,7 @@ export function PlatformPoliciesPage({
       </PageSection>
       <PlatformPolicyDialogs
         dialog={dialog}
+        impact={dialogImpact}
         isWriting={isWriting}
         onClose={() => {
           onDialogChange(undefined);

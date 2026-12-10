@@ -191,6 +191,9 @@ func (h *ciTrustHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			if patch.SubjectRefProtected != nil {
 				found.SubjectRefProtected = patch.SubjectRefProtected
 			}
+			if patch.SubjectWorkflowRef != nil {
+				found.SubjectWorkflowRef = patch.SubjectWorkflowRef
+			}
 			if patch.Role != nil {
 				found.Role = *patch.Role
 			}

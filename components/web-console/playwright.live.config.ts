@@ -12,18 +12,22 @@ const pageTimeout = Number(process.env.E2E_BROWSER_PAGE_TIMEOUT_MS ?? "90000");
 // mode (tests/e2e/e2e-console-container.sh) sets this to map them to the Kind
 // gateway address instead, e.g. "MAP *.localhost 10.89.0.5".
 const hostResolverRules = process.env.E2E_BROWSER_HOST_RESOLVER_RULES;
+const videoManifest = process.env.E2E_VIDEO_MANIFEST;
 
 export default defineConfig({
   testDir: "./e2e-live",
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI
-    ? [["github"], ["html", { open: "never" }]]
-    : [
-        ["list", { printSteps: true }],
-        ["html", { open: "never" }],
-      ],
+  reporter: [
+    ...(process.env.CI
+      ? ([["github"], ["html", { open: "never" }]] as const)
+      : ([
+          ["list", { printSteps: true }],
+          ["html", { open: "never" }],
+        ] as const)),
+    ...(videoManifest ? ([["./e2e-live/video-reporter.ts"]] as const) : []),
+  ],
   // Trace export is asynchronous (batch span processor timer plus flush on page
   // hide), so a single test polls Jaeger and needs a generous ceiling.
   timeout: pageTimeout + 120_000,
@@ -36,7 +40,7 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
-    video: "retain-on-failure",
+    video: process.env.E2E_RECORD_VIDEO === "1" ? "on" : "retain-on-failure",
     launchOptions: hostResolverRules
       ? { args: [`--host-resolver-rules=${hostResolverRules}`] }
       : {},

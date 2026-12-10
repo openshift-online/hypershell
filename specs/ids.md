@@ -19,6 +19,7 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `AGT-EXT` | `platform/extension-api-openshell-api-mapping.spec.md` | 5 |
+| `AGT-IMG` | `platform/agent-runtime-images.spec.md` | 1 |
 | `AGT-INF` | `platform/openshell-inference-routing.spec.md` | 3 |
 | `AGT-SEC` | `platform/agent-secret-late-binding.spec.md` | 14 |
 | `AGT-WSP` | `platform/agent-workspace-gateway-api.spec.md` | 10 |
@@ -27,6 +28,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
+| `API-DBP` | `platform/api-server-database-pool.spec.md` | 3 |
 | `API-OBS` | `platform/api-server-observability.spec.md` | 13 |
 
 ### CICD
@@ -73,7 +75,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `E2E-CORE` | `platform/e2e-testing.spec.md` | 46 |
+| `E2E-CORE` | `platform/e2e-testing.spec.md` | 51 |
 | `E2E-COV` | `platform/e2e-feature-coverage.spec.md` | 7 |
 | `E2E-LOG` | `platform/e2e-run-log-visibility.spec.md` | 26 |
 
@@ -92,12 +94,12 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `GTW-ACC` | `platform/gateway-access-management.spec.md` | 15 |
+| `GTW-ACC` | `platform/gateway-access-management.spec.md` | 16 |
 | `GTW-ATTR` | `platform/gateway-managed-cluster-attribution.spec.md` | 6 |
 | `GTW-BOOT` | `platform/default-workspace-membership-bootstrap.spec.md` | 8 |
 | `GTW-CFG` | `platform/generated-gateway-config-validation.spec.md` | 4 |
 | `GTW-CONC` | `platform/gateway-reconcile-concurrency.spec.md` | 3 |
-| `GTW-DEL` | `platform/gateway-deletion-finalization.spec.md` | 10 |
+| `GTW-DEL` | `platform/gateway-deletion-finalization.spec.md` | 11 |
 | `GTW-PHS` | `platform/gateway-phase-vocabulary.spec.md` | 5 |
 | `GTW-PROG` | `platform/gateway-provisioning-progress.spec.md` | 5 |
 
@@ -150,12 +152,14 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
-| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 16 |
+| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 23 |
+| `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
-| `PLAT-DATA` | `platform/data-model.spec.md` | 32 |
+| `PLAT-DATA` | `platform/data-model.spec.md` | 36 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
-| `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 21 |
+| `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 24 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 28 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL
@@ -170,8 +174,9 @@ listed in `specs/id-rename-map.md`, not here.
 |--------|------|--------------|
 | `SDLC-AGT` | `platform/sdlc-agent-runtime-telemetry.spec.md` | 17 |
 | `SDLC-CONF` | `standards/sdlc/kind-conformance.spec.md` | 13 |
-| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 15 |
+| `SDLC-HOOK` | `standards/sdlc/fullsend-lifecycle-label-hooks.spec.md` | 16 |
 | `SDLC-JIRA` | `standards/sdlc/jira-github-sync.spec.md` | 15 |
+| `SDLC-HOST` | `platform/hosted-sdlc-dispatch.spec.md` | 12 |
 | `SDLC-LOC` | `platform/local-sdlc-dispatch.spec.md` | 13 |
 | `SDLC-VIS` | `platform/agent-sdlc-visibility-dashboard.spec.md` | 26 |
 
@@ -182,13 +187,14 @@ listed in `specs/id-rename-map.md`, not here.
 | `SEC-AUD` | `security/audit-capture.spec.md` | 8 |
 | `SEC-OIDC` | `platform/oidc-integration.spec.md` | 17 |
 | `SEC-OIDT` | `platform/oidc-integration.transitional.spec.md` | 1 |
-| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 33 |
+| `SEC-RBAC` | `security/rbac-enforcement.spec.md` | 39 |
 | `SEC-STD` | `standards/security/security.spec.md` | 4 |
 
 ### STD
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
+| `STD-API` | `standards/platform/api-conventions.spec.md` | 3 |
 | `STD-IDS` | `standards/platform/spec-identifiers.spec.md` | 9 |
 | `STD-RCON` | `standards/control-plane/reconciliation-contract.spec.md` | 13 |
 
@@ -217,7 +223,7 @@ the rest of `WEB` here for lookup convenience.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 11 |
+| `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 13 |
 | `WEB-API` | `web-console/architecture.spec.md` | 1 |
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
 | `WEB-AUTH` | `web-console/architecture.spec.md` | 4 |
@@ -226,7 +232,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
 | `WEB-DOCS` | `platform/openshell-install-docs-link.spec.md` | 2 |
 | `WEB-DPLY` | `web-console/architecture.spec.md` | 2 |
-| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 25 |
+| `WEB-GLIS` | `web-console/gateway-list-detail.spec.md` | 28 |
 | `WEB-HOME` | `web-console/homepage.spec.md` | 16 |
 | `WEB-I18N` | `web-console/architecture.spec.md` | 1 |
 | `WEB-OBS` | `web-console/architecture.spec.md` | 2 |
@@ -234,6 +240,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PADM` | `web-console/platform-policy-admin.spec.md` | 13 |
 | `WEB-PKG` | `web-console/architecture.spec.md` | 4 |
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
+| `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
@@ -267,7 +274,6 @@ from a registered, collision-free code instead of inventing one ad hoc.
 | Prefix | File | Reason |
 |--------|------|--------|
 | (none) | `index.spec.md` | The spec tree's own index; hosts this registry pointer, not requirements |
-| `AGT-IMG` | `platform/agent-runtime-images.spec.md` | Image/pipeline description, no Given/When/Then contracts yet |
 | `E2E-CON` | `platform/e2e-console-browser-testing.spec.md` | Driver/config description, no Given/When/Then contracts yet |
 | `STD-CTRL` | `standards/control-plane/conventions.spec.md` | Coding conventions reference, not behavior contracts |
 | `STD-XCUT` | `standards/platform/cross-cutting.spec.md` | Cross-cutting constraints reference, not behavior contracts |

@@ -4,6 +4,8 @@ All URIs are relative to *http://localhost:8000*
 
 Method | HTTP request | Description
 ------------- | ------------- | -------------
+[**AddPlatformServiceAccountOwner**](DefaultAPI.md#AddPlatformServiceAccountOwner) | **Put** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Add an owner
+[**AddPlatformServiceAccountOwnerByUsername**](DefaultAPI.md#AddPlatformServiceAccountOwnerByUsername) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/owners | Add an owner by realm username
 [**ChangeGatewayAccessRole**](DefaultAPI.md#ChangeGatewayAccessRole) | **Patch** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Change a user&#39;s access role on a gateway
 [**CreateAgentRuntime**](DefaultAPI.md#CreateAgentRuntime) | **Post** /api/hypershell/ext/agent_runtimes | Create a new agent runtime
 [**CreateAgentWorkspace**](DefaultAPI.md#CreateAgentWorkspace) | **Post** /api/hypershell/ext/agent_workspaces | Create a new agent workspace
@@ -14,6 +16,7 @@ Method | HTTP request | Description
 [**CreateInferenceRoute**](DefaultAPI.md#CreateInferenceRoute) | **Post** /api/hypershell/ext/inference_routes | Create a new inference route
 [**CreateManagedCluster**](DefaultAPI.md#CreateManagedCluster) | **Post** /api/hypershell/v1/managed_clusters | Create a new managedCluster
 [**CreatePlatformGatewayPolicy**](DefaultAPI.md#CreatePlatformGatewayPolicy) | **Post** /api/hypershell/ext/platform_gateway_policies | Create a platform gateway policy (always stored in audit mode)
+[**CreatePlatformServiceAccount**](DefaultAPI.md#CreatePlatformServiceAccount) | **Post** /api/hypershell/v1/platform_service_accounts | Create a platform service account
 [**CreateProviderBinding**](DefaultAPI.md#CreateProviderBinding) | **Post** /api/hypershell/ext/provider_bindings | Create a new provider binding
 [**CreateProviderSpec**](DefaultAPI.md#CreateProviderSpec) | **Post** /api/hypershell/ext/provider_specs | Create a new provider spec
 [**CreateRepository**](DefaultAPI.md#CreateRepository) | **Post** /api/hypershell/ext/repositories | Register a new repository
@@ -30,6 +33,7 @@ Method | HTTP request | Description
 [**DeleteInferenceRoute**](DefaultAPI.md#DeleteInferenceRoute) | **Delete** /api/hypershell/ext/inference_routes/{id} | Delete an inference route
 [**DeleteManagedCluster**](DefaultAPI.md#DeleteManagedCluster) | **Delete** /api/hypershell/v1/managed_clusters/{id} | Delete a managed cluster
 [**DeletePlatformGatewayPolicy**](DefaultAPI.md#DeletePlatformGatewayPolicy) | **Delete** /api/hypershell/ext/platform_gateway_policies/{id} | Delete a platform gateway policy (built-in policies cannot be deleted)
+[**DeletePlatformServiceAccount**](DefaultAPI.md#DeletePlatformServiceAccount) | **Delete** /api/hypershell/v1/platform_service_accounts/{id} | Delete a platform service account
 [**DeleteProviderBinding**](DefaultAPI.md#DeleteProviderBinding) | **Delete** /api/hypershell/ext/provider_bindings/{id} | Delete a provider binding
 [**DeleteProviderSpec**](DefaultAPI.md#DeleteProviderSpec) | **Delete** /api/hypershell/ext/provider_specs/{id} | Delete a provider spec
 [**DeleteRepository**](DefaultAPI.md#DeleteRepository) | **Delete** /api/hypershell/ext/repositories/{id} | Delete a repository
@@ -37,6 +41,8 @@ Method | HTTP request | Description
 [**DeleteSandboxTemplate**](DefaultAPI.md#DeleteSandboxTemplate) | **Delete** /api/hypershell/ext/sandbox_templates/{id} | Delete a sandbox template
 [**DeleteSecretSource**](DefaultAPI.md#DeleteSecretSource) | **Delete** /api/hypershell/ext/secret_sources/{id} | Delete a secret source
 [**DeleteWorkspaceMembership**](DefaultAPI.md#DeleteWorkspaceMembership) | **Delete** /api/hypershell/ext/workspace_memberships/{id} | Delete a workspace membership
+[**DisablePlatformServiceAccount**](DefaultAPI.md#DisablePlatformServiceAccount) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/disable | Stop the account from obtaining tokens
+[**EnablePlatformServiceAccount**](DefaultAPI.md#EnablePlatformServiceAccount) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/enable | Let a disabled account obtain tokens again
 [**EvaluatePlatformGatewayPolicy**](DefaultAPI.md#EvaluatePlatformGatewayPolicy) | **Post** /api/hypershell/ext/platform_gateway_policies/evaluate | Validate a draft policy and evaluate a sample request without saving
 [**GetAgentRuntime**](DefaultAPI.md#GetAgentRuntime) | **Get** /api/hypershell/ext/agent_runtimes/{id} | Get an agent runtime by ID
 [**GetAgentWorkspace**](DefaultAPI.md#GetAgentWorkspace) | **Get** /api/hypershell/ext/agent_workspaces/{id} | Get an agent workspace by ID
@@ -49,8 +55,11 @@ Method | HTTP request | Description
 [**GetInferenceRoute**](DefaultAPI.md#GetInferenceRoute) | **Get** /api/hypershell/ext/inference_routes/{id} | Get an inference route by ID
 [**GetManagedCluster**](DefaultAPI.md#GetManagedCluster) | **Get** /api/hypershell/v1/managed_clusters/{id} | Get an managedCluster by id
 [**GetMetadata**](DefaultAPI.md#GetMetadata) | **Get** /api/hypershell/v1/metadata | Service metadata
+[**GetPlatformGatewayPoliciesEnforcementImpact**](DefaultAPI.md#GetPlatformGatewayPoliciesEnforcementImpact) | **Get** /api/hypershell/ext/platform_gateway_policies/enforcement_impact | Read the server-computed impact summary of the global enforcement toggle
 [**GetPlatformGatewayPolicy**](DefaultAPI.md#GetPlatformGatewayPolicy) | **Get** /api/hypershell/ext/platform_gateway_policies/{id} | Get a platform gateway policy by ID
+[**GetPlatformGatewayPolicyEnforcementImpact**](DefaultAPI.md#GetPlatformGatewayPolicyEnforcementImpact) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact | Read the server-computed impact summary of one policy&#39;s mode change
 [**GetPlatformPolicySettings**](DefaultAPI.md#GetPlatformPolicySettings) | **Get** /api/hypershell/ext/platform_policy_settings | Read the global policy enforcement toggle and the fleet defaults
+[**GetPlatformServiceAccount**](DefaultAPI.md#GetPlatformServiceAccount) | **Get** /api/hypershell/v1/platform_service_accounts/{id} | Get a platform service account
 [**GetProviderBinding**](DefaultAPI.md#GetProviderBinding) | **Get** /api/hypershell/ext/provider_bindings/{id} | Get a provider binding by ID
 [**GetProviderSpec**](DefaultAPI.md#GetProviderSpec) | **Get** /api/hypershell/ext/provider_specs/{id} | Get a provider spec by ID
 [**GetRepository**](DefaultAPI.md#GetRepository) | **Get** /api/hypershell/ext/repositories/{id} | Get a repository by ID
@@ -73,6 +82,10 @@ Method | HTTP request | Description
 [**ListManagedClusters**](DefaultAPI.md#ListManagedClusters) | **Get** /api/hypershell/v1/managed_clusters | Returns a list of managedClusters
 [**ListPlatformGatewayPolicies**](DefaultAPI.md#ListPlatformGatewayPolicies) | **Get** /api/hypershell/ext/platform_gateway_policies | Returns a list of platform gateway policies
 [**ListPlatformGatewayPolicyFindings**](DefaultAPI.md#ListPlatformGatewayPolicyFindings) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/findings | List the audit findings that name a platform gateway policy
+[**ListPlatformGatewayPolicyGateways**](DefaultAPI.md#ListPlatformGatewayPolicyGateways) | **Get** /api/hypershell/ext/platform_gateway_policies/{id}/gateways | List the per-gateway rollout entries of a platform gateway policy
+[**ListPlatformServiceAccountGateways**](DefaultAPI.md#ListPlatformServiceAccountGateways) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/gateways | List the gateways of a platform service account
+[**ListPlatformServiceAccountOwners**](DefaultAPI.md#ListPlatformServiceAccountOwners) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners | List the owners of a platform service account
+[**ListPlatformServiceAccounts**](DefaultAPI.md#ListPlatformServiceAccounts) | **Get** /api/hypershell/v1/platform_service_accounts | List platform service accounts
 [**ListProviderBindings**](DefaultAPI.md#ListProviderBindings) | **Get** /api/hypershell/ext/provider_bindings | Returns a list of provider bindings
 [**ListProviderSpecs**](DefaultAPI.md#ListProviderSpecs) | **Get** /api/hypershell/ext/provider_specs | Returns a list of provider specs
 [**ListRepositories**](DefaultAPI.md#ListRepositories) | **Get** /api/hypershell/ext/repositories | Returns a list of repositories
@@ -82,10 +95,14 @@ Method | HTTP request | Description
 [**ListSecretSources**](DefaultAPI.md#ListSecretSources) | **Get** /api/hypershell/ext/secret_sources | Returns a list of secret sources
 [**ListUsers**](DefaultAPI.md#ListUsers) | **Get** /api/hypershell/v1/users | List registered users
 [**ListWorkspaceMemberships**](DefaultAPI.md#ListWorkspaceMemberships) | **Get** /api/hypershell/ext/workspace_memberships | Returns a list of workspace memberships
+[**LookupGatewayAccessServiceAccount**](DefaultAPI.md#LookupGatewayAccessServiceAccount) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/service_account | Find a platform service account by its client ID before a grant
+[**RegeneratePlatformServiceAccountSecret**](DefaultAPI.md#RegeneratePlatformServiceAccountSecret) | **Post** /api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret | Replace the client secret
 [**RegisterManagedCluster**](DefaultAPI.md#RegisterManagedCluster) | **Post** /api/hypershell/v1/managed_clusters/registration | Self-register a control plane as a managed cluster
+[**RemovePlatformServiceAccountOwner**](DefaultAPI.md#RemovePlatformServiceAccountOwner) | **Delete** /api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id} | Remove an owner
 [**RevokeGatewayAccess**](DefaultAPI.md#RevokeGatewayAccess) | **Delete** /api/hypershell/v1/gateways/{gateway_id}/access/{user_id} | Revoke a user&#39;s access to a gateway
 [**RevokeGatewayServiceAccount**](DefaultAPI.md#RevokeGatewayServiceAccount) | **Post** /api/hypershell/v1/gateways/{gateway_id}/service_accounts/{service_account_id}/revoke | Permanently revoke an OpenShell gateway service account
 [**SearchGatewayDirectory**](DefaultAPI.md#SearchGatewayDirectory) | **Get** /api/hypershell/v1/gateways/{gateway_id}/access/directory | Search the Keycloak realm directory for candidate users
+[**SearchPlatformServiceAccountOwnerDirectory**](DefaultAPI.md#SearchPlatformServiceAccountOwnerDirectory) | **Get** /api/hypershell/v1/platform_service_accounts/{id}/owners/directory | Search the Keycloak realm directory for people to add as owners
 [**UpdateAgentRuntime**](DefaultAPI.md#UpdateAgentRuntime) | **Patch** /api/hypershell/ext/agent_runtimes/{id} | Update an agent runtime
 [**UpdateAgentWorkspace**](DefaultAPI.md#UpdateAgentWorkspace) | **Patch** /api/hypershell/ext/agent_workspaces/{id} | Update an agent workspace
 [**UpdateCIProvider**](DefaultAPI.md#UpdateCIProvider) | **Patch** /api/hypershell/ext/ci_providers/{id} | Update a CI provider
@@ -95,6 +112,7 @@ Method | HTTP request | Description
 [**UpdateManagedCluster**](DefaultAPI.md#UpdateManagedCluster) | **Patch** /api/hypershell/v1/managed_clusters/{id} | Update an managedCluster
 [**UpdatePlatformGatewayPolicy**](DefaultAPI.md#UpdatePlatformGatewayPolicy) | **Patch** /api/hypershell/ext/platform_gateway_policies/{id} | Update a platform gateway policy, including its enforcement mode
 [**UpdatePlatformPolicySettings**](DefaultAPI.md#UpdatePlatformPolicySettings) | **Patch** /api/hypershell/ext/platform_policy_settings | Change the global policy enforcement toggle
+[**UpdatePlatformServiceAccount**](DefaultAPI.md#UpdatePlatformServiceAccount) | **Patch** /api/hypershell/v1/platform_service_accounts/{id} | Change the name, description or cost center
 [**UpdateProviderBinding**](DefaultAPI.md#UpdateProviderBinding) | **Patch** /api/hypershell/ext/provider_bindings/{id} | Update a provider binding
 [**UpdateProviderSpec**](DefaultAPI.md#UpdateProviderSpec) | **Patch** /api/hypershell/ext/provider_specs/{id} | Update a provider spec
 [**UpdateRepository**](DefaultAPI.md#UpdateRepository) | **Patch** /api/hypershell/ext/repositories/{id} | Update a repository
@@ -103,6 +121,151 @@ Method | HTTP request | Description
 [**UpdateWorkspaceMembership**](DefaultAPI.md#UpdateWorkspaceMembership) | **Patch** /api/hypershell/ext/workspace_memberships/{id} | Update a workspace membership
 [**UploadSecretSourceMaterial**](DefaultAPI.md#UploadSecretSourceMaterial) | **Post** /api/hypershell/ext/secret_sources/{id}/material | Upload the durable material for an existing secret source
 
+
+
+## AddPlatformServiceAccountOwner
+
+> PlatformServiceAccountOwner AddPlatformServiceAccountOwner(ctx, id, userId).Execute()
+
+Add an owner
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	userId := "userId_example" // string | User ID of the owner
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.AddPlatformServiceAccountOwner(context.Background(), id, userId).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.AddPlatformServiceAccountOwner``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `AddPlatformServiceAccountOwner`: PlatformServiceAccountOwner
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.AddPlatformServiceAccountOwner`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+**userId** | **string** | User ID of the owner |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiAddPlatformServiceAccountOwnerRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+
+### Return type
+
+[**PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## AddPlatformServiceAccountOwnerByUsername
+
+> PlatformServiceAccountOwner AddPlatformServiceAccountOwnerByUsername(ctx, id).PlatformServiceAccountOwnerAddRequest(platformServiceAccountOwnerAddRequest).Execute()
+
+Add an owner by realm username
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	platformServiceAccountOwnerAddRequest := *openapiclient.NewPlatformServiceAccountOwnerAddRequest("Username_example") // PlatformServiceAccountOwnerAddRequest |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.AddPlatformServiceAccountOwnerByUsername(context.Background(), id).PlatformServiceAccountOwnerAddRequest(platformServiceAccountOwnerAddRequest).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.AddPlatformServiceAccountOwnerByUsername``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `AddPlatformServiceAccountOwnerByUsername`: PlatformServiceAccountOwner
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.AddPlatformServiceAccountOwnerByUsername`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiAddPlatformServiceAccountOwnerByUsernameRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **platformServiceAccountOwnerAddRequest** | [**PlatformServiceAccountOwnerAddRequest**](PlatformServiceAccountOwnerAddRequest.md) |  |
+
+### Return type
+
+[**PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
 
 
 ## ChangeGatewayAccessRole
@@ -125,7 +288,7 @@ import (
 
 func main() {
 	gatewayId := "gatewayId_example" // string | Selected Gateway ID
-	userId := "userId_example" // string | HyperShell User ID
+	userId := "userId_example" // string | User ID of the owner
 	gatewayAccessChangeRoleRequest := *openapiclient.NewGatewayAccessChangeRoleRequest(openapiclient.GatewayAccessRole("owner")) // GatewayAccessChangeRoleRequest |
 
 	configuration := openapiclient.NewConfiguration()
@@ -147,7 +310,7 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
 **ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
 **gatewayId** | **string** | Selected Gateway ID |
-**userId** | **string** | HyperShell User ID |
+**userId** | **string** | User ID of the owner |
 
 ### Other Parameters
 
@@ -745,6 +908,72 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**PlatformGatewayPolicy**](PlatformGatewayPolicy.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## CreatePlatformServiceAccount
+
+> PlatformServiceAccountSecretResponse CreatePlatformServiceAccount(ctx).PlatformServiceAccountCreateRequest(platformServiceAccountCreateRequest).Execute()
+
+Create a platform service account
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	platformServiceAccountCreateRequest := *openapiclient.NewPlatformServiceAccountCreateRequest("Name_example") // PlatformServiceAccountCreateRequest |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.CreatePlatformServiceAccount(context.Background()).PlatformServiceAccountCreateRequest(platformServiceAccountCreateRequest).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.CreatePlatformServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `CreatePlatformServiceAccount`: PlatformServiceAccountSecretResponse
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.CreatePlatformServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiCreatePlatformServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **platformServiceAccountCreateRequest** | [**PlatformServiceAccountCreateRequest**](PlatformServiceAccountCreateRequest.md) |  |
+
+### Return type
+
+[**PlatformServiceAccountSecretResponse**](PlatformServiceAccountSecretResponse.md)
 
 ### Authorization
 
@@ -1807,6 +2036,76 @@ Name | Type | Description  | Notes
 [[Back to README]](../README.md)
 
 
+## DeletePlatformServiceAccount
+
+> PlatformServiceAccount DeletePlatformServiceAccount(ctx, id).Execute()
+
+Delete a platform service account
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.DeletePlatformServiceAccount(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.DeletePlatformServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `DeletePlatformServiceAccount`: PlatformServiceAccount
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.DeletePlatformServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiDeletePlatformServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PlatformServiceAccount**](PlatformServiceAccount.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## DeleteProviderBinding
 
 > DeleteProviderBinding(ctx, id).Execute()
@@ -2254,6 +2553,142 @@ Name | Type | Description  | Notes
 ### Return type
 
  (empty response body)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## DisablePlatformServiceAccount
+
+> PlatformServiceAccount DisablePlatformServiceAccount(ctx, id).Execute()
+
+Stop the account from obtaining tokens
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.DisablePlatformServiceAccount(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.DisablePlatformServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `DisablePlatformServiceAccount`: PlatformServiceAccount
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.DisablePlatformServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiDisablePlatformServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PlatformServiceAccount**](PlatformServiceAccount.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## EnablePlatformServiceAccount
+
+> PlatformServiceAccount EnablePlatformServiceAccount(ctx, id).Execute()
+
+Let a disabled account obtain tokens again
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.EnablePlatformServiceAccount(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.EnablePlatformServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `EnablePlatformServiceAccount`: PlatformServiceAccount
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.EnablePlatformServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiEnablePlatformServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PlatformServiceAccount**](PlatformServiceAccount.md)
 
 ### Authorization
 
@@ -3073,6 +3508,67 @@ Other parameters are passed through a pointer to a apiGetMetadataRequest struct 
 [[Back to README]](../README.md)
 
 
+## GetPlatformGatewayPoliciesEnforcementImpact
+
+> PolicyEnforcementImpact GetPlatformGatewayPoliciesEnforcementImpact(ctx).Execute()
+
+Read the server-computed impact summary of the global enforcement toggle
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetPlatformGatewayPoliciesEnforcementImpact(context.Background()).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetPlatformGatewayPoliciesEnforcementImpact``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetPlatformGatewayPoliciesEnforcementImpact`: PolicyEnforcementImpact
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetPlatformGatewayPoliciesEnforcementImpact`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+This endpoint does not need any parameter.
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetPlatformGatewayPoliciesEnforcementImpactRequest struct via the builder pattern
+
+
+### Return type
+
+[**PolicyEnforcementImpact**](PolicyEnforcementImpact.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## GetPlatformGatewayPolicy
 
 > PlatformGatewayPolicy GetPlatformGatewayPolicy(ctx, id).Execute()
@@ -3141,6 +3637,76 @@ Name | Type | Description  | Notes
 [[Back to README]](../README.md)
 
 
+## GetPlatformGatewayPolicyEnforcementImpact
+
+> PolicyEnforcementImpact GetPlatformGatewayPolicyEnforcementImpact(ctx, id).Execute()
+
+Read the server-computed impact summary of one policy's mode change
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetPlatformGatewayPolicyEnforcementImpact(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetPlatformGatewayPolicyEnforcementImpact``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetPlatformGatewayPolicyEnforcementImpact`: PolicyEnforcementImpact
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetPlatformGatewayPolicyEnforcementImpact`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetPlatformGatewayPolicyEnforcementImpactRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PolicyEnforcementImpact**](PolicyEnforcementImpact.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## GetPlatformPolicySettings
 
 > PlatformPolicySettings GetPlatformPolicySettings(ctx).Execute()
@@ -3185,6 +3751,74 @@ Other parameters are passed through a pointer to a apiGetPlatformPolicySettingsR
 ### Return type
 
 [**PlatformPolicySettings**](PlatformPolicySettings.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## GetPlatformServiceAccount
+
+> PlatformServiceAccountGetResponse GetPlatformServiceAccount(ctx, id).Execute()
+
+Get a platform service account
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.GetPlatformServiceAccount(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.GetPlatformServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `GetPlatformServiceAccount`: PlatformServiceAccountGetResponse
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.GetPlatformServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiGetPlatformServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PlatformServiceAccountGetResponse**](PlatformServiceAccountGetResponse.md)
 
 ### Authorization
 
@@ -3832,7 +4466,7 @@ import (
 
 func main() {
 	gatewayId := "gatewayId_example" // string | Selected Gateway ID
-	gatewayAccessGrantRequest := *openapiclient.NewGatewayAccessGrantRequest("Username_example", openapiclient.GatewayAccessRole("owner")) // GatewayAccessGrantRequest |
+	gatewayAccessGrantRequest := *openapiclient.NewGatewayAccessGrantRequest(openapiclient.GatewayAccessRole("owner")) // GatewayAccessGrantRequest |
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
@@ -4172,7 +4806,7 @@ Name | Type | Description  | Notes
 
 ## ListGatewayAccess
 
-> GatewayAccessList ListGatewayAccess(ctx, gatewayId).Page(page).Size(size).Role(role).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
+> GatewayAccessList ListGatewayAccess(ctx, gatewayId).Page(page).Size(size).Role(role).Type_(type_).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
 
 List access grants on a gateway
 
@@ -4193,6 +4827,7 @@ func main() {
 	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
 	size := int32(56) // int32 | Maximum number of records to return (optional) (default to 100)
 	role := openapiclient.GatewayAccessRole("owner") // GatewayAccessRole | Filter by console role tier (optional)
+	type_ := "type__example" // string | Keep only people (user) or only platform service accounts (service_account); omit for both (optional)
 	search := "search_example" // string | Specifies the search criteria (optional)
 	workspace := "workspace_example" // string | Filter rows to identities with access to a gateway workspace (optional)
 	sort := "sort_example" // string |  (optional) (default to "created_at")
@@ -4200,7 +4835,7 @@ func main() {
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
-	resp, r, err := apiClient.DefaultAPI.ListGatewayAccess(context.Background(), gatewayId).Page(page).Size(size).Role(role).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
+	resp, r, err := apiClient.DefaultAPI.ListGatewayAccess(context.Background(), gatewayId).Page(page).Size(size).Role(role).Type_(type_).Search(search).Workspace(workspace).Sort(sort).Order(order).Execute()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListGatewayAccess``: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
@@ -4229,6 +4864,7 @@ Name | Type | Description  | Notes
  **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
  **size** | **int32** | Maximum number of records to return | [default to 100]
  **role** | [**GatewayAccessRole**](GatewayAccessRole.md) | Filter by console role tier |
+ **type_** | **string** | Keep only people (user) or only platform service accounts (service_account); omit for both |
  **search** | **string** | Specifies the search criteria |
  **workspace** | **string** | Filter rows to identities with access to a gateway workspace |
  **sort** | **string** |  | [default to &quot;created_at&quot;]
@@ -4692,9 +5328,11 @@ Name | Type | Description  | Notes
 
 ## ListPlatformGatewayPolicyFindings
 
-> PolicyAuditFindingList ListPlatformGatewayPolicyFindings(ctx, id).Page(page).Size(size).GatewayId(gatewayId).Outcome(outcome).Execute()
+> PolicyAuditFindingList ListPlatformGatewayPolicyFindings(ctx, id).Page(page).Size(size).OrderBy(orderBy).GatewayId(gatewayId).Outcome(outcome).Execute()
 
 List the audit findings that name a platform gateway policy
+
+
 
 ### Example
 
@@ -4711,13 +5349,14 @@ import (
 func main() {
 	id := "id_example" // string | The id of record
 	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
-	size := int32(56) // int32 | Maximum number of records to return (optional) (default to 100)
+	size := int32(56) // int32 | Maximum number of records to return (STD-API-02) (optional) (default to 20)
+	orderBy := "orderBy_example" // string | Only occurred_at is sortable; the default is occurred_at desc (optional)
 	gatewayId := "gatewayId_example" // string | Only findings recorded on this gateway (optional)
 	outcome := "outcome_example" // string | Only findings with this outcome (optional)
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
-	resp, r, err := apiClient.DefaultAPI.ListPlatformGatewayPolicyFindings(context.Background(), id).Page(page).Size(size).GatewayId(gatewayId).Outcome(outcome).Execute()
+	resp, r, err := apiClient.DefaultAPI.ListPlatformGatewayPolicyFindings(context.Background(), id).Page(page).Size(size).OrderBy(orderBy).GatewayId(gatewayId).Outcome(outcome).Execute()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformGatewayPolicyFindings``: %v\n", err)
 		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
@@ -4744,13 +5383,314 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
 
  **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
- **size** | **int32** | Maximum number of records to return | [default to 100]
+ **size** | **int32** | Maximum number of records to return (STD-API-02) | [default to 20]
+ **orderBy** | **string** | Only occurred_at is sortable; the default is occurred_at desc |
  **gatewayId** | **string** | Only findings recorded on this gateway |
  **outcome** | **string** | Only findings with this outcome |
 
 ### Return type
 
 [**PolicyAuditFindingList**](PolicyAuditFindingList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## ListPlatformGatewayPolicyGateways
+
+> PlatformGatewayPolicyGatewayList ListPlatformGatewayPolicyGateways(ctx, id).Page(page).Size(size).Search(search).OrderBy(orderBy).Execute()
+
+List the per-gateway rollout entries of a platform gateway policy
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
+	size := int32(56) // int32 | Maximum number of records to return (STD-API-02) (optional) (default to 20)
+	search := "search_example" // string | Specifies the search criteria (optional)
+	orderBy := "orderBy_example" // string | Specifies the order by criteria (optional)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListPlatformGatewayPolicyGateways(context.Background(), id).Page(page).Size(size).Search(search).OrderBy(orderBy).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformGatewayPolicyGateways``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListPlatformGatewayPolicyGateways`: PlatformGatewayPolicyGatewayList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListPlatformGatewayPolicyGateways`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListPlatformGatewayPolicyGatewaysRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
+ **size** | **int32** | Maximum number of records to return (STD-API-02) | [default to 20]
+ **search** | **string** | Specifies the search criteria |
+ **orderBy** | **string** | Specifies the order by criteria |
+
+### Return type
+
+[**PlatformGatewayPolicyGatewayList**](PlatformGatewayPolicyGatewayList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## ListPlatformServiceAccountGateways
+
+> PlatformServiceAccountGatewayList ListPlatformServiceAccountGateways(ctx, id).Page(page).Size(size).SoleOwner(soleOwner).Execute()
+
+List the gateways of a platform service account
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
+	size := int32(56) // int32 | Maximum number of records to return (optional) (default to 100)
+	soleOwner := true // bool | When true, only gateways on which the account is the only owner are returned and counted (optional) (default to false)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListPlatformServiceAccountGateways(context.Background(), id).Page(page).Size(size).SoleOwner(soleOwner).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformServiceAccountGateways``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListPlatformServiceAccountGateways`: PlatformServiceAccountGatewayList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListPlatformServiceAccountGateways`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListPlatformServiceAccountGatewaysRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
+ **size** | **int32** | Maximum number of records to return | [default to 100]
+ **soleOwner** | **bool** | When true, only gateways on which the account is the only owner are returned and counted | [default to false]
+
+### Return type
+
+[**PlatformServiceAccountGatewayList**](PlatformServiceAccountGatewayList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## ListPlatformServiceAccountOwners
+
+> PlatformServiceAccountOwnerList ListPlatformServiceAccountOwners(ctx, id).Execute()
+
+List the owners of a platform service account
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListPlatformServiceAccountOwners(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformServiceAccountOwners``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListPlatformServiceAccountOwners`: PlatformServiceAccountOwnerList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListPlatformServiceAccountOwners`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListPlatformServiceAccountOwnersRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PlatformServiceAccountOwnerList**](PlatformServiceAccountOwnerList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## ListPlatformServiceAccounts
+
+> PlatformServiceAccountList ListPlatformServiceAccounts(ctx).Page(page).Size(size).Status(status).Search(search).CostCenter(costCenter).Sort(sort).Order(order).Execute()
+
+List platform service accounts
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	page := int32(56) // int32 | Page number of record list when record list exceeds specified page size (optional) (default to 1)
+	size := int32(56) // int32 | Maximum number of records to return (optional) (default to 100)
+	status := openapiclient.OpenShellGatewayServiceAccountStatus("provisioning") // OpenShellGatewayServiceAccountStatus |  (optional)
+	search := "search_example" // string | Specifies the search criteria (optional)
+	costCenter := "costCenter_example" // string | Exact cost center to filter by (optional)
+	sort := "sort_example" // string |  (optional) (default to "created_at")
+	order := "order_example" // string |  (optional) (default to "desc")
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.ListPlatformServiceAccounts(context.Background()).Page(page).Size(size).Status(status).Search(search).CostCenter(costCenter).Sort(sort).Order(order).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.ListPlatformServiceAccounts``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `ListPlatformServiceAccounts`: PlatformServiceAccountList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.ListPlatformServiceAccounts`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiListPlatformServiceAccountsRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+ **page** | **int32** | Page number of record list when record list exceeds specified page size | [default to 1]
+ **size** | **int32** | Maximum number of records to return | [default to 100]
+ **status** | [**OpenShellGatewayServiceAccountStatus**](OpenShellGatewayServiceAccountStatus.md) |  |
+ **search** | **string** | Specifies the search criteria |
+ **costCenter** | **string** | Exact cost center to filter by |
+ **sort** | **string** |  | [default to &quot;created_at&quot;]
+ **order** | **string** |  | [default to &quot;desc&quot;]
+
+### Return type
+
+[**PlatformServiceAccountList**](PlatformServiceAccountList.md)
 
 ### Authorization
 
@@ -5414,6 +6354,148 @@ Name | Type | Description  | Notes
 [[Back to README]](../README.md)
 
 
+## LookupGatewayAccessServiceAccount
+
+> GatewayAccessServiceAccountLookup LookupGatewayAccessServiceAccount(ctx, gatewayId).ClientId(clientId).Execute()
+
+Find a platform service account by its client ID before a grant
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	gatewayId := "gatewayId_example" // string | Selected Gateway ID
+	clientId := "clientId_example" // string | The full client ID of a platform service account (hs-psa-{id})
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.LookupGatewayAccessServiceAccount(context.Background(), gatewayId).ClientId(clientId).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.LookupGatewayAccessServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `LookupGatewayAccessServiceAccount`: GatewayAccessServiceAccountLookup
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.LookupGatewayAccessServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**gatewayId** | **string** | Selected Gateway ID |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiLookupGatewayAccessServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **clientId** | **string** | The full client ID of a platform service account (hs-psa-{id}) |
+
+### Return type
+
+[**GatewayAccessServiceAccountLookup**](GatewayAccessServiceAccountLookup.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## RegeneratePlatformServiceAccountSecret
+
+> PlatformServiceAccountSecretResponse RegeneratePlatformServiceAccountSecret(ctx, id).Execute()
+
+Replace the client secret
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.RegeneratePlatformServiceAccountSecret(context.Background(), id).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.RegeneratePlatformServiceAccountSecret``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `RegeneratePlatformServiceAccountSecret`: PlatformServiceAccountSecretResponse
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.RegeneratePlatformServiceAccountSecret`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiRegeneratePlatformServiceAccountSecretRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+### Return type
+
+[**PlatformServiceAccountSecretResponse**](PlatformServiceAccountSecretResponse.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## RegisterManagedCluster
 
 > ManagedClusterRegistrationResponse RegisterManagedCluster(ctx).ManagedClusterRegistrationRequest(managedClusterRegistrationRequest).Execute()
@@ -5480,6 +6562,77 @@ Name | Type | Description  | Notes
 [[Back to README]](../README.md)
 
 
+## RemovePlatformServiceAccountOwner
+
+> RemovePlatformServiceAccountOwner(ctx, id, userId).Execute()
+
+Remove an owner
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	userId := "userId_example" // string | User ID of the owner
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	r, err := apiClient.DefaultAPI.RemovePlatformServiceAccountOwner(context.Background(), id, userId).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.RemovePlatformServiceAccountOwner``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+**userId** | **string** | User ID of the owner |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiRemovePlatformServiceAccountOwnerRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+
+
+### Return type
+
+ (empty response body)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
 ## RevokeGatewayAccess
 
 > RevokeGatewayAccess(ctx, gatewayId, userId).Execute()
@@ -5500,7 +6653,7 @@ import (
 
 func main() {
 	gatewayId := "gatewayId_example" // string | Selected Gateway ID
-	userId := "userId_example" // string | HyperShell User ID
+	userId := "userId_example" // string | User ID of the owner
 
 	configuration := openapiclient.NewConfiguration()
 	apiClient := openapiclient.NewAPIClient(configuration)
@@ -5519,7 +6672,7 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
 **ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
 **gatewayId** | **string** | Selected Gateway ID |
-**userId** | **string** | HyperShell User ID |
+**userId** | **string** | User ID of the owner |
 
 ### Other Parameters
 
@@ -5671,6 +6824,76 @@ Name | Type | Description  | Notes
 ------------- | ------------- | ------------- | -------------
 
  **search** | **string** | Specifies the search criteria |
+
+### Return type
+
+[**GatewayDirectoryUserList**](GatewayDirectoryUserList.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: Not defined
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## SearchPlatformServiceAccountOwnerDirectory
+
+> GatewayDirectoryUserList SearchPlatformServiceAccountOwnerDirectory(ctx, id).Search(search).Execute()
+
+Search the Keycloak realm directory for people to add as owners
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	search := "search_example" // string | Case-insensitive literal substring over username and name (optional)
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.SearchPlatformServiceAccountOwnerDirectory(context.Background(), id).Search(search).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.SearchPlatformServiceAccountOwnerDirectory``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `SearchPlatformServiceAccountOwnerDirectory`: GatewayDirectoryUserList
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.SearchPlatformServiceAccountOwnerDirectory`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiSearchPlatformServiceAccountOwnerDirectoryRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **search** | **string** | Case-insensitive literal substring over username and name |
 
 ### Return type
 
@@ -6304,6 +7527,78 @@ Name | Type | Description  | Notes
 ### Return type
 
 [**PlatformPolicySettings**](PlatformPolicySettings.md)
+
+### Authorization
+
+[Bearer](../README.md#Bearer)
+
+### HTTP request headers
+
+- **Content-Type**: application/json
+- **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints)
+[[Back to Model list]](../README.md#documentation-for-models)
+[[Back to README]](../README.md)
+
+
+## UpdatePlatformServiceAccount
+
+> PlatformServiceAccount UpdatePlatformServiceAccount(ctx, id).PlatformServiceAccountPatchRequest(platformServiceAccountPatchRequest).Execute()
+
+Change the name, description or cost center
+
+
+
+### Example
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	openapiclient "github.com/GIT_USER_ID/GIT_REPO_ID"
+)
+
+func main() {
+	id := "id_example" // string | The id of record
+	platformServiceAccountPatchRequest := *openapiclient.NewPlatformServiceAccountPatchRequest() // PlatformServiceAccountPatchRequest |
+
+	configuration := openapiclient.NewConfiguration()
+	apiClient := openapiclient.NewAPIClient(configuration)
+	resp, r, err := apiClient.DefaultAPI.UpdatePlatformServiceAccount(context.Background(), id).PlatformServiceAccountPatchRequest(platformServiceAccountPatchRequest).Execute()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error when calling `DefaultAPI.UpdatePlatformServiceAccount``: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Full HTTP response: %v\n", r)
+	}
+	// response from `UpdatePlatformServiceAccount`: PlatformServiceAccount
+	fmt.Fprintf(os.Stdout, "Response from `DefaultAPI.UpdatePlatformServiceAccount`: %v\n", resp)
+}
+```
+
+### Path Parameters
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+**ctx** | **context.Context** | context for authentication, logging, cancellation, deadlines, tracing, etc.
+**id** | **string** | The id of record |
+
+### Other Parameters
+
+Other parameters are passed through a pointer to a apiUpdatePlatformServiceAccountRequest struct via the builder pattern
+
+
+Name | Type | Description  | Notes
+------------- | ------------- | ------------- | -------------
+
+ **platformServiceAccountPatchRequest** | [**PlatformServiceAccountPatchRequest**](PlatformServiceAccountPatchRequest.md) |  |
+
+### Return type
+
+[**PlatformServiceAccount**](PlatformServiceAccount.md)
 
 ### Authorization
 

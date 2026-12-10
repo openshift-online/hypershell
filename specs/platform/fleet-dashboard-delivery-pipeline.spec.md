@@ -3,7 +3,7 @@
 **ID prefix:** FLT-DLV
 **Status:** Proposed
 **Applies to:** `components/fleet-dashboard` BFF (new delivery source and `/api/delivery`), `packages/fleet-dashboard-ui` (new Delivery tab, delivery domain, route codec)
-**Mockup:** `specs/web-console/mockups/dashboards/delivery-pipeline/` (`Mockups/Glass/Delivery` and `Parity/Glass/Delivery` stories)
+**Design reference:** `specs/web-console/mockups/dashboards/delivery-pipeline/` (`Mockups/Glass/Delivery` stories; design intent, not a contract)
 
 ## Purpose
 
@@ -72,6 +72,7 @@ tab can say what really runs where.
 | Build, Policy check | Check runs on the change's commit, reported by Konflux Pipelines as Code. The Build popup also reads the image check run (`FD_DELIVERY_IMAGE_CHECK`) from the same list, and its annotations when it failed. | `FD_UPSTREAM_TOKEN_FILE` (existing) |
 | Release | Locked bundles: the shared bundle source (release lock and compare windows). Pending bundles only: tag list and `bundle.json` of `FD_DELIVERY_BUNDLE_REPOSITORY` (public registry API). Downloads: the matching application-repository GitHub release. | existing tokens; none for the public registry |
 | Renovate | Pull requests and release-lock history of `FD_GITHUB_REPO` | `FD_GITHUB_TOKEN_FILE` (existing) |
+| Merge queue | Open pull requests of the application repository, and the merge queue check run on each queued pull request's head (FLT-DLV-26) | `FD_UPSTREAM_TOKEN_FILE` (existing) |
 | Environment groups | The existing promotion source (`/api/promotion`): environments, active and proposed releases, gates, analysis | existing BFF service account |
 
 The step between a passed policy check and a published bundle (the Konflux
@@ -262,6 +263,18 @@ replaced this way, Build and Policy check SHALL be Not needed with the reason
 Policy check SHALL be Not needed with the reason "No component changed", and
 the change SHALL ride with its first bundle.
 
+**Group policy check.** Konflux also runs one policy check on the commit's
+group Snapshot, the Snapshot a release is cut from. Its check run's last name
+segment is `pr group`. A per-component Snapshot holds the newly built image and
+the latest earlier image of every other component, so its policy check can fail
+on another component's older image while the group check passes. When the
+commit has a finished group policy check (not `cancelled`, `skipped`, or
+`stale`), the Policy check stage, the train's policy step (FLT-DLV-22), and
+whether the commit's check runs are settled (FLT-DLV-12) SHALL follow the
+newest such run instead of the per-component policy checks. Until it finishes,
+the per-component rule above SHALL apply, and a queued or running group check
+SHALL NOT hold the stage.
+
 Builds and policy checks of outside-bundle components SHALL still show in the
 Build and Policy check stages and in the change panel, marked "Ships outside
 the bundle" there. They SHALL NOT decide bundle containment (FLT-DLV-06).
@@ -309,6 +322,15 @@ extra call for them.
 - THEN C's Build cell SHALL read Passed with "Rebuilt in <D's short sha>"
 - AND C's Policy check and Release SHALL follow D's api-server and cli policy checks and bundles
 
+#### Scenario: FLT-DLV-05.05 -- The group policy check decides
+
+- GIVEN a change whose commit built the agent component successfully
+- AND the commit's agent policy check concluded `failure` because its Snapshot held another component's older image
+- AND the commit's `pr group` policy check concluded `neutral`
+- WHEN the row renders
+- THEN the Policy check cell SHALL read Passed
+- AND the change's check runs SHALL count as settled
+
 ### Requirement: FLT-DLV-06 -- Release from the shared bundle source
 
 The delivery source SHALL take locked bundles, their aliases, revisions,
@@ -355,7 +377,10 @@ position: its first bundle is the oldest bundle whose revision is the change or
 a later commit on the application repository's linear `main` history.
 
 A change's Release stage SHALL be Passed when a locked or pending bundle
-contains it, showing the first bundle's alias and publication time. When the
+contains it, showing the first bundle's alias and publication time. A
+bundle's publication time is when its tag was pushed to the registry. When the
+registry does not list the tag, it is the Snapshot time in the tag name, which
+can be earlier than the policy check before it. When the
 change's Policy check has passed and no bundle contains it yet, the Release
 stage SHALL be Running and SHALL be labelled "Releasing (inferred)", because
 the Konflux managed release is not observable. When every component the change
@@ -498,7 +523,15 @@ group finished. An environment finishes a change when the gates of its first
 passing promotion of a bundle containing the change passed: the latest, across
 gates, of each gate's first successful completion on that promotion's commit
 (FLT-DLV-18). A gate that reports again after it passed, such as a health check
-re-posted on the active commit, SHALL NOT move that time. The group
+re-posted on the active commit, SHALL NOT move that time. A gate's runs on
+the commit SHALL be the promoter's runs for the environment, named
+`<gate>/<environment branch>` (for example `argocd-health/env/int-a`). The runs
+named after the gate alone SHALL be used only when the commit has no such runs:
+they are a live status that often completes only when the next promotion
+replaces the commit. Gate runs are updated in place, so a later report can
+hide the first pass: when an environment that depends on this one promoted the
+same bundle after this promotion merged and before that time, the dependent's
+earliest such promotion SHALL stand in as the gate time. The group
 finishes when its last environment finishes. When gate times are unknown, the
 environment's promotion time SHALL stand in. The promotion time of an
 environment SHALL be the merge time of the first
@@ -573,6 +606,22 @@ a bundle that contains all of the change's components has finished there.
 - THEN the Int cell SHALL read Passed
 - AND the row of a change first shipped in B2 SHALL read Running with "Release analysis running"
 
+#### Scenario: FLT-DLV-08.06 -- Gate times come from the environment's own gate runs
+
+- GIVEN a promotion to `env/int-a` merged at 01:46
+- AND its `argocd-health/env/int-a` run passed at 01:54
+- AND its `argocd-health` run completed the next day at 06:26, when the next promotion arrived
+- WHEN the BFF reads the promotion's gate times
+- THEN its gates SHALL have passed at 01:54
+
+#### Scenario: FLT-DLV-08.07 -- A dependent's promotion bounds a re-posted gate
+
+- GIVEN a promotion of bundle B to `int-a` merged at 01:46
+- AND its release analysis gate run reads a pass at 05:04 the next day
+- AND `stage-a`, which depends on `int-a`, promoted B at 02:02
+- WHEN the BFF reads the promotion's gate times
+- THEN its gates SHALL have passed at 02:02
+
 ### Requirement: FLT-DLV-09 -- Phase estimates
 
 The BFF SHALL compute, for each phase, an **estimate** (the median duration of
@@ -589,9 +638,19 @@ ride one bundle; counting each of them would weight one slow bundle many times.
 | --- | --- | --- | --- |
 | Build | one component's build check run, per component | the change's merge | the check run's completion |
 | Policy check | one component's policy check run, per component | that component's build completion on the same commit | the check run's completion |
-| Release | one bundle | the latest policy check completion on the bundle's `manifests.git.revision` commit | the bundle's publication |
+| Release | one bundle that is not a re-cut, and the first bundle published after its start | the latest policy check completion on the bundle's `manifests.git.revision` commit that is not after the bundle's publication | the bundle's publication |
 | Renovate | one bundle | the bundle's publication | the merge of the first release-lock commit for that bundle |
 | Environment | one passed promotion in one environment | the promotion's merge on the environment branch | its gates' pass: the latest, across gates, of each gate's first successful completion |
+
+A Release run measures the Konflux managed release only. A re-cut bundle
+(FLT-DLV-23) SHALL NOT be sampled: it carries the same code as the bundle
+before it, and it is often published hours after that code's policy checks,
+because a later outside-bundle build made it. A bundle SHALL NOT be sampled
+when an earlier bundle was already published at or after its start: that policy
+pass already produced a bundle, and the later one waited for something else.
+Replayed over 24 November to 3 December, the release took 0 to 12 minutes,
+while re-cut and later bundles of the same commit added samples of 1 to 16
+hours.
 
 Only successful runs count. An environment phase ends when its gates pass, not
 when the promotion pull request merges. A promotion whose gate ran more than
@@ -634,6 +693,23 @@ listed change, so the UI needs no per-component lookup.
 - GIVEN 6 changes that all rode bundle B
 - WHEN the BFF samples the Renovate phase
 - THEN bundle B SHALL contribute one run
+
+#### Scenario: FLT-DLV-09.07 -- Re-cut bundle is not a Release run
+
+- GIVEN bundle B1 published 3 minutes after the last policy check on its revision passed
+- AND bundle B2, a re-cut of B1, published 9 hours later from the same revision
+- WHEN the BFF samples the Release phase
+- THEN B1 SHALL contribute a 3 minute run
+- AND B2 SHALL NOT contribute a run
+
+#### Scenario: FLT-DLV-09.08 -- Release run starts before the bundle's publication
+
+- GIVEN bundles B1 and B2 cut from the same revision, published at 10:02 and 10:06
+- AND policy checks on that revision passed at 10:00 and 10:05
+- AND B2 carries a component revision that B1 does not
+- WHEN the BFF samples the Release phase
+- THEN B1 SHALL contribute a 2 minute run from the 10:00 pass
+- AND B2 SHALL contribute a 1 minute run from the 10:05 pass
 
 #### Scenario: FLT-DLV-09.04 -- Slowest rebuilt component decides
 
@@ -790,8 +866,8 @@ payload SHALL carry `generatedAt`, the ordered stage and environment-group
 definitions, the changes with their stage states and per-stage estimates, the
 phase estimates (FLT-DLV-09), the bundle train (FLT-DLV-22), the heads of both
 repositories and each environment's bundle and gate now (FLT-DLV-23), the
-release diagnostics when the Release phase is Overdue (FLT-DLV-20), the omitted-change count, and a per-source `stale` and `error` flag for `upstream`,
-`registry`, `gitops`, `promotion`, and `history`.
+release diagnostics when the Release phase is Overdue (FLT-DLV-20), the omitted-change count, and the merge queue (FLT-DLV-26), and a per-source `stale` and `error` flag for `upstream`,
+`registry`, `gitops`, `promotion`, `history`, and `queue`.
 
 Per refresh, the BFF SHALL make at most one commits-list call, one check-runs
 call per change whose check runs have not settled, one environment-branch
@@ -804,7 +880,9 @@ active promotion whose gate is running, to read the attempt the gate names in
 its check run summary ("Attempt n of m", FLT-DLV-23), the check-runs call for
 the head of the application repository's `main` (FLT-DLV-05, FLT-DLV-23),
 one registry tag-list call, one `bundle.json` read per new pending bundle,
-and one pull-request list call. While a listed change's Release phase is
+and one pull-request list call. The merge queue (FLT-DLV-26) adds one
+pull-request list call on the application repository and one check-runs call
+per queued pull request, at most 10. While a listed change's Release phase is
 Overdue, it MAY add one path-filtered commits call per path in
 `FD_DELIVERY_RELEASE_PATHS` and one releases-list call (FLT-DLV-20). The image
 check run comes from the check-runs call already made. The BFF MAY add one
@@ -826,6 +904,9 @@ immutable. Pending-bundle compare results SHALL use the shared compare cache.
 | `FD_DELIVERY_RELEASE_LOG_URL` | no | none | Link to the Konflux release list or log for the application. When unset, the Release popup omits the link. |
 | `FD_DELIVERY_RELEASE_APP_URL` | no | none | Link to the release GitHub App's installation settings, where pending permission requests show. When unset, the popup omits the link. |
 | `FD_DELIVERY_RELEASE_PATHS` | no | `pipelines/release-bundle/,scripts/release_bundle.py` | Comma-separated application-repository paths of the bundle publisher. The Release popup lists commits since the last good bundle that touch them. |
+| `FD_DELIVERY_QUEUE_LABEL` | no | `agent/review-code-approved` | Label that puts an application pull request in the merge queue (FLT-DLV-26). When empty, the Pipeline now panel has no merge queue section. |
+| `FD_DELIVERY_QUEUE_CHECK` | no | `Mergify Merge Queue` | Name of the check run whose title states a queued pull request's place in the queue (FLT-DLV-26). |
+| `FD_DELIVERY_QUEUE_BRANCH_PREFIX` | no | `mergify/merge-queue/` | Head branch prefix of the draft pull requests the merge queue opens to check queued pull requests (FLT-DLV-26). |
 
 The plane SHALL reuse `FD_UPSTREAM_REPO`, `FD_UPSTREAM_TOKEN_FILE`,
 `FD_GITHUB_REPO`, and `FD_GITHUB_TOKEN_FILE`, and SHALL NOT require any new
@@ -956,12 +1037,9 @@ the application repository.
 - WHEN the delivery source and tab are added
 - THEN the check SHALL pass without new exceptions
 
-### Requirement: FLT-DLV-16 -- Approved mockup
+### Requirement: FLT-DLV-16 -- Delivery tab states
 
-The production Delivery tab SHALL match the approved mockup stories
-`Mockups/Glass/Delivery` (design review) and `Parity/Glass/Delivery` (parity)
-in `specs/web-console/mockups/dashboards/delivery-pipeline/`, state for state:
-`InFlight`, `ChangeSelected`, `BuildFailed`, `ReleaseOverdue`,
+The production Delivery tab SHALL cover these states: `InFlight`, `ChangeSelected`, `BuildFailed`, `ReleaseOverdue`,
 `AllDelivered`, `PromotionRetried`, `BundleTrain`, `WaitingOnRenovate`,
 `SourceUnavailable`, `Loading`, `NotConfigured`, and `Error`. `InFlight` SHALL
 show the Changes on main strip with the stepper and arrival range (FLT-DLV-19,
@@ -974,13 +1052,12 @@ Renovate and Release steps (FLT-DLV-07).
 shipped change, a superseded build, and an analysis that a newer bundle will
 restart (FLT-DLV-22, FLT-DLV-23). Every state SHALL show the Pipeline now
 panel.
-The production page SHALL pass `skills/build/ui-build-gate/SKILL.md`.
 
-#### Scenario: FLT-DLV-16.01 -- Every mockup state has a production story
+#### Scenario: FLT-DLV-16.01 -- Every state has a production story
 
-- GIVEN the parity stories above
+- GIVEN the states above
 - WHEN the production Delivery tab is implemented
-- THEN a `Production/Glass/Delivery` story SHALL exist for each parity state name
+- THEN a `Production/Glass/Delivery` story SHALL exist for each state name
 
 ### Requirement: FLT-DLV-17 -- Tests
 
@@ -1104,8 +1181,11 @@ Each step SHALL state the stage name, its state as text, and one time
 whenever one can be associated: the finish time for a Passed step (with its
 start time and duration when known), the elapsed time and start time for a
 Running or Waiting step, the expected time for the next step (FLT-DLV-10), and
-the arrival time or range for an environment group not reached yet. A Not
-needed step SHALL state why instead of a time. The step's icon and color SHALL
+the arrival time or range for an environment group not reached yet. A step
+without its own start time starts when the closest earlier step with a finish
+time finished. When the step finished before that time, its start is unknown,
+and a Passed step SHALL show only its finish time, never a range that ends
+before it starts. A Not needed step SHALL state why instead of a time. The step's icon and color SHALL
 follow the state (FLT-DLV-04) and SHALL never be the only carrier of it.
 
 The Release step SHALL show the bundle's identicon and alias next to its time
@@ -1149,6 +1229,13 @@ SHALL be omitted. The percent SHALL be exposed to assistive technology.
 - WHEN C's panel renders
 - THEN E SHALL appear once, on the Int step, as a link that opens the Fleet Map with E selected
 - AND the panel SHALL NOT repeat the environments in a separate list
+
+#### Scenario: FLT-DLV-19.05 -- Release finished before the policy check
+
+- GIVEN change C's policy check finished at 14:15
+- AND C's first bundle has publication time 14:13
+- WHEN C's panel renders
+- THEN the Release step SHALL read Passed at 14:13 with no start time and no duration
 
 ### Requirement: FLT-DLV-20 -- Where to look
 
@@ -1330,7 +1417,8 @@ revisions it already holds, with no extra source call.
 
 Each environment SHALL appear once, with the bundle it runs now, even when no
 listed change is in flight there. The panel SHALL use only data the payload
-already carries, and SHALL make no extra source call. When a source is
+already carries, and SHALL make no extra source call. The merge queue section
+(FLT-DLV-26) is the one exception: it has its own source. When a source is
 Unknown (FLT-DLV-13), the panel SHALL say which answer it cannot give.
 
 #### Scenario: FLT-DLV-23.01 -- A busy moment
@@ -1432,3 +1520,153 @@ unaffected. The Agent SDLC tab SHALL NOT show the matrix.
 - GIVEN the operator expands bundle B's row in the Shipped section
 - WHEN the operator copies the URL and opens it in a new tab
 - THEN the Delivery tab SHALL open with B's row expanded
+
+### Requirement: FLT-DLV-26 -- Merge queue
+
+The Pipeline now panel SHALL show the pull requests waiting to merge into the
+application repository's `main`, so an operator sees what comes next before it
+is a change on `main`. The section SHALL sit below the heads, in flight, and
+next columns, and above the bundle train.
+
+**Queued pull request.** An open, non-draft pull request on `main` that carries
+`FD_DELIVERY_QUEUE_LABEL`. The section SHALL list at most 10, oldest in the
+queue first within each state. When more are queued, it SHALL say how many it
+omits.
+
+**Source.** Per refresh, the BFF SHALL make one call that lists the open pull
+requests of the application repository, and one check-runs call per queued pull
+request for the check run named `FD_DELIVERY_QUEUE_CHECK` on its head. It SHALL
+use the existing upstream token and no new credential. The merge queue tool's
+own API is not read: it needs a credential the dashboard does not hold.
+
+**State.** Each queued pull request SHALL have one state, decided in this order:
+
+| State | When |
+| --- | --- |
+| Checking | an open draft pull request whose head branch starts with `FD_DELIVERY_QUEUE_BRANCH_PREFIX` names it (`#<n>`) in its title |
+| Dequeued | its queue check run's title starts with "Dequeued", or the run concluded `failure`, `cancelled`, `timed_out`, or `action_required` |
+| Waiting | its queue check run's title starts with "Waiting" |
+| Queued | its queue check run has any other title |
+| Unknown | it has no queue check run |
+
+The row SHALL show the pull request's number (a link), title, and author, its
+state, the queue check run's title as the detail, and the time since the queue
+check run started ("in queue"). The detail is the merge queue tool's own words;
+the BFF SHALL pass it through unchanged.
+
+When `FD_DELIVERY_QUEUE_LABEL` is empty, the payload SHALL carry no merge queue
+and the panel SHALL show no section. When the queue is empty, the section SHALL
+read "No pull requests in the merge queue." When the `queue` source never
+succeeded, the section SHALL read that the merge queue is unknown. When it fails
+after a success, the section SHALL keep the last good list and the tab SHALL
+flag the source as stale (FLT-DLV-13).
+
+The approved mockup (FLT-DLV-16) has no merge queue section. Its states run
+with no merge queue configured, so parity is unchanged.
+
+#### Scenario: FLT-DLV-26.01 -- Queued pull requests and their states
+
+- GIVEN pull requests #10, #11, #12, and #13 are open on `main` with the queue label
+- AND an open draft queue pull request is titled "merge queue: checking #10 on main"
+- AND #11's queue check reads "Dequeued - checks failed"
+- AND #12's queue check reads "Waiting for queue conditions to match"
+- AND #13 has no queue check
+- WHEN the BFF builds the payload
+- THEN the merge queue SHALL list #10 Checking, #12 Waiting, #11 Dequeued, and #13 Unknown, in that order
+- AND #11's detail SHALL be "Dequeued - checks failed"
+
+#### Scenario: FLT-DLV-26.02 -- Drafts and unlabelled pull requests are not queued
+
+- GIVEN an open draft pull request with the queue label
+- AND an open pull request without the queue label
+- WHEN the BFF builds the payload
+- THEN neither SHALL appear in the merge queue
+
+#### Scenario: FLT-DLV-26.03 -- Queue not configured
+
+- GIVEN `FD_DELIVERY_QUEUE_LABEL` is empty
+- WHEN the BFF builds the payload
+- THEN the payload SHALL carry no merge queue and make no merge queue call
+- AND the Pipeline now panel SHALL show no merge queue section
+
+#### Scenario: FLT-DLV-26.04 -- Queue source keeps the last good list
+
+- GIVEN the merge queue was read once with pull request #10 queued
+- AND the next pull-request list call fails
+- WHEN the BFF builds the payload
+- THEN the merge queue SHALL still list #10
+- AND the `queue` source SHALL be stale
+
+#### Scenario: FLT-DLV-26.05 -- Section in the Pipeline now panel
+
+- GIVEN the payload's merge queue lists #10 Checking for 3 minutes
+- WHEN the Pipeline now panel renders
+- THEN a Merge queue table SHALL show "#10" as a link, its title, "Checking", and "3 min"
+- AND an empty merge queue SHALL read "No pull requests in the merge queue."
+
+### Requirement: FLT-DLV-27 -- Release details
+
+The Release step of a change panel's stepper SHALL offer a **Release details**
+popup that follows the change from its builds to its published bundle, one row
+per step, with each step's typical duration. It is shown on demand only: the
+stepper and the Release cell do not change. The popup SHALL open and close like
+the Where to look popup (FLT-DLV-20), and SHALL be offered whatever the Release
+stage's state, when the change has at least one row.
+
+**Rows.** The BFF SHALL supply the rows per change as `releaseSteps`, read from
+the check runs on the change's own commit and the change's first bundle. It
+SHALL make no extra call. In order:
+
+| Kind | One row per | State and times | Blocks the release |
+| --- | --- | --- | --- |
+| `build` | component build check run (FLT-DLV-05) | the check run's | yes |
+| `image-policy` | policy check of a component built on the commit, newest run per component | the check run's | only when the commit has no group policy check |
+| `group-policy` | the newest group policy check run (`pr group`, FLT-DLV-05) | the check run's | yes |
+| `managed-release` | change, once it has a Release stage that is not Not needed | Passed when the change has a first bundle; otherwise the Release stage's state. Starts when the Release stage starts; finishes at the first bundle's publication | yes |
+
+The `managed-release` row SHALL name the first bundle when there is one. A
+row for a step the dashboard infers SHALL say so: the Konflux managed release
+has no source the dashboard can read (Data reachability).
+
+**Estimates.** Each row SHALL carry its phase's estimate and slowest values
+(FLT-DLV-09), absent when the phase has fewer than 3 runs:
+
+| Kind | Phase |
+| --- | --- |
+| `build` | the component's Build phase |
+| `image-policy` | the component's Policy check phase |
+| `group-policy` | the Group policy check phase: one run per commit with a passed group policy check, from the commit's latest passed component build completion to the group check's completion |
+| `managed-release` | the Release phase |
+
+**Display.** Each row SHALL show its state, its label (the component's short
+name, "Group policy check", or "Konflux release"), its start and finish clock
+times, its duration when finished or its elapsed time while running, and
+"usually <estimate>". A running row whose elapsed time passes its slowest value
+plus the overdue margin SHALL be marked Overdue (FLT-DLV-04). An `image-policy`
+row that does not block the release SHALL read "Does not block the release".
+Each row with a check run URL SHALL link to it.
+
+The approved mockup (FLT-DLV-16) has no Release details popup. It is opened on
+demand, so the states' parity is unchanged.
+
+#### Scenario: FLT-DLV-27.01 -- Rows from check runs and the bundle
+
+- GIVEN a change whose commit built agent and cli, with an agent policy check that failed, a cli policy check that passed, and a passed group policy check
+- AND the change's first bundle was published after the group check passed
+- WHEN the BFF builds the payload
+- THEN the change's release steps SHALL be build agent, build cli, image-policy agent, image-policy cli, group-policy, and managed-release, in that order
+- AND the image-policy rows SHALL not block the release
+- AND the managed-release row SHALL be Passed, name the bundle, and finish at the bundle's publication
+
+#### Scenario: FLT-DLV-27.02 -- Group policy check estimate
+
+- GIVEN three commits each with a passed group policy check 4 minutes after their latest component build completed
+- WHEN the BFF builds the payload
+- THEN a change's group-policy row SHALL carry an estimate of 4 minutes
+
+#### Scenario: FLT-DLV-27.03 -- Popup on demand
+
+- GIVEN a change whose release steps include a running group policy check that started 3 minutes ago and usually takes 2 minutes
+- WHEN the operator opens Release details from the Release step
+- THEN the popup SHALL list the change's release steps with their states
+- AND the group policy row SHALL read 3 min elapsed and "usually 2 min"

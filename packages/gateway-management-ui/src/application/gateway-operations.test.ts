@@ -41,6 +41,15 @@ function setup() {
     username: "dana",
   };
   const changeGatewayAccessRole = vi.fn().mockResolvedValue(grant);
+  const findGrantablePlatformServiceAccounts = vi
+    .fn()
+    .mockResolvedValue({ items: [], total: 0 });
+  const lookupGatewayAccessServiceAccount = vi.fn().mockResolvedValue({
+    hasAccess: false,
+    id: "psa-1",
+    name: "fleet-bot",
+    status: "ready",
+  });
   const grantGatewayAccess = vi.fn().mockResolvedValue(grant);
   const controlPlane: GatewayControlPlane = {
     changeGatewayAccessRole,
@@ -81,6 +90,9 @@ function setup() {
     revokeOpenShellGatewayServiceAccount: vi.fn(),
     updateOpenShellGatewayServiceAccountRole: vi.fn(),
     searchGatewayDirectory: vi.fn().mockResolvedValue([]),
+    findGrantablePlatformServiceAccounts,
+    getPlatformServiceAccountSubject: vi.fn().mockResolvedValue("sub-1"),
+    lookupGatewayAccessServiceAccount,
   };
   const operations = createGatewayOperations({
     controlPlane,
@@ -106,8 +118,10 @@ function setup() {
   return {
     changeGatewayAccessRole,
     controlPlane,
+    findGrantablePlatformServiceAccounts,
     grantGatewayAccess,
     listGateways,
+    lookupGatewayAccessServiceAccount,
     operations,
     received,
     renameGateway,
@@ -243,6 +257,21 @@ describe("gateway application operations", () => {
       (operations: ReturnType<typeof setup>["operations"]) =>
         operations.searchGatewayDirectory("gateway-1", "da"),
     ],
+    [
+      "find-platform-service-accounts",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.findGrantablePlatformServiceAccounts(" fleet "),
+    ],
+    [
+      "get-platform-service-account-subject",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.getPlatformServiceAccountSubject("psa-1"),
+    ],
+    [
+      "lookup-access-service-account",
+      (operations: ReturnType<typeof setup>["operations"]) =>
+        operations.lookupGatewayAccessServiceAccount("gateway-1", " hs-psa-1 "),
+    ],
   ] as const)(
     "publishes one successful %s workflow and dependency outcome",
     async (action, invoke) => {
@@ -265,6 +294,53 @@ describe("gateway application operations", () => {
       expect(received.every(Object.isFrozen)).toBe(true);
     },
   );
+
+  // Verifies: WEB-ACC-09.01
+  it("trims the finder text and client ID before the driven port", async () => {
+    const {
+      findGrantablePlatformServiceAccounts,
+      lookupGatewayAccessServiceAccount,
+      operations,
+    } = setup();
+
+    await operations.findGrantablePlatformServiceAccounts(" fleet ");
+    await operations.lookupGatewayAccessServiceAccount(
+      "gateway-1",
+      " hs-psa-1 ",
+    );
+
+    expect(findGrantablePlatformServiceAccounts).toHaveBeenCalledWith(
+      "fleet",
+      expect.anything(),
+    );
+    expect(lookupGatewayAccessServiceAccount).toHaveBeenCalledWith(
+      "gateway-1",
+      "hs-psa-1",
+      expect.anything(),
+    );
+  });
+
+  it("fails the platform service account operations when the host lacks them", async () => {
+    const { controlPlane, operations, received } = setup();
+    delete controlPlane.findGrantablePlatformServiceAccounts;
+    delete controlPlane.lookupGatewayAccessServiceAccount;
+    delete controlPlane.getPlatformServiceAccountSubject;
+
+    await expect(
+      operations.findGrantablePlatformServiceAccounts(""),
+    ).rejects.toBeInstanceOf(GatewayOperationError);
+    await expect(
+      operations.lookupGatewayAccessServiceAccount("gateway-1", "hs-psa-1"),
+    ).rejects.toBeInstanceOf(GatewayOperationError);
+    await expect(
+      operations.getPlatformServiceAccountSubject("psa-1"),
+    ).rejects.toBeInstanceOf(GatewayOperationError);
+    expect(
+      received
+        .filter(({ name }) => name === "gateway.workflow.completed")
+        .map(({ fields }) => fields.outcome),
+    ).toEqual(["failed", "failed", "failed"]);
+  });
 
   it("passes one correlation identifier through the driven port", async () => {
     const { listGateways, operations, received } = setup();

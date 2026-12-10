@@ -1,23 +1,59 @@
 import { describe, expect, it } from "vitest";
 
-import { hasDashboardAdminRole } from "./session-roles";
+import {
+  hasDashboardViewerRole,
+  hasPlatformAdminRole,
+  hasPlatformServiceAccountAccess,
+} from "./session-roles";
 
-describe("hasDashboardAdminRole", () => {
-  it("returns false when only hypershell-admins is present", () => {
+describe("hasDashboardViewerRole", () => {
+  it("does not treat legacy hypershell-admins as dashboard access", () => {
     expect(
-      hasDashboardAdminRole(["hypershell-users", "hypershell-admins"]),
+      hasDashboardViewerRole(["hypershell-users", "hypershell-admins"]),
     ).toBe(false);
   });
 
-  it("returns true when platform:admin is present", () => {
-    expect(hasDashboardAdminRole(["hypershell-users", "platform:admin"])).toBe(
+  it("grants dashboard access to dashboard:viewer", () => {
+    expect(
+      hasDashboardViewerRole(["hypershell-users", "dashboard:viewer"]),
+    ).toBe(true);
+  });
+
+  it("grants dashboard access to platform:admin (it implies dashboard:viewer)", () => {
+    expect(hasDashboardViewerRole(["hypershell-users", "platform:admin"])).toBe(
       true,
     );
   });
 
-  it("returns false for non-admin roles", () => {
-    expect(hasDashboardAdminRole(["hypershell-users", "gateway:creator"])).toBe(
-      false,
-    );
+  it("denies dashboard access to gateway:creator alone", () => {
+    expect(
+      hasDashboardViewerRole(["hypershell-users", "gateway:creator"]),
+    ).toBe(false);
+  });
+});
+
+describe("hasPlatformAdminRole", () => {
+  it("is true for platform:admin", () => {
+    expect(hasPlatformAdminRole(["platform:admin"])).toBe(true);
+  });
+
+  it("is false for dashboard:viewer alone", () => {
+    expect(hasPlatformAdminRole(["dashboard:viewer"])).toBe(false);
+  });
+});
+
+describe("hasPlatformServiceAccountAccess", () => {
+  it("opens the area to gateway:creator (WEB-PSA-01.01)", () => {
+    expect(hasPlatformServiceAccountAccess(["gateway:creator"])).toBe(true);
+  });
+
+  it("opens the area to platform:admin (WEB-PSA-01.02)", () => {
+    expect(hasPlatformServiceAccountAccess(["platform:admin"])).toBe(true);
+  });
+
+  it("gates a user with neither role (WEB-PSA-01.03)", () => {
+    expect(
+      hasPlatformServiceAccountAccess(["hypershell-users", "dashboard:viewer"]),
+    ).toBe(false);
   });
 });

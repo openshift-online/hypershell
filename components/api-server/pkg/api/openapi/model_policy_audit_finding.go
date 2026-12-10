@@ -20,9 +20,11 @@ var _ MappedNullable = &PolicyAuditFinding{}
 
 // PolicyAuditFinding struct for PolicyAuditFinding
 type PolicyAuditFinding struct {
-	Id               *string           `json:"id,omitempty"`
-	OccurredAt       *time.Time        `json:"occurred_at,omitempty"`
-	GatewayId        *string           `json:"gateway_id,omitempty"`
+	Id         *string    `json:"id,omitempty"`
+	OccurredAt *time.Time `json:"occurred_at,omitempty"`
+	GatewayId  *string    `json:"gateway_id,omitempty"`
+	// Joined on the server in the per-policy findings; omitted when the caller may not read the gateway (SEC-RBAC-30)
+	GatewayName      *string           `json:"gateway_name,omitempty"`
 	PolicyNames      []string          `json:"policy_names,omitempty"`
 	BundleRevision   *string           `json:"bundle_revision,omitempty"`
 	PrincipalSubject *string           `json:"principal_subject,omitempty"`
@@ -142,6 +144,38 @@ func (o *PolicyAuditFinding) HasGatewayId() bool {
 // SetGatewayId gets a reference to the given string and assigns it to the GatewayId field.
 func (o *PolicyAuditFinding) SetGatewayId(v string) {
 	o.GatewayId = &v
+}
+
+// GetGatewayName returns the GatewayName field value if set, zero value otherwise.
+func (o *PolicyAuditFinding) GetGatewayName() string {
+	if o == nil || IsNil(o.GatewayName) {
+		var ret string
+		return ret
+	}
+	return *o.GatewayName
+}
+
+// GetGatewayNameOk returns a tuple with the GatewayName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *PolicyAuditFinding) GetGatewayNameOk() (*string, bool) {
+	if o == nil || IsNil(o.GatewayName) {
+		return nil, false
+	}
+	return o.GatewayName, true
+}
+
+// HasGatewayName returns a boolean if a field has been set.
+func (o *PolicyAuditFinding) HasGatewayName() bool {
+	if o != nil && !IsNil(o.GatewayName) {
+		return true
+	}
+
+	return false
+}
+
+// SetGatewayName gets a reference to the given string and assigns it to the GatewayName field.
+func (o *PolicyAuditFinding) SetGatewayName(v string) {
+	o.GatewayName = &v
 }
 
 // GetPolicyNames returns the PolicyNames field value if set, zero value otherwise.
@@ -354,6 +388,9 @@ func (o PolicyAuditFinding) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.GatewayId) {
 		toSerialize["gateway_id"] = o.GatewayId
+	}
+	if !IsNil(o.GatewayName) {
+		toSerialize["gateway_name"] = o.GatewayName
 	}
 	if !IsNil(o.PolicyNames) {
 		toSerialize["policy_names"] = o.PolicyNames
