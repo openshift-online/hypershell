@@ -3,7 +3,7 @@
 **ID prefix:** PLAT-PSA
 
 **Status:** Draft
-**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md` (SEC-RBAC-38 imported accounts, SEC-RBAC-39 CI identities), `data-model.spec.md` (PLAT-DATA-10 unique `Repository` URL, PLAT-DATA-11 importable Kinds, PLAT-DATA-25 subject matcher), `ci-trust-ext-api.spec.md` (PLAT-CITR-17 CI token broker), `../web-console/platform-service-accounts.spec.md` (web console area)
+**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md` (SEC-RBAC-38 imported accounts, SEC-RBAC-39 CI identities), `data-model.spec.md` (PLAT-DATA-10 unique `Repository` URL, PLAT-DATA-11 importable Kinds, PLAT-DATA-25 subject matcher), `ci-trust-ext-api.spec.md` (PLAT-CITR-17 CI token broker), `outside-prober.spec.md` (federated client authentication with a Kubernetes service-account token), `../web-console/platform-service-accounts.spec.md` (web console area)
 **Upstream:** [Keycloak service accounts](https://www.keycloak.org/docs/latest/server_admin/#_service_accounts), [Keycloak client scopes](https://www.keycloak.org/docs/latest/server_admin/#_client_scopes)
 
 ---
@@ -62,6 +62,7 @@ Version 1 covers the API and `hsctl`. The web console area is specified in `../w
 - **Gateway scope** is the optional Keycloak client scope of one gateway. It adds that gateway's audience and that gateway's OpenShell roles to an access token.
 - **Management token** is an access token requested with the management scope.
 - **Gateway token** is an access token requested with one gateway scope.
+- **Telemetry scope** is the optional Keycloak client scope `hypershell-sdlc-telemetry`. It adds only the `hypershell-sdlc-telemetry` audience and the subject to an access token, and no role. Only the service-account client of an imported account has it (PLAT-PSA-29).
 - **REST-created account** is a PlatformServiceAccount that a person created over REST or with `hsctl create`. Its `repository_id` is `null`. It holds a client secret and never has federated credentials.
 - **Imported account** is a PlatformServiceAccount that the `RepositoryReconciler` wrote from a `.hypershell` declaration. Its `repository_id` names the importing `Repository`. It has federated credentials and never has a client secret.
 - **Federated credential** is one entry of an imported account's `federated_credentials` list. It names a `CIProvider` and a forge-specific subject claim matcher. A CI token that matches it can act as the account.
@@ -834,7 +835,7 @@ For an imported account, HyperShell SHALL:
 2. Refuse `regenerate_secret` with `409 Conflict` and `service_account_federation_only` (PLAT-PSA-04).
 3. Keep `secret_generated_at` `null`.
 4. Still create the confidential service-account client and the account user of PLAT-PSA-01, so that the account has a stable subject, RoleBindings, and gateway scope links.
-5. Configure the service-account client so that it has no client secret and accepts only the API server's client assertion (PLAT-PSA-25). No Client Credentials grant from any other caller succeeds for it. The CI token broker is the only way to obtain a token for the account.
+5. Configure the service-account client so that it has no client secret and accepts only the API server's client assertion (PLAT-PSA-25, PLAT-PSA-29). No Client Credentials grant from any other caller succeeds for it. The CI token broker is the only way to obtain a token for the account.
 
 #### Scenario: PLAT-PSA-23.01 -- REST-created account has a secret and no federated credentials
 
@@ -932,19 +933,19 @@ When any condition fails, the broker SHALL refuse the request as PLAT-CITR-17 de
 
 A federated token SHALL have the same subject, the same account user, and the same lifetime limit as a Client Credentials token of the same account (PLAT-PSA-01). Its audience and roles SHALL follow the requested `audience`, one resource server per token (PLAT-PSA-07):
 
-| `audience` | Token |
-| --- | --- |
-| `hypershell-api` | A management token. The management API SHALL authorize it through the account user, exactly as PLAT-PSA-08 defines, so a gateway that a CI run creates with it has the account user as its first `gateway:owner` and shows the account as its creator (PLAT-DATA-36). |
-| A gateway ID | A gateway token for that gateway only, with the account's OpenShell roles on it (PLAT-PSA-09). |
-| `hypershell-sdlc-telemetry` | A token whose only audience is `hypershell-sdlc-telemetry` and that carries no HyperShell or OpenShell role. The management API and every gateway reject it. When the token that Keycloak returns does not carry exactly the requested audience, the broker SHALL return the same refusal and no token. |
+| `audience` | Client scope (the `scope` parameter) | Token |
+| --- | --- | --- |
+| `hypershell-api` | `hypershell-api-access` (the management scope) | A management token. The management API SHALL authorize it through the account user, exactly as PLAT-PSA-08 defines, so a gateway that a CI run creates with it has the account user as its first `gateway:owner` and shows the account as its creator (PLAT-DATA-36). |
+| A gateway ID | `hs-gw-{gateway client ID}` (the gateway scope of that gateway, PLAT-PSA-09) | A gateway token for that gateway only, with the account's OpenShell roles on it (PLAT-PSA-09). |
+| `hypershell-sdlc-telemetry` | `hypershell-sdlc-telemetry` (the telemetry scope, PLAT-PSA-29) | A token whose only audience is `hypershell-sdlc-telemetry` and that carries no HyperShell or OpenShell role. The management API and every gateway reject it. When the token that Keycloak returns does not carry exactly the requested audience, the broker SHALL return the same refusal and no token. |
 
 Every federated token for one account SHALL carry the account's subject, whatever the subject claim of the CI token. Obtaining a federated token SHALL NOT create a Keycloak user.
 
 **Telemetry allowlist.** The broker SHALL enforce the telemetry allowlist itself. It SHALL request the `hypershell-sdlc-telemetry` audience from Keycloak only for an account whose importing `Repository` has a normalized `url` (`data-model.spec.md`, PLAT-DATA-10) that equals an entry of the API server setting `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` (`ci-trust-ext-api.spec.md`, PLAT-CITR-19), compared ASCII case-insensitively. The allowlist follows the account and its `Repository`, not a claim of the CI token: a federated exchange runs no CI identity provider mapper, so no claim-keyed Keycloak mapper can grant or restrict this audience. For any other account, a request for this audience SHALL get the same refusal as every other cause, with no Keycloak call.
 
-**How the API server obtains a federated token.** After the CI token matches, the broker SHALL request a Client Credentials token for the account's service-account client, authenticated with a client assertion: the API server's projected Kubernetes service-account token (audience: the realm issuer), validated by the realm's `kubernetes` identity provider (`jwt.credential.issuer: kubernetes`, the federated client authentication that the prober client already uses) (`ci-trust-ext-api.spec.md`, PLAT-CITR-19). The account's service-account client SHALL have no client secret, and SHALL accept only that assertion with the API server's service-account subject as `jwt.credential.sub`. The requested audience SHALL select the client scope of the table above. The token SHALL follow the handling rules of PLAT-PSA-03: it SHALL NOT be returned by any API except as the broker's response, and it SHALL NOT enter the PostgreSQL record, an event, a log, a metric label, or a trace attribute. The API server SHALL NOT hold the Keycloak administrator credential for this purpose, and no client secret SHALL exist for an imported account.
+**How the API server obtains a federated token.** After the CI token matches, the broker SHALL request a Client Credentials token for the account's service-account client, authenticated with a client assertion: the API server's projected Kubernetes service-account token (audience: the realm issuer), validated by the realm's `kubernetes` identity provider (`jwt.credential.issuer: kubernetes`, the federated client authentication that the prober client already uses) (`ci-trust-ext-api.spec.md`, PLAT-CITR-19). The account's service-account client SHALL have no client secret, and SHALL accept only that assertion with the API server's service-account subject as `jwt.credential.sub`. The broker SHALL send the client scope of the table above as the only value of the `scope` parameter. The token SHALL follow the handling rules of PLAT-PSA-03: it SHALL NOT be returned by any API except as the broker's response, and it SHALL NOT enter the PostgreSQL record, an event, a log, a metric label, or a trace attribute. The API server SHALL NOT hold the Keycloak administrator credential for this purpose, and no client secret SHALL exist for an imported account.
 
-The control plane SHALL realize, as desired state that it converges on every reconciliation, the Keycloak configuration that lets the API server obtain federated tokens for each imported account, with each audience of the table above, and SHALL remove it when the account is deleted. Because only the API server holds the credential that obtains federated tokens, the broker is the only gate for the telemetry audience.
+The control plane SHALL realize, as desired state that it converges on every reconciliation, the Keycloak configuration that lets the API server obtain federated tokens for each imported account, with each audience of the table above, and SHALL remove it when the account is deleted (PLAT-PSA-29). Because only the API server holds the credential that obtains federated tokens, the broker is the only gate for the telemetry audience.
 
 #### Scenario: PLAT-PSA-25.01 -- CI run creates a gateway as the account
 
@@ -1269,6 +1270,117 @@ An update, delete, or disable of an account ID that does not exist or is deleted
 - AND no user record SHALL be created
 - AND a create with `owners` `[dana, ghost]`, where realm user `dana` has no HyperShell user record, SHALL get the same response and SHALL create no user record for `dana`
 
+### Requirement: PLAT-PSA-29 -- Keycloak Realization of Imported Accounts
+
+The control plane SHALL realize the Keycloak configuration of each imported account through the internal provisioner (OSG-SACC-02). This configuration lets only the API server obtain federated tokens for the account (PLAT-PSA-23 items 4 and 5, PLAT-PSA-25). The `imported` field of the provision request (PLAT-PSA-28) SHALL select this configuration when the client is created. After that, the origin marker on the client SHALL select it.
+
+**Service-account client.** The service-account client `hs-psa-{account ID}` of an imported account SHALL have the settings of the client of a REST-created account (PLAT-PSA-01), except for these settings:
+
+| Setting | Value |
+| --- | --- |
+| `clientAuthenticatorType` | `federated-jwt`, the Keycloak federated client authenticator. The prober client uses the same authenticator (`outside-prober.spec.md`). |
+| Attribute `jwt.credential.issuer` | `kubernetes`, the alias of the realm's Kubernetes identity provider |
+| Attribute `jwt.credential.sub` | The value of the control-plane setting `HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT` (below) |
+| Attribute `hypershell.platform-service-account-origin` | `imported`. This is the origin marker. |
+| Default client scopes | None |
+| Optional client scopes | The management scope, the telemetry scope, and the gateway scope of each gateway on which the account user holds a role (PLAT-PSA-09) |
+
+The client SHALL stay confidential (`publicClient` `false`), with service accounts enabled. A client without the origin marker SHALL NOT get the telemetry scope.
+
+**No client secret.** For an imported account the control plane SHALL NOT read, generate, regenerate, or return a client secret, and SHALL NOT send a Client Credentials grant with a secret. The `client_secret` field of the provision response SHALL be empty. `RegenerateSecret` for a client that has the origin marker SHALL return `FailedPrecondition` and SHALL make no Keycloak write. Keycloak can store a secret value for any confidential client. This value SHALL be unusable, because the `federated-jwt` authenticator accepts only a client assertion. Keycloak SHALL refuse a Client Credentials grant for the client when:
+
+- the grant presents a client secret;
+- the assertion's subject is not the configured subject, for example the token of another Kubernetes service account; or
+- the assertion is not valid for the `kubernetes` identity provider.
+
+**API server subject.** The control plane SHALL read the optional setting `HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT` at start. Its default is `system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server`, the API server's service account in the namespace of the control plane. The value SHALL have the form `system:serviceaccount:<namespace>:<name>`, where `<namespace>` is a DNS-1123 label and `<name>` is a DNS-1123 subdomain. For another value, the control plane SHALL fail to start and name the setting. The value SHALL be the `sub` claim of the projected token that the API server sends as its client assertion (`ci-trust-ext-api.spec.md`, PLAT-CITR-19).
+
+**Kubernetes identity provider.** The platform realm configuration (hypershell-gitops) owns the realm's `kubernetes` identity provider, as it does for the prober. Before the control plane creates or converges the client of an imported account, it SHALL read that identity provider:
+
+- When the identity provider does not exist, the provision SHALL return `FailedPrecondition` with a message that names the `kubernetes` identity provider. It SHALL leave no Keycloak object for the account (PLAT-PSA-03.02).
+- When the read fails, the provision SHALL return `Unavailable` and SHALL change nothing. A failed read is unknown, not absent (`standards/control-plane/reconciliation-contract.spec.md`, STD-RCON-08).
+
+**Telemetry scope.** The control plane SHALL create or converge the realm client scope `hypershell-sdlc-telemetry`:
+
+- The protocol is `openid-connect`. The attributes `include.in.token.scope` and `display.on.consent.screen` have the same values as for the management scope.
+- The protocol mappers SHALL be exactly two: an audience mapper that adds the custom audience `hypershell-sdlc-telemetry` to the access token, and the subject mapper of the management scope.
+- The scope SHALL have no role scope mapping and no role mapper. Thus a token requested with it carries no HyperShell role and no OpenShell role.
+- The control plane SHALL remove every other mapper and every role scope mapping of the scope.
+
+The control plane SHALL link the telemetry scope as an optional client scope to the client of each imported account, and to no other client. The broker, not Keycloak, enforces the telemetry allowlist (PLAT-PSA-25).
+
+**Convergence.**
+
+- A provision of an imported account SHALL create the client and its account user. When a client with that client ID and that account's ID attribute already exists (a retry), the provision SHALL converge that client.
+- When a provision with `imported` set finds an existing client without the origin marker, it SHALL return `FailedPrecondition` and SHALL change nothing. A provision with `imported` unset that finds a client with the origin marker SHALL do the same. No operation converts an account to the other origin (PLAT-PSA-23).
+- The control plane that runs the provisioner SHALL resync on an interval. The optional setting `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` sets the interval. It is a Go duration with a default of `5m`. For a value that is not a positive duration, the control plane SHALL fail to start and name the setting.
+- On each resync, the control plane SHALL find every Keycloak client that has the origin marker. It SHALL converge the client authenticator, the two `jwt.credential` attributes, the empty default scope list, and the links to the management scope and the telemetry scope. It SHALL also converge the telemetry scope itself.
+- A resync SHALL NOT change the enabled state of a client (PLAT-PSA-12), the gateway scope links (PLAT-PSA-09), or the role mappings. A resync SHALL create no client and delete no client.
+- A client that is already converged SHALL get no Keycloak write. A failed Keycloak read SHALL cause no write and no delete (STD-RCON-08).
+
+**Check after provisioning.** For a REST-created account, the provisioner tests a Client Credentials grant (PLAT-PSA-03). For an imported account, the control plane SHALL instead read the client and its scope links back. It SHALL report success only when the read-back matches the configuration above. It SHALL NOT request a token for the account, because only the API server holds the assertion.
+
+**Deletion.** A delete of the client of an imported account SHALL remove the client, its service-account user, its role mappings, and its scope links. It SHALL NOT delete the management scope, the telemetry scope, or a gateway scope, because other clients share them. A delete of a client that no longer exists SHALL succeed and change nothing.
+
+#### Scenario: PLAT-PSA-29.01 -- Imported client has no secret and trusts only the API server
+
+- GIVEN the control plane runs with `HYPERSHELL_NAMESPACE` `hypershell-system` and without `HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT`
+- AND the realm has the `kubernetes` identity provider
+- WHEN the API server provisions the imported account `fullsend-hosted` with `imported` set
+- THEN its client SHALL have `clientAuthenticatorType` `federated-jwt`, `jwt.credential.issuer` `kubernetes`, and `jwt.credential.sub` `system:serviceaccount:hypershell-system:hypershell-api-server`
+- AND the client SHALL have no default client scope, and the management scope and the telemetry scope SHALL be its optional client scopes
+- AND the response `client_secret` SHALL be empty, and the control plane SHALL make no client-secret request to Keycloak
+
+#### Scenario: PLAT-PSA-29.02 -- Client Credentials grant with a secret fails
+
+- GIVEN the client of the imported account `fullsend-hosted`
+- WHEN a caller sends a Client Credentials grant with that client ID and a client secret, including a secret value that Keycloak stores for the client
+- THEN Keycloak SHALL refuse the grant
+- AND no access token SHALL be issued
+
+#### Scenario: PLAT-PSA-29.03 -- Token of another service account fails
+
+- GIVEN the client of the imported account `fullsend-hosted` with `jwt.credential.sub` `system:serviceaccount:hypershell-system:hypershell-api-server`
+- WHEN a caller sends a Client Credentials grant whose client assertion is a valid projected token of `system:serviceaccount:hypershell-system:hypershell-prober`
+- THEN Keycloak SHALL refuse the grant
+- AND the same grant with a projected token of the API server's service account SHALL return a token whose `sub` is the subject of `fullsend-hosted`
+
+#### Scenario: PLAT-PSA-29.04 -- Telemetry scope carries no role
+
+- GIVEN the telemetry scope exists, and an administrator added a realm-role mapper and a role scope mapping to it
+- WHEN the control plane resyncs
+- THEN the scope SHALL have only the `hypershell-sdlc-telemetry` audience mapper and the subject mapper
+- AND the scope SHALL have no role scope mapping
+
+#### Scenario: PLAT-PSA-29.05 -- Resync repairs a changed client
+
+- GIVEN the client of the disabled imported account `acme-ci`, whose `clientAuthenticatorType` an administrator changed to `client-secret`
+- WHEN the control plane resyncs
+- THEN the client SHALL again have `clientAuthenticatorType` `federated-jwt` and both `jwt.credential` attributes
+- AND the client SHALL stay disabled
+- AND a second resync SHALL make no Keycloak write
+
+#### Scenario: PLAT-PSA-29.06 -- Realm without the Kubernetes identity provider
+
+- GIVEN the realm has no `kubernetes` identity provider
+- WHEN the API server provisions an imported account
+- THEN the provision SHALL return `FailedPrecondition` with a message that names the `kubernetes` identity provider
+- AND no Keycloak client or user SHALL remain for the account
+
+#### Scenario: PLAT-PSA-29.07 -- Delete removes the client and keeps the shared scopes
+
+- GIVEN the imported account `fullsend-hosted` holds a role on gateway `fs-123`
+- WHEN the API server deletes the account
+- THEN Keycloak SHALL have no client `hs-psa-{account ID}` and no service-account user for it
+- AND the management scope, the telemetry scope, and the gateway scope of `fs-123` SHALL still exist
+- AND a second delete of the same client SHALL succeed
+
+#### Scenario: PLAT-PSA-29.08 -- Invalid assertion subject setting
+
+- GIVEN `HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT` is `hypershell-api-server`
+- WHEN the control plane starts
+- THEN it SHALL fail to start and name `HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT`
+
 ### Requirement: PLAT-PSA-15 -- hsctl Account Management
 
 `hsctl` SHALL provide these commands. The resource name SHALL be `platformServiceAccount`, with the alias `platform-service-account`.
@@ -1392,6 +1504,8 @@ For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl 
 The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, the owner maximum for both add operations (refusal above the maximum, an existing owner re-added at the maximum, and at most 20 owners in the account list and the Get response), owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
 
 The API server integration tests SHALL also cover PLAT-PSA-23, PLAT-PSA-24, PLAT-PSA-25, and the REST refusals of PLAT-PSA-27: an imported account without a secret, the regenerate refusal, the `403 federated_credentials_import_only` refusal of a REST create and `PATCH` for an owner and for a `platform:admin`, the gRPC `PermissionDenied` for a user caller, the `service_account_managed_by_repository` refusals, the registrant without rights, and the broker refusal for a REST-created account. The control-plane tests SHALL cover the import refusals of PLAT-PSA-27 (invalid manifest, another repository, letter case of the repository path, an owner that cannot own, name taken, duplicate `Repository` URL, invalid credential, a `default_branch` that is not the forge default branch, an `import_path` that is not `.hypershell`, and a forge default branch that cannot be read), the reason codes written to the `Repository` `status`, the owner convergence, the disabled state kept across import passes, the refused prune that disables the account, and a restored declaration that stays disabled. The API server tests SHALL cover the telemetry allowlist of PLAT-PSA-25: a telemetry token for an account whose `Repository` is on the allowlist, and the same `403` with no Keycloak call for an account whose `Repository` is not.
+
+The control-plane tests SHALL cover PLAT-PSA-29 with a fake Keycloak. They SHALL cover the client configuration of an imported account (the `federated-jwt` authenticator, the `jwt.credential.issuer` and `jwt.credential.sub` attributes, the default subject and an explicit `HYPERSHELL_CI_BROKER_ASSERTION_SUBJECT`, no default client scope, and the management and telemetry scope links). They SHALL also cover an empty `client_secret` with no client-secret request, the `RegenerateSecret` refusal, the exact mappers and the missing role scope mapping of the telemetry scope, the refusal to convert a client of the other origin, the missing `kubernetes` identity provider, the resync that repairs a changed client and then makes no write, the resync that keeps the enabled state, the delete that keeps the shared scopes, and the start failure for an invalid setting. A control-plane Keycloak integration test against a real Keycloak, whose `kubernetes` identity provider trusts a test issuer, SHALL show the scenarios PLAT-PSA-29.02 and PLAT-PSA-29.03: a Client Credentials grant with a client secret fails, a grant with the token of another service account fails, and a grant with the token of the configured subject returns a token with the account's subject.
 
 CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17. It SHALL also exercise, with a CI OIDC token and the CI token broker: a federated management token that creates a gateway owned by an imported account, a federated gateway token accepted by that gateway, two CI token subjects that map to the one account user with no new Keycloak user, and the refusal after the account is disabled (PLAT-PSA-25).
 
