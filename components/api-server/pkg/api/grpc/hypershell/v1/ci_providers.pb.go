@@ -9,6 +9,7 @@ package hypershell_v1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -42,7 +43,10 @@ type CIProvider struct {
 	// plane adopts the IdP of that alias; when unset, it derives the alias from
 	// forge and issuer (PLAT-DATA-24, PLAT-CITR-01). Distinct from status_idp_alias,
 	// which records the alias actually realized.
-	IdpAlias      string `protobuf:"bytes,9,opt,name=idp_alias,json=idpAlias,proto3" json:"idp_alias,omitempty"`
+	IdpAlias string `protobuf:"bytes,9,opt,name=idp_alias,json=idpAlias,proto3" json:"idp_alias,omitempty"`
+	// conditions are the status conditions that the control plane reports, for
+	// example BrokerOnlyExchange (PLAT-CITR-21). Report-only.
+	Conditions    []*CIProviderCondition `protobuf:"bytes,10,rep,name=conditions,proto3" json:"conditions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -140,6 +144,91 @@ func (x *CIProvider) GetIdpAlias() string {
 	return ""
 }
 
+func (x *CIProvider) GetConditions() []*CIProviderCondition {
+	if x != nil {
+		return x.Conditions
+	}
+	return nil
+}
+
+// CIProviderCondition is one status condition of a CIProvider.
+type CIProviderCondition struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Type  string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	// status is True, False, or Unknown.
+	Status             string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Reason             string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Message            string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	LastTransitionTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_transition_time,json=lastTransitionTime,proto3" json:"last_transition_time,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *CIProviderCondition) Reset() {
+	*x = CIProviderCondition{}
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CIProviderCondition) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CIProviderCondition) ProtoMessage() {}
+
+func (x *CIProviderCondition) ProtoReflect() protoreflect.Message {
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CIProviderCondition.ProtoReflect.Descriptor instead.
+func (*CIProviderCondition) Descriptor() ([]byte, []int) {
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CIProviderCondition) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *CIProviderCondition) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *CIProviderCondition) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *CIProviderCondition) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *CIProviderCondition) GetLastTransitionTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastTransitionTime
+	}
+	return nil
+}
+
 type GetCIProviderRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -149,7 +238,7 @@ type GetCIProviderRequest struct {
 
 func (x *GetCIProviderRequest) Reset() {
 	*x = GetCIProviderRequest{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[1]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -161,7 +250,7 @@ func (x *GetCIProviderRequest) String() string {
 func (*GetCIProviderRequest) ProtoMessage() {}
 
 func (x *GetCIProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[1]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -174,7 +263,7 @@ func (x *GetCIProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCIProviderRequest.ProtoReflect.Descriptor instead.
 func (*GetCIProviderRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{1}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *GetCIProviderRequest) GetId() string {
@@ -193,7 +282,7 @@ type GetCIProviderResponse struct {
 
 func (x *GetCIProviderResponse) Reset() {
 	*x = GetCIProviderResponse{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[2]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -205,7 +294,7 @@ func (x *GetCIProviderResponse) String() string {
 func (*GetCIProviderResponse) ProtoMessage() {}
 
 func (x *GetCIProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[2]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -218,7 +307,7 @@ func (x *GetCIProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCIProviderResponse.ProtoReflect.Descriptor instead.
 func (*GetCIProviderResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{2}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *GetCIProviderResponse) GetCiProvider() *CIProvider {
@@ -243,7 +332,7 @@ type CreateCIProviderRequest struct {
 
 func (x *CreateCIProviderRequest) Reset() {
 	*x = CreateCIProviderRequest{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[3]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -255,7 +344,7 @@ func (x *CreateCIProviderRequest) String() string {
 func (*CreateCIProviderRequest) ProtoMessage() {}
 
 func (x *CreateCIProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[3]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -268,7 +357,7 @@ func (x *CreateCIProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCIProviderRequest.ProtoReflect.Descriptor instead.
 func (*CreateCIProviderRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{3}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CreateCIProviderRequest) GetForge() string {
@@ -315,7 +404,7 @@ type CreateCIProviderResponse struct {
 
 func (x *CreateCIProviderResponse) Reset() {
 	*x = CreateCIProviderResponse{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[4]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -327,7 +416,7 @@ func (x *CreateCIProviderResponse) String() string {
 func (*CreateCIProviderResponse) ProtoMessage() {}
 
 func (x *CreateCIProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[4]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -340,7 +429,7 @@ func (x *CreateCIProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCIProviderResponse.ProtoReflect.Descriptor instead.
 func (*CreateCIProviderResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{4}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CreateCIProviderResponse) GetCiProvider() *CIProvider {
@@ -356,13 +445,16 @@ type UpdateCIProviderRequest struct {
 	JwksUrl        *string                `protobuf:"bytes,2,opt,name=jwks_url,json=jwksUrl,proto3,oneof" json:"jwks_url,omitempty"`
 	Status         *string                `protobuf:"bytes,3,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	StatusIdpAlias *string                `protobuf:"bytes,4,opt,name=status_idp_alias,json=statusIdpAlias,proto3,oneof" json:"status_idp_alias,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// conditions, when set, upserts each condition by type (status-only; the
+	// control plane is the only writer).
+	Conditions    []*CIProviderCondition `protobuf:"bytes,5,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateCIProviderRequest) Reset() {
 	*x = UpdateCIProviderRequest{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[5]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -374,7 +466,7 @@ func (x *UpdateCIProviderRequest) String() string {
 func (*UpdateCIProviderRequest) ProtoMessage() {}
 
 func (x *UpdateCIProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[5]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -387,7 +479,7 @@ func (x *UpdateCIProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCIProviderRequest.ProtoReflect.Descriptor instead.
 func (*UpdateCIProviderRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{5}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *UpdateCIProviderRequest) GetId() string {
@@ -418,6 +510,13 @@ func (x *UpdateCIProviderRequest) GetStatusIdpAlias() string {
 	return ""
 }
 
+func (x *UpdateCIProviderRequest) GetConditions() []*CIProviderCondition {
+	if x != nil {
+		return x.Conditions
+	}
+	return nil
+}
+
 type UpdateCIProviderResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CiProvider    *CIProvider            `protobuf:"bytes,1,opt,name=ci_provider,json=ciProvider,proto3" json:"ci_provider,omitempty"`
@@ -427,7 +526,7 @@ type UpdateCIProviderResponse struct {
 
 func (x *UpdateCIProviderResponse) Reset() {
 	*x = UpdateCIProviderResponse{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[6]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -439,7 +538,7 @@ func (x *UpdateCIProviderResponse) String() string {
 func (*UpdateCIProviderResponse) ProtoMessage() {}
 
 func (x *UpdateCIProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[6]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -452,7 +551,7 @@ func (x *UpdateCIProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateCIProviderResponse.ProtoReflect.Descriptor instead.
 func (*UpdateCIProviderResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{6}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UpdateCIProviderResponse) GetCiProvider() *CIProvider {
@@ -471,7 +570,7 @@ type DeleteCIProviderRequest struct {
 
 func (x *DeleteCIProviderRequest) Reset() {
 	*x = DeleteCIProviderRequest{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[7]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -483,7 +582,7 @@ func (x *DeleteCIProviderRequest) String() string {
 func (*DeleteCIProviderRequest) ProtoMessage() {}
 
 func (x *DeleteCIProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[7]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -496,7 +595,7 @@ func (x *DeleteCIProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCIProviderRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCIProviderRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{7}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DeleteCIProviderRequest) GetId() string {
@@ -514,7 +613,7 @@ type DeleteCIProviderResponse struct {
 
 func (x *DeleteCIProviderResponse) Reset() {
 	*x = DeleteCIProviderResponse{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[8]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -526,7 +625,7 @@ func (x *DeleteCIProviderResponse) String() string {
 func (*DeleteCIProviderResponse) ProtoMessage() {}
 
 func (x *DeleteCIProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[8]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -539,7 +638,7 @@ func (x *DeleteCIProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCIProviderResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCIProviderResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{8}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{9}
 }
 
 type ListCIProvidersRequest struct {
@@ -552,7 +651,7 @@ type ListCIProvidersRequest struct {
 
 func (x *ListCIProvidersRequest) Reset() {
 	*x = ListCIProvidersRequest{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[9]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +663,7 @@ func (x *ListCIProvidersRequest) String() string {
 func (*ListCIProvidersRequest) ProtoMessage() {}
 
 func (x *ListCIProvidersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[9]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +676,7 @@ func (x *ListCIProvidersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCIProvidersRequest.ProtoReflect.Descriptor instead.
 func (*ListCIProvidersRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{9}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListCIProvidersRequest) GetPage() int32 {
@@ -604,7 +703,7 @@ type ListCIProvidersResponse struct {
 
 func (x *ListCIProvidersResponse) Reset() {
 	*x = ListCIProvidersResponse{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[10]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -616,7 +715,7 @@ func (x *ListCIProvidersResponse) String() string {
 func (*ListCIProvidersResponse) ProtoMessage() {}
 
 func (x *ListCIProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[10]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -629,7 +728,7 @@ func (x *ListCIProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCIProvidersResponse.ProtoReflect.Descriptor instead.
 func (*ListCIProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{10}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListCIProvidersResponse) GetItems() []*CIProvider {
@@ -654,7 +753,7 @@ type WatchCIProvidersRequest struct {
 
 func (x *WatchCIProvidersRequest) Reset() {
 	*x = WatchCIProvidersRequest{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[11]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -666,7 +765,7 @@ func (x *WatchCIProvidersRequest) String() string {
 func (*WatchCIProvidersRequest) ProtoMessage() {}
 
 func (x *WatchCIProvidersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[11]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -679,7 +778,7 @@ func (x *WatchCIProvidersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchCIProvidersRequest.ProtoReflect.Descriptor instead.
 func (*WatchCIProvidersRequest) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{11}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{12}
 }
 
 type WatchCIProvidersResponse struct {
@@ -693,7 +792,7 @@ type WatchCIProvidersResponse struct {
 
 func (x *WatchCIProvidersResponse) Reset() {
 	*x = WatchCIProvidersResponse{}
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[12]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -705,7 +804,7 @@ func (x *WatchCIProvidersResponse) String() string {
 func (*WatchCIProvidersResponse) ProtoMessage() {}
 
 func (x *WatchCIProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[12]
+	mi := &file_hypershell_v1_ci_providers_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -718,7 +817,7 @@ func (x *WatchCIProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchCIProvidersResponse.ProtoReflect.Descriptor instead.
 func (*WatchCIProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{12}
+	return file_hypershell_v1_ci_providers_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *WatchCIProvidersResponse) GetType() EventType {
@@ -746,7 +845,7 @@ var File_hypershell_v1_ci_providers_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_ci_providers_proto_rawDesc = "" +
 	"\n" +
-	" hypershell/v1/ci_providers.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xca\x02\n" +
+	" hypershell/v1/ci_providers.proto\x12\rhypershell.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1ahypershell/v1/common.proto\"\x8e\x03\n" +
 	"\n" +
 	"CIProvider\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x14\n" +
@@ -757,9 +856,19 @@ const file_hypershell_v1_ci_providers_proto_rawDesc = "" +
 	"\x06status\x18\x06 \x01(\tH\x00R\x06status\x88\x01\x01\x12-\n" +
 	"\x10status_idp_alias\x18\a \x01(\tH\x01R\x0estatusIdpAlias\x88\x01\x01\x12\x12\n" +
 	"\x04name\x18\b \x01(\tR\x04name\x12\x1b\n" +
-	"\tidp_alias\x18\t \x01(\tR\bidpAliasB\t\n" +
+	"\tidp_alias\x18\t \x01(\tR\bidpAlias\x12B\n" +
+	"\n" +
+	"conditions\x18\n" +
+	" \x03(\v2\".hypershell.v1.CIProviderConditionR\n" +
+	"conditionsB\t\n" +
 	"\a_statusB\x13\n" +
-	"\x11_status_idp_alias\"&\n" +
+	"\x11_status_idp_alias\"\xc1\x01\n" +
+	"\x13CIProviderCondition\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\x12L\n" +
+	"\x14last_transition_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x12lastTransitionTime\"&\n" +
 	"\x14GetCIProviderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"S\n" +
 	"\x15GetCIProviderResponse\x12:\n" +
@@ -775,12 +884,15 @@ const file_hypershell_v1_ci_providers_proto_rawDesc = "" +
 	"_idp_alias\"V\n" +
 	"\x18CreateCIProviderResponse\x12:\n" +
 	"\vci_provider\x18\x01 \x01(\v2\x19.hypershell.v1.CIProviderR\n" +
-	"ciProvider\"\xc2\x01\n" +
+	"ciProvider\"\x86\x02\n" +
 	"\x17UpdateCIProviderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\bjwks_url\x18\x02 \x01(\tH\x00R\ajwksUrl\x88\x01\x01\x12\x1b\n" +
 	"\x06status\x18\x03 \x01(\tH\x01R\x06status\x88\x01\x01\x12-\n" +
-	"\x10status_idp_alias\x18\x04 \x01(\tH\x02R\x0estatusIdpAlias\x88\x01\x01B\v\n" +
+	"\x10status_idp_alias\x18\x04 \x01(\tH\x02R\x0estatusIdpAlias\x88\x01\x01\x12B\n" +
+	"\n" +
+	"conditions\x18\x05 \x03(\v2\".hypershell.v1.CIProviderConditionR\n" +
+	"conditionsB\v\n" +
 	"\t_jwks_urlB\t\n" +
 	"\a_statusB\x13\n" +
 	"\x11_status_idp_alias\"V\n" +
@@ -823,51 +935,56 @@ func file_hypershell_v1_ci_providers_proto_rawDescGZIP() []byte {
 	return file_hypershell_v1_ci_providers_proto_rawDescData
 }
 
-var file_hypershell_v1_ci_providers_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_hypershell_v1_ci_providers_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_hypershell_v1_ci_providers_proto_goTypes = []any{
 	(*CIProvider)(nil),               // 0: hypershell.v1.CIProvider
-	(*GetCIProviderRequest)(nil),     // 1: hypershell.v1.GetCIProviderRequest
-	(*GetCIProviderResponse)(nil),    // 2: hypershell.v1.GetCIProviderResponse
-	(*CreateCIProviderRequest)(nil),  // 3: hypershell.v1.CreateCIProviderRequest
-	(*CreateCIProviderResponse)(nil), // 4: hypershell.v1.CreateCIProviderResponse
-	(*UpdateCIProviderRequest)(nil),  // 5: hypershell.v1.UpdateCIProviderRequest
-	(*UpdateCIProviderResponse)(nil), // 6: hypershell.v1.UpdateCIProviderResponse
-	(*DeleteCIProviderRequest)(nil),  // 7: hypershell.v1.DeleteCIProviderRequest
-	(*DeleteCIProviderResponse)(nil), // 8: hypershell.v1.DeleteCIProviderResponse
-	(*ListCIProvidersRequest)(nil),   // 9: hypershell.v1.ListCIProvidersRequest
-	(*ListCIProvidersResponse)(nil),  // 10: hypershell.v1.ListCIProvidersResponse
-	(*WatchCIProvidersRequest)(nil),  // 11: hypershell.v1.WatchCIProvidersRequest
-	(*WatchCIProvidersResponse)(nil), // 12: hypershell.v1.WatchCIProvidersResponse
-	(*ObjectReference)(nil),          // 13: hypershell.v1.ObjectReference
-	(*ListMeta)(nil),                 // 14: hypershell.v1.ListMeta
-	(EventType)(0),                   // 15: hypershell.v1.EventType
+	(*CIProviderCondition)(nil),      // 1: hypershell.v1.CIProviderCondition
+	(*GetCIProviderRequest)(nil),     // 2: hypershell.v1.GetCIProviderRequest
+	(*GetCIProviderResponse)(nil),    // 3: hypershell.v1.GetCIProviderResponse
+	(*CreateCIProviderRequest)(nil),  // 4: hypershell.v1.CreateCIProviderRequest
+	(*CreateCIProviderResponse)(nil), // 5: hypershell.v1.CreateCIProviderResponse
+	(*UpdateCIProviderRequest)(nil),  // 6: hypershell.v1.UpdateCIProviderRequest
+	(*UpdateCIProviderResponse)(nil), // 7: hypershell.v1.UpdateCIProviderResponse
+	(*DeleteCIProviderRequest)(nil),  // 8: hypershell.v1.DeleteCIProviderRequest
+	(*DeleteCIProviderResponse)(nil), // 9: hypershell.v1.DeleteCIProviderResponse
+	(*ListCIProvidersRequest)(nil),   // 10: hypershell.v1.ListCIProvidersRequest
+	(*ListCIProvidersResponse)(nil),  // 11: hypershell.v1.ListCIProvidersResponse
+	(*WatchCIProvidersRequest)(nil),  // 12: hypershell.v1.WatchCIProvidersRequest
+	(*WatchCIProvidersResponse)(nil), // 13: hypershell.v1.WatchCIProvidersResponse
+	(*ObjectReference)(nil),          // 14: hypershell.v1.ObjectReference
+	(*timestamppb.Timestamp)(nil),    // 15: google.protobuf.Timestamp
+	(*ListMeta)(nil),                 // 16: hypershell.v1.ListMeta
+	(EventType)(0),                   // 17: hypershell.v1.EventType
 }
 var file_hypershell_v1_ci_providers_proto_depIdxs = []int32{
-	13, // 0: hypershell.v1.CIProvider.metadata:type_name -> hypershell.v1.ObjectReference
-	0,  // 1: hypershell.v1.GetCIProviderResponse.ci_provider:type_name -> hypershell.v1.CIProvider
-	0,  // 2: hypershell.v1.CreateCIProviderResponse.ci_provider:type_name -> hypershell.v1.CIProvider
-	0,  // 3: hypershell.v1.UpdateCIProviderResponse.ci_provider:type_name -> hypershell.v1.CIProvider
-	0,  // 4: hypershell.v1.ListCIProvidersResponse.items:type_name -> hypershell.v1.CIProvider
-	14, // 5: hypershell.v1.ListCIProvidersResponse.metadata:type_name -> hypershell.v1.ListMeta
-	15, // 6: hypershell.v1.WatchCIProvidersResponse.type:type_name -> hypershell.v1.EventType
-	0,  // 7: hypershell.v1.WatchCIProvidersResponse.ci_provider:type_name -> hypershell.v1.CIProvider
-	1,  // 8: hypershell.v1.CIProviderService.GetCIProvider:input_type -> hypershell.v1.GetCIProviderRequest
-	3,  // 9: hypershell.v1.CIProviderService.CreateCIProvider:input_type -> hypershell.v1.CreateCIProviderRequest
-	5,  // 10: hypershell.v1.CIProviderService.UpdateCIProvider:input_type -> hypershell.v1.UpdateCIProviderRequest
-	7,  // 11: hypershell.v1.CIProviderService.DeleteCIProvider:input_type -> hypershell.v1.DeleteCIProviderRequest
-	9,  // 12: hypershell.v1.CIProviderService.ListCIProviders:input_type -> hypershell.v1.ListCIProvidersRequest
-	11, // 13: hypershell.v1.CIProviderService.WatchCIProviders:input_type -> hypershell.v1.WatchCIProvidersRequest
-	2,  // 14: hypershell.v1.CIProviderService.GetCIProvider:output_type -> hypershell.v1.GetCIProviderResponse
-	4,  // 15: hypershell.v1.CIProviderService.CreateCIProvider:output_type -> hypershell.v1.CreateCIProviderResponse
-	6,  // 16: hypershell.v1.CIProviderService.UpdateCIProvider:output_type -> hypershell.v1.UpdateCIProviderResponse
-	8,  // 17: hypershell.v1.CIProviderService.DeleteCIProvider:output_type -> hypershell.v1.DeleteCIProviderResponse
-	10, // 18: hypershell.v1.CIProviderService.ListCIProviders:output_type -> hypershell.v1.ListCIProvidersResponse
-	12, // 19: hypershell.v1.CIProviderService.WatchCIProviders:output_type -> hypershell.v1.WatchCIProvidersResponse
-	14, // [14:20] is the sub-list for method output_type
-	8,  // [8:14] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	14, // 0: hypershell.v1.CIProvider.metadata:type_name -> hypershell.v1.ObjectReference
+	1,  // 1: hypershell.v1.CIProvider.conditions:type_name -> hypershell.v1.CIProviderCondition
+	15, // 2: hypershell.v1.CIProviderCondition.last_transition_time:type_name -> google.protobuf.Timestamp
+	0,  // 3: hypershell.v1.GetCIProviderResponse.ci_provider:type_name -> hypershell.v1.CIProvider
+	0,  // 4: hypershell.v1.CreateCIProviderResponse.ci_provider:type_name -> hypershell.v1.CIProvider
+	1,  // 5: hypershell.v1.UpdateCIProviderRequest.conditions:type_name -> hypershell.v1.CIProviderCondition
+	0,  // 6: hypershell.v1.UpdateCIProviderResponse.ci_provider:type_name -> hypershell.v1.CIProvider
+	0,  // 7: hypershell.v1.ListCIProvidersResponse.items:type_name -> hypershell.v1.CIProvider
+	16, // 8: hypershell.v1.ListCIProvidersResponse.metadata:type_name -> hypershell.v1.ListMeta
+	17, // 9: hypershell.v1.WatchCIProvidersResponse.type:type_name -> hypershell.v1.EventType
+	0,  // 10: hypershell.v1.WatchCIProvidersResponse.ci_provider:type_name -> hypershell.v1.CIProvider
+	2,  // 11: hypershell.v1.CIProviderService.GetCIProvider:input_type -> hypershell.v1.GetCIProviderRequest
+	4,  // 12: hypershell.v1.CIProviderService.CreateCIProvider:input_type -> hypershell.v1.CreateCIProviderRequest
+	6,  // 13: hypershell.v1.CIProviderService.UpdateCIProvider:input_type -> hypershell.v1.UpdateCIProviderRequest
+	8,  // 14: hypershell.v1.CIProviderService.DeleteCIProvider:input_type -> hypershell.v1.DeleteCIProviderRequest
+	10, // 15: hypershell.v1.CIProviderService.ListCIProviders:input_type -> hypershell.v1.ListCIProvidersRequest
+	12, // 16: hypershell.v1.CIProviderService.WatchCIProviders:input_type -> hypershell.v1.WatchCIProvidersRequest
+	3,  // 17: hypershell.v1.CIProviderService.GetCIProvider:output_type -> hypershell.v1.GetCIProviderResponse
+	5,  // 18: hypershell.v1.CIProviderService.CreateCIProvider:output_type -> hypershell.v1.CreateCIProviderResponse
+	7,  // 19: hypershell.v1.CIProviderService.UpdateCIProvider:output_type -> hypershell.v1.UpdateCIProviderResponse
+	9,  // 20: hypershell.v1.CIProviderService.DeleteCIProvider:output_type -> hypershell.v1.DeleteCIProviderResponse
+	11, // 21: hypershell.v1.CIProviderService.ListCIProviders:output_type -> hypershell.v1.ListCIProvidersResponse
+	13, // 22: hypershell.v1.CIProviderService.WatchCIProviders:output_type -> hypershell.v1.WatchCIProvidersResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_hypershell_v1_ci_providers_proto_init() }
@@ -877,15 +994,15 @@ func file_hypershell_v1_ci_providers_proto_init() {
 	}
 	file_hypershell_v1_common_proto_init()
 	file_hypershell_v1_ci_providers_proto_msgTypes[0].OneofWrappers = []any{}
-	file_hypershell_v1_ci_providers_proto_msgTypes[3].OneofWrappers = []any{}
-	file_hypershell_v1_ci_providers_proto_msgTypes[5].OneofWrappers = []any{}
+	file_hypershell_v1_ci_providers_proto_msgTypes[4].OneofWrappers = []any{}
+	file_hypershell_v1_ci_providers_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hypershell_v1_ci_providers_proto_rawDesc), len(file_hypershell_v1_ci_providers_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
