@@ -774,6 +774,100 @@ On macOS, `scripts/install-openshell.sh` installs downstream OpenShell builds as
 - AND the command SHALL NOT place the credential value in `OPENSHELL_FORWARD_ENV` or in any command argument
 - AND the same command SHALL work unchanged with the native CLI and with the macOS wrapper
 
+### Requirement: WEB-UIEX-09 -- Typeahead Pickers in Dialogs
+
+A dialog typeahead picker is a form field inside a PatternFly `Modal` where the user types text, the console searches a server-backed list, and the user picks one option. These pickers are the Person picker and the platform service account finder of the Grant access dialog (`gateway-access-management.spec.md` WEB-ACC-04, WEB-ACC-12) and the Person field of the Add owner dialog (`platform-service-accounts.spec.md` WEB-PSA-19). Each picker SHALL meet this requirement, and so SHALL every typeahead picker that is added to a dialog later.
+
+**Component.** Each picker SHALL use the PatternFly 6 `Select` typeahead: a `MenuToggle` with the `typeahead` variant and a text input, and a `Select` with `SelectList` and `SelectOption` children. The keyboard and focus behavior below SHALL follow the PatternFly typeahead example, which implements the WAI-ARIA combobox pattern. The pickers SHALL get this behavior from one shared hook or component that `packages/gateway-management-ui` exports (WEB-PKG-04). The web console host SHALL import it and SHALL NOT keep a copy.
+
+**Menu placement.** While the modal is open, the options menu SHALL render next to the dialog element, inside the modal's focus trap (the parent element of the element with the `dialog` role). The pickers SHALL do this with `modalMenuAppendTo`, which the gateway management UI package exports, given the id of the picker's input. The result SHALL be:
+
+- the options stay exposed to assistive technologies the whole time the menu is open, including after the dialog renders again because the user typed, results arrived, or other dialog state changed;
+- the menu is not cut off by the modal's scrolling content; and
+- focus can move into the menu.
+
+**Semantics.** The text input SHALL have the `combobox` role, `aria-autocomplete="list"`, `aria-expanded` that matches the menu state, and `aria-controls` that names the options list. The options list SHALL have the `listbox` role and each option the `option` role. The input SHALL keep its visible label as its accessible name and SHALL keep the helper text that its owning requirement associates with it. While an option is focused, the input's `aria-activedescendant` SHALL name that option. While no option is focused, the input SHALL have no `aria-activedescendant`. DOM focus SHALL stay in the input while the user moves through the options, so the user can continue to type.
+
+**Keyboard.** With focus in the input:
+
+| Key | Menu closed | Menu open |
+| --- | --- | --- |
+| ArrowDown | Opens the menu | Moves focus to the next focusable option, from the last to the first |
+| ArrowUp | Opens the menu | Moves focus to the previous focusable option, from the first to the last |
+| Enter | Opens the menu | Selects the focused option when it is selectable, closes the menu, and shows the selected option's label in the input. With no focused option, or with an unavailable option focused, it selects nothing and the menu stays open |
+| Escape | The modal closes, as for any other control in the modal | Closes the menu, keeps the entered text, keeps focus in the input, and keeps the modal open |
+| Tab | Moves focus to the next control | Closes the menu without a selection change and moves focus to the next control |
+
+Enter in the input SHALL NOT submit the dialog. A selection made with Enter SHALL have the same effect as a selection made with the pointer, for example the client ID lookup of WEB-ACC-12. A selection SHALL keep focus in the input.
+
+**Focused option.** The focused option SHALL have the PatternFly focused treatment, which does not rely on color alone, and SHALL scroll into view inside the menu. A screen reader SHALL announce its label and its description (a username, a client ID, or an unavailable reason) when it gets focus. When the options change, for example when new results arrive, no option SHALL be focused until the user presses ArrowUp or ArrowDown again.
+
+**Option types.** A picker shows three types of option:
+
+| Type | Examples | Keyboard focus | Enter |
+| --- | --- | --- | --- |
+| Selectable option | A person; a `ready` or `degraded` platform service account | Reachable | Selects it |
+| Unavailable option | A platform service account that cannot get a grant, with its reason as the description (WEB-ACC-12) | Reachable, and announced as disabled (`aria-disabled`) with its reason | Selects nothing |
+| Status option | Loading, no results, more results match | Skipped | Not applicable |
+
+Status options and unavailable options SHALL use `aria-disabled`, so they stay visible and readable. This follows the focusable disabled item of WEB-PSA-08, so the user can find out why an option is not available. When no option can get focus, ArrowUp and ArrowDown SHALL leave no option focused.
+
+**Search.** Each picker SHALL keep the search behavior of its owning requirement: the 250 millisecond debounce, cancellation of superseded requests, literal search text, a bounded number of requests (`standards/ui/trust-performance.spec.md`), and its loading, no results, more results, and error with retry states.
+
+**Verification:** Each picker SHALL have component tests that type into the picker, wait for the options, and use the keyboard to:
+
+- move focus with ArrowDown and ArrowUp, including the wrap at each end, and check `aria-activedescendant`;
+- select an option with Enter;
+- skip status options and reach an unavailable option without selecting it;
+- close the menu with Escape and keep the modal open, and close the modal with a second Escape; and
+- press Enter with no option focused, with no dialog submission.
+
+The tests SHALL also check that the options have no ancestor with `aria-hidden="true"` after the dialog renders again while the menu is open. Each test SHALL fail without the behavior it checks. The Grant access and Add owner dialogs SHALL pass the checks of `standards/ui/accessibility.spec.md` for a typeahead in a modal, including keyboard-only completion (UIS-A11Y-03) and screen-reader announcement of the focused option (UIS-A11Y-02).
+
+#### Scenario: WEB-UIEX-09.01 -- Options stay exposed after the dialog renders again
+
+- GIVEN the Grant access dialog is open with **Platform service account** selected
+- WHEN the user types `rel` in the finder, the finder lists `release-pipeline`, and the dialog renders again
+- THEN `release-pipeline` SHALL be exposed to assistive technologies as an option
+- AND no ancestor of the option SHALL have `aria-hidden="true"`
+- AND the menu SHALL NOT be cut off by the modal's scrolling content
+
+#### Scenario: WEB-UIEX-09.02 -- Choose an option with the keyboard
+
+- GIVEN the Add owner dialog is open and the Person field lists `Dana Diaz` and `Dan Ortiz`
+- WHEN the user presses ArrowDown
+- THEN `Dana Diaz` SHALL be the focused option, and the input's `aria-activedescendant` SHALL name it
+- AND a screen reader SHALL announce `Dana Diaz` with the username
+- WHEN the user presses ArrowDown and then Enter
+- THEN `Dan Ortiz` SHALL be selected, the menu SHALL close, and the input SHALL show `Dan Ortiz`
+- AND focus SHALL stay in the input and the dialog SHALL stay open
+
+#### Scenario: WEB-UIEX-09.03 -- The first Escape closes only the menu
+
+- GIVEN the Grant access dialog is open and the Person picker menu is open
+- WHEN the user presses Escape
+- THEN the menu SHALL close, the entered text SHALL stay, and focus SHALL stay in the input
+- AND the dialog SHALL stay open
+- WHEN the user presses Escape again
+- THEN the dialog SHALL close
+
+#### Scenario: WEB-UIEX-09.04 -- Status options are skipped and unavailable options are announced
+
+- GIVEN the finder lists `payments-ci` (disabled) and `release-pipeline` (ready), followed by a status option that says more accounts match
+- WHEN the user presses ArrowDown
+- THEN `payments-ci` SHALL be focused and announced as disabled with its unavailable reason
+- WHEN the user presses Enter
+- THEN no account SHALL be selected and the menu SHALL stay open
+- WHEN the user presses ArrowDown twice
+- THEN focus SHALL move to `release-pipeline` and then back to `payments-ci`, and SHALL skip the status option
+
+#### Scenario: WEB-UIEX-09.05 -- No option can get focus while results load
+
+- GIVEN the user typed in the Person field of Add owner and the only option is the loading status option
+- WHEN the user presses ArrowDown
+- THEN no option SHALL be focused and the input SHALL have no `aria-activedescendant`
+- AND when the user presses Enter, the dialog SHALL NOT be submitted
+
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 
 React Intl / FormatJS SHALL own user-facing application messages from the first implementation. Messages SHALL use complete ICU expressions; concatenated translatable fragments and ad hoc pluralization are prohibited. CI SHALL extract and validate message catalogs and reject missing or malformed messages for supported release locales.
