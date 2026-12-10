@@ -1,0 +1,39 @@
+# OpenShell provider profile for hosted Fullsend's GitHub access (SDLC-HOST-07).
+# Same endpoints and binaries as fullsend's built-in fullsend-github profile, plus
+# a gateway-side refresh: the gateway mints GitHub App installation tokens itself
+# from the role App's private key (refresh material it holds), scoped to the
+# declared repositories and permissions, and rotates them before expiry. Running
+# sandboxes see the rotated token, so runs longer than the 1-hour installation
+# token lifetime keep GitHub access. The sandbox receives GH_TOKEN only as a
+# placeholder; the App key never enters a sandbox.
+id: hypershell-github
+display_name: HyperShell GitHub (App installation)
+description: GitHub API and Git operations with gateway-refreshed GitHub App installation tokens
+category: source_control
+credentials:
+  - name: api_token
+    description: GitHub App installation token used by gh and git
+    env_vars:
+      - GH_TOKEN
+    required: true
+    refresh:
+      strategy: github_app_installation
+      token_url: https://api.github.com/app/installations/{installation_id}/access_tokens
+      refresh_before: 600s
+      max_lifetime: 3600s
+endpoints:
+  - host: api.github.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+  - host: github.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+binaries:
+  - "**/gh"
+  - "**/git"
+  - "**/node"
+  - "**/pre-commit"

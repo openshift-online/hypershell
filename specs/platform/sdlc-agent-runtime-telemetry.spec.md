@@ -2,7 +2,7 @@
 
 **ID prefix:** SDLC-AGT
 
-**Applies to:** `components/fleet-dashboard` BFF (new `/api/sdlc-agents` plane, Prometheus source), `packages/fleet-dashboard-ui` (board integration, per-cluster agents tab, sparkline cap, agent activity states), the agent-infrastructure producer in hypershell-gitops (the `sdlc_agent_last_report_timestamp_seconds` freshness fact and its metric lifespan)
+**Applies to:** `components/fleet-dashboard` BFF (new `/api/sdlc-agents` plane, Prometheus source), `packages/fleet-dashboard-ui` (board integration, per-cluster agents tab, sparkline cap, agent activity states), the agent-infrastructure producer in hypershell-gitops (the `sdlc_agent_last_report_timestamp_seconds` freshness fact and its metric lifespan), the hosted Fullsend producer in `.github/workflows/fullsend.yml` and its keyless ingest (SDLC-AGT-18)
 
 ## Purpose
 
@@ -656,6 +656,69 @@ active.
 - WHEN the per-cluster Agents tab renders
 - THEN it SHALL show rows marked "Not active"
 - AND it SHALL NOT show the never-reported empty state (SDLC-AGT-11)
+
+### Requirement: SDLC-AGT-18 -- Hosted Fullsend Producer With Keyless Ingest
+
+Hosted Fullsend agents (`.github/workflows/fullsend.yml`, SDLC-HOST) run on
+GitHub Actions, not as in-cluster CronJobs. The workflow SHALL emit the same
+`sdlc_*` series the in-cluster producer emits, so the board strip and the
+per-cluster Agents tab show hosted agents without dashboard changes:
+
+- at agent start, `sdlc_agent{name, env, replica} = 1` and
+  `sdlc_agent_last_report_timestamp_seconds{name, env}`;
+- at agent finish, `sdlc_agent = 0`, the freshness fact, and
+  `sdlc_items_processed` / `sdlc_items_failed` (1/0 for success, 0/1 for
+  failure).
+
+`name` SHALL be the board's agent name for the phase (`triage` for the
+`issue-triage` harness, otherwise the harness name), and `env` SHALL be the
+scope label's suffix (`hyp0` for `agent/scope/hyp0`), as the in-cluster
+producer derives it.
+
+The push SHALL be keyless. The job sends its GitHub OIDC token to the
+HyperShell CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) with
+`audience` `hypershell-sdlc-telemetry` and `service_account` set to the run's
+imported account (`FULLSEND_SERVICE_ACCOUNT`, SDLC-HOST-08;
+`platform-service-accounts.spec.md`, PLAT-PSA-25). It sends the returned access
+token as a bearer token to the cluster collector's authenticated OTLP/HTTP
+endpoint (hyp0: `https://otlp.hyp0.infra.hypershell.app/v1/metrics`). The job
+SHALL NOT send its CI token to a Keycloak token endpoint (PLAT-CITR-22). The
+collector SHALL accept only tokens from that realm whose audience is
+`hypershell-sdlc-telemetry`. The broker SHALL issue that audience only for an
+imported account whose `Repository` is on the broker's telemetry allowlist,
+`HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` (PLAT-CITR-19, PLAT-PSA-25; hyp0:
+`https://github.com/openshift-online/hypershell` and
+`https://github.com/openshift-online/hypershell-gitops`). The allowlist follows the
+account, not a claim of the CI token. Each allowed repository that pushes telemetry
+therefore needs a registered `Repository` and an imported account. The endpoint's
+pipeline SHALL accept only metrics named `sdlc_*`. The collector configuration lives
+in hypershell-gitops (the hyp0 collector and Route).
+
+The push is best-effort. A telemetry failure SHALL print a warning and SHALL
+NOT change an agent's outcome, and no token SHALL be printed.
+
+#### Scenario: SDLC-AGT-18.01 -- A hosted run appears on the hyp0 Agents tab
+
+- GIVEN the hosted workflow runs `spec-review` for an `agent/scope/hyp0` item
+- WHEN the agent starts and finishes
+- THEN Prometheus SHALL hold `sdlc_agent{name="spec-review", env="hyp0"}` with
+  value 1 during the run and 0 after it
+- AND `sdlc_agent_last_report_timestamp_seconds{name="spec-review", env="hyp0"}`
+  SHALL hold the last push time
+
+#### Scenario: SDLC-AGT-18.02 -- Only allowed repositories and sdlc_* metrics are accepted
+
+- GIVEN a GitHub Actions token that matches an imported account whose `Repository` is not on the telemetry allowlist
+- WHEN it is sent to the CI token broker for the telemetry audience
+- THEN the broker SHALL return no token with the telemetry audience
+- AND the collector SHALL reject any token that lacks the telemetry audience
+- AND a metric not named `sdlc_*` from an allowed repository SHALL be dropped
+
+#### Scenario: SDLC-AGT-18.03 -- Telemetry failure does not fail the agent
+
+- GIVEN the collector or the CI token broker is unreachable, or the broker refuses the token
+- WHEN the workflow pushes telemetry
+- THEN the step SHALL log a warning and continue with the agent's real outcome
 
 ## Non-Goals
 

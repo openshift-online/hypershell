@@ -71,6 +71,9 @@ const operations: GatewayOperations = {
   searchGatewayDirectory: vi.fn(),
   deleteOpenShellGatewayServiceAccount: mocks.delete,
   findGatewayPlacements: vi.fn(),
+  findGrantablePlatformServiceAccounts: vi.fn(),
+  lookupGatewayAccessServiceAccount: vi.fn(),
+  getPlatformServiceAccountSubject: vi.fn(),
   getGateway: vi.fn(),
   getGatewayPlacement: vi.fn(),
   getGatewayPlacements: vi.fn(),
@@ -211,7 +214,7 @@ describe("ServiceAccountsPage", () => {
     expect(screen.getByText("All workspaces")).toBeTruthy();
     expect(screen.queryByText("None")).toBeNull();
     expect(
-      screen.queryByText("Service accounts could not be loaded"),
+      screen.queryByText("Gateway service accounts could not be loaded"),
     ).toBeNull();
   });
 
@@ -272,10 +275,10 @@ describe("ServiceAccountsPage", () => {
       await screen.findByText("deploy-bot");
 
       await user.click(
-        screen.getByRole("button", { name: "Create service account" }),
+        screen.getByRole("button", { name: "Create gateway service account" }),
       );
       const createDialog = screen.getByRole("dialog", {
-        name: "Create service account",
+        name: "Create gateway service account",
       });
       await user.type(
         within(createDialog).getByRole("textbox", {
@@ -295,7 +298,7 @@ describe("ServiceAccountsPage", () => {
       ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
       const createButton = within(createDialog).getByRole("button", {
-        name: "Create service account",
+        name: "Create gateway service account",
       });
       if (when === "after a bootstrap failure") {
         const detail =
@@ -352,10 +355,10 @@ describe("ServiceAccountsPage", () => {
     await screen.findByText("deploy-bot");
 
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     const createDialog = screen.getByRole("dialog", {
-      name: "Create service account",
+      name: "Create gateway service account",
     });
     await user.type(
       within(createDialog).getByRole("textbox", {
@@ -398,7 +401,7 @@ describe("ServiceAccountsPage", () => {
     expect(expiration.textContent).toBe("60 days");
     await user.click(
       within(createDialog).getByRole("button", {
-        name: "Create service account",
+        name: "Create gateway service account",
       }),
     );
 
@@ -506,14 +509,14 @@ describe("ServiceAccountsPage", () => {
     await screen.findByText("deploy-bot");
 
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
     );
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     const setupDialog = await screen.findByRole("dialog", {
       name: "Set up deploy-bot",
@@ -547,10 +550,10 @@ describe("ServiceAccountsPage", () => {
     await screen.findByText("deploy-bot");
 
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "Create service account",
+      name: "Create gateway service account",
     });
     const name = within(dialog).getByRole("textbox", {
       name: "Service account name",
@@ -558,7 +561,7 @@ describe("ServiceAccountsPage", () => {
     await user.type(name, "release-bot");
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Create service account",
+        name: "Create gateway service account",
       }),
     );
 
@@ -581,10 +584,10 @@ describe("ServiceAccountsPage", () => {
     await screen.findByText("deploy-bot");
 
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "Create service account",
+      name: "Create gateway service account",
     });
     const name = within(dialog).getByRole("textbox", {
       name: "Service account name",
@@ -592,7 +595,7 @@ describe("ServiceAccountsPage", () => {
     await user.type(name, "deploy-bot");
     await user.click(
       within(dialog).getByRole("button", {
-        name: "Create service account",
+        name: "Create gateway service account",
       }),
     );
 
@@ -776,15 +779,15 @@ describe("ServiceAccountsPage", () => {
     });
     renderPage();
 
-    expect(await screen.findByText("No service accounts")).toBeTruthy();
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
     expect(
       screen.getByRole<HTMLButtonElement>("button", {
-        name: "Create service account",
+        name: "Create gateway service account",
       }).disabled,
     ).toBe(true);
     expect(
       screen.getByText(
-        "This list contains only service accounts that you created.",
+        "This list contains only gateway service accounts that you created.",
       ),
     ).toBeTruthy();
   });
@@ -797,14 +800,14 @@ describe("ServiceAccountsPage", () => {
     await screen.findByText("deploy-bot");
 
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
     );
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     await screen.findByLabelText("Client secret");
 
@@ -852,14 +855,14 @@ describe("ServiceAccountsPage", () => {
     await screen.findByText("deploy-bot");
 
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
     );
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
 
     await waitFor(() => {
@@ -912,7 +915,7 @@ describe("ServiceAccountsPage", () => {
 
       expect(
         await screen.findByText(
-          "You do not have access to this gateway's service accounts",
+          "You do not have access to the gateway service accounts on this gateway",
         ),
       ).toBeTruthy();
       expect(mocks.listAccess).toHaveBeenCalledWith(
@@ -921,7 +924,7 @@ describe("ServiceAccountsPage", () => {
         expect.anything(),
       );
       expect(
-        screen.queryByText("Service accounts could not be loaded"),
+        screen.queryByText("Gateway service accounts could not be loaded"),
       ).toBeNull();
     });
 
@@ -934,11 +937,11 @@ describe("ServiceAccountsPage", () => {
       renderPage({ isPlatformAdmin: true, username: "platform-admin" });
 
       expect(
-        await screen.findByText("Service accounts could not be loaded"),
+        await screen.findByText("Gateway service accounts could not be loaded"),
       ).toBeTruthy();
       expect(
         screen.queryByText(
-          "You do not have access to this gateway's service accounts",
+          "You do not have access to the gateway service accounts on this gateway",
         ),
       ).toBeNull();
     });
@@ -952,7 +955,7 @@ describe("ServiceAccountsPage", () => {
       renderPage({ username: "someone" });
 
       expect(
-        await screen.findByText("Service accounts could not be loaded"),
+        await screen.findByText("Gateway service accounts could not be loaded"),
       ).toBeTruthy();
     });
 
@@ -961,7 +964,7 @@ describe("ServiceAccountsPage", () => {
       renderPage();
 
       expect(
-        await screen.findByText("Service accounts could not be loaded"),
+        await screen.findByText("Gateway service accounts could not be loaded"),
       ).toBeTruthy();
       expect(mocks.listAccess).not.toHaveBeenCalled();
     });

@@ -224,10 +224,9 @@ export function extractRealmRoles(claims: Record<string, unknown>): string[] {
 }
 
 /**
- * Standalone HTML pages served by the BFF itself. Helmet's global CSP is
- * `style-src 'self'`, so the inline stylesheet is admitted only via a sha256
- * hash of its `<style>` body (see `inlineStyleHashes` in app.ts). Every page
- * shares one stylesheet, so one hash covers them all.
+ * Standalone HTML pages served by the BFF itself. Helmet's global CSP admits
+ * inline styles (`style-src 'self' 'unsafe-inline'`, see WEB-SEC-01), so their
+ * shared inline stylesheet needs no hash.
  */
 function statusPage(title: string, content: string): string {
   return `<!doctype html>

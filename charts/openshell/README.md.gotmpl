@@ -164,6 +164,17 @@ supported Sandbox API (`agents.x-k8s.io/v1beta1` or
 `agentSandbox.preflight.enabled=false` for offline `helm template` rendering,
 where Helm cannot discover cluster APIs.
 
+Run `kubectl get storageclass` before installing. For dynamic provisioning
+without a default, set `server.dataStorageClass` (gateway StatefulSet) and
+`server.workspaceStorageClass` (sandbox workspaces).
+
+`storageClass.preflight.enabled=true` checks gateway storage on fresh StatefulSet
+installs with no gateway class set. The Helm identity needs cluster-scoped
+`list storageclasses` permission. A denied lookup stops Helm rendering. If
+that permission is unavailable, set `server.dataStorageClass` explicitly or
+disable the preflight. If a reinstall reuses retained gateway PVCs, set
+`storageClass.preflight.enabled=false`. Preview with `helm template --dry-run=server`.
+
 ## Install on Kubernetes
 
 ```shell
@@ -186,7 +197,7 @@ helm install openshell oci://quay.io/ai-openshell/charts/openshell --version <ve
 ```
 
 On OpenShift 4.22+, end-to-end TLS is supported via `BackendTLSPolicy`. See the
-[OpenShift install guide](https://docs.nvidia.com/openshell/latest/kubernetes/openshift#end-to-end-tls-openshift-422) for details.
+[OpenShift install guide](https://docs.nvidia.com/openshell/latest/kubernetes/openshift#end-to-end-tls-using-gateway-api-and-backendtlspolicy-openshift-422) for details.
 
 ## Available versions
 
@@ -578,6 +589,16 @@ sandbox JWT signing Secret. This precedence applies even if
 `pkiInitJob.enabled` remains true. Set `pkiInitJob.enabled=false` only when an
 external non-cert-manager TLS source manages TLS and you pre-create the sandbox
 JWT signing Secret.
+
+Operator mTLS gives an operator application or user an administrative principal
+for managing the OpenShell gateway across all workspaces. Use a client
+certificate with exact `OU=operator` and client authentication usage, signed by
+a CA trusted by the gateway's configured client CA bundle. Enable authentication through
+`gatewayConfig["openshell.gateway.mtls_auth"].operator_enabled=true`.
+See [mTLS operators](https://docs.nvidia.com/openshell/latest/how-it-works/gateways/authentication#mtls-operators)
+for authentication requirements, or
+[Managing Certificates](https://docs.nvidia.com/openshell/latest/kubernetes/managing-certificates#issue-an-operator-client-certificate)
+for an example using cert-manager to issue and renew the certificate.
 
 ## SPIFFE/SPIRE provider token grants
 

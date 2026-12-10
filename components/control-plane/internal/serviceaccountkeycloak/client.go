@@ -89,6 +89,10 @@ type Client struct {
 	mu          sync.Mutex
 	token       string
 	tokenExpiry time.Time
+
+	// scopeMu serializes convergence of the shared management client scope
+	// (platform_client.go).
+	scopeMu sync.Mutex
 }
 
 func NewClient(serverURL, realm, clientID, clientSecret string) *Client {

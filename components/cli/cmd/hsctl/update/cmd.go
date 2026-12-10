@@ -5,6 +5,7 @@ import (
 
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gateway"
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/managedCluster"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/platformServiceAccount"
 )
 
 var Cmd = &cobra.Command{
@@ -16,4 +17,5 @@ var Cmd = &cobra.Command{
 func init() {
 	Cmd.AddCommand(gateway.Cmd)
 	Cmd.AddCommand(managedCluster.Cmd)
+	Cmd.AddCommand(platformServiceAccount.Cmd)
 }

@@ -4,8 +4,18 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway list, detail pages, connection guidance, application shell), `components/web-console` (host routes, BFF, composition root)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- service account lifecycle; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
-**Source mockups:** `specs/web-console/mockups/gateways/gateway-list.parity.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.parity.stories.tsx`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; `web-console/gateway-access-management.spec.md` -- user access tab; `web-console/homepage.spec.md` -- attention continuity from homepage; `platform/openshell-gateway.spec.md` -- gateway provisioning states; `platform/openshell-gateway-service-accounts.spec.md` -- gateway service account lifecycle; `platform/platform-service-accounts.spec.md` (PLAT-PSA) and `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- platform service accounts, the automation identities that span gateways; `platform/data-model.spec.md` (PLAT-DATA-36) -- gateway creator fields; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Design reference:** `specs/web-console/mockups/gateways/gateway-list.stories.tsx`, `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` (design intent, not a contract)
+
+The platform service account changes (WEB-GLIS-02, WEB-GLIS-09, WEB-GLIS-12, WEB-GLIS-16, WEB-GLIS-28) are shown in this interactive mockup (design intent, not a contract). It shows whole pages; only the regions those requirements describe are part of this specification:
+
+```markdown
+Mockup: specs/web-console/mockups/gateways/gateway-detail.stories.tsx
+Mockup: specs/web-console/mockups/gateways/gateway-list.stories.tsx
+Mockup source: kdoberst/hypershell branch mockups/platform-service-accounts
+```
+
+State vocabulary: Gateway detail -- Details created by service account, Service accounts, Create service account; Gateway list -- Platform admin (`research-gateway` created by `fleet-bot`).
 **Source design:** `specs/web-console/gateway-list-detail-visual-changes.md`, `specs/web-console/gateway-list-detail-behavior-data-changes.md`
 
 ---
@@ -70,7 +80,7 @@ The gateway list table SHALL use this column order:
 4. **Version**
 5. **Connect** (CLI connection command copy action)
 6. **Created** (timestamp)
-7. **Created by** (creator username)
+7. **Created by** (creator name from `created_by`)
 8. **Cluster type** (derived placement category)
 9. **Gateway endpoint** (copy action)
 10. **Actions** (row action menu)
@@ -79,7 +89,7 @@ The console SHALL remove the raw cluster name column. It SHALL keep the **Versio
 
 The **Sandboxes** column SHALL use each Gateway's `active_sandbox_count`. The definition SHALL be an active agent-sandbox pod in a Running or Pending phase. Terminated pods SHALL NOT count. Orphaned sandboxes (active sandbox resources in namespaces with no live Gateway) SHALL NOT be included in the count.
 
-The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the creator's username and use the localized not-available fallback when `created_by` is absent. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway. Generic gateway-list search SHALL match the creator username for platform admins.
+The **Created by** column SHALL be visible only to authenticated users with the `platform:admin` role. It SHALL display the API `created_by` value and use the localized not-available fallback when `created_by` is absent. The value is a username for a human creator and the current PlatformServiceAccount name for a gateway that a PlatformServiceAccount created (`platform/data-model.spec.md`, PLAT-DATA-36). When the gateway carries `created_by_service_account_id`, the cell SHALL show the `created_by` name followed by the compact "Service account" marker of the access table (`web-console/gateway-access-management.spec.md`, WEB-ACC-02), as plain text. The marker SHALL be text that screen readers announce with the name. The console SHALL decide the marker only from `created_by_service_account_id`, never from the shape of the name. The gateway details page SHALL continue to show **Created by** to all users who can access that gateway (WEB-GLIS-09). Generic gateway-list search SHALL match the `created_by` value for platform admins.
 
 Column widths SHALL be rebalanced so long values do not crowd out short values. The console SHALL keep pagination at the top and add a bottom pagination control for long lists.
 
@@ -106,7 +116,7 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 
 - GIVEN a user with the `platform:admin` role opens the gateway list
 - WHEN the table renders
-- THEN the **Created by** column SHALL appear and display each creator username
+- THEN the **Created by** column SHALL appear and display each gateway's `created_by` value
 - AND a gateway without `created_by` SHALL display the localized not-available fallback
 
 - GIVEN a user without the `platform:admin` role opens the gateway list
@@ -116,8 +126,17 @@ Column widths SHALL be rebalanced so long values do not crowd out short values. 
 #### Scenario: WEB-GLIS-02.05 -- Generic search matches gateway creators for admins
 
 - GIVEN a platform admin is viewing the gateway list
-- WHEN the admin enters a creator username in the generic gateway search
-- THEN the list SHALL include gateways whose `created_by` username matches that search
+- WHEN the admin enters a creator name in the generic gateway search
+- THEN the list SHALL include gateways whose `created_by` value matches that search
+
+#### Scenario: WEB-GLIS-02.06 -- Created by marks a platform service account creator
+
+- GIVEN a `platform:admin` user views the gateway list
+- AND `research-gateway` has `created_by` `fleet-bot` and a `created_by_service_account_id`
+- AND `gw-a` has `created_by` `alice` and no `created_by_service_account_id`
+- WHEN the table renders
+- THEN the **Created by** cell of `research-gateway` SHALL show `fleet-bot` followed by a compact "Service account" label
+- AND the **Created by** cell of `gw-a` SHALL show `alice` with no label
 
 ---
 
@@ -241,7 +260,7 @@ The gateway detail page SHALL show these tabs in order:
 1. **Details** (default)
 2. **Connection**
 3. **User access**
-4. **Service accounts**
+4. **Gateway service accounts** (WEB-GLIS-28)
 
 The **Details** tab SHALL be the first and default tab. Tab navigation SHALL use the existing `?tab=` URL routing. The tab bar and tab content SHALL use white backgrounds. The console SHALL remove the divider between the page header and tabs, using white space to separate the regions and reduce horizontal gray lines.
 
@@ -318,7 +337,7 @@ The **Details** tab SHALL show an **Overview** card as the primary landing card.
 - **Cluster type**
 - **Version**
 - **Created** (timestamp)
-- **Created by** (creator username)
+- **Created by** (creator name from `created_by`; with the "Service account" marker when `created_by_service_account_id` is present, as in WEB-GLIS-02)
 - **Gateway endpoint** (copy control)
 
 **Cluster type** SHALL appear below **Active sandboxes**. **Created by** SHALL appear below **Created**. The console SHALL use a longer gateway endpoint copy control so the endpoint is less likely to be visually truncated. The **Open gateway console** button SHALL be bottom-aligned with the endpoint copy control to avoid odd vertical centering against the label and control.
@@ -343,6 +362,13 @@ The card SHALL use PatternFly vertical description lists, with the label above t
 - GIVEN the Overview card renders
 - WHEN the layout is inspected
 - THEN the **Open gateway console** button SHALL be bottom-aligned with the endpoint copy control
+
+#### Scenario: WEB-GLIS-09.04 -- Created by marks a platform service account creator
+
+- GIVEN the platform service account `fleet-bot` created gw-1, so gw-1 has `created_by` `fleet-bot` and a `created_by_service_account_id`
+- WHEN any user who can access gw-1 opens the Details tab
+- THEN **Created by** SHALL show `fleet-bot` followed by a compact "Service account" label
+- AND when `created_by` is absent, **Created by** SHALL show the localized not-available fallback with no label
 
 ---
 
@@ -445,14 +471,15 @@ The console SHALL keep Claude as the single example for this iteration.
 
 ### Requirement: WEB-GLIS-12 -- Connection Tab Automation Entry Point
 
-The console SHALL move the service-account link out of the top of the Connection flow. It SHALL add a quiet **Automate this gateway** card at the bottom for CI/CD pipelines and bots. The card SHALL link to the **Service accounts** tab.
+The console SHALL move the service-account link out of the top of the Connection flow. It SHALL add a quiet **Automate this gateway** card at the bottom for CI/CD pipelines and bots. The card text SHALL say that CI/CD pipelines and bots should use gateway service accounts, and its action SHALL name and open the **Gateway service accounts** tab (WEB-GLIS-28).
 
-#### Scenario: WEB-GLIS-12.01 -- Automation card links to Service accounts
+#### Scenario: WEB-GLIS-12.01 -- Automation card links to Gateway service accounts
 
 - GIVEN the Connection tab is rendered
 - WHEN the user scrolls to the bottom
 - THEN an **Automate this gateway** card SHALL be visible
-- AND it SHALL link to the Service accounts tab
+- AND its text SHALL name gateway service accounts
+- AND its action SHALL open the Gateway service accounts tab
 
 ---
 
@@ -484,9 +511,9 @@ The **Details** tab SHALL replace the weak **Related activity** card with alerts
 - Gateway health is degraded
 - Sandboxes expire soon
 - Sandboxes are idle
-- Service accounts expire soon
+- Gateway service accounts expire soon
 
-The console SHALL continue the attention story from the homepage into the gateway detail page. The user SHALL NOT have to remember why they navigated here. The console SHALL show service-account expiration alerts on both the **Overview** (Details tab) and **Service accounts** tabs.
+The console SHALL continue the attention story from the homepage into the gateway detail page. The user SHALL NOT have to remember why they navigated here. The console SHALL show gateway service account expiration alerts on both the **Overview** (Details tab) and **Gateway service accounts** tabs.
 
 For sandbox expiration and idle alerts, the console SHALL use **View all sandboxes** as the primary action. The action SHALL be role-aware:
 
@@ -504,13 +531,14 @@ The console SHALL keep orphaned sandboxes out of gateway detail. Orphaned sandbo
 - THEN a warning alert SHALL show on the Overview
 - AND it SHALL include the affected active-sandbox count when known
 
-#### Scenario: WEB-GLIS-14.02 -- Service account expiration on Overview and Service accounts tabs
+#### Scenario: WEB-GLIS-14.02 -- Gateway service account expiration on Overview and Gateway service accounts tabs
 
-- GIVEN a gateway has a service account expiring within 7 days
+- GIVEN a gateway has a gateway service account expiring within 7 days
 - WHEN the user views the Details tab
 - THEN a warning alert SHALL be shown on the Overview
-- AND the same alert SHALL appear on the Service accounts tab
-- AND it SHALL link to the Service accounts tab for rotation
+- AND the alert SHALL call the expiring accounts gateway service accounts
+- AND the same alert SHALL appear on the Gateway service accounts tab
+- AND it SHALL link to the Gateway service accounts tab for rotation
 
 #### Scenario: WEB-GLIS-14.03 -- Sandbox attention is role-aware
 
@@ -526,7 +554,7 @@ The console SHALL keep orphaned sandboxes out of gateway detail. Orphaned sandbo
 
 - GIVEN the homepage links to a gateway with `?attention=service-account-expiring`
 - WHEN the gateway detail page loads
-- THEN the appropriate service-account expiration alert SHALL be shown
+- THEN the appropriate gateway service account expiration alert SHALL be shown
 - AND the URL context SHALL remain bookmarkable
 
 #### Scenario: WEB-GLIS-14.05 -- Orphaned sandboxes are not shown
@@ -582,19 +610,19 @@ The console SHALL show a workspace filter only when the gateway has more than on
 
 ### Requirement: WEB-GLIS-16 -- User Access Tab Naming and Layout
 
-The **User access** tab SHALL rename **Manage access** to **User access**. It SHALL keep **Service accounts** as a separate tab because they also control access, but they are a different object and workflow. **User access** SHALL be used for people selected from the LDAP-backed Keycloak directory.
+The **User access** tab SHALL rename **Manage access** to **User access**. It SHALL keep **Gateway service accounts** (WEB-GLIS-28) as a separate tab because they also control access, but they are a different object and workflow. **User access** SHALL be used for people selected from the LDAP-backed Keycloak directory and for platform service accounts (`web-console/gateway-access-management.spec.md`, WEB-ACC-02, WEB-ACC-12). The tab description SHALL say that it manages which people and platform service accounts can access the gateway and at what gateway role.
 
-The console SHALL separate filter controls from the **Add user** action with PatternFly toolbar groups. This makes the action look like a table-level action rather than part of the search and role filter. The table's text filter SHALL be labeled **Filter by name or user ID**. The console SHALL keep **Find people** only in the Add user directory-search dialog.
+The console SHALL separate filter controls from the **Grant access** action with PatternFly toolbar groups. This makes the action look like a table-level action rather than part of the search and filters. The table's text filter SHALL say that it finds people or service accounts, and the filter group SHALL include the subject type filter (WEB-ACC-03). The console SHALL keep **Find people** only in the Person choice of the Grant access dialog.
 
-The toolbar action and modal title SHALL be renamed to **Add user** because the UI grants one user at a time. In the Add user modal, the console SHALL replace the visible field label with normal-weight guidance: **Search the identity directory for a user to add to the gateway.** It SHALL keep **Find people** as the input's accessible name and placeholder.
+The toolbar action and dialog title SHALL be **Grant access**, because the dialog grants one person or one platform service account at a time (WEB-ACC-04). In the dialog's Person choice, the console SHALL replace the visible field label with normal-weight guidance: **Search the identity directory for a user to add to the gateway.** It SHALL keep **Find people** as the input's accessible name and placeholder.
 
-The console SHALL add a **Need automation access?** card after the table. The card SHALL explain that CI/CD pipelines and bots should use service accounts and link to the Service accounts tab.
+The console SHALL add a **Need automation access?** card after the table. The card SHALL explain that CI/CD pipelines and bots should use gateway service accounts and link to the Gateway service accounts tab.
 
 The table SHALL add sorting to **Name**, **User ID**, **Role**, and **Granted**. It SHALL add a **Granted** column showing the timestamp when access was granted. The table SHALL add bottom pagination.
 
 For owner and gateway-admin rows, the **Workspaces** column SHALL show **All workspaces** rather than listing workspace memberships. Gateway roles with gateway-wide access bypass OpenShell workspace membership.
 
-The console SHALL use the same code icon as Service accounts for the **User workspace command**. The icon SHALL open an **Add workspace access** modal with one copyable command.
+The console SHALL use the same code icon as Gateway service accounts for the **User workspace command**. The icon SHALL open an **Add workspace access** modal with one copyable command.
 
 #### Scenario: WEB-GLIS-16.01 -- Tab is named User access
 
@@ -607,21 +635,21 @@ The console SHALL use the same code icon as Service accounts for the **User work
 - GIVEN the User access tab renders
 - WHEN the toolbar is inspected
 - THEN filter controls SHALL be in one toolbar group
-- AND the **Add user** action SHALL be in a separate group
+- AND the **Grant access** action SHALL be in a separate group
 
-#### Scenario: WEB-GLIS-16.03 -- Add user modal has clear guidance
+#### Scenario: WEB-GLIS-16.03 -- Grant access Person choice has clear guidance
 
-- GIVEN an owner opens the **Add user** modal
-- WHEN the modal renders
+- GIVEN an owner opens the **Grant access** dialog with **Person** selected
+- WHEN the dialog renders
 - THEN guidance SHALL read **Search the identity directory for a user to add to the gateway.**
 - AND **Find people** SHALL be the input's accessible name and placeholder
 
-#### Scenario: WEB-GLIS-16.04 -- Need automation access card links to Service accounts
+#### Scenario: WEB-GLIS-16.04 -- Need automation access card links to Gateway service accounts
 
 - GIVEN the User access tab renders
 - WHEN the user scrolls below the table
 - THEN a **Need automation access?** card SHALL be visible
-- AND it SHALL link to the Service accounts tab
+- AND it SHALL link to the Gateway service accounts tab
 
 #### Scenario: WEB-GLIS-16.05 -- Table columns are sortable
 
@@ -645,39 +673,39 @@ The console SHALL use the same code icon as Service accounts for the **User work
 
 ---
 
-### Requirement: WEB-GLIS-17 -- Service Accounts Tab During Provisioning
+### Requirement: WEB-GLIS-17 -- Gateway Service Accounts Tab During Provisioning
 
-The **Service accounts** tab SHALL remain visible while a gateway is provisioning. The console SHALL show an inline info alert explaining that service accounts can be created after provisioning completes. It SHALL disable the **Create service account** action while the gateway is provisioning.
+The **Gateway service accounts** tab SHALL remain visible while a gateway is provisioning. The console SHALL show an inline info alert explaining that gateway service accounts can be created after provisioning completes. It SHALL disable the **Create gateway service account** action while the gateway is provisioning.
 
 Service-account creation requires the Gateway phase to be `Running`, status to be `Healthy`, and its OIDC issuer, client ID, and audience to be present. The create API returns `409 gateway_not_ready` while the Gateway is provisioning. The list and capabilities query do not themselves require a ready Gateway.
 
 After the Gateway becomes ready, the console SHALL allow creation and role assignment in the create dialog. The completed provisioning timeline SHALL follow WEB-GLIS-08: it SHALL remain visible during the current visit, and SHALL be hidden after the user leaves that gateway and returns while it is running without an error.
 
-#### Scenario: WEB-GLIS-17.01 -- Service accounts tab visible during provisioning
+#### Scenario: WEB-GLIS-17.01 -- Gateway service accounts tab visible during provisioning
 
 - GIVEN a gateway is currently provisioning
-- WHEN a user opens the Service accounts tab
+- WHEN a user opens the Gateway service accounts tab
 - THEN the tab SHALL be accessible
-- AND an info alert SHALL explain that service accounts can be created after provisioning completes
+- AND an info alert SHALL explain that gateway service accounts can be created after provisioning completes
 
-#### Scenario: WEB-GLIS-17.02 -- Create service account disabled while provisioning
+#### Scenario: WEB-GLIS-17.02 -- Create gateway service account disabled while provisioning
 
 - GIVEN a gateway is provisioning
-- WHEN the Service accounts tab renders
-- THEN the **Create service account** action SHALL be disabled
+- WHEN the Gateway service accounts tab renders
+- THEN the **Create gateway service account** action SHALL be disabled
 
 #### Scenario: WEB-GLIS-17.03 -- Create enabled after provisioning completes
 
 - GIVEN a gateway was provisioning and is now running and healthy
-- WHEN the Service accounts tab renders
-- THEN the **Create service account** action SHALL be enabled
+- WHEN the Gateway service accounts tab renders
+- THEN the **Create gateway service account** action SHALL be enabled
 - AND creation and role assignment SHALL succeed
 
 ---
 
-### Requirement: WEB-GLIS-18 -- Service Accounts Tab Table Layout
+### Requirement: WEB-GLIS-18 -- Gateway Service Accounts Tab Table Layout
 
-The Service accounts table SHALL keep **Name** as the default sort. It SHALL keep pagination at the top and add a bottom pagination control. The console SHALL replace the nested expandable section with the official PatternFly expandable table row. Expanded account details SHALL be shown in a details row spanning the visible table columns.
+The Gateway service accounts table SHALL keep **Name** as the default sort. It SHALL keep pagination at the top and add a bottom pagination control. The console SHALL replace the nested expandable section with the official PatternFly expandable table row. Expanded account details SHALL be shown in a details row spanning the visible table columns.
 
 The console SHALL rename **Service account subject** to **Principal subject** to match the OpenShell console. It SHALL label the role column **OpenShell role** to distinguish it from HyperShell gateway roles used on User access.
 
@@ -702,21 +730,21 @@ The console SHALL add a **Setup** column between **Service account name** and **
 
 #### Scenario: WEB-GLIS-18.03 -- Role column is labeled OpenShell role
 
-- GIVEN the Service accounts table renders
+- GIVEN the Gateway service accounts table renders
 - WHEN the column headers are inspected
 - THEN the role column SHALL be labeled **OpenShell role**
 
 #### Scenario: WEB-GLIS-18.06 -- Workspaces column reflects gateway scope
 
 - GIVEN the service-account list contains an `openshell-user` attached to gateway workspaces `default` and `billing`
-- WHEN the Service accounts table renders
+- WHEN the Gateway service accounts table renders
 - THEN the **Workspaces** column SHALL show `default` and `billing`
 - AND an `openshell-admin` row SHALL show **All workspaces**
 
 #### Scenario: WEB-GLIS-18.07 -- Unavailable workspace data keeps the table usable
 
 - GIVEN the service-account list returns rows with `workspace_visibility.status` `unavailable` and a message
-- WHEN the Service accounts table renders
+- WHEN the Gateway service accounts table renders
 - THEN every row SHALL be shown
 - AND `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column
 - AND an `openshell-admin` row SHALL still show **All workspaces**
@@ -741,7 +769,7 @@ The console SHALL add a **Setup** column between **Service account name** and **
 
 The service-account create form SHALL show a checkbox labeled **Automatically add this service account to the default workspace** only when the selected role is `openshell-user`. The checkbox SHALL default to checked and helper copy SHALL explain that the default workspace is shared with other gateway users. When unchecked, the create request SHALL set `skip_default_workspace_bootstrap` to `true`. The checkbox SHALL be hidden for `openshell-admin`.
 
-The Service accounts setup modal SHALL use one concise warning for the one-time client secret. It SHALL present setup in a clear order:
+The Gateway service accounts setup modal SHALL use one concise warning for the one-time client secret. It SHALL present setup in a clear order:
 
 1. **Save the client ID, client secret, and principal subject**
 2. **Default workspace result** (when the account uses the `openshell-user` role)
@@ -833,7 +861,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 ### Requirement: WEB-GLIS-20 -- Dialog Treatments
 
-The console SHALL use danger styling and warning icons for destructive, irreversible actions. It SHALL use primary confirmation buttons without danger styling or warning icons for reversible actions.
+The console SHALL use a danger confirmation button and a warning icon for destructive, irreversible actions. It SHALL NOT show a warning icon for reversible actions. A reversible action SHALL use the confirmation button treatment that its item below states: the danger treatment only where the item says so, and a primary button without the danger treatment otherwise.
 
 **Destructive, irreversible actions** (danger styling + warning icon):
 
@@ -841,10 +869,10 @@ The console SHALL use danger styling and warning icons for destructive, irrevers
 - **Revoke service account**: danger button, warning icon in title
 - **Delete service account**: danger button, warning icon in title
 
-**Reversible actions** (primary button, no danger styling or warning icon):
+**Reversible actions** (no warning icon; each item states its button treatment):
 
-- **Remove access** (user access): primary button, no warning icon
-- **Change your own gateway role**: primary button, no warning icon (consequential but reversible by another owner)
+- **Remove access** (user access, for a person or a platform service account): primary button with the danger treatment, no warning icon. Access can be granted again, so the dialog does not use the irreversible-action warning icon; the danger treatment marks that the subject loses access at once (`web-console/gateway-access-management.spec.md`, WEB-ACC-06)
+- **Change your own gateway role**: primary button without the danger treatment, no warning icon (consequential but reversible by another owner)
 
 The console SHALL block changing or removing the final owner before a confirmation modal is needed, with an explanatory disabled state. The **Edit service account** modal SHALL remove the distracting client-credential note, shorten the role-change alert, and add spacing between the alert and description field.
 
@@ -869,18 +897,18 @@ The console SHALL block changing or removing the final owner before a confirmati
 - THEN the confirm button SHALL use danger styling
 - AND a warning icon SHALL appear in the title
 
-#### Scenario: WEB-GLIS-20.04 -- Remove access uses primary styling
+#### Scenario: WEB-GLIS-20.04 -- Remove access uses the danger treatment without a warning icon
 
-- GIVEN a user opens the **Remove access** dialog for a user
+- GIVEN a user opens the **Remove access** dialog for a person or a platform service account
 - WHEN the modal renders
-- THEN the confirm button SHALL use primary styling
+- THEN the confirm button SHALL be a primary button with the danger treatment
 - AND no warning icon SHALL appear
 
 #### Scenario: WEB-GLIS-20.05 -- Change your own gateway role uses primary styling
 
 - GIVEN an owner changes their own gateway role and a confirmation modal appears
 - WHEN the modal renders
-- THEN the confirm button SHALL use primary styling
+- THEN the confirm button SHALL use primary styling without the danger treatment
 - AND no warning icon SHALL appear
 
 #### Scenario: WEB-GLIS-20.06 -- Final owner controls are disabled
@@ -894,19 +922,19 @@ The console SHALL block changing or removing the final owner before a confirmati
 
 ### Requirement: WEB-GLIS-21 -- Tab Loading and Refresh
 
-Tab panels SHALL mount on entry and unmount on exit. **User access** and **Service accounts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
+Tab panels SHALL mount on entry and unmount on exit. **User access** and **Gateway service accounts** SHALL fetch only while their tab is active. Each list query SHALL have a 5-second stale time. Returning to a tab SHALL show cached data and refetch automatically only if the cache is stale.
 
 Each tab's refresh button SHALL scope its refresh to that tab's query:
 
 - **Details** and **Connection**: Gateway details
 - **User access**: access list
-- **Service accounts**: service-account list
+- **Gateway service accounts**: gateway service account list
 
 The console SHALL keep the user informed with the dashboard-style last-refreshed treatment where the page already supports it.
 
 #### Scenario: WEB-GLIS-21.01 -- Tabs mount on entry
 
-- GIVEN a user opens the Service accounts tab for the first time
+- GIVEN a user opens the Gateway service accounts tab for the first time
 - WHEN the tab activates
 - THEN the tab panel SHALL mount
 - AND the service-account query SHALL be initiated
@@ -919,7 +947,7 @@ The console SHALL keep the user informed with the dashboard-style last-refreshed
 
 #### Scenario: WEB-GLIS-21.03 -- Refresh button is scoped
 
-- GIVEN a user is viewing the Service accounts tab
+- GIVEN a user is viewing the Gateway service accounts tab
 - WHEN the user activates the refresh button
 - THEN only the service-account query SHALL be refetched
 - AND the gateway details query SHALL NOT be refetched
@@ -1007,7 +1035,7 @@ The console SHOULD increase the status poll interval to 15-30 seconds, or replac
 - GIVEN the Details tab is active
 - WHEN a status poll completes
 - THEN only the Details tab query SHALL be refreshed
-- AND the User access and Service accounts queries SHALL NOT be refetched
+- AND the User access and Gateway service accounts queries SHALL NOT be refetched
 
 ---
 
@@ -1024,18 +1052,18 @@ The gateway management UI package SHALL include unit/component tests (running th
 - Overview card field rendering and optional fields
 - Connection tab accordion, customizable commands, and copy-all action
 - User access tab availability during provisioning, filter and action separation, and workspace command modal
-- Service accounts tab availability during provisioning, expandable rows, and setup modal
+- Gateway service accounts tab availability during provisioning, expandable rows, and setup modal
+- The Gateway service accounts naming of WEB-GLIS-28 in the tab label, heading, create action and dialog, intro link, and state messages
+- The "Service account" marker on **Created by** in the gateway list and the Overview card, and its absence for a human creator
 - Attention alerts and role-aware sandbox links
-- Service-account **Workspaces** column rendering and the default-workspace opt-out checkbox
+- Gateway service account **Workspaces** column rendering and the default-workspace opt-out checkbox
 - Dialog treatments (danger vs. primary styling)
 - Tab loading, refresh scoping, and stale cache behavior
 - Probe emission (one started + one terminal per operation)
 
-The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention).
+The production API adapter SHALL have contract tests mapping the gateway endpoints and their error codes to domain types. Storybook/fixtures SHALL include gateway list and detail examples with all states (provisioning, running, degraded, attention), and a gateway created by a platform service account in both the gateway list and the Details tab.
 
-The production pages SHALL preserve the approved mockup's icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment.
-
-The repository UI completion gate SHALL be executed per `skills/build/ui-build-gate/SKILL.md`. When visual comparison is unavailable in the current run, the gate SHALL complete without visual review, skip screenshot capture and comparison, record that capability reason, and continue all non-parity checks.
+The production pages SHALL keep their established icon choices, descriptions, card hierarchy, spacing, responsive stacking, and PatternFly dark-mode chart text treatment. Changing them is a spec change.
 
 #### Scenario: WEB-GLIS-25.01 -- CI exercises gateway list table state
 
@@ -1062,15 +1090,8 @@ The repository UI completion gate SHALL be executed per `skills/build/ui-build-g
 
 - WHEN the UI test suite runs
 - THEN it SHALL assert that Delete gateway, Revoke service account, and Delete service account use danger styling with warning icons
-- AND Remove access and Change your own gateway role use primary styling without warning icons
-
-#### Scenario: WEB-GLIS-25.05 -- Visual comparison capability is recorded
-
-- GIVEN the current runtime is prohibited from taking or comparing snapshots
-- WHEN the UI completion gate runs
-- THEN screenshot capture and comparison SHALL be skipped
-- AND the handoff SHALL record that visual review was unavailable
-- AND all non-parity checks SHALL still run
+- AND Remove access uses a primary button with the danger treatment and no warning icon
+- AND Change your own gateway role uses primary styling without a warning icon
 
 ---
 
@@ -1096,17 +1117,21 @@ read-only: a gateway user never authors, edits, or changes the mode of a policy
 
 Because the endpoint masks policy targets and exclusions from gateway users
 (SEC-RBAC-31), the tab SHALL NOT display any other gateway's identity. The tab SHALL
+NOT list built-in policies (`builtIn: true`, for example the e2e enforcement canary
+of PLAT-PGP-20): they only exercise the release gate on sandboxes they name, so they
+are not restrictions gateway users need to plan around. The platform policy admin
+panel still lists them. Fleet default values SHALL appear in the limits table's
+Default column without a per-value source label, because the column header names
+their source. Cedar source SHALL render with the shared Cedar syntax highlighting
+(WEB-PADM-05). The tab SHALL
 follow the detail page's hexagonal boundary and domain probes (WEB-GLIS-22),
 server-state freshness and localization (WEB-GLIS-23), and per-tab polling and refresh
 (WEB-GLIS-21, WEB-GLIS-24). The Connection tab's guided `openshell sandbox create`
 command (WEB-GLIS-11) SHALL use the fleet defaults in place of hard-coded
-`--cpu`/`--memory` values. The tab's design-review states SHALL be covered by the
-mockup `specs/web-console/mockups/gateways/gateway-policies-tab.tsx` and its stories,
-with the shared rendered-rule presentation in
-`specs/web-console/mockups/common/policy-rules.tsx` (stories `PoliciesAuditOnly`,
-`PoliciesEnforced`, and `PolicyDetailsDrawer` of `Mockups/Gateways/Gateway detail`
-and `Parity/Gateways/Gateway detail`), and the production page SHALL pass the
-mandatory web-console completion gate.
+`--cpu`/`--memory` values. The design reference for the tab is the mockup
+`specs/web-console/mockups/gateways/gateway-policies-tab.tsx` (stories
+`PoliciesAuditOnly`, `PoliciesEnforced`, and `PolicyDetailsDrawer` of
+`Mockups/Gateways/Gateway detail`); it is design intent, not a contract.
 
 #### Scenario: WEB-GLIS-26.01 -- Viewer Sees Limits, Rules, and Findings Without Targets
 
@@ -1127,35 +1152,80 @@ mandatory web-console completion gate.
 - WHEN the user switches "My operations / All operations" and the outcome filter
 - THEN the findings list SHALL update to match the selected scope and outcome
 
+#### Scenario: WEB-GLIS-26.04 -- Built-in Policies Are Hidden
+
+- GIVEN the effective policies for a gateway include the built-in `e2e-enforcement-canary` policy and a custom platform policy
+- WHEN a gateway user opens the Policies tab
+- THEN the limits table, additional rules, and policy list SHALL show the custom policy
+- AND they SHALL NOT show the built-in policy
+
 ---
 
-### Requirement: WEB-GLIS-27 -- Service Accounts Tab Without a Gateway Role
+### Requirement: WEB-GLIS-27 -- Gateway Service Accounts Tab Without a Gateway Role
 
 The service-account API answers `404` both when the gateway does not exist and when the caller holds no gateway role on it. A `platform:admin` without a gateway-scoped binding is in the second case: it can open the gateway and its User access tab, but it cannot list service accounts (`platform/openshell-gateway-service-accounts.spec.md`, Authorization Model).
 
-When the service-account list returns `404`, the console SHALL check whether the signed-in user appears in the gateway's access list (`GET /gateways/{id}/access`, searched by the user's username). When the access list loads and does not include the user, the console SHALL show an inline info alert. The alert SHALL say that the user does not have access to the gateway's service accounts, name the gateway roles that grant it, note that platform administrators also need a gateway role, and point to the User access tab. It SHALL NOT show the generic load error.
+When the gateway service account list returns `404`, the console SHALL check whether the signed-in user appears in the gateway's access list (`GET /gateways/{id}/access`, searched by the user's username). When the access list loads and does not include the user, the console SHALL show an inline info alert. The alert SHALL say that the user does not have access to the gateway's gateway service accounts, name the gateway roles that grant it, note that platform administrators also need a gateway role, and point to the User access tab. It SHALL NOT show the generic load error.
 
 When the user appears in the access list, when the access check itself fails, or when the console has no signed-in username, the console SHALL keep the generic service-account load error with its retry action.
 
 #### Scenario: WEB-GLIS-27.01 -- Caller without a gateway role sees an access explanation
 
 - GIVEN a `platform:admin` with no binding on gw-1
-- WHEN they open the Service accounts tab and the list returns `404`
+- WHEN they open the Gateway service accounts tab and the list returns `404`
 - AND the access list for gw-1 does not include them
-- THEN the console SHALL show an info alert explaining that service accounts require a gateway role
-- AND it SHALL NOT show "Service accounts could not be loaded"
+- THEN the console SHALL show an info alert explaining that gateway service accounts require a gateway role
+- AND it SHALL NOT show the generic load error
 
 #### Scenario: WEB-GLIS-27.02 -- Caller with a gateway role keeps the load error
 
 - GIVEN a user who holds a role on gw-1
 - WHEN the service-account list returns `404`
-- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
+- THEN the console SHALL show the generic gateway service account load error with a retry action
 
 #### Scenario: WEB-GLIS-27.03 -- Failed access check keeps the load error
 
 - GIVEN the service-account list returns `404`
 - WHEN the access-list check fails or no signed-in username is available
-- THEN the console SHALL show "Service accounts could not be loaded" with a retry action
+- THEN the console SHALL show the generic gateway service account load error with a retry action
+
+---
+
+### Requirement: WEB-GLIS-28 -- Gateway Service Accounts Naming
+
+The gateway detail tab for OpenShellGatewayServiceAccounts SHALL be named **Gateway service accounts**, so that people can tell these accounts from platform service accounts (`web-console/platform-service-accounts.spec.md`, Terminology). The tab label, the tab heading, the create action, and the create dialog title SHALL use that name; the create action and dialog title SHALL read **Create gateway service account**. The tab's URL value (`?tab=service-accounts`) SHALL stay unchanged, so existing links and bookmarks keep working.
+
+Every message on the tab that names the kind of account SHALL call it a gateway service account: the refresh control's accessible name, the table's accessible name, the provisioning alert (WEB-GLIS-17), the empty state, the no-matches state, the load error, the no-access alert (WEB-GLIS-27), the create-denied message, the note that the list contains only the gateway service accounts the caller created, and the expiring alerts and their action (WEB-GLIS-14). Messages that name one account (for example the setup modal title, Revoke service account, and Delete service account) MAY keep their current wording, because the account name and the tab give the context.
+
+The tab intro SHALL say that gateway service accounts are for automation on this gateway and that each one exchanges client credentials for short-lived tokens that work only with this gateway. It SHALL then say that automation that spans gateways uses a platform service account that is granted access on the User access tab. The words "platform service account" SHALL be a link to `/platform-service-accounts` (WEB-PSA-02). The link SHALL be shown to every user who can see the tab; a user without `gateway:creator` or `platform:admin` who follows it reaches the access-denied state of WEB-PSA-01, which explains who can use platform service accounts.
+
+#### Scenario: WEB-GLIS-28.01 -- Tab, heading, and create action use the gateway service account name
+
+- GIVEN a gateway owner opens a running gateway
+- WHEN the gateway detail tabs render and the owner opens the fourth tab
+- THEN the tab label and heading SHALL read **Gateway service accounts**
+- AND the create action and the create dialog title SHALL read **Create gateway service account**
+
+#### Scenario: WEB-GLIS-28.02 -- Intro points to platform service accounts
+
+- GIVEN the Gateway service accounts tab renders
+- WHEN the user reads the intro
+- THEN it SHALL say that these accounts work only with this gateway
+- AND it SHALL say that automation that spans gateways uses a platform service account granted access on the User access tab
+- AND "platform service account" SHALL link to `/platform-service-accounts`
+
+#### Scenario: WEB-GLIS-28.03 -- State messages use the gateway service account name
+
+- GIVEN a running gateway with no gateway service accounts
+- WHEN the Gateway service accounts tab renders
+- THEN the empty state SHALL name gateway service accounts
+- AND when the list fails to load, the load error SHALL name gateway service accounts
+
+#### Scenario: WEB-GLIS-28.04 -- Existing tab links keep working
+
+- GIVEN a bookmark to `/gateways/gw-1?tab=service-accounts`
+- WHEN the user opens it
+- THEN the Gateway service accounts tab SHALL be selected
 
 ## Non-Goals
 

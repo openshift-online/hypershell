@@ -501,9 +501,9 @@ success "Admin Secret '${GATEWAY_DB_ADMIN_SECRET}' created"
 # hypershell-web-console-session-db Secret mounted at
 # /etc/hypershell/session-database (deploy/base/applications/web-console.yaml).
 # Create the database, its login role (owns only that database, no privileges on
-# the API server's or gateway databases) and the Secret BEFORE the kustomize
-# apply below. Same host and CA as the admin Secret so verify-full succeeds;
-# re-runs reuse the password already in the Secret
+# the API server's database, cannot connect to gateway databases) and the Secret
+# BEFORE the kustomize apply below. Same host and CA as the admin Secret so
+# verify-full succeeds; re-runs reuse the password already in the Secret
 # (scripts/cluster/console-session-db.sh).
 if ! ensure_console_session_database kube "${KIND_NAMESPACE}" "${EXTERNAL_PG_NS}" postgres postgres \
   hypershell "${EXTERNAL_PG_HOST}" "${_pg_ca_file}"; then
@@ -651,6 +651,8 @@ restore_swaps_after_reconcile
 # which CI lost to CoreDNS i/o timeouts after the *.hypershell.localhost
 # CoreDNS restart.
 pin_controller_gateway_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
+# The API server's own database is on the same stand-in server.
+pin_api_server_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
 # The web console BFF connects to its session database on the same server with
 # verify-full, so it gets the same pin (and the same reason to run it here).
 pin_web_console_session_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
