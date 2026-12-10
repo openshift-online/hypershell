@@ -635,7 +635,7 @@ test("disables the platform service account, refuses to grant it, and enables it
   // 200 reports the change as done; 202 as still being applied.
   await expect(
     page
-      .getByText(`${serviceAccountName} is disabled`)
+      .getByText(`Platform service account ${serviceAccountName} disabled`)
       .or(page.getByText(`Disabling ${serviceAccountName} was accepted`))
       .first(),
   ).toBeVisible();
@@ -665,7 +665,7 @@ test("disables the platform service account, refuses to grant it, and enables it
   await chooseServiceAccountAction(page, "Enable");
   await expect(
     page
-      .getByText(`${serviceAccountName} is enabled`)
+      .getByText(`Platform service account ${serviceAccountName} enabled`)
       .or(page.getByText(`Enabling ${serviceAccountName} was accepted`))
       .first(),
   ).toBeVisible();

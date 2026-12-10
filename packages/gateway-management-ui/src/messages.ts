@@ -488,18 +488,18 @@ export const messages = defineMessages({
     defaultMessage: "Delete gateway",
     description: "Action that permanently deletes a gateway.",
   },
-  deleteGatewayConfirm: {
-    id: "app.gateway.delete.confirm",
-    defaultMessage: "Delete",
-    description:
-      "Confirming button of the gateway deletion dialog. It reuses the verb of the dialog title.",
-  },
   deleteGatewayActiveSandboxWarning: {
     id: "app.gateway.delete.activeSandboxWarning",
     defaultMessage:
       "This gateway has {count, plural, one {# active sandbox} other {# active sandboxes}} that will be disrupted by deletion.",
     description:
       "Warning shown before deleting a gateway that still has running sandboxes.",
+  },
+  deleteGatewayConfirm: {
+    id: "app.gateway.delete.confirm",
+    defaultMessage: "Delete",
+    description:
+      "Confirming button of the gateway deletion dialog. It reuses the verb of the dialog title.",
   },
   deleteGatewayConfirmation: {
     id: "app.gateway.delete.confirmation",
