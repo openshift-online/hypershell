@@ -99,7 +99,8 @@ The existing distributed tracing test remains in the same Playwright live suite.
 
 ## Live hub runner
 
-`python3 tests/e2e/run-live-hub-console.py` detects hyp0, hyp1, or hyp2 from the
+`make e2e-console-hub` runs `tests/e2e/run-live-hub-console.py`, which detects
+hyp0, hyp1, or hyp2 from the
 current Kubernetes context, checks prerequisites, and asks for confirmation.
 It reuses the owner and member specified by `E2E_OIDC_USERNAME` and
 `E2E_DEV_USERNAME`; environment-specified users must exist. Their passwords can
@@ -137,7 +138,7 @@ with the `kind` driver; `e2e-console.sh` SHALL refuse it with any other driver.
 
 ```shell
 make e2e-console
-E2E_RECORD_VIDEO=1 python3 tests/e2e/run-live-hub-console.py
+E2E_RECORD_VIDEO=1 make e2e-console-hub
 E2E_MODE=short make e2e-console
 E2E_CONSOLE_CONTAINER=true make e2e-console
 pnpm --filter @openshift-online/hypershell-web-console test:e2e:console:live
