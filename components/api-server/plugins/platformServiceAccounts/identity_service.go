@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -109,8 +110,20 @@ func validateReport(report IdentityReport) error {
 	if report.Subject != nil && strings.TrimSpace(*report.Subject) == "" {
 		return status.Error(codes.InvalidArgument, "subject must not be empty when set")
 	}
+	// Keycloak client UUIDs and service-account user IDs are UUIDs; any other
+	// value is refused, so a report cannot point the account at an arbitrary
+	// subject.
+	if report.KeycloakClientUUID != nil && !keycloakIDPattern.MatchString(*report.KeycloakClientUUID) {
+		return status.Error(codes.InvalidArgument, "keycloak_client_uuid must be a UUID")
+	}
+	if report.Subject != nil && !keycloakIDPattern.MatchString(*report.Subject) {
+		return status.Error(codes.InvalidArgument, "subject must be a UUID")
+	}
 	return nil
 }
+
+// keycloakIDPattern matches a Keycloak object ID: a UUID in canonical form.
+var keycloakIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // identityChanges returns the columns a report changes, or nil when the
 // report equals the stored state.

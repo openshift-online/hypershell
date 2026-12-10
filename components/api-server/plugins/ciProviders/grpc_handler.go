@@ -80,18 +80,32 @@ func (h *ciProviderGRPCHandler) UpdateCIProvider(ctx context.Context, req *pb.Up
 	if svcErr != nil {
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
-	if req.JwksUrl != nil {
+	changed := false
+	if req.JwksUrl != nil && found.JwksUrl != *req.JwksUrl {
 		found.JwksUrl = *req.JwksUrl
+		changed = true
 	}
-	if req.StatusIdpAlias != nil {
+	if req.StatusIdpAlias != nil && (found.StatusIdpAlias == nil || *found.StatusIdpAlias != *req.StatusIdpAlias) {
 		found.StatusIdpAlias = req.StatusIdpAlias
+		changed = true
 	}
 	if len(req.GetConditions()) > 0 {
-		merged, err := mergeConditionsColumn(found.Conditions, conditionsFromProto(req.GetConditions()), time.Now().UTC())
+		merged, conditionsChanged, err := mergeConditionsColumn(found.Conditions, conditionsFromProto(req.GetConditions()), time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
-		found.Conditions = merged
+		if conditionsChanged {
+			found.Conditions = merged
+			changed = true
+		}
+	}
+	if !changed {
+		// A write that changes nothing makes no update and sends no event.
+		out, err := ciProviderToProto(found)
+		if err != nil {
+			return nil, status.Error(codes.Internal, err.Error())
+		}
+		return &pb.UpdateCIProviderResponse{CiProvider: out}, nil
 	}
 	updated, svcErr := h.service.Replace(ctx, found)
 	if svcErr != nil {
@@ -105,22 +119,23 @@ func (h *ciProviderGRPCHandler) UpdateCIProvider(ctx context.Context, req *pb.Up
 }
 
 // mergeConditionsColumn upserts written conditions by type into the stored
-// conditions column (PLAT-DATA-24) and returns the new column value. An invalid
-// condition is InvalidArgument; a stored value that does not parse is Internal.
-func mergeConditionsColumn(stored string, updates []Condition, now time.Time) (string, error) {
+// conditions column (PLAT-DATA-24) and returns the new column value, and
+// whether any condition changed. An invalid condition is InvalidArgument; a
+// stored value that does not parse is Internal.
+func mergeConditionsColumn(stored string, updates []Condition, now time.Time) (string, bool, error) {
 	existing, err := decodeConditions(stored)
 	if err != nil {
-		return "", status.Error(codes.Internal, err.Error())
+		return "", false, status.Error(codes.Internal, err.Error())
 	}
 	merged, err := upsertConditions(existing, updates, now)
 	if err != nil {
-		return "", status.Error(codes.InvalidArgument, err.Error())
+		return "", false, status.Error(codes.InvalidArgument, err.Error())
 	}
 	encoded, err := encodeConditions(merged)
 	if err != nil {
-		return "", status.Error(codes.Internal, err.Error())
+		return "", false, status.Error(codes.Internal, err.Error())
 	}
-	return encoded, nil
+	return encoded, !conditionsEqual(existing, merged), nil
 }
 
 func (h *ciProviderGRPCHandler) DeleteCIProvider(ctx context.Context, req *pb.DeleteCIProviderRequest) (*pb.DeleteCIProviderResponse, error) {

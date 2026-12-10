@@ -81,7 +81,8 @@ func TestObservedGenerationProblem(t *testing.T) {
 // Verifies: PLAT-PSA-29
 func TestValidateReport(t *testing.T) {
 	empty := ""
-	uuid := "4b0a"
+	uuid := "4b0a6f1c-7d2a-4c1e-9b8a-2f4d5e6a7b8c"
+	notUUID := "attacker-chosen-subject"
 	cases := []struct {
 		name   string
 		report IdentityReport
@@ -94,6 +95,9 @@ func TestValidateReport(t *testing.T) {
 		{"negative generation", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, -1)}, codes.InvalidArgument},
 		{"empty uuid", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), KeycloakClientUUID: &empty}, codes.InvalidArgument},
 		{"empty subject", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), Subject: &empty}, codes.InvalidArgument},
+		{"valid subject", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), KeycloakClientUUID: &uuid, Subject: &uuid}, codes.OK},
+		{"uuid not a UUID", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), KeycloakClientUUID: &notUUID}, codes.InvalidArgument},
+		{"subject not a UUID", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), Subject: &notUUID}, codes.InvalidArgument},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

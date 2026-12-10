@@ -2,6 +2,8 @@ package ciProviders
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,5 +155,33 @@ func TestUpdateCIProviderUpsertsConditions(t *testing.T) {
 	}
 	if presented.Status == nil || len(presented.Status.Conditions) != 1 || presented.Status.Conditions[0].Type != "BrokerOnlyExchange" {
 		t.Fatalf("REST status.conditions = %+v", presented.Status)
+	}
+}
+
+// Written conditions have a count and length limit, and a merge that changes
+// nothing reports no change.
+// Verifies: PLAT-CITR-21
+func TestConditionLimitsAndNoChangeMerge(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	long := strings.Repeat("x", maxConditionMessageLength+1)
+	if _, err := upsertConditions(nil, []Condition{{Type: "BrokerOnlyExchange", Status: ConditionStatusFalse, Message: long}}, now); err == nil {
+		t.Error("a message over the limit was accepted")
+	}
+	var many []Condition
+	for i := 0; i <= maxConditions; i++ {
+		many = append(many, Condition{Type: fmt.Sprintf("Type%d", i), Status: ConditionStatusTrue})
+	}
+	if _, err := upsertConditions(nil, many, now); err == nil {
+		t.Error("more condition types than the limit were accepted")
+	}
+	update := []Condition{{Type: "BrokerOnlyExchange", Status: ConditionStatusTrue, Reason: "BrokerOnly", Message: "only the broker"}}
+	stored, changed, err := mergeConditionsColumn("[]", update, now)
+	if err != nil || !changed {
+		t.Fatalf("first merge: changed=%t err=%v", changed, err)
+	}
+	// Postgres returns jsonb with other spacing; the comparison is by value.
+	spaced := strings.ReplaceAll(stored, `":`, `": `)
+	if _, changed, err := mergeConditionsColumn(spaced, update, now.Add(time.Minute)); err != nil || changed {
+		t.Fatalf("repeated merge: changed=%t err=%v; want no change", changed, err)
 	}
 }

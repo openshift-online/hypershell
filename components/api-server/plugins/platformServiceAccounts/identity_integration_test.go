@@ -2,6 +2,8 @@ package platformServiceAccounts_test
 
 import (
 	"context"
+	"crypto/rand"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +46,18 @@ func (s *identityWatchStream) SendHeader(metadata.MD) error { close(s.ready); re
 func (s *identityWatchStream) Send(event *pb.WatchImportedPlatformServiceAccountsResponse) error {
 	s.events <- event
 	return nil
+}
+
+// randomUUID returns a random version-4 UUID, the form of Keycloak object IDs.
+func randomUUID(t *testing.T) string {
+	t.Helper()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatalf("read random bytes: %v", err)
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func identityReady(observed int64, uuid, subject *string) *pb.ReportPlatformServiceAccountIdentityRequest {
@@ -172,7 +186,7 @@ func TestIdentityServiceOnTheRealDatabase(t *testing.T) {
 	Expect(status.Code(err)).To(Equal(codes.FailedPrecondition))
 
 	// After a recreate the report writes the new client UUID and subject.
-	uuid, subject := "uuid-"+suffix, "subject-"+suffix
+	uuid, subject := randomUUID(t), randomUUID(t)
 	recreated := identityReady(after.Generation, &uuid, &subject)
 	recreated.Id = importedID
 	repaired, err := handler.ReportPlatformServiceAccountIdentity(context.Background(), recreated)

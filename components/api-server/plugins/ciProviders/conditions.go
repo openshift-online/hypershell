@@ -53,11 +53,29 @@ func encodeConditions(conditions []Condition) (string, error) {
 	return string(raw), nil
 }
 
+// Limits of written conditions, so that control-plane writes cannot grow the
+// stored column and every REST list item without bound.
+const (
+	maxConditions             = 8
+	maxConditionTypeLength    = 64
+	maxConditionReasonLength  = 64
+	maxConditionMessageLength = 1024
+)
+
 // validateCondition checks one written condition: a type and one of the three
-// statuses are required.
+// statuses are required, and each field has a length limit.
 func validateCondition(c Condition) error {
 	if strings.TrimSpace(c.Type) == "" {
 		return fmt.Errorf("condition type is required")
+	}
+	if len(c.Type) > maxConditionTypeLength {
+		return fmt.Errorf("condition type is longer than %d characters", maxConditionTypeLength)
+	}
+	if len(c.Reason) > maxConditionReasonLength {
+		return fmt.Errorf("condition %q reason is longer than %d characters", c.Type, maxConditionReasonLength)
+	}
+	if len(c.Message) > maxConditionMessageLength {
+		return fmt.Errorf("condition %q message is longer than %d characters", c.Type, maxConditionMessageLength)
 	}
 	switch c.Status {
 	case ConditionStatusTrue, ConditionStatusFalse, ConditionStatusUnknown:
@@ -105,5 +123,23 @@ func upsertConditions(existing, updates []Condition, now time.Time) ([]Condition
 			})
 		}
 	}
+	if len(out) > maxConditions {
+		return nil, fmt.Errorf("a CIProvider holds at most %d condition types", maxConditions)
+	}
 	return out, nil
+}
+
+// conditionsEqual reports whether a and b hold the same conditions in the same
+// order.
+func conditionsEqual(a, b []Condition) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Type != b[i].Type || a[i].Status != b[i].Status || a[i].Reason != b[i].Reason ||
+			a[i].Message != b[i].Message || !a[i].LastTransitionTime.Equal(b[i].LastTransitionTime) {
+			return false
+		}
+	}
+	return true
 }

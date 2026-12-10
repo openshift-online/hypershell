@@ -21,8 +21,10 @@ type EventPublisher interface {
 
 // publishImported records a change event of an imported account. A
 // REST-created account has no identity reconciler, so its writes record no
-// event. A failed event write fails the request, so the change and its event
-// commit together.
+// event. A failed event write fails the request. Inside a request transaction
+// the change and its event commit together; outside one (the background
+// reconcile loop) the change may commit without its event, and the next full
+// pass of the identity reconciler repairs the missed event.
 func publishImported(ctx context.Context, events EventPublisher, account *PlatformServiceAccount, eventType api.EventType) error {
 	if events == nil || account == nil || !account.IsImported() {
 		return nil
