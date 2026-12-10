@@ -7176,6 +7176,11 @@ components:
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
         federated_credentials:
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7185,6 +7190,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7194,6 +7204,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7203,6 +7218,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7212,6 +7232,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7444,6 +7469,11 @@ components:
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
         federated_credentials:
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7453,6 +7483,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7462,6 +7497,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7471,6 +7511,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7480,6 +7525,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7549,6 +7599,11 @@ components:
         secret_generated_at: 2000-01-23T04:56:07.000+00:00
         federated_credentials:
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7558,6 +7613,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7567,6 +7627,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7576,6 +7641,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7585,6 +7655,11 @@ components:
             repository: repository
           name: name
         - provider: provider
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
           subject:
             ref: ref
             environment: environment
@@ -7651,6 +7726,11 @@ components:
           secret_generated_at: 2000-01-23T04:56:07.000+00:00
           federated_credentials:
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7660,6 +7740,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7669,6 +7754,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7678,6 +7768,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7687,6 +7782,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7739,6 +7839,11 @@ components:
           secret_generated_at: 2000-01-23T04:56:07.000+00:00
           federated_credentials:
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7748,6 +7853,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7757,6 +7867,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7766,6 +7881,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -7775,6 +7895,11 @@ components:
               repository: repository
             name: name
           - provider: provider
+            subject_ids:
+              namespace_id: namespace_id
+              project_id: project_id
+              repository_id: repository_id
+              repository_owner_id: repository_owner_id
             subject:
               ref: ref
               environment: environment
@@ -9556,6 +9681,11 @@ components:
     PlatformServiceAccountFederatedCredential:
       example:
         provider: provider
+        subject_ids:
+          namespace_id: namespace_id
+          project_id: project_id
+          repository_id: repository_id
+          repository_owner_id: repository_owner_id
         subject:
           ref: ref
           environment: environment
@@ -9572,6 +9702,8 @@ components:
           type: string
         subject:
           $ref: "#/components/schemas/PlatformServiceAccountFederatedCredentialSubject"
+        subject_ids:
+          $ref: "#/components/schemas/PlatformServiceAccountFederatedCredential_subject_ids"
       required:
       - name
       - provider
@@ -10317,7 +10449,6 @@ components:
         href: href
         items:
         - role: role
-          updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           subject:
             ref: ref
@@ -10326,19 +10457,24 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          gateway_id: gateway_id
+          ci_provider_id: ci_provider_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
+          name: name
           repository_id: repository_id
           id: id
           href: href
-          gateway_id: gateway_id
-          ci_provider_id: ci_provider_id
           status:
             workspace: workspace
             workflow_hint: workflow_hint
             exchange_endpoint: exchange_endpoint
         - role: role
-          updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           subject:
             ref: ref
@@ -10347,13 +10483,19 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          gateway_id: gateway_id
+          ci_provider_id: ci_provider_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          subject_ids:
+            namespace_id: namespace_id
+            project_id: project_id
+            repository_id: repository_id
+            repository_owner_id: repository_owner_id
+          name: name
           repository_id: repository_id
           id: id
           href: href
-          gateway_id: gateway_id
-          ci_provider_id: ci_provider_id
           status:
             workspace: workspace
             workflow_hint: workflow_hint
@@ -10386,6 +10528,8 @@ components:
             type: string
           status:
             $ref: "#/components/schemas/CITrust_allOf_status"
+          subject_ids:
+            $ref: "#/components/schemas/CITrust_allOf_subject_ids"
         required:
         - ci_provider_id
         - gateway_id
@@ -10394,7 +10538,6 @@ components:
         type: object
       example:
         role: role
-        updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         subject:
           ref: ref
@@ -10403,13 +10546,19 @@ components:
           ref_protected: true
           workflow_ref: workflow_ref
           repository: repository
-        name: name
         created_at: 2000-01-23T04:56:07.000+00:00
+        gateway_id: gateway_id
+        ci_provider_id: ci_provider_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        subject_ids:
+          namespace_id: namespace_id
+          project_id: project_id
+          repository_id: repository_id
+          repository_owner_id: repository_owner_id
+        name: name
         repository_id: repository_id
         id: id
         href: href
-        gateway_id: gateway_id
-        ci_provider_id: ci_provider_id
         status:
           workspace: workspace
           workflow_hint: workflow_hint
@@ -11346,6 +11495,28 @@ components:
       type: object
     Role_allOf_permissions:
       type: object
+    PlatformServiceAccountFederatedCredential_subject_ids:
+      description: Immutable forge IDs of the credential subject (PLAT-DATA-25)
+      example:
+        namespace_id: namespace_id
+        project_id: project_id
+        repository_id: repository_id
+        repository_owner_id: repository_owner_id
+      properties:
+        repository_id:
+          description: GitHub immutable repository ID
+          type: string
+        repository_owner_id:
+          description: GitHub immutable repository owner ID
+          type: string
+        project_id:
+          description: GitLab immutable project ID
+          type: string
+        namespace_id:
+          description: GitLab immutable namespace ID
+          type: string
+      readOnly: true
+      type: object
     CIProvider_allOf_status:
       example:
         idp_alias: idp_alias
@@ -11401,6 +11572,28 @@ components:
         workflow_hint:
           description: A runnable CI snippet the tenant pastes to mint and exchange
             the token
+          type: string
+      readOnly: true
+      type: object
+    CITrust_allOf_subject_ids:
+      description: Immutable forge IDs of the trust subject (PLAT-DATA-25)
+      example:
+        namespace_id: namespace_id
+        project_id: project_id
+        repository_id: repository_id
+        repository_owner_id: repository_owner_id
+      properties:
+        repository_id:
+          description: GitHub immutable repository ID
+          type: string
+        repository_owner_id:
+          description: GitHub immutable repository owner ID
+          type: string
+        project_id:
+          description: GitLab immutable project ID
+          type: string
+        namespace_id:
+          description: GitLab immutable namespace ID
           type: string
       readOnly: true
       type: object

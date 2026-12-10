@@ -17,19 +17,19 @@ import (
 // checks if the CITrustAllOfSubjectIds type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &CITrustAllOfSubjectIds{}
 
-// CITrustAllOfSubjectIds struct for CITrustAllOfSubjectIds
+// CITrustAllOfSubjectIds Immutable forge IDs of the trust subject (PLAT-DATA-25)
 type CITrustAllOfSubjectIds struct {
-	// GitHub: the immutable repository ID (the repository_id claim)
+	// GitHub immutable repository ID
 	RepositoryId *string `json:"repository_id,omitempty"`
-	// GitHub: the immutable repository owner ID (the repository_owner_id claim)
+	// GitHub immutable repository owner ID
 	RepositoryOwnerId *string `json:"repository_owner_id,omitempty"`
-	// GitLab: the immutable project ID (the project_id claim)
+	// GitLab immutable project ID
 	ProjectId *string `json:"project_id,omitempty"`
-	// GitLab: the immutable namespace ID (the namespace_id claim)
+	// GitLab immutable namespace ID
 	NamespaceId *string `json:"namespace_id,omitempty"`
 }
 
-// NewT instantiates a new CITrustAllOfSubjectIds object
+// NewCITrustAllOfSubjectIds instantiates a new CITrustAllOfSubjectIds object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed

@@ -17,19 +17,19 @@ import (
 // checks if the PlatformServiceAccountFederatedCredentialSubjectIds type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &PlatformServiceAccountFederatedCredentialSubjectIds{}
 
-// PlatformServiceAccountFederatedCredentialSubjectIds struct for PlatformServiceAccountFederatedCredentialSubjectIds
+// PlatformServiceAccountFederatedCredentialSubjectIds Immutable forge IDs of the credential subject (PLAT-DATA-25)
 type PlatformServiceAccountFederatedCredentialSubjectIds struct {
-	// GitHub: the immutable repository ID (the repository_id claim)
+	// GitHub immutable repository ID
 	RepositoryId *string `json:"repository_id,omitempty"`
-	// GitHub: the immutable repository owner ID (the repository_owner_id claim)
+	// GitHub immutable repository owner ID
 	RepositoryOwnerId *string `json:"repository_owner_id,omitempty"`
-	// GitLab: the immutable project ID (the project_id claim)
+	// GitLab immutable project ID
 	ProjectId *string `json:"project_id,omitempty"`
-	// GitLab: the immutable namespace ID (the namespace_id claim)
+	// GitLab immutable namespace ID
 	NamespaceId *string `json:"namespace_id,omitempty"`
 }
 
-// NewT instantiates a new PlatformServiceAccountFederatedCredentialSubjectIds object
+// NewPlatformServiceAccountFederatedCredentialSubjectIds instantiates a new PlatformServiceAccountFederatedCredentialSubjectIds object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed

@@ -4,10 +4,10 @@
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**RepositoryId** | Pointer to **string** | GitHub: the immutable repository ID (the repository_id claim) | [optional]
-**RepositoryOwnerId** | Pointer to **string** | GitHub: the immutable repository owner ID (the repository_owner_id claim) | [optional]
-**ProjectId** | Pointer to **string** | GitLab: the immutable project ID (the project_id claim) | [optional]
-**NamespaceId** | Pointer to **string** | GitLab: the immutable namespace ID (the namespace_id claim) | [optional]
+**RepositoryId** | Pointer to **string** | GitHub immutable repository ID | [optional]
+**RepositoryOwnerId** | Pointer to **string** | GitHub immutable repository owner ID | [optional]
+**ProjectId** | Pointer to **string** | GitLab immutable project ID | [optional]
+**NamespaceId** | Pointer to **string** | GitLab immutable namespace ID | [optional]
 
 ## Methods
 
