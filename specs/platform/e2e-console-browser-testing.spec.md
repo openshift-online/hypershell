@@ -105,8 +105,9 @@ current Kubernetes context, checks prerequisites, and asks for confirmation.
 It reuses the owner and member specified by `E2E_OIDC_USERNAME` and
 `E2E_DEV_USERNAME`; environment-specified users must exist. Their passwords can
 be supplied with `E2E_OIDC_PASSWORD` and `E2E_DEV_PASSWORD`, or entered at the
-prompt. The runner deletes users it creates on completion and preserves existing
-users. A newly created member can take several minutes to appear in the
+prompt. For each unset username variable, the runner prints the variable name,
+generates a temporary local username and password, and displays the username.
+The runner deletes users it creates on completion and preserves existing users. A newly created member can take several minutes to appear in the
 directory. With `E2E_RECORD_VIDEO=1`, ffmpeg combines the executed tests in
 order as `<hub>-console-e2e.webm` in the artifact directory, even after a test
 failure when recordings are available. The picker retries transient empty

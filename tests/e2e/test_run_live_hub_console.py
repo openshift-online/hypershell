@@ -53,8 +53,9 @@ class RunnerTests(unittest.TestCase):
                 return None
             if method == "POST" and path.endswith("/users"):
                 name = kwargs["data"]["username"]
-                users[name] = {"id": IDS[name], "username": name, "enabled": True}
-                return "https://kc/admin/realms/hypershell/users/" + IDS[name]
+                user_id = IDS["member"] if name.startswith("e2e-console-member-") else IDS["owner"]
+                users[name] = {"id": user_id, "username": name, "enabled": True}
+                return "https://kc/admin/realms/hypershell/users/" + user_id
             if method == "POST" and "role-mappings" in path:
                 return None
             if "role-mappings" in path:
@@ -70,15 +71,22 @@ class RunnerTests(unittest.TestCase):
             "E2E_OIDC_USERNAME": "owner", "E2E_OIDC_PASSWORD": "owner-password",
             "E2E_DEV_USERNAME": "member", "E2E_DEV_PASSWORD": "member-password",
         } if existing else {}
-        prompts = ["hyp0"] if existing else ["hyp0", "owner", "member"]
-        passwords = [] if existing else ["pw", "pw", "pw", "pw"]
+        prompts = ["hyp0"]
         with patch.dict(os.environ, env, clear=True), \
              patch.dict(GLOBALS, {"kubectl": kubectl, "request": request,
                                   "preflight_tools": lambda _: None}), \
              patch("builtins.input", side_effect=prompts), \
-             patch.object(GLOBALS["getpass"], "getpass", side_effect=passwords), \
-             patch.object(GLOBALS["subprocess"], "call", return_value=test_result):
+             patch.object(GLOBALS["getpass"], "getpass", side_effect=AssertionError("unexpected password prompt")), \
+             patch.object(GLOBALS["secrets"], "token_hex", side_effect=["abc123", "def456"]), \
+             patch.object(GLOBALS["secrets"], "token_urlsafe", side_effect=["generated-owner", "generated-member"]), \
+             patch.object(GLOBALS["subprocess"], "call", return_value=test_result) as call:
             self.assertEqual(RUNNER["main"](), test_result)
+            if not existing:
+                test_env = call.call_args.kwargs["env"]
+                self.assertEqual(test_env["E2E_OIDC_USERNAME"], "e2e-console-abc123")
+                self.assertEqual(test_env["E2E_DEV_USERNAME"], "e2e-console-member-def456")
+                self.assertEqual(test_env["E2E_OIDC_PASSWORD"], "generated-owner")
+                self.assertEqual(test_env["E2E_DEV_PASSWORD"], "generated-member")
         self.assertEqual(deleted, [] if existing else [IDS["member"], IDS["owner"]])
 
     def test_created_users_are_deleted_after_success(self):
@@ -89,6 +97,17 @@ class RunnerTests(unittest.TestCase):
 
     def test_existing_users_are_preserved(self):
         self.run_scenario(True, 0)
+
+    def test_generated_username_collision_is_not_reused(self):
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.dict(GLOBALS, {"request": lambda *args, **kwargs: [{"id": "existing"}]}), \
+             patch.object(GLOBALS["secrets"], "token_hex", return_value="collision"):
+            with self.assertRaisesRegex(RuntimeError, "already exists"):
+                RUNNER["prepare_identity"](
+                    "https://kc", "token", "https://kc/users",
+                    name_variable="E2E_OIDC_USERNAME", password_variable="E2E_OIDC_PASSWORD",
+                    default_name="owner", label="Test", required_roles=("hypershell-users",),
+                )
 
     def test_missing_environment_user_is_not_created(self):
         with patch.dict(os.environ, {"E2E_OIDC_USERNAME": "missing"}, clear=True), \

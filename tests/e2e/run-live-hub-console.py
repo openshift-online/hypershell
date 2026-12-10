@@ -11,6 +11,7 @@ import getpass
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
@@ -173,20 +174,21 @@ def prepare_identity(kc, token, users_url, *, name_variable, password_variable,
         if not name:
             raise RuntimeError(f"{name_variable} must not be empty")
     else:
-        name = input(f"{label} username [{default_name}]: ").strip() or default_name
+        name = f"{default_name}-{secrets.token_hex(8)}"
+        print(f"{name_variable} is not set; generating temporary {label.lower()} user: {name}", flush=True)
     users = request(f"{users_url}?{urlencode({'username': name, 'exact': 'true'})}", token=token)
     if len(users) > 1:
         raise RuntimeError(f"Multiple users matched {name}; refusing to continue")
-    if supplied_name is not None and not users:
-        raise RuntimeError(f"{name_variable} names a user that does not exist: {name}")
-    if users and not users[0].get("enabled"):
-        raise RuntimeError(f"Existing {label.lower()} user {name} is disabled")
-    password = os.environ.get(password_variable)
-    if password is None:
-        password = getpass.getpass(f"{label} password (existing password or new password): ")
-    if not password:
-        raise RuntimeError(f"{label} password must not be empty")
-    if users:
+    if supplied_name is not None:
+        if not users:
+            raise RuntimeError(f"{name_variable} names a user that does not exist: {name}")
+        if not users[0].get("enabled"):
+            raise RuntimeError(f"Existing {label.lower()} user {name} is disabled")
+        password = os.environ.get(password_variable)
+        if password is None:
+            password = getpass.getpass(f"{label} password for {name}: ")
+        if not password:
+            raise RuntimeError(f"{label} password must not be empty")
         effective = request(f"{users_url}/{users[0]['id']}/role-mappings/realm/composite", token=token)
         missing = set(required_roles) - {role["name"] for role in effective}
         if missing:
@@ -194,8 +196,9 @@ def prepare_identity(kc, token, users_url, *, name_variable, password_variable,
         print(f"Using existing {label.lower()} {name}; its password and roles will not be changed.")
         roles = []
     else:
-        if password_variable not in os.environ and password != getpass.getpass(f"Confirm new {label.lower()} password: "):
-            raise RuntimeError(f"{label} passwords do not match")
+        if users:
+            raise RuntimeError(f"Generated user {name} already exists; retry the run")
+        password = secrets.token_urlsafe(32)
         roles = [request(f"{kc}/admin/realms/hypershell/roles/{role}", token=token)
                  for role in required_roles]
     return {"name": name, "password": password, "user": users[0] if users else None, "roles": roles}
