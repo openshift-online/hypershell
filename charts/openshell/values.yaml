@@ -73,6 +73,13 @@ supervisor:
     digest: ""
   # -- Shared supervisor listener IP. Use `::` for IPv6.
   listenAddress: 0.0.0.0
+  metrics:
+    # -- Enable the Prometheus listener on shared supervisor Pods.
+    enabled: false
+    # -- Pod port for the supervisor's Prometheus listener.
+    port: 9090
+  # -- Additional environment variables for shared supervisors, such as OPENSHELL_OTLP_METRICS_ENDPOINT. Entries can read from a Secret with valueFrom. The chart reserves OPENSHELL_METRICS_PORT and OPENSHELL_METRICS_BIND_ADDRESS.
+  extraEnv: []
   # -- Shared supervisor pool members, used only when gatewayConfig selects
   # supervisor_topology = "gateway". The gateway always coordinates the shared
   # supervisor as a high-availability pool: when a member fails or leaves,
