@@ -856,13 +856,13 @@ The tests SHALL also check that the options have no ancestor with `aria-hidden="
 
 #### Scenario: WEB-UIEX-09.04 -- Status options are skipped and unavailable options are announced
 
-- GIVEN the finder lists `payments-ci` (disabled) and `release-pipeline` (ready), followed by a status option that says more accounts match
-- WHEN the user presses ArrowDown
+- GIVEN the finder lists `release-pipeline` (ready), `payments-ci` (disabled), and `docs-preview-bot` (provisioning), followed by a status option that says more accounts match
+- WHEN the user presses ArrowDown twice
 - THEN `payments-ci` SHALL be focused and announced as disabled with its unavailable reason
 - WHEN the user presses Enter
 - THEN no account SHALL be selected and the menu SHALL stay open
 - WHEN the user presses ArrowDown twice
-- THEN focus SHALL move to `release-pipeline` and then back to `payments-ci`, and SHALL skip the status option
+- THEN focus SHALL move to `docs-preview-bot` and then back to `release-pipeline`, and SHALL skip the status option
 
 #### Scenario: WEB-UIEX-09.05 -- No option can get focus while results load
 

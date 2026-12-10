@@ -443,7 +443,7 @@ The console SHALL NOT derive a PlatformServiceAccount ID from a client ID, for e
 #### Scenario: WEB-ACC-12.07 -- Find and select an account with the keyboard
 
 - GIVEN the caller owns `release-pipeline` (ready) and `payments-ci` (disabled), and neither has access to gw-1
-- WHEN the caller types `p` in the finder and the dialog renders again with the results
+- WHEN the caller types in the finder, the finder lists both accounts, and the dialog renders again
 - THEN both accounts SHALL be exposed to assistive technologies as options
 - WHEN the caller presses ArrowDown until `payments-ci` is focused and presses Enter
 - THEN `payments-ci` SHALL be announced as disabled with its unavailable reason, and SHALL NOT be selected
