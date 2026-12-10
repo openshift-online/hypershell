@@ -122,8 +122,8 @@ erDiagram
         string url
         string provider
         string secret_source_id FK "nullable; raises the anonymous rate limit only"
-        string default_branch
-        string import_path
+        string default_branch "set at create only"
+        string import_path "set at create only"
         string status
         string registrant "username of the creator; read-only"
         string forge_repository_id "recorded once at create; read-only"
@@ -140,6 +140,7 @@ erDiagram
         string verified_commit_sha
         int pull_request_number "nullable"
         string pull_request_url "nullable"
+        time verification_requested_at "nullable; last accepted verification request"
         time created_at
         time updated_at
         time deleted_at
@@ -1275,8 +1276,8 @@ Fields that a client sets:
 | `url` | string | Git remote URL of a public repository (e.g. `https://github.com/openshift-online/hypershell`). Set at create only |
 | `provider` | string | Forge type: `github` (extensible). Set at create only |
 | `secret_source_id` | string (FK, OPTIONAL) | OPTIONAL reference to a `SecretSource` whose credential the `RepositoryReconciler` sends when it reads the repository. It only raises the anonymous forge rate limit: it does not make a private repository acceptable (PLAT-DATA-37). For a GitHub `Repository` the referenced material is the GitHub App PEM (plus `app_id` / `installation_id`), not a static installation token; the `RepositoryReconciler` mints the short-lived installation token from the PEM (see [`agent-secret-late-binding.spec.md`](./agent-secret-late-binding.spec.md), "GitHub App Credentials via app-installation-token"). The abstract secret model keeps material in a backend, not in the database |
-| `default_branch` | string | Branch that the transitional grace import reads (`data-model.transitional.spec.md`, PLAT-DATT-01). It does not select the content of a `Verified` `Repository` (see "Import source" below) |
-| `import_path` | string | Directory that the transitional grace import reads (default `.hypershell`). It does not select the content of a `Verified` `Repository` (see below) |
+| `default_branch` | string | Branch that the transitional grace import reads (`data-model.transitional.spec.md`, PLAT-DATT-01). It does not select the content of a `Verified` `Repository` (see "Import source" below). Set at create only |
+| `import_path` | string | Directory that the transitional grace import reads (default `.hypershell`). It does not select the content of a `Verified` `Repository` (see below). Set at create only |
 
 Read-only fields:
 
@@ -1284,12 +1285,22 @@ Read-only fields:
 |---|---|---|
 | `status` | string | Import health, including each `PlatformServiceAccount` import refusal (PLAT-PSA-27, "Status format"). Only the `RepositoryReconciler` writes it, through the status-only write of SEC-RBAC-38; no REST request sets it |
 | `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | string | The forge identity and metadata (PLAT-DATA-37) |
-| `registrant`, `owners`, `verification_state`, `verification_reason`, `challenge_id`, `challenge`, `instance_url`, `pending_expires_at`, `verified_at`, `verified_commit_sha`, `pull_request`, `import_allowed` | see PLAT-DATA-38 | The verification state, the proof, and its owners |
+| `registrant`, `owners`, `verification_state`, `verification_reason`, `challenge_id`, `challenge`, `instance_url`, `pending_expires_at`, `verified_at`, `verified_commit_sha`, `pull_request`, `import_allowed`, `verification_requested_at` | see PLAT-DATA-38 and PLAT-DATA-43 | The verification state, the proof, its owners, and the last verification request |
 
 The API server SHALL take each read-only field only from its own source (the forge
-response, the observation report of PLAT-DATA-40, or the import status write). It
-SHALL ignore a client value of a read-only field in a REST create, and a REST `PATCH`
-SHALL change only `secret_source_id`, `default_branch`, and `import_path`.
+response, the observation report of PLAT-DATA-40, the verification request of
+PLAT-DATA-43, or the import status write). It SHALL ignore a client value of a
+read-only field in a REST create and in a REST `PATCH`.
+
+**Writable after create.** `secret_source_id` SHALL be the only field that a REST
+`PATCH` changes. `name`, `url`, `provider`, `default_branch`, and `import_path` are set
+at create only. A `PATCH` that sets one of them to a value other than the stored value
+SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:`
+and names the field, and SHALL change nothing. A `PATCH` that sends the stored value of
+such a field SHALL be accepted and SHALL leave that field unchanged, as for a locked
+`Gateway` field (PLAT-DATA-23). `default_branch` and `import_path` have an effect only
+during the transitional grace import (PLAT-DATT-01), so no change after create is
+needed.
 
 `provider` SHALL be validated against the supported provider set. `secret_source_id`
 is OPTIONAL. When `secret_source_id` is set it SHALL reference an existing
@@ -1425,6 +1436,14 @@ because every `Repository` names a public repository.
 - WHEN user-m creates a `Repository` with `url` `https://github.com/acme/app`
 - THEN the API server SHALL create the `Pending` `Repository` R2 with its own `challenge_id` and `challenge`
 - AND R1 SHALL be unchanged
+
+#### Scenario: PLAT-DATA-10.10 -- Only the credential reference changes after create
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, `default_branch` `main`, and `import_path` `.hypershell`
+- WHEN maint-1 sends a `PATCH` for R1 that sets `default_branch` to `release-1`, or `import_path` to `deploy`
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:` and names the field
+- AND R1 SHALL be unchanged
+- AND a `PATCH` by maint-1 that sets `secret_source_id` to an existing `SecretSource` and sends `default_branch` `main` SHALL succeed and change only `secret_source_id`
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the
@@ -1572,6 +1591,23 @@ and contains no token.
 - WHEN a caller creates a `Repository`
 - THEN the API server SHALL return `503 Service Unavailable` whose `reason` starts with `repository_registration_unavailable:`
 - AND no `Repository` SHALL be created
+- AND list, get, `PATCH`, and delete requests for existing registrations SHALL behave as when the setting is set
+
+#### Scenario: PLAT-DATA-37.09 -- An invalid setting stops the API server at start
+
+- GIVEN `HYPERSHELL_INSTANCE_URL` is an `http` URL, an `https` URL with user information, or a value with no scheme, or `HYPERSHELL_GITHUB_API_BASE` is a value that is not an absolute `https` or `http` URL
+- WHEN the API server starts
+- THEN it SHALL exit with an error that names the invalid setting
+- AND it SHALL serve no request
+
+#### Scenario: PLAT-DATA-37.10 -- An unreadable token file falls back to an anonymous request
+
+- GIVEN `HYPERSHELL_GITHUB_TOKEN_FILE` names a file that does not exist or cannot be read, and `acme/app` is public
+- WHEN a caller creates a `Repository` for `https://github.com/acme/app`
+- THEN the API server SHALL send the forge request with no `Authorization` header
+- AND it SHALL return `201 Created`
+- AND it SHALL record a warning that names `HYPERSHELL_GITHUB_TOKEN_FILE` and contains no token
+- AND when the file later holds a token, the next forge request SHALL send that token
 
 ### Requirement: PLAT-DATA-38 -- Repository Verification States
 
@@ -1642,21 +1678,22 @@ report `Expired` for such a registration. The API server SHALL store `Expired`, 
 emit the `Repository` update event, at most 10 minutes after `pending_expires_at`.
 
 **Owners.** At each matching observation the API server SHALL set `owners` to the
-`owners` of the matching entry (PLAT-DATA-39). An `Unverified` registration SHALL keep
+valid owners of the matching entry, in the order of the file (PLAT-DATA-39, "Owner
+validation"). An `Unverified` registration SHALL keep
 the owners of its last matching observation. The registrant SHALL get no right from
 the registration unless the entry lists the registrant. The rights of the owners and
 of the registrant are in PLAT-DATA-41.
 
 **Verification fields.** The REST and gRPC representations of a `Repository` SHALL
 carry these read-only fields. Only the API server writes them, from a create, an
-observation report, or the expiry:
+observation report, a verification request (PLAT-DATA-43), or the expiry:
 
 | Field | Type | Rule |
 | --- | --- | --- |
 | `registrant` | string | The username of the user who created the registration |
-| `owners` | list of strings | The owners of the last matching entry; empty until the first move to `Verified` |
+| `owners` | list of strings | The valid owners of the last matching entry (PLAT-DATA-39); empty until the first move to `Verified` |
 | `verification_state` | string | A state of the table above |
-| `verification_reason` | string | One of `AwaitingProof`, `Verified`, `RegistrationFileMissing`, `InvalidRegistrationFile`, `RegistrationEntryMismatch`, `RepositoryNotFound`, `RepositoryNotPublic`, `RepositoryOwnerChanged`, `RepositoryAlreadyVerified`, `Superseded`, or `Expired` |
+| `verification_reason` | string | One of `AwaitingProof`, `Verified`, `RegistrationFileMissing`, `InvalidRegistrationFile`, `RegistrationEntryMismatch`, `RepositoryNotFound`, `RepositoryNotPublic`, `RepositoryOwnerChanged`, `NoValidOwner`, `RepositoryAlreadyVerified`, `Superseded`, or `Expired` |
 | `challenge_id` | string | Public. See "Create" |
 | `challenge` | string | Secret. Only in the REST representation, and only for the callers of PLAT-DATA-41. No gRPC message carries it, except the raw file that the control plane reports in `registration_file` (PLAT-DATA-40) |
 | `instance_url` | string | The current normalized value of `HYPERSHELL_INSTANCE_URL`, which a matching entry names (PLAT-DATA-39). It is not stored: a change of the setting applies to every registration. Empty when the setting is unset |
@@ -1665,6 +1702,7 @@ observation report, or the expiry:
 | `verified_commit_sha` | string | The commit of the last matching observation; empty before the first one |
 | `pull_request` | object, nullable | `number` and `url` of an open pull request that the last observation found for `challenge_id` (PLAT-DATA-40). `null` in the state `Verified` |
 | `import_allowed` | boolean | `true` when `verification_state` is `Verified`, and otherwise `false`, except as `data-model.transitional.spec.md` (PLAT-DATT-01) defines |
+| `verification_requested_at` | timestamp, nullable | The time of the last accepted verification request (PLAT-DATA-43); `null` before the first one |
 
 **Import gating.** The `RepositoryReconciler` SHALL import nothing from a `Repository`
 whose `import_allowed` is `false`, and the API server SHALL refuse its import create
@@ -1786,6 +1824,23 @@ more than one entry matches, the API server SHALL use the first one. A valid fil
 with no matching entry gives the reason `RegistrationEntryMismatch`, and an invalid
 file gives the reason `InvalidRegistrationFile` (PLAT-DATA-40).
 
+**Owner validation.** The API server SHALL check each `owners` username of the
+matching entry as an imported `PlatformServiceAccount` owner is checked
+(`platform-service-accounts.spec.md`, PLAT-PSA-27, refusal 3):
+
+- a username of the account user of any PlatformServiceAccount (PLAT-PSA-22, step 1)
+  is not a valid owner;
+- a username that the Keycloak realm directory does not have (PLAT-PSA-22, step 2) is
+  not a valid owner.
+
+The API server SHALL ignore each owner that is not valid, and SHALL keep the valid
+owners in the order of the file. The check SHALL create no HyperShell user record.
+When no owner of the matching entry is valid, the entry verifies nothing, and the
+observation is non-matching with the reason `NoValidOwner` (PLAT-DATA-40). When the
+realm directory is not available, the API server SHALL refuse the observation report
+with `Unavailable` and SHALL change nothing, so that a directory outage does not
+change any verification state.
+
 #### Scenario: PLAT-DATA-39.01 -- An entry for another instance does not verify
 
 - GIVEN the `Pending` `Repository` R1 on the instance `https://api.hyp0.infra.hypershell.app`
@@ -1809,6 +1864,27 @@ file gives the reason `InvalidRegistrationFile` (PLAT-DATA-40).
 - GIVEN a registration file with one entry for `https://api.hyp0.infra.hypershell.app` and one entry for `https://api.hyp1.infra.hypershell.app`, each with the challenge of the registration on that instance
 - WHEN the control plane of each instance reports the file to its API server
 - THEN the registration SHALL be `Verified` on both instances, each with the owners of its own entry
+
+#### Scenario: PLAT-DATA-39.05 -- An owner that cannot own is ignored
+
+- GIVEN the `Pending` `Repository` R1, the realm users `maint-1` and `maint-2`, no realm user `ghost`, and the PlatformServiceAccount user `service-account-hs-psa-bot`
+- WHEN the control plane reports a registration file whose matching entry for R1 has `owners` `[ghost, maint-1, service-account-hs-psa-bot, maint-2]`
+- THEN R1 SHALL be `Verified` with `owners` `[maint-1, maint-2]`
+- AND no HyperShell user record SHALL be created for `ghost`
+
+#### Scenario: PLAT-DATA-39.06 -- An entry with no valid owner does not verify
+
+- GIVEN the `Pending` `Repository` R1, and the `Verified` `Repository` R2 with `owners` `[maint-1]`
+- WHEN the control plane reports, for each one, a registration file whose matching entry has only owners that are not in the realm directory or that are PlatformServiceAccount users
+- THEN R1 SHALL stay `Pending` with `verification_reason` `NoValidOwner`
+- AND R2 SHALL be `Unverified` with `verification_reason` `NoValidOwner`, keep `owners` `[maint-1]`, and have `import_allowed` `false`
+
+#### Scenario: PLAT-DATA-39.07 -- A directory outage changes nothing
+
+- GIVEN the `Pending` `Repository` R1, and the Keycloak realm directory is not available
+- WHEN the control plane reports a registration file with a matching entry for R1
+- THEN the report SHALL return `Unavailable`
+- AND R1 SHALL be unchanged, and no event SHALL be emitted
 
 ### Requirement: PLAT-DATA-40 -- Repository Observation Report
 
@@ -1857,7 +1933,9 @@ first row that holds:
 | 8 | `registration_file` is absent | Non-matching, reason `RegistrationFileMissing` |
 | 9 | The file is invalid (PLAT-DATA-39) | Non-matching, reason `InvalidRegistrationFile` |
 | 10 | No entry matches (PLAT-DATA-39) | Non-matching, reason `RegistrationEntryMismatch` |
-| 11 | An entry matches | Matching |
+| 11 | The realm directory is not available for the owner validation (PLAT-DATA-39) | `Unavailable`. No change. |
+| 12 | An entry matches, and none of its owners is valid (PLAT-DATA-39, "Owner validation") | Non-matching, reason `NoValidOwner` |
+| 13 | An entry matches, and at least one of its owners is valid | Matching |
 
 The API server SHALL then apply the transition of PLAT-DATA-38 for a matching or a
 non-matching observation. For a report with `result` `FOUND`, it SHALL also store
@@ -1916,20 +1994,27 @@ attribute.
 
 ### Requirement: PLAT-DATA-41 -- Repository Access
 
-The REST API SHALL authorize `Repository` requests as follows, after the
-`gateway:creator` or `platform:admin` gate of SEC-RBAC-19:
+The REST API SHALL authorize `Repository` requests as follows:
 
-| Operation | Allowed callers |
-| --- | --- |
-| List, get | Every caller that passes the gate |
-| Create | Every caller that passes the gate. The caller becomes the `registrant`. |
-| `PATCH` | An owner of the registration, or a `platform:admin` |
-| Delete | An owner of the registration, or a `platform:admin`. The `registrant` MAY also delete a registration that has no owners (a `Pending`, `Superseded`, or `Expired` registration that never verified). |
+| Operation | `gateway:creator` or `platform:admin` gate of SEC-RBAC-19 | Allowed callers |
+| --- | --- | --- |
+| List, get | Yes | Every caller that passes the gate |
+| Create | Yes | Every caller that passes the gate. The caller becomes the `registrant`. |
+| `PATCH` | Yes | An owner of the registration, or a `platform:admin`. The `PATCH` changes only `secret_source_id` (PLAT-DATA-10, "Writable after create"). |
+| Verification request (PLAT-DATA-43) | Yes | An owner of the registration, the `registrant`, or a `platform:admin` |
+| Delete | No | An owner of the registration, or a `platform:admin`. The `registrant` MAY also delete a registration that has no owners (a `Pending`, `Superseded`, or `Expired` registration that never verified). |
 
 A caller that the table does not allow SHALL get `403 Forbidden`, and the request
 SHALL change nothing. A user is an owner when the user's username is in `owners`
 (PLAT-DATA-38). Other changes to a registration come from the repository, through its
 registration file.
+
+**Delete without `gateway:creator`.** A delete SHALL NOT require `gateway:creator`.
+The owners come from the registration file, not from HyperShell roles, so an owner who
+does not hold `gateway:creator` can still remove the registration of the repository.
+The delete keeps every other check: the caller is authenticated, the table above
+allows the caller, and the delete refusal of PLAT-DATA-10 (a referencing
+`AgentRuntime`) applies. Every other `Repository` request keeps the SEC-RBAC-19 gate.
 
 A `platform:admin` keeps owner-equivalent rights on a registration, as on a gateway
 (`gateway-access-management.spec.md`, GTW-ACC-08), so that an operator can remove an
@@ -1963,6 +2048,89 @@ message, a metric label, or a trace attribute.
 - WHEN user-a deletes R1
 - THEN the API server SHALL delete R1
 - AND a delete of R1 by user-b SHALL return `403 Forbidden`
+
+#### Scenario: PLAT-DATA-41.04 -- An owner without gateway:creator deletes the registration
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, and maint-1 holds neither `gateway:creator` nor `platform:admin`
+- WHEN maint-1 sends a `PATCH` or a verification request for R1
+- THEN the API server SHALL return `403 Forbidden` and R1 SHALL be unchanged
+- AND a delete of R1 by user-c, who holds no role and is not an owner, SHALL return `403 Forbidden`
+- AND a delete of R1 by maint-1 SHALL succeed
+
+#### Scenario: PLAT-DATA-41.05 -- A platform:admin has owner-equal rights
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, and user-p holds `platform:admin` and is not in `owners`
+- WHEN user-p sends a `PATCH` for R1 that sets `secret_source_id`, sends a verification request for R1, and then deletes R1
+- THEN each request SHALL succeed
+- AND no response to user-p SHALL carry `challenge`
+
+### Requirement: PLAT-DATA-43 -- Repository Verification Request
+
+A commit to a repository makes no `Repository` event, so without a request the first
+verification after a maintainer commits the registration file waits for the hourly
+drift re-check of the control plane (`control-plane.spec.md`, CTRL-CORE-06). The REST
+API SHALL therefore accept a request to verify a registration now:
+`POST /api/hypershell/ext/repositories/{id}/verify`, with an empty body or `{}`.
+
+**Authorization.** The callers of PLAT-DATA-41 ("Verification request") MAY send it:
+an owner of the registration, its `registrant`, or a `platform:admin`, each after the
+SEC-RBAC-19 gate. Any other caller SHALL get `403 Forbidden`, and an unknown `id`
+SHALL get `404 Not Found`.
+
+**Outcome.** The API server SHALL check an authorized request in this order and stop
+at the first row that holds:
+
+| Step | Condition | Response |
+| --- | --- | --- |
+| 1 | The body is not empty and is not `{}` | `400 Bad Request` |
+| 2 | The registration is `Superseded` or `Expired`, or is `Pending` after `pending_expires_at` | `409 Conflict` whose `reason` starts with `repository_registration_closed:` |
+| 3 | `HYPERSHELL_INSTANCE_URL` is unset | `503 Service Unavailable` whose `reason` starts with `repository_registration_unavailable:` |
+| 4 | `verification_requested_at` is less than 60 seconds ago | `429 Too Many Requests` whose `reason` starts with `repository_verify_rate_limited:`, with a `Retry-After` header that gives the whole seconds until 60 seconds after `verification_requested_at` |
+| 5 | Otherwise | `202 Accepted` with the `Repository` representation (PLAT-DATA-41, "Challenge visibility") |
+
+For step 5 the API server SHALL set `verification_requested_at` to the current time
+and emit one `Repository` update event (PLAT-DATA-38, "Events"). It SHALL make the
+check of step 4 and the write in one atomic step, so that concurrent requests for one
+`Repository` give at most one `202 Accepted` in 60 seconds. A refused request SHALL
+change nothing. The limit applies to the `Repository`, whatever the caller, so that the
+requests for one registration cause at most one verification read each minute.
+
+The request changes no verification state. The control plane makes a verification
+read when the update event arrives, and reports it (PLAT-DATA-40; `control-plane.spec.md`,
+CTRL-CORE-06, "Verification requests"). The client reads the result from the
+`Repository`. The request is accepted in the states `Pending`, `Verified`, and
+`Unverified`, so that a registration can also be checked again after a change of the
+registration file.
+
+#### Scenario: PLAT-DATA-43.01 -- An owner requests a verification
+
+- GIVEN the `Pending` `Repository` R1 with `registrant` `user-a`, and `verification_requested_at` `null`
+- WHEN user-a sends `POST /api/hypershell/ext/repositories/{R1}/verify`
+- THEN the API server SHALL return `202 Accepted` with R1, whose `verification_requested_at` is the time of the request
+- AND R1 SHALL still be `Pending`
+- AND one `Repository` update event SHALL be emitted
+
+#### Scenario: PLAT-DATA-43.02 -- A second request within a minute is refused
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1, maint-2]`, and maint-1 sent an accepted verification request 20 seconds ago
+- WHEN maint-2 sends a verification request for R1
+- THEN the API server SHALL return `429 Too Many Requests` whose `reason` starts with `repository_verify_rate_limited:`, with `Retry-After` `40`
+- AND `verification_requested_at` SHALL be unchanged, and no event SHALL be emitted
+- AND a request by maint-2 61 seconds after the accepted request SHALL return `202 Accepted`
+
+#### Scenario: PLAT-DATA-43.03 -- Other callers cannot request a verification
+
+- GIVEN the `Pending` `Repository` R1 with `registrant` `user-a` and no owners
+- WHEN user-b, a `gateway:creator`, sends a verification request for R1
+- THEN the API server SHALL return `403 Forbidden` and R1 SHALL be unchanged
+- AND a verification request by a `platform:admin` SHALL return `202 Accepted`
+
+#### Scenario: PLAT-DATA-43.04 -- A closed registration cannot be verified
+
+- GIVEN the `Superseded` `Repository` R1 and the `Expired` `Repository` R2, each with `registrant` `user-a`
+- WHEN user-a sends a verification request for R1 or R2
+- THEN the API server SHALL return `409 Conflict` whose `reason` starts with `repository_registration_closed:`
+- AND neither registration SHALL change
 
 ---
 
@@ -2066,8 +2234,8 @@ the control plane SHALL:
    perform a git clone or checkout and SHALL NOT create any on-disk working copy.
    A `PlatformServiceAccount` in that subtree is imported only when the subtree is
    the `.hypershell` root of the forge-reported default branch (PLAT-DATA-10,
-   "Default branch and root for PlatformServiceAccounts"; PLAT-PSA-27, refusal 7).
-3. Render the Kustomize root at `import_path` IN MEMORY through the shared kustomize
+   "Import source"; PLAT-PSA-27, refusal 7).
+3. Render the fetched Kustomize root IN MEMORY through the shared kustomize
    library: the exported `Build` of the `pkg/kustomize` package that lives in
    `components/cli` and is consumed by exactly two callers, `hsctl` and the control
    plane's `RepositoryReconciler`. The render
@@ -3201,7 +3369,8 @@ Sort and search SHALL use the same display name. A gateway list sorted by `creat
 | GET/POST | `/secret_sources` | List/Create |
 | GET/PATCH/DELETE | `/secret_sources/{id}` | Get/Update/Delete |
 | GET/POST | `/repositories` | List/Create |
-| GET/PATCH/DELETE | `/repositories/{id}` | Get/Update/Delete |
+| GET/PATCH/DELETE | `/repositories/{id}` | Get/Update (`secret_source_id` only)/Delete (no `gateway:creator` needed, PLAT-DATA-41) |
+| POST | `/repositories/{id}/verify` | Request a verification now, at most once per minute for each `Repository` (PLAT-DATA-43) |
 | GET/POST | `/ci_providers` | List/Create |
 | GET/PATCH/DELETE | `/ci_providers/{id}` | Get/Update/Delete |
 | GET/POST | `/ci_trusts` | List/Create |
@@ -3286,8 +3455,8 @@ The gateway access facade is a gateway-scoped, enriched projection over the `rol
 |---|---|---|
 | `GET /api/hypershell/ext/repositories` | `hsctl list repositories` | 🔲 planned |
 | `GET /api/hypershell/ext/repositories/{id}` | `hsctl get repository <id>` | 🔲 planned |
-| `POST /api/hypershell/ext/repositories` | `hsctl create repository --name <n> --url <url> --provider <p> --secret-source-id <s> [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
-| `PATCH /api/hypershell/ext/repositories/{id}` | `hsctl update repository <id> [--secret-source-id <s>] [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
+| `POST /api/hypershell/ext/repositories` | `hsctl create repository --name <n> --url <url> --provider <p> [--secret-source-id <s>] [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
+| `PATCH /api/hypershell/ext/repositories/{id}` | `hsctl update repository <id> --secret-source-id <s>` | 🔲 planned |
 | `DELETE /api/hypershell/ext/repositories/{id}` | `hsctl delete repository <id>` | 🔲 planned |
 
 The Extension kind resource commands above (including `hsctl list repositories`
@@ -3517,8 +3686,10 @@ hsctl create gateway --name api-gateway --placement-selector provider/aws
 | Repository credential via OPTIONAL SecretSource FK | Reuses the existing abstract secret store model (Vault/AWS/Kubernetes) and the control plane's read-only store access, keeping provider material out of the database and consistent with every other credential in the platform. For a GitHub `Repository` the stored material is the durable App PEM; the `RepositoryReconciler` mints the short-lived installation token from it rather than storing a static token. The FK is OPTIONAL: a public repository needs no credential and is read anonymously, so requiring a `secret_source_id` would block registering a public repository. `SecretSource` ownership stays with `AgentRuntime` (a `Repository`-scoped `SecretSource` would have no cluster to late-bind a Vault to), so the public case is solved by making the `Repository` credential optional, not by loosening `SecretSource`. The credential only raises the anonymous rate limit, because HyperShell supports public repositories only (PLAT-DATA-37). |
 | Public repositories only, with a recorded forge identity | Verification and import read the repository anonymously, so only a public repository can prove control of its registration without a HyperShell credential on the forge. A private repository would need a read-only HyperShell forge App, which is deferred. The forge identity (`forge_repository_id`, `forge_owner_id`) is recorded once, when the API server accepts the `Repository`, because a repository or organization name can be freed and taken by another user. CI trust and imported accounts take the IDs from their `Repository`, so no other write reads the forge (PLAT-DATA-37). |
 | Registration is proved by a challenge file on the default branch | `Repository` registration is the anchor of all CI trust (PLAT-DATA-42), so the registrant alone cannot be enough. Any `gateway:creator` can start a registration, and only a user who can change the repository's default branch can verify it. URL uniqueness applies only among `Verified` registrations, so a squatter's `Pending` registration blocks nobody and expires after 14 days. The owners come from the file, not from the registrant. A lost proof stops the import but prunes nothing, so a mistaken edit does not delete resources (PLAT-DATA-38, PLAT-DATA-39). |
+| Owners from the file are validated; only the credential reference changes after create | The owners of a registration get rights on it (PLAT-DATA-41), so an owner SHALL be a person in the realm directory and not a PlatformServiceAccount user, as for an imported account (PLAT-PSA-27). An entry with no valid owner verifies nothing (`NoValidOwner`). `default_branch` and `import_path` select content only during the transitional grace import, so they are set at create only; owners `PATCH` only `secret_source_id`. A delete needs no `gateway:creator`, because the owners come from the repository, not from HyperShell roles (PLAT-DATA-10, PLAT-DATA-39, PLAT-DATA-41). |
+| A verification request instead of a shorter drift re-check | A commit makes no `Repository` event, and a shorter re-check of every registration would use up the anonymous forge rate limit. A request that the owners or the registrant send, at most once per minute for each `Repository`, gives a fast first verification at a bounded forge cost (PLAT-DATA-43). |
 | The control plane reads; the API server decides | The control plane has the forge access and reads the registration file, and the API server owns the state machine, the challenge, and the uniqueness transaction. The control plane reports what it read (PLAT-DATA-40), and the API server matches the entry and applies the transition. Thus the challenge goes only to the registrant and the owners, and the state machine has one owner that API server tests cover. |
 | AgentRuntime.selector as a label list (match-any) | Declarative repository scanning needs no repository script. A simple label list is enough to express "scan these items" (e.g. `agent/reviewable`); an item matching any label yields one sandbox from the runtime's SandboxTemplate. Requires `repository_id`. |
 | Declarative `.hypershell` import over script invocation | Rendering declared Kustomize YAML into the API is safer and more predictable than executing scripts found in an arbitrary repo. Imported resources are owned and pruned by the Repository (reconcile, don't create-or-skip). |
-| `.hypershell` import hosted by the control plane, not the api-server | The import must read each `Repository`'s `secret_source_id` credential and read the `import_path` subtree over the GitHub API. The control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub App credential; the api-server has no store read access and reads no repository content (it reads only the public repository metadata of PLAT-DATA-37). Hosting the import in the control plane places it where the credential read and repository access already live and removes the in-process-secret-resolution blocker. The import is the single bounded control-plane path that writes API desired state (over the gRPC write path, `Repository`-scoped), scoped to create/update/prune of `Repository`-owned ext resources. The api-server's only secret role is a write-only POST endpoint that stores the submitted value in the secret store and its reference (a `SecretSource`) in the database. |
-| Import reads the subtree over the GitHub API and renders in-memory; one shared kustomize library | The control-plane runtime image ships no `git` / `kustomize` / `hsctl` binary and no writable disk, so the `RepositoryReconciler` reads only the `import_path` subtree over the GitHub API (no clone, no checkout, no PVC) and renders it in memory. Rendering SHALL use the shared `pkg/kustomize` `Build` in `components/cli` (desired state, to be built), consumed by exactly two callers, `hsctl` and the `RepositoryReconciler`, so there is exactly one kustomize implementation and CLI and server render identically. The `GatewayReconciler` is not a consumer: it renders the gateway workload through Helm. `hsctl apply -k` is refactored off its external-`kustomize`-binary shell-out onto this same package. The accepted trade-off is admitting the kustomize Go library (a library, not a binary or `Job`) into the control-plane module - a deliberate reversal of the earlier "no kustomize in control plane" decision. |
+| `.hypershell` import hosted by the control plane, not the api-server | The import must read each `Repository`'s `secret_source_id` credential and read the `.hypershell` root over the GitHub API. The control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub App credential; the api-server has no store read access and reads no repository content (it reads only the public repository metadata of PLAT-DATA-37). Hosting the import in the control plane places it where the credential read and repository access already live and removes the in-process-secret-resolution blocker. The import is the single bounded control-plane path that writes API desired state (over the gRPC write path, `Repository`-scoped), scoped to create/update/prune of `Repository`-owned ext resources. The api-server's only secret role is a write-only POST endpoint that stores the submitted value in the secret store and its reference (a `SecretSource`) in the database. |
+| Import reads the subtree over the GitHub API and renders in-memory; one shared kustomize library | The control-plane runtime image ships no `git` / `kustomize` / `hsctl` binary and no writable disk, so the `RepositoryReconciler` reads only the `.hypershell` root over the GitHub API (no clone, no checkout, no PVC) and renders it in memory. Rendering SHALL use the shared `pkg/kustomize` `Build` in `components/cli` (desired state, to be built), consumed by exactly two callers, `hsctl` and the `RepositoryReconciler`, so there is exactly one kustomize implementation and CLI and server render identically. The `GatewayReconciler` is not a consumer: it renders the gateway workload through Helm. `hsctl apply -k` is refactored off its external-`kustomize`-binary shell-out onto this same package. The accepted trade-off is admitting the kustomize Go library (a library, not a binary or `Job`) into the control-plane module - a deliberate reversal of the earlier "no kustomize in control plane" decision. |

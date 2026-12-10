@@ -489,8 +489,8 @@ state to be built. The import SHALL NOT be hosted by the API server: the API ser
 has no read access to the secret store and reads no repository content (it reads
 only the public repository metadata of `data-model.spec.md` PLAT-DATA-37), whereas the
 control plane holds read-only access to the secret store (through its
-`pkg/secretstore` client) and the platform GitHub App credential used to read the
-`import_path` subtree over the GitHub API.
+`pkg/secretstore` client) and the platform GitHub credential that raises the forge
+rate limit when it reads the `.hypershell` root over the GitHub API.
 
 The `RepositoryReconciler`'s job is bounded to the import: it reads the declared
 subtree, renders it, and upserts the ext resources it finds - the canonical set of
@@ -509,26 +509,38 @@ be idempotent so repeated runs over unchanged repository state are side-effect f
 
 - **Event-driven (primary).** The control plane SHALL open a `WatchRepositories`
   gRPC stream (the RPC already exists on `RepositoryService`) and SHALL reconcile a
-  `Repository` as soon as a create or update event for it arrives, so a newly
-  registered or changed `Repository` is imported in real time instead of waiting for
-  the next periodic pass. This stream SHALL reuse the same reconnect-with-backoff,
+  `Repository` as soon as a create or update event for it arrives, instead of waiting
+  for the next periodic pass. This stream SHALL reuse the same reconnect-with-backoff,
   HTTP/2 keepalive, idle-watchdog, and seed-on-reconnect machinery as the other
   watch streams ("gRPC Watch Streams", "Watch Stream Liveness"), and every RPC SHALL
-  carry the control plane's OIDC bearer token as per-RPC credentials.
-  An update event SHALL force a full read, skipping the conditional fetch, only when it
-  changes a field that selects or reaches the content: `url`, `provider`,
-  `secret_source_id`, `default_branch`, or `import_path`. An update event that changes
-  no field other than `status` SHALL NOT force a full read. The reconciler SHALL handle
-  it as a periodic pass, with the conditional fetch. The import writes `status` itself
-  (PLAT-PSA-27), and that write changes no field that selects the content. A
-  `status` event therefore gets a full read only when the conditional fetch asks for
-  one, for example after a pass that ended with a report (PLAT-PSA-27,
-  "Re-evaluation"). When the reconciler has no record of the earlier field values of
-  the `Repository`, for example after a restart, it SHALL treat the event as a change.
+  carry the control plane's OIDC bearer token as per-RPC credentials. The reconciler
+  SHALL handle each event as follows:
+  - A create event, and an update event that changes `verification_requested_at`
+    ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-43), SHALL cause a
+    verification pass ("Verification reads" below) without the conditional fetch,
+    followed by the import when the gate allows it.
+  - An update event that changes `secret_source_id`, the only field that selects or
+    reaches the content and can change after create (PLAT-DATA-10, "Writable after
+    create"), SHALL force a full read, skipping the conditional fetch.
+  - An update event that changes no field other than `status` and the verification
+    fields of PLAT-DATA-38 (other than `verification_requested_at`) SHALL NOT force a
+    full read and SHALL NOT cause a verification read. The reconciler SHALL import
+    for it only when `import_allowed` is `true`, with the conditional fetch, and only
+    at the `verified_commit_sha` of the `Repository` (for the transitional grace
+    import, PLAT-DATT-01, at the head of `default_branch`), so that it never imports
+    a commit that no report verified. The import writes `status` itself
+    (PLAT-PSA-27), and the API server writes the verification fields from the
+    reconciler's own reports (PLAT-DATA-40), so
+    these events do not repeat the reads of the pass that caused them. A `status`
+    event therefore gets a full read only when the conditional fetch asks for one, for
+    example after a pass that ended with a report (PLAT-PSA-27, "Re-evaluation").
+  - When the reconciler has no record of the earlier field values of the
+    `Repository`, for example after a restart, it SHALL treat the event as a create
+    event.
 - **Periodic drift re-check (secondary).** The control plane SHALL additionally run
   a SLOW periodic pass that enumerates every registered `Repository` and reconciles
   each one, to catch UPSTREAM changes that produce no `Repository` event (a commit to
-  the watched branch does not emit a `Repository` event). This pass SHALL run at an
+  the repository does not emit a `Repository` event). This pass SHALL run at an
   HOURLY cadence, NOT the former short fixed interval: the short interval re-fetched
   the entire subtree every tick and exhausted the anonymous GitHub rate limit.
 
@@ -539,10 +551,11 @@ render SHALL happen in-process and in-memory.
 
 **Conditional upstream fetch.** Both the event-driven and the periodic paths SHALL
 make the upstream read CONDITIONAL. Before it re-fetches and re-renders the
-`import_path` subtree, the reconciler SHALL first determine whether the upstream
-subtree changed since its last successful import for that `Repository` - through an
-`If-None-Match`/ETag conditional request, or by comparing the watched branch head
-commit SHA against the SHA recorded at the last successful import. When nothing
+imported subtree (the `.hypershell` root of a `Verified` `Repository`, step 2 below),
+the reconciler SHALL first determine whether the upstream subtree changed since its
+last successful import for that `Repository` - through an `If-None-Match`/ETag
+conditional request, or by comparing the head commit SHA of the branch that the
+import reads against the SHA recorded at the last successful import. When nothing
 changed, the reconciler SHALL skip the heavy git-tree and per-file reads and the
 re-render, and SHALL make no API write. Only when the conditional check reports a
 change (or no prior import state exists for that `Repository`) SHALL the reconciler
@@ -572,12 +585,29 @@ registration file to the API server, which applies the verification state
 repository by its `forge_repository_id`, SHALL resolve the forge-reported default
 branch to one commit once, and SHALL read the registration file and the `.hypershell`
 root at that commit only. It SHALL import the content of that commit only when the
-report of the same commit made the `Repository` `Verified`, so that a proof removed at a
-commit stops the import of that commit and of every later one. For a `Repository` that
+API server's response to the report of the same commit shows the `Repository`
+`Verified`, so that a proof removed at a commit stops the import of that commit and of
+every later one. (During the transitional grace import, PLAT-DATT-01, the import
+instead follows the `import_allowed` of that response.) For a `Repository` that
 is not `Verified`, it SHALL also search the repository's open pull requests for
-`challenge_id` and report one that it finds. The forge reads are anonymous, or send the
-credential of step 1 below only to raise the rate limit; the result rules of
-PLAT-DATA-40 are the same with and without it.
+`challenge_id` and report one that it finds; for a `Verified` `Repository` it SHALL
+make no pull request search. The forge reads are anonymous, or send the credential of
+step 1 below only to raise the rate limit; the result rules of PLAT-DATA-40 are the
+same with and without it. When the forge cannot be read (a rate limit, a `5xx`, or a
+timeout), the control plane SHALL send no report for that pass and SHALL import
+nothing in it, so a forge outage changes no verification state; the next event or
+drift re-check tries again. When the API server refuses a report with `Unavailable`,
+the control plane SHALL import nothing in that pass. For a `Repository` in the
+state `Superseded` or `Expired` the control plane SHALL make no forge read.
+
+**Verification requests.** When an update event changes `verification_requested_at`
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-43), the control plane SHALL
+make a verification pass for that `Repository` at once: it SHALL read the repository
+and the registration file at the current default-branch commit, skip the conditional
+fetch, search the pull requests when the `Repository` is not `Verified`, report the
+result, and then import that commit when the report made the `Repository` `Verified`.
+The API server limits these requests to one each minute for each `Repository`, so the
+pass needs no limit of its own.
 
 For each `Repository` that passes the verification gate the control plane SHALL:
 
@@ -600,11 +630,16 @@ For each `Repository` that passes the verification gate the control plane SHALL:
    by skipping the heavy reads when nothing changed, and a configured platform GitHub
    token (`cfg.GitHubTokenFile`) raises the limit without a per-`Repository`
    `SecretSource`.
-2. Read ONLY the `import_path` subtree (default `.hypershell`, the Kustomize root)
-   through the GitHub API at the `Repository`'s `default_branch` (or the branch
-   otherwise specified), authenticating with the credential resolved in step 1 - the
-   per-`Repository` `secret_source_id` credential when one is configured, otherwise
-   the default platform GitHub App credential.
+2. Read ONLY the `.hypershell` root (the Kustomize root) of a `Verified`
+   `Repository` through the GitHub API, only at a commit that a report verified: the
+   commit of the verification report of the same pass when that report kept or made
+   the `Repository` `Verified`, and otherwise its `verified_commit_sha` ("Verification
+   reads" above), whatever `default_branch` and `import_path` say
+   ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-10, "Import source"). The
+   transitional grace import (`data-model.transitional.spec.md`, PLAT-DATT-01) instead
+   reads the `import_path` subtree at `default_branch`. Each read sends the credential
+   resolved in step 1 - the per-`Repository` `secret_source_id` credential when one is
+   configured, otherwise the platform GitHub credential, or none.
    The reconciler SHALL fetch only that subtree, NOT the whole repository, and
    SHALL NOT perform a git clone or checkout, SHALL NOT create a working directory,
    and SHALL NOT use any persistent disk or PVC. For `PlatformServiceAccount`
@@ -752,21 +787,22 @@ The authorization contract is specified in
 
 #### Scenario: CTRL-CORE-06.04 -- Import reads the credential from the store, not via ExternalSecret
 
-- GIVEN a private `Repository` whose `secret_source_id` references a stored git credential
-- WHEN the control-plane import reconciler needs to read the `import_path` subtree
-- THEN it SHALL read the credential value through its read-only `pkg/secretstore` client
+- GIVEN a `Verified` `Repository` of a public repository whose `secret_source_id` references a stored GitHub App credential
+- WHEN the control-plane import reconciler reads the `.hypershell` root
+- THEN it SHALL read the credential value through its read-only `pkg/secretstore` client and send the token only to raise the forge rate limit
 - AND it SHALL NOT create an `ExternalSecret` or rely on External Secrets Operator
+- AND the verification report and the import of that `Repository` SHALL have the same result as with no credential
 
 #### Scenario: CTRL-CORE-06.05 -- Public Repository is read anonymously with no SecretSource
 
-- GIVEN a public `Repository` with NO `secret_source_id` and no configured platform credential
-- WHEN the control-plane import reconciler needs to read the `import_path` subtree
+- GIVEN a `Verified` `Repository` with NO `secret_source_id` and no configured platform credential
+- WHEN the control-plane import reconciler reads the repository and its `.hypershell` root
 - THEN the credential resolver SHALL yield an empty token
 - AND the GitHub fetcher SHALL omit the `Authorization` header and read the subtree anonymously
 
 #### Scenario: CTRL-CORE-06.06 -- Import renders in memory through the shared kustomize library
 
-- GIVEN a `Repository` whose `import_path` subtree is a Kustomize root
+- GIVEN a `Verified` `Repository` whose `.hypershell` root is a Kustomize root
 - WHEN the control-plane import reconciler renders the declared resources
 - THEN it SHALL render in memory through the exported `Build` of `pkg/kustomize` (the package in `components/cli` shared with `hsctl`)
 - AND it SHALL NOT clone the repository, write to disk, invoke an external `kustomize` or `hsctl` binary, or dispatch a `Job`
@@ -786,16 +822,17 @@ The authorization contract is specified in
 - THEN the server SHALL set `repository_id` from the reconciled `Repository`
 - AND it SHALL ignore the client-supplied `repository_id`
 
-#### Scenario: CTRL-CORE-06.09 -- Newly registered Repository is imported from the watch stream
+#### Scenario: CTRL-CORE-06.09 -- Newly registered Repository is verified from the watch stream
 
 - GIVEN the control plane has an open `WatchRepositories` stream
-- WHEN a `Repository` is created (or its fields change) and the create/update event arrives on that stream
-- THEN the `RepositoryReconciler` SHALL reconcile that `Repository` without waiting for the next periodic drift pass
-- AND the import SHALL perform the conditional upstream fetch, read, render, and reconcile for that `Repository`
+- WHEN a `Repository` R1 is created, `Pending` with `import_allowed` `false`, and its create event arrives on that stream
+- THEN the `RepositoryReconciler` SHALL make a verification read of R1 and send `ReportRepositoryObservation` without waiting for the next periodic drift pass
+- AND when the response shows R1 still `Pending`, it SHALL import nothing from R1
+- AND when the response shows R1 `Verified`, it SHALL read, render, and reconcile the `.hypershell` root at the reported commit in the same pass
 
 #### Scenario: CTRL-CORE-06.10 -- Unchanged upstream subtree performs no heavy GitHub reads
 
-- GIVEN a `Repository` whose upstream `import_path` subtree is unchanged since the last successful import
+- GIVEN a `Verified` `Repository` whose upstream `.hypershell` root is unchanged since the last successful import
 - WHEN the periodic drift re-check (or a redundant watch event) reconciles that `Repository` again
 - THEN the reconciler SHALL determine no change through the conditional request (ETag not-modified) or an unchanged branch head commit SHA
 - AND it SHALL skip the git-tree and per-file reads and the re-render
@@ -803,9 +840,10 @@ The authorization contract is specified in
 
 #### Scenario: CTRL-CORE-06.11 -- Periodic drift re-check catches an upstream change with no Repository event
 
-- GIVEN a `Repository` whose watched branch receives a new commit that changes `.hypershell`, and no `Repository` record field changed
+- GIVEN a `Verified` `Repository` whose forge default branch receives a new commit that changes `.hypershell` and keeps the registration entry, and no `Repository` record field changed
 - WHEN the hourly drift re-check runs
-- THEN the conditional fetch SHALL report a change (new ETag or new branch head commit SHA)
+- THEN the reconciler SHALL report the new commit, and the response SHALL show the `Repository` `Verified` at that commit
+- AND the conditional fetch SHALL report a change (new ETag or new branch head commit SHA)
 - AND the reconciler SHALL read, render, and reconcile the changed subtree into the API
 
 #### Scenario: CTRL-CORE-06.12 -- Import reconciles a CITrust on a Repository-owned gateway
@@ -821,9 +859,55 @@ The authorization contract is specified in
 - GIVEN a `Repository` R1 whose `status` reports a refused `PlatformServiceAccount`
 - AND the cause of the refusal goes away, so the next pass imports the account, records a successful import, and sets the `status` of R1 to the empty string
 - WHEN the update event of that `status` write arrives on the `WatchRepositories` stream
-- THEN the reconciler SHALL NOT force a full read for that event
-- AND it SHALL handle the event as a periodic pass, whose conditional fetch reports no change, so it SHALL make no full read and no API write
-- AND an update event that changes the `default_branch` of R1 SHALL force a full read
+- THEN the reconciler SHALL NOT force a full read and SHALL make no verification read for that event
+- AND its conditional fetch at the `verified_commit_sha` of R1 reports no change, so it SHALL make no full read and no API write
+- AND an update event that changes the `secret_source_id` of R1 SHALL force a full read
+
+#### Scenario: CTRL-CORE-06.14 -- A verification pass reads one commit by repository ID
+
+- GIVEN the `Verified` `Repository` R1 with `forge_repository_id` `123` and `url` `https://github.com/acme/app`
+- WHEN a verification pass for R1 runs
+- THEN the control plane SHALL read the repository through `GET /repositories/123` and the `/repositories/123/...` endpoints, not through `acme/app`
+- AND it SHALL resolve the forge default branch to one commit C1, and read `.hypershell/registration.yaml` and the `.hypershell` root at C1 only
+- AND it SHALL send one `ReportRepositoryObservation` with `commit_sha` C1, and import C1 only when the response shows R1 `Verified`
+- AND a commit C2 that the branch reaches during the pass SHALL be neither reported nor imported in that pass
+
+#### Scenario: CTRL-CORE-06.15 -- A removed proof stops the import at that commit
+
+- GIVEN the `Verified` `Repository` R1, which imported commit C1
+- AND commit C2 of the forge default branch removes the entry of R1 from the registration file and adds a `Gateway` to `.hypershell`
+- WHEN a verification pass for R1 reports C2
+- THEN the response SHALL show R1 `Unverified` with `import_allowed` `false`
+- AND the control plane SHALL import nothing from C2, create no `Gateway`, and prune nothing that C1 imported
+- AND a later status or verification event of R1 SHALL import nothing while R1 is `Unverified`
+
+#### Scenario: CTRL-CORE-06.16 -- Pull requests are searched only before verification
+
+- GIVEN the `Pending` `Repository` R1 with `challenge_id` `hsreg-r1`, and the `Verified` `Repository` R2
+- WHEN a verification pass runs for each one
+- THEN for R1 the control plane SHALL search the open pull requests of the repository for `hsreg-r1` and report one that it finds in `pull_request`
+- AND for R2 it SHALL make no pull request search and send no `pull_request`
+
+#### Scenario: CTRL-CORE-06.17 -- A verification request causes an immediate pass
+
+- GIVEN the `Pending` `Repository` R1, whose maintainers committed a matching registration entry 5 minutes ago, and the next drift re-check is 50 minutes away
+- WHEN an owner's verification request sets `verification_requested_at` of R1 and its update event arrives on the `WatchRepositories` stream
+- THEN the control plane SHALL make a verification pass for R1 at once, without the conditional fetch
+- AND when the response shows R1 `Verified`, it SHALL import the `.hypershell` root at the reported commit in the same pass
+- AND the update event of that state change SHALL cause no second verification read
+
+#### Scenario: CTRL-CORE-06.18 -- A forge outage changes no verification state
+
+- GIVEN the `Verified` `Repository` R1, and the forge answers with a rate-limit `403` or a `5xx`
+- WHEN a verification pass for R1 runs
+- THEN the control plane SHALL send no `ReportRepositoryObservation` for R1 and SHALL import nothing in that pass
+- AND R1 SHALL stay `Verified`, and the resources that it imported SHALL be unchanged
+
+#### Scenario: CTRL-CORE-06.19 -- Closed registrations are not read
+
+- GIVEN the `Superseded` `Repository` R1 and the `Expired` `Repository` R2
+- WHEN the hourly drift re-check runs
+- THEN the control plane SHALL make no forge read and send no report for R1 or R2
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 
@@ -1588,8 +1672,8 @@ ConfigMap without a spurious revision bump.
 | Transport security inferred from the dial address, not a separate `HYPERSHELL_GRPC_TLS` flag | The address already tells you whether the hop leaves the cluster. A second flag could drift from the address (TLS off against an external host, or on against an in-cluster one) with no compile-time or admission check to catch it. |
 | TLS handshake failure retries like any other disconnect, rather than exiting | A control plane should tolerate a hub certificate renewal without operator intervention. Contrast with the `managed-cluster-registrar` 403 and the name-conflict 409, which are fail-closed because retrying truly cannot help. |
 | AgentRuntime effective cluster resolved server-side, not client-side | An `AgentRuntime` may omit `cluster_id` and derive placement from its Gateway. If each control plane resolved placement and filtered client-side, every control plane would receive every AgentRuntime and the cluster scoping could not be enforced at the hub. Resolving the derived cluster server-side keeps the watch-stream caller binding authoritative, exactly as for Gateways and RoleBindings. The control plane re-resolves only as defense in depth. |
-| AgentRuntime AND the declarative `.hypershell` import both reconciled by the control plane | The control plane holds the in-cluster credentials needed to apply AgentRuntime scheduling resources and already dials each gateway's gRPC API, so cluster-side and gateway-side provisioning belong there. The declarative `.hypershell` import also belongs there: it must read each `Repository`'s credential from the secret store and read the `import_path` subtree over the GitHub API, and the control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub App credential while the api-server has neither store read access nor repository read access. The import is the single, bounded path by which the control plane writes API desired state, scoped to create/update/prune of `Repository`-owned ext resources; everywhere else the control plane stays a reader of desired state (see "Declarative `.hypershell` Import Reconciliation" and [`data-model.spec.md`](./data-model.spec.md), "Declarative `.hypershell` Import"). The import is driven event-first off the `WatchRepositories` stream with a slow hourly drift re-check and a conditional upstream fetch, so a `Repository` change imports in real time while an unchanged subtree costs no heavy GitHub reads, rather than a short fixed-interval full re-fetch that exhausted the anonymous GitHub rate limit. |
-| Import reads the `import_path` subtree over the GitHub API, not a git clone | The control-plane distroless runtime image ships no `git` binary and mounts no writable working directory or PVC. Reading only the `import_path` subtree over the GitHub API with the platform GitHub App credential keeps the import in-process and in-memory, avoids a full repository checkout, and needs no on-disk working copy. It also narrows the blast radius: the reconciler fetches only the declarative root, not the whole repository. |
+| AgentRuntime AND the declarative `.hypershell` import both reconciled by the control plane | The control plane holds the in-cluster credentials needed to apply AgentRuntime scheduling resources and already dials each gateway's gRPC API, so cluster-side and gateway-side provisioning belong there. The declarative `.hypershell` import also belongs there: it must read each `Repository`'s credential from the secret store and read the `.hypershell` root over the GitHub API, and the control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub credential while the api-server has no store read access and reads no repository content (it reads only the public repository metadata of `data-model.spec.md` PLAT-DATA-37). The import is the single, bounded path by which the control plane writes API desired state, scoped to create/update/prune of `Repository`-owned ext resources; everywhere else the control plane stays a reader of desired state (see "Declarative `.hypershell` Import Reconciliation" and [`data-model.spec.md`](./data-model.spec.md), "Declarative `.hypershell` Import"). The import is driven event-first off the `WatchRepositories` stream with a slow hourly drift re-check, a verification request for a fast first verification (`data-model.spec.md` PLAT-DATA-43), and a conditional upstream fetch, so a `Repository` change imports in real time while an unchanged subtree costs no heavy GitHub reads, rather than a short fixed-interval full re-fetch that exhausted the anonymous GitHub rate limit. |
+| Import reads the `.hypershell` root over the GitHub API, not a git clone | The control-plane distroless runtime image ships no `git` binary and mounts no writable working directory or PVC. Reading only the `.hypershell` root over the GitHub API, anonymously or with a credential that only raises the rate limit, keeps the import in-process and in-memory, avoids a full repository checkout, and needs no on-disk working copy. It also narrows the blast radius: the reconciler fetches only the declarative root, not the whole repository. |
 | Explicit platform configuration (`HYPERSHELL_CLUSTER_PLATFORM`) | Deployment configuration supplies the host platform deterministically. Platform-specific security and API feature availability have separate contracts. |
 | Shared, refreshable API dependency state | Present, confirmed-absent, and unknown/unavailable states let reconciliation report the appropriate prerequisite or retry condition. A shared contract keeps provisioning, exposure, and health consistent while independent work continues. |
 | Kustomize rendered in-process by a shared Go LIBRARY, reversing the earlier "no kustomize in control plane" | This deliberately reverses the prior decision that kept Kustomize out of the control plane. The reversal admits the kustomize Go LIBRARY (not a binary, not a `Job`) into the control plane so rendering happens in-process in-memory. The single shared implementation SHALL be `pkg/kustomize` (exported `Build`) in `components/cli`, to be built and then consumed by exactly two callers: `hsctl` and the control plane's `RepositoryReconciler`; `hsctl apply -k` is refactored off its external-`kustomize`-binary shell-out onto this package, and the control-plane module imports the cli module. One implementation renders for `hsctl` and the `RepositoryReconciler`, so CLI and server render identically and there is no second, divergent renderer to drift. The `GatewayReconciler` is NOT a consumer of this library: it renders the gateway workload through Helm. The accepted trade-off is a kustomize library dependency in the control-plane module. |

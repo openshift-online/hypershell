@@ -3,7 +3,7 @@
 **ID prefix:** PLAT-PSA
 
 **Status:** Draft
-**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md` (SEC-RBAC-38 imported accounts, SEC-RBAC-39 CI identities), `data-model.spec.md` (PLAT-DATA-10 unique `Repository` URL, PLAT-DATA-11 importable Kinds, PLAT-DATA-25 subject matcher), `ci-trust-ext-api.spec.md` (PLAT-CITR-17 CI token broker), `../web-console/platform-service-accounts.spec.md` (web console area)
+**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md` (SEC-RBAC-38 imported accounts, SEC-RBAC-39 CI identities), `data-model.spec.md` (PLAT-DATA-10 `Repository` URL unique among `Verified` registrations, PLAT-DATA-38 verification states, PLAT-DATA-11 importable Kinds, PLAT-DATA-25 subject matcher), `ci-trust-ext-api.spec.md` (PLAT-CITR-17 CI token broker), `../web-console/platform-service-accounts.spec.md` (web console area)
 **Upstream:** [Keycloak service accounts](https://www.keycloak.org/docs/latest/server_admin/#_service_accounts), [Keycloak client scopes](https://www.keycloak.org/docs/latest/server_admin/#_client_scopes)
 
 ---
@@ -1031,7 +1031,7 @@ spec:
 
 A manifest SHALL NOT contain any other field. In particular, it SHALL NOT declare a client secret, an authentication mode, or a server-managed field (status, account user, client ID, subject, `repository_id`).
 
-`hsctl apply` SHALL refuse a `PlatformServiceAccount` document before it sends any request. It SHALL exit with a non-zero status, and the message SHALL say that a PlatformServiceAccount with federated credentials is declared only in the `.hypershell` root of a registered `Repository`, and that `hsctl create platformServiceAccount` creates an account with a client secret.
+`hsctl apply` SHALL refuse a `PlatformServiceAccount` document before it sends any request. It SHALL exit with a non-zero status, and the message SHALL say that a PlatformServiceAccount with federated credentials is declared only in the `.hypershell` root of a `Verified` `Repository`, and that `hsctl create platformServiceAccount` creates an account with a client secret.
 
 `hsctl apply` SHALL check the `kind` of every document after it loads all input (`-f` with a file, a directory, or standard input, and `-k` after the kustomize render) and before it sends the first request. When one or more documents have the `kind` `PlatformServiceAccount`, `hsctl apply` SHALL apply none of the documents, also with `--dry-run`, and the message SHALL name each refused document by its `metadata.name`. It SHALL refuse the document whatever its content, also when it has no `spec.federated_credentials`. This refusal is a client-side guard. The API refusals of PLAT-PSA-24 remain the enforcement point for every other client.
 
@@ -1072,7 +1072,7 @@ The import SHALL refuse a declared account, write nothing for it, and report the
 
 A refused declaration SHALL NOT stop the import of the other declarations. When an account imported earlier is refused, it SHALL keep its last imported state and SHALL NOT be pruned.
 
-**Default branch and root only.** `Repository.default_branch` and `Repository.import_path` SHALL NOT select which PlatformServiceAccount declarations are imported. The user who registers a `Repository` sets both fields, so without refusal 7 that user could point the import at content that the user controls, for example a branch, a tag, a pull request ref, or a test fixture directory, and declare an account that the repository's real CI then uses. For a `Verified` `Repository` the import reads every importable Kind from that root (`data-model.spec.md`, PLAT-DATA-10, "Import source"), so refusal 7 can hold only during the transitional grace import (`data-model.transitional.spec.md`, PLAT-DATT-01), in which the other importable Kinds keep the `default_branch` and `import_path` behavior. While refusal 7 holds for a `Repository`, the import SHALL NOT create, change, or prune any PlatformServiceAccount of that `Repository`. The import SHALL read the forge default branch on each pass of a `Repository` that owns an imported account or whose rendered content declares one, also when the conditional fetch of `control-plane.spec.md` (CTRL-CORE-06) finds no change on the branch that the import reads.
+**Default branch and root only.** `Repository.default_branch` and `Repository.import_path` SHALL NOT select which PlatformServiceAccount declarations are imported. The user who registers a `Repository` sets both fields at create, so without refusal 7 that user could point the import at content that the user controls, for example a branch, a tag, a pull request ref, or a test fixture directory, and declare an account that the repository's real CI then uses. For a `Verified` `Repository` the import reads every importable Kind from that root (`data-model.spec.md`, PLAT-DATA-10, "Import source"), so refusal 7 can hold only during the transitional grace import (`data-model.transitional.spec.md`, PLAT-DATT-01), in which the other importable Kinds keep the `default_branch` and `import_path` behavior. While refusal 7 holds for a `Repository`, the import SHALL NOT create, change, or prune any PlatformServiceAccount of that `Repository`. The import SHALL read the forge default branch on each pass of a `Repository` that owns an imported account or whose rendered content declares one, also when the conditional fetch of `control-plane.spec.md` (CTRL-CORE-06) finds no change on the branch that the import reads.
 
 **Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). The import SHALL check the manifest against PLAT-PSA-26 before it calls the API server, and SHALL report `invalid_manifest` for a break without a write. When the API server refuses a write, the import SHALL take the reason code from the refusal (PLAT-PSA-28). The API server uses the same reason codes, so one error has one code on both paths. Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_not_verified`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
 
@@ -1171,10 +1171,10 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 
 #### Scenario: PLAT-PSA-27.12 -- Declaration outside the .hypershell root is refused
 
-- GIVEN `Repository` R1 reads the forge default branch with `import_path` `tests/fixtures/hypershell`
+- GIVEN `Repository` R1 is in the grace import (`data-model.transitional.spec.md`, PLAT-DATT-01) and reads the forge default branch with `import_path` `tests/fixtures/hypershell`, set before verification
 - WHEN the content at that path declares a PlatformServiceAccount and the import runs
 - THEN the import SHALL refuse that account and report `not_default_branch_root`
-- AND no PlatformServiceAccount of R1 SHALL be created, changed, or pruned while `import_path` stays the same
+- AND no PlatformServiceAccount of R1 SHALL be created, changed, or pruned while R1 stays in the grace import
 
 #### Scenario: PLAT-PSA-27.13 -- Restored declaration of a disabled account stays disabled
 
@@ -1193,7 +1193,7 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 
 #### Scenario: PLAT-PSA-27.15 -- Forge default branch cannot be read
 
-- GIVEN R1 imported `fullsend-hosted` earlier
+- GIVEN R1, in the grace import (`data-model.transitional.spec.md`, PLAT-DATT-01), imported `fullsend-hosted` earlier
 - AND the forge request for the default branch of R1's repository fails
 - WHEN the import runs
 - THEN the import SHALL create, change, prune, and disable no PlatformServiceAccount of R1

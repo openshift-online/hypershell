@@ -155,7 +155,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 23 |
 | `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
-| `PLAT-DATA` | `platform/data-model.spec.md` | 42 |
+| `PLAT-DATA` | `platform/data-model.spec.md` | 43 |
 | `PLAT-DATT` | `platform/data-model.transitional.spec.md` | 2 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |

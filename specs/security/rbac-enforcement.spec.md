@@ -882,7 +882,7 @@ SHALL be in the allow-list; without an entry every request to them returns
 At the middleware gate, every ext method (read and write) SHALL require
 `gateway:creator` or `platform:admin` by default: these kinds are authored over HTTP
 (`hsctl` and the generated SDKs), which is the authoring posture the gRPC
-rules defer to ("these kinds are authored over HTTP", gRPC Authorization). Two
+rules defer to ("these kinds are authored over HTTP", gRPC Authorization). Three
 kinds use a different gate instead of the `gateway:creator` default:
 
 - `ci_providers` SHALL require the narrow `ci-federation:admin` role (or
@@ -892,6 +892,14 @@ kinds use a different gate instead of the `gateway:creator` default:
 - `ci_trusts` is a gateway-scoped tenancy kind authorized per referenced
   gateway (SEC-RBAC-22); a bare `gateway:creator` with no binding on the
   referenced gateway SHALL NOT author one.
+- `repositories` keeps the `gateway:creator` default for every method except
+  `DELETE /repositories/{id}`, which SHALL pass the middleware gate for every
+  authenticated caller and be authorized in the handler: an owner of the
+  registration, a `platform:admin`, or the registrant of a registration that never
+  verified (`platform/data-model.spec.md`, PLAT-DATA-41). The owners of a registration
+  come from its repository's registration file, not from HyperShell roles. The
+  verification request `POST /repositories/{id}/verify` (PLAT-DATA-43) is a method of
+  the `repositories` kind and keeps the `gateway:creator` default.
 
 The gateway-scoped ext kinds SHALL additionally enforce per-resource tenancy
 in their handlers, because the creator gate alone cannot confine a creator to
@@ -911,10 +919,13 @@ their own gateways:
 - `Repository` create SHALL be allowed for every caller that passes the gate, and the
   caller becomes the registrant. `Repository` `PATCH` SHALL require an owner of the
   registration (a username in its `owners`, which come from the repository's
-  registration file) or `platform:admin`. `Repository` delete SHALL require an owner
-  or `platform:admin`, or the registrant for a registration that has no owners. The
-  registration challenge SHALL be shown only to the registrant and the owners. The
-  full contract is in `platform/data-model.spec.md` (PLAT-DATA-41).
+  registration file) or `platform:admin`, and SHALL change only `secret_source_id`.
+  A `Repository` verification request SHALL require an owner, the registrant, or
+  `platform:admin`. `Repository` delete SHALL require an owner or `platform:admin`,
+  or the registrant for a registration that has no owners, and SHALL NOT require
+  `gateway:creator` (see the gate above). The registration challenge SHALL be shown
+  only to the registrant and the owners. The full contract is in
+  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43).
 - `CITrust` create, update, and delete SHALL require `gateway:owner` or
   `gateway:admin` on the referenced gateway, or `platform:admin`, through the
   same `CanManageGatewayResources` check the other gateway-scoped kinds use.
@@ -968,6 +979,14 @@ writes its own paths over gRPC and is unaffected by this rule.
 - GIVEN a request to `/api/hypershell/ext/<unknown-kind>`
 - WHEN the RBAC middleware evaluates it
 - THEN the request SHALL be denied even for a `gateway:creator` caller
+
+#### Scenario: SEC-RBAC-19.06 -- A Repository owner deletes without gateway:creator
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, and maint-1 is authenticated and holds neither `gateway:creator` nor `platform:admin`
+- WHEN maint-1 sends `DELETE /api/hypershell/ext/repositories/{R1}`
+- THEN the middleware gate SHALL pass the request and the handler SHALL authorize it
+- AND `GET`, `PATCH`, and `POST .../verify` for R1 by maint-1 SHALL return `403 Forbidden` at the gate
+- AND `DELETE` of R1 by an authenticated user who is not an owner, not the registrant, and not a `platform:admin` SHALL return `403 Forbidden` from the handler
 
 ### Requirement: SEC-RBAC-20 -- Gateway Dedicated Route Creator Role
 
@@ -2652,10 +2671,12 @@ normalize `url`, and it SHALL NOT fail because of a uniqueness conflict of `url`
 
 #### Scenario: SEC-RBAC-38.07 -- The registrant cannot choose the declaring branch
 
-- GIVEN user-x registered `Repository` R1 for `https://github.com/openshift-online/hypershell`, whose forge default branch is `main`
-- WHEN user-x sets `default_branch` to a branch or `import_path` to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
+- GIVEN user-x registered `Repository` R1 for `https://github.com/openshift-online/hypershell`, whose forge default branch is `main`, before verification, with `default_branch` set to a branch or `import_path` set to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
+- AND R1 is in the grace import (`platform/data-model.transitional.spec.md`, PLAT-DATT-01)
+- WHEN the import runs
 - THEN the import SHALL refuse that account and write no PlatformServiceAccount for it
 - AND the `status` of R1 SHALL report `not_default_branch_root`
+- AND a REST `PATCH` that changes `default_branch` or `import_path` of R1 SHALL return `403 Forbidden` for user-x, who is not an owner, and `400 Bad Request` for a `platform:admin` (`platform/data-model.spec.md`, PLAT-DATA-10, "Writable after create")
 
 #### Scenario: SEC-RBAC-38.08 -- Import writes only the status of the Repository it reconciles
 
