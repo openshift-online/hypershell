@@ -73,7 +73,7 @@ export const messages = defineMessages({
   },
   appTitle: {
     id: "fleet.app.title",
-    defaultMessage: "HyperShell Operational Status",
+    defaultMessage: "HyperShell Fleet Dashboard",
     description: "Dashboard page and masthead title.",
   },
   bundleNoPrs: {
@@ -1782,5 +1782,17 @@ export const messages = defineMessages({
     id: "fleet.value.none",
     defaultMessage: "-",
     description: "Placeholder shown for a missing value.",
+  },
+  versionTooltip: {
+    id: "fleet.version.tooltip",
+    defaultMessage: "Dashboard commit {version}",
+    description:
+      "Tooltip of the dashboard version next to the page title: the full source commit SHA.",
+  },
+  versionTooltipBuilt: {
+    id: "fleet.version.tooltipBuilt",
+    defaultMessage: "Dashboard commit {version}, built {buildTime}",
+    description:
+      "Tooltip of the dashboard version next to the page title: the full source commit SHA and the full compile time.",
   },
 });

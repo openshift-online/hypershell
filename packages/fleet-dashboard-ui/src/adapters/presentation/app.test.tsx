@@ -76,9 +76,17 @@ const e2eApi = {
         sources: {},
       }),
     ),
+  getVersion: () =>
+    Promise.resolve(
+      plane({
+        version: "3ad06c50e891ff75d87258f7b20bbde0d147e4c7",
+        buildTime: "2026-12-10T07:22:58Z",
+      }),
+    ),
 } satisfies Pick<
   FleetApi,
   | "getDelivery"
+  | "getVersion"
   | "getE2eRuns"
   | "getE2eRun"
   | "getE2eDiagnostics"
@@ -237,6 +245,26 @@ describe("App", () => {
     expect(
       await screen.findByText(
         "Escalation lane clear - nothing blocked or stalled.",
+      ),
+    ).toBeDefined();
+  });
+
+  // Verifies: SDLC-VIS-07.05
+  it("shows the short commit to the right of the title", async () => {
+    renderApp(baseApi());
+    const version = await screen.findByText("3ad06c5");
+    // It sits with the page title, not in the tab row.
+    const title = screen.getByRole("heading", {
+      level: 1,
+      name: "HyperShell Fleet Dashboard",
+    });
+    expect(title.parentElement?.contains(version)).toBe(true);
+    expect(screen.getByRole("tablist").contains(version)).toBe(false);
+    // Hovering it shows the full SHA and the compile time in its tooltip.
+    fireEvent.mouseEnter(version);
+    expect(
+      await screen.findByText(
+        /^Dashboard commit 3ad06c50e891ff75d87258f7b20bbde0d147e4c7, built /,
       ),
     ).toBeDefined();
   });
