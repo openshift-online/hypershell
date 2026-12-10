@@ -510,7 +510,13 @@ export function GrantAccessDialog({
             subject={grantedForWorkspace.subject}
           />
         ) : (
-          <Form>
+          <Form
+            // The footer buttons grant access; Enter in a field never
+            // submits the dialog (WEB-UIEX-09).
+            onSubmit={(event) => {
+              event.preventDefault();
+            }}
+          >
             <ToggleGroup
               aria-label={intl.formatMessage(messages.accessSubjectChoiceLabel)}
             >

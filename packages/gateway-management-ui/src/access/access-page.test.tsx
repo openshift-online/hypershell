@@ -566,7 +566,7 @@ describe("AccessPage", () => {
     });
   });
 
-  // Verifies: WEB-UIEX-09.04, WEB-UIEX-09.05
+  // Verifies: WEB-UIEX-09.05
   it("skips the person loading option and does not submit on Enter", async () => {
     const user1 = userEvent.setup();
     renderPage();
