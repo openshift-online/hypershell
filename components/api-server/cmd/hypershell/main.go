@@ -17,6 +17,7 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/cmd/hypershell/environments"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentRuntimes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentWorkspaces"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciBroker"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
@@ -59,12 +60,19 @@ func main() {
 		if err := registerAdvisoryLockMetrics(); err != nil {
 			return err
 		}
+		// Fail the start on an invalid CI token broker setting, naming it
+		// (PLAT-CITR-19).
+		if err := ciBroker.Configure(pkgenv.Environment()); err != nil {
+			return err
+		}
 		// Launch the change-convergence deadline sweep so a stalled change is
 		// resolved and counted at its ten-minute deadline even when no status write
 		// arrives (OBS-SLI-02). It runs on one replica at a time via an advisory
 		// lock and is serve-only (migrate never reaches here).
 		gateways.StartConvergenceDeadlineSweeper(context.Background(), pkgenv.Environment())
-		return nil
+		// Fail the start on an invalid forge lookup setting, and backfill the
+		// immutable forge IDs of stored matchers (PLAT-DATA-25, PLAT-CITT-04).
+		return startForgeIdentity(pkgenv.Environment())
 	}
 	rootCmd.AddCommand(
 		pkgcmd.NewMigrateCommand("hypershell"),

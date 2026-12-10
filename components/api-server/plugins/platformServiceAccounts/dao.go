@@ -104,7 +104,9 @@ func (d *sqlDao) Create(ctx context.Context, account *PlatformServiceAccount) er
 }
 
 func (d *sqlDao) Update(ctx context.Context, account *PlatformServiceAccount) error {
-	if err := d.session(ctx).Omit(clause.Associations).Save(account).Error; err != nil {
+	// conditions is written only by the control plane (PLAT-PSA-25), never
+	// by an API write, so the account save leaves the stored value alone.
+	if err := d.session(ctx).Omit(clause.Associations, "conditions").Save(account).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return err
 	}

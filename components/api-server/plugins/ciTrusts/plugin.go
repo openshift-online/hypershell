@@ -7,6 +7,7 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/forgeid"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/authz"
@@ -22,7 +23,7 @@ type ServiceLocator func() CITrustService
 func NewServiceLocator(env *environments.Env) ServiceLocator {
 	dao := NewCITrustDao(&env.Database.SessionFactory)
 	return func() CITrustService {
-		return NewCITrustService(dao, events.Service(&env.Services))
+		return NewCITrustService(dao, events.Service(&env.Services), forgeid.Default())
 	}
 }
 
@@ -75,4 +76,5 @@ func init() {
 	db.RegisterMigration(migrationAddName())
 	db.RegisterMigration(migrationAddRepositoryOwnership())
 	db.RegisterMigration(migrationAddSubjectWorkflowRef())
+	db.RegisterMigration(migrationAddSubjectIDs())
 }

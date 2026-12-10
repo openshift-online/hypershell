@@ -53,26 +53,30 @@ func (d importDao) otherRepositoryURLs(ctx context.Context, id string) ([]string
 	return urls, nil
 }
 
-// providerForges returns the forge of each non-deleted CIProvider among ids.
-func (d importDao) providerForges(ctx context.Context, ids []string) (map[string]string, error) {
-	result := make(map[string]string, len(ids))
+// providerForges returns the forge and the issuer of each non-deleted
+// CIProvider among ids.
+func (d importDao) providerForges(ctx context.Context, ids []string) (forges, issuers map[string]string, err error) {
+	forges = make(map[string]string, len(ids))
+	issuers = make(map[string]string, len(ids))
 	if len(ids) == 0 {
-		return result, nil
+		return forges, issuers, nil
 	}
 	type row struct {
-		ID    string `gorm:"column:id"`
-		Forge string `gorm:"column:forge"`
+		ID     string `gorm:"column:id"`
+		Forge  string `gorm:"column:forge"`
+		Issuer string `gorm:"column:issuer"`
 	}
 	var rows []row
-	err := d.session(ctx).Table("ci_providers").Select("id, forge").
+	err = d.session(ctx).Table("ci_providers").Select("id, forge, issuer").
 		Where("id IN ? AND deleted_at IS NULL", ids).Scan(&rows).Error
 	if err != nil {
-		return nil, fmt.Errorf("load CI providers: %w", err)
+		return nil, nil, fmt.Errorf("load CI providers: %w", err)
 	}
 	for _, r := range rows {
-		result[r.ID] = r.Forge
+		forges[r.ID] = r.Forge
+		issuers[r.ID] = r.Issuer
 	}
-	return result, nil
+	return forges, issuers, nil
 }
 
 // listByRepository returns one page of the non-deleted accounts of the

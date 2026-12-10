@@ -1,0 +1,146 @@
+package ciBroker
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+)
+
+// Route is the broker endpoint (PLAT-CITR-17).
+const Route = "/ci/token"
+
+const (
+	maxSubjectTokenBytes = 16 * 1024
+	// maxBodyBytes bounds the read; a body that contains a 16 KiB token
+	// and the other fields is far below it.
+	maxBodyBytes = 64 * 1024
+)
+
+// errorBody is the fixed body of each error code. It names no resource and
+// carries no internal reason (PLAT-CITR-17 step 3).
+type errorBody struct {
+	Kind   string `json:"kind"`
+	Code   string `json:"code"`
+	Reason string `json:"reason"`
+}
+
+var errorBodies = map[int]errorBody{
+	http.StatusServiceUnavailable: {Kind: "Error", Code: "ci_broker_unavailable", Reason: "The CI token broker is not available."},
+	http.StatusBadRequest:         {Kind: "Error", Code: "ci_token_request_invalid", Reason: "The request body is not a valid CI token request."},
+	http.StatusForbidden:          {Kind: "Error", Code: "ci_token_rejected", Reason: "The CI token was rejected."},
+	http.StatusBadGateway:         {Kind: "Error", Code: "ci_exchange_failed", Reason: "The token exchange failed."},
+}
+
+var outcomeStatus = map[string]int{
+	outcomeAllowed:     http.StatusOK,
+	outcomeDenied:      http.StatusForbidden,
+	outcomeInvalid:     http.StatusBadRequest,
+	outcomeFailed:      http.StatusBadGateway,
+	outcomeUnavailable: http.StatusServiceUnavailable,
+}
+
+// Handler serves POST /ci/token. A nil Broker or a disabled configuration
+// answers 503 for every request.
+type Handler struct {
+	Broker *Broker
+	Probe  Probe
+}
+
+// ServeHTTP publishes exactly one decision fact for each request
+// (PLAT-CITR-18).
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var result Result
+	switch {
+	case h.Broker == nil || !h.Broker.Config.Enabled():
+		// PLAT-CITR-19: refused before the body is read.
+		result = finish(Fact{Path: pathNone}, outcomeUnavailable, reasonBrokerDisabled)
+	default:
+		req, ok := parseRequest(r.Body)
+		if !ok {
+			result = finish(Fact{Path: pathNone}, outcomeInvalid, reasonRequestInvalid)
+		} else {
+			result = h.Broker.Exchange(r.Context(), req)
+		}
+	}
+	if h.Probe != nil {
+		h.Probe.Decision(r.Context(), result.Fact)
+	}
+	writeResult(w, result, h.audience(result))
+}
+
+func (h *Handler) audience(result Result) string {
+	switch result.Fact.AudienceKind {
+	case kindManagement:
+		return AudienceManagement
+	case kindTelemetry:
+		return AudienceTelemetry
+	}
+	return result.Fact.GatewayID
+}
+
+func writeResult(w http.ResponseWriter, result Result, audience string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	status, ok := outcomeStatus[result.Fact.Outcome]
+	if !ok {
+		status = http.StatusBadGateway
+	}
+	w.WriteHeader(status)
+	if status == http.StatusOK {
+		_ = json.NewEncoder(w).Encode(struct {
+			AccessToken string `json:"access_token"`
+			TokenType   string `json:"token_type"`
+			ExpiresIn   int64  `json:"expires_in"`
+			Audience    string `json:"audience"`
+		}{result.AccessToken, "Bearer", result.ExpiresIn, audience})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(errorBodies[status])
+}
+
+type rawRequest struct {
+	Provider       *string `json:"provider"`
+	SubjectToken   *string `json:"subject_token"`
+	Audience       *string `json:"audience"`
+	ServiceAccount *string `json:"service_account"`
+}
+
+// parseRequest accepts only a JSON object with the fields of PLAT-CITR-17.
+func parseRequest(body io.Reader) (Request, bool) {
+	if body == nil {
+		return Request{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(body, maxBodyBytes+1))
+	if err != nil || len(data) > maxBodyBytes {
+		return Request{}, false
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return Request{}, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	var raw rawRequest
+	if err := dec.Decode(&raw); err != nil {
+		return Request{}, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Request{}, false
+	}
+	if raw.Provider == nil || *raw.Provider == "" ||
+		raw.SubjectToken == nil || *raw.SubjectToken == "" || len(*raw.SubjectToken) > maxSubjectTokenBytes ||
+		raw.Audience == nil || *raw.Audience == "" {
+		return Request{}, false
+	}
+	req := Request{Provider: *raw.Provider, SubjectToken: *raw.SubjectToken, Audience: *raw.Audience}
+	if raw.ServiceAccount != nil {
+		if *raw.ServiceAccount == "" {
+			return Request{}, false
+		}
+		req.ServiceAccount = *raw.ServiceAccount
+	}
+	return req, true
+}

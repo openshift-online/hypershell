@@ -53,6 +53,9 @@ type federatedCredentialResponse struct {
 	Name     string                   `json:"name"`
 	Provider string                   `json:"provider"`
 	Subject  federatedSubjectResponse `json:"subject"`
+	// SubjectIDs are the read-only immutable forge IDs recorded for the
+	// subject, as decimal strings; empty for a forgejo matcher (PLAT-DATA-25).
+	SubjectIDs map[string]string `json:"subject_ids"`
 }
 
 // federatedSubjectResponse has only the claim matcher keys that are set.
@@ -143,6 +146,7 @@ func presentFederatedCredentials(credentials []FederatedCredential) []federatedC
 				Ref: nonEmpty(c.SubjectRef), Environment: nonEmpty(c.SubjectEnvironment),
 				WorkflowRef: nonEmpty(c.SubjectWorkflowRef), RefProtected: c.SubjectRefProtected,
 			},
+			SubjectIDs: c.SubjectIDs.Map(),
 		})
 	}
 	return result

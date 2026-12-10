@@ -18,10 +18,11 @@ type CITrustDao interface {
 	Delete(ctx context.Context, id string) error
 	FindByIDs(ctx context.Context, ids []string) (CITrustList, error)
 	All(ctx context.Context) (CITrustList, error)
-	// CIProviderForge returns the forge of the referenced live CIProvider
-	// (found=false when none has that id). Subject validation is discriminated by
-	// it (PLAT-DATA-25).
-	CIProviderForge(ctx context.Context, ciProviderID string) (forge string, found bool, err error)
+	// CIProviderForge returns the forge and issuer of the referenced live
+	// CIProvider (found=false when none has that id). Subject validation is
+	// discriminated by the forge, and the GitLab forge identity lookup reads the
+	// issuer (PLAT-DATA-25).
+	CIProviderForge(ctx context.Context, ciProviderID string) (forge, issuer string, found bool, err error)
 	GatewayExists(ctx context.Context, gatewayID string) (bool, error)
 	// GatewayRepositoryID returns the repository_id ownership mark of the referenced
 	// gateway (found=false when no live gateway has that id). It backs the imported
@@ -94,19 +95,23 @@ func (d *sqlCITrustDao) All(ctx context.Context) (CITrustList, error) {
 	return items, nil
 }
 
-func (d *sqlCITrustDao) CIProviderForge(ctx context.Context, ciProviderID string) (string, bool, error) {
+func (d *sqlCITrustDao) CIProviderForge(ctx context.Context, ciProviderID string) (string, string, bool, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	var forges []string
+	var rows []struct {
+		Forge  string `gorm:"column:forge"`
+		Issuer string `gorm:"column:issuer"`
+	}
 	if err := g2.Table("ci_providers").
+		Select("forge, issuer").
 		Where("id = ? AND deleted_at IS NULL", ciProviderID).
 		Limit(1).
-		Pluck("forge", &forges).Error; err != nil {
-		return "", false, err
+		Scan(&rows).Error; err != nil {
+		return "", "", false, err
 	}
-	if len(forges) == 0 {
-		return "", false, nil
+	if len(rows) == 0 {
+		return "", "", false, nil
 	}
-	return forges[0], true, nil
+	return rows[0].Forge, rows[0].Issuer, true, nil
 }
 
 func (d *sqlCITrustDao) GatewayExists(ctx context.Context, gatewayID string) (bool, error) {

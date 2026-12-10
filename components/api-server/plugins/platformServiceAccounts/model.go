@@ -3,6 +3,7 @@ package platformServiceAccounts
 import (
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"gorm.io/gorm"
 )
@@ -44,6 +45,10 @@ type PlatformServiceAccount struct {
 	SecretGeneratedAt  *time.Time `json:"secret_generated_at,omitempty"`
 	DisabledAt         *time.Time `json:"disabled_at,omitempty"`
 	LastError          *string    `json:"last_error,omitempty"`
+	// Conditions is read-only for every API caller. The control plane writes
+	// IdentityReady for an imported account (PLAT-PSA-25, PLAT-PSA-29); the
+	// CI token broker reads it.
+	Conditions Conditions `json:"conditions,omitempty" gorm:"column:conditions;type:jsonb"`
 	// Owners is not stored on the record. List and Get fill it from the owner
 	// table, for a whole page in one query (PLAT-PSA-20). Nil means "not
 	// loaded".
@@ -99,18 +104,21 @@ type Owner struct {
 // (PLAT-PSA-24). It holds no CI token and no secret. Only the import write
 // path (PLAT-PSA-28) writes it, and its rows are deleted with the account.
 type FederatedCredential struct {
-	ID                  string    `json:"id" gorm:"primaryKey"`
-	ServiceAccountID    string    `json:"service_account_id" gorm:"not null;index"`
-	Name                string    `json:"name" gorm:"not null"`
-	CIProviderID        string    `json:"ci_provider_id" gorm:"column:ci_provider_id;not null;index"`
-	SubjectRepository   *string   `json:"subject_repository" gorm:"column:subject_repository"`
-	SubjectProjectPath  *string   `json:"subject_project_path" gorm:"column:subject_project_path"`
-	SubjectRef          *string   `json:"subject_ref" gorm:"column:subject_ref"`
-	SubjectEnvironment  *string   `json:"subject_environment" gorm:"column:subject_environment"`
-	SubjectWorkflowRef  *string   `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
-	SubjectRefProtected *bool     `json:"subject_ref_protected" gorm:"column:subject_ref_protected"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	ID                  string  `json:"id" gorm:"primaryKey"`
+	ServiceAccountID    string  `json:"service_account_id" gorm:"not null;index"`
+	Name                string  `json:"name" gorm:"not null"`
+	CIProviderID        string  `json:"ci_provider_id" gorm:"column:ci_provider_id;not null;index"`
+	SubjectRepository   *string `json:"subject_repository" gorm:"column:subject_repository"`
+	SubjectProjectPath  *string `json:"subject_project_path" gorm:"column:subject_project_path"`
+	SubjectRef          *string `json:"subject_ref" gorm:"column:subject_ref"`
+	SubjectEnvironment  *string `json:"subject_environment" gorm:"column:subject_environment"`
+	SubjectWorkflowRef  *string `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
+	SubjectRefProtected *bool   `json:"subject_ref_protected" gorm:"column:subject_ref_protected"`
+	// SubjectIDs are the immutable forge IDs that the API server resolved for
+	// the subject (PLAT-DATA-25). Never taken from a caller.
+	SubjectIDs cisubject.IDs `json:"subject_ids" gorm:"column:subject_ids;type:jsonb"`
+	CreatedAt  time.Time     `json:"created_at"`
+	UpdatedAt  time.Time     `json:"updated_at"`
 	// ProviderName is not stored. Readers fill it from ci_providers so the
 	// REST representation can show the CIProvider name (PLAT-PSA-24).
 	ProviderName string `json:"-" gorm:"-"`

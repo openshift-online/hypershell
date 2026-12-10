@@ -29,7 +29,10 @@ type CITrust struct {
 	SubjectRefProtected *bool   `json:"subject_ref_protected"`
 	// SubjectWorkflowRef matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
 	SubjectWorkflowRef *string `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
-	Role               string  `json:"role"`
+	// SubjectIDs are the immutable forge IDs that the API server resolved for
+	// the subject (PLAT-DATA-25). Never taken from a caller.
+	SubjectIDs cisubject.IDs `json:"subject_ids" gorm:"column:subject_ids;type:jsonb"`
+	Role       string        `json:"role"`
 	// RepositoryID is the ownership mark set by the control-plane declarative
 	// import reconciler (SEC-RBAC-26, PLAT-DATA-25). It is NULL for a CITrust
 	// created directly over REST or hsctl apply, and carries the owning
