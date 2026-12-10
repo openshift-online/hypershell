@@ -571,9 +571,9 @@ The console SHALL keep orphaned sandboxes out of gateway detail. Orphaned sandbo
 The **User access** tab SHALL remain available while a gateway is provisioning. The console SHALL show a standard inline info alert with:
 
 - **Title**: **User access can be granted now**
-- **Body**: **People you add will be able to sign in once gateway provisioning completes.**
+- **Body**: **People you add will be able to log in once gateway provisioning completes.**
 
-User access is a HyperShell management-plane operation backed by RoleBindings and the Keycloak directory. It does not require the OpenShell Gateway to be healthy. The creator's `gateway:owner` RoleBinding is created in the same transaction as the Gateway. Newly added users can be granted now, but they cannot sign in to OpenShell until Gateway provisioning completes.
+User access is a HyperShell management-plane operation backed by RoleBindings and the Keycloak directory. It does not require the OpenShell Gateway to be healthy. The creator's `gateway:owner` RoleBinding is created in the same transaction as the Gateway. Newly added users can be granted now, but they can't log in to OpenShell until Gateway provisioning completes.
 
 The **User access** tab SHALL keep search, role filtering, workspace filtering, sorting, and pagination server-side. The console SHALL add bottom pagination to the table. Refreshing SHALL only refresh the active User access query, not other tabs.
 
@@ -584,7 +584,7 @@ The console SHALL show a workspace filter only when the gateway has more than on
 - GIVEN a gateway is currently provisioning
 - WHEN a user opens the User access tab
 - THEN the tab SHALL be accessible
-- AND an info alert SHALL explain that users can be granted now but cannot sign in until provisioning completes
+- AND an info alert SHALL explain that people can be granted access now but can't log in until provisioning completes
 
 #### Scenario: WEB-GLIS-15.02 -- Add user succeeds while provisioning
 
@@ -781,7 +781,7 @@ For a successful `openshell-user` creation with automatic membership, the setup 
 
 A failed creation SHALL show the existing localized operation error and SHALL NOT present the service account as created or ready. The setup modal SHALL NOT add pending, ready, or failed membership status badges.
 
-When creation fails with `default_workspace_bootstrap_failed`, `default_workspace_bootstrap_unavailable`, or `default_workspace_bootstrap_cleanup_failed` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the create form SHALL instead show an alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`. The alert SHALL be a danger alert for `default_workspace_bootstrap_failed` and `default_workspace_bootstrap_unavailable`, which are definite failures. It SHALL be a warning alert for `default_workspace_bootstrap_cleanup_failed`, because the outcome is uncertain: the account may still exist. When the failed request had the checkbox checked and the role is `openshell-user`, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resubmit the form with `skip_default_workspace_bootstrap: true`. The console SHALL NOT offer that action for `default_workspace_bootstrap_cleanup_failed`, because the partly created account may still exist and the server message asks the user to check the list first.
+When creation fails with `default_workspace_bootstrap_failed`, `default_workspace_bootstrap_unavailable`, or `default_workspace_bootstrap_cleanup_failed` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the create form SHALL instead show an alert titled **Couldn't add to the default workspace**. Its body SHALL be the server's `message`. The alert SHALL be a danger alert for `default_workspace_bootstrap_failed` and `default_workspace_bootstrap_unavailable`, which are definite failures. It SHALL be a warning alert for `default_workspace_bootstrap_cleanup_failed`, because the outcome is uncertain: the account may still exist. When the failed request had the checkbox checked and the role is `openshell-user`, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resubmit the form with `skip_default_workspace_bootstrap: true`. The console SHALL NOT offer that action for `default_workspace_bootstrap_cleanup_failed`, because the partly created account may still exist and the server message asks the user to check the list first.
 
 The console SHALL collapse **Request an access token** by default because it is an optional automation step. It SHALL explain that the JWT is a short-lived credential used by automation while the client secret remains protected in the caller's secret manager.
 
@@ -846,7 +846,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 - GIVEN a user creates an `openshell-user` service account with **Automatically add this service account to the default workspace** checked
 - WHEN creation fails with `default_workspace_bootstrap_failed`
-- THEN the form SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
+- THEN the form SHALL show a danger alert titled **Couldn't add to the default workspace** with the server's message as its body
 - AND the alert SHALL offer **Retry without adding to the default workspace**
 - AND choosing it SHALL resubmit with `skip_default_workspace_bootstrap: true`
 
@@ -854,7 +854,7 @@ For an existing service account, the console SHALL show setup instructions witho
 
 - GIVEN a service-account creation failed with `default_workspace_bootstrap_cleanup_failed`
 - WHEN the create form shows the error
-- THEN it SHALL show a warning alert titled **Could not add to the default workspace** with the server's message as its body
+- THEN it SHALL show a warning alert titled **Couldn't add to the default workspace** with the server's message as its body
 - AND it SHALL NOT offer **Retry without adding to the default workspace**
 
 ---
