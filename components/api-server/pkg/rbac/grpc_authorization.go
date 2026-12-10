@@ -236,10 +236,19 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 	case "RepositoryService":
 		// A Repository is the owner (no ownership mark) and is registered and managed
 		// by an admin over HTTP, not created, updated, or pruned by the import
-		// reconciler. The control plane may READ repositories to drive the import;
-		// Repository writes over gRPC stay denied.
+		// reconciler. The control plane may READ repositories to drive the import.
+		// Its only Repository write is the status-only UpdateRepository of the
+		// Repository it reconciles (SEC-RBAC-38, "Repository status write"); every
+		// other Repository write over gRPC stays denied.
 		if isReadMethodName(method) {
 			return nil
+		}
+		if method == "UpdateRepository" {
+			r, ok := req.(*pb.UpdateRepositoryRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			return authorizeRepositoryStatusWrite(ctx, r, imports)
 		}
 		return denied()
 	case "AgentWorkspaceService", "WorkspaceMembershipService":
@@ -360,6 +369,34 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		return denied()
 	}
 	return denied()
+}
+
+// authorizeRepositoryStatusWrite authorizes the import reconciler's status-only
+// UpdateRepository (SEC-RBAC-38, "Repository status write"). The request SHALL set
+// status and no other field, carry the import metadata, and name the same
+// Repository as that metadata; the Repository must exist (a failed lookup is
+// Unavailable, never a grant). Anything else is PermissionDenied.
+func authorizeRepositoryStatusWrite(ctx context.Context, r *pb.UpdateRepositoryRequest, imports ImportRepositoryResolver) error {
+	if !IsRepositoryStatusOnlyUpdate(r) {
+		return denied()
+	}
+	repositoryID := ImportRepositoryIDFromContext(ctx)
+	if repositoryID == "" || r.GetId() != repositoryID {
+		return denied()
+	}
+	return authorizeImportWrite(ctx, imports)
+}
+
+// IsRepositoryStatusOnlyUpdate reports whether an UpdateRepository request sets
+// status and no registrant field (secret_source_id, default_branch, import_path).
+// The repositories handler uses it to route the write to the status-only update,
+// which changes no other column (SEC-RBAC-38).
+func IsRepositoryStatusOnlyUpdate(r *pb.UpdateRepositoryRequest) bool {
+	return r != nil &&
+		r.Status != nil &&
+		r.SecretSourceId == nil &&
+		r.DefaultBranch == nil &&
+		r.ImportPath == nil
 }
 
 // ciTrustUpdateChangesSpec reports whether an UpdateCITrust request changes any

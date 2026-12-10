@@ -33,6 +33,11 @@ type RepositoryDao interface {
 	// the same normalized url; on a match it returns ErrURLConflict and writes
 	// nothing. repository.Url must already be normalized (repourl.Normalize).
 	ReplaceWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error)
+	// UpdateStatus sets only the status column of the live Repository id and
+	// returns the stored record. It writes no other column and runs no url
+	// uniqueness check (SEC-RBAC-38, "Repository status write"). A missing
+	// Repository returns gorm.ErrRecordNotFound.
+	UpdateStatus(ctx context.Context, id string, status *string) (*Repository, error)
 }
 
 // ErrURLConflict reports that another live Repository already has the same
@@ -80,6 +85,23 @@ func (d *sqlRepositoryDao) Replace(ctx context.Context, repository *Repository) 
 		return nil, err
 	}
 	return repository, nil
+}
+
+func (d *sqlRepositoryDao) UpdateStatus(ctx context.Context, id string, status *string) (*Repository, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	result := g2.Model(&Repository{}).Where("id = ?", id).Update("status", status)
+	if result.Error != nil {
+		db.MarkForRollback(ctx, result.Error)
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var item Repository
+	if err := g2.Take(&item, "id = ?", id).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
 }
 
 func (d *sqlRepositoryDao) Delete(ctx context.Context, id string) error {

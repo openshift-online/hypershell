@@ -17,6 +17,20 @@ type stubRepositoryService struct {
 	ret       *Repository
 	err       *errors.ServiceError
 	deletedID string
+	// statusID and status record an UpdateStatus call.
+	statusID    string
+	status      *string
+	statusCalls int
+}
+
+func (s *stubRepositoryService) UpdateStatus(ctx context.Context, id string, status *string) (*Repository, *errors.ServiceError) {
+	s.statusCalls++
+	s.statusID = id
+	s.status = status
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.ret, nil
 }
 
 func (s *stubRepositoryService) Get(ctx context.Context, id string) (*Repository, *errors.ServiceError) {
@@ -163,6 +177,43 @@ func TestUpdateRepository_AppliesFields(t *testing.T) {
 	}
 	if svc.got.DefaultBranch == nil || *svc.got.DefaultBranch != "develop" {
 		t.Fatalf("default_branch not applied: %+v", svc.got)
+	}
+}
+
+// A status-only UpdateRepository goes to the status-only write and never to
+// Replace, so it changes no other field and runs no url check; a request that
+// also sets a registrant field takes the full update path.
+// Verifies: SEC-RBAC-38.08
+func TestUpdateRepository_StatusOnlyUsesStatusWrite(t *testing.T) {
+	svc := &stubRepositoryService{ret: sampleRepository()}
+	h := &repositoryGRPCHandler{service: svc}
+	line := "PlatformServiceAccount/ci-bot: name_taken: exists"
+	if _, err := h.UpdateRepository(context.Background(), &pb.UpdateRepositoryRequest{Id: "repo-1", Status: &line}); err != nil {
+		t.Fatalf("UpdateRepository error = %v", err)
+	}
+	if svc.statusCalls != 1 || svc.statusID != "repo-1" || svc.status == nil || *svc.status != line {
+		t.Fatalf("status write = (%d, %q, %v), want one call for repo-1", svc.statusCalls, svc.statusID, svc.status)
+	}
+	if svc.got != nil {
+		t.Fatalf("status-only update called Replace with %+v", svc.got)
+	}
+
+	svc = &stubRepositoryService{ret: sampleRepository()}
+	h = &repositoryGRPCHandler{service: svc}
+	branch := "dev"
+	if _, err := h.UpdateRepository(context.Background(), &pb.UpdateRepositoryRequest{Id: "repo-1", Status: &line, DefaultBranch: &branch}); err != nil {
+		t.Fatalf("UpdateRepository error = %v", err)
+	}
+	if svc.statusCalls != 0 || svc.got == nil {
+		t.Fatalf("a mixed update must use Replace, got statusCalls=%d got=%v", svc.statusCalls, svc.got)
+	}
+}
+
+func TestUpdateRepository_StatusOnlyNotFound(t *testing.T) {
+	h := &repositoryGRPCHandler{service: &stubRepositoryService{err: errors.NotFound("missing")}}
+	empty := ""
+	if _, err := h.UpdateRepository(context.Background(), &pb.UpdateRepositoryRequest{Id: "repo-x", Status: &empty}); status.Code(err) != codes.NotFound {
+		t.Fatalf("code = %s, want NotFound", status.Code(err))
 	}
 }
 

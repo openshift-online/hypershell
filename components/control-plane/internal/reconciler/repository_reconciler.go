@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,22 +18,24 @@ import (
 
 // ImportableKinds is the canonical set of Kinds the RepositoryReconciler imports
 // from a `.hypershell` root, defined in data-model.spec.md ("Declarative
-// `.hypershell` Import"): exactly eight. It is a SUBSET of the Kinds `hsctl apply`
+// `.hypershell` Import"): exactly nine. It is a SUBSET of the Kinds `hsctl apply`
 // accepts; `hsctl apply` also accepts platform-admin Kinds (ManagedCluster, Role,
 // RoleBinding) that are NOT importable through a Repository. `Repository` itself is
 // explicitly EXCLUDED so that importing one repository cannot register further
 // repositories (recursive/transitive import). `CIProvider` is also EXCLUDED: it is a
 // platform-wide registration authored over HTTP by a ci-federation:admin, not
-// repository-owned (data-model.spec.md PLAT-DATA-25).
+// repository-owned (data-model.spec.md PLAT-DATA-25). `PlatformServiceAccount` is
+// written by its own phase (repository_psa_import.go, PLAT-PSA-27), not by UpsertAll.
 var ImportableKinds = map[string]struct{}{
-	"AgentRuntime":    {},
-	"SandboxTemplate": {},
-	"ProviderSpec":    {},
-	"ProviderBinding": {},
-	"InferenceRoute":  {},
-	"SecretSource":    {},
-	"Gateway":         {},
-	"CITrust":         {},
+	"AgentRuntime":           {},
+	"SandboxTemplate":        {},
+	"ProviderSpec":           {},
+	"ProviderBinding":        {},
+	"InferenceRoute":         {},
+	"SecretSource":           {},
+	"Gateway":                {},
+	"CITrust":                {},
+	"PlatformServiceAccount": {},
 }
 
 // isImportableKind reports whether kind is one of the canonical importable Kinds.
@@ -47,11 +50,14 @@ func isImportableKind(kind string) bool {
 // RenderedResource is one HyperShell resource extracted from the rendered
 // kustomization: its Kind, its metadata.name, and its spec body. The reconciler
 // never carries raw secret values here; a SecretSource declaration references a
-// stored value by path, it does not embed the value.
+// stored value by path, it does not embed the value. Doc is the whole rendered
+// document of a PlatformServiceAccount, which the import checks field by field
+// against PLAT-PSA-26; it is nil for the other Kinds.
 type RenderedResource struct {
 	Kind string
 	Name string
 	Spec map[string]interface{}
+	Doc  map[string]interface{}
 }
 
 // ResourceRef identifies a Repository-owned resource already persisted in the API,
@@ -112,8 +118,9 @@ type ImportWriter interface {
 	// threads the same cache into ListOwned so the two together scan the CITrust table
 	// once (FINDING 2). An error for one resource is collected and returned (already
 	// wrapped with the resource's Kind/Name) without aborting the rest of the import, so
-	// one bad declaration never hides the others. All eight importable Kinds have a
-	// control-plane import write path.
+	// one bad declaration never hides the others. Every importable Kind except
+	// PlatformServiceAccount, which has its own write path (PlatformServiceAccountWriter),
+	// is written here.
 	UpsertAll(ctx context.Context, repoID string, desired []RenderedResource, cache *citrustPassCache) []error
 	// Delete removes one Repository-owned resource.
 	Delete(ctx context.Context, repoID string, ref ResourceRef) error
@@ -144,13 +151,22 @@ type RepositoryReconciler struct {
 	// listPageSize bounds the Repository enumeration page.
 	listPageSize int32
 
-	// mu guards lastRevision and repoLocks.
+	// mu guards lastRevision, lastSeen, psaRelevant, forgeDefault, and repoLocks.
 	mu sync.Mutex
 	// lastRevision records the branch head revision last imported per Repository id,
-	// so the conditional fetch can skip an unchanged subtree. It is in-memory only:
-	// after a restart it is empty, so the first pass reads in full (control-plane.spec.md,
-	// "Conditional upstream fetch").
+	// together with the content fields it was read with, so the conditional fetch can
+	// skip an unchanged subtree. It is in-memory only: after a restart it is empty, so
+	// the first pass reads in full (control-plane.spec.md, "Conditional upstream fetch").
 	lastRevision map[string]string
+	// lastSeen records the content fields (contentKey) of each Repository as the
+	// reconciler last saw them, so an update event that changes only status does not
+	// force a full read (CTRL-CORE-06).
+	lastSeen map[string]string
+	// psaRelevant records the Repositories that own or declare a
+	// PlatformServiceAccount; their forge default branch is read on every pass
+	// (PLAT-PSA-27). forgeDefault is the forge default branch read on the last pass.
+	psaRelevant  map[string]bool
+	forgeDefault map[string]string
 	// repoLocks serializes reconciles of the SAME Repository so the periodic pass and
 	// a concurrent watch event never race on list-then-write; distinct Repositories
 	// still reconcile concurrently.
@@ -177,6 +193,9 @@ func NewRepositoryReconciler(repos pb.RepositoryServiceClient, creds CredentialR
 		interval:     interval,
 		listPageSize: 100,
 		lastRevision: map[string]string{},
+		lastSeen:     map[string]string{},
+		psaRelevant:  map[string]bool{},
+		forgeDefault: map[string]string{},
 		repoLocks:    map[string]*sync.Mutex{},
 	}
 }
@@ -202,11 +221,16 @@ func (r *RepositoryReconciler) Run(ctx context.Context) error {
 }
 
 // Handle imports a single Repository in response to a watch event, driving the
-// event-driven import. A create or update forces a full re-import (bypassing the
-// conditional revision check) because a changed Repository field - its branch or
-// import_path - can select a different subtree even when the branch head revision is
-// unchanged. A delete drops the cached revision; pruning a deleted Repository's
-// resources is out of scope (the api-server blocks deleting a referenced Repository).
+// event-driven import. A create forces a full re-import (bypassing the conditional
+// revision check). An update forces one only when it changes a field that selects or
+// reaches the content (url, provider, secret_source_id, default_branch, import_path),
+// because such a change can select a different subtree even when the branch head
+// revision is unchanged. An update that changes only status - the import's own
+// status write (PLAT-PSA-27) - is handled as a periodic pass with the conditional
+// fetch (CTRL-CORE-06). With no record of the earlier fields, for example after a
+// restart, the update counts as a change. A delete drops the cached revision; pruning
+// a deleted Repository's resources is out of scope (the api-server blocks deleting a
+// referenced Repository).
 func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*pb.Repository]) error {
 	repo := event.Resource
 	if repo == nil {
@@ -217,9 +241,31 @@ func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*
 		r.forget(repoID)
 		return nil
 	}
+	force := true
+	if event.Type == watcher.EventUpdated {
+		force = r.contentChanged(repoID, repo)
+	}
 	// Return the error without logging it here: WatchRepositories logs a failed
 	// event-driven import once, so logging again would double-report it.
-	return r.reconcileRepository(ctx, repo, true)
+	return r.reconcileRepository(ctx, repo, force)
+}
+
+// contentKey joins the Repository fields that select or reach the imported
+// content (CTRL-CORE-06).
+func contentKey(repo *pb.Repository) string {
+	return strings.Join([]string{
+		repo.GetUrl(), repo.GetProvider(), repo.GetSecretSourceId(),
+		repo.GetDefaultBranch(), repo.GetImportPath(),
+	}, "\x00")
+}
+
+// contentChanged reports whether repo's content fields differ from the ones the
+// reconciler last saw, or whether it has no record of them.
+func (r *RepositoryReconciler) contentChanged(repoID string, repo *pb.Repository) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	prev, ok := r.lastSeen[repoID]
+	return !ok || prev != contentKey(repo)
 }
 
 // reconcileOnce enumerates every registered Repository and reconciles each one. A
@@ -276,29 +322,34 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 
 	unlock := r.lockRepository(repoID)
 	defer unlock()
+	key := contentKey(repo)
+	r.markSeen(repoID, key)
 
 	token, err := r.creds.Resolve(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("resolve credential: %w", err)
 	}
+	forge := newForgeDefaultLookup(r.fetcher, repo, token)
 
 	// Conditional upstream fetch: when the fetcher can report the branch head
 	// revision, skip the heavy tree+blob read if nothing changed since the last
-	// successful import. A forced reconcile (watch event) always reads in full
-	// because a Repository field change can select a different subtree at the same
-	// revision. A probe failure is non-fatal: fall back to the full read.
+	// successful import. A forced reconcile (a content-field change) always reads in
+	// full because it can select a different subtree at the same revision. A probe
+	// failure is non-fatal: fall back to the full read. For a Repository that owns or
+	// declares a PlatformServiceAccount the forge default branch is read on every
+	// pass, and a change of it, or a failed read, forces the full read (PLAT-PSA-27).
 	var revision string
 	if cond, ok := r.fetcher.(ConditionalSubtreeFetcher); ok {
 		rev, revErr := cond.HeadRevision(ctx, repo, token)
-		switch {
-		case revErr != nil:
+		if revErr != nil {
 			slog.WarnContext(ctx, "Repository import: head revision probe failed, reading in full",
 				"name", repo.GetName(),
 				"repository_id", repoID,
 				"error", revErr)
-		case !force && rev != "" && r.revisionUnchanged(repoID, rev):
-			return nil
-		default:
+		} else {
+			if !force && rev != "" && r.revisionUnchanged(repoID, rev, key) && !r.forgeDefaultMoved(ctx, repoID, forge) {
+				return nil
+			}
 			revision = rev
 		}
 	}
@@ -308,11 +359,43 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 		return fmt.Errorf("fetch import subtree: %w", err)
 	}
 
-	desired, err := renderImportables(fSys, root)
+	rendered, err := renderImportables(fSys, root)
 	if err != nil {
 		return fmt.Errorf("render import subtree: %w", err)
 	}
+	desired, psaDocs := splitPSA(rendered)
 
+	errs := r.importExtResources(ctx, repoID, desired)
+
+	psa := r.importPlatformServiceAccounts(ctx, repo, psaDocs, forge)
+	r.recordPSAState(repoID, psa)
+	errs = append(errs, psa.errs...)
+
+	// Write the Repository status only from a PSA phase that evaluated every
+	// declaration, and only when the value changes (PLAT-PSA-27, "Status format").
+	if len(psa.errs) == 0 {
+		next := formatPSAStatus(psa.reports)
+		if next != repo.GetStatus() {
+			if _, err := r.repos.UpdateRepository(withOwnership(ctx, repoID), &pb.UpdateRepositoryRequest{Id: repoID, Status: &next}); err != nil {
+				errs = append(errs, fmt.Errorf("write repository status: %w", err))
+			}
+		}
+	}
+
+	// Record the imported revision only after a fully successful pass with no
+	// PlatformServiceAccount report, so any failure or refusal leaves the cache stale
+	// and the next pass reads again rather than skipping (PLAT-PSA-27, "Re-evaluation").
+	if revision != "" && len(errs) == 0 && len(psa.reports) == 0 {
+		r.recordRevision(repoID, revision, key)
+	}
+
+	return errors.Join(errs...)
+}
+
+// importExtResources upserts the rendered ext resources and prunes the
+// Repository-owned ones no longer rendered. Errors are collected so one bad
+// declaration does not hide the rest.
+func (r *RepositoryReconciler) importExtResources(ctx context.Context, repoID string, desired []RenderedResource) []error {
 	var errs []error
 
 	// Track what we intend to own after this pass so prune can remove the rest.
@@ -332,8 +415,7 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 
 	owned, err := r.writer.ListOwned(ctx, repoID, citrustCache)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("list owned resources: %w", err))
-		return errors.Join(errs...)
+		return append(errs, fmt.Errorf("list owned resources: %w", err))
 	}
 	// Prune in REVERSE dependency order (FINDING 3): a dependent kind must be deleted
 	// BEFORE the kind it references, so we never leave a CITrust pointing at a Gateway
@@ -356,14 +438,42 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 				"repository_id", repoID)
 		}
 	}
+	return errs
+}
 
-	// Record the imported revision only after a fully successful pass, so any failure
-	// leaves the cache stale and the next pass reads again rather than skipping.
-	if revision != "" && len(errs) == 0 {
-		r.recordRevision(repoID, revision)
+// markSeen records the content fields of repoID as last seen.
+func (r *RepositoryReconciler) markSeen(repoID, key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lastSeen[repoID] = key
+}
+
+// recordPSAState stores whether repoID owns or declares a PlatformServiceAccount
+// and the forge default branch this pass read.
+func (r *RepositoryReconciler) recordPSAState(repoID string, psa psaPassResult) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if psa.relevant {
+		r.psaRelevant[repoID] = true
+	} else {
+		delete(r.psaRelevant, repoID)
 	}
+	r.forgeDefault[repoID] = psa.forgeBranch
+}
 
-	return errors.Join(errs...)
+// forgeDefaultMoved reports, for a Repository that owns or declares a
+// PlatformServiceAccount, whether the forge default branch differs from the one
+// the last pass read or cannot be read. Either forces a full pass (PLAT-PSA-27).
+func (r *RepositoryReconciler) forgeDefaultMoved(ctx context.Context, repoID string, forge *forgeDefaultLookup) bool {
+	r.mu.Lock()
+	relevant := r.psaRelevant[repoID]
+	last := r.forgeDefault[repoID]
+	r.mu.Unlock()
+	if !relevant {
+		return false
+	}
+	branch, err := forge.get(ctx)
+	return err != nil || branch != last
 }
 
 // lockRepository serializes reconciles of a single Repository. It returns the
@@ -381,26 +491,34 @@ func (r *RepositoryReconciler) lockRepository(repoID string) func() {
 }
 
 // revisionUnchanged reports whether rev matches the revision last imported for
-// repoID.
-func (r *RepositoryReconciler) revisionUnchanged(repoID, rev string) bool {
+// repoID with the same content fields (key).
+func (r *RepositoryReconciler) revisionUnchanged(repoID, rev, key string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.lastRevision[repoID] == rev
+	return r.lastRevision[repoID] == rev+"\x00"+key
 }
 
-// recordRevision stores the revision imported for repoID.
-func (r *RepositoryReconciler) recordRevision(repoID, rev string) {
+// recordRevision stores the revision imported for repoID with its content fields.
+func (r *RepositoryReconciler) recordRevision(repoID, rev, key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastRevision[repoID] = rev
+	r.lastRevision[repoID] = rev + "\x00" + key
 }
 
-// forget drops all per-Repository state (cached revision and reconcile lock) for
-// repoID when the Repository is deleted, so neither map grows without bound.
+// forget drops all per-Repository state (cached revision, last seen fields,
+// PlatformServiceAccount state, and reconcile lock) for repoID when the Repository
+// is deleted, so no map grows without bound.
 func (r *RepositoryReconciler) forget(repoID string) {
+	// Wait for an in-flight pass of the Repository, so it cannot re-add the
+	// entries after they are dropped.
+	unlock := r.lockRepository(repoID)
+	defer unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.lastRevision, repoID)
+	delete(r.lastSeen, repoID)
+	delete(r.psaRelevant, repoID)
+	delete(r.forgeDefault, repoID)
 	delete(r.repoLocks, repoID)
 }
 
@@ -426,6 +544,15 @@ func renderImportables(fSys filesys.FileSystem, root string) ([]RenderedResource
 		doc, err := res.Map()
 		if err != nil {
 			return nil, fmt.Errorf("%s/%s: read rendered resource: %w", kind, res.GetName(), err)
+		}
+		if kind == psaKind {
+			// The PSA phase checks the whole document against PLAT-PSA-26 and
+			// reports a break as invalid_manifest, so the shape is not checked here.
+			if res.GetName() == "" {
+				return nil, fmt.Errorf("importable %s declaration has no metadata.name", kind)
+			}
+			out = append(out, RenderedResource{Kind: kind, Name: res.GetName(), Doc: doc})
+			continue
 		}
 		spec, err := extractSpec(doc)
 		if err != nil {

@@ -5,6 +5,8 @@ import (
 	stderrors "errors"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -29,6 +31,11 @@ type RepositoryService interface {
 	Get(ctx context.Context, id string) (*Repository, *errors.ServiceError)
 	Create(ctx context.Context, repository *Repository) (*Repository, *errors.ServiceError)
 	Replace(ctx context.Context, repository *Repository) (*Repository, *errors.ServiceError)
+	// UpdateStatus sets only the derived status of Repository id (SEC-RBAC-38,
+	// "Repository status write"). It does not normalize import_path, re-validate
+	// or normalize url, or check url uniqueness, so the import can report
+	// repository_url_not_unique (PLAT-PSA-27).
+	UpdateStatus(ctx context.Context, id string, status *string) (*Repository, *errors.ServiceError)
 	Delete(ctx context.Context, id string) *errors.ServiceError
 	All(ctx context.Context) (RepositoryList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (RepositoryList, *errors.ServiceError)
@@ -156,6 +163,24 @@ func (s *sqlRepositoryService) Replace(ctx context.Context, repository *Reposito
 	}
 	if err != nil {
 		return nil, uniqueWriteError("update", repository.Url, err)
+	}
+	if _, evErr := s.events.Create(ctx, &api.Event{
+		Source:    repositoryEventSource,
+		SourceID:  item.ID,
+		EventType: api.UpdateEventType,
+	}); evErr != nil {
+		return nil, services.HandleUpdateError("Repository", evErr)
+	}
+	return item, nil
+}
+
+func (s *sqlRepositoryService) UpdateStatus(ctx context.Context, id string, status *string) (*Repository, *errors.ServiceError) {
+	item, err := s.dao.UpdateStatus(ctx, id, status)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, services.HandleGetError("Repository", "id", id, err)
+		}
+		return nil, services.HandleUpdateError("Repository", err)
 	}
 	if _, evErr := s.events.Create(ctx, &api.Event{
 		Source:    repositoryEventSource,
