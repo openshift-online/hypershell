@@ -42,8 +42,12 @@ func (h *ciProviderHandler) List(w http.ResponseWriter, r *http.Request) {
 				Total: &totalVal,
 				Items: []openapi.CIProvider{},
 			}
-			for _, item := range items {
-				list.Items = append(list.Items, PresentCIProvider(&item))
+			for i := range items {
+				presented, svcErr := PresentCIProvider(&items[i])
+				if svcErr != nil {
+					return nil, svcErr
+				}
+				list.Items = append(list.Items, presented)
 			}
 			if listArgs.Fields != nil {
 				filteredItems, err := presenters.SliceFilter(listArgs.Fields, list.Items)
@@ -67,7 +71,7 @@ func (h *ciProviderHandler) Get(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			return PresentCIProvider(item), nil
+			return PresentCIProvider(item)
 		},
 	}
 	handlers.HandleGet(w, r, cfg)
@@ -84,7 +88,7 @@ func (h *ciProviderHandler) Create(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			return PresentCIProvider(created), nil
+			return PresentCIProvider(created)
 		},
 	}
 	handlers.Handle(w, r, cfg, http.StatusCreated)
@@ -111,7 +115,7 @@ func (h *ciProviderHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			return PresentCIProvider(updated), nil
+			return PresentCIProvider(updated)
 		},
 	}
 	handlers.Handle(w, r, cfg, http.StatusOK)

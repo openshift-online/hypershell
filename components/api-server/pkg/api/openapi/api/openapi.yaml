@@ -10205,6 +10205,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
         - idp_alias: idp_alias
           audience: audience
           updated_at: 2000-01-23T04:56:07.000+00:00
@@ -10218,6 +10229,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
     CIProvider:
       allOf:
       - $ref: "#/components/schemas/ObjectReference"
@@ -10273,6 +10295,53 @@ components:
         jwks_url: jwks_url
         status:
           idp_alias: idp_alias
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+    CIProviderCondition:
+      example:
+        reason: reason
+        last_transition_time: 2000-01-23T04:56:07.000+00:00
+        type: type
+        message: message
+        status: "True"
+      properties:
+        type:
+          description: "The condition type, for example BrokerOnlyExchange"
+          type: string
+        status:
+          description: Whether the condition holds
+          enum:
+          - "True"
+          - "False"
+          - Unknown
+          type: string
+        reason:
+          description: "A machine-readable reason, for example Restricted or PublicRequester"
+          type: string
+        message:
+          description: A human-readable description of the condition
+          type: string
+        last_transition_time:
+          description: When the status last changed
+          format: date-time
+          type: string
+      readOnly: true
+      required:
+      - last_transition_time
+      - message
+      - reason
+      - status
+      - type
+      type: object
     CIProviderPatchRequest:
       example:
         idp_alias: idp_alias
@@ -11349,10 +11418,28 @@ components:
     CIProvider_allOf_status:
       example:
         idp_alias: idp_alias
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
       properties:
         idp_alias:
           description: The Keycloak IdP alias the control plane created or adopted
           type: string
+        conditions:
+          description: "Status conditions that the control plane writes, at most one\
+            \ of each type, for example BrokerOnlyExchange (PLAT-DATA-24, PLAT-CITR-21).\
+            \ Read-only; a condition holds no secret or token."
+          items:
+            $ref: "#/components/schemas/CIProviderCondition"
+          type: array
       readOnly: true
       type: object
     CITrust_allOf_subject:

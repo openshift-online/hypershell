@@ -14,6 +14,7 @@ docs/AgentWorkspaceList.md
 docs/AgentWorkspacePatchRequest.md
 docs/CIProvider.md
 docs/CIProviderAllOfStatus.md
+docs/CIProviderCondition.md
 docs/CIProviderList.md
 docs/CIProviderPatchRequest.md
 docs/CITrust.md
@@ -149,6 +150,7 @@ model_agent_workspace_list.go
 model_agent_workspace_patch_request.go
 model_ci_provider.go
 model_ci_provider_all_of_status.go
+model_ci_provider_condition.go
 model_ci_provider_list.go
 model_ci_provider_patch_request.go
 model_ci_trust.go

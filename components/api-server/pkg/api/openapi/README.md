@@ -206,6 +206,7 @@ Class | Method | HTTP request | Description
  - [AgentWorkspacePatchRequest](docs/AgentWorkspacePatchRequest.md)
  - [CIProvider](docs/CIProvider.md)
  - [CIProviderAllOfStatus](docs/CIProviderAllOfStatus.md)
+ - [CIProviderCondition](docs/CIProviderCondition.md)
  - [CIProviderList](docs/CIProviderList.md)
  - [CIProviderPatchRequest](docs/CIProviderPatchRequest.md)
  - [CITrust](docs/CITrust.md)

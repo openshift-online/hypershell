@@ -1,0 +1,308 @@
+package reconciler
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+)
+
+const (
+	exRealm     = "hypershell"
+	exIdpAlias  = "github-actions"
+	exRMUUID    = "realm-management-uuid"
+	exPermID    = "idp-te-perm"
+	exFedUUID   = "ci-federation-uuid"
+	exE2EUUID   = "hypershell-e2e-uuid"
+	exOtherUUID = "other-uuid"
+)
+
+// fakeExchangeKeycloak is an httptest fake of the Keycloak admin API reads of
+// the broker-only exchange check (PLAT-CITR-21). It serves the federation
+// client, the identity provider's token-exchange permission, the client
+// policies attached to it, and the clients they name. It records every
+// request so a test can assert that the check never writes.
+type fakeExchangeKeycloak struct {
+	mu sync.Mutex
+
+	federationExists bool
+	federationPublic bool
+	// policyClients maps a client policy id to the client UUIDs it names; each
+	// is attached to the identity provider's token-exchange permission.
+	policyClients map[string][]string
+	// failPath, when set, makes any request whose path contains it answer 500.
+	failPath string
+
+	requests []string
+}
+
+func newFakeExchangeKeycloak(t *testing.T) (*httptest.Server, *fakeExchangeKeycloak) {
+	t.Helper()
+	f := &fakeExchangeKeycloak{
+		federationExists: true,
+		policyClients:    map[string][]string{"fed-policy": {exFedUUID}},
+	}
+	clientIDs := map[string]string{exFedUUID: "ci-federation", exE2EUUID: "hypershell-e2e", exOtherUUID: "other-ci", exRMUUID: "realm-management"}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		path := r.URL.Path
+		f.requests = append(f.requests, r.Method+" "+path)
+		w.Header().Set("Content-Type", "application/json")
+		if path == "/realms/"+exRealm+"/protocol/openid-connect/token" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "fake-token", "expires_in": 300})
+			return
+		}
+		if f.failPath != "" && strings.Contains(path, f.failPath) {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "the check must only read", http.StatusMethodNotAllowed)
+			return
+		}
+		admin := "/admin/realms/" + exRealm
+		rs := admin + "/clients/" + exRMUUID + "/authz/resource-server"
+		switch {
+		case path == admin+"/clients":
+			var out []map[string]any
+			switch r.URL.Query().Get("clientId") {
+			case "ci-federation":
+				if f.federationExists {
+					out = append(out, map[string]any{"id": exFedUUID, "clientId": "ci-federation", "enabled": true, "publicClient": f.federationPublic})
+				}
+			case "realm-management":
+				out = append(out, map[string]any{"id": exRMUUID, "clientId": "realm-management", "enabled": true})
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case path == admin+"/identity-provider/instances/"+exIdpAlias+"/management/permissions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"enabled": true, "scopePermissions": map[string]string{"token-exchange": exPermID}})
+		case path == rs+"/policy/"+exPermID+"/associatedPolicies":
+			var out []map[string]any
+			for id := range f.policyClients {
+				out = append(out, map[string]any{"id": id, "name": id, "type": "client"})
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case strings.HasPrefix(path, rs+"/policy/client/"):
+			id := strings.TrimPrefix(path, rs+"/policy/client/")
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "clients": f.policyClients[id]})
+		case strings.HasPrefix(path, admin+"/clients/"):
+			uuid := strings.TrimPrefix(path, admin+"/clients/")
+			clientID, ok := clientIDs[uuid]
+			if !ok || (uuid == exFedUUID && !f.federationExists) {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": uuid, "clientId": clientID})
+		default:
+			http.Error(w, "unexpected "+path, http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, f
+}
+
+func (f *fakeExchangeKeycloak) writes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, r := range f.requests {
+		if !strings.HasPrefix(r, http.MethodGet+" ") && !strings.Contains(r, "/protocol/openid-connect/token") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func brokerCheckReconciler(server *httptest.Server, svc pb.CIProviderServiceClient) *CIProviderReconciler {
+	kc := keycloak.NewClient(server.URL, exRealm, "admin", "secret")
+	return &CIProviderReconciler{
+		keycloakClient:     kc,
+		ciProviderSvc:      svc,
+		exchangeReader:     kc,
+		tokenExchangeMode:  keycloak.TokenExchangeModeFGAPv1,
+		federationClientID: defaultCIFederationClientID,
+	}
+}
+
+func githubActionsProvider(conditions ...*pb.CIProviderCondition) *pb.CIProvider {
+	alias := exIdpAlias
+	return &pb.CIProvider{
+		Metadata:       &pb.ObjectReference{Id: "prov-1"},
+		Forge:          "github",
+		Issuer:         "https://token.actions.githubusercontent.com",
+		IdpAlias:       exIdpAlias,
+		StatusIdpAlias: &alias,
+		Conditions:     conditions,
+	}
+}
+
+func reconcileBrokerCheck(t *testing.T, r *CIProviderReconciler, provider *pb.CIProvider) {
+	t.Helper()
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventUpdated, ResourceID: "prov-1", Resource: provider}); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+}
+
+func writtenCondition(t *testing.T, svc *recordingCIProviderSvc) *pb.CIProviderCondition {
+	t.Helper()
+	if len(svc.updates) != 1 {
+		t.Fatalf("UpdateCIProvider calls = %d, want 1", len(svc.updates))
+	}
+	req := svc.updates[0]
+	if req.JwksUrl != nil {
+		t.Errorf("the check must not write spec: jwks_url = %q", req.GetJwksUrl())
+	}
+	if req.StatusIdpAlias != nil {
+		t.Errorf("the check must not change status.idp_alias, got %q", req.GetStatusIdpAlias())
+	}
+	if len(req.GetConditions()) != 1 || req.GetConditions()[0].GetType() != conditionBrokerOnlyExchange {
+		t.Fatalf("conditions = %v, want one BrokerOnlyExchange", req.GetConditions())
+	}
+	return req.GetConditions()[0]
+}
+
+func assertCondition(t *testing.T, got *pb.CIProviderCondition, status, reason string, messageHas ...string) {
+	t.Helper()
+	if got.GetStatus() != status || got.GetReason() != reason {
+		t.Fatalf("condition = %s/%s (%q), want %s/%s", got.GetStatus(), got.GetReason(), got.GetMessage(), status, reason)
+	}
+	for _, s := range messageHas {
+		if !strings.Contains(got.GetMessage(), s) {
+			t.Errorf("message %q does not contain %q", got.GetMessage(), s)
+		}
+	}
+}
+
+// Only the confidential federation client is named: True/Restricted.
+// Verifies: PLAT-CITR-21.01
+func TestBrokerOnlyExchange_Restricted(t *testing.T) {
+	server, fake := newFakeExchangeKeycloak(t)
+	svc := &recordingCIProviderSvc{}
+	reconcileBrokerCheck(t, brokerCheckReconciler(server, svc), githubActionsProvider())
+	assertCondition(t, writtenCondition(t, svc), "True", "Restricted", "ci-federation")
+	if w := fake.writes(); len(w) != 0 {
+		t.Fatalf("the check wrote to Keycloak: %v", w)
+	}
+}
+
+// A confidential extra requester: False/ExtraRequester naming the client.
+// Verifies: PLAT-CITR-21.02
+func TestBrokerOnlyExchange_ExtraRequester(t *testing.T) {
+	server, fake := newFakeExchangeKeycloak(t)
+	fake.policyClients["e2e-policy"] = []string{exE2EUUID}
+	fake.policyClients["other-policy"] = []string{exOtherUUID}
+	svc := &recordingCIProviderSvc{}
+	reconcileBrokerCheck(t, brokerCheckReconciler(server, svc), githubActionsProvider())
+	assertCondition(t, writtenCondition(t, svc), "False", "ExtraRequester", "hypershell-e2e", "other-ci")
+	if w := fake.writes(); len(w) != 0 {
+		t.Fatalf("the check removed or changed a permission: %v", w)
+	}
+}
+
+// The federation client is public and hypershell-e2e can also exchange: the
+// reason is PublicRequester and the message names hypershell-e2e. The
+// CIProvider stays Ready: status.idp_alias is not touched.
+// Verifies: PLAT-CITR-21.03, PLAT-CITT-01.01
+func TestBrokerOnlyExchange_PublicRequesterFirst(t *testing.T) {
+	server, fake := newFakeExchangeKeycloak(t)
+	fake.federationPublic = true
+	fake.policyClients["e2e-policy"] = []string{exE2EUUID}
+	svc := &recordingCIProviderSvc{}
+	reconcileBrokerCheck(t, brokerCheckReconciler(server, svc), githubActionsProvider())
+	assertCondition(t, writtenCondition(t, svc), "False", "PublicRequester", "is public", "hypershell-e2e")
+}
+
+// The federation client is not named, or does not exist: MissingRequester.
+// Verifies: PLAT-CITR-21
+func TestBrokerOnlyExchange_MissingRequester(t *testing.T) {
+	t.Run("not named on the permission", func(t *testing.T) {
+		server, fake := newFakeExchangeKeycloak(t)
+		fake.policyClients = map[string][]string{}
+		svc := &recordingCIProviderSvc{}
+		reconcileBrokerCheck(t, brokerCheckReconciler(server, svc), githubActionsProvider())
+		assertCondition(t, writtenCondition(t, svc), "False", "MissingRequester", "cannot exchange")
+	})
+	t.Run("does not exist in the realm", func(t *testing.T) {
+		server, fake := newFakeExchangeKeycloak(t)
+		fake.federationExists = false
+		fake.policyClients = map[string][]string{}
+		svc := &recordingCIProviderSvc{}
+		reconcileBrokerCheck(t, brokerCheckReconciler(server, svc), githubActionsProvider())
+		assertCondition(t, writtenCondition(t, svc), "False", "MissingRequester", "does not exist")
+	})
+}
+
+// A failed read is Unknown/CheckFailed naming the read, never False, and makes
+// no Keycloak write. The reconcile does not fail.
+// Verifies: PLAT-CITR-21, STD-RCON-08
+func TestBrokerOnlyExchange_ReadFailureIsUnknown(t *testing.T) {
+	cases := []struct {
+		name     string
+		failPath string
+		want     string
+	}{
+		{name: "token-exchange permission", failPath: "/management/permissions", want: "token-exchange permission of identity provider"},
+		{name: "attached policies", failPath: "/associatedPolicies", want: "policies of the token-exchange permission"},
+		{name: "federation client", failPath: "/clients", want: "federation client"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, fake := newFakeExchangeKeycloak(t)
+			fake.failPath = tc.failPath
+			svc := &recordingCIProviderSvc{}
+			reconcileBrokerCheck(t, brokerCheckReconciler(server, svc), githubActionsProvider())
+			got := writtenCondition(t, svc)
+			assertCondition(t, got, "Unknown", "CheckFailed", tc.want)
+			if strings.Contains(got.GetMessage(), "boom") {
+				t.Errorf("message leaks the Keycloak response body: %q", got.GetMessage())
+			}
+			if w := fake.writes(); len(w) != 0 {
+				t.Fatalf("the check changed Keycloak: %v", w)
+			}
+		})
+	}
+}
+
+// An empty status.idp_alias is Unknown/CheckFailed and reads nothing.
+// Verifies: PLAT-CITR-21
+func TestBrokerOnlyExchange_EmptyAliasIsUnknown(t *testing.T) {
+	server, fake := newFakeExchangeKeycloak(t)
+	kc := keycloak.NewClient(server.URL, exRealm, "admin", "secret")
+	got := brokerOnlyExchangeCondition(t.Context(), kc, keycloak.TokenExchangeModeFGAPv1, defaultCIFederationClientID, "")
+	assertCondition(t, got, "Unknown", "CheckFailed", "identity provider alias is not resolved")
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.requests) != 0 {
+		t.Fatalf("an empty alias must read nothing, got %v", fake.requests)
+	}
+}
+
+// The condition is written only when status, reason, or message changed.
+// Verifies: PLAT-CITR-21, STD-RCON-02.01
+func TestBrokerOnlyExchange_NoWriteWhenUnchanged(t *testing.T) {
+	server, _ := newFakeExchangeKeycloak(t)
+	svc := &recordingCIProviderSvc{}
+	r := brokerCheckReconciler(server, svc)
+	reconcileBrokerCheck(t, r, githubActionsProvider())
+	first := writtenCondition(t, svc)
+
+	svc.updates = nil
+	reconcileBrokerCheck(t, r, githubActionsProvider(first))
+	if len(svc.updates) != 0 {
+		t.Fatalf("UpdateCIProvider calls = %d for an unchanged condition, want 0", len(svc.updates))
+	}
+
+	stale := &pb.CIProviderCondition{Type: first.GetType(), Status: first.GetStatus(), Reason: first.GetReason(), Message: "old message"}
+	reconcileBrokerCheck(t, r, githubActionsProvider(stale))
+	if len(svc.updates) != 1 {
+		t.Fatalf("UpdateCIProvider calls = %d for a changed message, want 1", len(svc.updates))
+	}
+}

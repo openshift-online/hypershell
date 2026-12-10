@@ -669,7 +669,7 @@ func main() {
 	if cfg.CITrustEnabled && kcClient == nil {
 		slog.WarnContext(ctx, "CI trust reconciler enabled but not started: running out-of-cluster, without Keycloak")
 	} else if cfg.CITrustEnabled {
-		ciProviderReconciler := reconciler.NewCIProviderReconciler(kcClient, conn)
+		ciProviderReconciler := reconciler.NewCIProviderReconciler(kcClient, conn, keycloak.TokenExchangeMode(cfg.CITokenExchangeMode))
 		supervise("CIProvider watch", func(ctx context.Context) error {
 			return watcher.WatchCIProviders(ctx, conn, ciProviderReconciler, cfg.WatchIdleTimeout, cfg.CIProviderResyncInterval)
 		})
