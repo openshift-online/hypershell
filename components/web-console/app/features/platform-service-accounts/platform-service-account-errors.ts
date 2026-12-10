@@ -1,5 +1,24 @@
 import { PlatformServiceAccountOperationError } from "../../application/platform-service-accounts/platform-service-account-types";
 
+/** `409` code for a change to a repository-managed account (PLAT-PSA-24). */
+export const platformServiceAccountManagedByRepositoryCode =
+  "service_account_managed_by_repository";
+
+/** `409` code for a regenerate of an account without a client secret. */
+export const platformServiceAccountFederationOnlyCode =
+  "service_account_federation_only";
+
+/** True for either repository-managed refusal of WEB-PSA-25. */
+export function isPlatformServiceAccountRepositoryRefusal(
+  error: unknown,
+): boolean {
+  const code = platformServiceAccountError(error)?.code;
+  return (
+    code === platformServiceAccountManagedByRepositoryCode ||
+    code === platformServiceAccountFederationOnlyCode
+  );
+}
+
 /** Returns the typed operation error, or undefined for any other value. */
 export function platformServiceAccountError(
   error: unknown,

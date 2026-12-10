@@ -13,6 +13,13 @@ export const platformServiceAccountOwnerMessages = defineMessages({
       "Owners can edit the account, regenerate its secret, disable it, and delete it. Owning an account gives no access to its gateways. An account always keeps at least one owner.",
     description: "Description of the Owners tab section.",
   },
+  repositoryDescription: {
+    id: "app.platformServiceAccounts.owners.repositoryDescription",
+    defaultMessage:
+      "The owners come from the repository declaration and change only there. Owners can disable and enable the account. Owning an account gives no access to its gateways.",
+    description:
+      "Description of the Owners tab section for a repository-managed account.",
+  },
   refresh: {
     id: "app.platformServiceAccounts.owners.refresh",
     defaultMessage: "Refresh owners",
