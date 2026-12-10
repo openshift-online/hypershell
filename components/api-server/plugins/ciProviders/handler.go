@@ -111,6 +111,8 @@ func (h *ciProviderHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			if patch.IdpAlias != nil {
 				found.IdpAlias = *patch.IdpAlias
 			}
+			// Replace writes the spec only: the status columns read above may
+			// be stale by now, and the control plane alone writes them.
 			updated, err := h.service.Replace(ctx, found)
 			if err != nil {
 				return nil, err

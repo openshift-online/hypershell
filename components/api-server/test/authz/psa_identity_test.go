@@ -26,7 +26,7 @@ func identityCalls(client pb.PlatformServiceAccountIdentityServiceClient) []code
 	_, listErr := client.ListImportedPlatformServiceAccounts(ctx, &pb.ListImportedPlatformServiceAccountsRequest{})
 	_, reportErr := client.ReportPlatformServiceAccountIdentity(ctx, &pb.ReportPlatformServiceAccountIdentityRequest{
 		Id:        "missing-account",
-		Condition: &pb.PlatformServiceAccountCondition{Type: "IdentityReady", Status: "True", ObservedGeneration: 1},
+		Condition: &pb.PlatformServiceAccountCondition{Type: "IdentityReady", Status: "True", Reason: "Reconciled", ObservedGeneration: 1},
 	})
 	watchCtx, cancel := context.WithTimeout(ctx, testWatchProbe)
 	defer cancel()

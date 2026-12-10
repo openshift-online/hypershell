@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -76,38 +77,14 @@ func (h *ciProviderGRPCHandler) UpdateCIProvider(ctx context.Context, req *pb.Up
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
 	}
-	found, svcErr := h.service.Get(ctx, req.Id)
-	if svcErr != nil {
-		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
-	}
-	changed := false
-	if req.JwksUrl != nil && found.JwksUrl != *req.JwksUrl {
-		found.JwksUrl = *req.JwksUrl
-		changed = true
-	}
-	if req.StatusIdpAlias != nil && (found.StatusIdpAlias == nil || *found.StatusIdpAlias != *req.StatusIdpAlias) {
-		found.StatusIdpAlias = req.StatusIdpAlias
-		changed = true
-	}
-	if len(req.GetConditions()) > 0 {
-		merged, conditionsChanged, err := mergeConditionsColumn(found.Conditions, conditionsFromProto(req.GetConditions()), time.Now().UTC())
-		if err != nil {
-			return nil, err
-		}
-		if conditionsChanged {
-			found.Conditions = merged
-			changed = true
-		}
-	}
-	if !changed {
-		// A write that changes nothing makes no update and sends no event.
-		out, err := ciProviderToProto(found)
-		if err != nil {
-			return nil, status.Error(codes.Internal, err.Error())
-		}
-		return &pb.UpdateCIProviderResponse{CiProvider: out}, nil
-	}
-	updated, svcErr := h.service.Replace(ctx, found)
+	// The read-merge-write runs under a row lock and writes only the changed
+	// columns, so it neither undoes a concurrent REST PATCH of idp_alias nor
+	// loses a condition of a concurrent status write.
+	updated, svcErr := h.service.UpdateStatus(ctx, req.Id, CIProviderStatusUpdate{
+		JwksUrl:        req.JwksUrl,
+		StatusIdpAlias: req.StatusIdpAlias,
+		Conditions:     conditionsFromProto(req.GetConditions()),
+	})
 	if svcErr != nil {
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
@@ -120,20 +97,21 @@ func (h *ciProviderGRPCHandler) UpdateCIProvider(ctx context.Context, req *pb.Up
 
 // mergeConditionsColumn upserts written conditions by type into the stored
 // conditions column (PLAT-DATA-24) and returns the new column value, and
-// whether any condition changed. An invalid condition is InvalidArgument; a
-// stored value that does not parse is Internal.
+// whether any condition changed. An invalid condition is a validation error
+// (InvalidArgument over gRPC); a stored value that does not parse is a general
+// error (Internal). The error is always a *errors.ServiceError.
 func mergeConditionsColumn(stored string, updates []Condition, now time.Time) (string, bool, error) {
 	existing, err := decodeConditions(stored)
 	if err != nil {
-		return "", false, status.Error(codes.Internal, err.Error())
+		return "", false, errors.GeneralError("%s", err)
 	}
 	merged, err := upsertConditions(existing, updates, now)
 	if err != nil {
-		return "", false, status.Error(codes.InvalidArgument, err.Error())
+		return "", false, errors.Validation("%s", err)
 	}
 	encoded, err := encodeConditions(merged)
 	if err != nil {
-		return "", false, status.Error(codes.Internal, err.Error())
+		return "", false, errors.GeneralError("%s", err)
 	}
 	return encoded, !conditionsEqual(existing, merged), nil
 }

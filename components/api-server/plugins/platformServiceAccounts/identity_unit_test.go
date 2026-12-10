@@ -3,6 +3,7 @@ package platformServiceAccounts
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,16 @@ import (
 
 func identityReady(statusValue string, observed int64) Condition {
 	return Condition{Type: ConditionIdentityReady, Status: statusValue, Reason: "Reconciled", Message: "ok", ObservedGeneration: observed}
+}
+
+func withReason(c Condition, reason string) Condition {
+	c.Reason = reason
+	return c
+}
+
+func withMessage(c Condition, message string) Condition {
+	c.Message = message
+	return c
 }
 
 // A new condition and a status change take the new transition time; an
@@ -98,6 +109,12 @@ func TestValidateReport(t *testing.T) {
 		{"valid subject", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), KeycloakClientUUID: &uuid, Subject: &uuid}, codes.OK},
 		{"uuid not a UUID", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), KeycloakClientUUID: &notUUID}, codes.InvalidArgument},
 		{"subject not a UUID", IdentityReport{ID: "psa-1", Condition: identityReady(ConditionTrue, 1), Subject: &notUUID}, codes.InvalidArgument},
+		{"missing reason", IdentityReport{ID: "psa-1", Condition: withReason(identityReady(ConditionTrue, 1), "")}, codes.InvalidArgument},
+		{"blank reason", IdentityReport{ID: "psa-1", Condition: withReason(identityReady(ConditionTrue, 1), "  ")}, codes.InvalidArgument},
+		{"reason at the limit", IdentityReport{ID: "psa-1", Condition: withReason(identityReady(ConditionTrue, 1), strings.Repeat("R", maxReportReasonLength))}, codes.OK},
+		{"reason over the limit", IdentityReport{ID: "psa-1", Condition: withReason(identityReady(ConditionTrue, 1), strings.Repeat("R", maxReportReasonLength+1))}, codes.InvalidArgument},
+		{"message at the limit", IdentityReport{ID: "psa-1", Condition: withMessage(identityReady(ConditionTrue, 1), strings.Repeat("m", maxReportMessageLength))}, codes.OK},
+		{"message over the limit", IdentityReport{ID: "psa-1", Condition: withMessage(identityReady(ConditionTrue, 1), strings.Repeat("m", maxReportMessageLength+1))}, codes.InvalidArgument},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

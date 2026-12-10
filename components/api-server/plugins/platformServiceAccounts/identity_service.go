@@ -89,6 +89,14 @@ type IdentityReport struct {
 	Subject            *string
 }
 
+// Limits of a reported condition, the same as the limits of a CIProvider
+// condition, so that a report cannot grow the stored conditions column and
+// every account response without bound.
+const (
+	maxReportReasonLength  = 64
+	maxReportMessageLength = 1024
+)
+
 // validateReport checks the request shape. It is pure, so the refusals can be
 // tested without a database.
 func validateReport(report IdentityReport) error {
@@ -100,6 +108,15 @@ func validateReport(report IdentityReport) error {
 	}
 	if !validConditionStatus(report.Condition.Status) {
 		return status.Error(codes.InvalidArgument, "condition status must be True, False, or Unknown")
+	}
+	if strings.TrimSpace(report.Condition.Reason) == "" {
+		return status.Error(codes.InvalidArgument, "condition reason is required")
+	}
+	if len(report.Condition.Reason) > maxReportReasonLength {
+		return status.Errorf(codes.InvalidArgument, "condition reason is longer than %d characters", maxReportReasonLength)
+	}
+	if len(report.Condition.Message) > maxReportMessageLength {
+		return status.Errorf(codes.InvalidArgument, "condition message is longer than %d characters", maxReportMessageLength)
 	}
 	if report.Condition.ObservedGeneration < 0 {
 		return status.Error(codes.InvalidArgument, "condition observed_generation must not be negative")
