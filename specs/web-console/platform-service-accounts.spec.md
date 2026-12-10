@@ -17,7 +17,8 @@ Mockup source: kdoberst/hypershell branch mockups/platform-service-accounts
 
 - **Collection:** Default, Platform admin, Empty, Filtered empty, Loading, Load error, No access, Create, Create validation error, Create API error, Secret after create, Edit, Edit validation error, Regenerate secret, Regenerated secret, Disable, Enabled, Delete, Delete with gateway access, Delete blocked, Deleted.
 - **Detail:** Details, Owners, Gateways, Last owner, Add owner, Remove owner, Gateways empty, Disabled, Provisioning, Applying change, Loading, Not found, Delete blocked.
-- **Detail, added without a mockup (WEB-PSA-25):** Repository-managed. This state reuses the patterns of the existing detail states; no mockup is required for it.
+- **Detail, added without a mockup (WEB-PSA-25):** Repository-managed, Repository-managed disabled, Repository-managed unknown repository. These states reuse the patterns of the existing detail states; no mockup is required for them.
+- **Collection, added without a mockup (WEB-PSA-25):** Repository-managed row actions.
 
 ---
 
@@ -598,13 +599,15 @@ The confirm action SHALL use the danger treatment and SHALL name the action. Can
 
 Disable SHALL open a small confirmation modal that names the account. It SHALL state that a disabled account cannot get new tokens, that tokens issued earlier keep working on gateways until they expire, that its gateways keep running, and that its owners, gateway access, and client secret stay unchanged so it can be enabled again without a new secret (PLAT-PSA-12). Disable is reversible, so the confirm action SHALL use the primary treatment, not the danger treatment, and SHALL name the action.
 
+For a repository-managed account (WEB-PSA-25), the Disable modal SHALL replace the client secret statement: it SHALL state that CI runs of the declaring repository get no new tokens for the account, that its owners, gateway access, and federated credentials stay unchanged, and that the repository import does not enable it again, so only an owner or a platform admin can enable it (PLAT-PSA-12, PLAT-PSA-27).
+
 Enable SHALL run without a confirmation. Each Enable SHALL report its own result, also when the user enables a second account before the first request completes.
 
 For both operations, the console SHALL map responses as follows:
 
 | Response | Result |
 | --- | --- |
-| `200` | A success toast that names the account and the result (disabled, or enabled with its existing client secret); refresh the list and detail queries |
+| `200` | A success toast that names the account and the result (disabled, or enabled with its existing client secret; for a repository-managed account, enabled so that CI runs that match its federated credentials can get tokens again); refresh the list and detail queries |
 | `202 Accepted` | An info toast that the change was accepted and is still being applied; refresh the queries, which then show the change-being-applied status (WEB-PSA-07) and poll until it converges |
 | `409 service_account_not_mutable` | A message that the account's current status does not allow the change; refresh the account |
 | `403` | The denied-operation message |
@@ -712,7 +715,7 @@ Below the header and above the tabs, the page SHALL show an inline info alert fo
 
 | Status | Alert content |
 | --- | --- |
-| `disabled` | The account is disabled and cannot get new tokens; its gateway access, owners, and client secret are kept, so enabling it needs no new secret. The alert SHALL offer Enable as an action |
+| `disabled` | The account is disabled and cannot get new tokens; its gateway access, owners, and client secret are kept, so enabling it needs no new secret. For a repository-managed account, the alert SHALL instead say that its gateway access, owners, and federated credentials are kept, and that the repository import does not enable it again. The alert SHALL offer Enable as an action |
 | `provisioning` | HyperShell is setting up the account's identity, and connection details appear when it is ready |
 | `degraded` with a pending disable | The disable was accepted and is still being applied; until then the account may still get new tokens |
 | `degraded` with a pending enable | The enable was accepted and is still being applied; until then the account may not get new tokens |
@@ -816,7 +819,7 @@ When the account is not `provisioning` and the client ID is present, the section
 
 ### Requirement: WEB-PSA-18 -- Owners Tab
 
-The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner.
+The Owners tab SHALL have a section header with a description and a refresh control scoped to the owners query. The description SHALL say that owners can edit, regenerate the secret, disable, and delete the account; that owning it gives no access to its gateways; and that an account always keeps at least one owner. For a repository-managed account (WEB-PSA-25), the description SHALL instead say that the owners come from the repository declaration and change only there, that owners can disable and enable the account, and that owning it gives no access to its gateways.
 
 The tab SHALL show the owners from `GET .../owners` in the shared resource table with these columns: Name (`name`, or `username` when `name` is `null`), User ID (`username`), Added (`created_at` as a localized date), and a row action menu. The row of the signed-in user, recognized by matching `username` to the session's preferred username, SHALL mark the name as the user's own. The owners list is bounded by the owner maximum (PLAT-PSA-05), so the table SHALL show it without paging and MAY sort it in the browser by Name, User ID, and Added. The default order SHALL be Name, ascending.
 
@@ -999,7 +1002,7 @@ The area SHALL load server state through the console's shared TanStack Query cli
 
 The area's workflows SHALL be application-owned operations on an application port named in domain language, for example `listPlatformServiceAccounts`, `getPlatformServiceAccount`, `createPlatformServiceAccount`, `updatePlatformServiceAccount`, `regeneratePlatformServiceAccountSecret`, `disablePlatformServiceAccount`, `enablePlatformServiceAccount`, `deletePlatformServiceAccount`, `listPlatformServiceAccountGateways`, `listPlatformServiceAccountOwners`, `searchPlatformServiceAccountOwnerDirectory`, `addPlatformServiceAccountOwner`, and `removePlatformServiceAccountOwner`. React, TanStack Query, routing, the generated SDK, and the BFF SHALL stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
-The host API adapter SHALL map the PlatformServiceAccount endpoints to domain types. It SHALL map transport errors to typed operation errors: `403` to denied, `404` to not found, `409` to conflicted with the API error code, and `400` to invalid with the API message. It SHALL map the `409 service_account_sole_gateway_owner` body to a typed value with the visible gateway IDs and the hidden count.
+The host API adapter SHALL map the PlatformServiceAccount endpoints to domain types. It SHALL map transport errors to typed operation errors: `403` to denied, `404` to not found, `409` to conflicted with the API error code, and `400` to invalid with the API message. It SHALL map the `409 service_account_sole_gateway_owner` body to a typed value with the visible gateway IDs and the hidden count. It SHALL map `repository_id`, `repository_url`, and `federated_credentials` of each account into the domain account type (WEB-PSA-25). The domain create and update inputs SHALL have no federated credential field, and the adapter SHALL never put `federated_credentials` into a request body, so no console path can send it (PLAT-PSA-24).
 
 Every operation SHALL run through the shared use-case executor, so that each invocation publishes exactly one started fact and one terminal fact (succeeded, failed, cancelled, denied, or conflicted), and each API attempt publishes its dependency facts, through the fan-out probe port (`standards/ui/domain-observability.spec.md`). New action values SHALL be added to the action catalog and kept in agreement with the probe schema. No probe, log, or error SHALL contain a client secret. No `console.*` call or vendor telemetry SHALL appear in production code.
 
@@ -1051,15 +1054,17 @@ For a repository-managed account the console SHALL show:
 - **Repository alert.** Below the header and any status alert, the detail page SHALL show an inline info alert. It SHALL say that the account is declared in a repository and is changed there, that its owners come from that declaration, that it has no client secret, and that its owners and platform admins can still disable and enable it. The alert SHALL show `repository_url` as an external link that opens in a new tab, with an accessible name that names the repository. When `repository_url` is `null`, the alert SHALL say that the repository is unknown and show no link (`foundations/content-and-data.md`).
 - **Actions.** Edit, Delete, and Regenerate secret SHALL be disabled and focusable in the row and detail menus (WEB-PSA-08). Edit and Delete SHALL give the reason that the account is managed by its repository. Regenerate secret SHALL give the reason that the account has no client secret and CI uses its federated credentials. Add owner and Remove owner SHALL be disabled and focusable in the same way, with the reason that the owners come from the repository declaration (WEB-PSA-18). Disable, Enable, and Manage owners SHALL stay available.
 - **Secret generated.** The Details tab SHALL show "Secret generated" as a statement that the account has no client secret, not as Unknown (WEB-PSA-17).
-- **Federated credentials section.** The Details tab SHALL show a Federated credentials section in place of the Connection section. The section description SHALL say that CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for the account from the HyperShell CI token broker, and that no client secret exists. The section SHALL list `federated_credentials` in the shared resource table, without paging and in API order, with these columns: Name (`name`), Provider (`provider`), and Subject (each key that `subject` sets, shown as its localized claim label and its value, one per line). Values SHALL be text that the user can select; they SHALL NOT be links. The section SHALL NOT show the `hsctl login` command.
+- **Federated credentials section.** The Details tab SHALL show a Federated credentials section in place of the Connection section. The section description SHALL say that CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for the account from the HyperShell CI token broker, and that no client secret exists. The section SHALL list `federated_credentials` in the shared resource table, without paging and in API order, with these columns: Name (`name`), Provider (`provider`), and Subject (each key that `subject` sets, shown as its localized claim label and its value, one per line). The Subject keys are `repository`, `project_path`, `ref`, `environment`, `workflow_ref`, and `ref_protected` (`platform/data-model.spec.md`, PLAT-DATA-25), and the column SHALL show them in that order. The boolean `ref_protected` SHALL show as a localized yes or no value, never as the raw `true` or `false`. A key that `subject` does not set SHALL NOT appear. A key that the console does not know SHALL show with the key name as its label and its value as text, so that no part of the matcher is hidden. Values SHALL be text that the user can select; they SHALL NOT be links. The section SHALL NOT show the `hsctl login` command.
 - **No credentials.** The API returns 1 to 20 federated credentials for a repository-managed account. When the list is still empty, the section SHALL show an empty state that says no CI run can act as the account until the repository declaration lists a federated credential (`patterns/empty-state.md`).
+- **Disable and enable.** The Disable modal, the Enable success toast, and the disabled status alert SHALL use the repository-managed content of WEB-PSA-14 and WEB-PSA-16. They SHALL NOT mention a client secret.
+- **Owners tab description.** The Owners tab SHALL use the repository-managed description of WEB-PSA-18.
 - **API refusals.** When an Edit, Delete, or owner change still returns `409 service_account_managed_by_repository`, or a regenerate returns `409 service_account_federation_only`, the open dialog SHALL say that the account is managed by its repository and has no client secret, as applicable, and the console SHALL refresh the account.
 
 The console SHALL NOT create, edit, or remove federated credentials, and SHALL offer no control that sends `federated_credentials` to the API (PLAT-PSA-24). The create form SHALL keep creating REST-created accounts with a client secret (WEB-PSA-09).
 
 All new text SHALL follow WEB-PSA-23. Each disabled action SHALL keep the focusable disabled item behavior of WEB-PSA-08.
 
-Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), and the missing-value rule (`foundations/content-and-data.md`).
+Sources for the states that the work item does not show: the disabled menu item with a visible reason (WEB-PSA-08, `patterns/collection-table.md`), the inline info alert of WEB-PSA-16 (`patterns/inline-status.md`), the bounded owners table of WEB-PSA-18, the empty state pattern (`patterns/empty-state.md`), the missing-value rule (`foundations/content-and-data.md`), the disable and import rules of PLAT-PSA-12 and PLAT-PSA-27 for the Disable, Enable, and disabled alert content, and the subject keys of PLAT-DATA-25 for the Subject column.
 
 #### Scenario: WEB-PSA-25.01 -- Repository-managed account offers no secret action
 
@@ -1104,6 +1109,22 @@ Sources for the states that the work item does not show: the disabled menu item 
 - THEN the page SHALL show the Connection section and no repository alert
 - AND Edit, Delete, Regenerate secret, Add owner, and Remove owner SHALL follow their existing rules
 
+#### Scenario: WEB-PSA-25.07 -- Disable and enable a repository-managed account
+
+- GIVEN the ready repository-managed account `fullsend-hosted`
+- WHEN its owner chooses Disable
+- THEN the confirmation SHALL say that CI runs of the repository get no new tokens, that its federated credentials are kept, and that the repository import does not enable it again
+- AND the confirmation SHALL NOT mention a client secret
+- AND after the account becomes `disabled`, the detail page status alert SHALL say that its federated credentials are kept and SHALL offer Enable
+- AND when the owner chooses Enable and the API returns `200`, the success toast SHALL say that matching CI runs can get tokens again and SHALL NOT mention a client secret
+
+#### Scenario: WEB-PSA-25.08 -- Subject values of a federated credential
+
+- GIVEN `fullsend-hosted` has the credential `gl-main` whose `subject` sets `project_path` `acme/app` and `ref_protected` `true`
+- WHEN the user opens the Details tab
+- THEN the Subject cell of `gl-main` SHALL show the project path `acme/app` and a localized yes value for the protected ref
+- AND it SHALL show no line for `repository`, `ref`, `environment`, or `workflow_ref`
+
 ---
 
 ### Requirement: WEB-PSA-24 -- Verification
@@ -1117,7 +1138,7 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 - the cost center lookup link with and without `cost_center_lookup_url`;
 - the secret dialog, including reveal, copy success and failure, regenerated text, and the absence of the secret from the query cache, URL, and probes;
 - edit, regenerate, disable and enable with `200` and `202`, and the three delete outcomes with the `409 service_account_sole_gateway_owner` backstop;
-- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the repository alert with and without `repository_url`, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
+- repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected` and an unknown key, the repository alert with and without `repository_url`, the repository-managed Disable modal, Enable toast, disabled alert, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
 - the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways; and
 - probe emission: one started and one terminal fact per operation, including denied and conflicted.
 

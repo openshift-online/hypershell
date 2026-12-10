@@ -1032,12 +1032,22 @@ A manifest SHALL NOT contain any other field. In particular, it SHALL NOT declar
 
 `hsctl apply` SHALL refuse a `PlatformServiceAccount` document before it sends any request. It SHALL exit with a non-zero status, and the message SHALL say that a PlatformServiceAccount with federated credentials is declared only in the `.hypershell` root of a registered `Repository`, and that `hsctl create platformServiceAccount` creates an account with a client secret.
 
+`hsctl apply` SHALL check the `kind` of every document after it loads all input (`-f` with a file, a directory, or standard input, and `-k` after the kustomize render) and before it sends the first request. When one or more documents have the `kind` `PlatformServiceAccount`, `hsctl apply` SHALL apply none of the documents, also with `--dry-run`, and the message SHALL name each refused document by its `metadata.name`. It SHALL refuse the document whatever its content, also when it has no `spec.federated_credentials`. This refusal is a client-side guard. The API refusals of PLAT-PSA-24 remain the enforcement point for every other client.
+
 #### Scenario: PLAT-PSA-26.01 -- Apply refuses the Kind
 
 - GIVEN a `PlatformServiceAccount` manifest
 - WHEN a user, including a `platform:admin`, runs `hsctl apply` with it
 - THEN `hsctl` SHALL exit with a non-zero status and send no request
 - AND the message SHALL name the `.hypershell` declaration and `hsctl create platformServiceAccount`
+
+#### Scenario: PLAT-PSA-26.03 -- Apply refuses a whole input that contains the Kind
+
+- GIVEN a multi-document file with a `Gateway` document `gw-a` followed by a `PlatformServiceAccount` document `fullsend-hosted`
+- WHEN a user runs `hsctl apply -f` with the file, with or without `--dry-run`
+- THEN `hsctl` SHALL exit with a non-zero status, send no request, and create no `Gateway` `gw-a`
+- AND the message SHALL name `fullsend-hosted`
+- AND the same input without the `PlatformServiceAccount` document SHALL apply `gw-a` as before
 
 #### Scenario: PLAT-PSA-26.02 -- Manifest without owners
 
@@ -1290,7 +1300,11 @@ An update, delete, or disable of an account ID that does not exist or is deleted
 
 The create and regenerate commands SHALL write the credential bundle only to the selected output. With `--output-file`, the command SHALL create a new file with mode `0600` and SHALL fail if the file exists. No command SHALL write a client secret to a log, to standard error, or to the `hsctl` configuration file.
 
-No `hsctl` command SHALL set or change federated credentials. `hsctl apply` refuses `PlatformServiceAccount` manifests (PLAT-PSA-26). When the API refuses a command for an imported account with `409 service_account_managed_by_repository` or `409 service_account_federation_only`, `hsctl` SHALL say that the account is managed by its `Repository` and SHALL exit with a non-zero status.
+No `hsctl` command SHALL set or change federated credentials. `hsctl apply` refuses `PlatformServiceAccount` manifests (PLAT-PSA-26). No `hsctl` command SHALL have a flag that sends `federated_credentials`.
+
+**Imported accounts.** `hsctl list platformServiceAccounts` and `hsctl get platformServiceAccount` SHALL print every field of the API representation, including `repository_id`, `repository_url`, and `federated_credentials`, so that an imported account is identified by a non-null `repository_id` and its read-only federated credentials are shown. For an imported account the output SHALL contain no `connection` object and no client secret, because the API returns neither (PLAT-PSA-23). `hsctl disable platformServiceAccount` and `hsctl enable platformServiceAccount` SHALL work for an imported account as for a REST-created account (PLAT-PSA-12).
+
+When the API refuses a command for an imported account with `409 service_account_managed_by_repository` or `409 service_account_federation_only`, `hsctl` SHALL say that the account is managed by its `Repository`, SHALL name the API error code, and SHALL exit with a non-zero status. For `409 service_account_federation_only` it SHALL also say that the account has no client secret and that CI gets its tokens from the CI token broker (PLAT-PSA-25). The commands that write to `--output-file` SHALL remove the file that they created before the request when the request is refused, so a refusal leaves no output file.
 
 The owner directory search (PLAT-PSA-21) serves the web console owner picker and SHALL NOT have an `hsctl` command, in the same way as the gateway directory search (GTW-ACC-13).
 
@@ -1302,6 +1316,36 @@ The owner directory search (PLAT-PSA-21) serves the web console owner picker and
 - WHEN the owner runs `hsctl create platformServiceAccount --name fleet-bot --output-file ./fleet-bot.json`
 - THEN `./fleet-bot.json` SHALL exist with mode `0600` and contain the client ID and client secret
 - AND standard output and standard error SHALL contain no client secret
+
+#### Scenario: PLAT-PSA-15.02 -- Get shows an imported account as read-only
+
+- GIVEN the imported account `fullsend-hosted` of `Repository` R1 with `repository_url` `https://github.com/openshift-online/hypershell` and the federated credential `fullsend-main`
+- WHEN an owner runs `hsctl get platformServiceAccount <fullsend-hosted id>`
+- THEN the output SHALL contain `repository_id` R1, that `repository_url`, and `fullsend-main` with its provider and subject
+- AND the output SHALL contain no `connection` object and no client secret
+- AND `hsctl list platformServiceAccounts` SHALL show the same `repository_id` and `federated_credentials` for `fullsend-hosted`, and `repository_id` `null` for a REST-created account
+
+#### Scenario: PLAT-PSA-15.03 -- Regenerate of an imported account is refused
+
+- GIVEN the imported account `fullsend-hosted`
+- WHEN an owner runs `hsctl regenerate platformServiceAccountSecret <fullsend-hosted id> --output-file ./fs.json`
+- AND the API returns `409 service_account_federation_only`
+- THEN `hsctl` SHALL exit with a non-zero status and say that the account is managed by its `Repository` and has no client secret
+- AND `./fs.json` SHALL NOT exist
+
+#### Scenario: PLAT-PSA-15.04 -- Change of an imported account is refused
+
+- GIVEN the imported account `fullsend-hosted`
+- WHEN an owner runs `hsctl update platformServiceAccount <fullsend-hosted id> --description x`, `hsctl delete platformServiceAccount <fullsend-hosted id>`, or `hsctl create platformServiceAccountOwner --service-account-id <fullsend-hosted id> --user-id <user>`
+- AND the API returns `409 service_account_managed_by_repository`
+- THEN `hsctl` SHALL exit with a non-zero status and say that the account is managed by its `Repository`
+
+#### Scenario: PLAT-PSA-15.05 -- Owner disables and enables an imported account
+
+- GIVEN the ready imported account `fullsend-hosted`
+- WHEN an owner runs `hsctl disable platformServiceAccount <fullsend-hosted id>` and later `hsctl enable platformServiceAccount <fullsend-hosted id>`
+- THEN each command SHALL succeed and print the account that the API returns
+- AND the account SHALL be `disabled` after the first command and `ready` after the second, once the change converges (PLAT-PSA-12)
 
 ### Requirement: PLAT-PSA-16 -- hsctl Login as a PlatformServiceAccount
 
@@ -1316,7 +1360,14 @@ The owner directory search (PLAT-PSA-21) serves the web console owner picker and
 
 `hsctl whoami` SHALL show the PlatformServiceAccount name and identify the identity as a service account. `hsctl logout` SHALL remove the saved client secret and token.
 
-When the token endpoint rejects the client credentials, `hsctl` SHALL report that the client secret is wrong or was regenerated, or that the account is disabled or deleted, and SHALL exit with a non-zero status.
+When the token endpoint rejects the client credentials, `hsctl` SHALL report that the client secret is wrong or was regenerated, that the account is disabled or deleted, or that the client ID belongs to an imported account, which has no client secret, and SHALL exit with a non-zero status. `hsctl` cannot tell these cases apart before it has a token, so the message SHALL name all of them.
+
+#### Scenario: PLAT-PSA-16.05 -- Login with the client ID of an imported account
+
+- GIVEN the imported account `fullsend-hosted`, whose service-account client has no client secret (PLAT-PSA-23)
+- WHEN a user runs `hsctl login --url <API URL> --client-id <fullsend-hosted client ID> --client-secret-file ./secret`
+- THEN the token endpoint SHALL reject the grant
+- AND `hsctl` SHALL exit with a non-zero status, save no login, and name the imported-account case in its message
 
 #### Scenario: PLAT-PSA-16.01 -- Login from a secret file
 
@@ -1392,6 +1443,8 @@ For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl 
 The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, the owner maximum for both add operations (refusal above the maximum, an existing owner re-added at the maximum, and at most 20 owners in the account list and the Get response), owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
 
 The API server integration tests SHALL also cover PLAT-PSA-23, PLAT-PSA-24, PLAT-PSA-25, and the REST refusals of PLAT-PSA-27: an imported account without a secret, the regenerate refusal, the `403 federated_credentials_import_only` refusal of a REST create and `PATCH` for an owner and for a `platform:admin`, the gRPC `PermissionDenied` for a user caller, the `service_account_managed_by_repository` refusals, the registrant without rights, and the broker refusal for a REST-created account. The control-plane tests SHALL cover the import refusals of PLAT-PSA-27 (invalid manifest, another repository, letter case of the repository path, an owner that cannot own, name taken, duplicate `Repository` URL, invalid credential, a `default_branch` that is not the forge default branch, an `import_path` that is not `.hypershell`, and a forge default branch that cannot be read), the reason codes written to the `Repository` `status`, the owner convergence, the disabled state kept across import passes, the refused prune that disables the account, and a restored declaration that stays disabled. The API server tests SHALL cover the telemetry allowlist of PLAT-PSA-25: a telemetry token for an account whose `Repository` is on the allowlist, and the same `403` with no Keycloak call for an account whose `Repository` is not.
+
+The `hsctl` unit tests SHALL run against a fake API server and SHALL cover: the `hsctl apply` refusal of PLAT-PSA-26 for a single document and for a multi-document input from `-f` and `-k`, with and without `--dry-run`, with no request received by the fake server; the imported-account output of `hsctl get` and `hsctl list` (PLAT-PSA-15.02); the refusal messages and the removed output file for `409 service_account_federation_only` and `409 service_account_managed_by_repository` (PLAT-PSA-15.03, PLAT-PSA-15.04); disable and enable of an imported account (PLAT-PSA-15.05); and the login rejection message (PLAT-PSA-16.05).
 
 CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17. It SHALL also exercise, with a CI OIDC token and the CI token broker: a federated management token that creates a gateway owned by an imported account, a federated gateway token accepted by that gateway, two CI token subjects that map to the one account user with no new Keycloak user, and the refusal after the account is disabled (PLAT-PSA-25).
 
