@@ -13,6 +13,11 @@ import type { FastifyInstance } from "fastify";
 
 import { buildApp } from "../src/app.js";
 import { loadConfig, type ServerConfig } from "../src/config.js";
+import {
+  createMemorySessionRepository,
+  type MemorySessionRepository,
+  signIn,
+} from "./session-fixture.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -31,16 +36,29 @@ function createJwt(claims: Record<string, unknown>): string {
   return `${h}.${p}.${sig}`;
 }
 
-function sessionCookie(response: { headers: Record<string, unknown> }): string {
+function setCookieEntry(
+  response: { headers: Record<string, unknown> },
+  name: string,
+): string {
   const raw = response.headers["set-cookie"];
   const entries: unknown[] = Array.isArray(raw) ? raw : [raw];
   for (const entry of entries) {
     if (typeof entry !== "string") continue;
-    if (entry.startsWith("session=")) {
-      return entry.split(";")[0] ?? "";
+    if (entry.startsWith(`${name}=`)) {
+      return entry;
     }
   }
   return "";
+}
+
+/** The `hypershell_session=<id>` pair a response set, or "". */
+function sessionCookie(response: { headers: Record<string, unknown> }): string {
+  return setCookieEntry(response, "hypershell_session").split(";")[0] ?? "";
+}
+
+/** The `hypershell_login=<sealed>` pair a response set, or "". */
+function loginCookie(response: { headers: Record<string, unknown> }): string {
+  return setCookieEntry(response, "hypershell_login").split(";")[0] ?? "";
 }
 
 const testSessionSecret =
@@ -209,10 +227,34 @@ describe("OIDC configuration validation", () => {
     ).toThrow(/OIDC_CLIENT_ID.*SESSION_SECRET|SESSION_SECRET.*OIDC_CLIENT_ID/u);
   });
 
-  it("accepts a complete OIDC configuration", () => {
+  async function sessionDatabaseDir(
+    files: Record<string, string> = {},
+  ): Promise<string> {
+    const directory = await mkdtemp(path.join(tmpdir(), "session-database-"));
+    const contents: Record<string, string> = {
+      dbname: "hypershell_console_sessions",
+      host: "postgres.example.svc",
+      password: "not-a-real-password",
+      port: "5432",
+      sslrootcert:
+        "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+      user: "hypershell_console_sessions",
+      ...files,
+    };
+    for (const [name, value] of Object.entries(contents)) {
+      if (value !== "") {
+        await writeFile(path.join(directory, name), value);
+      }
+    }
+    return directory;
+  }
+
+  it("accepts a complete OIDC configuration", async () => {
+    const directory = await sessionDatabaseDir({ sslmode: "verify-full\n" });
     const config = loadConfig({
       OIDC_CLIENT_ID: "my-client",
       OIDC_ISSUER: "https://idp.example.com",
+      SESSION_DATABASE_DIR: directory,
       SESSION_SECRET: testSessionSecret,
     });
     expect(config.oidcIssuer).toBe("https://idp.example.com");
@@ -222,6 +264,48 @@ describe("OIDC configuration validation", () => {
     expect(config.sessionTtlSeconds).toBe(28_800);
     expect(config.githubOrgGate).toBeUndefined();
     expect(config.githubApiOrigin).toBe("https://api.github.com");
+    expect(config.sessionDatabase).toMatchObject({
+      database: "hypershell_console_sessions",
+      host: "postgres.example.svc",
+      port: 5432,
+      user: "hypershell_console_sessions",
+    });
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  // Verifies: SEC-OIDC-13.05
+  it("fails startup naming the missing sslrootcert file", async () => {
+    const directory = await sessionDatabaseDir({ sslrootcert: "" });
+    expect(() =>
+      loadConfig({
+        OIDC_CLIENT_ID: "my-client",
+        OIDC_ISSUER: "https://idp.example.com",
+        SESSION_DATABASE_DIR: directory,
+        SESSION_SECRET: testSessionSecret,
+      }),
+    ).toThrow(path.join(directory, "sslrootcert"));
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  // Verifies: SEC-OIDC-13.05
+  it("fails startup naming the sslmode file when it is not verify-full", async () => {
+    const directory = await sessionDatabaseDir({ sslmode: "require" });
+    expect(() =>
+      loadConfig({
+        OIDC_CLIENT_ID: "my-client",
+        OIDC_ISSUER: "https://idp.example.com",
+        SESSION_DATABASE_DIR: directory,
+        SESSION_SECRET: testSessionSecret,
+      }),
+    ).toThrow(path.join(directory, "sslmode"));
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  it("does not read the session database directory in no-auth mode", () => {
+    const config = loadConfig({
+      SESSION_DATABASE_DIR: "/nonexistent/session-database",
+    });
+    expect(config.sessionDatabase).toBeUndefined();
   });
 
   it("accepts configuration without any OIDC settings", () => {
@@ -252,6 +336,7 @@ describe("OIDC configuration validation", () => {
 
 describe("web-console BFF with OIDC enabled", () => {
   let app: FastifyInstance;
+  let sessions: MemorySessionRepository;
   let apiServer: Server;
   let oidcServer: Server;
   let staticRoot: string;
@@ -341,6 +426,14 @@ describe("web-console BFF with OIDC enabled", () => {
       path.join(staticRoot, "assets", "app-deadbeef.js"),
       'console.log("asset");',
     );
+    await writeFile(
+      path.join(staticRoot, "manifest.webmanifest"),
+      '{"name":"HyperShell","display":"standalone","start_url":"/","scope":"/"}',
+    );
+    await writeFile(
+      path.join(staticRoot, "assets", "hsctl-worker-Ab12_c-D.js"),
+      'importScripts("/assets/wasm_exec-1234abcd.js");',
+    );
 
     // --- build app ---
     const config: ServerConfig = {
@@ -359,8 +452,10 @@ describe("web-console BFF with OIDC enabled", () => {
       sessionTtlSeconds: 28_800,
       staticRoot,
       webVersion: "unknown",
+      webBuildTime: "unknown",
     };
-    app = await buildApp(config);
+    sessions = createMemorySessionRepository();
+    app = await buildApp(config, undefined, undefined, sessions);
   });
 
   afterEach(async () => {
@@ -386,55 +481,27 @@ describe("web-console BFF with OIDC enabled", () => {
     await rm(staticRoot, { force: true, recursive: true });
   });
 
-  // --- helper: create an auth session cookie with test data ---
+  // --- helper: store an auth session and return its cookie ---
   function authenticateSession(
     roles: readonly string[] = ["admin", "viewer"],
-  ): string {
-    const session = app.createSecureSession({
-      accessToken: "test-access-token",
-      email: "test@example.com",
-      expiresAt: Math.floor(Date.now() / 1000) + 3600,
-      idToken: "fake-id-token",
-      name: "Test User",
-      preferredUsername: "testuser",
-      roles,
-      sub: "user-123",
-    });
-    // URL-encode the value because @fastify/cookie URL-decodes the Cookie header
-    return `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
+  ): Promise<string> {
+    return signIn(sessions, { roles: [...roles] });
   }
 
-  // --- helper: build both chunked session cookies with controllable tokens ---
+  // --- helper: store a session with controllable tokens ---
   function makeCookies(overrides?: {
     accessToken?: string;
     expiresInSeconds?: number;
     idToken?: string;
     refreshToken?: string;
-  }): string {
+  }): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
-    const identity = app.createSecureSession({
+    return signIn(sessions, {
       accessToken: overrides?.accessToken ?? "test-access-token",
-      email: "test@example.com",
       expiresAt: now + (overrides?.expiresInSeconds ?? 3600),
-      name: "Test User",
-      preferredUsername: "testuser",
-      roles: ["admin", "viewer"],
-      sub: "user-123",
+      idToken: overrides?.idToken,
+      refreshToken: overrides?.refreshToken,
     });
-    const tokenData: { idToken?: string; refreshToken?: string } = {};
-    if (overrides?.idToken !== undefined) {
-      tokenData.idToken = overrides.idToken;
-    }
-    if (overrides?.refreshToken !== undefined) {
-      tokenData.refreshToken = overrides.refreshToken;
-    }
-    const tokenSession = app.createSecureSession(tokenData);
-    return [
-      `session=${encodeURIComponent(app.encodeSecureSession(identity, "session"))}`,
-      `session_tok=${encodeURIComponent(
-        app.encodeSecureSession(tokenSession, "tokenSession"),
-      )}`,
-    ].join("; ");
   }
 
   // -----------------------------------------------------------------------
@@ -464,7 +531,7 @@ describe("web-console BFF with OIDC enabled", () => {
     );
 
     // A session cookie must be set for the callback to verify state/nonce
-    expect(sessionCookie(response)).toContain("session=");
+    expect(loginCookie(response)).toContain("hypershell_login=");
   });
 
   // Verifies: SEC-OIDC-03.02
@@ -486,7 +553,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
     // Step 2: simulate the IdP redirect back to /auth/callback
     const callback = await app.inject({
-      headers: { cookie: sessionCookie(login) },
+      headers: { cookie: loginCookie(login) },
       method: "GET",
       url: `/auth/callback?code=test-code&state=${state}`,
     });
@@ -535,7 +602,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("returns session data from /auth/session with a valid cookie", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -549,7 +616,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("clears session and redirects on /auth/logout", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -574,10 +641,10 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("redirects /auth/logout to IdP end_session_endpoint without id_token_hint", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
+      idToken: undefined,
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
 
     const response = await app.inject({
       headers: { cookie },
@@ -592,7 +659,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("includes id_token_hint on logout when an ID token is stored", async () => {
-    const cookie = makeCookies({ idToken: "stored-id-token" });
+    const cookie = await makeCookies({ idToken: "stored-id-token" });
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -627,7 +694,7 @@ describe("web-console BFF with OIDC enabled", () => {
     oidcCtx.nonce = nonce;
 
     const callback = await app.inject({
-      headers: { cookie: sessionCookie(login) },
+      headers: { cookie: loginCookie(login) },
       method: "GET",
       url: `/auth/callback?code=test-code&state=${state}`,
     });
@@ -654,7 +721,7 @@ describe("web-console BFF with OIDC enabled", () => {
     oidcCtx.nonce = nonce;
 
     const callback = await app.inject({
-      headers: { cookie: sessionCookie(login) },
+      headers: { cookie: loginCookie(login) },
       method: "GET",
       url: `/auth/callback?code=test-code&state=${state}`,
     });
@@ -669,7 +736,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: SEC-OIDC-04.03
   it("allows dashboard administrators to read the homepage platform overview", async () => {
-    const cookie = authenticateSession(["platform:admin"]);
+    const cookie = await authenticateSession(["platform:admin"]);
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -687,7 +754,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("rejects non-administrators from the homepage platform overview", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -703,7 +770,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("rejects cross-origin POST requests with 403", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: {
         cookie,
@@ -722,7 +789,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("allows same-origin POST requests", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: {
         cookie,
@@ -740,7 +807,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("allows mutating requests without an Origin header", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: {
         cookie,
@@ -759,7 +826,7 @@ describe("web-console BFF with OIDC enabled", () => {
     // Firefox sends `Origin: null` on same-origin beacons under this app's
     // no-referrer policy; Sec-Fetch-Site: same-origin proves it is not a
     // cross-site request, so the telemetry beacon must be accepted.
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: {
         cookie,
@@ -779,7 +846,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: SEC-OIDC-04.03
   it("rejects a cross-site request reported via Sec-Fetch-Site", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: {
         cookie,
@@ -804,7 +871,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: SEC-OIDC-03.03
   it("injects Bearer token into upstream API requests from session", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -836,7 +903,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: SEC-OIDC-07.01
   it("refreshes an expired access token before proxying", async () => {
-    const cookie = makeCookies({
+    const cookie = await makeCookies({
       expiresInSeconds: -10,
       refreshToken: "test-refresh-token",
     });
@@ -855,7 +922,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: SEC-OIDC-07.02
   it("refreshes and retries once when the upstream rejects a valid-looking token", async () => {
-    const cookie = makeCookies({
+    const cookie = await makeCookies({
       accessToken: "stale-access-token",
       refreshToken: "test-refresh-token",
     });
@@ -877,7 +944,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: SEC-OIDC-08.02
   it("signals re-authentication when an expired session has no refresh token", async () => {
-    const cookie = makeCookies({ expiresInSeconds: -10 });
+    const cookie = await makeCookies({ expiresInSeconds: -10 });
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -891,7 +958,7 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: SEC-OIDC-08.02
   it("signals re-authentication when the refresh token is rejected", async () => {
-    const cookie = makeCookies({
+    const cookie = await makeCookies({
       expiresInSeconds: -10,
       refreshToken: "bad-refresh",
     });
@@ -923,17 +990,241 @@ describe("web-console BFF with OIDC enabled", () => {
     ]) {
       const response = await app.inject({ method: "GET", url: route });
       expect(response.statusCode, route).toBe(302);
-      expect(response.headers.location, route).toBe("/auth/login");
+      // SEC-OIDC-08.01: the current route is preserved as return_to.
+      expect(response.headers.location, route).toBe(
+        route === "/"
+          ? "/auth/login"
+          : `/auth/login?return_to=${encodeURIComponent(route)}`,
+      );
     }
   });
 
+  // -----------------------------------------------------------------------
+  // Public docs navigation (WEB-UDOC-02, WEB-UDOC-13) and the web app
+  // manifest (WEB-TERM-11)
+  // -----------------------------------------------------------------------
+
+  // Verifies: WEB-UDOC-01.01, WEB-UDOC-02, WEB-UDOC-13.01
+  it("serves every docs route without a session while /gateways and /api stay protected", async () => {
+    const signedIn = await app.inject({
+      headers: { cookie: await authenticateSession() },
+      method: "GET",
+      url: "/docs",
+    });
+    for (const route of [
+      "/docs",
+      "/docs/",
+      "/docs/runbooks/github-jira",
+      "/docs/runbooks/gitlab-jira",
+      "/docs/cli/install-hsctl",
+      "/docs/refusals/resource-limits",
+    ]) {
+      const response = await app.inject({ method: "GET", url: route });
+      expect(response.statusCode, route).toBe(200);
+      expect(response.headers["content-type"], route).toContain("text/html");
+      expect(response.headers["cache-control"], route).toBe("no-store");
+      // The document is identical for signed-in and signed-out readers.
+      expect(response.body, route).toBe(signedIn.body);
+    }
+
+    const gateways = await app.inject({ method: "GET", url: "/gateways" });
+    expect(gateways.statusCode).toBe(302);
+    expect(gateways.headers.location).toBe("/auth/login?return_to=%2Fgateways");
+
+    const api = await app.inject({
+      method: "GET",
+      url: "/api/hypershell/v1/gateways",
+    });
+    expect(api.statusCode).toBe(401);
+    expect(api.json()).toMatchObject({ error: "reauth_required" });
+    expect(apiRequests).toHaveLength(0);
+  });
+
+  // Verifies: WEB-UDOC-02.01
+  it("serves a signed-out refusal link with its query without a redirect", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.location).toBeUndefined();
+    expect(response.headers["content-type"]).toContain("text/html");
+  });
+
+  // Verifies: WEB-UDOC-02
+  it("answers HEAD on a docs route like GET, and only there", async () => {
+    const get = await app.inject({
+      method: "GET",
+      url: "/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
+    });
+    const head = await app.inject({
+      method: "HEAD",
+      url: "/docs/refusals/resource-limits?policy=sandbox-cpu-limit",
+    });
+
+    expect(head.statusCode).toBe(200);
+    expect(head.headers.location).toBeUndefined();
+    expect(head.headers["content-type"]).toBe(get.headers["content-type"]);
+    expect(head.headers["cache-control"]).toBe("no-store");
+    // The Node HTTP server drops a HEAD body; inject does not, so compare the
+    // headers a client sees.
+    expect(head.headers["content-length"]).toBe(get.headers["content-length"]);
+
+    for (const route of ["/gateways", "/docsx", "/docs/../gateways"]) {
+      const response = await app.inject({ method: "HEAD", url: route });
+      expect(response.statusCode, route).not.toBe(200);
+      expect(response.headers["content-type"], route).not.toContain(
+        "text/html",
+      );
+    }
+  });
+
+  // Verifies: WEB-UDOC-02.02
+  it("keeps sign-in, CSRF, and session checks on the API from a docs page", async () => {
+    const write = await app.inject({
+      headers: {
+        "content-type": "application/json",
+        referer: "https://console.example.test/docs/runbooks/github-jira",
+        "sec-fetch-site": "same-origin",
+      },
+      method: "POST",
+      payload: { name: "docs-gateway" },
+      url: "/api/hypershell/v1/gateways",
+    });
+    expect(write.statusCode).toBe(401);
+    expect(write.json()).toMatchObject({ error: "reauth_required" });
+
+    const crossSite = await app.inject({
+      headers: {
+        cookie: await authenticateSession(),
+        "content-type": "application/json",
+        "sec-fetch-site": "cross-site",
+      },
+      method: "POST",
+      payload: { name: "docs-gateway" },
+      url: "/api/hypershell/v1/gateways",
+    });
+    expect(crossSite.statusCode).toBe(403);
+    expect(apiRequests).toHaveLength(0);
+
+    const gatewayNew = await app.inject({
+      method: "GET",
+      url: "/gateways/new",
+    });
+    expect(gatewayNew.statusCode).toBe(302);
+    expect(gatewayNew.headers.location).toBe(
+      "/auth/login?return_to=%2Fgateways%2Fnew",
+    );
+  });
+
+  // Verifies: WEB-UDOC-02.03
+  it("does not give look-alike paths the public docs exception", async () => {
+    for (const route of [
+      "/docs/../gateways",
+      "/docs/%2e%2e/gateways",
+      "/docs/%2E%2E/gateways",
+      "/docs/./../gateways/new",
+    ]) {
+      const response = await app.inject({ method: "GET", url: route });
+      expect(response.statusCode, route).toBe(302);
+      // The sign-in return path is the normalized protected route, never a
+      // docs path.
+      expect(response.headers.location, route).toMatch(
+        /^\/auth\/login\?return_to=%2Fgateways(%2Fnew)?$/u,
+      );
+    }
+    for (const route of [
+      "/docsx",
+      "/docs-preview",
+      "/docs/unknown-page",
+      "/docs/runbooks",
+      "/docs/runbooks/github-jira/extra",
+    ]) {
+      const response = await app.inject({ method: "GET", url: route });
+      expect(response.statusCode, route).toBe(404);
+      expect(response.headers["content-type"], route).not.toContain(
+        "text/html",
+      );
+    }
+  });
+
+  // Verifies: WEB-TERM-11.01
+  it("serves the web app manifest without a session", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/manifest.webmanifest",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain(
+      "application/manifest+json",
+    );
+    expect(response.headers["cache-control"]).toBe("no-cache");
+    expect(response.json()).toMatchObject({
+      display: "standalone",
+      name: "HyperShell",
+    });
+  });
+
+  // Verifies: WEB-TERM-10.01
+  it("allows WebAssembly compilation only in the hsctl worker script CSP", async () => {
+    const document = await app.inject({ method: "GET", url: "/docs" });
+    const documentCsp = String(document.headers["content-security-policy"]);
+    expect(documentCsp).toContain("worker-src 'self'");
+    expect(documentCsp).toContain("manifest-src 'self'");
+    expect(documentCsp).not.toContain("wasm-unsafe-eval");
+    expect(documentCsp).not.toContain("'unsafe-eval'");
+
+    const worker = await app.inject({
+      method: "GET",
+      url: "/assets/hsctl-worker-Ab12_c-D.js",
+    });
+    expect(worker.statusCode).toBe(200);
+    expect(worker.headers["cache-control"]).toContain("immutable");
+    const workerCsp = String(worker.headers["content-security-policy"]);
+    expect(workerCsp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(workerCsp).toContain("connect-src 'self'");
+    expect(workerCsp).not.toContain("'unsafe-eval'");
+
+    const otherAsset = await app.inject({
+      method: "GET",
+      url: "/assets/app-deadbeef.js",
+    });
+    expect(String(otherAsset.headers["content-security-policy"])).not.toContain(
+      "wasm-unsafe-eval",
+    );
+  });
+
+  // Verifies: WEB-TERM-14.01, CLI-WASM-03
+  it("authenticates a terminal API request with the session cookie, not a browser token", async () => {
+    const response = await app.inject({
+      headers: {
+        // A browser-supplied token must never reach the API (the worker sends
+        // none; the BFF replaces any it receives with the session token).
+        authorization: "Bearer browser-supplied-token",
+        cookie: await authenticateSession(),
+        "sec-fetch-site": "same-origin",
+        "user-agent": "hsctl/0.1.0",
+      },
+      method: "GET",
+      url: "/api/hypershell/v1/gateways",
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(apiRequests).toHaveLength(1);
+    expect(apiRequests[0]?.headers.authorization).toBe(
+      "Bearer test-access-token",
+    );
+    expect(apiRequests[0]?.headers.cookie).toBeUndefined();
+  });
+
   it("serves /dashboard to authenticated non-admin users", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -945,12 +1236,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves the dashboard host root to authenticated non-admin users", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie, host: "dashboard.hypershell.localhost" },
       method: "GET",
@@ -963,12 +1253,11 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: REL-DASH-04.01
   it("redirects non-admin users away from /dashboard/reliability", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -980,12 +1269,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("redirects non-admin users away from /dashboard/provisioning", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -997,12 +1285,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("redirects non-admin users away from /dashboard/inventory", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1014,12 +1301,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("redirects non-admin users away from /metrics", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1032,12 +1318,11 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: ADO-DASH-01.01, OBS-CPU-04.02, OBS-MEM-04.02, OBS-POD-04.02, OBS-NODE-04.02, OBS-REL-03.02, REL-DASH-04.03
   it("rejects non-admin callers from dashboard metrics routes", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
 
     for (const route of [
       "/api/metrics/cluster-memory",
@@ -1071,12 +1356,11 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: WEB-OPS-04.03, OBS-GMD-05.04
   it("returns authorized gateway metrics to non-admin callers", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
 
     const gatewayResponse = await app.inject({
       headers: { cookie },
@@ -1112,12 +1396,11 @@ describe("web-console BFF with OIDC enabled", () => {
 
   // Verifies: WEB-OPS-04.04
   it("scopes gateway metrics for hypershell-admins without platform:admin", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-admins"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
 
     const response = await app.inject({
       headers: { cookie },
@@ -1147,12 +1430,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves /dashboard to hypershell-admins without platform:admin", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-admins"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1164,12 +1446,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("redirects hypershell-admins away from /dashboard/reliability", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-admins"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1181,12 +1462,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves /dashboard to platform:admin", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["platform:admin"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1198,12 +1478,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves /dashboard/reliability to platform:admin", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["platform:admin"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1215,12 +1494,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("redirects authenticated non-administrators away from /dashboard/adoption", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-users"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1232,12 +1510,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves /dashboard/adoption to platform:admin", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["platform:admin"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1249,12 +1526,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves /dashboard/provisioning to platform:admin", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["platform:admin"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1266,12 +1542,11 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves /dashboard/inventory to platform:admin", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["platform:admin"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1282,13 +1557,53 @@ describe("web-console BFF with OIDC enabled", () => {
     expect(response.headers["content-type"]).toContain("text/html");
   });
 
+  // Verifies: WEB-OPS-04.08
+  it.each([
+    "/dashboard/reliability",
+    "/dashboard/adoption",
+    "/dashboard/provisioning",
+    "/dashboard/inventory",
+  ])("serves %s to dashboard:viewer without platform:admin", async (url) => {
+    const cookie = await signIn(sessions, {
+      accessToken: "test-access-token",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      roles: ["dashboard:viewer"],
+    });
+    const response = await app.inject({
+      headers: { cookie },
+      method: "GET",
+      url,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/html");
+  });
+
+  // Verifies: WEB-OPS-04.08
+  it("serves fleet-wide gateway metrics to dashboard:viewer without the caller-scoped API list", async () => {
+    const cookie = await signIn(sessions, {
+      accessToken: "test-access-token",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      roles: ["dashboard:viewer"],
+    });
+
+    await app.inject({
+      headers: { cookie },
+      method: "GET",
+      url: "/api/metrics/gateways",
+    });
+
+    // The fleet-wide branch reads Prometheus; the caller-scoped branch would
+    // list the caller's gateways from the API with the user's token.
+    expect(apiRequests).toHaveLength(0);
+  });
+
   it("redirects hypershell-admins away from /metrics", async () => {
-    const session = app.createSecureSession({
+    const cookie = await signIn(sessions, {
       accessToken: "test-access-token",
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
       roles: ["hypershell-admins"],
     });
-    const cookie = `session=${encodeURIComponent(app.encodeSecureSession(session))}`;
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1300,7 +1615,7 @@ describe("web-console BFF with OIDC enabled", () => {
   });
 
   it("serves application routes when authenticated", async () => {
-    const cookie = authenticateSession();
+    const cookie = await authenticateSession();
     const response = await app.inject({
       headers: { cookie },
       method: "GET",
@@ -1354,7 +1669,7 @@ describe("web-console BFF with OIDC enabled", () => {
       }
       oidcCtx.nonce = nonce;
       return target.inject({
-        headers: { cookie: sessionCookie(login) },
+        headers: { cookie: loginCookie(login) },
         method: "GET",
         url: `/auth/callback?code=test-code&state=${state}`,
       });
@@ -1383,6 +1698,7 @@ describe("web-console BFF with OIDC enabled", () => {
         sessionTtlSeconds: 28_800,
         staticRoot,
         webVersion: "unknown",
+        webBuildTime: "unknown",
         ...overrides,
       };
     }
@@ -1394,7 +1710,7 @@ describe("web-console BFF with OIDC enabled", () => {
     // Verifies: CICD-PREN-09.01
     it("creates a session for an organization member", async () => {
       oidcCtx.githubLinked = true;
-      gatedApp = await buildApp(gatedConfig());
+      gatedApp = await buildApp(gatedConfig(), undefined, undefined, sessions);
       const callback = await completeOidcLogin(gatedApp);
 
       expect(callback.statusCode).toBe(302);
@@ -1413,6 +1729,9 @@ describe("web-console BFF with OIDC enabled", () => {
       oidcCtx.githubOrgs = [];
       gatedApp = await buildApp(
         gatedConfig({ githubUsernameAllowlist: "TestUser" }),
+        undefined,
+        undefined,
+        sessions,
       );
       const callback = await completeOidcLogin(gatedApp);
 
@@ -1431,7 +1750,7 @@ describe("web-console BFF with OIDC enabled", () => {
     it("redirects non-members to /auth/denied without a session", async () => {
       oidcCtx.githubLinked = true;
       oidcCtx.githubOrgs = ["acme"];
-      gatedApp = await buildApp(gatedConfig());
+      gatedApp = await buildApp(gatedConfig(), undefined, undefined, sessions);
       const callback = await completeOidcLogin(gatedApp);
 
       expect(callback.statusCode).toBe(302);
@@ -1453,7 +1772,7 @@ describe("web-console BFF with OIDC enabled", () => {
       expect(denied.body).toContain("Access denied");
       expect(denied.body).toContain('class="card"');
       expect(denied.headers["content-security-policy"]).toMatch(
-        /style-src[^;]*'sha256-/u,
+        /style-src 'self' 'unsafe-inline'/u,
       );
 
       const api = await gatedApp.inject({
@@ -1469,7 +1788,7 @@ describe("web-console BFF with OIDC enabled", () => {
     it("denies login when the GitHub broker token cannot be read", async () => {
       oidcCtx.githubLinked = true;
       oidcCtx.brokerStatus = 401;
-      gatedApp = await buildApp(gatedConfig());
+      gatedApp = await buildApp(gatedConfig(), undefined, undefined, sessions);
       const callback = await completeOidcLogin(gatedApp);
 
       expect(callback.statusCode).toBe(302);
@@ -1483,7 +1802,7 @@ describe("web-console BFF with OIDC enabled", () => {
       oidcCtx.githubLinked = true;
       oidcCtx.brokerStatus = 403;
       oidcCtx.githubOrgs = [];
-      gatedApp = await buildApp(gatedConfig());
+      gatedApp = await buildApp(gatedConfig(), undefined, undefined, sessions);
       const callback = await completeOidcLogin(gatedApp);
 
       expect(callback.statusCode).toBe(302);
@@ -1493,7 +1812,7 @@ describe("web-console BFF with OIDC enabled", () => {
     it("creates a session when Keycloak has no GitHub broker identity", async () => {
       oidcCtx.githubLinked = false;
       oidcCtx.githubOrgs = [];
-      gatedApp = await buildApp(gatedConfig());
+      gatedApp = await buildApp(gatedConfig(), undefined, undefined, sessions);
       const callback = await completeOidcLogin(gatedApp);
 
       expect(callback.statusCode).toBe(302);

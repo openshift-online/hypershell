@@ -12,6 +12,7 @@ export interface GatewayConnection {
   consoleUrl?: string;
   createdAt?: string;
   createdBy?: string;
+  createdByServiceAccountId?: string;
   endpoint?: string;
   gatewayVersion?: string;
   id: string;
@@ -49,6 +50,14 @@ export function shellArgument(value: string) {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
+/**
+ * Wraps a value in double quotes, escaping the characters that remain
+ * special inside them (`\`, `"`, `$`, and backtick).
+ */
+export function doubleQuotedShellArgument(value: string) {
+  return `"${value.replace(/[\\"$`]/g, "\\$&")}"`;
+}
+
 export function buildGatewayAddCommand(
   gateway: GatewayConnection,
 ): string | undefined {
@@ -72,6 +81,29 @@ export function buildGatewayAddCommand(
   parts.push(shellArgument(gateway.endpoint));
 
   return parts.join(" \\\n  ");
+}
+
+/**
+ * Registers the gateway with the OpenShell CLI when it is not registered yet,
+ * then selects it. The Connection tab and the docs runbooks share this
+ * construction (WEB-UIEX-05, WEB-UDOC-06). Returns `undefined` until the
+ * gateway is ready to connect.
+ */
+export function buildGatewaySelectCommand(
+  gateway: GatewayConnection,
+): string | undefined {
+  const gatewayAdd = buildGatewayAddCommand(gateway);
+  if (!gatewayAdd) {
+    return undefined;
+  }
+  const gatewayMatch = `"name": "${gateway.name}"`;
+
+  return [
+    `if ! openshell gateway list -o json | grep -qF -- ${shellArgument(gatewayMatch)}; then`,
+    `  ${gatewayAdd.replaceAll("\n", "\n  ")}`,
+    "fi",
+    `openshell gateway select ${shellArgument(gateway.name)}`,
+  ].join("\n");
 }
 
 /**
@@ -222,12 +254,12 @@ export function buildInferenceSetCommand(
 /**
  * Builds the copyable command for creating an OpenShell sandbox.
  *
- * Resource requests are deliberately not included: the gateway's sandbox
- * resource policy assigns CPU and memory requests when the caller omits them
- * (250m CPU / 1Gi memory) and denies requests below that floor, so hardcoded
- * values would either duplicate the policy or be rejected once enforcement is
- * on. Keep in sync with components/cli/pkg/gatewayconnect/gatewayconnect.go
- * and specs/web-console/architecture.spec.md § Create a sandbox.
+ * CPU and memory settings are deliberately not included, so the gateway
+ * applies the platform's fleet default resources (PLAT-PGP-08). Those defaults
+ * are checked against every enforced platform policy (PLAT-PGP-04), while a
+ * hardcoded value could be refused by one. Keep in sync with
+ * components/cli/pkg/gatewayconnect/gatewayconnect.go and
+ * specs/web-console/architecture.spec.md § Create a sandbox.
  */
 export function buildSandboxCreateCommand(
   name: string = sandboxName,
@@ -310,6 +342,7 @@ export function gatewayStatusAppearance(
     case "degraded":
     case "warning":
       return "warning";
+    case "disabled":
     case "expired":
     case "revoked":
       return "inactive";

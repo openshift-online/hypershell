@@ -43,7 +43,7 @@ type RoleBindingService interface {
 	DeleteGatewayBindings(ctx context.Context, gatewayID string) (int, *errors.ServiceError)
 	FindByUserID(ctx context.Context, userID string) (RoleBindingList, *errors.ServiceError)
 	FindGatewayIDsByUserID(ctx context.Context, userID string) ([]string, *errors.ServiceError)
-	FindOwnerUsernamesByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]string, error)
+	FindCreatorsByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]rbac.GatewayCreator, error)
 	All(ctx context.Context) (RoleBindingList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (RoleBindingList, *errors.ServiceError)
 	SyncJWTRoles(ctx context.Context, userID string, jwtRoles []string) error
@@ -120,6 +120,24 @@ func (s *sqlRoleBindingService) SyncJWTRoles(ctx context.Context, userID string,
 	for _, r := range jwtRoles {
 		if roles.JWTSyncedRoles[r] {
 			jwtRoleSet[r] = true
+		}
+	}
+
+	// A PlatformServiceAccount holds gateway:creator and no other global role
+	// (PLAT-PSA-02). A token that carries more, for example after a Keycloak
+	// realm role is added to the account's client by hand, must not turn into a
+	// binding here; any such binding left from an earlier sync is removed below.
+	if s.userDao != nil {
+		user, userErr := s.userDao.Get(ctx, userID)
+		if userErr != nil {
+			return fmt.Errorf("unable to find user %s: %w", userID, userErr)
+		}
+		if rbac.IsPlatformServiceAccountUsername(user.Username) {
+			for roleName := range jwtRoleSet {
+				if roleName != roles.RoleGatewayCreator {
+					delete(jwtRoleSet, roleName)
+				}
+			}
 		}
 	}
 
@@ -227,6 +245,9 @@ func (s *sqlRoleBindingService) Create(ctx context.Context, rb *RoleBinding) (*R
 	// user. Role and scope are validated above; gateway existence is enforced by
 	// the owner check in authorizeWrite (a nonexistent gateway has no owner).
 	if err := s.validateTargetUser(ctx, rb); err != nil {
+		return nil, err
+	}
+	if err := s.guardPlatformServiceAccountTarget(ctx, role.Name, rb); err != nil {
 		return nil, err
 	}
 
@@ -488,8 +509,8 @@ func (s *sqlRoleBindingService) FindGatewayIDsByUserID(ctx context.Context, user
 	return ids, nil
 }
 
-func (s *sqlRoleBindingService) FindOwnerUsernamesByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]string, error) {
-	return s.rbDao.FindOwnerUsernamesByGatewayIDs(ctx, gatewayIDs)
+func (s *sqlRoleBindingService) FindCreatorsByGatewayIDs(ctx context.Context, gatewayIDs []string) (map[string]rbac.GatewayCreator, error) {
+	return s.rbDao.FindCreatorsByGatewayIDs(ctx, gatewayIDs)
 }
 
 func (s *sqlRoleBindingService) All(ctx context.Context) (RoleBindingList, *errors.ServiceError) {
@@ -581,9 +602,16 @@ func (s *sqlRoleBindingService) authorizeWrite(ctx context.Context, op string, r
 		// (SEC-RBAC-23); scope=global is enforced by validateScopeMatchesRole on
 		// create and by the stored binding on delete.
 		return s.validateCallerCanGrantCIFederationAdmin(ctx)
+	case roles.RolePlatformPolicyAdmin:
+		// platform-policy:admin is API-assignable (SEC-RBAC-30), like
+		// ci-federation:admin: policy authorization is HyperShell's own RBAC
+		// decision, so it is NOT JWT-synced and a binding written here survives
+		// the recipient's next sign-in. Only platform:admin may grant or revoke
+		// it; scope=global is enforced by validateScopeMatchesRole on create.
+		return s.validateCallerHoldsGlobalPlatformAdmin(ctx, roles.RolePlatformPolicyAdmin)
 	case roles.RolePlatformAdmin, roles.RoleGatewayCreator,
 		roles.RoleGatewayDedicatedRouteCreator, roles.RoleGatewayOperatorWorkspaceCreator,
-		roles.RoleCIFederationGrantor:
+		roles.RoleGatewayClusterTargeting, roles.RoleCIFederationGrantor:
 		// Keycloak-owned platform entitlements: SyncJWTRoles reconciles these from
 		// the caller's JWT, so assignment and removal go through Keycloak, not this
 		// resource. A binding written here would not survive the next sign-in.
@@ -622,6 +650,23 @@ func (s *sqlRoleBindingService) validateTargetUser(ctx context.Context, rb *Role
 			return errors.NotFound("target user not found")
 		}
 		return errors.GeneralError("unable to validate target user: %s", err)
+	}
+	return nil
+}
+
+// guardPlatformServiceAccountTarget refuses a global role for the account user
+// of a PlatformServiceAccount. Such an account holds gateway:creator, which
+// comes from its token, and no other global role (PLAT-PSA-02).
+func (s *sqlRoleBindingService) guardPlatformServiceAccountTarget(ctx context.Context, roleName string, rb *RoleBinding) *errors.ServiceError {
+	if rb.Scope != ScopeGlobal || rb.UserID == nil || s.userDao == nil {
+		return nil
+	}
+	user, err := s.userDao.Get(ctx, *rb.UserID)
+	if err != nil {
+		return errors.GeneralError("unable to validate target user: %s", err)
+	}
+	if rbac.IsPlatformServiceAccountUsername(user.Username) {
+		return errors.Forbidden("a platform service account cannot hold the global role %s", roleName)
 	}
 	return nil
 }
@@ -733,9 +778,36 @@ func (s *sqlRoleBindingService) validateCallerCanGrantCIFederationAdmin(ctx cont
 		roles.RoleCIFederationGrantor, roles.RoleCIFederationAdmin)
 }
 
+// validateCallerHoldsGlobalPlatformAdmin authorizes granting or revoking an
+// API-assignable role that only platform:admin may grant (SEC-RBAC-30). A missing
+// caller identity never authorizes the operation (SEC-RBAC-25).
+func (s *sqlRoleBindingService) validateCallerHoldsGlobalPlatformAdmin(ctx context.Context, roleName string) *errors.ServiceError {
+	callerUserID := rbac.GetUserIDFromContext(ctx)
+	if callerUserID == "" {
+		return errors.Forbidden("an authenticated caller is required to grant or revoke %s", roleName)
+	}
+	callerBindings, err := s.rbDao.FindByUserID(ctx, callerUserID)
+	if err != nil {
+		return errors.GeneralError("unable to look up caller bindings: %s", err)
+	}
+	for _, b := range callerBindings {
+		if b.Scope != ScopeGlobal {
+			continue
+		}
+		role, roleErr := s.roleDao.Get(ctx, b.RoleID)
+		if roleErr != nil {
+			continue
+		}
+		if role.Name == roles.RolePlatformAdmin {
+			return nil
+		}
+	}
+	return errors.Forbidden("caller must be platform:admin to grant %s", roleName)
+}
+
 func (s *sqlRoleBindingService) validateScopeMatchesRole(roleName string, rb *RoleBinding) *errors.ServiceError {
 	switch roleName {
-	case roles.RoleGatewayCreator, roles.RoleGatewayDedicatedRouteCreator, roles.RoleGatewayOperatorWorkspaceCreator, roles.RoleCIFederationAdmin, roles.RoleCIFederationGrantor:
+	case roles.RoleGatewayCreator, roles.RoleGatewayDedicatedRouteCreator, roles.RoleGatewayOperatorWorkspaceCreator, roles.RoleGatewayClusterTargeting, roles.RoleCIFederationAdmin, roles.RoleCIFederationGrantor, roles.RolePlatformPolicyAdmin:
 		if rb.Scope != ScopeGlobal {
 			return errors.Validation("role %q requires scope=global", roleName)
 		}

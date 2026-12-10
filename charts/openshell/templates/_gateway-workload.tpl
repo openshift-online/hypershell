@@ -9,7 +9,8 @@ Gateway pod template shared by the StatefulSet and Deployment workload shapes.
 {{- $oidcRuntimeConfig := get $gatewayConfig "openshell.gateway.oidc" | default dict -}}
 {{- if not (get $oidcRuntimeConfig "issuer") -}}{{- $oidcRuntimeConfig = .Values.server.oidc | default dict -}}{{- end -}}
 {{- $kubernetesRuntimeConfig := include "openshell.effectiveKubernetesConfig" . | fromYaml -}}
-{{- $spiffeSocketPath := get $kubernetesRuntimeConfig "provider_spiffe_workload_api_socket_path" -}}
+{{- $broker := get $gatewayConfig "openshell.gateway.spiffe_broker" | default dict -}}
+{{- $spiffeSocketPath := get $broker "workload_api_socket_path" | default (get $kubernetesRuntimeConfig "provider_spiffe_workload_api_socket_path") -}}
 {{- $hasExternalCredentialDriver := or (eq (include "openshell.credentialDriverEnabled" (list . "kubernetes-secrets")) "true") (eq (include "openshell.credentialDriverEnabled" (list . "vault")) "true") -}}
 {{- $vaultCredentialDriverEnabled := eq (include "openshell.credentialDriverEnabled" (list . "vault")) "true" -}}
 {{- $credentialDrivers := .Values.credentialDrivers | default dict -}}
@@ -18,6 +19,10 @@ Gateway pod template shared by the StatefulSet and Deployment workload shapes.
 {{- $legacyVaultResources := get $legacyCredentialDrivers "vault" | default dict -}}
 {{- $vaultCaConfigMapName := get $vaultResources "caConfigMapName" | default (get $legacyVaultResources "caConfigMapName") -}}
 {{- $supervisorNetwork := .Values.supervisor.network | default dict -}}
+{{- $hasTmpMount := false -}}
+{{- range .Values.server.extraVolumeMounts -}}
+{{- if eq .mountPath "/tmp" -}}{{- $hasTmpMount = true -}}{{- end -}}
+{{- end -}}
 metadata:
   annotations:
     # Roll the gateway workload when the rendered gateway TOML changes - the
@@ -52,6 +57,17 @@ spec:
   securityContext:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- /*
+  HyperShell-local patch (OSG-HELM-06, not upstream yet; tracks upstream
+  #5566): native sidecars for the gateway pod. Each entry is a full container
+  spec rendered as an init container; set restartPolicy: Always on an entry to
+  make it a native sidecar that starts, and passes its startupProbe, before the
+  gateway container. HyperShell renders the policy interceptor here.
+  */}}
+  {{- with .Values.server.extraInitContainers }}
+  initContainers:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   containers:
     - name: openshell-gateway
       securityContext:
@@ -66,6 +82,12 @@ spec:
         - {{ .Values.server.dbUrl | quote }}
         {{- end }}
       env:
+        {{- if hasKey $broker "node_local_port" }}
+        - name: OPENSHELL_NODE_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        {{- end }}
         - name: OPENSHELL_REPLICA_ID
           valueFrom:
             fieldRef:
@@ -126,16 +148,7 @@ spec:
         {{- end }}
         # Most gateway settings live in the ConfigMap-backed TOML file
         # mounted at /etc/openshell/gateway.toml. Secret-bearing settings use
-        # env vars that the TOML references by name. Some process-level
-        # settings consumed by libraries outside gateway code also remain here.
-        {{- if and (get $oidcRuntimeConfig "issuer") .Values.server.oidc.caConfigMapName }}
-        # OIDC issuer custom-CA: rustls/reqwest read SSL_CERT_FILE for
-        # outbound TLS verification. This is a process-level env var
-        # consumed by the TLS stack itself, not by gateway code, so it
-        # cannot be represented in the gateway TOML schema.
-        - name: SSL_CERT_FILE
-          value: /etc/openshell-tls/oidc-ca/ca.crt
-        {{- end }}
+        # env vars that the TOML references by name.
         # The gateway stages normalized, content-addressed supervisor trust
         # artifacts under its XDG state directory. Keep that state on a
         # dedicated writable volume for both StatefulSet and Deployment modes.
@@ -227,6 +240,10 @@ spec:
         {{- end }}
         - name: gateway-state
           mountPath: /var/lib/openshell-state
+        {{- if not $hasTmpMount }}
+        - name: gateway-tmp
+          mountPath: /tmp
+        {{- end }}
       ports:
         - name: grpc
           containerPort: {{ .Values.service.port }}
@@ -358,6 +375,10 @@ spec:
     {{- end }}
     - name: gateway-state
       emptyDir: {}
+    {{- if not $hasTmpMount }}
+    - name: gateway-tmp
+      emptyDir: {}
+    {{- end }}
   {{- with .Values.priorityClassName }}
   priorityClassName: {{ . }}
   {{- end }}

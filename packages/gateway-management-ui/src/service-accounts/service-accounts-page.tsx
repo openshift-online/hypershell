@@ -19,8 +19,11 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
+import { accessListQueryKey } from "../access/access-data";
 import {
+  defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
+  gatewayAccessPageSizes,
   GatewayOperationError,
   openShellGatewayServiceAccountPageSizes,
   type OpenShellGatewayServiceAccountListRequest,
@@ -37,7 +40,10 @@ import {
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
+import { PlatformServiceAccountsLink } from "../shared/host-link";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
+import { WorkspaceList } from "../shared/workspace-list";
+import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
   ServiceAccountCreateDialog,
@@ -180,7 +186,7 @@ export function ServiceAccountsPage({
   registerLeaveGuard,
 }: ServiceAccountsPageProps) {
   const intl = useIntl();
-  const { gateways } = useGatewayUi();
+  const { currentUser, gateways } = useGatewayUi();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [localState, setLocalState] =
     useState<OpenShellGatewayServiceAccountListRequest>({
@@ -212,6 +218,40 @@ export function ServiceAccountsPage({
         error.kind === "unavailable"),
     staleTime: 5_000,
   });
+  // The service-account API answers 404 both when the gateway is gone and when
+  // the caller has no role on it (existence is hidden; platform:admin alone is
+  // not enough). The access list tells the two apart: it is readable by a
+  // platform administrator without a gateway role, and lists the caller only
+  // when they hold one.
+  const callerUsername = currentUser?.username?.trim().toLowerCase() ?? "";
+  const accountsNotFound =
+    accounts.isError &&
+    accounts.error instanceof GatewayOperationError &&
+    accounts.error.kind === "not-found";
+  const membershipRequest = useMemo(
+    () => ({
+      ...defaultGatewayAccessListRequest,
+      search: callerUsername,
+      size: Math.max(...gatewayAccessPageSizes),
+    }),
+    [callerUsername],
+  );
+  const membership = useQuery({
+    enabled: isActive && accountsNotFound && callerUsername.length > 0,
+    queryFn: ({ signal }) =>
+      gateways.listGatewayAccess(gatewayId, membershipRequest, signal),
+    queryKey: accessListQueryKey(gatewayId, membershipRequest),
+    retry: false,
+    staleTime: 5_000,
+  });
+  const membershipChecking =
+    accountsNotFound && callerUsername.length > 0 && membership.isPending;
+  const hasNoGatewayRole =
+    accountsNotFound &&
+    membership.isSuccess &&
+    !membership.data.items.some(
+      (grant) => grant.username.toLowerCase() === callerUsername,
+    );
   const page = accounts.data;
   const capabilities = page?.capabilities;
   const tableState: ResourceTableState = {
@@ -260,7 +300,7 @@ export function ServiceAccountsPage({
             </StackItem>
           </Stack>
         ),
-        width: 35,
+        width: 25,
       },
       {
         id: "role",
@@ -277,13 +317,29 @@ export function ServiceAccountsPage({
             status={status}
           />
         ),
-        width: 20,
+        width: 15,
       },
       {
         id: "expires_at",
         label: intl.formatMessage(messages.expiration),
         render: ({ expiresAt }) => <LocalDate value={expiresAt} />,
         width: 25,
+      },
+      {
+        id: "workspaces",
+        label: intl.formatMessage(messages.accessWorkspacesColumn),
+        render: ({ role, workspaces }) =>
+          role === "openshell-admin" ? (
+            intl.formatMessage(messages.adminWorkspaceAccess)
+          ) : page?.workspaceVisibility.status === "unavailable" ? (
+            intl.formatMessage(messages.workspacesUnavailable)
+          ) : (
+            <WorkspaceList
+              emptyLabel={intl.formatMessage(messages.noWorkspaces)}
+              workspaces={workspaces}
+            />
+          ),
+        width: 50,
       },
     ];
 
@@ -299,7 +355,13 @@ export function ServiceAccountsPage({
               {intl.formatMessage(messages.serviceAccountsHeading)}
             </Title>
             <Content component="p">
-              {intl.formatMessage(messages.serviceAccountsDescription)}
+              {intl.formatMessage(messages.serviceAccountsDescription, {
+                link: (chunks) => (
+                  <PlatformServiceAccountsLink>
+                    {chunks}
+                  </PlatformServiceAccountsLink>
+                ),
+              })}
             </Content>
           </FlexItem>
           <FlexItem>
@@ -343,7 +405,18 @@ export function ServiceAccountsPage({
           />
         </StackItem>
       ) : null}
-      {accounts.isError ? (
+      {hasNoGatewayRole ? (
+        <StackItem>
+          <Alert
+            isInline
+            title={intl.formatMessage(messages.serviceAccountsNoAccess)}
+            variant="info"
+          >
+            {intl.formatMessage(messages.serviceAccountsNoAccessBody)}
+          </Alert>
+        </StackItem>
+      ) : null}
+      {accounts.isError && !hasNoGatewayRole && !membershipChecking ? (
         <StackItem>
           <Alert
             actionLinks={
@@ -363,7 +436,15 @@ export function ServiceAccountsPage({
           </Alert>
         </StackItem>
       ) : null}
-      {!page && accounts.isPending ? (
+      {page && page.workspaceVisibility.status === "unavailable" ? (
+        <StackItem>
+          <WorkspaceVisibilityAlert
+            onRetry={() => void accounts.refetch()}
+            visibility={page.workspaceVisibility}
+          />
+        </StackItem>
+      ) : null}
+      {!page && (accounts.isPending || membershipChecking) ? (
         <StackItem>
           <Spinner
             aria-label={intl.formatMessage(messages.loadingServiceAccount)}

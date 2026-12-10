@@ -27,8 +27,10 @@ type CITrustAllOfSubject struct {
 	Ref *string `json:"ref,omitempty"`
 	// Optional deployment environment constraint
 	Environment *string `json:"environment,omitempty"`
-	// GitLab: require a protected ref
+	// GitHub/GitLab: require the ref_protected claim to equal this value
 	RefProtected *bool `json:"ref_protected,omitempty"`
+	// GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)
+	WorkflowRef *string `json:"workflow_ref,omitempty"`
 }
 
 // NewCITrustAllOfSubject instantiates a new CITrustAllOfSubject object
@@ -208,6 +210,38 @@ func (o *CITrustAllOfSubject) SetRefProtected(v bool) {
 	o.RefProtected = &v
 }
 
+// GetWorkflowRef returns the WorkflowRef field value if set, zero value otherwise.
+func (o *CITrustAllOfSubject) GetWorkflowRef() string {
+	if o == nil || IsNil(o.WorkflowRef) {
+		var ret string
+		return ret
+	}
+	return *o.WorkflowRef
+}
+
+// GetWorkflowRefOk returns a tuple with the WorkflowRef field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CITrustAllOfSubject) GetWorkflowRefOk() (*string, bool) {
+	if o == nil || IsNil(o.WorkflowRef) {
+		return nil, false
+	}
+	return o.WorkflowRef, true
+}
+
+// HasWorkflowRef returns a boolean if a field has been set.
+func (o *CITrustAllOfSubject) HasWorkflowRef() bool {
+	if o != nil && !IsNil(o.WorkflowRef) {
+		return true
+	}
+
+	return false
+}
+
+// SetWorkflowRef gets a reference to the given string and assigns it to the WorkflowRef field.
+func (o *CITrustAllOfSubject) SetWorkflowRef(v string) {
+	o.WorkflowRef = &v
+}
+
 func (o CITrustAllOfSubject) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -232,6 +266,9 @@ func (o CITrustAllOfSubject) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.RefProtected) {
 		toSerialize["ref_protected"] = o.RefProtected
+	}
+	if !IsNil(o.WorkflowRef) {
+		toSerialize["workflow_ref"] = o.WorkflowRef
 	}
 	return toSerialize, nil
 }

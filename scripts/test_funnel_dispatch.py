@@ -84,7 +84,10 @@ class SharedAgentTests(unittest.TestCase):
                 for field in ('model','timeout_minutes','role','image','effort','agent','validation_loop'):
                     self.assertEqual(effective[field], canonical[field])
                 self.assertEqual(effective['env']['sandbox']['CUSTOM_INPUT'], '${CUSTOM_INPUT}')
-                self.assertEqual(effective['providers'], canonical['providers'] + ['providers/local-dispatch-jira.yaml'])
+                # Local runs replace the hosted-only Jira provider (SDLC-HOST-10) with the local snapshot.
+                hosted_only = 'providers/hypershell-jira.yaml'
+                self.assertEqual(effective['providers'],
+                                 [p for p in canonical['providers'] if p != hosted_only] + ['providers/local-dispatch-jira.yaml'])
                 self.assertEqual(effective['openshell']['profiles'], ['custom-profile','profiles/local-dispatch-jira.yaml'])
                 provider = yaml.safe_load((target/'providers/local-dispatch-jira.yaml').read_text())
                 profile = yaml.safe_load((target/'profiles/local-dispatch-jira.yaml').read_text())
@@ -850,7 +853,7 @@ elif name=='hsctl':
     elif args[0]=='config':
         print('API URL: https://api.hyp0.infra.hypershell.app')
     elif args[:2]==['list','managedClusters']:
-        print(json.dumps(dict(items=[dict(id='cluster-test',name='test-cluster')])))
+        print(json.dumps(dict(items=[dict(id='cluster-test',name='test-cluster',capabilities=['provider/kind'])])))
     elif args[:2]==['create','gateway']:
         gateway['name']=args[args.index('--name')+1]
         print(json.dumps(gateway))

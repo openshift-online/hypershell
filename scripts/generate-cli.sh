@@ -21,14 +21,6 @@ HAND_MAINTAINED=(
   cmd/hsctl/main.go
   go.mod
   go.sum
-  # The generator derives list columns by taking id + the first four
-  # alphabetically-sorted schema fields + created_at. Once ManagedCluster gained
-  # the `capabilities` field it sorts ahead of `name` and pushes `name` out of
-  # that four-field window, dropping the cluster's primary human-readable column.
-  # We hand-maintain this one list command to keep both `name` and `capabilities`
-  # (see the --columns default below) until the generator supports a column
-  # override.
-  cmd/hsctl/list/managedClusters/cmd.go
   # The generator derives a create command's flags from the resource schema's
   # writable fields. dedicated_route is create-only: it lives on the
   # GatewayCreateRequest schema and is readOnly on the Gateway response schema,
@@ -36,6 +28,12 @@ HAND_MAINTAINED=(
   # hand-maintain this create command until the generator learns to read the
   # create request body schema.
   cmd/hsctl/create/gateway/cmd.go
+  # PlatformServiceAccount create returns the client secret once, so it needs
+  # --output-file and must send only the create request fields. Its list takes
+  # this API's own filters (status, cost_center, sort, order) and not the
+  # generic search expression. The generated get, update and delete are used.
+  cmd/hsctl/create/platformServiceAccount/cmd.go
+  cmd/hsctl/list/platformServiceAccounts/cmd.go
 )
 
 # Resource commands that live beside the generated ones but are written by hand:
@@ -54,10 +52,34 @@ HAND_MAINTAINED_COMMANDS=(
   cmd/hsctl/list/gatewayAccess/cmd.go
   cmd/hsctl/update/gatewayAccess/cmd.go
   cmd/hsctl/delete/gatewayAccess/cmd.go
+  # A gateway token is not a REST resource: hsctl requests it from the issuer
+  # for a platform service account (PLAT-PSA-17).
+  cmd/hsctl/create/gatewayToken/cmd.go
+  # PlatformServiceAccount owners are a scoped sub-collection
+  # (/platform_service_accounts/{id}/owners), so they are hand-written.
+  cmd/hsctl/list/platformServiceAccountOwners/cmd.go
+  # The account gateways list is the same kind of scoped sub-collection
+  # (/platform_service_accounts/{id}/gateways, PLAT-PSA-19).
+  cmd/hsctl/list/platformServiceAccountGateways/cmd.go
+  cmd/hsctl/create/platformServiceAccountOwner/cmd.go
+  cmd/hsctl/delete/platformServiceAccountOwner/cmd.go
   # Repository is a read-only extension kind from the CLI: hand-written get and
   # list only, no create or delete (see hsctl-extension-commands.spec.md).
   cmd/hsctl/get/repository/cmd.go
   cmd/hsctl/list/repositories/cmd.go
+  # PlatformGatewayPolicy has every verb including update, plus reads of the
+  # platform policy toggle, a gateway's effective policies, and a policy's
+  # paginated gateways sub-collection, and a toggle change (CLI-EXT-06 in
+  # hsctl-extension-commands.spec.md).
+  cmd/hsctl/create/platformGatewayPolicy/cmd.go
+  cmd/hsctl/get/platformGatewayPolicy/cmd.go
+  cmd/hsctl/list/platformGatewayPolicies/cmd.go
+  cmd/hsctl/list/platformGatewayPolicyGateways/cmd.go
+  cmd/hsctl/update/platformGatewayPolicy/cmd.go
+  cmd/hsctl/delete/platformGatewayPolicy/cmd.go
+  cmd/hsctl/get/platformPolicySettings/cmd.go
+  cmd/hsctl/update/platformPolicySettings/cmd.go
+  cmd/hsctl/get/effectivePolicies/cmd.go
 )
 for kind in agentRuntime sandboxTemplate providerSpec providerBinding inferenceRoute secretSource ciProvider ciTrust; do
   for verb in create get delete; do
@@ -81,6 +103,24 @@ trap 'rm -rf "$tmp"' EXIT
   --api-prefix /api/hypershell/v1 \
   --module github.com/openshift-online/hypershell/components/cli) >/dev/null
 gofmt -w "$tmp"
+
+# The native hsctl and the browser module share one command registration in
+# cmd/hsctl/commands (specs/platform/hsctl-browser-build.spec.md, CLI-WASM-01).
+# The generator writes its registration into package main, which the browser
+# entry point cannot import, so move it into the shared package unchanged except
+# for the package clause.
+# A generator that stops writing this file would leave the shared registration
+# stale while --check reports no drift, so a missing file is an error.
+generated_registration="$tmp/cmd/hsctl/generated_commands.go"
+if [[ ! -f "$generated_registration" ]]; then
+  echo "error: the generator did not write cmd/hsctl/generated_commands.go;" \
+    "update the move into cmd/hsctl/commands in $0" >&2
+  exit 1
+fi
+mkdir -p "$tmp/cmd/hsctl/commands"
+sed 's/^package main$/package commands/' "$generated_registration" \
+  >"$tmp/cmd/hsctl/commands/generated_commands.go"
+rm "$generated_registration"
 
 drift=()
 while IFS= read -r file; do

@@ -213,6 +213,30 @@ export function createGatewayOperations({
         }
         return controlPlane.getGatewayPlacementAvailability(selectors, context);
       }),
+    findGrantablePlatformServiceAccounts: (search, signal) =>
+      execute("find-platform-service-accounts", signal, (context) => {
+        if (!controlPlane.findGrantablePlatformServiceAccounts) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("platform service accounts are unavailable"),
+          });
+        }
+        return controlPlane.findGrantablePlatformServiceAccounts(
+          search.trim(),
+          context,
+        );
+      }),
+    getPlatformServiceAccountSubject: (serviceAccountId, signal) =>
+      execute("get-platform-service-account-subject", signal, (context) => {
+        if (!controlPlane.getPlatformServiceAccountSubject) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("platform service accounts are unavailable"),
+          });
+        }
+        return controlPlane.getPlatformServiceAccountSubject(
+          serviceAccountId,
+          context,
+        );
+      }),
     getGatewayPlacement: (clusterId, signal) =>
       execute("get-placement", signal, (context) =>
         controlPlane.getGatewayPlacement(clusterId, context),
@@ -225,6 +249,15 @@ export function createGatewayOperations({
       execute("get", signal, (context) =>
         controlPlane.getGateway(gatewayId, context),
       ),
+    getGatewayEffectivePolicies: (gatewayId, signal) =>
+      execute("get-effective-policies", signal, (context) => {
+        if (!controlPlane.getGatewayEffectivePolicies) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("effective policies are unavailable"),
+          });
+        }
+        return controlPlane.getGatewayEffectivePolicies(gatewayId, context);
+      }),
     grantGatewayAccess: (gatewayId, input, signal) =>
       execute("grant-access", signal, (context) =>
         controlPlane.grantGatewayAccess(gatewayId, input, context),
@@ -233,6 +266,19 @@ export function createGatewayOperations({
       execute("list-access", signal, (context) =>
         controlPlane.listGatewayAccess(gatewayId, request, context),
       ),
+    lookupGatewayAccessServiceAccount: (gatewayId, clientId, signal) =>
+      execute("lookup-access-service-account", signal, (context) => {
+        if (!controlPlane.lookupGatewayAccessServiceAccount) {
+          throw new GatewayOperationError("unknown", {
+            cause: new Error("platform service account lookup is unavailable"),
+          });
+        }
+        return controlPlane.lookupGatewayAccessServiceAccount(
+          gatewayId,
+          clientId.trim(),
+          context,
+        );
+      }),
     getOpenShellGatewayServiceAccount: (gatewayId, serviceAccountId, signal) =>
       execute("get-service-account", signal, (context) =>
         controlPlane.getOpenShellGatewayServiceAccount(

@@ -45,9 +45,11 @@ type CITrust struct {
 	// repository_id is the control-plane import ownership mark; read-only, set
 	// server-side from the reconciled-Repository metadata, never by a client
 	// (data-model.spec.md PLAT-DATA-25, SEC-RBAC-26).
-	RepositoryId  *string `protobuf:"bytes,15,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId *string `protobuf:"bytes,15,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+	SubjectWorkflowRef *string `protobuf:"bytes,16,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CITrust) Reset() {
@@ -185,6 +187,13 @@ func (x *CITrust) GetRepositoryId() string {
 	return ""
 }
 
+func (x *CITrust) GetSubjectWorkflowRef() string {
+	if x != nil && x.SubjectWorkflowRef != nil {
+		return *x.SubjectWorkflowRef
+	}
+	return ""
+}
+
 type GetCITrustRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -289,9 +298,11 @@ type CreateCITrustRequest struct {
 	Name *string `protobuf:"bytes,9,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// repository_id is ignored server-side: import ownership is taken from the
 	// trusted reconciled-Repository metadata, never the request body (SEC-RBAC-26).
-	RepositoryId  *string `protobuf:"bytes,10,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId *string `protobuf:"bytes,10,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+	SubjectWorkflowRef *string `protobuf:"bytes,11,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateCITrustRequest) Reset() {
@@ -394,6 +405,13 @@ func (x *CreateCITrustRequest) GetRepositoryId() string {
 	return ""
 }
 
+func (x *CreateCITrustRequest) GetSubjectWorkflowRef() string {
+	if x != nil && x.SubjectWorkflowRef != nil {
+		return *x.SubjectWorkflowRef
+	}
+	return ""
+}
+
 type CreateCITrustResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CiTrust       *CITrust               `protobuf:"bytes,1,opt,name=ci_trust,json=ciTrust,proto3" json:"ci_trust,omitempty"`
@@ -455,6 +473,8 @@ type UpdateCITrustRequest struct {
 	// not immutable identity.
 	SubjectRepository  *string `protobuf:"bytes,10,opt,name=subject_repository,json=subjectRepository,proto3,oneof" json:"subject_repository,omitempty"`
 	SubjectProjectPath *string `protobuf:"bytes,11,opt,name=subject_project_path,json=subjectProjectPath,proto3,oneof" json:"subject_project_path,omitempty"`
+	// subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+	SubjectWorkflowRef *string `protobuf:"bytes,12,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -562,6 +582,13 @@ func (x *UpdateCITrustRequest) GetSubjectRepository() string {
 func (x *UpdateCITrustRequest) GetSubjectProjectPath() string {
 	if x != nil && x.SubjectProjectPath != nil {
 		return *x.SubjectProjectPath
+	}
+	return ""
+}
+
+func (x *UpdateCITrustRequest) GetSubjectWorkflowRef() string {
+	if x != nil && x.SubjectWorkflowRef != nil {
+		return *x.SubjectWorkflowRef
 	}
 	return ""
 }
@@ -894,7 +921,7 @@ var File_hypershell_v1_ci_trusts_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\n" +
-	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xf9\x06\n" +
+	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xc9\a\n" +
 	"\aCITrust\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12$\n" +
 	"\x0eci_provider_id\x18\x02 \x01(\tR\fciProviderId\x12\x1d\n" +
@@ -913,7 +940,9 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x10status_workspace\x18\f \x01(\tH\aR\x0fstatusWorkspace\x88\x01\x01\x125\n" +
 	"\x14status_workflow_hint\x18\r \x01(\tH\bR\x12statusWorkflowHint\x88\x01\x01\x12\x12\n" +
 	"\x04name\x18\x0e \x01(\tR\x04name\x12(\n" +
-	"\rrepository_id\x18\x0f \x01(\tH\tR\frepositoryId\x88\x01\x01B\x15\n" +
+	"\rrepository_id\x18\x0f \x01(\tH\tR\frepositoryId\x88\x01\x01\x125\n" +
+	"\x14subject_workflow_ref\x18\x10 \x01(\tH\n" +
+	"R\x12subjectWorkflowRef\x88\x01\x01B\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -923,11 +952,12 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x19_status_exchange_endpointB\x13\n" +
 	"\x11_status_workspaceB\x17\n" +
 	"\x15_status_workflow_hintB\x10\n" +
-	"\x0e_repository_id\"#\n" +
+	"\x0e_repository_idB\x17\n" +
+	"\x15_subject_workflow_ref\"#\n" +
 	"\x11GetCITrustRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"G\n" +
 	"\x12GetCITrustResponse\x121\n" +
-	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\xbf\x04\n" +
+	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\x8f\x05\n" +
 	"\x14CreateCITrustRequest\x12$\n" +
 	"\x0eci_provider_id\x18\x01 \x01(\tR\fciProviderId\x12\x1d\n" +
 	"\n" +
@@ -941,16 +971,18 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x04role\x18\b \x01(\tR\x04role\x12\x17\n" +
 	"\x04name\x18\t \x01(\tH\x05R\x04name\x88\x01\x01\x12(\n" +
 	"\rrepository_id\x18\n" +
-	" \x01(\tH\x06R\frepositoryId\x88\x01\x01B\x15\n" +
+	" \x01(\tH\x06R\frepositoryId\x88\x01\x01\x125\n" +
+	"\x14subject_workflow_ref\x18\v \x01(\tH\aR\x12subjectWorkflowRef\x88\x01\x01B\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
 	"\x14_subject_environmentB\x18\n" +
 	"\x16_subject_ref_protectedB\a\n" +
 	"\x05_nameB\x10\n" +
-	"\x0e_repository_id\"J\n" +
+	"\x0e_repository_idB\x17\n" +
+	"\x15_subject_workflow_ref\"J\n" +
 	"\x15CreateCITrustResponse\x121\n" +
-	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\xd3\x05\n" +
+	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"\xa3\x06\n" +
 	"\x14UpdateCITrustRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12$\n" +
 	"\vsubject_ref\x18\x02 \x01(\tH\x00R\n" +
@@ -964,7 +996,9 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x14status_workflow_hint\x18\t \x01(\tH\aR\x12statusWorkflowHint\x88\x01\x01\x122\n" +
 	"\x12subject_repository\x18\n" +
 	" \x01(\tH\bR\x11subjectRepository\x88\x01\x01\x125\n" +
-	"\x14subject_project_path\x18\v \x01(\tH\tR\x12subjectProjectPath\x88\x01\x01B\x0e\n" +
+	"\x14subject_project_path\x18\v \x01(\tH\tR\x12subjectProjectPath\x88\x01\x01\x125\n" +
+	"\x14subject_workflow_ref\x18\f \x01(\tH\n" +
+	"R\x12subjectWorkflowRef\x88\x01\x01B\x0e\n" +
 	"\f_subject_refB\x16\n" +
 	"\x14_subject_environmentB\x18\n" +
 	"\x16_subject_ref_protectedB\a\n" +
@@ -974,7 +1008,8 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x11_status_workspaceB\x17\n" +
 	"\x15_status_workflow_hintB\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
-	"\x15_subject_project_path\"J\n" +
+	"\x15_subject_project_pathB\x17\n" +
+	"\x15_subject_workflow_ref\"J\n" +
 	"\x15UpdateCITrustResponse\x121\n" +
 	"\bci_trust\x18\x01 \x01(\v2\x16.hypershell.v1.CITrustR\aciTrust\"&\n" +
 	"\x14DeleteCITrustRequest\x12\x0e\n" +

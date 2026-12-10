@@ -278,9 +278,8 @@ describe("gateway connections", () => {
   });
 
   it("sets no resource values in the sandbox command", () => {
-    // The gateway's sandbox resource policy assigns requests when the caller
-    // omits them (250m CPU / 1Gi memory) and denies requests below that
-    // floor, so the command must not hardcode resource values.
+    // Omitted values take the platform's fleet default resources
+    // (PLAT-PGP-08), which every enforced policy accepts (PLAT-PGP-04).
     const cmd = buildSandboxCreateCommand();
     expect(cmd).not.toContain("DRIVER_CONFIG");
     expect(cmd).not.toContain("--driver-config-json");

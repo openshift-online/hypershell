@@ -54,12 +54,19 @@ The suite must:
    find the second realm user (`E2E_DEV_USERNAME`, default `developer`), grant
    the `user` role, and verify the user appears in the access list with that
    role (GTW-ACC-03, GTW-ACC-04.01, GTW-ACC-04.02, GTW-ACC-09.01).
-9. In long mode, change that user's role to admin and then remove the user,
-   verifying the list after each step (GTW-ACC-05.01, GTW-ACC-06.01).
-10. In long mode, search the **Add users** picker for an unknown name and verify
+9. As that user (who now holds only `openshell-user`), sign in to the
+   per-gateway console in a new browser context. Verify that the workspaces
+   view opens, that the console does not show its unentitled page ("Your
+   account has no OpenShell role"), and that an admin-only page sends the user
+   back to the workspaces view (OSG-CON-10.01). Sign in again until the role
+   is in the token, because the control plane writes the Keycloak role after
+   the grant.
+10. In long mode, change that user's role to admin and then remove the user,
+    verifying the list after each step (GTW-ACC-05.01, GTW-ACC-06.01).
+11. In long mode, search the **Add users** picker for an unknown name and verify
     it shows no matching users and cannot submit (GTW-ACC-04.06).
-11. Delete the gateway through the visible actions menu.
-12. Best-effort delete through the authenticated BFF if a prior assertion fails,
+12. Delete the gateway through the visible actions menu.
+13. Best-effort delete through the authenticated BFF if a prior assertion fails,
     unless `E2E_SKIP_CLEANUP=1`.
 
 The existing distributed tracing test remains in the same Playwright live suite.
@@ -71,6 +78,8 @@ The existing distributed tracing test remains in the same Playwright live suite.
 - `E2E_CONSOLE_URL` overrides route discovery.
 - `E2E_OIDC_USERNAME` and `E2E_OIDC_PASSWORD` select the login identity.
 - `E2E_DEV_USERNAME` is the second realm user granted access (default `developer`).
+- `E2E_DEV_PASSWORD` is that user's password (default `developer`), used to
+  sign in to the per-gateway console as a non-admin member.
 - `E2E_DIRECTORY_TIMEOUT` is the seconds to wait for that user to appear in the
   directory search (default 420, longer than the 5 minute refresh interval).
 - `E2E_GATEWAY_NAME` overrides the generated gateway name.
@@ -81,9 +90,26 @@ The existing distributed tracing test remains in the same Playwright live suite.
 - `E2E_BROWSER_PAGE_TIMEOUT_MS` bounds rendered-page assertions.
 - `E2E_CONSOLE_ARTIFACT_DIR` selects Playwright's failure artifact directory.
 - `E2E_SKIP_CLEANUP=1` preserves the gateway for investigation.
+- `E2E_RECORD_VIDEO=1` records every test with its test title as an opening card.
+- `E2E_LOCAL_KEYCLOAK_ORIGIN` enables the local-login hint for that Keycloak origin.
+- `E2E_PLACEMENT_PROVIDER=ibm` selects the public IBM placement.
 - `E2E_CONSOLE_CONTAINER=true` runs the suite in container mode (Kind only).
 - `E2E_BROWSER_HOST_RESOLVER_RULES` passes Chromium a `--host-resolver-rules`
   value. Container mode sets it; it is unset otherwise.
+
+## Live hub runner
+
+`python3 tests/e2e/run-live-hub-console.py` detects hyp0, hyp1, or hyp2 from the
+current Kubernetes context, checks prerequisites, and asks for confirmation.
+It reuses the owner and member specified by `E2E_OIDC_USERNAME` and
+`E2E_DEV_USERNAME`; environment-specified users must exist. Their passwords can
+be supplied with `E2E_OIDC_PASSWORD` and `E2E_DEV_PASSWORD`, or entered at the
+prompt. The runner deletes users it creates on completion and preserves existing
+users. A newly created member can take several minutes to appear in the
+directory. With `E2E_RECORD_VIDEO=1`, ffmpeg combines the executed tests in
+order as `<hub>-console-e2e.webm` in the artifact directory, even after a test
+failure when recordings are available. The picker retries transient empty
+searches with a bounded wait after the directory preflight succeeds.
 
 ## Container mode
 
@@ -111,6 +137,7 @@ with the `kind` driver; `e2e-console.sh` SHALL refuse it with any other driver.
 
 ```shell
 make e2e-console
+E2E_RECORD_VIDEO=1 python3 tests/e2e/run-live-hub-console.py
 E2E_MODE=short make e2e-console
 E2E_CONSOLE_CONTAINER=true make e2e-console
 pnpm --filter @openshift-online/hypershell-web-console test:e2e:console:live

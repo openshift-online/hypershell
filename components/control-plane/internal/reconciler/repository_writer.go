@@ -607,7 +607,9 @@ func (w *grpcImportWriter) upsertGateway(ctx context.Context, repoID string, res
 	// On create, supply the user-writable allowlist only: name and exactly one of
 	// cluster_id (pinned) or placement (late-bound), matching the api-server's
 	// exactly-one-of contract (#625, data-model.spec.md). No platform-managed field is
-	// sent; the control plane authors those itself (PLAT-DATA-23, CTRL-CORE-15).
+	// sent; the control plane authors those itself (PLAT-DATA-23, CTRL-CORE-15). The
+	// API server rejects an import pin by cluster_id (SEC-RBAC-34.04); its error is
+	// returned as the import failure for this resource.
 	_, err = w.gateways.CreateGateway(withOwnership(ctx, repoID), &pb.CreateGatewayRequest{
 		Name:      res.Name,
 		ClusterId: clusterID,
@@ -885,6 +887,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 	subjectRef := specStringPtr(subject, "ref")
 	subjectEnvironment := specStringPtr(subject, "environment")
 	subjectRefProtected := specBoolPtr(subject, "ref_protected")
+	subjectWorkflowRef := specStringPtr(subject, "workflow_ref")
 
 	// Resolve the immutable foreign keys by name up front. They are needed both to
 	// create a trust and to detect a changed FK on an existing one (FINDING 2). A name
@@ -920,6 +923,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			stringPtrEqual(existing.SubjectProjectPath, subjectProjectPath) &&
 			stringPtrEqual(existing.SubjectRef, subjectRef) &&
 			stringPtrEqual(existing.SubjectEnvironment, subjectEnvironment) &&
+			stringPtrEqual(existing.SubjectWorkflowRef, subjectWorkflowRef) &&
 			boolPtrEqual(existing.SubjectRefProtected, subjectRefProtected) {
 			return nil
 		}
@@ -931,6 +935,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			SubjectRef:          subjectRef,
 			SubjectEnvironment:  subjectEnvironment,
 			SubjectRefProtected: subjectRefProtected,
+			SubjectWorkflowRef:  subjectWorkflowRef,
 		})
 		return err
 	}
@@ -955,6 +960,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 		SubjectRef:          subjectRef,
 		SubjectEnvironment:  subjectEnvironment,
 		SubjectRefProtected: subjectRefProtected,
+		SubjectWorkflowRef:  subjectWorkflowRef,
 	})
 	return err
 }

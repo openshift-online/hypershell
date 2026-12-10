@@ -64,6 +64,7 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 		SubjectRef:          req.SubjectRef,
 		SubjectEnvironment:  req.SubjectEnvironment,
 		SubjectRefProtected: req.SubjectRefProtected,
+		SubjectWorkflowRef:  req.SubjectWorkflowRef,
 		Role:                req.Role,
 		// Import ownership is set server-side from trusted metadata; a client-supplied
 		// repository_id is ignored so ownership cannot be forged (SEC-RBAC-26).
@@ -103,6 +104,7 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 		found.SubjectRef = req.SubjectRef
 		found.SubjectEnvironment = req.SubjectEnvironment
 		found.SubjectRefProtected = req.SubjectRefProtected
+		found.SubjectWorkflowRef = req.SubjectWorkflowRef
 		if req.Role != nil {
 			found.Role = *req.Role
 		}
@@ -130,6 +132,9 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 		}
 		if req.SubjectRefProtected != nil {
 			found.SubjectRefProtected = req.SubjectRefProtected
+		}
+		if req.SubjectWorkflowRef != nil {
+			found.SubjectWorkflowRef = req.SubjectWorkflowRef
 		}
 		if req.Role != nil {
 			found.Role = *req.Role

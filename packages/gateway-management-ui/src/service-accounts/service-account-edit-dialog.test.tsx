@@ -25,6 +25,7 @@ const account: OpenShellGatewayServiceAccountRecord = {
   status: "ready",
   subject: "service-account-subject",
   updatedAt: "2026-08-21T12:00:00Z",
+  workspaces: ["default"],
 };
 
 const capabilities = {
@@ -51,6 +52,9 @@ const operations: GatewayOperations = {
   searchGatewayDirectory: vi.fn(),
   deleteOpenShellGatewayServiceAccount: vi.fn(),
   findGatewayPlacements: vi.fn(),
+  findGrantablePlatformServiceAccounts: vi.fn(),
+  lookupGatewayAccessServiceAccount: vi.fn(),
+  getPlatformServiceAccountSubject: vi.fn(),
   getGateway: vi.fn(),
   getGatewayPlacement: vi.fn(),
   getGatewayPlacements: vi.fn(),

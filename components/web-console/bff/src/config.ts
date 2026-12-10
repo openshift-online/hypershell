@@ -1,6 +1,95 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { z } from "zod";
+
+/**
+ * Reads a build-time stamp written into the image at build (OBS-SLI-09). The
+ * web-console Dockerfile writes the image build time to a small file so a
+ * production image never has to report "unknown" even though the Konflux
+ * trusted-artifacts git-clone task exposes no commit-timestamp result. Returns
+ * undefined when no path is configured or the file is missing/empty, so the
+ * caller can fall back to "unknown".
+ */
+function readStampedBuildTime(
+  filePath: string | undefined,
+): string | undefined {
+  if (filePath === undefined || filePath === "") {
+    return undefined;
+  }
+  try {
+    const value = readFileSync(filePath, "utf8").trim();
+    return value === "" ? undefined : value;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Connection to the dedicated console session database (SEC-OIDC-13). */
+export interface SessionDatabaseConfig {
+  database: string;
+  host: string;
+  password: string;
+  port: number;
+  sslRootCert: string;
+  user: string;
+}
+
+export const DEFAULT_SESSION_DATABASE_DIR = "/etc/hypershell/session-database";
+
+/**
+ * Reads the session database Secret mounted at `directory`. Every problem names
+ * the file so a misconfigured mount fails startup with an actionable error.
+ * File contents (notably the password) never appear in an error message.
+ */
+export function readSessionDatabaseConfig(
+  directory: string,
+): SessionDatabaseConfig {
+  const read = (name: string, required: boolean): string | undefined => {
+    const filePath = path.join(directory, name);
+    let value: string;
+    try {
+      value = readFileSync(filePath, "utf8");
+    } catch {
+      if (required) {
+        throw new Error(
+          `session database file ${filePath} is missing or unreadable`,
+        );
+      }
+      return undefined;
+    }
+    // A Secret file may end with a newline; certificates keep their content.
+    const trimmed = name === "sslrootcert" ? value : value.trim();
+    if (trimmed.trim() === "") {
+      throw new Error(`session database file ${filePath} is empty`);
+    }
+    return trimmed;
+  };
+  const host = read("host", true) ?? "";
+  const portText = read("port", true) ?? "";
+  const database = read("dbname", true) ?? "";
+  const user = read("user", true) ?? "";
+  const password = read("password", true) ?? "";
+  const sslRootCert = read("sslrootcert", true) ?? "";
+  const sslMode = read("sslmode", false);
+  if (sslMode !== undefined && sslMode !== "verify-full") {
+    throw new Error(
+      `session database file ${path.join(directory, "sslmode")} must be "verify-full"`,
+    );
+  }
+  if (!sslRootCert.includes("-----BEGIN CERTIFICATE-----")) {
+    throw new Error(
+      `session database file ${path.join(directory, "sslrootcert")} must contain a PEM certificate`,
+    );
+  }
+  const port = Number(portText);
+  if (!/^[0-9]+$/u.test(portText) || port < 1 || port > 65_535) {
+    throw new Error(
+      `session database file ${path.join(directory, "port")} must be a TCP port number`,
+    );
+  }
+  return { database, host, password, port, sslRootCert, user };
+}
 
 const httpUrl = z
   .url()
@@ -29,6 +118,104 @@ const httpOrigin = z
     );
   }, "must be an HTTP(S) origin without credentials, path, query, or fragment")
   .transform((value) => new URL(value).origin);
+
+/**
+ * True when a value has whitespace, a control character, or an invisible
+ * format character (such as a bidirectional override). The URL parser drops
+ * tab, CR, and LF, so a value that passes the parsed checks could still reach
+ * the browser with them and break or disguise the copyable install command.
+ */
+function hasWhitespaceOrControl(value: string): boolean {
+  return /[\s\p{Cc}\p{Cf}]/u.test(value);
+}
+
+/**
+ * The WHATWG URL parser repairs forms such as `https:example.com/rel`,
+ * `https:/example.com/rel`, three slashes after the scheme, and backslash
+ * separators into `https://example.com/rel`, but the raw value is what the
+ * install page shows and `curl` reads. Require the value itself to start with
+ * `https://` and a host with no userinfo, with no backslash anywhere.
+ */
+function hasLiteralHttpsAuthority(value: string): boolean {
+  // The authority (up to the first `/`, `?`, or `#`) holds only the host and
+  // port: no `@`, so even empty userinfo (`https://@host`, `https://:@host`)
+  // is rejected.
+  return (
+    /^https:\/\/[^/\\@?#]+(?:[/?#]|$)/u.test(value) && !value.includes("\\")
+  );
+}
+
+/**
+ * Optional `hsctl` release download location (WEB-UDOC-08): the absolute HTTPS
+ * URL of one release's download directory, with no credentials, whitespace,
+ * backslashes, control or format characters, query, or fragment. A trailing slash is removed so the browser can append asset names.
+ * A blank value means the setting is omitted.
+ */
+const hsctlDownloadBaseUrl = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) =>
+    value === undefined || value === "" ? undefined : value,
+  )
+  .refine((value) => {
+    if (value === undefined) {
+      return true;
+    }
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    return (
+      url.protocol === "https:" &&
+      hasLiteralHttpsAuthority(value) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      !value.includes("?") &&
+      !value.includes("#") &&
+      !hasWhitespaceOrControl(value)
+    );
+  }, "must be an absolute HTTPS URL written as https://host/path, without credentials, backslashes, whitespace, control or format characters, query, or fragment")
+  .transform((value) =>
+    value === undefined ? undefined : value.replace(/\/+$/u, ""),
+  );
+
+/**
+ * Optional cost center lookup page (WEB-PSA-10): the absolute HTTPS URL the
+ * cost center helper text links to, with no credentials, whitespace,
+ * backslashes, or control or format characters. A query and a fragment are
+ * allowed, and the value is kept as written. A blank value means the setting
+ * is omitted.
+ */
+const costCenterLookupUrl = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) =>
+    value === undefined || value === "" ? undefined : value,
+  )
+  .refine((value) => {
+    if (value === undefined) {
+      return true;
+    }
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    return (
+      url.protocol === "https:" &&
+      hasLiteralHttpsAuthority(value) &&
+      !url.username &&
+      !url.password &&
+      !hasWhitespaceOrControl(value)
+    );
+  }, "must be an absolute HTTPS URL written as https://host/path, without credentials, backslashes, whitespace, or control or format characters");
 
 /**
  * Default cadence for the BFF's background API build-version refresh (5 min).
@@ -77,6 +264,7 @@ const configSchema = z.object({
       value === undefined || value === "" ? undefined : value,
     ),
   GITHUB_USERNAME_ALLOWLIST: z.string().optional(),
+  HSCTL_DOWNLOAD_BASE_URL: hsctlDownloadBaseUrl,
   OIDC_CLIENT_ID: z.string().trim().min(1).optional(),
   OIDC_ISSUER: httpUrl.optional(),
   OIDC_POST_LOGOUT_REDIRECT_URI: httpUrl.optional(),
@@ -99,6 +287,38 @@ const configSchema = z.object({
   CLUSTER_PROMETHEUS_URL: httpOrigin.optional(),
   CLUSTER_PROMETHEUS_TOKEN_FILE: z.string().trim().min(1).optional(),
   CLUSTER_PROMETHEUS_CA_FILE: z.string().trim().min(1).optional(),
+  // Cost dashboard (WEB-COST-03). The rate card file enables the cost routes;
+  // COST_PROMETHEUS_URL names the hub Prometheus that holds the fleet's
+  // reserved-capacity recording rules (defaults to PROMETHEUS_URL), and
+  // COST_CLUSTERS optionally limits cost to a comma-separated list of
+  // `cluster` label values.
+  COST_RATE_CARD_FILE: z.string().trim().min(1).optional(),
+  COST_PROMETHEUS_URL: httpOrigin.optional(),
+  COST_PROMETHEUS_TOKEN_FILE: z.string().trim().min(1).optional(),
+  COST_PROMETHEUS_CA_FILE: z.string().trim().min(1).optional(),
+  // Optional cost center lookup page linked from the platform service account
+  // create and edit modals (WEB-PSA-10).
+  COST_CENTER_LOOKUP_URL: costCenterLookupUrl,
+  COST_CLUSTERS: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) =>
+      value === undefined || value === ""
+        ? undefined
+        : value
+            .split(",")
+            .map((cluster) => cluster.trim())
+            .filter(Boolean),
+    )
+    .refine(
+      (clusters) =>
+        clusters === undefined ||
+        clusters.every((cluster) =>
+          /^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$/u.test(cluster),
+        ),
+      "must be a comma-separated list of cluster label values",
+    ),
   HYPERSHELL_WEB_VERSION: z
     .string()
     .trim()
@@ -106,10 +326,23 @@ const configSchema = z.object({
     .transform((value) =>
       value === undefined || value === "" ? undefined : value,
     ),
+  HYPERSHELL_WEB_BUILD_TIME: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) =>
+      value === undefined || value === "" ? undefined : value,
+    ),
+  HYPERSHELL_WEB_BUILD_TIME_FILE: z.string().trim().min(1).optional(),
   SESSION_SECRET: z
     .string()
     .regex(/^[0-9a-f]{64}$/iu, "must be a 64-character hex string (32 bytes)")
     .optional(),
+  SESSION_DATABASE_DIR: z
+    .string()
+    .trim()
+    .min(1)
+    .default(DEFAULT_SESSION_DATABASE_DIR),
   SESSION_TTL_SECONDS: z.coerce
     .number()
     .int()
@@ -144,6 +377,11 @@ export interface ServerConfig {
   githubOrgGate?: string;
   githubUsernameAllowlist?: string;
   host: string;
+  /**
+   * Optional `hsctl` release download directory (WEB-UDOC-08). Browser-visible
+   * through the runtime configuration allowlist.
+   */
+  hsctlDownloadBaseUrl?: string;
   logLevel: z.infer<typeof configSchema>["LOG_LEVEL"];
   nodeEnv: z.infer<typeof configSchema>["NODE_ENV"];
   oidcClientId?: string;
@@ -157,12 +395,26 @@ export interface ServerConfig {
   clusterPrometheusUrl?: string;
   clusterPrometheusTokenFile?: string;
   clusterPrometheusCaFile?: string;
+  /**
+   * Optional cost center lookup page (WEB-PSA-10). Browser-visible through
+   * the runtime configuration allowlist.
+   */
+  costCenterLookupUrl?: string;
+  costClusters?: string[];
+  costPrometheusCaFile?: string;
+  costPrometheusTokenFile?: string;
+  costPrometheusUrl?: string;
+  costRateCardFile?: string;
+  /** Present only when OIDC is enabled; no-auth mode never reads it. */
+  sessionDatabase?: SessionDatabaseConfig;
   sessionSecret?: Buffer;
   sessionTtlSeconds: number;
   staticRoot: string;
   tracing?: TracingConfig;
   /** Console build version stamped into the image at build time. */
   webVersion: string;
+  /** Console build time stamped into the image at build time. */
+  webBuildTime: string;
 }
 
 /**
@@ -174,6 +426,18 @@ export interface ServerConfig {
 export interface BrowserRuntimeConfig {
   /** API server build version, relayed from its metadata endpoint. */
   apiVersion: string;
+  /**
+   * Optional cost center lookup page linked from the platform service account
+   * Cost center helper text (WEB-PSA-10, WEB-DPLY-02). The key name is the
+   * one the spec defines. Omitted when the BFF setting is not configured.
+   */
+  cost_center_lookup_url?: string;
+  /**
+   * Optional `hsctl` release download directory for the Install `hsctl` docs
+   * page (WEB-UDOC-08, WEB-DPLY-02). The key name is the one the spec defines.
+   * Omitted when the BFF setting is not configured.
+   */
+  hsctl_download_base_url?: string;
   tracing: {
     /**
      * Fraction of browser-rooted traces to record, 0..1. It mirrors the BFF
@@ -185,6 +449,8 @@ export interface BrowserRuntimeConfig {
   };
   /** Web console build version stamped into the image at build time. */
   webVersion: string;
+  /** Web console build time stamped into the image at build time. */
+  webBuildTime: string;
 }
 
 /** Projects the server config down to the allowlist the browser may read. */
@@ -194,8 +460,15 @@ export function browserRuntimeConfig(
 ): BrowserRuntimeConfig {
   return {
     apiVersion,
+    ...(config.costCenterLookupUrl === undefined
+      ? {}
+      : { cost_center_lookup_url: config.costCenterLookupUrl }),
+    ...(config.hsctlDownloadBaseUrl === undefined
+      ? {}
+      : { hsctl_download_base_url: config.hsctlDownloadBaseUrl }),
     tracing: { sampleRatio: config.tracing?.sampleRatio ?? 0 },
     webVersion: config.webVersion,
+    webBuildTime: config.webBuildTime,
   };
 }
 
@@ -237,6 +510,16 @@ export function loadConfig(
     );
   }
 
+  if (
+    (result.data.COST_PROMETHEUS_TOKEN_FILE ||
+      result.data.COST_PROMETHEUS_CA_FILE) &&
+    !result.data.COST_PROMETHEUS_URL?.startsWith("https://")
+  ) {
+    throw new Error(
+      "COST_PROMETHEUS_URL must be HTTPS when metrics credential files are configured",
+    );
+  }
+
   if (result.data.OIDC_ISSUER) {
     const oidcProblems: string[] = [];
     if (!result.data.OIDC_CLIENT_ID) {
@@ -252,6 +535,21 @@ export function loadConfig(
     }
   }
 
+  let sessionDatabase: SessionDatabaseConfig | undefined;
+  if (result.data.OIDC_ISSUER) {
+    try {
+      sessionDatabase = readSessionDatabaseConfig(
+        result.data.SESSION_DATABASE_DIR,
+      );
+    } catch (error) {
+      throw new Error(
+        `Invalid web-console BFF configuration: SESSION_DATABASE_DIR: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
   return {
     apiOrigin: result.data.HYPERSHELL_API_ORIGIN,
     apiTimeoutMs: result.data.HYPERSHELL_API_TIMEOUT_MS,
@@ -261,6 +559,7 @@ export function loadConfig(
     githubOrgGate: result.data.GITHUB_ORG_GATE,
     githubUsernameAllowlist: result.data.GITHUB_USERNAME_ALLOWLIST,
     host: result.data.HOST,
+    hsctlDownloadBaseUrl: result.data.HSCTL_DOWNLOAD_BASE_URL,
     logLevel: result.data.LOG_LEVEL,
     nodeEnv: result.data.NODE_ENV,
     oidcClientId: result.data.OIDC_CLIENT_ID,
@@ -274,6 +573,13 @@ export function loadConfig(
     clusterPrometheusUrl: result.data.CLUSTER_PROMETHEUS_URL,
     clusterPrometheusTokenFile: result.data.CLUSTER_PROMETHEUS_TOKEN_FILE,
     clusterPrometheusCaFile: result.data.CLUSTER_PROMETHEUS_CA_FILE,
+    costCenterLookupUrl: result.data.COST_CENTER_LOOKUP_URL,
+    costClusters: result.data.COST_CLUSTERS,
+    costPrometheusCaFile: result.data.COST_PROMETHEUS_CA_FILE,
+    costPrometheusTokenFile: result.data.COST_PROMETHEUS_TOKEN_FILE,
+    costPrometheusUrl: result.data.COST_PROMETHEUS_URL,
+    costRateCardFile: result.data.COST_RATE_CARD_FILE,
+    sessionDatabase,
     sessionSecret: result.data.SESSION_SECRET
       ? Buffer.from(result.data.SESSION_SECRET, "hex")
       : undefined,
@@ -290,5 +596,13 @@ export function loadConfig(
         }
       : undefined,
     webVersion: shortSha(result.data.HYPERSHELL_WEB_VERSION ?? "unknown"),
+    // Build time is a human-readable timestamp, not a commit sha, so it is
+    // relayed as-is rather than passed through shortSha(). An explicit env value
+    // wins; otherwise the image-stamped build-time file is read (OBS-SLI-09),
+    // falling back to "unknown" only when neither is present.
+    webBuildTime:
+      result.data.HYPERSHELL_WEB_BUILD_TIME ??
+      readStampedBuildTime(result.data.HYPERSHELL_WEB_BUILD_TIME_FILE) ??
+      "unknown",
   };
 }

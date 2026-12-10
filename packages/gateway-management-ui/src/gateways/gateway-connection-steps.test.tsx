@@ -120,6 +120,33 @@ describe("GatewayConnectionSteps", () => {
     expect(copied).toContain("openshell sandbox connect enmaas-claude");
   });
 
+  // Verifies: WEB-GLIS-26, WEB-GLIS-11
+  it("uses the fleet default resources in the sandbox command", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <IntlProvider locale="en">
+        <GatewayConnectionSteps
+          gateway={readyGateway}
+          sandboxResources={{ cpu: "2", memory: "4Gi" }}
+        />
+      </IntlProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Copy all commands" }));
+    const withDefaults = await navigator.clipboard.readText();
+    expect(withDefaults).toContain("  --cpu 2 \\\n");
+    expect(withDefaults).toContain("  --memory 4Gi \\\n");
+    expect(withDefaults).not.toContain("--cpu 500m");
+    expect(withDefaults).not.toContain("--memory 512Mi");
+    unmount();
+
+    renderSteps();
+    await user.click(screen.getByRole("button", { name: "Copy all commands" }));
+    const withoutDefaults = await navigator.clipboard.readText();
+    expect(withoutDefaults).not.toContain("--cpu");
+    expect(withoutDefaults).not.toContain("--memory");
+  });
+
   it("keeps multiline provider and sandbox commands executable", async () => {
     const user = userEvent.setup();
     renderSteps();
@@ -131,6 +158,20 @@ describe("GatewayConnectionSteps", () => {
     expect(copied).not.toContain("openshell provider create\n");
     expect(copied).toContain("openshell sandbox create \\\n");
     expect(copied).not.toContain("openshell sandbox create\n");
+    expect(copied).toContain("--global-profile \\\n    --from-existing\n");
+  });
+
+  it("escapes the Claude settings JSON inside the sandbox startup command", async () => {
+    const user = userEvent.setup();
+    renderSteps();
+
+    await user.click(screen.getByRole("button", { name: "Copy all commands" }));
+
+    const copied = await navigator.clipboard.readText();
+    expect(copied).toContain(
+      `-- bash -lc "claude --bare --settings '{\\"modelPicker\\":{\\"options\\":[{\\"model\\":`,
+    );
+    expect(copied).toContain(`; exec bash -l"`);
   });
 
   it("safely encodes a gateway name in the gateway lookup command", async () => {
@@ -178,6 +219,11 @@ describe("GatewayConnectionSteps", () => {
     const providerCommand = await navigator.clipboard.readText();
     expect(providerCommand).toContain("--name acme");
     expect(providerCommand).toContain("openshell provider create");
+    // The macOS CLI wrapper runs OpenShell in a container and forwards only
+    // the variables it is told about, so the key must be named explicitly.
+    expect(providerCommand).toContain(
+      'ANTHROPIC_API_KEY="$ENMAAS_KEY" OPENSHELL_FORWARD_ENV=ANTHROPIC_API_KEY openshell provider create',
+    );
 
     await user.click(getStepToggle("Create a Claude sandbox"));
     fireEvent.change(screen.getByLabelText("Sandbox name"), {

@@ -17,7 +17,8 @@ name: E2E
 # tests.yml, so this workflow needs no summary/gate job of its own. The
 # `checks: read` permission and the wait-on-check-action steps below remain:
 # they gate on Konflux image builds, which this workflow cannot order with
-# `needs:`. Deploy OpenShift Environment lives in this workflow so OpenShift can
+# `needs:`. The separate wait-images job reports the same builds as one named
+# check and blocks nothing. Deploy OpenShift Environment lives in this workflow so OpenShift can
 # `needs:` it instead of polling a separate PR Environment workflow. After the suite, the
 # OpenShift job tears the environment down unless the pull request is marked
 # retained (/pr-extend). Origin pull requests deploy hypershell-ci-pr-<n> and
@@ -325,7 +326,7 @@ jobs:
                 cp_img="$(main_component_image hypershell-control-plane-main "${baseline_cp}" \
                   components/control-plane Dockerfile .tekton/hypershell-control-plane-main-push.yaml)"
                 wc_img="$(main_component_image hypershell-web-console-main "${baseline_wc}" \
-                  components/web-console packages/gateway-management-ui .tekton/hypershell-web-console-main-push.yaml)"
+                  components/web-console packages/gateway-management-ui components/cli scripts/build-hsctl-wasm.sh .tekton/hypershell-web-console-main-push.yaml)"
                 echo "should_run=true" >> "${GITHUB_OUTPUT}"
                 echo "api_server_image=${api_img}" >> "${GITHUB_OUTPUT}"
                 echo "control_plane_image=${cp_img}" >> "${GITHUB_OUTPUT}"
@@ -349,7 +350,7 @@ jobs:
               cp_img="$(main_component_image hypershell-control-plane-main "${baseline_cp}" \
                 components/control-plane Dockerfile .tekton/hypershell-control-plane-main-push.yaml)"
               wc_img="$(main_component_image hypershell-web-console-main "${baseline_wc}" \
-                components/web-console packages/gateway-management-ui .tekton/hypershell-web-console-main-push.yaml)"
+                components/web-console packages/gateway-management-ui components/cli scripts/build-hsctl-wasm.sh .tekton/hypershell-web-console-main-push.yaml)"
 
               if [[ "${api_konflux}" == "true" ]]; then
                 api_img="${KONFLUX_REGISTRY}/hypershell-api-server-main:${tag}"
@@ -480,6 +481,133 @@ jobs:
               ;;
           esac
 
+
+  # Reports Konflux image status as its own check, so a failed build is easy to
+  # identify. No job needs this one: Kind and Deploy OpenShift Environment keep
+  # overlapping their setup with the builds and keep their own wait steps. This
+  # job is informational and is not part of the Tests CI Gate.
+  wait-images:
+    name: Wait for Konflux images
+    needs: plan-images
+    if: needs.plan-images.outputs.should_run == 'true'
+    runs-on: ubuntu-24.04
+    # Covers the 900s check discovery ceiling plus the build itself.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      # Block until each triggered component build has concluded.
+      # wait-on-check-action waits for the named check to both appear and finish,
+      # so a build whose check has not been created yet cannot be skipped. Push
+      # events select only their on-push check because the same commit can also
+      # retain successful merge-queue checks. A non-success conclusion fails the
+      # step instead of letting E2E run against a stale baseline image.
+      - name: Wait for api-server Konflux build
+        id: wait-api-server
+        if: needs.plan-images.outputs.wait_api_server == 'true'
+        continue-on-error: true
+        uses: lewagon/wait-on-check-action@369769072fe522a3a8a85c03c96af1e5242a1994 # v1.9.1
+        with:
+          ref: ${{ needs.plan-images.outputs.konflux_ref }}
+          check-regexp: ${{ github.event_name == 'push' && 'hypershell-api-server-main-on-push$' || 'hypershell-api-server-main-on-(pull-request|merge-queue)$' }}
+          repo-token: ${{ github.token }}
+          wait-interval: 30
+          checks-discovery-timeout: 900
+          allowed-conclusions: success
+
+      - name: Wait for control-plane Konflux build
+        id: wait-control-plane
+        if: needs.plan-images.outputs.wait_control_plane == 'true'
+        continue-on-error: true
+        uses: lewagon/wait-on-check-action@369769072fe522a3a8a85c03c96af1e5242a1994 # v1.9.1
+        with:
+          ref: ${{ needs.plan-images.outputs.konflux_ref }}
+          check-regexp: ${{ github.event_name == 'push' && 'hypershell-control-plane-main-on-push$' || 'hypershell-control-plane-main-on-(pull-request|merge-queue)$' }}
+          repo-token: ${{ github.token }}
+          wait-interval: 30
+          checks-discovery-timeout: 900
+          allowed-conclusions: success
+
+      - name: Wait for web-console Konflux build
+        id: wait-web-console
+        if: needs.plan-images.outputs.wait_web_console == 'true'
+        continue-on-error: true
+        uses: lewagon/wait-on-check-action@369769072fe522a3a8a85c03c96af1e5242a1994 # v1.9.1
+        with:
+          ref: ${{ needs.plan-images.outputs.konflux_ref }}
+          check-regexp: ${{ github.event_name == 'push' && 'hypershell-web-console-main-on-push$' || 'hypershell-web-console-main-on-(pull-request|merge-queue)$' }}
+          repo-token: ${{ github.token }}
+          wait-interval: 30
+          checks-discovery-timeout: 900
+          allowed-conclusions: success
+
+      - name: Report Konflux build result
+        env:
+          API_WAIT: ${{ needs.plan-images.outputs.wait_api_server }}
+          API_RESULT: ${{ steps.wait-api-server.outcome }}
+          CP_WAIT: ${{ needs.plan-images.outputs.wait_control_plane }}
+          CP_RESULT: ${{ steps.wait-control-plane.outcome }}
+          WC_WAIT: ${{ needs.plan-images.outputs.wait_web_console }}
+          WC_RESULT: ${{ steps.wait-web-console.outcome }}
+          KONFLUX_REF: ${{ needs.plan-images.outputs.konflux_ref }}
+        run: |
+          failed=()
+          if [[ "${API_WAIT}" == "true" && "${API_RESULT}" != "success" ]]; then
+            failed+=("api-server")
+          fi
+          if [[ "${CP_WAIT}" == "true" && "${CP_RESULT}" != "success" ]]; then
+            failed+=("control-plane")
+          fi
+          if [[ "${WC_WAIT}" == "true" && "${WC_RESULT}" != "success" ]]; then
+            failed+=("web-console")
+          fi
+
+          if [[ ${#failed[@]} -gt 0 ]]; then
+            checks_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${KONFLUX_REF}/checks"
+            echo "::error title=Konflux image build failed::No usable image for: ${failed[*]}. Kind or OpenShift failures on this commit are likely caused by this. Open the Red Hat Konflux checks for this commit: ${checks_url}"
+            {
+              echo "### Konflux image build failed"
+              echo
+              echo "Components without a usable image: \`${failed[*]}\`."
+              echo
+              echo "Kind or OpenShift failures on this commit are likely caused by this."
+              echo
+              echo "[Open the Konflux checks for this commit](${checks_url})"
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+          echo "All required Konflux builds succeeded."
+
+      # A successful check should mean the image was pushed. Confirm it, so a
+      # missing image is reported here and not as a later rollout timeout.
+      - name: Verify images are published
+        env:
+          API_WAIT: ${{ needs.plan-images.outputs.wait_api_server }}
+          API_IMAGE: ${{ needs.plan-images.outputs.api_server_image }}
+          CP_WAIT: ${{ needs.plan-images.outputs.wait_control_plane }}
+          CP_IMAGE: ${{ needs.plan-images.outputs.control_plane_image }}
+          WC_WAIT: ${{ needs.plan-images.outputs.wait_web_console }}
+          WC_IMAGE: ${{ needs.plan-images.outputs.web_console_image }}
+        run: |
+          missing=()
+          check_image() {
+            local wait="$1" image="$2"
+            [[ "${wait}" == "true" ]] || return 0
+            if skopeo inspect --retry-times 5 --raw "docker://${image}" >/dev/null; then
+              echo "Published: ${image}"
+            else
+              missing+=("${image}")
+            fi
+          }
+          check_image "${API_WAIT}" "${API_IMAGE}"
+          check_image "${CP_WAIT}" "${CP_IMAGE}"
+          check_image "${WC_WAIT}" "${WC_IMAGE}"
+
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error title=Konflux image not published::The build check passed but these images are not in the registry: ${missing[*]}"
+            exit 1
+          fi
 
   e2e-kind:
     name: Kind
@@ -1083,3 +1211,115 @@ jobs:
       - name: Destroy unretained environment
         if: always()
         run: bash scripts/ci/teardown-unretained-pr-env.sh
+
+  # Live OpenShell upgrade test (skills/tooling/test-openshell-upgrade/SKILL.md).
+  # Opt-in: the PR must be retained (/pr-extend) and carry the
+  # pr-environment/upgrade-test label when the commit is pushed. It runs after
+  # the OpenShift e2e job, so the two never share the environment. It rolls the
+  # environment back to main's images, creates gateways and sandboxes there,
+  # upgrades them to this PR's images, and restores the PR's Deployments at the
+  # end. Humans have no rights in PR namespaces, so this job is how the skill
+  # reaches them.
+  upgrade-openshift:
+    name: OpenShell upgrade (opt-in)
+    needs: [plan-images, deploy, e2e-openshift]
+    if: >-
+      always() &&
+      needs.deploy.result == 'success' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'pr-environment/pr-extended') &&
+      contains(github.event.pull_request.labels.*.name, 'pr-environment/upgrade-test')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    # Same group as deploy and e2e-openshift: a new commit's deploy cancels this
+    # run, and the restore step below still runs.
+    concurrency:
+      group: pr-env-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      KUBECONFIG: ${{ github.workspace }}/.kube/config
+      UPGRADE_TEST_PR_ENV: ${{ github.event.pull_request.number }}
+      UPGRADE_TEST_DIR: ${{ github.workspace }}/upgrade-test
+      UPGRADE_TEST_BASE_REF: origin/main
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Resolve OpenShift namespace
+        run: bash scripts/ci/resolve-openshift-namespace.sh
+
+      - name: Install oc
+        run: |
+          mkdir -p "$(dirname "${KUBECONFIG}")"
+          curl -LsS https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz \
+            | sudo tar -xz -C /usr/local/bin oc kubectl
+          oc version --client
+
+      - name: Log in to the target cluster
+        uses: ./.github/actions/openshift-cluster-login
+        with:
+          role-arn: ${{ env.PR_ENV_AWS_ROLE_ARN }}
+
+      - name: Check that the environment is up
+        run: bash scripts/ci/pr-env-is-up.sh
+
+      - name: Preflight
+        run: scripts/openshell-upgrade-test/run.sh doctor
+
+      - name: Prepare both stacks
+        run: scripts/openshell-upgrade-test/run.sh build --new-ref HEAD --base-ref "${UPGRADE_TEST_BASE_REF}"
+
+      - name: Run the upgrade test
+        run: scripts/openshell-upgrade-test/run.sh all
+
+      # `all` renders the reports on success; render again so a run that
+      # stopped early still gets a comment saying how far it came.
+      - name: Render the reports
+        if: always()
+        run: scripts/openshell-upgrade-test/run.sh report > /dev/null || true
+
+      - name: Publish the report in the job summary
+        if: always()
+        run: |
+          if [[ -f "${UPGRADE_TEST_DIR}/report.md" ]]; then
+            cat "${UPGRADE_TEST_DIR}/report.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      # A comment on the PR with the summary, and report.html as an artifact on
+      # a closed issue linked to the PR. Both are updated in place on each run.
+      - name: Publish the report on the pull request
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/openshell-upgrade-test/publish.sh "${PR_NUMBER}"
+
+      # The reports and the probe log only: snapshots and gateway configs stay
+      # on the runner, so nothing environment-specific lands in a public artifact.
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openshell-upgrade-test-${{ github.event.pull_request.number }}
+          path: |
+            upgrade-test/report.html
+            upgrade-test/report.md
+            upgrade-test/comment.md
+            upgrade-test/results.tsv
+            upgrade-test/probe.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Restore the environment
+        if: always()
+        run: scripts/openshell-upgrade-test/run.sh cleanup

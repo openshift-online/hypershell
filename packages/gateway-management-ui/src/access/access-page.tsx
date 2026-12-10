@@ -25,24 +25,29 @@ import {
   type GatewayAccessGrantRecord,
   type GatewayAccessListRequest,
   type GatewayAccessRole,
+  type GatewayAccessSubjectType,
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
+import { PlatformServiceAccountLink } from "../shared/host-link";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
+import { ServiceAccountName } from "../shared/service-account-marker";
 import {
   ResourceTable,
   type ResourceTableColumn,
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
+import { WorkspaceList } from "../shared/workspace-list";
+import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
   accessListQueryKey,
   accessSearchDebounceMilliseconds,
 } from "./access-data";
 import { AccessRemoveAction, AccessRoleControl } from "./access-row-actions";
-import { roleLabel, rowDisabledReason } from "./access-role";
-import { AddUsersDialog } from "./add-users-dialog";
+import { grantDisplayName, roleLabel, rowDisabledReason } from "./access-role";
+import { GrantAccessDialog } from "./grant-access-dialog";
 import { GrantWorkspaceAccessAction } from "./workspace-access-command";
 
 function RoleFilter({
@@ -96,6 +101,136 @@ function RoleFilter({
         <SelectOption value="user">
           {intl.formatMessage(messages.accessRoleUser)}
         </SelectOption>
+      </SelectList>
+    </Select>
+  );
+}
+
+const subjectTypeOptions = [
+  { label: messages.accessTypeFilterPeople, value: "user" },
+  {
+    label: messages.accessTypeFilterServiceAccounts,
+    value: "service_account",
+  },
+] as const satisfies readonly {
+  label: (typeof messages)[keyof typeof messages];
+  value: GatewayAccessSubjectType;
+}[];
+
+function SubjectTypeFilter({
+  onChange,
+  value,
+}: {
+  onChange: (type: GatewayAccessSubjectType | undefined) => void;
+  value: GatewayAccessSubjectType | undefined;
+}) {
+  const intl = useIntl();
+  const [isOpen, setIsOpen] = useState(false);
+  const selected = subjectTypeOptions.find((option) => option.value === value);
+  const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
+    <MenuToggle
+      aria-label={intl.formatMessage(messages.accessTypeFilterLabel)}
+      isExpanded={isOpen}
+      onClick={() => {
+        setIsOpen((open) => !open);
+      }}
+      ref={toggleRef}
+    >
+      {intl.formatMessage(
+        selected ? selected.label : messages.accessTypeFilterAll,
+      )}
+    </MenuToggle>
+  );
+  return (
+    <Select
+      id="gateway-access-type-filter"
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      onSelect={(_event, next) => {
+        setIsOpen(false);
+        onChange(
+          next === "all" ? undefined : (next as GatewayAccessSubjectType),
+        );
+      }}
+      selected={value ?? "all"}
+      toggle={toggle}
+    >
+      <SelectList>
+        <SelectOption value="all">
+          {intl.formatMessage(messages.accessTypeFilterAll)}
+        </SelectOption>
+        {subjectTypeOptions.map((option) => (
+          <SelectOption key={option.value} value={option.value}>
+            {intl.formatMessage(option.label)}
+          </SelectOption>
+        ))}
+      </SelectList>
+    </Select>
+  );
+}
+
+function AccessSubjectName({ grant }: { grant: GatewayAccessGrantRecord }) {
+  const name = grantDisplayName(grant);
+  if (!grant.serviceAccountId) {
+    return <>{name}</>;
+  }
+  return (
+    <ServiceAccountName>
+      <PlatformServiceAccountLink
+        canView={grant.canViewServiceAccount === true}
+        serviceAccountId={grant.serviceAccountId}
+      >
+        {name}
+      </PlatformServiceAccountLink>
+    </ServiceAccountName>
+  );
+}
+
+function WorkspaceFilter({
+  onChange,
+  value,
+  workspaces,
+}: {
+  onChange: (workspace: string | undefined) => void;
+  value: string | undefined;
+  workspaces: readonly string[];
+}) {
+  const intl = useIntl();
+  const [isOpen, setIsOpen] = useState(false);
+  const label = value ?? intl.formatMessage(messages.accessWorkspaceFilterAll);
+  const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
+    <MenuToggle
+      aria-label={intl.formatMessage(messages.accessWorkspaceFilterLabel)}
+      isExpanded={isOpen}
+      onClick={() => {
+        setIsOpen((open) => !open);
+      }}
+      ref={toggleRef}
+    >
+      {label}
+    </MenuToggle>
+  );
+  return (
+    <Select
+      id="gateway-access-workspace-filter"
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      onSelect={(_event, selected) => {
+        setIsOpen(false);
+        onChange(selected === "all" ? undefined : (selected as string));
+      }}
+      selected={value ?? "all"}
+      toggle={toggle}
+    >
+      <SelectList>
+        <SelectOption value="all">
+          {intl.formatMessage(messages.accessWorkspaceFilterAll)}
+        </SelectOption>
+        {workspaces.map((workspace) => (
+          <SelectOption key={workspace} value={workspace}>
+            {workspace}
+          </SelectOption>
+        ))}
       </SelectList>
     </Select>
   );
@@ -189,16 +324,27 @@ export function AccessPage({
     {
       id: "name",
       label: intl.formatMessage(messages.accessUserName),
-      render: (grant) => (grant.name?.trim() ? grant.name : grant.username),
+      render: (grant) => <AccessSubjectName grant={grant} />,
       sortable: false,
       width: 35,
     },
     {
       id: "username",
       label: intl.formatMessage(messages.accessUserId),
-      render: (grant) => grant.username,
+      // A platform service account row shows its client ID; the console never
+      // builds one from service_account_id (WEB-ACC-02).
+      render: (grant) => {
+        if (!grant.serviceAccountId) {
+          return grant.username;
+        }
+        const clientId = grant.clientId?.trim();
+        if (clientId) {
+          return clientId;
+        }
+        return intl.formatMessage(messages.notAvailable);
+      },
       sortable: false,
-      width: 35,
+      width: 25,
     },
     {
       id: "role",
@@ -227,6 +373,7 @@ export function AccessPage({
             {grant.role === "user" ? (
               <FlexItem>
                 <GrantWorkspaceAccessAction
+                  availableWorkspaces={page.workspaces}
                   gatewayId={gatewayId}
                   grant={grant}
                 />
@@ -237,12 +384,32 @@ export function AccessPage({
           roleLabel(intl.formatMessage, grant.role)
         ),
       sortable: false,
-      width: 30,
+      width: 25,
+    },
+    {
+      id: "workspaces",
+      label: intl.formatMessage(messages.accessWorkspacesColumn),
+      render: (grant) =>
+        grant.role !== "user" ? (
+          intl.formatMessage(messages.adminWorkspaceAccess)
+        ) : page?.workspaceVisibility.status === "unavailable" ? (
+          intl.formatMessage(messages.workspacesUnavailable)
+        ) : (
+          <WorkspaceList
+            emptyLabel={intl.formatMessage(messages.noWorkspaces)}
+            workspaces={grant.workspaces}
+          />
+        ),
+      sortable: false,
+      width: 50,
     },
   ];
 
   const hasActiveFilters =
-    currentState.search.trim().length > 0 || currentState.role !== undefined;
+    currentState.search.trim().length > 0 ||
+    currentState.role !== undefined ||
+    currentState.type !== undefined ||
+    currentState.workspace !== undefined;
 
   return (
     <Stack hasGutter>
@@ -316,6 +483,14 @@ export function AccessPage({
           </Alert>
         </StackItem>
       ) : null}
+      {page && page.workspaceVisibility.status === "unavailable" ? (
+        <StackItem>
+          <WorkspaceVisibilityAlert
+            onRetry={() => void access.refetch()}
+            visibility={page.workspaceVisibility}
+          />
+        </StackItem>
+      ) : null}
       {!page && access.isPending ? (
         <StackItem>
           <Spinner aria-label={intl.formatMessage(messages.accessLoading)} />
@@ -327,12 +502,32 @@ export function AccessPage({
             ariaLabel={intl.formatMessage(messages.accessHeading)}
             columns={columns}
             filterControls={
-              <RoleFilter
-                onChange={(role) => {
-                  changeState({ ...currentState, page: 1, role }, "filter");
-                }}
-                value={currentState.role}
-              />
+              <>
+                <RoleFilter
+                  onChange={(role) => {
+                    changeState({ ...currentState, page: 1, role }, "filter");
+                  }}
+                  value={currentState.role}
+                />
+                <SubjectTypeFilter
+                  onChange={(type) => {
+                    changeState({ ...currentState, page: 1, type }, "filter");
+                  }}
+                  value={currentState.type}
+                />
+                {page.workspaces.length > 1 ? (
+                  <WorkspaceFilter
+                    onChange={(workspace) => {
+                      changeState(
+                        { ...currentState, page: 1, workspace },
+                        "filter",
+                      );
+                    }}
+                    value={currentState.workspace}
+                    workspaces={page.workspaces}
+                  />
+                ) : null}
+              </>
             }
             getRowKey={(grant) => grant.userId}
             hasActiveFilters={hasActiveFilters}
@@ -346,12 +541,21 @@ export function AccessPage({
               noResultsBody: intl.formatMessage(messages.accessNoResultsBody),
               noResultsTitle: intl.formatMessage(messages.accessNoResultsTitle),
               resultsCountContext: intl.formatMessage(messages.results),
-              searchAriaLabel: intl.formatMessage(messages.accessFindPeople),
-              searchPlaceholder: intl.formatMessage(messages.accessFindPeople),
+              searchAriaLabel: intl.formatMessage(messages.accessFindSubjects),
+              searchPlaceholder: intl.formatMessage(
+                messages.accessFindSubjects,
+              ),
             }}
             onClearFilters={() => {
               changeState(
-                { ...currentState, page: 1, role: undefined, search: "" },
+                {
+                  ...currentState,
+                  page: 1,
+                  role: undefined,
+                  search: "",
+                  type: undefined,
+                  workspace: undefined,
+                },
                 "filter",
               );
             }}
@@ -365,7 +569,7 @@ export function AccessPage({
                   }}
                   variant="primary"
                 >
-                  {intl.formatMessage(messages.accessAddUsers)}
+                  {intl.formatMessage(messages.accessGrantAccessOpen)}
                 </Button>
               ) : undefined
             }
@@ -391,7 +595,7 @@ export function AccessPage({
         </StackItem>
       ) : null}
       {isAddOpen && capabilities ? (
-        <AddUsersDialog
+        <GrantAccessDialog
           capabilities={capabilities}
           gatewayId={gatewayId}
           isOpen

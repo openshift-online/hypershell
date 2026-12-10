@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/gatewayhealth"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -31,6 +33,8 @@ const (
 	AccessTokenLifetimeSeconds = 300
 
 	serviceAccountsLockType db.LockType = "gateway-service-accounts"
+
+	defaultWorkspaceBootstrapAdminServiceAccountID = "bootstrap-admin"
 
 	// provisioningReclaimAfter is how long a row may remain in Provisioning before
 	// reconciliation reclaims it as abandoned. The per-gateway lock already prevents
@@ -148,11 +152,12 @@ type Credential struct {
 }
 
 type CreateInput struct {
-	Name           string
-	Description    *string
-	CredentialType string
-	Role           string
-	ExpiresAt      *time.Time
+	Name                          string
+	Description                   *string
+	CredentialType                string
+	Role                          string
+	ExpiresAt                     *time.Time
+	SkipDefaultWorkspaceBootstrap bool
 }
 
 // RoleUpdateInput is the mutable subset of an OpenShellGatewayServiceAccount:
@@ -172,7 +177,7 @@ type Service interface {
 	Capabilities(context.Context, string, string) (Access, *APIError)
 	Create(context.Context, string, string, CreateInput) (*CreateResult, *APIError)
 	Get(context.Context, string, string, string) (*OpenShellGatewayServiceAccount, Connection, *APIError)
-	List(context.Context, string, string, ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, *APIError)
+	List(context.Context, string, string, ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, defaultWorkspaceBootstrap.VisibilityStatus, *APIError)
 	Revoke(context.Context, string, string, string) (*OpenShellGatewayServiceAccount, bool, *APIError)
 	UpdateRole(context.Context, string, string, string, RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError)
 	Delete(context.Context, string, string, string) (*OpenShellGatewayServiceAccount, bool, *APIError)
@@ -185,6 +190,7 @@ type service struct {
 	gateways    GatewayLookup
 	bindings    BindingLookup
 	provisioner ServiceAccountProvisioner
+	bootstrap   defaultWorkspaceBootstrap.Service
 	lockFactory db.LockFactory
 	now         func() time.Time
 	// scanLimit is the reconciliation scan page size. It defaults to
@@ -192,8 +198,8 @@ type service struct {
 	scanLimit int
 }
 
-func NewService(dao ServiceAccountDao, gatewayService GatewayLookup, bindings BindingLookup, provisioner ServiceAccountProvisioner, lockFactory db.LockFactory) Service {
-	return &service{dao: dao, gateways: gatewayService, bindings: bindings, provisioner: provisioner, lockFactory: lockFactory, now: time.Now, scanLimit: reconcileScanLimit}
+func NewService(dao ServiceAccountDao, gatewayService GatewayLookup, bindings BindingLookup, provisioner ServiceAccountProvisioner, bootstrap defaultWorkspaceBootstrap.Service, lockFactory db.LockFactory) Service {
+	return &service{dao: dao, gateways: gatewayService, bindings: bindings, provisioner: provisioner, bootstrap: bootstrap, lockFactory: lockFactory, now: time.Now, scanLimit: reconcileScanLimit}
 }
 
 // acquireGatewayLock takes the shared per-gateway advisory lock that serializes
@@ -325,6 +331,17 @@ func (s *service) Create(ctx context.Context, gatewayID, userID string, input Cr
 
 	account.KeycloakClientUUID = provisioned.ClientUUID
 	account.Subject = provisioned.Subject
+	if input.Role == RoleUser && !input.SkipDefaultWorkspaceBootstrap {
+		if problem := s.bootstrapDefaultWorkspace(ctx, gateway, oidc, provisioned.Subject); problem != nil {
+			if err := s.cleanupUndeliveredAccount(ctx, account, userID, problem.Code); err != nil {
+				return nil, &APIError{
+					Status: http.StatusInternalServerError, Code: "default_workspace_bootstrap_cleanup_failed",
+					Message: problem.Message + " HyperShell could not finish cleaning up the service account. Check the Service Accounts list before trying again.",
+				}
+			}
+			return nil, problem
+		}
+	}
 	account.Status = StatusReady
 	account.LastError = nil
 	if err := s.audit(ctx, account, userID, "create", "succeeded"); err != nil {
@@ -355,25 +372,45 @@ func (s *service) Get(ctx context.Context, gatewayID, id, userID string) (*OpenS
 	return account, connectionFor(account, gateway, oidc), nil
 }
 
-func (s *service) List(ctx context.Context, gatewayID, userID string, options ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, *APIError) {
-	if _, _, problem := s.gateway(ctx, gatewayID, false); problem != nil {
-		return nil, 0, Access{}, problem
+func (s *service) List(ctx context.Context, gatewayID, userID string, options ListOptions) ([]OpenShellGatewayServiceAccount, int64, Access, defaultWorkspaceBootstrap.VisibilityStatus, *APIError) {
+	none := defaultWorkspaceBootstrap.VisibilityStatus{}
+	gateway, oidc, problem := s.gateway(ctx, gatewayID, false)
+	if problem != nil {
+		return nil, 0, Access{}, none, problem
 	}
 	access, err := s.access(ctx, gatewayID, userID)
 	if err != nil {
-		return nil, 0, Access{}, internalProblem()
+		return nil, 0, Access{}, none, internalProblem()
 	}
 	if !access.CanCreate {
-		return nil, 0, Access{}, notFoundProblem()
+		return nil, 0, Access{}, none, notFoundProblem()
 	}
 	if !access.CanManageAll {
 		options.CreatorUserID = userID
 	}
 	accounts, total, err := s.dao.List(ctx, gatewayID, options)
 	if err != nil {
-		return nil, 0, Access{}, internalProblem()
+		return nil, 0, Access{}, none, internalProblem()
 	}
-	return accounts, total, access, nil
+	for index := range accounts {
+		accounts[index].Workspaces = []string{}
+	}
+	visibility := defaultWorkspaceBootstrap.AvailableVisibility()
+	if len(accounts) > 0 {
+		if problem := s.enrichWorkspaceVisibility(ctx, gateway, oidc, accounts); problem != nil {
+			// The accounts are still correct without workspace data, so show
+			// them and mark workspace data unavailable (GTW-BOOT-08.03).
+			degraded, ok := defaultWorkspaceBootstrap.DegradedVisibility(problem.Status, problem.Code, problem.Message)
+			if !ok {
+				return nil, 0, Access{}, none, problem
+			}
+			for index := range accounts {
+				accounts[index].Workspaces = []string{}
+			}
+			visibility = degraded
+		}
+	}
+	return accounts, total, access, visibility, nil
 }
 
 func (s *service) Revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {
@@ -778,6 +815,9 @@ func (s *service) cleanupOrphanedClients(ctx context.Context) error {
 	}
 	var cleanupErrors []error
 	for _, client := range clients {
+		if client.ServiceAccountID == defaultWorkspaceBootstrapAdminServiceAccountID {
+			continue
+		}
 		account, getErr := s.dao.Get(ctx, client.GatewayID, client.ServiceAccountID)
 		orphaned := errors.Is(getErr, gorm.ErrRecordNotFound)
 		if getErr != nil && !orphaned {
@@ -1165,6 +1205,68 @@ func serviceAccountSpec(account *OpenShellGatewayServiceAccount, gateway *gatewa
 		Role: account.Role, ExpectedIssuer: oidc.Issuer,
 		AccessTokenLifetimeSeconds: AccessTokenLifetimeSeconds,
 	}
+}
+
+func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gateway *gateways.Gateway, oidc GatewayOIDC, subject string) *APIError {
+	if !gateways.IsProvisioningConditionComplete(
+		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
+	) {
+		return nil
+	}
+	if s.bootstrap == nil {
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_unavailable", Message: "Default-workspace bootstrap is unavailable"}
+	}
+	endpoint := ""
+	if gateway.RouteAddress != nil {
+		endpoint = gatewayEndpoint(*gateway.RouteAddress)
+	}
+	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
+		GatewayID: gateway.ID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
+		SubjectType: defaultWorkspaceBootstrap.SubjectTypeServiceAccount, Role: "user",
+	})
+	if problem == nil {
+		return nil
+	}
+	return &APIError{Status: problem.Status, Code: problem.Code, Message: problem.Message}
+}
+
+func (s *service) enrichWorkspaceVisibility(ctx context.Context, gateway *gateways.Gateway, oidc GatewayOIDC, accounts []OpenShellGatewayServiceAccount) *APIError {
+	if s.bootstrap == nil {
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: "Workspace visibility is unavailable"}
+	}
+	if !gateways.IsProvisioningConditionComplete(
+		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
+	) {
+		return &APIError{Status: http.StatusServiceUnavailable, Code: "workspace_visibility_unavailable", Message: "Workspace visibility is unavailable"}
+	}
+	if oidc.Issuer == "" || oidc.ClientID == "" || oidc.Audience == "" {
+		return &APIError{Status: http.StatusConflict, Code: "gateway_not_ready", Message: "The gateway OIDC client is not ready"}
+	}
+	endpoint := ""
+	if gateway.RouteAddress != nil {
+		endpoint = gatewayEndpoint(*gateway.RouteAddress)
+	}
+	memberships, problem := s.bootstrap.ListWorkspaceMemberships(ctx, defaultWorkspaceBootstrap.Input{
+		GatewayID: gateway.ID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
+		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
+	})
+	if problem != nil {
+		return &APIError{Status: problem.Status, Code: problem.Code, Message: problem.Message}
+	}
+	workspacesBySubject := make(map[string][]string)
+	for _, membership := range memberships {
+		workspacesBySubject[membership.Subject] = append(workspacesBySubject[membership.Subject], membership.Workspace)
+	}
+	for index := range accounts {
+		if accounts[index].Role != RoleUser {
+			continue
+		}
+		workspaces := append([]string(nil), workspacesBySubject[accounts[index].Subject]...)
+		sort.Strings(workspaces)
+		accounts[index].Workspaces = workspaces
+	}
+	return nil
 }
 
 func connectionFor(account *OpenShellGatewayServiceAccount, gateway *gateways.Gateway, oidc GatewayOIDC) Connection {

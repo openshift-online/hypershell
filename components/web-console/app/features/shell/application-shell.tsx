@@ -9,6 +9,7 @@ import {
   MastheadMain,
   MastheadToggle,
   Nav,
+  NavGroup,
   NavItem,
   NavList,
   Page,
@@ -38,19 +39,44 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 
 import { dashboardOperations } from "../../composition/dashboard-composition";
 import { gatewayOperations } from "../../composition/gateway-composition";
-import { hasDashboardAdminRole } from "../../lib/session-roles";
+import { platformServiceAccountOperations } from "../../composition/platform-service-account-composition";
+import {
+  hasDashboardViewerRole,
+  hasPlatformAdminRole,
+} from "../../lib/session-roles";
 import { messages } from "../../i18n/messages";
 import productLogo from "../../../../../images/brand/logo.png";
+import { platformPoliciesMessages } from "../platform-policies/platform-policies-messages";
+import {
+  platformServiceAccountError,
+  retryPlatformServiceAccountQuery,
+} from "../platform-service-accounts/platform-service-account-errors";
+import { platformServiceAccountsMessages } from "../platform-service-accounts/platform-service-accounts-messages";
+import { platformServiceAccountQueryKeys } from "../platform-service-accounts/platform-service-account-query-keys";
+import { usePlatformServiceAccountAccess } from "../platform-service-accounts/use-platform-service-account-access";
+import { TerminalProvider } from "../terminal/terminal-context";
+import { TerminalDrawer } from "../terminal/terminal-drawer";
+import { TerminalTrigger } from "../terminal/terminal-trigger";
+import { usePlatformPolicy } from "../platform-policies/use-platform-policies";
+import { usePlatformPolicyAccess } from "../platform-policies/use-platform-policy-access";
 import { useColorScheme } from "./use-color-scheme";
 import { useRouteHeadingFocus } from "./route-focus";
+import { SessionUnavailable } from "./session-unavailable";
 import { useSession } from "./use-session";
+import { SignInAction } from "./sign-in-action";
 import { UserMenu } from "./user-menu";
-import { gatewayDetailPath, routePaths } from "../../../shared/routes";
+import {
+  gatewayDetailPath,
+  platformPolicyDetailPath,
+  platformServiceAccountDetailPath,
+  routePaths,
+} from "../../../shared/routes";
 import styles from "./application-shell.module.css";
 
 export function ApplicationShell() {
   const intl = useIntl();
-  const { data: session } = useSession();
+  const sessionQuery = useSession();
+  const session = sessionQuery.data;
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const gatewayNavigation = useMemo<GatewayUiNavigation>(
@@ -59,6 +85,8 @@ export function ApplicationShell() {
       createHref: routePaths.gatewayNew,
       detailHref: gatewayDetailPath,
       navigate: (href, options) => navigate(href, options),
+      platformServiceAccountDetailHref: platformServiceAccountDetailPath,
+      platformServiceAccountsHref: routePaths.platformServiceAccounts,
     }),
     [navigate],
   );
@@ -66,6 +94,7 @@ export function ApplicationShell() {
     () => ({
       adoptionHref: routePaths.dashboardAdoption,
       collectionHref: routePaths.gatewayList,
+      costHref: routePaths.dashboardCost,
       dashboardHref: routePaths.dashboard,
       inventoryHref: routePaths.dashboardInventory,
       provisioningHref: routePaths.dashboardProvisioning,
@@ -76,12 +105,18 @@ export function ApplicationShell() {
     [navigate],
   );
   const gatewayCurrentUser = useMemo(
-    () => ({ username: session?.user?.preferredUsername }),
-    [session?.user?.preferredUsername],
+    () => ({
+      isPlatformAdmin: hasPlatformAdminRole(session?.roles ?? []),
+      subject: session?.user?.sub,
+      username: session?.user?.preferredUsername,
+    }),
+    [session?.roles, session?.user?.preferredUsername, session?.user?.sub],
   );
   const { scheme, toggle: toggleColorScheme } = useColorScheme();
   useRouteHeadingFocus(pathname);
   const segments = pathname.split("/").filter(Boolean);
+  const isDocsRoute =
+    pathname === routePaths.docs || pathname.startsWith(`${routePaths.docs}/`);
   const gatewaySegment = segments[0] === "gateways" ? segments[1] : undefined;
   const isNewGateway = gatewaySegment === "new";
   const gatewayId = isNewGateway ? undefined : gatewaySegment;
@@ -90,6 +125,44 @@ export function ApplicationShell() {
     queryFn: ({ signal }) =>
       gatewayOperations.getGateway(gatewayId ?? "", signal),
     queryKey: gatewayQueryKey(gatewayId ?? ""),
+  });
+  // Policy administration is visible only to platform-policy:admin or
+  // platform:admin holders (WEB-PADM-01). The API remains the enforcement point.
+  // Public docs pages offer their own sign-in link, so on them an expired
+  // session hides the item instead of navigating to sign-in (WEB-UDOC-03).
+  const platformPolicyAccess = usePlatformPolicyAccess({
+    signInInPage: segments[0] === "docs",
+  });
+  const isPolicyAdminRoute =
+    segments[0] === "admin" && segments[1] === "platform-policies";
+  const policySegment = isPolicyAdminRoute ? segments[2] : undefined;
+  const isNewPolicy = policySegment === "new";
+  const isEditPolicy = isPolicyAdminRoute && segments[3] === "edit";
+  const policyId =
+    policySegment && !isNewPolicy && platformPolicyAccess.isAuthorized
+      ? policySegment
+      : "";
+  const policyQuery = usePlatformPolicy(policyId);
+  // Platform service accounts are open to gateway creators and platform
+  // admins (WEB-PSA-01). The detail breadcrumb shares the detail page's query.
+  const platformServiceAccountAccess = usePlatformServiceAccountAccess();
+  const isPlatformServiceAccountRoute =
+    segments[0] === "platform-service-accounts";
+  const platformServiceAccountId =
+    isPlatformServiceAccountRoute && platformServiceAccountAccess.isAllowed
+      ? segments[1]
+      : undefined;
+  const platformServiceAccountQuery = useQuery({
+    enabled: platformServiceAccountId !== undefined,
+    queryFn: ({ signal }) =>
+      platformServiceAccountOperations.getPlatformServiceAccount(
+        platformServiceAccountId ?? "",
+        signal,
+      ),
+    queryKey: platformServiceAccountQueryKeys.detail(
+      platformServiceAccountId ?? "",
+    ),
+    retry: retryPlatformServiceAccountQuery,
   });
 
   const skipToContent = (
@@ -139,7 +212,11 @@ export function ApplicationShell() {
               />
             </ToolbarItem>
             <ToolbarItem>
+              <TerminalTrigger />
+            </ToolbarItem>
+            <ToolbarItem>
               <UserMenu />
+              <SignInAction isDocsRoute={isDocsRoute} />
             </ToolbarItem>
           </ToolbarContent>
         </Toolbar>
@@ -169,6 +246,69 @@ export function ApplicationShell() {
     );
   }
 
+  if (
+    isPolicyAdminRoute &&
+    policySegment &&
+    platformPolicyAccess.isAuthorized
+  ) {
+    breadcrumb = (
+      <Breadcrumb aria-label={intl.formatMessage(messages.breadcrumbLabel)}>
+        <BreadcrumbItem to={routePaths.adminPlatformPolicies}>
+          {intl.formatMessage(platformPoliciesMessages.navPlatformPolicies)}
+        </BreadcrumbItem>
+        {isNewPolicy ? (
+          <BreadcrumbItem isActive>
+            {intl.formatMessage(platformPoliciesMessages.breadcrumbCreate)}
+          </BreadcrumbItem>
+        ) : null}
+        {!isNewPolicy && isEditPolicy ? (
+          <BreadcrumbItem to={platformPolicyDetailPath(policySegment)}>
+            {policyQuery.data?.name ??
+              intl.formatMessage(platformPoliciesMessages.breadcrumbPolicy)}
+          </BreadcrumbItem>
+        ) : null}
+        {!isNewPolicy ? (
+          <BreadcrumbItem isActive>
+            {isEditPolicy
+              ? intl.formatMessage(platformPoliciesMessages.breadcrumbEdit)
+              : (policyQuery.data?.name ??
+                intl.formatMessage(platformPoliciesMessages.breadcrumbPolicy))}
+          </BreadcrumbItem>
+        ) : null}
+      </Breadcrumb>
+    );
+  }
+
+  if (platformServiceAccountId !== undefined) {
+    let currentItem: string;
+    if (platformServiceAccountQuery.data) {
+      currentItem = platformServiceAccountQuery.data.name;
+    } else if (
+      platformServiceAccountError(platformServiceAccountQuery.error)?.kind ===
+      "not-found"
+    ) {
+      currentItem = intl.formatMessage(
+        platformServiceAccountsMessages.breadcrumbNotFound,
+      );
+    } else if (platformServiceAccountQuery.isError) {
+      currentItem = intl.formatMessage(
+        platformServiceAccountsMessages.breadcrumbUnavailable,
+      );
+    } else {
+      currentItem = intl.formatMessage(
+        platformServiceAccountsMessages.breadcrumbLoading,
+      );
+    }
+    breadcrumb = (
+      <Breadcrumb aria-label={intl.formatMessage(messages.breadcrumbLabel)}>
+        <BreadcrumbItem to={routePaths.platformServiceAccounts}>
+          {intl.formatMessage(platformServiceAccountsMessages.navEntry)}
+        </BreadcrumbItem>
+        <BreadcrumbItem isActive>{currentItem}</BreadcrumbItem>
+      </Breadcrumb>
+    );
+  }
+
   // Determine active navigation item based on current route
   const isGatewayRoute =
     pathname.startsWith(routePaths.gatewayList) ||
@@ -191,40 +331,97 @@ export function ApplicationShell() {
                 {intl.formatMessage(gatewayMessages.gateways)}
               </Link>
             </NavItem>
+            {platformServiceAccountAccess.isAllowed ? (
+              <NavItem
+                isActive={isPlatformServiceAccountRoute}
+                key={routePaths.platformServiceAccounts}
+              >
+                <Link
+                  className={styles.navLink}
+                  to={routePaths.platformServiceAccounts}
+                >
+                  {intl.formatMessage(platformServiceAccountsMessages.navEntry)}
+                </Link>
+              </NavItem>
+            ) : null}
             <NavItem isActive={isDashboardRoute} key={routePaths.dashboard}>
               <Link className={styles.navLink} to={routePaths.dashboard}>
                 {intl.formatMessage(messages.dashboard)}
               </Link>
             </NavItem>
+            <NavItem isActive={isDocsRoute} key={routePaths.docs}>
+              <Link className={styles.navLink} to={routePaths.docs}>
+                {intl.formatMessage(messages.documentation)}
+              </Link>
+            </NavItem>
           </NavList>
+          {platformPolicyAccess.isAuthorized ? (
+            <NavGroup
+              title={intl.formatMessage(
+                platformPoliciesMessages.navAdministration,
+              )}
+            >
+              <NavItem
+                isActive={isPolicyAdminRoute}
+                key={routePaths.adminPlatformPolicies}
+              >
+                <Link
+                  className={styles.navLink}
+                  to={routePaths.adminPlatformPolicies}
+                >
+                  {intl.formatMessage(
+                    platformPoliciesMessages.navPlatformPolicies,
+                  )}
+                </Link>
+              </NavItem>
+            </NavGroup>
+          ) : null}
         </Nav>
       </PageSidebarBody>
     </PageSidebar>
   );
 
   return (
-    <DashboardUiProvider
-      dashboard={dashboardOperations}
-      isAdmin={hasDashboardAdminRole(session?.roles ?? [])}
-      navigation={dashboardNavigation}
-    >
-      <GatewayUiProvider
-        currentUser={gatewayCurrentUser}
-        gateways={gatewayOperations}
-        navigation={gatewayNavigation}
+    <TerminalProvider>
+      <DashboardUiProvider
+        dashboard={dashboardOperations}
+        isAdmin={hasDashboardViewerRole(session?.roles ?? [])}
+        navigation={dashboardNavigation}
       >
-        <Page
-          breadcrumb={breadcrumb}
-          isContentFilled
-          isManagedSidebar
-          mainContainerId="main-content"
-          masthead={masthead}
-          sidebar={sidebar}
-          skipToContent={skipToContent}
+        <GatewayUiProvider
+          currentUser={gatewayCurrentUser}
+          gateways={gatewayOperations}
+          navigation={gatewayNavigation}
         >
-          <Outlet />
-        </Page>
-      </GatewayUiProvider>
-    </DashboardUiProvider>
+          <TerminalDrawer>
+            <Page
+              breadcrumb={breadcrumb}
+              isContentFilled
+              isManagedSidebar
+              mainContainerId="main-content"
+              masthead={masthead}
+              sidebar={sidebar}
+              skipToContent={skipToContent}
+            >
+              {session?.unavailable && !isDocsRoute ? (
+                // The session store is down (SEC-OIDC-16.03): the session is
+                // unknown, so show a retryable state instead of route content
+                // and never send the browser through the identity provider.
+                // Public docs pages still render: their prose needs no session
+                // (WEB-UDOC-03).
+                <SessionUnavailable
+                  isRetrying={sessionQuery.isFetching}
+                  onRetry={() => {
+                    void sessionQuery.refetch();
+                  }}
+                />
+              ) : (
+                <Outlet />
+              )}
+            </Page>
+          </TerminalDrawer>
+        </GatewayUiProvider>
+      </DashboardUiProvider>
+    </TerminalProvider>
   );
 }

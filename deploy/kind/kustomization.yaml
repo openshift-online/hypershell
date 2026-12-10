@@ -11,6 +11,13 @@ resources:
   # sslmode=verify-full, sslrootcert=the stand-in CA) in hypershell-system
   # before this overlay is applied, because deploy/base/platform-resources/controller.yaml mounts
   # it and the controller refuses to start without it.
+  # It likewise creates the web console's hypershell-web-console-session-db
+  # Secret (a dedicated session database and login role on the same server,
+  # sslmode=verify-full, sslrootcert=the stand-in CA), which
+  # deploy/base/applications/web-console.yaml mounts at
+  # /etc/hypershell/session-database; the OIDC-enabled BFF refuses to start
+  # without it. up.sh pins the server FQDN into both Deployments' hostAliases
+  # after this overlay is applied.
   # keycloak/ wraps ../base/keycloak with the Kind issuer patch; up.sh also
   # applies it on its own early so Keycloak boots during infrastructure setup.
   - keycloak/
@@ -19,6 +26,7 @@ resources:
   - gateway.yaml
   - httproutes.yaml
   - oidc-secrets.yaml
+  - cost-rules.yaml
 patches:
   # --- Controller: Kind env vars + OIDC ---
   - patch: |
@@ -39,6 +47,12 @@ patches:
                   # configured Kubernetes pod security context (OSG-CORE-14.03).
                   - name: HYPERSHELL_CLUSTER_PLATFORM
                     value: kubernetes
+                  # Read the Vault serving CA from this environment's own copy
+                  # (scripts/cluster/vault.sh copies it there), so the e2e
+                  # fail-closed step P2.7 can corrupt it without touching the
+                  # Vault's own openshell-vault/openshell-gateway-vault-tls Secret.
+                  - name: GATEWAY_VAULT_CA_SECRET
+                    value: hypershell-system/hypershell-vault-ca
                   - name: GATEWAY_API_GATEWAY_NAMESPACE
                     value: hypershell-system
                   - name: GATEWAY_API_BASE_DOMAIN
@@ -155,6 +169,12 @@ patches:
     patch: |
       - op: remove
         path: /spec/storage
+      # Load the Kind-only cost recording rules (cost-rules.yaml).
+      - op: add
+        path: /spec/ruleSelector
+        value:
+          matchLabels:
+            hypershell.redhat.io/prometheus-rules: "true"
   # Enable JWT issuer and audience checks and authentication bypass paths.
   # Appending --enable-jwt=true is index-independent: --enable-jwt is a pflag
   # BoolVar, and repeated single-value flags are last-value-wins, so the
@@ -186,6 +206,16 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/command/-
         value: "--auth-bypass-methods=/grpc.health.v1.Health/,/grpc.reflection.v1alpha.ServerReflection/"
+      # Audit client IP (SEC-AUD-04): the api-server records the client of each
+      # request in its audit events. In Kind, requests arrive through the
+      # ingress/gateway and the web-console BFF, both pods on the cluster pod
+      # network, so trust X-Forwarded-For only from Kind's default pod CIDR
+      # (10.244.0.0/16). Without this flag source.ip is the proxy pod, not the
+      # client. Production clusters set their own pod CIDR through the GitOps
+      # overlay (hypershell-gitops), per cluster type (ROSA, ROKS).
+      - op: add
+        path: /spec/template/spec/containers/0/command/-
+        value: "--audit-trusted-proxies=10.244.0.0/16"
   # --- API server: select the development_oidc environment (JWT on) ---
   # The binary's default `development` environment force-disables JWT in its
   # OverrideConfig, which overrides the --enable-jwt=true flag above. The
@@ -266,3 +296,7 @@ images:
     newTag: latest
   - name: quay.io/redhat-services-prod/hcm-eng-prod-tenant/hypershell-main/hypershell-web-console-main
     newTag: latest
+
+# Cost dashboard prices for local dev and e2e (WEB-COST-03).
+components:
+  - ../gitops-base/components/cost-rate-card

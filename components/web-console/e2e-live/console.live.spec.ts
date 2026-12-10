@@ -8,10 +8,12 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
+import { selectDirectoryUser } from "./directory-picker";
 
 const username = process.env.E2E_OIDC_USERNAME ?? "admin";
 const password = process.env.E2E_OIDC_PASSWORD ?? "admin";
 const devUsername = process.env.E2E_DEV_USERNAME ?? "developer";
+const devPassword = process.env.E2E_DEV_PASSWORD ?? "developer";
 const directoryTimeout =
   Number(process.env.E2E_DIRECTORY_TIMEOUT ?? "420") * 1_000;
 const mode = process.env.E2E_MODE ?? "long";
@@ -31,6 +33,7 @@ const gatewayName = process.env.E2E_GATEWAY_NAME ?? `e2e-console-gw-${runId}`;
 const placementName =
   process.env.E2E_SEED_CLUSTER_NAME ??
   (process.env.E2E_INFRA_DRIVER === "openshift" ? "local-openshift" : "Kind");
+const useIbmPlacement = process.env.E2E_PLACEMENT_PROVIDER === "ibm";
 
 interface Gateway {
   readonly id: string;
@@ -42,7 +45,50 @@ interface Gateway {
   readonly gateway_version?: string;
 }
 
+const configuredContexts = new WeakSet<BrowserContext>();
+
+async function enableLocalKeycloakLogin(context: BrowserContext) {
+  const keycloakOrigin = process.env.E2E_LOCAL_KEYCLOAK_ORIGIN;
+  if (!keycloakOrigin || configuredContexts.has(context)) return;
+  configuredContexts.add(context);
+  await context.route("**/*", async (route) => {
+    if (
+      !route.request().isNavigationRequest() ||
+      route.request().method() !== "GET"
+    ) {
+      await route.continue();
+      return;
+    }
+    let response = await route.fetch({ maxRedirects: 0 });
+    let headers = response.headers();
+    let location = headers.location;
+    // Playwright routes only the first request in a redirect chain. Follow
+    // same-origin login redirects here so the Keycloak redirect can be edited.
+    let current = route.request().url();
+    for (let redirects = 0; location && redirects < 5; redirects++) {
+      const target = new URL(location, current);
+      if (target.origin !== new URL(current).origin) break;
+      current = target.toString();
+      response = await route.fetch({ url: current, maxRedirects: 0 });
+      headers = response.headers();
+      location = headers.location;
+    }
+    if (location) {
+      const target = new URL(location, current);
+      if (
+        target.origin === keycloakOrigin &&
+        target.pathname === "/realms/hypershell/protocol/openid-connect/auth"
+      ) {
+        target.searchParams.set("kc_idp_hint", "");
+        headers.location = target.toString();
+      }
+    }
+    await route.fulfill({ response, headers });
+  });
+}
+
 async function logIn(page: Page) {
+  await enableLocalKeycloakLogin(page.context());
   await page.goto("/", { waitUntil: "domcontentloaded" });
   const usernameInput = page.getByLabel(/username/iu);
   const homepageHeading = page.getByRole("heading", {
@@ -60,10 +106,31 @@ async function logIn(page: Page) {
   await expect(homepageHeading).toBeVisible({ timeout: pageTimeout });
 }
 
+// Opens the per-gateway OpenShell console and signs in through its
+// oauth2-proxy when Keycloak asks for credentials (an existing Keycloak session
+// in the browser context skips the form).
+async function signInToOpenShellConsole(
+  consolePage: Page,
+  consoleAddress: string,
+  user: string,
+  userPassword: string,
+) {
+  await enableLocalKeycloakLogin(consolePage.context());
+  await consolePage.goto(consoleAddress);
+  const login = consolePage.getByLabel(/username/iu);
+  if (await login.isVisible()) {
+    await login.fill(user);
+    await consolePage
+      .getByLabel("Password", { exact: true })
+      .fill(userPassword);
+    await consolePage.getByRole("button", { name: /sign in|log in/iu }).click();
+  }
+}
+
 async function openAccessTab(page: Page, id: string) {
   await page.goto(`/gateways/${id}`);
   await page.getByRole("tab", { name: "User access" }).click();
-  await expect(page.getByRole("button", { name: "Add users" })).toBeVisible({
+  await expect(page.getByRole("button", { name: "Grant access" })).toBeVisible({
     timeout: pageTimeout,
   });
 }
@@ -110,8 +177,9 @@ async function requirePlacementAvailability(api: APIRequestContext) {
   // managed placement otherwise. Assert the matching selector is available so
   // a missing option fails here with a clear message instead of a radio
   // locator timeout.
-  const selector =
-    process.env.E2E_INFRA_DRIVER === "openshift"
+  const selector = useIbmPlacement
+    ? ["network/public", "provider/ibm"]
+    : process.env.E2E_INFRA_DRIVER === "openshift"
       ? ["provider/aws"]
       : ["provider/kind"];
   const response = await api.post(
@@ -138,6 +206,25 @@ async function requirePlacementAvailability(api: APIRequestContext) {
 
 test.describe("live console user journey", () => {
   test.describe.configure({ mode: "serial" });
+
+  test.beforeEach(async ({ page }, testInfo) => {
+    if (process.env.E2E_RECORD_VIDEO !== "1") return;
+    const title = testInfo.title.replaceAll(/[&<>"']/gu, (character) => {
+      const entities: Record<string, string> = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      };
+      return entities[character] ?? character;
+    });
+    await page.setContent(`<!doctype html><html lang="en"><head><title>Console E2E</title>
+      <style>body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+      background: #151a22; color: white; font: 32px sans-serif; text-align: center; }
+      h1 { max-width: 80vw; }</style></head><body><h1>${title}</h1></body></html>`);
+    await page.waitForTimeout(2000);
+  });
 
   let gatewayId: string | undefined;
   let gateway: Gateway | undefined;
@@ -196,7 +283,11 @@ test.describe("live console user journey", () => {
     await page.goto("/gateways/new");
     await requirePlacementAvailability(page.request);
     await page.getByLabel("Gateway name").fill(gatewayName);
-    await page.getByRole("radio", { name: `Use ${placementName}` }).check();
+    await page
+      .getByRole("radio", {
+        name: useIbmPlacement ? /^IBM/u : `Use ${placementName}`,
+      })
+      .check();
     const createResponse = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
@@ -272,15 +363,12 @@ test.describe("live console user journey", () => {
     ).toHaveAttribute("href", consoleAddress);
 
     const consolePage = await page.context().newPage();
-    await consolePage.goto(consoleAddress);
-    const login = consolePage.getByLabel(/username/iu);
-    if (await login.isVisible()) {
-      await login.fill(username);
-      await consolePage.getByLabel("Password", { exact: true }).fill(password);
-      await consolePage
-        .getByRole("button", { name: /sign in|log in/iu })
-        .click();
-    }
+    await signInToOpenShellConsole(
+      consolePage,
+      consoleAddress,
+      username,
+      password,
+    );
     await expect(
       consolePage.getByText("Cannot reach the OpenShell gateway"),
     ).toBeHidden();
@@ -302,7 +390,9 @@ test.describe("live console user journey", () => {
     await logIn(page);
     await page.goto("/gateways/new");
     await expect(
-      page.getByRole("radio", { name: `Use ${placementName}` }),
+      page.getByRole("radio", {
+        name: useIbmPlacement ? /^IBM/u : `Use ${placementName}`,
+      }),
     ).toBeVisible();
     await page.goto(`/gateways/${createdGatewayId}`);
     await expect
@@ -372,7 +462,7 @@ test.describe("live console user journey", () => {
     expect(renderedInstall).toBe(expectedCommand);
   });
 
-  test("grants a realm user access through Add users", async ({ page }) => {
+  test("grants a realm user access through Grant access", async ({ page }) => {
     // GTW-ACC-03, GTW-ACC-04.01, GTW-ACC-04.02, GTW-ACC-09.01
     test.setTimeout(directoryTimeout + pageTimeout + 60_000);
     expect(
@@ -385,14 +475,9 @@ test.describe("live console user journey", () => {
     await waitForDirectoryUser(page.request, createdGatewayId, devUsername);
     await openAccessTab(page, createdGatewayId);
 
-    await page.getByRole("button", { name: "Add users" }).click();
-    const dialog = page.getByRole("dialog", { name: "Add users" });
-    await dialog
-      .getByRole("combobox", { name: "Search the identity directory" })
-      .fill(devUsername);
-    await page
-      .getByRole("option", { name: new RegExp(devUsername, "iu") })
-      .click();
+    await page.getByRole("button", { name: "Grant access" }).click();
+    const dialog = page.getByRole("dialog", { name: "Grant access" });
+    await selectDirectoryUser(page, dialog, devUsername);
     await dialog.getByRole("radio", { name: /^User/u }).check();
     const grantResponse = page.waitForResponse(
       (response) =>
@@ -404,7 +489,7 @@ test.describe("live console user journey", () => {
 
     // A "user" grant keeps the dialog open on the workspace-access step.
     const workspaceStep = page.getByRole("dialog", {
-      name: "Grant workspace access",
+      name: "Access granted",
     });
     await expect(workspaceStep).toBeVisible();
     await workspaceStep.getByRole("button", { name: "Close" }).first().click();
@@ -413,8 +498,99 @@ test.describe("live console user journey", () => {
     const row = accessRow(page, devUsername);
     await expect(row).toBeVisible({ timeout: pageTimeout });
     await expect(
-      row.getByRole("button", { name: /^Change role:/u }),
+      row.getByRole("button", { name: /^Change gateway role:/u }),
     ).toHaveText("User");
+  });
+
+  test("lets a non-admin member use the OpenShell console", async ({
+    browser,
+    page,
+  }) => {
+    // OSG-CON-10.01: the previous test granted the second realm user the
+    // "user" role, so that user holds only openshell-user on this gateway. The
+    // OpenShell console must give standard-user access and not show its
+    // unentitled page (it does when USER_ROLE is not set to openshell-user).
+    // Runs before the long-mode test that changes the user to admin.
+    test.setTimeout(consoleTimeout + 2 * pageTimeout + 60_000);
+    expect(
+      gatewayId,
+      "the provisioning test must create a gateway",
+    ).toBeDefined();
+    if (gatewayId === undefined) return;
+    await logIn(page);
+    const consoleAddress =
+      (await readGateway(page.request, gatewayId)).console_address ?? "";
+    expect(
+      consoleAddress,
+      "the gateway must publish a console address",
+    ).not.toBe("");
+
+    // The control plane writes the Keycloak role after the grant, and a token
+    // keeps the roles it was issued with. Sign in again in a new browser
+    // context until the role is in the token. The unentitled page is the
+    // failure this test catches, so a timeout here reports the last state.
+    let memberContext: BrowserContext | undefined;
+    try {
+      await expect
+        .poll(
+          async () => {
+            await memberContext?.close();
+            memberContext = await browser.newContext({
+              ignoreHTTPSErrors: true,
+            });
+            const consolePage = await memberContext.newPage();
+            await signInToOpenShellConsole(
+              consolePage,
+              consoleAddress,
+              devUsername,
+              devPassword,
+            );
+            await consolePage.goto(`${consoleAddress}/workspaces`);
+            const workspaces = consolePage.getByRole("heading", {
+              name: /workspaces/iu,
+            });
+            const unentitled = consolePage.getByRole("heading", {
+              name: "Your account has no OpenShell role",
+            });
+            try {
+              await expect(workspaces.or(unentitled)).toBeVisible({
+                timeout: pageTimeout,
+              });
+            } catch {
+              return "no workspaces view and no unentitled page";
+            }
+            return (await unentitled.isVisible())
+              ? "unentitled page shown"
+              : "entitled";
+          },
+          {
+            message: `${devUsername} (openshell-user only) must reach the OpenShell console workspaces view`,
+            timeout: consoleTimeout,
+            intervals: [5_000, 10_000],
+          },
+        )
+        .toBe("entitled");
+
+      // Standard-user access, not admin: an admin-only page sends the member
+      // back to the workspaces view.
+      const consolePage = memberContext?.pages()[0];
+      expect(
+        consolePage,
+        "the member console page must stay open",
+      ).toBeDefined();
+      if (consolePage === undefined) return;
+      await consolePage.goto(`${consoleAddress}/settings`);
+      await expect(consolePage).toHaveURL(/\/workspaces(?:[/?#]|$)/u, {
+        timeout: pageTimeout,
+      });
+      await expect(
+        consolePage.getByRole("heading", {
+          name: "Your account has no OpenShell role",
+        }),
+      ).toBeHidden();
+    } finally {
+      await memberContext?.close();
+    }
   });
 
   test("changes and revokes a granted user", async ({ page }) => {
@@ -430,7 +606,9 @@ test.describe("live console user journey", () => {
 
     const row = accessRow(page, devUsername);
     await expect(row).toBeVisible({ timeout: pageTimeout });
-    const roleControl = row.getByRole("button", { name: /^Change role:/u });
+    const roleControl = row.getByRole("button", {
+      name: /^Change gateway role:/u,
+    });
     await roleControl.click();
     await page.getByRole("option", { name: "Admin" }).click();
     await expect(roleControl).toHaveText("Admin", { timeout: pageTimeout });
@@ -455,8 +633,8 @@ test.describe("live console user journey", () => {
     await logIn(page);
     await openAccessTab(page, gatewayId);
 
-    await page.getByRole("button", { name: "Add users" }).click();
-    const dialog = page.getByRole("dialog", { name: "Add users" });
+    await page.getByRole("button", { name: "Grant access" }).click();
+    const dialog = page.getByRole("dialog", { name: "Grant access" });
     await dialog
       .getByRole("combobox", { name: "Search the identity directory" })
       .fill(`ghost-${runId}`);
@@ -467,7 +645,7 @@ test.describe("live console user journey", () => {
       dialog.getByRole("button", { name: "Grant access" }),
     ).toBeDisabled();
     // Close the open results list (it overlaps the footer) before cancelling.
-    await dialog.getByRole("heading", { name: "Add users" }).click();
+    await dialog.getByRole("heading", { name: "Grant access" }).click();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
   });

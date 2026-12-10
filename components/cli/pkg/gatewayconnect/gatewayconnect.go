@@ -24,13 +24,57 @@ type oidcConfig struct {
 	Audience string `json:"audience"`
 }
 
+// Gateway is what a client needs to reach a gateway and to get a token for it.
+type Gateway struct {
+	Name     string
+	Endpoint string
+	Issuer   string
+	ClientID string
+	Audience string
+}
+
+// Describe reads a Gateway resource as returned by the API server. A field the
+// gateway does not have yet is empty.
+func Describe(body []byte) (Gateway, error) {
+	var gw gatewayResponse
+	if err := json.Unmarshal(body, &gw); err != nil {
+		return Gateway{}, fmt.Errorf("can't parse gateway response: %w", err)
+	}
+	var oidc oidcConfig
+	if gw.Oidc != nil {
+		_ = json.Unmarshal([]byte(*gw.Oidc), &oidc)
+	}
+	return Gateway{Name: gw.Name, Endpoint: resolveEndpoint(gw), Issuer: oidc.Issuer, ClientID: oidc.ClientID, Audience: oidc.Audience}, nil
+}
+
+// WriteServiceAccountInstructions writes the steps a PlatformServiceAccount
+// login uses in place of the browser login (PLAT-PSA-17).
+func WriteServiceAccountInstructions(w io.Writer, gatewayID string) {
+	id := shellArg(gatewayID)
+	fmt.Fprintln(w, strings.Join([]string{
+		"# Install openshell: https://docs.nvidia.com/openshell/about/installation",
+		"",
+		"# This login is a platform service account. The openshell CLI has no login",
+		"# for it, so hsctl gets the gateway token.",
+		"",
+		"# 1. Register the gateway with the openshell CLI and get a gateway token",
+		"hsctl connect gateway " + id,
+		"",
+		"# 2. Run an openshell command. hsctl renews the gateway token first.",
+		"hsctl connect gateway " + id + " -- openshell sandbox list",
+		"",
+		"# A raw gateway token for another client:",
+		"hsctl create gatewayToken --gateway-id " + id + " --output-file ./gateway-token.json",
+	}, "\n"))
+}
+
 const pending = "<PENDING>"
 
 // The sandbox create step below deliberately sets no CPU or memory
-// resources: the gateway's sandbox resource policy assigns requests when the
-// caller omits them (250m CPU / 1Gi memory) and denies requests below that
-// floor, so hardcoded values would either duplicate the policy or be rejected
-// once enforcement is on. Keep in sync with:
+// resources, so the gateway applies the platform's fleet default resources
+// (PLAT-PGP-08). Those defaults are checked against every enforced platform
+// policy (PLAT-PGP-04), while a hardcoded value could be refused by one.
+// Keep in sync with:
 //
 //	packages/gateway-management-ui/src/gateways/gateway-connections.ts
 //		(buildSandboxCreateCommand)
@@ -137,9 +181,8 @@ func buildConnectionScript(name, endpoint string, oidc oidcConfig) string {
 		"",
 		"# 5. Create a sandbox",
 		"#",
-		"# CPU and memory requests are left unset: the gateway's sandbox resource",
-		"# policy fills them in (250m CPU / 1Gi memory) and denies requests below",
-		"# that floor, so per-sandbox values are only needed to ask for more.",
+		"# CPU and memory are left unset so the gateway applies the platform's",
+		"# default sandbox resources. Add --cpu and --memory only to ask for more.",
 		"",
 		"openshell sandbox create \\",
 		"  --name " + sandboxName + " \\",

@@ -129,6 +129,14 @@ type ValuesBuilder struct {
 	// Set to "kata" or "kata-remote" to run sandboxes inside lightweight VMs.
 	// For an operator-mode gateway it is overridden by OperatorSandboxRuntimeClass.
 	SandboxRuntimeClass string
+	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
+	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods
+	// (GATEWAY_ALLOWED_POD_LABELS). It applies to every workspace mode, so an
+	// integration that labels its own sandbox Pods (for example OCE's Harness
+	// labels) works on a `managed` gateway, not only on an operator gateway. Empty
+	// omits the value entirely, leaving the OpenShell driver default: no
+	// client-settable Pod labels (OSG-CORE-21).
+	AllowedPodLabels []string
 	// OperatorNamespaceLabelKey is the administrator-approved label KEY the external
 	// operator stamps on an operator-mode gateway's tenant namespaces. The driver's
 	// operatorNamespaceLabel selector is built as <key>=<namespace> so a gateway
@@ -139,6 +147,17 @@ type ValuesBuilder struct {
 	// applied to server.defaultRuntimeClassName for operator-mode gateways ONLY
 	// (OSG-OPWS-03), overriding any cluster-wide SandboxRuntimeClass.
 	OperatorSandboxRuntimeClass string
+
+	// PolicyInterceptor, when set, renders the platform gateway policy
+	// interceptor native sidecar and its gateway.toml registration
+	// (OSG-CORE-19, OSG-HELM-06).
+	PolicyInterceptor *PolicyInterceptorConfig
+
+	// MutationAdmissionLimitPerCaller sets
+	// [openshell.gateway].mutation_admission_limit_per_caller
+	// (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20). Zero omits
+	// the key, so OpenShell's own default applies.
+	MutationAdmissionLimitPerCaller uint32
 }
 
 // Build computes Helm chart values from the Gateway configuration.
@@ -169,14 +188,16 @@ func (b *ValuesBuilder) Build() (map[string]interface{}, error) {
 		b.buildOpenShiftValues(values)
 	}
 
+	b.buildPolicyInterceptorValues(values)
+
 	return values, nil
 }
 
 // buildCoreValues builds the core Helm chart values.
 func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
-	// The upstream chart name is "helm-chart", not "openshell", so the default
-	// fullname (release-name + chart-name) would produce "openshell-gateway-helm-chart".
-	// Pin fullnameOverride so every chart resource uses the expected name.
+	// The default fullname combines the release name and the chart name, and
+	// the upstream chart name has changed before ("helm-chart" until v0.1.10).
+	// Pin fullnameOverride so every chart resource keeps the expected name.
 	setNestedValue(values, ReleaseName, "fullnameOverride")
 
 	if b.AdditionalCAConfigMapName != "" {
@@ -273,8 +294,17 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 		// Wider operator access requires explicit administrator opt-in.
 		setNestedValue(values, b.OperatorWorkspace.AllowDriverConfig, "server", "drivers", "kubernetes", "allowDriverConfig")
 		setNestedValue(values, !b.OperatorWorkspace.DisableResourceAdmission, "server", "drivers", "kubernetes", "resourceAdmission", "enabled")
-		setNestedValue(values, b.OperatorWorkspace.AllowedPodLabels, "gatewayConfig", "openshell.drivers.kubernetes", "allowed_pod_labels")
 		setNestedValue(values, b.OperatorWorkspace.MTLSAuth, "gatewayConfig", "openshell.gateway.mtls_auth", "enabled")
+	}
+
+	// Which Pod labels a gateway client may set on its sandbox Pods is a
+	// deployment-owned trust decision, never caller input, and it is not specific
+	// to one workspace mode: an integration labeling its own sandbox Pods (OCE's
+	// Harness labels, for example) needs the same allowance on a `managed` gateway.
+	// Unset everywhere renders nothing, leaving the driver default of no
+	// client-settable Pod labels.
+	if allowedPodLabels := b.allowedPodLabels(); len(allowedPodLabels) > 0 {
+		setNestedValue(values, allowedPodLabels, "gatewayConfig", "openshell.drivers.kubernetes", "allowed_pod_labels")
 	}
 
 	// Server DNS names for TLS certificate SANs
@@ -308,6 +338,19 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	setNestedValue(values, false, "grpcRoute", "enabled")
 	setNestedValue(values, false, "grpcRoute", "backendTLSPolicy", "enabled")
 
+	// Gateway service routing: the sandbox HTTPRoute sends sandbox-service and
+	// WebSocket traffic to the gateway, which virtual-hosts it by Host header
+	// (OSG-ROUT-13). Since upstream #5672 (v0.1.10) the chart turns this off for
+	// Kubernetes unless the value is set, so set it on every gateway.
+	setNestedValue(values, true, "gatewayConfig", "openshell.gateway", "enable_gateway_service_routing")
+
+	// Fleet-wide durable mutation admission cap (OSG-CORE-20). The controller
+	// always supplies one (default 50000); zero only reaches here from direct
+	// builder callers and leaves OpenShell's default.
+	if b.MutationAdmissionLimitPerCaller > 0 {
+		setNestedValue(values, b.MutationAdmissionLimitPerCaller, "gatewayConfig", "openshell.gateway", "mutation_admission_limit_per_caller")
+	}
+
 	// cert-manager configuration
 	setNestedValue(values, b.HasCertManager, "certManager", "enabled")
 
@@ -320,6 +363,26 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	}
 
 	return nil
+}
+
+// allowedPodLabels resolves the sandbox Pod label patterns an administrator
+// allows for this gateway: the deployment-wide GATEWAY_ALLOWED_POD_LABELS
+// setting (every workspace mode), plus, for an operator gateway, the patterns in
+// its GATEWAY_OPERATOR_WORKSPACE trust configuration (OSG-OPWS-08). Both are
+// administrator-owned, so the effective set is their union; the operator
+// configuration keeps working whether or not the deployment-wide setting is
+// also used.
+func (b *ValuesBuilder) allowedPodLabels() []string {
+	allowed := slices.Clone(b.AllowedPodLabels)
+	if b.Gateway.WorkspaceMode != "operator" || b.OperatorWorkspace == nil {
+		return allowed
+	}
+	for _, label := range b.OperatorWorkspace.AllowedPodLabels {
+		if !slices.Contains(allowed, label) {
+			allowed = append(allowed, label)
+		}
+	}
+	return allowed
 }
 
 // buildOIDCValues builds OIDC-related Helm chart values.

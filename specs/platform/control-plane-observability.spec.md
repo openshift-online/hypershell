@@ -202,8 +202,6 @@ The control plane SHALL export OpenTelemetry metrics for reconciliation and watc
 | `reconcile.duration` | Histogram | `ms` | Latency of a single resource reconciliation |
 | `reconcile.queue.depth` | Observable gauge | `{item}` | Ready resource keys that are waiting for a reconcile worker |
 | `reconcile.queue.wait.duration` | Histogram | `s` | Time from when a resource key becomes ready until a worker starts reconciliation |
-| `gateway.provision.duration` | Histogram | `s` | Time from Gateway creation until its first successful transition to `Running` |
-| `gateway.provision.outcomes` | Counter | `{outcome}` | Count of terminal gateway provision outcomes (`success` or `failure`) |
 | `gateway.sandbox.orphaned` | Gauge | `{sandbox}` | Cluster-local orphaned active sandbox count |
 | `gateway.sandbox.expiring` | Gauge | `{sandbox}` | Cluster-local expiring-soon active sandbox count |
 | `gateway.sandbox.idle` | Gauge | `{sandbox}` | Cluster-local idle active sandbox count |
@@ -221,13 +219,18 @@ stop when a worker starts the call. Updates that coalesce into the same pending
 key SHALL NOT add observations. A scheduled retry backoff SHALL NOT be part of
 the queue wait duration.
 
-The control plane SHALL record one `gateway.provision.duration` observation only after the Gateway phase update to `Running` succeeds. The initial reconcile path SHALL record a direct transition to `Running`. The health reconcile path SHALL record a delayed transition from `Provisioning` to `Running`. It SHALL NOT record a later recovery from `Degraded` to `Running` as a new provision. The duration SHALL use the `created_at` and `updated_at` values in the stored Gateway that the API server returns. It SHALL ignore missing, invalid, or reversed timestamps. The metric SHALL NOT contain a Gateway identifier. Its explicit bucket boundaries SHALL cover 1 second through 15 minutes.
-
-When exported to Prometheus, the histogram SHALL appear as `gateway_provision_duration_seconds` with standard `_bucket`, `_count`, and `_sum` suffixes. The operational dashboard provision-time feature (`platform/gateway-provision-time.spec.md`) consumes that series through the web-console BFF.
-
-The control plane SHALL record one `gateway.provision.outcomes` observation per gateway on its first terminal provision outcome. It SHALL increment `outcome=success` together with the first successful `Running` transition that records `gateway.provision.duration`. It SHALL increment `outcome=failure` on the first successful transition to `Failed`. Success and failure observations SHALL share the same one-per-gateway in-process claim as provision duration so a gateway contributes at most one terminal outcome. It SHALL NOT record additional outcomes when a gateway recovers from `Degraded` to `Running`. The metric SHALL NOT contain a Gateway identifier.
-
-When exported to Prometheus, the counter SHALL appear as `gateway_provision_outcomes_total{outcome="success|failure"}`. The operational dashboard provision-reliability feature (`platform/gateway-provision-outcomes.spec.md`) consumes that series through the web-console BFF.
+Gateway provision duration and provision outcomes are no longer control-plane
+OTLP metrics. They are owned by the API server as durable metrics derived from
+persisted phase-transition timestamps and the convergence latch
+(`platform/service-level-indicators.spec.md` OBS-SLI-04). The control plane SHALL
+NOT keep an in-process one-per-gateway provision claim and SHALL NOT emit
+`gateway.provision.duration` or `gateway.provision.outcomes`. The Prometheus
+series `gateway_provision_duration_seconds` and
+`gateway_provision_outcomes_total` keep the same names and semantics and are
+emitted from the API server metrics endpoint; the operational dashboard
+provision-time (`platform/gateway-provision-time.spec.md`) and
+provision-reliability (`platform/gateway-provision-outcomes.spec.md`) features
+consume them unchanged through the web-console BFF.
 
 The control plane SHALL export `gateway.sandbox.orphaned`, `gateway.sandbox.expiring`, and `gateway.sandbox.idle` as gauges updated from the sandbox attention reconcile tick. Each gauge SHALL report the most recently derived non-negative cluster-local count and SHALL include a low-cardinality `hypershell.cluster_id` attribute (managed-cluster ID, or `default` in single-cluster mode). Derivation rules, pod-only degrade behavior, hard-failure zeroing, and dashboard consumption are owned by `platform/gateway-sandbox-attention-status.spec.md` (OBS-SBXA-05 / OBS-SBXA-06). The gauges SHALL NOT contain a sandbox, namespace, or Gateway identifier attribute. When OTLP metrics are disabled (OBS-CPL-01), the gauges SHALL NOT be exported.
 
@@ -252,30 +255,6 @@ Metrics SHALL complement any future Prometheus metrics endpoint and SHALL NOT pr
 - WHEN a Gateway reconciliation fails
 - THEN `reconcile.errors` SHALL be incremented
 - AND the sample SHALL be labeled with the resource kind
-
-#### Scenario: OBS-CPL-07.03 -- Gateway provision duration recorded
-
-- GIVEN a Gateway has a valid creation time
-- AND the Gateway has not reached `Running`
-- WHEN the control plane successfully changes its phase to `Running`
-- THEN `gateway.provision.duration` SHALL record the time from creation to that phase change in seconds
-- AND a later recovery from `Degraded` to `Running` SHALL NOT record another observation
-- AND the metric SHALL NOT contain the Gateway identifier
-
-#### Scenario: OBS-CPL-07.04 -- Gateway provision success outcome recorded
-
-- GIVEN a Gateway has not yet contributed a provision observation
-- WHEN the control plane successfully changes its phase to `Running` for the first time
-- THEN `gateway.provision.outcomes` SHALL increment once with `outcome=success`
-- AND `gateway.provision.duration` SHALL record the provision duration for the same gateway
-- AND a later recovery from `Degraded` to `Running` SHALL NOT increment the outcomes counter again
-
-#### Scenario: OBS-CPL-07.05 -- Gateway provision failure outcome recorded
-
-- GIVEN a Gateway has not yet contributed a provision observation
-- WHEN the control plane successfully changes its phase to `Failed` for the first time
-- THEN `gateway.provision.outcomes` SHALL increment once with `outcome=failure`
-- AND `gateway.provision.duration` SHALL NOT record a duration observation for that gateway
 
 #### Scenario: OBS-CPL-07.06 -- Sandbox attention gauges exported
 
@@ -492,6 +471,49 @@ Log records SHALL follow the privacy rules of `OBS-CPL-06`: no secrets, tokens, 
 - WHEN the control plane starts
 - THEN it SHALL log at `info`
 - AND it SHALL write a warning naming the ignored value
+
+### Requirement: OBS-CPL-12 -- Managed Cluster Self-Check Health Gauges
+
+When OTLP metrics are enabled (OBS-CPL-01), the control plane SHALL export the
+on-cluster self-check verdict (`managed-cluster-self-healthcheck.spec.md`,
+PLAT-HLTH-07) as OpenTelemetry gauges so operators can alert on degraded or
+failing clusters:
+
+| Metric | Attributes | Description |
+|--------|------------|-------------|
+| `hypershell.managed_cluster.health` | `managed_cluster` | The overall rollup encoded as a bounded numeric state (for example `2` healthy, `1` degraded, `0` failing) |
+| `hypershell.managed_cluster.health.check` | `managed_cluster`, `check` | Per-check condition status encoded as a bounded numeric state (for example `1` pass, `0` fail), one series per check name |
+
+`managed_cluster` SHALL be `HYPERSHELL_MANAGED_CLUSTER_NAME` and `check` SHALL be
+a value from the bounded check-name enumeration (PLAT-HLTH-02). The gauges SHALL
+carry only these low-cardinality attributes and SHALL respect the telemetry
+privacy and cardinality rules of OBS-CPL-06: no raw resource identifier, secret,
+endpoint, or free-text message SHALL appear as a label or metric value. A consumer
+SHALL deduplicate control-plane replicas with `max by` or `group by`, not `sum`.
+When the managed-cluster name is empty, the control plane SHALL NOT export either
+gauge. When OTLP metrics are disabled, the gauges SHALL NOT be exported while the
+self-check loop and its hub reporting still run (PLAT-HLTH-07).
+
+**Verification:** Start the control plane with a collector endpoint and drive the
+self-check loop through a healthy and a failing verdict; confirm the overall gauge
+and one per-check series track the verdict, labeled only by cluster name and the
+bounded check name, with no identifier or message label.
+
+#### Scenario: OBS-CPL-12.01 -- Verdict exported as bounded gauges
+
+- GIVEN the OTel SDK is initialized with metrics export enabled
+- AND the control plane computed a failing verdict with a failed OIDC check
+- WHEN the self-check run completes
+- THEN `hypershell.managed_cluster.health` SHALL report the failing rollup state labeled by `managed_cluster`
+- AND `hypershell.managed_cluster.health.check` SHALL report the OIDC check state labeled by `managed_cluster` and `check`
+- AND no raw resource identifier, secret, or message SHALL appear as a label
+
+#### Scenario: OBS-CPL-12.02 -- No health gauges without metrics or a cluster name
+
+- GIVEN the self-check loop runs
+- WHEN OTLP metrics are disabled, or `HYPERSHELL_MANAGED_CLUSTER_NAME` is empty
+- THEN neither health gauge SHALL be exported
+- AND the self-check loop and its hub reporting SHALL still run
 
 ## Design Decisions
 

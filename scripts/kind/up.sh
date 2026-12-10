@@ -283,10 +283,11 @@ else
 fi
 echo ""
 
-# The per-gateway console images (the OpenShell dashboard and its oauth2-proxy
-# sidecar) are public registry images -- the dashboard is published to quay.io,
-# pinned by digest in the control plane's ImageDefaults -- so console pods pull
-# them at start (imagePullPolicy IfNotPresent) with no build or pre-load step.
+# The per-gateway console images (the OpenShell gateway console,
+# quay.io/ai-openshell/console, and its oauth2-proxy sidecar) are public registry
+# images -- the console is published to quay.io, pinned by digest in the control
+# plane's ImageDefaults -- so console pods pull them at start (imagePullPolicy
+# IfNotPresent) with no build or pre-load step.
 
 # --- Apply pull secret (if configured) ---
 _pull_secret="$(printf '%s' "${PULL_SECRET:-${KIND_PULL_SECRET:-}}")"
@@ -462,7 +463,11 @@ success "Stand-in PostgreSQL ready (ssl=on)"
 # runs, configured to the GitOps Contract (KV v2, kubernetes auth, the openshell-gateway
 # role + capability-scoped policy, serving CA in Secret openshell-gateway-vault-tls).
 # KIND_CLUSTER_NAME is exported by the Makefile, so the child shell resolves the context.
-VAULT_KUBECTL="kubectl --context $(kctx)" bash "${SCRIPT_DIR}/../cluster/vault.sh"
+# It also copies the serving CA into ${KIND_NAMESPACE}/hypershell-vault-ca, which the
+# controller reads (GATEWAY_VAULT_CA_SECRET in deploy/kind/kustomization.yaml), so the e2e
+# fail-closed step P2.7 corrupts only that copy, never the Vault's own TLS Secret.
+VAULT_KUBECTL="kubectl --context $(kctx)" VAULT_CA_COPY_NAMESPACE="${KIND_NAMESPACE}" \
+  bash "${SCRIPT_DIR}/../cluster/vault.sh"
 
 # The controller reads ONE admin credential Secret, hypershell-gateway-database-admin,
 # mounted from its own namespace at /etc/hypershell/gateway-database
@@ -489,8 +494,23 @@ kube create secret generic "${GATEWAY_DB_ADMIN_SECRET}" \
   --from-literal=sslmode="verify-full" \
   --from-file=sslrootcert="${_pg_ca_file}" \
   --dry-run=client -o yaml | kube apply -f -
-rm -f "${_pg_ca_file}"
 success "Admin Secret '${GATEWAY_DB_ADMIN_SECRET}' created"
+
+# The web console BFF keeps OIDC sessions in a dedicated database on the same
+# stand-in server and refuses to start without the
+# hypershell-web-console-session-db Secret mounted at
+# /etc/hypershell/session-database (deploy/base/applications/web-console.yaml).
+# Create the database, its login role (owns only that database, no privileges on
+# the API server's database, cannot connect to gateway databases) and the Secret
+# BEFORE the kustomize apply below. Same host and CA as the admin Secret so
+# verify-full succeeds; re-runs reuse the password already in the Secret
+# (scripts/cluster/console-session-db.sh).
+if ! ensure_console_session_database kube "${KIND_NAMESPACE}" "${EXTERNAL_PG_NS}" postgres postgres \
+  hypershell "${EXTERNAL_PG_HOST}" "${_pg_ca_file}"; then
+  rm -f "${_pg_ca_file}"
+  exit 1
+fi
+rm -f "${_pg_ca_file}"
 
 # pg_isready (the readiness probe) does not speak TLS. Fail here with the
 # client error rather than five minutes later as DatabaseReady=unreachable.
@@ -631,6 +651,11 @@ restore_swaps_after_reconcile
 # which CI lost to CoreDNS i/o timeouts after the *.hypershell.localhost
 # CoreDNS restart.
 pin_controller_gateway_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
+# The API server's own database is on the same stand-in server.
+pin_api_server_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
+# The web console BFF connects to its session database on the same server with
+# verify-full, so it gets the same pin (and the same reason to run it here).
+pin_web_console_session_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
 
 # The stand-in PostgreSQL server was provisioned and waited on above.
 

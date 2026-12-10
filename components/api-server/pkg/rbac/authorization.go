@@ -117,7 +117,7 @@ func (a *Authorizer) authorizeHTTP(ctx context.Context, r *http.Request) (authz.
 	}
 
 	if !isAuthorized(r.Method, resource, resourceID, gatewayID, bindings, jwtRoles, extRequestSurface(r.URL.Path)) {
-		hide := resource == "service_accounts" || resource == "access" || resource == "sandbox_events" || (r.Method == http.MethodGet && resourceID != "")
+		hide := resource == "service_accounts" || resource == "access" || resource == "sandbox_events" || resource == "effective_policies" || (r.Method == http.MethodGet && resourceID != "")
 		return authz.Decision{Reason: "forbidden", HideExistence: hide}, nil
 	}
 
@@ -277,6 +277,66 @@ func hasPlatformAdmin(bindings []BindingSummary) bool {
 	return false
 }
 
+// roleFleetReader mirrors roles.RoleFleetReader; kept local to avoid an import
+// cycle with the roles plugin package.
+const roleFleetReader = "fleet:reader"
+
+// hasFleetReader reports whether the caller holds the narrow read-only fleet role
+// (SEC-RBAC-29). It grants read-only, fleet-wide visibility of gateways and
+// nothing else: it is checked only on the gateway read paths (unfiltered list and
+// GET of any gateway), never on a write, access-management, ManagedCluster, or
+// gRPC list/watch path.
+func hasFleetReader(bindings []BindingSummary) bool {
+	for _, b := range bindings {
+		if b.RoleName == roleFleetReader {
+			return true
+		}
+	}
+	return false
+}
+
+// roleDashboardViewer mirrors roles.RoleDashboardViewer; kept local to avoid an
+// import cycle with the roles plugin package.
+const roleDashboardViewer = "dashboard:viewer"
+
+// hasDashboardViewer reports whether the caller holds the narrow operational
+// dashboard role (SEC-RBAC-37). It grants only the read surface the dashboard's
+// API-backed panels use: the unfiltered gateway list, GET of any gateway, GET of
+// any gateway's access facade, and ManagedCluster reads. It is never checked on a
+// write, access-management, or gRPC path. platform:admin implies it, but the
+// existing platform:admin checks already admit every path it opens.
+func hasDashboardViewer(bindings []BindingSummary) bool {
+	for _, b := range bindings {
+		if b.RoleName == roleDashboardViewer {
+			return true
+		}
+	}
+	return false
+}
+
+// roleGatewayClusterTargeting mirrors roles.RoleGatewayClusterTargeting; kept local
+// to avoid an import cycle with the roles plugin package.
+const roleGatewayClusterTargeting = "gateway:cluster-targeting"
+
+func hasGatewayClusterTargeting(bindings []BindingSummary) bool {
+	for _, b := range bindings {
+		if b.RoleName == roleGatewayClusterTargeting {
+			return true
+		}
+	}
+	return false
+}
+
+// CanTargetGatewayCluster reports whether a caller holding bindings may choose a
+// gateway's cluster at create: pin it by cluster_id, use the managed-cluster/<name>
+// identity selector (PLAT-DATA-31), or require a purpose/ label (SEC-RBAC-33,
+// SEC-RBAC-34). platform:admin implicitly holds gateway:cluster-targeting; a plain
+// gateway:creator places by capability selector only. The entitlement is
+// platform-wide because the gateway it applies to does not exist yet.
+func CanTargetGatewayCluster(bindings []BindingSummary) bool {
+	return hasPlatformAdmin(bindings) || hasGatewayClusterTargeting(bindings)
+}
+
 // roleCIFederationAdmin mirrors roles.RoleCIFederationAdmin; kept local to avoid
 // an import cycle with the roles plugin package.
 const roleCIFederationAdmin = "ci-federation:admin"
@@ -291,6 +351,52 @@ func hasCIFederationAdmin(bindings []BindingSummary) bool {
 		}
 	}
 	return false
+}
+
+// rolePlatformPolicyAdmin mirrors roles.RolePlatformPolicyAdmin; kept local to
+// avoid an import cycle with the roles plugin package.
+const rolePlatformPolicyAdmin = "platform-policy:admin"
+
+// hasPlatformPolicyAdmin reports whether the caller holds the narrow
+// platform-wide role that authorizes the platform_gateway_policies ext kind and
+// the platform_policy_settings toggle (SEC-RBAC-30). It authorizes nothing else,
+// so it is checked only at those gates and on the effective-policies read.
+func hasPlatformPolicyAdmin(bindings []BindingSummary) bool {
+	for _, b := range bindings {
+		if b.RoleName == rolePlatformPolicyAdmin {
+			return true
+		}
+	}
+	return false
+}
+
+// CanAdministerPlatformPolicies reports whether the caller may author
+// PlatformGatewayPolicies and move the global toggle: platform-policy:admin or
+// platform:admin (SEC-RBAC-30).
+func CanAdministerPlatformPolicies(bindings []BindingSummary) bool {
+	return hasPlatformPolicyAdmin(bindings) || hasPlatformAdmin(bindings)
+}
+
+// CanSeePolicyTargets reports whether the caller may see policy targets and
+// exclusions: platform-policy:admin, fleet:reader, or platform:admin. Gateway
+// users may not, so a gateway's effective-policies read never discloses which
+// other gateways a policy covers (SEC-RBAC-31).
+func CanSeePolicyTargets(bindings []BindingSummary) bool {
+	return CanAdministerPlatformPolicies(bindings) || hasFleetReader(bindings)
+}
+
+// CanReadAllGateways reports whether the caller may read every gateway:
+// platform:admin or fleet:reader (SEC-RBAC-29). Policy reads use it to decide
+// whether to join every gateway name (SEC-RBAC-30); it widens no authority.
+func CanReadAllGateways(bindings []BindingSummary) bool {
+	return hasPlatformAdmin(bindings) || hasFleetReader(bindings)
+}
+
+// canReadEffectivePolicies authorizes GET /gateways/{id}/effective_policies:
+// every access level of the gateway plus the policy, fleet, and platform roles
+// (SEC-RBAC-31). Everyone else is masked as 404.
+func canReadEffectivePolicies(gatewayID string, bindings []BindingSummary) bool {
+	return hasSandboxEventsAccess(gatewayID, bindings) || CanSeePolicyTargets(bindings)
 }
 
 // hasAnyGatewayBinding reports whether the caller holds any gateway-scoped
@@ -316,9 +422,9 @@ func hasDashboardInventoryAccess(bindings []BindingSummary, jwtRoles []string) b
 // extKinds are the Extension API kinds served under /api/hypershell/ext/.
 // They are platform-wide authoring kinds (the hsctl extension commands and
 // hsctl apply). The middleware gate requires gateway:creator or
-// platform:admin for every method by default; two kinds use a different gate
-// (ci_providers requires ci-federation:admin, ci_trusts is per-gateway
-// tenancy, see isAuthorized). The gateway-scoped kinds among them
+// platform:admin for every method by default; three kinds use a different gate
+// (ci_providers requires ci-federation:admin, platform_gateway_policies requires
+// platform-policy:admin, ci_trusts is per-gateway tenancy, see isAuthorized). The gateway-scoped kinds among them
 // (agent_runtimes, secret_sources, ci_trusts) additionally enforce
 // per-resource tenancy in their handlers.
 //
@@ -328,17 +434,18 @@ func hasDashboardInventoryAccess(bindings []BindingSummary, jwtRoles []string) b
 // (SEC-RBAC-19), which is a latent outage, not a deliberate deny. Keep this map
 // in sync with those plugins.
 var extKinds = map[string]bool{
-	"agent_runtimes":        true,
-	"agent_workspaces":      true,
-	"ci_providers":          true,
-	"ci_trusts":             true,
-	"inference_routes":      true,
-	"provider_bindings":     true,
-	"provider_specs":        true,
-	"repositories":          true,
-	"sandbox_templates":     true,
-	"secret_sources":        true,
-	"workspace_memberships": true,
+	"agent_runtimes":            true,
+	"agent_workspaces":          true,
+	"ci_providers":              true,
+	"ci_trusts":                 true,
+	"inference_routes":          true,
+	"platform_gateway_policies": true,
+	"provider_bindings":         true,
+	"provider_specs":            true,
+	"repositories":              true,
+	"sandbox_templates":         true,
+	"secret_sources":            true,
+	"workspace_memberships":     true,
 }
 
 // ExtKinds returns the registered Extension API kind plural names (the
@@ -438,11 +545,25 @@ func extractResourceInfoFromRoute(r *http.Request) (resource string, resourceID 
 	if strings.Contains(pathTemplate, "/gateways/{gateway_id}/sandbox_events") {
 		return "sandbox_events", ""
 	}
+	if strings.Contains(pathTemplate, "/gateways/{gateway_id}/effective_policies") {
+		return "effective_policies", ""
+	}
 	if strings.Contains(pathTemplate, "/gateways/{gateway_id}/access") {
-		// Collection, item (/access/{user_id}), and directory (/access/directory)
-		// all resolve to the "access" resource; user_id is empty for the
-		// collection and directory sub-paths.
+		// Collection, item (/access/{user_id}), directory (/access/directory),
+		// and client ID lookup (/access/service_account) all resolve to the
+		// "access" resource; user_id is empty for the collection, directory,
+		// and lookup sub-paths.
 		return "access", mux.Vars(r)["user_id"]
+	}
+	if strings.HasSuffix(pathTemplate, "/platform_gateway_policies/evaluate") {
+		// The policy editor dry run is a platform_gateway_policies write
+		// (SEC-RBAC-30), not a kind of its own.
+		return "platform_gateway_policies", "evaluate"
+	}
+	if strings.HasSuffix(pathTemplate, "/platform_gateway_policies/enforcement_impact") {
+		// The global enforcement impact summary is a platform_gateway_policies
+		// read (PLAT-PGP-24, SEC-RBAC-30/31), not a kind of its own.
+		return "platform_gateway_policies", "enforcement_impact"
 	}
 	if strings.HasSuffix(pathTemplate, "/gateways/placement-availability") {
 		return "gateway_placement_availability", ""
@@ -510,10 +631,15 @@ func splitResourcePath(remainder string) (resource string, resourceID string) {
 	if strings.Contains(remainder, "gateways/") && strings.Contains(remainder, "/sandbox_events") {
 		return "sandbox_events", ""
 	}
+	if strings.Contains(remainder, "gateways/") && strings.Contains(remainder, "/effective_policies") {
+		return "effective_policies", ""
+	}
 	if strings.Contains(remainder, "gateways/") && strings.Contains(remainder, "/access") {
 		for i, part := range parts {
 			if part == "access" {
-				if i+1 < len(parts) && parts[i+1] != "directory" {
+				// /access/directory and /access/service_account are
+				// collection reads, not a user's grant (GTW-ACC-09, GTW-ACC-16).
+				if i+1 < len(parts) && parts[i+1] != "directory" && parts[i+1] != "service_account" {
 					return "access", parts[i+1]
 				}
 				return "access", ""
@@ -529,7 +655,7 @@ func splitResourcePath(remainder string) (resource string, resourceID string) {
 }
 
 func extractGatewayID(r *http.Request, resource string) string {
-	if resource == "service_accounts" || resource == "access" || resource == "sandbox_events" {
+	if resource == "service_accounts" || resource == "access" || resource == "sandbox_events" || resource == "effective_policies" {
 		if gatewayID := mux.Vars(r)["gateway_id"]; gatewayID != "" {
 			return gatewayID
 		}
@@ -580,6 +706,12 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 	// is not a known extension kind fails closed rather than falling through to
 	// the creator fallback below.
 	if extSurface {
+		if resource == "platform_policy_settings" {
+			// The global enforcement toggle singleton (PLAT-DATA-29): read and
+			// written only by platform-policy:admin or platform:admin (SEC-RBAC-30).
+			// It is not a listable kind, so it is decided before the kind map.
+			return CanAdministerPlatformPolicies(bindings)
+		}
 		if !extKinds[resource] {
 			return false
 		}
@@ -589,6 +721,15 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 			// gateway-authoring one: it requires the dedicated ci-federation:admin
 			// role (or platform:admin), NOT gateway:creator (SEC-RBAC-21).
 			return hasCIFederationAdmin(bindings) || hasPlatformAdmin(bindings)
+		case "platform_gateway_policies":
+			// Policy authoring is the dedicated platform-policy:admin role (or
+			// platform:admin), never gateway:creator or a gateway role
+			// (SEC-RBAC-30). fleet:reader may read policies and their findings,
+			// including targets (SEC-RBAC-31), but never write.
+			if method == http.MethodGet {
+				return CanSeePolicyTargets(bindings)
+			}
+			return CanAdministerPlatformPolicies(bindings)
 		case "ci_trusts":
 			// A gateway-scoped tenancy kind (SEC-RBAC-22). The referenced gateway
 			// id is not in the ext path (ext kinds are flat and body-addressed),
@@ -618,7 +759,9 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		// and a delete detaches every gateway on the cluster. A control plane
 		// deregistering itself is decided in AuthorizeApi before this.
 		if method == http.MethodGet {
-			return hasDashboardInventoryAccess(bindings, jwtRoles)
+			// dashboard:viewer reads ManagedClusters for the dashboard's
+			// platform overview (SEC-RBAC-37); it gains no write.
+			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings)
 		}
 		return hasPlatformAdmin(bindings)
 	}
@@ -628,6 +771,13 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 	}
 
 	if resource == "gateways" && gatewayID != "" {
+		// platform:admin may PATCH any gateway so it can set target_bundle
+		// (SEC-RBAC-36). The gateway handler limits a platform:admin caller
+		// without a gateway binding to that one field (SEC-RBAC-07.05), and
+		// can_edit (CanEditGateway) stays false for it.
+		if method == http.MethodPatch && hasPlatformAdmin(bindings) {
+			return true
+		}
 		return isGatewayAuthorized(method, gatewayID, bindings)
 	}
 
@@ -658,11 +808,31 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 	}
 
 	if resource == "access" && gatewayID != "" {
+		if method == http.MethodGet && resourceID == "" && hasDashboardViewer(bindings) {
+			// dashboard:viewer may read any gateway's access grants for cost
+			// billing-owner attribution (SEC-RBAC-37). The access service still
+			// resolves its management tier from real bindings, so it reports no
+			// management capability and every write is refused there.
+			return true
+		}
 		return isAccessFacadeAuthorized(gatewayID, bindings)
 	}
 
 	if resource == "sandbox_events" && gatewayID != "" {
 		return hasSandboxEventsAccess(gatewayID, bindings)
+	}
+
+	if resource == "effective_policies" && gatewayID != "" {
+		return canReadEffectivePolicies(gatewayID, bindings)
+	}
+
+	if resource == "platform_service_accounts" {
+		// Any provisioned caller reaches the handler, which decides per account:
+		// create needs gateway:creator or platform:admin, and an account is
+		// visible only to its owners, platform:admin, and the account itself
+		// (PLAT-PSA-02, PLAT-PSA-06). Ownership is not a RoleBinding, so it
+		// cannot be decided here.
+		return true
 	}
 
 	if resource == "role_bindings" {
@@ -681,6 +851,17 @@ func CanDeleteGateway(bindings []BindingSummary, gatewayID string) bool {
 	return isGatewayAuthorized(http.MethodDelete, gatewayID, bindings)
 }
 
+// CanReadEveryGateway reports whether the caller may read every gateway
+// without a per-gateway binding: platform:admin, fleet:reader (SEC-RBAC-29),
+// or dashboard:viewer (SEC-RBAC-37). It is the fleet-wide part of the GET rule
+// in isGatewayAuthorized; the rest of that rule is a gateway:owner,
+// gateway:admin, or gateway:viewer binding on the gateway. Views that report
+// other gateways, such as the gateways of a platform service account
+// (PLAT-PSA-19), apply the per-gateway part in SQL and this part here.
+func CanReadEveryGateway(bindings []BindingSummary) bool {
+	return hasPlatformAdmin(bindings) || hasFleetReader(bindings) || hasDashboardViewer(bindings)
+}
+
 // CanEditGateway reports whether a caller holding bindings may modify (PATCH) the
 // gateway, e.g. rename it. Like CanDeleteGateway it mirrors the enforced check
 // (isGatewayAuthorized) so the Gateway.can_edit capability the REST API advertises
@@ -692,6 +873,19 @@ func CanEditGateway(bindings []BindingSummary, gatewayID string) bool {
 
 func isGatewayAuthorized(method string, gatewayID string, bindings []BindingSummary) bool {
 	if hasPlatformAdmin(bindings) && (method == http.MethodGet || method == http.MethodDelete) {
+		return true
+	}
+
+	// fleet:reader grants read-only, fleet-wide gateway visibility (SEC-RBAC-29):
+	// it may GET any gateway, but never modify or delete one. Deliberately scoped
+	// to GET so it confers no write authority.
+	if hasFleetReader(bindings) && method == http.MethodGet {
+		return true
+	}
+
+	// dashboard:viewer reads any gateway for the operational dashboard
+	// (SEC-RBAC-37); like fleet:reader it is scoped to GET.
+	if hasDashboardViewer(bindings) && method == http.MethodGet {
 		return true
 	}
 

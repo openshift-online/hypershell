@@ -470,6 +470,502 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/enforcement_impact:#/schemas/PolicyEnforcementImpact",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PolicyEnforcementImpact",
+      "label": "PolicyEnforcementImpact",
+      "defaultSort": "affected_gateways",
+      "columns": [
+        {
+          "property": "affected_gateways",
+          "label": "AFFECTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "gateways",
+          "label": "GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "pending_gateways",
+          "label": "PENDING GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "unsupported_gateways",
+          "label": "UNSUPPORTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_add_defaults_24h",
+          "label": "WOULD ADD DEFAULTS 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_reject_24h",
+          "label": "WOULD REJECT 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "operationIds": [
+        "getPlatformGatewayPoliciesEnforcementImpact"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getPlatformGatewayPoliciesEnforcementImpact",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/evaluate:#/schemas/PlatformGatewayPolicyEvaluation",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformGatewayPolicyEvaluation",
+      "label": "PlatformGatewayPolicyEvaluation",
+      "defaultSort": "denial_text",
+      "columns": [
+        {
+          "property": "denial_text",
+          "label": "DENIAL TEXT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forbids_defaults",
+          "label": "FORBIDS DEFAULTS",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "sample_allowed",
+          "label": "SAMPLE ALLOWED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "valid",
+          "label": "VALID",
+          "priority": 0,
+          "type": "boolean"
+        }
+      ],
+      "operationIds": [
+        "evaluatePlatformGatewayPolicy"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact:#/schemas/PolicyEnforcementImpact",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PolicyEnforcementImpact",
+      "label": "PolicyEnforcementImpact",
+      "defaultSort": "affected_gateways",
+      "columns": [
+        {
+          "property": "affected_gateways",
+          "label": "AFFECTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "gateways",
+          "label": "GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "pending_gateways",
+          "label": "PENDING GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "unsupported_gateways",
+          "label": "UNSUPPORTED GATEWAYS",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_add_defaults_24h",
+          "label": "WOULD ADD DEFAULTS 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "would_reject_24h",
+          "label": "WOULD REJECT 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "getPlatformGatewayPolicyEnforcementImpact"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getPlatformGatewayPolicyEnforcementImpact",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/findings:#/schemas/PolicyAuditFinding",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PolicyAuditFinding",
+      "label": "PolicyAuditFinding",
+      "identityProperty": "id",
+      "defaultSort": "bundle_revision",
+      "columns": [
+        {
+          "property": "bundle_revision",
+          "label": "BUNDLE REVISION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_name",
+          "label": "GATEWAY NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "occurred_at",
+          "label": "OCCURRED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "operation",
+          "label": "OPERATION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "outcome",
+          "label": "OUTCOME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "principal_subject",
+          "label": "PRINCIPAL SUBJECT",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "listPlatformGatewayPolicyFindings"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "listPlatformGatewayPolicyFindings",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/gateways:#/schemas/PlatformGatewayPolicyGatewayStatus",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformGatewayPolicyGatewayStatus",
+      "label": "PlatformGatewayPolicyGatewayStatus",
+      "defaultSort": "applied_revision",
+      "columns": [
+        {
+          "property": "applied_revision",
+          "label": "APPLIED REVISION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "condition",
+          "label": "CONDITION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "effective_mode",
+          "label": "EFFECTIVE MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "gateway_name",
+          "label": "GATEWAY NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "message",
+          "label": "MESSAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "non_compliant_sandbox_count",
+          "label": "NON COMPLIANT SANDBOX COUNT",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        },
+        {
+          "property": "observed_at",
+          "label": "OBSERVED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "revision",
+          "label": "REVISION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "would_reject_24h",
+          "label": "WOULD REJECT 24H",
+          "priority": 0,
+          "type": "integer",
+          "format": "int32"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "listPlatformGatewayPolicyGateways"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "listPlatformGatewayPolicyGateways",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies:#/schemas/PlatformGatewayPolicy",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformGatewayPolicy",
+      "label": "PlatformGatewayPolicy",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "built_in",
+          "label": "BUILT IN",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "cedar",
+          "label": "CEDAR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "documentation_url",
+          "label": "DOCUMENTATION URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "effective_mode",
+          "label": "EFFECTIVE MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "enforcement_mode",
+          "label": "ENFORCEMENT MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_message",
+          "label": "USER MESSAGE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "createPlatformGatewayPolicy",
+        "listPlatformGatewayPolicies"
+      ],
+      "capabilities": [
+        "create",
+        "list"
+      ],
+      "listOperationId": "listPlatformGatewayPolicies",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/platform_policy_settings:#/schemas/PlatformPolicySettings",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformPolicySettings",
+      "label": "PlatformPolicySettings",
+      "defaultSort": "defaults_accepted_at",
+      "columns": [
+        {
+          "property": "defaults_accepted_at",
+          "label": "DEFAULTS ACCEPTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "defaults_refusal",
+          "label": "DEFAULTS REFUSAL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "mode",
+          "label": "MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "schema_version",
+          "label": "SCHEMA VERSION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "updated_by",
+          "label": "UPDATED BY",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "getPlatformPolicySettings",
+        "updatePlatformPolicySettings"
+      ],
+      "capabilities": [
+        "get",
+        "update"
+      ],
+      "getOperationId": "getPlatformPolicySettings",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/ext/provider_bindings:#/schemas/ProviderBinding",
       "kind": "collection",
       "schemaRef": "#/schemas/ProviderBinding",
@@ -1155,6 +1651,57 @@
       "source": {}
     },
     {
+      "id": "collection:/api/hypershell/v1/gateways/{gateway_id}/access/service_account:#/schemas/GatewayAccessServiceAccountLookup",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayAccessServiceAccountLookup",
+      "label": "GatewayAccessServiceAccountLookup",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "has_access",
+          "label": "HAS ACCESS",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "role",
+          "label": "ROLE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "gateway_id"
+      ],
+      "operationIds": [
+        "lookupGatewayAccessServiceAccount"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "lookupGatewayAccessServiceAccount",
+      "source": {}
+    },
+    {
       "id": "collection:/api/hypershell/v1/gateways/{gateway_id}/access:#/schemas/GatewayAccessListItem",
       "kind": "collection",
       "schemaRef": "#/schemas/GatewayAccessListItem",
@@ -1164,6 +1711,18 @@
         {
           "property": "name",
           "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "can_view_service_account",
+          "label": "CAN VIEW SERVICE ACCOUNT",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
           "priority": 0,
           "type": "string"
         },
@@ -1193,6 +1752,12 @@
           "type": "string"
         },
         {
+          "property": "service_account_id",
+          "label": "SERVICE ACCOUNT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "user_id",
           "label": "USER ID",
           "priority": 0,
@@ -1217,6 +1782,44 @@
         "list"
       ],
       "listOperationId": "listGatewayAccess",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/gateways/{gateway_id}/effective_policies:#/schemas/GatewayEffectivePolicies",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayEffectivePolicies",
+      "label": "GatewayEffectivePolicies",
+      "defaultSort": "gateway_id",
+      "columns": [
+        {
+          "property": "gateway_id",
+          "label": "GATEWAY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "global_mode",
+          "label": "GLOBAL MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "schema_version",
+          "label": "SCHEMA VERSION",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "gateway_id"
+      ],
+      "operationIds": [
+        "getGatewayEffectivePolicies"
+      ],
+      "capabilities": [
+        "get"
+      ],
+      "getOperationId": "getGatewayEffectivePolicies",
       "source": {}
     },
     {
@@ -1658,6 +2261,12 @@
           "type": "string"
         },
         {
+          "property": "created_by_service_account_id",
+          "label": "CREATED BY SERVICE ACCOUNT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "credential_driver",
           "label": "CREDENTIAL DRIVER",
           "priority": 0,
@@ -1668,6 +2277,12 @@
           "label": "DEDICATED ROUTE",
           "priority": 0,
           "type": "boolean"
+        },
+        {
+          "property": "deployed_bundle",
+          "label": "DEPLOYED BUNDLE",
+          "priority": 0,
+          "type": "string"
         },
         {
           "property": "external_dns",
@@ -1770,6 +2385,12 @@
         {
           "property": "supervisor_image",
           "label": "SUPERVISOR IMAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "target_bundle",
+          "label": "TARGET BUNDLE",
           "priority": 0,
           "type": "string"
         },
@@ -1963,6 +2584,628 @@
         "get"
       ],
       "getOperationId": "getMetadata",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/disable:#/schemas/PlatformServiceAccount",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "disablePlatformServiceAccount"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/enable:#/schemas/PlatformServiceAccount",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "enablePlatformServiceAccount"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/gateways:#/schemas/PlatformServiceAccountGateway",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccountGateway",
+      "label": "PlatformServiceAccountGateway",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "role",
+          "label": "ROLE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "sole_owner",
+          "label": "SOLE OWNER",
+          "priority": 0,
+          "type": "boolean"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "listPlatformServiceAccountGateways"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "listPlatformServiceAccountGateways",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners/directory:#/schemas/GatewayDirectoryUser",
+      "kind": "collection",
+      "schemaRef": "#/schemas/GatewayDirectoryUser",
+      "label": "GatewayDirectoryUser",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "email",
+          "label": "EMAIL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "username",
+          "label": "USERNAME",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "searchPlatformServiceAccountOwnerDirectory"
+      ],
+      "capabilities": [
+        "list"
+      ],
+      "listOperationId": "searchPlatformServiceAccountOwnerDirectory",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccountOwner",
+      "label": "PlatformServiceAccountOwner",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "email",
+          "label": "EMAIL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "username",
+          "label": "USERNAME",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "addPlatformServiceAccountOwnerByUsername",
+        "listPlatformServiceAccountOwners"
+      ],
+      "capabilities": [
+        "create",
+        "list"
+      ],
+      "listOperationId": "listPlatformServiceAccountOwners",
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts/{id}/regenerate_secret:#/schemas/PlatformServiceAccountSecretResponse",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccountSecretResponse",
+      "label": "PlatformServiceAccountSecretResponse",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "regeneratePlatformServiceAccountSecret"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts:#/schemas/PlatformServiceAccount",
+      "kind": "collection",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "createPlatformServiceAccount",
+        "listPlatformServiceAccounts"
+      ],
+      "capabilities": [
+        "create",
+        "list"
+      ],
+      "listOperationId": "listPlatformServiceAccounts",
       "source": {}
     },
     {
@@ -2645,6 +3888,108 @@
       "source": {}
     },
     {
+      "id": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy",
+      "kind": "item",
+      "schemaRef": "#/schemas/PlatformGatewayPolicy",
+      "label": "PlatformGatewayPolicy",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "built_in",
+          "label": "BUILT IN",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "cedar",
+          "label": "CEDAR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "documentation_url",
+          "label": "DOCUMENTATION URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "effective_mode",
+          "label": "EFFECTIVE MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "enforcement_mode",
+          "label": "ENFORCEMENT MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_message",
+          "label": "USER MESSAGE",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "deletePlatformGatewayPolicy",
+        "getPlatformGatewayPolicy",
+        "updatePlatformGatewayPolicy"
+      ],
+      "capabilities": [
+        "delete",
+        "get",
+        "update"
+      ],
+      "getOperationId": "getPlatformGatewayPolicy",
+      "source": {}
+    },
+    {
       "id": "item:/api/hypershell/ext/provider_bindings/{id}:#/schemas/ProviderBinding",
       "kind": "item",
       "schemaRef": "#/schemas/ProviderBinding",
@@ -3204,6 +4549,18 @@
           "type": "string"
         },
         {
+          "property": "can_view_service_account",
+          "label": "CAN VIEW SERVICE ACCOUNT",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "email",
           "label": "EMAIL",
           "priority": 0,
@@ -3225,6 +4582,12 @@
         {
           "property": "role_binding_id",
           "label": "ROLE BINDING ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "service_account_id",
+          "label": "SERVICE ACCOUNT ID",
           "priority": 0,
           "type": "string"
         },
@@ -3430,6 +4793,12 @@
           "type": "string"
         },
         {
+          "property": "created_by_service_account_id",
+          "label": "CREATED BY SERVICE ACCOUNT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "credential_driver",
           "label": "CREDENTIAL DRIVER",
           "priority": 0,
@@ -3440,6 +4809,12 @@
           "label": "DEDICATED ROUTE",
           "priority": 0,
           "type": "boolean"
+        },
+        {
+          "property": "deployed_bundle",
+          "label": "DEPLOYED BUNDLE",
+          "priority": 0,
+          "type": "string"
         },
         {
           "property": "external_dns",
@@ -3542,6 +4917,12 @@
         {
           "property": "supervisor_image",
           "label": "SUPERVISOR IMAGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "target_bundle",
+          "label": "TARGET BUNDLE",
           "priority": 0,
           "type": "string"
         },
@@ -3667,6 +5048,180 @@
         "update"
       ],
       "getOperationId": "getManagedCluster",
+      "source": {}
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}/owners/{user_id}:#/schemas/PlatformServiceAccountOwner",
+      "kind": "item",
+      "schemaRef": "#/schemas/PlatformServiceAccountOwner",
+      "label": "PlatformServiceAccountOwner",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "email",
+          "label": "EMAIL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "username",
+          "label": "USERNAME",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "addPlatformServiceAccountOwner",
+        "removePlatformServiceAccountOwner"
+      ],
+      "capabilities": [
+        "delete",
+        "update"
+      ],
+      "source": {}
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "kind": "item",
+      "schemaRef": "#/schemas/PlatformServiceAccount",
+      "label": "PlatformServiceAccount",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "client_id",
+          "label": "CLIENT ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "cost_center",
+          "label": "COST CENTER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "created_by_user_id",
+          "label": "CREATED BY USER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "description",
+          "label": "DESCRIPTION",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "disabled_at",
+          "label": "DISABLED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "last_error",
+          "label": "LAST ERROR",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_id",
+          "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_url",
+          "label": "REPOSITORY URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_generated_at",
+          "label": "SECRET GENERATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "subject",
+          "label": "SUBJECT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "user_id",
+          "label": "USER ID",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "operationIds": [
+        "deletePlatformServiceAccount",
+        "getPlatformServiceAccount",
+        "updatePlatformServiceAccount"
+      ],
+      "capabilities": [
+        "delete",
+        "get",
+        "update"
+      ],
+      "getOperationId": "getPlatformServiceAccount",
       "source": {}
     },
     {
@@ -3889,6 +5444,141 @@
     }
   ],
   "operations": [
+    {
+      "id": "addPlatformServiceAccountOwner",
+      "method": "PUT",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners/"
+        },
+        {
+          "parameter": "user_id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        },
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "User ID of the owner"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "update"
+      ],
+      "summary": "Add an owner",
+      "presentation": {}
+    },
+    {
+      "id": "addPlatformServiceAccountOwnerByUsername",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "username",
+            "type": "string",
+            "required": true,
+            "description": "The realm username of the person to add"
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200",
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Add an owner by realm username",
+      "presentation": {}
+    },
     {
       "id": "changeGatewayAccessRole",
       "method": "PATCH",
@@ -4435,7 +6125,7 @@
             "name": "cluster_id",
             "type": "string",
             "required": false,
-            "description": "Pin the gateway to this managed cluster. Mutually exclusive with placement."
+            "description": "Pin the gateway to this managed cluster. Mutually exclusive with placement. Requires the gateway:cluster-targeting role (platform:admin includes it)."
           },
           {
             "name": "dedicated_route",
@@ -4554,6 +6244,13 @@
               "openshell-user",
               "openshell-admin"
             ]
+          },
+          {
+            "name": "skip_default_workspace_bootstrap",
+            "type": "boolean",
+            "required": false,
+            "description": "Skip adding an openshell-user service account to the gateway's OpenShell default workspace",
+            "default": false
           }
         ]
       },
@@ -4704,6 +6401,12 @@
             "required": false
           },
           {
+            "name": "health",
+            "type": "object",
+            "required": false,
+            "description": "On-cluster self-check verdict reported by the control plane (managed-cluster-self-healthcheck.spec.md, PLAT-HLTH-03). Stored verbatim on the ManagedCluster."
+          },
+          {
             "name": "href",
             "type": "string",
             "required": false
@@ -4769,6 +6472,181 @@
         "create"
       ],
       "summary": "Create a new managedCluster",
+      "presentation": {}
+    },
+    {
+      "id": "createPlatformGatewayPolicy",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "cedar",
+            "type": "string",
+            "required": true,
+            "description": "One or more Cedar forbid statements (PLAT-PGP-04)"
+          },
+          {
+            "name": "created_at",
+            "type": "string",
+            "format": "date-time",
+            "required": false
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "documentation_url",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "enforcement_mode",
+            "type": "string",
+            "required": false,
+            "description": "audit or enforce. A new policy is always stored as audit (PLAT-PGP-01).",
+            "enum": [
+              "audit",
+              "enforce"
+            ]
+          },
+          {
+            "name": "href",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "id",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true,
+            "description": "Stable identifier shown to users and used as the Cedar @id attribution (PLAT-PGP-14)"
+          },
+          {
+            "name": "target",
+            "type": "object",
+            "required": false,
+            "description": "The gateways a policy applies to (PLAT-PGP-01): all gateways, or the listed gateway ids, minus the exclude list. Returned only to platform-policy:admin, fleet:reader, and platform:admin (SEC-RBAC-31)."
+          },
+          {
+            "name": "updated_at",
+            "type": "string",
+            "format": "date-time",
+            "required": false
+          },
+          {
+            "name": "user_message",
+            "type": "string",
+            "required": false,
+            "description": "Text shown in the denial reason and the UI. Must not contain secrets."
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Create a platform gateway policy (always stored in audit mode)",
+      "presentation": {}
+    },
+    {
+      "id": "createPlatformServiceAccount",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "cost_center",
+            "type": "string",
+            "required": false,
+            "description": "Cost center the account's gateway costs are reported under"
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "201"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Create a platform service account",
       "presentation": {}
     },
     {
@@ -5939,6 +7817,121 @@
       }
     },
     {
+      "id": "deletePlatformGatewayPolicy",
+      "method": "DELETE",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {},
+      "successStatuses": [
+        "204"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "delete"
+      ],
+      "summary": "Delete a platform gateway policy (built-in policies cannot be deleted)",
+      "presentation": {
+        "confirmation": {
+          "title": "Delete",
+          "message": "Delete a platform gateway policy (built-in policies cannot be deleted)?",
+          "destructive": true
+        }
+      }
+    },
+    {
+      "id": "deletePlatformServiceAccount",
+      "method": "DELETE",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202",
+        "204"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "delete"
+      ],
+      "summary": "Delete a platform service account",
+      "presentation": {
+        "confirmation": {
+          "title": "Delete",
+          "message": "Delete a platform service account?",
+          "destructive": true
+        }
+      }
+    },
+    {
       "id": "deleteProviderBinding",
       "method": "DELETE",
       "pathParts": [
@@ -6331,6 +8324,188 @@
       }
     },
     {
+      "id": "disablePlatformServiceAccount",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/disable"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200",
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Stop the account from obtaining tokens",
+      "presentation": {}
+    },
+    {
+      "id": "enablePlatformServiceAccount",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/enable"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200",
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Let a disabled account obtain tokens again",
+      "presentation": {}
+    },
+    {
+      "id": "evaluatePlatformGatewayPolicy",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/evaluate"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "cedar",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "documentation_url",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "sample",
+            "type": "object",
+            "required": false,
+            "description": "A sample CreateSandbox request; omitted resources take the fleet defaults"
+          },
+          {
+            "name": "user_message",
+            "type": "string",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Validate a draft policy and evaluate a sample request without saving",
+      "presentation": {}
+    },
+    {
       "id": "getAgentRuntime",
       "method": "GET",
       "pathParts": [
@@ -6591,6 +8766,60 @@
       "presentation": {}
     },
     {
+      "id": "getGatewayEffectivePolicies",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "gateway_id"
+        },
+        {
+          "literal": "/effective_policies"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Read the platform policies, fleet defaults, global mode, and audit findings for one gateway",
+      "presentation": {}
+    },
+    {
       "id": "getGatewayPlacementAvailability",
       "method": "POST",
       "pathParts": [
@@ -6846,6 +9075,241 @@
         "get"
       ],
       "summary": "Service metadata",
+      "presentation": {}
+    },
+    {
+      "id": "getPlatformGatewayPoliciesEnforcementImpact",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/enforcement_impact"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Read the server-computed impact summary of the global enforcement toggle",
+      "presentation": {}
+    },
+    {
+      "id": "getPlatformGatewayPolicy",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Get a platform gateway policy by ID",
+      "presentation": {}
+    },
+    {
+      "id": "getPlatformGatewayPolicyEnforcementImpact",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/enforcement_impact"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Read the server-computed impact summary of one policy's mode change",
+      "presentation": {}
+    },
+    {
+      "id": "getPlatformPolicySettings",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_policy_settings"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Read the global policy enforcement toggle and the fleet defaults",
+      "presentation": {}
+    },
+    {
+      "id": "getPlatformServiceAccount",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Get a platform service account",
       "presentation": {}
     },
     {
@@ -7356,6 +9820,19 @@
             ]
           },
           {
+            "name": "service_account_id",
+            "type": "string",
+            "required": false,
+            "description": "ID of a PlatformServiceAccount to grant the role to, in place of username"
+          },
+          {
+            "name": "skip_default_workspace_bootstrap",
+            "type": "boolean",
+            "required": false,
+            "description": "Skip adding an eligible user to the gateway's OpenShell default workspace",
+            "default": false
+          },
+          {
             "name": "subject",
             "type": "string",
             "required": false,
@@ -7364,7 +9841,7 @@
           {
             "name": "username",
             "type": "string",
-            "required": true
+            "required": false
           }
         ]
       },
@@ -7807,13 +10284,35 @@
           ]
         },
         {
+          "name": "type",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Keep only people (user) or only platform service accounts (service_account); omit for both",
+          "enum": [
+            "user",
+            "service_account"
+          ]
+        },
+        {
           "name": "search",
           "in": "query",
           "required": false,
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Case-insensitive literal substring over username and name"
+          "description": "Case-insensitive literal substring over username, name, and client_id"
+        },
+        {
+          "name": "workspace",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Filter rows to identities with access to a gateway workspace"
         },
         {
           "name": "sort",
@@ -8331,6 +10830,555 @@
         "list"
       ],
       "summary": "Returns a list of managedClusters",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformGatewayPolicies",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Maximum number of records to return",
+          "default": 100
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the search criteria"
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the order by criteria"
+        },
+        {
+          "name": "fields",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Supplies a comma-separated list of fields to be returned"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "Returns a list of platform gateway policies",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformGatewayPolicyFindings",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/findings"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Maximum number of records to return (STD-API-02)",
+          "default": 20
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Only occurred_at is sortable; the default is occurred_at desc"
+        },
+        {
+          "name": "gateway_id",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Only findings recorded on this gateway"
+        },
+        {
+          "name": "outcome",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Only findings with this outcome",
+          "enum": [
+            "would_reject",
+            "would_add_defaults"
+          ]
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List the audit findings that name a platform gateway policy",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformGatewayPolicyGateways",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/gateways"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Page number of record list when record list exceeds specified page size",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "description": "Maximum number of records to return (STD-API-02)",
+          "default": 20
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the search criteria"
+        },
+        {
+          "name": "orderBy",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Specifies the order by criteria"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List the per-gateway rollout entries of a platform gateway policy",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformServiceAccountGateways",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/gateways"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "default": 20
+        },
+        {
+          "name": "sole_owner",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "boolean",
+          "description": "When true, only gateways on which the account is the only owner are returned and counted",
+          "default": false
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List the gateways of a platform service account",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformServiceAccountOwners",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List the owners of a platform service account",
+      "presentation": {}
+    },
+    {
+      "id": "listPlatformServiceAccounts",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "default": 1
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "integer",
+          "default": 20
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "enum": [
+            "provisioning",
+            "ready",
+            "degraded",
+            "disabled",
+            "deleting",
+            "error"
+          ]
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Case-insensitive literal match against name, client ID, or subject"
+        },
+        {
+          "name": "cost_center",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Exact cost center to filter by"
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "enum": [
+            "name",
+            "status",
+            "created_at"
+          ],
+          "default": "created_at"
+        },
+        {
+          "name": "order",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "default": "desc"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "List platform service accounts",
       "presentation": {}
     },
     {
@@ -9126,6 +12174,125 @@
       "presentation": {}
     },
     {
+      "id": "lookupGatewayAccessServiceAccount",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/gateways/"
+        },
+        {
+          "parameter": "gateway_id"
+        },
+        {
+          "literal": "/access/service_account"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "gateway_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "Selected Gateway ID"
+        },
+        {
+          "name": "client_id",
+          "in": "query",
+          "required": true,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "The full client ID of a platform service account (hs-psa-{id})"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "get"
+      ],
+      "summary": "Find a platform service account by its client ID before a grant",
+      "presentation": {}
+    },
+    {
+      "id": "regeneratePlatformServiceAccountSecret",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/regenerate_secret"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Replace the client secret",
+      "presentation": {}
+    },
+    {
       "id": "registerManagedCluster",
       "method": "POST",
       "pathParts": [
@@ -9142,6 +12309,12 @@
             "type": "array",
             "required": true,
             "description": "Complete self-declared capability set, sent on every registration and heartbeat. An omitted, null, or empty set is rejected with 400."
+          },
+          {
+            "name": "health",
+            "type": "object",
+            "required": false,
+            "description": "On-cluster self-check verdict reported by the control plane (managed-cluster-self-healthcheck.spec.md, PLAT-HLTH-03). Stored verbatim on the ManagedCluster."
           },
           {
             "name": "name",
@@ -9181,6 +12354,77 @@
       ],
       "summary": "Self-register a control plane as a managed cluster",
       "presentation": {}
+    },
+    {
+      "id": "removePlatformServiceAccountOwner",
+      "method": "DELETE",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners/"
+        },
+        {
+          "parameter": "user_id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        },
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "User ID of the owner"
+        }
+      ],
+      "response": {},
+      "successStatuses": [
+        "204"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "delete"
+      ],
+      "summary": "Remove an owner",
+      "presentation": {
+        "confirmation": {
+          "title": "Delete",
+          "message": "Remove an owner?",
+          "destructive": true
+        }
+      }
     },
     {
       "id": "revokeGatewayAccess",
@@ -9355,7 +12599,7 @@
           "style": "form",
           "explode": true,
           "type": "string",
-          "description": "Case-insensitive literal substring over username and name"
+          "description": "Case-insensitive literal substring over username, name, and client_id"
         }
       ],
       "response": {
@@ -9387,6 +12631,71 @@
         "list"
       ],
       "summary": "Search the Keycloak realm directory for candidate users",
+      "presentation": {}
+    },
+    {
+      "id": "searchPlatformServiceAccountOwnerDirectory",
+      "method": "GET",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/owners/directory"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "required": false,
+          "style": "form",
+          "explode": true,
+          "type": "string",
+          "description": "Case-insensitive literal substring over username and name"
+        }
+      ],
+      "response": {
+        "contentType": "application/json",
+        "itemsPointer": "/items"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "list"
+      ],
+      "summary": "Search the Keycloak realm directory for people to add as owners",
       "presentation": {}
     },
     {
@@ -9753,6 +13062,12 @@
             "name": "name",
             "type": "string",
             "required": false
+          },
+          {
+            "name": "target_bundle",
+            "type": "string",
+            "required": false,
+            "description": "Release bundle to run, \"\u003cbundle\u003e[#\u003ctoken\u003e]\". platform:admin only. The token is ignored for matching and only forces a reapply; \"current\" means the bundle the gateway's controller runs."
           }
         ]
       },
@@ -9953,6 +13268,227 @@
         "update"
       ],
       "summary": "Update an managedCluster",
+      "presentation": {}
+    },
+    {
+      "id": "updatePlatformGatewayPolicy",
+      "method": "PATCH",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_gateway_policies/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "cedar",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "documentation_url",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "enforcement_mode",
+            "type": "string",
+            "required": false,
+            "enum": [
+              "audit",
+              "enforce"
+            ]
+          },
+          {
+            "name": "target",
+            "type": "object",
+            "required": false,
+            "description": "The gateways a policy applies to (PLAT-PGP-01): all gateways, or the listed gateway ids, minus the exclude list. Returned only to platform-policy:admin, fleet:reader, and platform:admin (SEC-RBAC-31)."
+          },
+          {
+            "name": "user_message",
+            "type": "string",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "update"
+      ],
+      "summary": "Update a platform gateway policy, including its enforcement mode",
+      "presentation": {}
+    },
+    {
+      "id": "updatePlatformPolicySettings",
+      "method": "PATCH",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/platform_policy_settings"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "mode",
+            "type": "string",
+            "required": true,
+            "enum": [
+              "audit",
+              "enforce"
+            ]
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "update"
+      ],
+      "summary": "Change the global policy enforcement toggle",
+      "presentation": {}
+    },
+    {
+      "id": "updatePlatformServiceAccount",
+      "method": "PATCH",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/v1/platform_service_accounts/"
+        },
+        {
+          "parameter": "id"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "PlatformServiceAccount ID"
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "contentType": "application/json",
+        "fields": [
+          {
+            "name": "cost_center",
+            "type": "string",
+            "required": false,
+            "description": "An empty string clears the cost center"
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "An empty string clears the description"
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "200"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "update"
+      ],
+      "summary": "Change the name, description or cost center",
       "presentation": {}
     },
     {
@@ -10559,6 +14095,23 @@
       "navigable": true
     },
     {
+      "id": "collection:/api/hypershell/ext/platform_gateway_policies:#/schemas/PlatformGatewayPolicy-\u003eitem:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy:item",
+      "name": "details",
+      "sourceViewId": "collection:/api/hypershell/ext/platform_gateway_policies:#/schemas/PlatformGatewayPolicy",
+      "targetViewId": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy",
+      "sourceOperationId": "listPlatformGatewayPolicies",
+      "targetOperationId": "getPlatformGatewayPolicy",
+      "provenance": "collection-item",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "row-property",
+          "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
       "id": "collection:/api/hypershell/ext/provider_bindings:#/schemas/ProviderBinding-\u003eitem:/api/hypershell/ext/provider_bindings/{id}:#/schemas/ProviderBinding:item",
       "name": "details",
       "sourceViewId": "collection:/api/hypershell/ext/provider_bindings:#/schemas/ProviderBinding",
@@ -10717,6 +14270,23 @@
       "navigable": true
     },
     {
+      "id": "collection:/api/hypershell/v1/platform_service_accounts:#/schemas/PlatformServiceAccount-\u003eitem:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount:item",
+      "name": "details",
+      "sourceViewId": "collection:/api/hypershell/v1/platform_service_accounts:#/schemas/PlatformServiceAccount",
+      "targetViewId": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "sourceOperationId": "listPlatformServiceAccounts",
+      "targetOperationId": "getPlatformServiceAccount",
+      "provenance": "collection-item",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "row-property",
+          "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
       "id": "collection:/api/hypershell/v1/role_bindings:#/schemas/RoleBinding-\u003eitem:/api/hypershell/v1/role_bindings/{id}:#/schemas/RoleBinding:item",
       "name": "details",
       "sourceViewId": "collection:/api/hypershell/v1/role_bindings:#/schemas/RoleBinding",
@@ -10763,6 +14333,40 @@
           "target": "id",
           "sourceKind": "row-property",
           "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy-\u003ecollection:/api/hypershell/ext/platform_gateway_policies/{id}/findings:#/schemas/PolicyAuditFinding:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy",
+      "targetViewId": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/findings:#/schemas/PolicyAuditFinding",
+      "sourceOperationId": "getPlatformGatewayPolicy",
+      "targetOperationId": "listPlatformGatewayPolicyFindings",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy-\u003ecollection:/api/hypershell/ext/platform_gateway_policies/{id}/gateways:#/schemas/PlatformGatewayPolicyGatewayStatus:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/ext/platform_gateway_policies/{id}:#/schemas/PlatformGatewayPolicy",
+      "targetViewId": "collection:/api/hypershell/ext/platform_gateway_policies/{id}/gateways:#/schemas/PlatformGatewayPolicyGatewayStatus",
+      "sourceOperationId": "getPlatformGatewayPolicy",
+      "targetOperationId": "listPlatformGatewayPolicyGateways",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
         }
       ],
       "navigable": true
@@ -10831,6 +14435,57 @@
           "target": "gateway_id",
           "sourceKind": "row-property",
           "source": "id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount-\u003ecollection:/api/hypershell/v1/platform_service_accounts/{id}/gateways:#/schemas/PlatformServiceAccountGateway:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "targetViewId": "collection:/api/hypershell/v1/platform_service_accounts/{id}/gateways:#/schemas/PlatformServiceAccountGateway",
+      "sourceOperationId": "getPlatformServiceAccount",
+      "targetOperationId": "listPlatformServiceAccountGateways",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount-\u003ecollection:/api/hypershell/v1/platform_service_accounts/{id}/owners/directory:#/schemas/GatewayDirectoryUser:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "targetViewId": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners/directory:#/schemas/GatewayDirectoryUser",
+      "sourceOperationId": "getPlatformServiceAccount",
+      "targetOperationId": "searchPlatformServiceAccountOwnerDirectory",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
+        }
+      ],
+      "navigable": true
+    },
+    {
+      "id": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount-\u003ecollection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner:contains",
+      "name": "contains",
+      "sourceViewId": "item:/api/hypershell/v1/platform_service_accounts/{id}:#/schemas/PlatformServiceAccount",
+      "targetViewId": "collection:/api/hypershell/v1/platform_service_accounts/{id}/owners:#/schemas/PlatformServiceAccountOwner",
+      "sourceOperationId": "getPlatformServiceAccount",
+      "targetOperationId": "listPlatformServiceAccountOwners",
+      "provenance": "inferred-path",
+      "bindings": [
+        {
+          "target": "id",
+          "sourceKind": "runtime-expression",
+          "source": "$request.path.id"
         }
       ],
       "navigable": true

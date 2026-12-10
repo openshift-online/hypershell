@@ -91,7 +91,7 @@ The masthead and browser page titles SHALL use HyperShell product branding and t
 
 Resource collections SHALL use a shared PatternFly table pattern with client-side search, sortable data columns, result counts, pagination, responsive row presentation, and explicit empty and no-match states. API-backed pagination and filtering SHALL be used for the gateway collection to support platform:admin users viewing all gateways across the platform. The gateway list SHALL default to 20 items per page and allow selection up to 100 items per page. Selecting an items-per-page value SHALL reset the collection to its first page and request the selected page size from the authoritative data source. The gateway search input SHALL filter by gateway name or ID, be debounced for 300 milliseconds, and cancel in-flight requests when a new search is initiated.
 
-The gateway collection SHALL expose the Created by column as an authoritative sortable column. The console SHALL preserve this sort in URL collection state and request creator username ordering from the API. The API SHALL apply creator ordering before pagination so that each page is part of one globally ordered result set.
+The gateway collection SHALL expose the Created by column as an authoritative sortable column only to users with the `platform:admin` role. The console SHALL preserve this sort in URL collection state and request creator ordering from the API. The API SHALL order by the `created_by` value (a username, or a PlatformServiceAccount name; `platform/data-model.spec.md`, PLAT-DATA-36) before pagination so that each page is part of one globally ordered result set. For platform admins, generic gateway-list search SHALL also match the `created_by` value; the API SHALL apply that search before pagination and return an accurate total.
 
 The gateway collection SHALL default to newest-first ordering. When the user has not chosen a sort, the API SHALL order the complete visible collection by creation time descending, with a stable secondary order by gateway identifier so that equal creation timestamps produce a deterministic order across pages. This default SHALL be applied before pagination so the first page contains the newest accessible gateways overall. A user-chosen sort (such as the Created by column) SHALL override the default while it is active, and clearing it SHALL restore newest-first. The API contract for this default order and its stable tiebreak is defined in WEB-API-01.
 
@@ -100,7 +100,7 @@ The gateway collection SHALL default to newest-first ordering. When the user has
 - GIVEN the gateway collection contains gateways created by different users
 - WHEN the user sorts the Created by column
 - THEN the console SHALL request the corresponding creator sort direction
-- AND the API SHALL order the complete visible gateway collection by creator username before selecting the requested page
+- AND the API SHALL order the complete visible gateway collection by the `created_by` value before selecting the requested page
 - AND the console SHALL preserve the creator sort field and direction in the collection URL
 
 #### Scenario: WEB-ARCH-02.02 -- Gateways default to newest first across pages
@@ -258,7 +258,7 @@ The concrete identity provider, issuer, client registration, scopes, claims mapp
 
 ### Requirement: WEB-AUTH-02 -- Session and CSRF Protection
 
-The browser session SHALL use an opaque, rotating identifier in a `Secure`, `HttpOnly`, host-only, `SameSite` cookie with the narrowest practical path and lifetime. A `__Host-` cookie name SHOULD be used where deployment constraints allow it. Session contents and OAuth tokens SHALL be stored server-side in a production-capable shared store when more than one BFF replica may serve traffic.
+The browser session SHALL use an opaque, rotating identifier in a `Secure`, `HttpOnly`, host-only, `SameSite` cookie with the narrowest practical path and lifetime. A `__Host-` cookie name SHOULD be used where deployment constraints allow it. Session contents and OAuth tokens SHALL be stored server-side in a production-capable store that every BFF replica of the instance shares, so the cookie size does not depend on token size (`platform/oidc-integration.spec.md`, SEC-OIDC-09 and SEC-OIDC-13).
 
 Every state-changing request SHALL require CSRF protection appropriate to the deployment, including origin validation and a server-validated token or equivalent robust mechanism. CORS SHALL default to same-origin only. Login SHALL rotate the session identifier; logout and terminal authentication failure SHALL revoke server-side session state and clear the cookie.
 
@@ -280,8 +280,9 @@ The BFF SHALL use Node.js LTS and Fastify to provide:
 - an authenticated `/api/*` reverse proxy to the HyperShell REST API;
 - the immutable built SPA assets and non-cacheable application document;
 - liveness and readiness endpoints independent of authenticated product routes;
-- security headers, request limits, structured logs, and trace propagation; and
-- explicit 404 behavior for unknown API, asset, and server routes.
+- security headers, request limits, structured logs, and trace propagation;
+- explicit 404 behavior for unknown API, asset, and server routes; and
+- the public docs navigations and web app manifest that need no session (`user-documentation.spec.md` WEB-UDOC-02, `hsctl-browser-terminal.spec.md` WEB-TERM-11), while every `/api/*` request keeps requiring a session.
 
 The proxy SHALL use an allowlisted upstream origin, remove untrusted hop-by-hop and identity headers, set the server-held authorization header, impose timeouts and body limits, preserve safe API status semantics, and cancel upstream work after client disconnect where supported.
 
@@ -337,7 +338,7 @@ Destructive and conflicting changes SHALL follow the interaction and recovery re
 
 The implementation SHALL follow `standards/ui/patternfly.spec.md`. It SHALL use PatternFly 6 packages from a compatible release set and install optional PatternFly packages only when a feature consumes them. CSS Modules MAY fill product-specific layout or presentation gaps using PatternFly semantic tokens and logical properties.
 
-Tailwind, Bootstrap, Material UI, Chakra UI, another general-purpose component system, Sass, and a CSS-in-JS styling system SHALL NOT be introduced. Charts, terminals, editors, and other specialized widgets MAY be added only with a concrete feature, accessibility review, bundle assessment, and documented PatternFly integration.
+Tailwind, Bootstrap, Material UI, Chakra UI, another general-purpose component system, Sass, and a CSS-in-JS styling system SHALL NOT be introduced. Charts, terminals, editors, and other specialized widgets MAY be added only with a concrete feature, accessibility review, bundle assessment, and documented PatternFly integration. The `hsctl` browser terminal (`hsctl-browser-terminal.spec.md` WEB-TERM-12) is admitted on these terms.
 
 **Verification:** Inspect dependencies, imports, rendered class names, tokens, and CSS. Map every custom component to the admission evidence required by the PatternFly standard.
 
@@ -705,7 +706,7 @@ The `Connection` tab SHALL guide the user through two ordered steps using an acc
 
 1. **One-time setup.** The step SHALL present, as a single read-only PatternFly Clipboard Copy value, one combined script of numbered commands run in order: the `openshell gateway add` login command produced from the authorized gateway response, using the same command construction, shell-argument encoding, and missing-value handling required by `WEB-UIEX-03`; a command that downloads the profile file for the provider type used by the provider-create command, followed by the `openshell provider profile import -f <profile>.yaml` command that imports it (a documentation link alone is not sufficient: the combined script SHALL be runnable verbatim without separately locating the file); one `openshell provider create` command for the `google-vertex-ai` provider that reads credentials and configuration from the user's own environment rather than requiring hand-edited secrets; and the command that routes a Claude model through the provider. When required connection values are absent, the step SHALL explain that login is unavailable rather than present an incomplete script. An expandable details disclosure SHALL state that the provider profile's import scope (`--global` or workspace) MUST match the scope used by the provider-create command (or its `--global-profile` flag): a scope mismatch reproduces the "profile not found" error even when the profile has already been imported. An expandable details disclosure SHALL document the Application Default Credentials prerequisite, the environment variables the provider-create command reads, the command that routes a Claude model through the provider, and the sandbox routing caveats, including reaching Vertex through `inference.local` and not setting `CLAUDE_CODE_USE_VERTEX` inside the sandbox. The step SHALL NOT display, request, or persist Google Cloud credentials, service-account keys, project identifiers, or access tokens in the browser.
 
-2. **Create a sandbox.** The step SHALL present an `openshell sandbox create` command that names a sandbox, attaches the provider from the one-time setup step, and launches the agent, as a read-only Clipboard Copy value. The command SHALL NOT set CPU or memory resource values: the gateway's sandbox resource policy assigns requests when the caller omits them (250m CPU / 1Gi memory) and denies requests below that floor, so hardcoded defaults would either duplicate the policy or be rejected once enforcement is on. Resource flags are only needed when the caller asks for more than the policy floor.
+2. **Create a sandbox.** The step SHALL present an `openshell sandbox create` command that names a sandbox, attaches the provider from the one-time setup step, and launches the agent, as a read-only Clipboard Copy value. The command SHALL NOT set CPU or memory resource values, so the gateway applies the platform's fleet default sandbox resources (`platform/platform-gateway-policy.spec.md` PLAT-PGP-08). Those defaults are checked against every enforced platform policy (PLAT-PGP-04), while a hardcoded value could be refused by one.
 
 The `Service accounts` tab SHALL own the gateway-scoped automation identity workflow. It SHALL include the heading, create action, responsive collection, one-time credential handoff, command groups, and lifecycle actions defined in [`openshell-gateway-service-accounts.spec.md`](../platform/openshell-gateway-service-accounts.spec.md).
 
@@ -762,6 +763,16 @@ Every Clipboard Copy control SHALL have a localized accessible name and visible 
 - GIVEN the `Connection` tab renders the one-time setup step
 - WHEN the user reads the combined script in its single Clipboard Copy value
 - THEN a command that downloads the provider profile file SHALL appear before the `openshell provider profile import` command
+
+#### Scenario: WEB-UIEX-05.07 -- Provider Credential Reaches a Containerized CLI
+
+On macOS, `scripts/install-openshell.sh` installs downstream OpenShell builds as a wrapper that runs the CLI in a podman or docker container. The wrapper forwards a fixed set of variables into the container, plus each variable named in `OPENSHELL_FORWARD_ENV` (names separated by spaces or commas). It forwards every variable by name only, so the value never appears in process arguments. The native CLI on Linux ignores `OPENSHELL_FORWARD_ENV`.
+
+- GIVEN the `Connection` tab renders the provider-create command for a provider that reads its credential from the user's environment with `--from-existing`
+- WHEN the user copies the command
+- THEN the command SHALL set `OPENSHELL_FORWARD_ENV` to the name of each credential variable the provider reads (for EnMaaS, `ANTHROPIC_API_KEY`) on the same `openshell provider create` invocation
+- AND the command SHALL NOT place the credential value in `OPENSHELL_FORWARD_ENV` or in any command argument
+- AND the same command SHALL work unchanged with the native CLI and with the macOS wrapper
 
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 
@@ -827,15 +838,17 @@ The runtime container and Kubernetes workload SHALL run as non-root, disallow pr
 
 Content-hashed static assets SHALL use long-lived immutable caching and compression. The application HTML and deployment configuration SHALL not use long-lived caching. Source maps SHALL be uploaded privately to the selected error system or retained as protected build artifacts; they SHALL NOT be publicly served by default.
 
-`VITE_*` variables SHALL be treated as public compile-time constants and SHALL never contain credentials, tokens, private origins, or other secrets. Environment-specific server settings and sensitive configuration SHALL be read and validated by the BFF at runtime. Any browser-visible runtime configuration endpoint SHALL expose only an allowlisted, non-sensitive schema. Build identification is non-sensitive: the runtime configuration allowlist SHALL include the console build version stamped into the image and the API server build version relayed by the BFF from the API metadata endpoint. A missing, unreachable, or malformed version SHALL degrade to an `unknown` placeholder rather than disabling the console or its tracing configuration.
+`VITE_*` variables SHALL be treated as public compile-time constants and SHALL never contain credentials, tokens, private origins, or other secrets. Environment-specific server settings and sensitive configuration SHALL be read and validated by the BFF at runtime. Any browser-visible runtime configuration endpoint SHALL expose only an allowlisted, non-sensitive schema. Build identification is non-sensitive: the runtime configuration allowlist SHALL include the console build version stamped into the image and the API server build version relayed by the BFF from the API metadata endpoint. A missing, unreachable, or malformed version SHALL degrade to an `unknown` placeholder rather than disabling the console or its tracing configuration. The allowlist SHALL also include the optional `hsctl` release download location `hsctl_download_base_url` (`user-documentation.spec.md` WEB-UDOC-08) and the optional cost center lookup page `cost_center_lookup_url` (`platform-service-accounts.spec.md` WEB-PSA-10).
 
-No service worker or offline mutation queue SHALL ship initially. Either feature requires an explicit cache invalidation, privacy, session-transition, update, conflict, and recovery design.
+No service worker or offline mutation queue SHALL ship initially. The public web app manifest (`hsctl-browser-terminal.spec.md` WEB-TERM-11) registers no service worker. Either feature requires an explicit cache invalidation, privacy, session-transition, update, conflict, and recovery design.
 
 **Verification:** Inspect built JavaScript, source maps, cache headers, compressed responses, runtime configuration, and browser caches before and after logout and deployment replacement.
 
 ### Requirement: WEB-SEC-01 -- Browser Security Headers
 
-The BFF SHALL set a reviewed Content Security Policy, frame-ancestor restriction, MIME sniffing protection, referrer policy, permissions policy, and HSTS where TLS deployment permits it. CSP SHALL begin in report-only mode while third-party and framework behavior is inventoried, then become enforcing before production release. Unsafe script execution and unbounded third-party origins SHALL NOT be accepted as permanent defaults.
+The BFF SHALL set a reviewed Content Security Policy, frame-ancestor restriction, MIME sniffing protection, referrer policy, permissions policy, and HSTS where TLS deployment permits it. CSP SHALL begin in report-only mode while third-party and framework behavior is inventoried, then become enforcing before production release. Unsafe script execution and unbounded third-party origins SHALL NOT be accepted as permanent defaults. The SPA document CSP SHALL include `worker-src 'self'` and `manifest-src 'self'` and SHALL NOT allow WebAssembly compilation; only the `hsctl` terminal worker script response SHALL allow `'wasm-unsafe-eval'` (`hsctl-browser-terminal.spec.md` WEB-TERM-10). No CSP SHALL allow `'unsafe-eval'`.
+
+Inline styles are a reviewed exception: `style-src` and `style-src-attr` SHALL allow `'unsafe-inline'` and SHALL NOT list style hashes (browsers ignore `'unsafe-inline'` when a hash is present). The PatternFly code editor (UIS-PFLY-11) embeds Monaco, which positions view lines with `style` attributes and injects syntax token colours as a runtime `<style>` element with no nonce support. Under a hash-only style policy the editor stacks every line at the top and shows no syntax highlighting. `script-src` SHALL stay hash-only.
 
 User- or API-provided text SHALL render as text by default. Raw HTML rendering requires sanitization, a documented need, and adversarial tests. URLs, redirects, downloads, and external links SHALL use allowlisted schemes and destinations appropriate to their purpose.
 

@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/audit"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/registry"
@@ -34,6 +36,7 @@ func NewServiceLocator(env *environments.Env) ServiceLocator {
 				gateways.Service(&env.Services),
 				roleBindings.Service(&env.Services),
 				provisioner,
+				defaultWorkspaceBootstrap.ServiceFrom(&env.Services),
 				db.NewAdvisoryLockFactory(env.Database.SessionFactory),
 			)
 			if provisioner != nil && provisioner.Configured() {
@@ -59,6 +62,9 @@ func ServiceFrom(s *environments.Services) Service {
 }
 
 func init() {
+	// Service accounts are sensitive, so record reads as well as writes (SEC-AUD-03).
+	audit.RecordReads("service_accounts")
+
 	registry.RegisterService("OpenShellGatewayServiceAccounts", func(env interface{}) interface{} {
 		return NewServiceLocator(env.(*environments.Env))
 	})

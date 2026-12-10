@@ -58,6 +58,21 @@ while the controller continues startup and independent reconciliation.
 
 cert-manager handles TLS certificate lifecycle. The certgen job handles JWT key generation (`signing.pem`, `public.pem`, `kid` in `openshell-gateway-jwt-keys`). Both run: cert-manager creates TLS secrets, then certgen checks if they exist (skipping TLS) and only creates JWT keys.
 
+**Certgen does not rotate key material on upgrade or restart.** Checked in the pinned gateway image, `OPENSHELL_TAG` `v0.1.8-rhaiv.0` (`crates/openshell-server/src/certgen.rs`: `decide_k8s`, `decide_local`, and the skip branch in `run_kubernetes`). Every mode reads its target Secrets first:
+
+- all present: logs `PKI secrets already exist, skipping` and writes nothing, so the sandbox JWT signing key and the TLS material are byte-identical before and after the hook;
+- none present: generates and writes all of them;
+- the JWT Secret missing while TLS exists: generates only the signing key;
+- any other mix: fails the hook and names the three Secrets an operator must delete, and the Helm upgrade does not proceed until they do.
+
+Running the pinned image twice against the same directory leaves every file's sha256 unchanged, `signing.pem` and `kid` included.
+
+Consequences for operators:
+
+- A Helm upgrade or pod restart is safe for running sandboxes: the gateway re-reads the same signing key, so the tokens it already minted keep validating. An upgrade still replaces the gateway pod, and a SAN change still rotates TLS (OSG-TLS-02.01); neither of those is certgen rotating key material.
+- Deleting the sandbox JWT signing Secret, or leaving a partial secret set, is the destructive action: the next certgen run mints new material and every running sandbox token stops validating.
+- `charts/patches/0003-certgen-idempotency-note.patch` repeats this next to the hook, and `charts/openshell/tests/certgen_idempotency_test.yaml` pins the half the chart can hold: the hook's Role grants only `get` and `create` on Secrets, so it cannot rewrite existing key material. Re-check this paragraph, and the note, whenever `OPENSHELL_TAG` moves.
+
 ---
 
 ### Requirement: OSG-TLS-02 -- SAN Management and Cert Rotation
@@ -122,15 +137,17 @@ Every gateway uses OIDC, so it needs to reach the identity provider's OIDC disco
 - GIVEN a ConfigMap named `gateway-trusted-ca` exists in the HyperShell namespace
 - AND the ConfigMap has a `ca-bundle.crt` key containing PEM-encoded CA certificates
 - WHEN the GatewayReconciler reconciles a gateway in a tenant namespace
-- THEN it SHALL copy the ConfigMap to the tenant namespace (create-or-update)
-- AND it SHALL mount `ca-bundle.crt` at `/etc/pki/tls/certs/ca-bundle.crt` (read-only, subPath)
-- AND it SHALL add `SSL_CERT_FILE=/etc/pki/tls/certs/ca-bundle.crt` to the gateway container
+- THEN it SHALL copy the ConfigMap to the tenant namespace (create-or-update), adding a `ca.crt` key with the same content when the source has only `ca-bundle.crt`
+- AND it SHALL pass the copy to the chart as `server.oidc.caConfigMapName`
+- AND the rendered gateway SHALL mount the ConfigMap read-only at `/etc/openshell-tls/oidc-ca`
+- AND the rendered `gateway.toml` SHALL set `[openshell.gateway.oidc] ca_bundle = "/etc/openshell-tls/oidc-ca/ca.crt"`
+- AND the CA SHALL apply only to the gateway's OIDC discovery and JWKS requests, not to its other outbound TLS (upstream #3673, gateway 0.1.9 and later; no process-wide `SSL_CERT_FILE` is set)
 
 #### Scenario: OSG-TLS-03.02 -- Trusted CA ConfigMap absent
 
 - GIVEN no ConfigMap named `gateway-trusted-ca` exists in the HyperShell namespace
 - WHEN the GatewayReconciler reconciles a gateway
-- THEN it SHALL NOT add any CA volume or `SSL_CERT_FILE` env var
+- THEN it SHALL NOT add any OIDC CA volume or `ca_bundle` setting
 - AND the gateway SHALL use its built-in trust store
 
 ---

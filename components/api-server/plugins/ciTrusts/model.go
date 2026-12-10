@@ -1,6 +1,7 @@
 package ciTrusts
 
 import (
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"gorm.io/gorm"
 )
@@ -26,7 +27,9 @@ type CITrust struct {
 	SubjectRef          *string `json:"subject_ref"`
 	SubjectEnvironment  *string `json:"subject_environment"`
 	SubjectRefProtected *bool   `json:"subject_ref_protected"`
-	Role                string  `json:"role"`
+	// SubjectWorkflowRef matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
+	SubjectWorkflowRef *string `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
+	Role               string  `json:"role"`
 	// RepositoryID is the ownership mark set by the control-plane declarative
 	// import reconciler (SEC-RBAC-26, PLAT-DATA-25). It is NULL for a CITrust
 	// created directly over REST or hsctl apply, and carries the owning
@@ -51,6 +54,7 @@ type CITrustPatchRequest struct {
 	SubjectRef          *string `json:"subject_ref"`
 	SubjectEnvironment  *string `json:"subject_environment"`
 	SubjectRefProtected *bool   `json:"subject_ref_protected"`
+	SubjectWorkflowRef  *string `json:"subject_workflow_ref"`
 	Role                *string `json:"role"`
 }
 
@@ -73,4 +77,18 @@ func (d *CITrust) BeforeCreate(tx *gorm.DB) error {
 // same shape for pre-existing rows so new and old rows resolve identically.
 func DeriveName(ciProviderID, gatewayID, role string) string {
 	return ciProviderID + "/" + gatewayID + "/" + role
+}
+
+// Subject returns the forge-discriminated claim matcher the trust declares
+// (PLAT-DATA-25), for validation against the CIProvider forge and for claim
+// matching.
+func (d *CITrust) Subject() cisubject.Subject {
+	return cisubject.Subject{
+		Repository:   d.SubjectRepository,
+		ProjectPath:  d.SubjectProjectPath,
+		Ref:          d.SubjectRef,
+		Environment:  d.SubjectEnvironment,
+		WorkflowRef:  d.SubjectWorkflowRef,
+		RefProtected: d.SubjectRefProtected,
+	}
 }

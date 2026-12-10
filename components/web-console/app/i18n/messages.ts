@@ -12,6 +12,12 @@ export const messages = defineMessages({
     description:
       "Web console build version shown in the identity menu. The version is the source commit the console image was built from.",
   },
+  consoleBuildTime: {
+    id: "app.version.consoleBuildTime",
+    defaultMessage: "Console built: {buildTime}",
+    description:
+      "Web console build time shown in the identity menu. The build time is when the console image was built.",
+  },
   apiVersion: {
     id: "app.version.api",
     defaultMessage: "API build: {version}",
@@ -78,6 +84,25 @@ export const messages = defineMessages({
     id: "app.session.loading.ariaLabel",
     defaultMessage: "Loading session",
     description: "Accessible label for the session loading spinner.",
+  },
+  sessionUnavailableBody: {
+    id: "app.session.unavailable.body",
+    defaultMessage:
+      "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",
+    description:
+      "Recovery guidance shown when the BFF session store is temporarily unavailable.",
+  },
+  sessionUnavailableRetry: {
+    id: "app.session.unavailable.retry",
+    defaultMessage: "Retry",
+    description:
+      "Button that re-reads the browser session while the session store is unavailable.",
+  },
+  sessionUnavailableTitle: {
+    id: "app.session.unavailable.title",
+    defaultMessage: "Service temporarily unavailable",
+    description:
+      "Heading shown when the BFF session store is temporarily unavailable.",
   },
   errorBody: {
     id: "app.error.body",
@@ -392,6 +417,17 @@ export const messages = defineMessages({
     id: "app.nav.toggle.ariaLabel",
     defaultMessage: "Toggle navigation",
     description: "Accessible label for the navigation toggle button.",
+  },
+  documentation: {
+    id: "app.nav.documentation",
+    defaultMessage: "Documentation",
+    description: "Primary navigation link to the docs section",
+  },
+  signIn: {
+    id: "app.masthead.signIn",
+    defaultMessage: "Sign in",
+    description:
+      "Masthead action shown in place of the user identity for a signed-out reader",
   },
   overview: {
     id: "app.nav.overview",

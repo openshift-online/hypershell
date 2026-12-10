@@ -51,5 +51,16 @@ func fromServiceError(serr *trexerrors.ServiceError) *APIError {
 	if status == 0 {
 		status = http.StatusInternalServerError
 	}
-	return &APIError{Status: status, Code: fmt.Sprintf("role-binding-%v", serr.Code), Message: serr.Reason}
+	return &APIError{Status: status, Code: fmt.Sprintf("role-binding-%v", serr.Code), Message: serr.PublicReason()}
+}
+
+func fromGatewayServiceError(serr *trexerrors.ServiceError) *APIError {
+	if serr == nil {
+		return nil
+	}
+	status := serr.HttpCode
+	if status == 0 {
+		status = http.StatusInternalServerError
+	}
+	return &APIError{Status: status, Code: fmt.Sprintf("gateway-%v", serr.Code), Message: serr.PublicReason()}
 }

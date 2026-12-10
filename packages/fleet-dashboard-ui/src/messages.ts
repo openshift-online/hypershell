@@ -73,7 +73,7 @@ export const messages = defineMessages({
   },
   appTitle: {
     id: "fleet.app.title",
-    defaultMessage: "HyperShell Operational Status",
+    defaultMessage: "HyperShell Fleet Dashboard",
     description: "Dashboard page and masthead title.",
   },
   bundleNoPrs: {
@@ -295,9 +295,9 @@ export const messages = defineMessages({
   },
   e2eAttemptCount: {
     id: "fleet.e2e.attemptCount",
-    defaultMessage: "{count, plural, one {# attempt} other {# attempts}}",
+    defaultMessage: "{count, plural, one {# run} other {# runs}}",
     description:
-      "Badge showing how many total attempts exist for a grouped revision row.",
+      "Badge showing how many total attempts exist for a grouped bundle row.",
   },
   e2eAttemptLatest: {
     id: "fleet.e2eAttemptLatest",
@@ -305,17 +305,11 @@ export const messages = defineMessages({
     description:
       "Attempt selector option in the gate execution panel that follows the current (live) run instead of a pinned historical attempt.",
   },
-  e2eAttemptMostRecent: {
-    id: "fleet.e2e.attemptMostRecent",
-    defaultMessage: "Most Recent",
-    description:
-      "Label shown for the latest attempt row in the recent-runs table.",
-  },
   e2eAttemptNumber: {
     id: "fleet.e2e.attemptNumber",
-    defaultMessage: "Attempt {number}",
+    defaultMessage: "Run {number}",
     description:
-      "1-based chronological attempt label shown for older attempts in the recent-runs table.",
+      "1-based chronological run label shown inside an expanded bundle group.",
   },
   e2eAttemptOption: {
     id: "fleet.e2eAttemptOption",
@@ -335,15 +329,21 @@ export const messages = defineMessages({
   e2eAttemptsToggle: {
     id: "fleet.e2e.attemptsToggle",
     defaultMessage:
-      "{expanded, select, true {Hide earlier attempts} other {Show {count, plural, one {# earlier attempt} other {# earlier attempts}}}}",
+      "{expanded, select, true {Hide {count, plural, one {run} other {runs}}} other {Show {count, plural, one {# run} other {# runs}}}}",
     description:
-      "Accessible label for the expand toggle on a grouped run row with multiple attempts.",
+      "Accessible label for the expand toggle on a bundle summary row.",
   },
   e2eBackendUnavailable: {
     id: "fleet.e2e.backendUnavailable",
     defaultMessage: "Run details are unavailable right now.",
     description:
       "Degraded state shown when the e2e backend (Loki source) cannot be reached.",
+  },
+  e2eBundleDuration: {
+    id: "fleet.e2e.bundleDuration",
+    defaultMessage: "{duration} total",
+    description:
+      "Bundle history duration summed across all runs. Duration includes units.",
   },
   e2eBundleUnknown: {
     id: "fleet.e2eBundleUnknown",
@@ -357,7 +357,7 @@ export const messages = defineMessages({
   },
   e2eColumnAttempt: {
     id: "fleet.e2e.column.attempt",
-    defaultMessage: "Attempt",
+    defaultMessage: "Attempts",
     description: "Recent-runs table column header for the run attempt id.",
   },
   e2eColumnBundle: {
@@ -650,6 +650,12 @@ export const messages = defineMessages({
     description:
       "Marker for a pre-reporting run with logs but no structured step events (not a stepless pass).",
   },
+  e2ePartialBundleDuration: {
+    id: "fleet.e2e.partialBundleDuration",
+    defaultMessage: "{duration} (partial total)",
+    description:
+      "Bundle history duration when some runs have unavailable durations. Duration includes units.",
+  },
   e2ePause: {
     id: "fleet.e2e.pause",
     defaultMessage: "Pause",
@@ -851,6 +857,24 @@ export const messages = defineMessages({
     id: "fleet.map.freight.deployed",
     defaultMessage: "{count, plural, one {# deployment} other {# deployments}}",
     description: "Count of instances currently running a release bundle.",
+  },
+  freightDeployedBundle: {
+    id: "fleet.map.freight.deployedBundle",
+    defaultMessage:
+      "{version} {alias}: {count, plural, one {# deployment} other {# deployments}}",
+    description:
+      "Accessible name and tooltip of a deployed bundle in the masthead: version, identiname and how many instances run it.",
+  },
+  freightDeployedBundles: {
+    id: "fleet.map.freight.deployedBundles",
+    defaultMessage: "Deployed release bundles",
+    description: "Accessible label for the deployed bundles in the masthead.",
+  },
+  freightToggle: {
+    id: "fleet.map.freight.toggle",
+    defaultMessage: "Release bundles",
+    description:
+      "Button in the masthead that shows or hides the release bundles bar.",
   },
   freshnessAging: {
     id: "fleet.freshness.aging",
@@ -1071,6 +1095,12 @@ export const messages = defineMessages({
     description:
       "Label on the diamond at the head of the promotion spine, where a change enters the flow.",
   },
+  mapClusterGroup: {
+    id: "fleet.map.clusterGroup",
+    defaultMessage: "Physical cluster {cluster}: {nodes}",
+    description:
+      "Accessible name of the Fleet Map container grouping nodes that run on one physical cluster. {cluster} is the cluster name; {nodes} lists the grouped node names.",
+  },
   mapFit: {
     id: "fleet.map.control.fit",
     defaultMessage: "Fit to view",
@@ -1087,6 +1117,12 @@ export const messages = defineMessages({
     id: "fleet.map.region",
     defaultMessage: "Promotion topology map",
     description: "Accessible label for the interactive map canvas region.",
+  },
+  mapSharedCluster: {
+    id: "fleet.map.sharedCluster",
+    defaultMessage: "shared cluster",
+    description:
+      "Label on the Fleet Map container that groups nodes running on one physical cluster, used when the server reports no cluster name.",
   },
   mapZoomIn: {
     id: "fleet.map.control.zoomIn",
@@ -1241,6 +1277,12 @@ export const messages = defineMessages({
     defaultMessage: "{prs, plural, one {# PR} other {# PRs}}",
     description:
       "Pull-request count part of a release bundle row's compact summary.",
+  },
+  sdlcBundleSameAs: {
+    id: "fleet.sdlc.bundle.sameAs",
+    defaultMessage: "Same as {bundle} - no new code",
+    description:
+      "Under a release bundle row's summary: the bundle is a re-cut of the named bundle, with the same component revisions.",
   },
   sdlcBundleSummary: {
     id: "fleet.sdlc.bundle.summary",
@@ -1740,5 +1782,17 @@ export const messages = defineMessages({
     id: "fleet.value.none",
     defaultMessage: "-",
     description: "Placeholder shown for a missing value.",
+  },
+  versionTooltip: {
+    id: "fleet.version.tooltip",
+    defaultMessage: "Dashboard commit {version}",
+    description:
+      "Tooltip of the dashboard version next to the page title: the full source commit SHA.",
+  },
+  versionTooltipBuilt: {
+    id: "fleet.version.tooltipBuilt",
+    defaultMessage: "Dashboard commit {version}, built {buildTime}",
+    description:
+      "Tooltip of the dashboard version next to the page title: the full source commit SHA and the full compile time.",
   },
 });

@@ -17,11 +17,12 @@ type handler struct{ service Service }
 func NewHandler(service Service) *handler { return &handler{service: service} }
 
 type createRequest struct {
-	Name           string     `json:"name"`
-	Description    *string    `json:"description"`
-	CredentialType string     `json:"credential_type"`
-	Role           string     `json:"role"`
-	ExpiresAt      *time.Time `json:"expires_at"`
+	Name                          string     `json:"name"`
+	Description                   *string    `json:"description"`
+	CredentialType                string     `json:"credential_type"`
+	Role                          string     `json:"role"`
+	ExpiresAt                     *time.Time `json:"expires_at"`
+	SkipDefaultWorkspaceBootstrap bool       `json:"skip_default_workspace_bootstrap"`
 }
 
 type updateRoleRequest struct {
@@ -30,6 +31,12 @@ type updateRoleRequest struct {
 }
 
 func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
+	// A PlatformServiceAccount may not create another service account of
+	// either kind (PLAT-PSA-11).
+	if rbac.CallerIsPlatformServiceAccount(r) {
+		writeProblem(w, &APIError{Status: http.StatusForbidden, Code: "service_account_cannot_create_service_accounts", Message: "A service account cannot create service accounts"})
+		return
+	}
 	var request createRequest
 	if err := decodeStrictJSON(r, &request); err != nil {
 		writeProblem(w, validationProblem("The request body is not valid JSON or contains an unknown field"))
@@ -53,12 +60,16 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vars := mux.Vars(r)
-	items, total, access, problem := h.service.List(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()), options)
+	items, total, access, visibility, problem := h.service.List(r.Context(), vars["gateway_id"], rbac.GetUserIDFromContext(r.Context()), options)
 	if problem != nil {
 		writeProblem(w, problem)
 		return
 	}
-	response := listResponse{Page: options.Page, Size: options.Size, Total: total, Capabilities: presentCapabilities(access), Items: make([]listItemResponse, 0, len(items))}
+	response := listResponse{
+		Page: options.Page, Size: options.Size, Total: total,
+		WorkspaceVisibility: presentWorkspaceVisibility(visibility),
+		Capabilities:        presentCapabilities(access), Items: make([]listItemResponse, 0, len(items)),
+	}
 	for i := range items {
 		response.Items = append(response.Items, presentItem(&items[i]))
 	}

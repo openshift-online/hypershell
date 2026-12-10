@@ -70,7 +70,8 @@ func init() {
 	// HTTP: the outer handler creates the server span and extracts inbound W3C
 	// trace context; the in-router middleware renames the span to a templated
 	// route and records the operation id (see http.go).
-	pkgserver.RegisterPreAuthMiddleware(otelHTTPHandler)
+	// HYPERSHELL_SYNTHETIC_CLIENT_IDS is read once here, at startup (OBS-SLI-11).
+	pkgserver.RegisterPreAuthMiddleware(newOTelHTTPHandler(loadSyntheticClients()))
 	// Route tagging runs on every declared route (pkg/routes), inside the
 	// router where mux.CurrentRoute holds the templated path.
 	routes.RegisterMiddleware(routeTagMiddleware)
@@ -150,6 +151,20 @@ func setupOTel(ctx context.Context) (func(context.Context) error, error) {
 		mp := sdkmetric.NewMeterProvider(
 			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter)),
 			sdkmetric.WithResource(res),
+			// OBS-SLI-07: register explicit, SLO-aligned bucket boundaries for the
+			// http.server.request.duration histogram otelhttp emits (semconv name).
+			// The boundaries include 0.5 and 2 seconds exactly so the fraction of
+			// reads under 500 ms and writes under 2 s is computable from a bucket
+			// edge without interpolation. These buckets are owned by HyperShell
+			// code, unlike the upstream framework's api_inbound_request_duration.
+			sdkmetric.WithView(sdkmetric.NewView(
+				sdkmetric.Instrument{Name: httpServerRequestDurationName},
+				sdkmetric.Stream{
+					Aggregation: sdkmetric.AggregationExplicitBucketHistogram{
+						Boundaries: httpLatencySLOBoundaries(),
+					},
+				},
+			)),
 		)
 		otel.SetMeterProvider(mp)
 		shutdowns = append(shutdowns, mp.Shutdown)

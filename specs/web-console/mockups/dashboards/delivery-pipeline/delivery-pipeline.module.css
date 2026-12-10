@@ -1,0 +1,63 @@
+/* patternfly-gap: specs/platform/fleet-dashboard-delivery-pipeline.spec.md - sideways-scrolling change strip (FLT-DLV-03), selected panel outline (FLT-DLV-14), time and identicon treatments (FLT-DLV-24), and refresh spin (FLT-DLV-01.03) */
+
+/* Changes on main (FLT-DLV-03): change panels side by side, newest first.
+   Only the strip scrolls sideways; the page does not. */
+.strip {
+  display: flex;
+  gap: var(--pf-t--global--spacer--md);
+  margin: 0;
+  padding: 0 0 var(--pf-t--global--spacer--sm);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+
+.strip:focus-visible {
+  outline: var(--pf-t--global--border--width--strong) solid
+    var(--pf-t--global--border--color--clicked);
+}
+
+.panel {
+  flex: 0 0 min(24rem, calc(100vw - 4rem));
+  scroll-snap-align: start;
+  border-radius: var(--pf-t--global--border--radius--medium);
+}
+
+/* FLT-DLV-14: the panel the `change` parameter selects. */
+.panel[data-selected="true"] {
+  outline: var(--pf-t--global--border--width--strong) solid
+    var(--pf-t--global--border--color--clicked);
+}
+
+/* FLT-DLV-24: a time that reveals its full date and time. */
+.time {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
+}
+
+/* FLT-DLV-24: a bundle's Initials identicon next to its alias. */
+.identicon {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-end: var(--pf-t--global--spacer--xs);
+  border-radius: var(--pf-t--global--border--radius--small);
+}
+
+/* FLT-DLV-01.03: the refresh icon turns while the plane is read. */
+.refreshSpin {
+  animation: refresh-spin 0.9s linear infinite;
+}
+
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refreshSpin {
+    animation: none;
+  }
+}

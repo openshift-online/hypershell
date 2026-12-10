@@ -568,7 +568,13 @@ For each registered `Repository` the control plane SHALL:
    the default platform GitHub App credential.
    The reconciler SHALL fetch only that subtree, NOT the whole repository, and
    SHALL NOT perform a git clone or checkout, SHALL NOT create a working directory,
-   and SHALL NOT use any persistent disk or PVC.
+   and SHALL NOT use any persistent disk or PVC. For `PlatformServiceAccount`
+   declarations the reconciler SHALL also read the default branch that the forge
+   reports, and SHALL import them only when the subtree is the `.hypershell` root of
+   that branch ([`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+   PLAT-PSA-27, refusal 7). It SHALL read the forge default branch on each pass of a
+   `Repository` that owns an imported account or whose content declares one, also
+   when the conditional fetch finds no change on the branch it reads.
 3. Render that subtree IN MEMORY using the shared kustomize library: the exported
    `Build` of the `pkg/kustomize` package that lives in `components/cli` and is
    consumed by exactly two callers, `hsctl` and the control plane's
@@ -593,8 +599,8 @@ created directly through the REST API or `hsctl apply`.
 control-plane path that writes HyperShell API desired-state resources. Outside it
 the control plane remains a reader of desired state: it writes back only derived
 resource `status` and realizes gateway-side objects through OpenShell's existing provisioning API.
-The `RepositoryReconciler` SHALL write ONLY ext resources owned by the originating
-`Repository`, SHALL perform only create / update / prune on those Repository-owned
+The `RepositoryReconciler` SHALL write ONLY ext resources and PlatformServiceAccounts
+owned by the originating `Repository`, SHALL perform only create / update / prune on those Repository-owned
 resources, and SHALL mark each written resource with its owning `Repository`. This
 resolves the apparent conflict with the "control plane is a reader of desired
 state" principle: the principle holds everywhere except this one named,
@@ -614,6 +620,22 @@ repository owner" without a human identity; the writer SHALL NOT import a `CITru
 onto a `Gateway` the `Repository` does not own. This tenancy-via-ownership rule is
 specified canonically in [`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
 (SEC-RBAC-26) and [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md) (PLAT-CITR-10).
+`PlatformServiceAccount` is written through `PlatformServiceAccountService` on the same
+`Repository`-scoped terms, with an ADDITIONAL gate: the import is the only writer of
+federated credentials, every federated credential trusts only the reconciled
+`Repository`'s own repository, the account has no client secret, its owners are the
+users its manifest lists in `spec.owners`, and the import never adopts an account it
+did not create
+([`security/rbac-enforcement.spec.md`](../../security/rbac-enforcement.spec.md)
+SEC-RBAC-38, [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md)
+PLAT-PSA-27 and PLAT-PSA-28). When the API server refuses a write, the writer SHALL
+report the `ErrorInfo` reason of the refusal (PLAT-PSA-28) for that account on the
+`Repository` `status`. The writer SHALL resolve each federated credential's `provider` to the
+`CIProvider` of that `name`, and SHALL refuse the account when it does not resolve. The
+writer SHALL write a `PlatformServiceAccount` only from the `.hypershell` root of the
+forge-reported default branch, whatever the `Repository`'s `default_branch` and
+`import_path` say, and SHALL write each refusal reason to the `Repository` `status`
+(PLAT-PSA-27).
 The remaining importable Kinds, `Gateway` and `AgentRuntime`
 (see the canonical importable-Kinds list in
 [`data-model.spec.md`](./data-model.spec.md)), are cluster-assigned: their gRPC
@@ -632,7 +654,7 @@ point read is fleet-wide (it resolves any gateway by id across clusters, canonic
 [`security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md)
 SEC-RBAC-09 and [`managed-cluster-registration.spec.md`](./managed-cluster-registration.spec.md)
 PLAT-CLUS-11); gateway writes stay own-cluster.
-The `RepositoryReconciler` upserts and prunes all eight importable Kinds under the same
+The `RepositoryReconciler` upserts and prunes all nine importable Kinds under the same
 `Repository`-scoped ownership mark.
 `Repository` is NOT on the import-write path. The `RepositoryReconciler` reconciles
 the `Repository` Kind but SHALL NEVER upsert `Repository` resources discovered in an
@@ -768,7 +790,10 @@ The import writer SHALL:
 - On CREATE, supply EXACTLY ONE of `cluster_id` (pinned) or `placement` (late-bound):
   a rendered spec that declares a `cluster_id` sends that `cluster_id` and no
   `placement`; a rendered spec that declares a `placement` and no `cluster_id` sends
-  that `placement` and an empty `cluster_id`.
+  that `placement` and an empty `cluster_id`. The API server SHALL reject an
+  import create that pins by `cluster_id` or requires a `managed-cluster/` or
+  `purpose/` label (SEC-RBAC-34.04), so a manifest SHOULD declare a capability
+  `placement` selector.
 - Treat a late-bound Gateway's server-assigned `cluster_id` as NOT drift. The API
   server resolves a late-bound Gateway's placement and assigns a `cluster_id`
   server-side, and that assigned value is not carried by the rendered manifest. For a
@@ -1379,6 +1404,113 @@ The control plane SHALL continuously reconcile the `phase` and `status` fields o
 - WHEN its desired spec changes and the API server advances `generation`
 - THEN the control plane SHALL re-apply the gateway manifests despite the `Running` phase
 - AND set `observed_generation` to the applied `generation` upon success
+
+---
+
+### Requirement: CTRL-CORE-22 -- Policy Bundle Reconcile and Event Ingest
+
+The control plane SHALL distribute platform gateway policies to the interceptor
+sidecars and ingest their audit events, implementing the enforcement architecture of
+[`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md) (PLAT-PGP-12,
+PLAT-PGP-15). It SHALL:
+
+- Watch `PlatformGatewayPolicy` records and the `PlatformPolicySettings` singleton on
+  the existing gRPC watch stream (CTRL-CORE-02) and resync them periodically, as it
+  does for CI kinds (CTRL-CORE-20, CTRL-CORE-21).
+- Take the fleet sandbox defaults only from `PlatformPolicySettings` (PLAT-PGP-08):
+  validate bundles against them and pass them to every interceptor sidecar as
+  environment variables. The controller SHALL have no defaults configuration of its
+  own and SHALL use no built-in fallback: until settings with defaults are received
+  it SHALL write no bundle and render no sidecar, and the gateway reconcile SHALL
+  retry, so protected RPCs fail closed (PLAT-PGP-12).
+- Roll gateways on a fleet-defaults change (PLAT-PGP-08): record the defaults hash
+  in each bundle and on the gateway pod template annotation
+  `hypershell.redhat.io/policy-defaults-hash`; when the received hash changes,
+  re-enqueue every known gateway through the existing gateway reconcile queue,
+  whose worker count bounds concurrent upgrades. A converged gateway whose rendered
+  hash differs from the current one SHALL pass the generation gate as drift, as a
+  destination-trust change does, and be re-rendered; a matching hash SHALL leave it
+  untouched.
+- Before the Helm install or upgrade of a gateway with the interceptor, and after
+  its namespace and the sidecar's bundle-reader Role exist, write that gateway's
+  current bundle with update-or-create, using the same build and write code as the
+  periodic bundle reconcile (PLAT-PGP-12.03). When the bundle cannot be built (for
+  example the settings carry no fleet defaults), the gateway reconcile SHALL fail
+  and retry rather than deploy a sidecar that would fail closed.
+- Build a per-gateway **policy bundle** (revision hash, Cedar schema version, an
+  enforced set and an audit-only set with effective modes resolved, `@id`
+  attribution, and per-policy `userMessage` and `documentationUrl`) and write it to
+  a ConfigMap (for example `hypershell-policy-bundle`) in the gateway namespace with
+  update-or-create, labeled with the gateway id and the bundle schema version. This
+  write does not go through Helm, so the gateway reconciler's convergence gate
+  (CTRL-CORE-13) does not apply and a policy change does not restart the gateway.
+- Write each managed gateway's sidecar-applied bundle revision and policy
+  condition (`Applied`, `Pending`, `Unsupported`) as that gateway's rollout entry
+  (PLAT-PGP-22) through the status-only write-back (mirroring CTRL-CORE-13 and
+  SEC-RBAC-27). Each entry SHALL carry the true total count of non-compliant
+  running sandboxes in its own field and a sorted sample of at most 20 of their
+  names (PLAT-PGP-16); a change in the count alone is a change of the entry. The
+  watched policy carries no rollout entries, so the control plane
+  SHALL remember the entries it wrote and SHALL send an entry only when it differs
+  from the entry it last wrote; after a restart it MAY send every entry once. It
+  SHALL send at most 100 entries in one request and SHALL write entries only for
+  gateways it manages. The api-server removes the entries of a deleted gateway and
+  of a gateway that the policy no longer targets (PLAT-PGP-22, GTW-DEL-11).
+- Host the in-cluster gRPC endpoint `ReportPolicyEvents`: it SHALL verify the
+  reporting sidecar's projected service-account token with `TokenReview`, reject an
+  event whose token namespace does not belong to the reporting gateway, and forward
+  accepted events to the api-server under the control plane's own registered identity
+  (SEC-RBAC-32). Events carry a sidecar-generated id, so a retry is idempotent.
+- Run the interceptor sidecar with the controller's own image digest, read from its
+  own Pod status, so the sidecar and the controller always run the same build
+  (PLAT-PGP-09).
+
+Reconcile SHALL be idempotent and re-entrant per the reconciliation contract
+(STD-RCON-02): a repeated reconcile of unchanged policies SHALL converge to the same
+ConfigMap without a spurious revision bump.
+
+#### Scenario: CTRL-CORE-22.01 -- Bundle Written Without a Helm Roll
+
+- GIVEN a change to a `PlatformGatewayPolicy` targeting a gateway
+- WHEN the control plane reconciles it
+- THEN it SHALL write a new bundle revision to the gateway-namespace ConfigMap with update-or-create
+- AND it SHALL NOT trigger a Helm upgrade or a gateway restart
+
+#### Scenario: CTRL-CORE-22.02 -- Event Ingest Is Namespace-Checked and Idempotent
+
+- GIVEN a sidecar reports a policy audit event with a projected service-account token
+- WHEN the control plane receives it
+- THEN it SHALL verify the token with `TokenReview` and reject an event whose namespace does not belong to the reporting gateway
+- AND it SHALL forward an accepted event under its registered identity, storing one row per sidecar-generated id on retry
+
+#### Scenario: CTRL-CORE-22.03 -- Applied Revision Copied Into Status
+
+- GIVEN a sidecar has applied a bundle revision
+- WHEN the control plane observes the applied revision
+- THEN it SHALL write the revision and condition as the gateway's rollout entry through the status-only write-back
+- AND an unchanged entry SHALL NOT be sent again
+
+#### Scenario: CTRL-CORE-22.04 -- Defaults Come From Settings, Never From a Fallback
+
+- GIVEN `PlatformPolicySettings` carrying fleet defaults with CPU request `700m`
+- WHEN the control plane builds a bundle and renders a gateway's interceptor sidecar
+- THEN the bundle SHALL be validated against `700m` and the sidecar environment SHALL carry `700m`
+- AND when the settings carry no defaults it SHALL write no bundle and render no sidecar
+
+#### Scenario: CTRL-CORE-22.05 -- A Defaults Hash Change Is Drift Past the Generation Gate
+
+- GIVEN converged gateways, one `Running`, rendered with the defaults hash of `500m`, and a deleted gateway
+- WHEN the received settings change the accepted defaults to `700m`
+- THEN the control plane SHALL re-enqueue every live gateway once, not the deleted one, through the gateway reconcile queue
+- AND each reconcile SHALL pass the generation gate because the rendered hash differs, while a gateway already at the new hash SHALL be a no-op
+- AND the bundle SHALL record the `700m` defaults and their hash
+
+#### Scenario: CTRL-CORE-22.06 -- The Bundle Is Written Before the Gateway Apply
+
+- GIVEN a gateway with the interceptor that is being created or rolled
+- WHEN the control plane reconciles it
+- THEN it SHALL write the gateway's current bundle ConfigMap, after the bundle-reader Role and before any Helm write
+- AND when the bundle cannot be built it SHALL fail the reconcile with a retryable error and SHALL NOT run the Helm apply
 
 ## Known Limitations
 

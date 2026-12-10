@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { browserRuntimeConfig, loadConfig, shortSha } from "../src/config.js";
 
 describe("loadConfig", () => {
@@ -164,6 +168,7 @@ describe("browserRuntimeConfig", () => {
       apiVersion: "unknown",
       tracing: { sampleRatio: 0.25 },
       webVersion: "unknown",
+      webBuildTime: "unknown",
     });
   });
 
@@ -174,12 +179,14 @@ describe("browserRuntimeConfig", () => {
       apiVersion: "unknown",
       tracing: { sampleRatio: 0 },
       webVersion: "unknown",
+      webBuildTime: "unknown",
     });
   });
 
-  it("relays the API version and the stamped console version", () => {
+  it("relays the API version and the stamped console version and build time", () => {
     const config = loadConfig({
       HYPERSHELL_WEB_VERSION: "def5678",
+      HYPERSHELL_WEB_BUILD_TIME: "2026-11-19 20:00:00 UTC",
       STATIC_ROOT: "./public",
     });
 
@@ -187,6 +194,7 @@ describe("browserRuntimeConfig", () => {
       apiVersion: "abc1234",
       tracing: { sampleRatio: 0 },
       webVersion: "def5678",
+      webBuildTime: "2026-11-19 20:00:00 UTC",
     });
   });
 
@@ -195,6 +203,53 @@ describe("browserRuntimeConfig", () => {
     expect(
       loadConfig({ HYPERSHELL_WEB_VERSION: "  ", STATIC_ROOT: "./public" })
         .webVersion,
+    ).toBe("unknown");
+  });
+
+  it("defaults the console build time to unknown when unset or blank", () => {
+    expect(loadConfig({ STATIC_ROOT: "./public" }).webBuildTime).toBe(
+      "unknown",
+    );
+    expect(
+      loadConfig({ HYPERSHELL_WEB_BUILD_TIME: "  ", STATIC_ROOT: "./public" })
+        .webBuildTime,
+    ).toBe("unknown");
+  });
+
+  it("reads the console build time from the image-stamped file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "hypershell-build-time-"));
+    const file = join(dir, ".build-time");
+    try {
+      writeFileSync(file, "2026-11-19T20:00:00Z\n");
+      expect(
+        loadConfig({
+          HYPERSHELL_WEB_BUILD_TIME_FILE: file,
+          STATIC_ROOT: "./public",
+        }).webBuildTime,
+      ).toBe("2026-11-19T20:00:00Z");
+
+      // An explicit env value wins over the stamped file.
+      expect(
+        loadConfig({
+          HYPERSHELL_WEB_BUILD_TIME: "override-value",
+          HYPERSHELL_WEB_BUILD_TIME_FILE: file,
+          STATIC_ROOT: "./public",
+        }).webBuildTime,
+      ).toBe("override-value");
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  it("falls back to unknown when the build-time file is missing", () => {
+    expect(
+      loadConfig({
+        HYPERSHELL_WEB_BUILD_TIME_FILE: join(
+          tmpdir(),
+          "hypershell-build-time-does-not-exist",
+        ),
+        STATIC_ROOT: "./public",
+      }).webBuildTime,
     ).toBe("unknown");
   });
 
@@ -213,8 +268,145 @@ describe("browserRuntimeConfig", () => {
     expect(Object.keys(browserRuntimeConfig(config)).sort()).toEqual([
       "apiVersion",
       "tracing",
+      "webBuildTime",
       "webVersion",
     ]);
+  });
+});
+
+describe("HSCTL_DOWNLOAD_BASE_URL", () => {
+  const releaseUrl =
+    "https://github.com/openshift-online/hypershell/releases/download/release-bundle-20261124T203545000000Z-aa9866485a32d393";
+
+  // Verifies: WEB-UDOC-08, WEB-UDOC-08.02
+  it("relays a valid release download URL through the runtime allowlist", () => {
+    const config = loadConfig({
+      HSCTL_DOWNLOAD_BASE_URL: `${releaseUrl}/`,
+      STATIC_ROOT: "./public",
+    });
+
+    expect(config.hsctlDownloadBaseUrl).toBe(releaseUrl);
+    expect(browserRuntimeConfig(config)).toEqual({
+      apiVersion: "unknown",
+      hsctl_download_base_url: releaseUrl,
+      tracing: { sampleRatio: 0 },
+      webBuildTime: "unknown",
+      webVersion: "unknown",
+    });
+  });
+
+  // Verifies: WEB-UDOC-08.03
+  it("omits the setting from the runtime allowlist when unset or blank", () => {
+    for (const value of [undefined, "", "   "]) {
+      const config = loadConfig({
+        ...(value === undefined ? {} : { HSCTL_DOWNLOAD_BASE_URL: value }),
+        STATIC_ROOT: "./public",
+      });
+      expect(config.hsctlDownloadBaseUrl).toBeUndefined();
+      expect(browserRuntimeConfig(config)).not.toHaveProperty(
+        "hsctl_download_base_url",
+      );
+    }
+  });
+
+  // Verifies: WEB-UDOC-08
+  it.each([
+    ["an HTTP URL", "http://github.com/openshift-online/hypershell/releases"],
+    ["a relative path", "/releases/download/v1"],
+    ["a query", `${releaseUrl}?tag=latest`],
+    ["a fragment", `${releaseUrl}#assets`],
+    ["credentials", "https://user:secret@example.com/releases/download/v1"],
+    ["a non-URL", "not a url"],
+    ["an embedded line feed", "https://example.com/rel\nease/v1"],
+    ["an embedded tab", "https://example.com/rel\tease/v1"],
+    ["an embedded space", "https://example.com/rel ease/v1"],
+    ["a control character", "https://example.com/rel\u0007ease/v1"],
+    ["a bidirectional override", "https://example.com/rel\u202Eease/v1"],
+    ["a zero-width space", "https://example.com/rel\u200Bease/v1"],
+    ["a missing authority slash pair", "https:example.com/rel/v1"],
+    ["a single authority slash", "https:/example.com/rel/v1"],
+    ["three authority slashes", "https:///example.com/rel/v1"],
+    ["backslash separators", "https:\\\\example.com\\rel\\v1"],
+    ["a backslash in the path", "https://example.com/rel\\v1"],
+    ["an empty userinfo", "https://@example.com/rel/v1"],
+    ["an empty user and password", "https://:@example.com/rel/v1"],
+  ])("fails startup for %s", (_label, value) => {
+    expect(() =>
+      loadConfig({ HSCTL_DOWNLOAD_BASE_URL: value, STATIC_ROOT: "./public" }),
+    ).toThrow(/HSCTL_DOWNLOAD_BASE_URL/u);
+  });
+});
+
+describe("COST_CENTER_LOOKUP_URL", () => {
+  const lookupUrl = "https://finance.example.com/cost-centers?team=a#top";
+
+  // Verifies: WEB-PSA-10, WEB-PSA-10.01
+  it("relays a valid lookup URL as written", () => {
+    const config = loadConfig({
+      COST_CENTER_LOOKUP_URL: lookupUrl,
+      STATIC_ROOT: "./public",
+    });
+
+    expect(config.costCenterLookupUrl).toBe(lookupUrl);
+    expect(browserRuntimeConfig(config)).toEqual({
+      apiVersion: "unknown",
+      cost_center_lookup_url: lookupUrl,
+      tracing: { sampleRatio: 0 },
+      webBuildTime: "unknown",
+      webVersion: "unknown",
+    });
+  });
+
+  // Verifies: WEB-PSA-10
+  it("keeps a trailing slash and a query directly after the host", () => {
+    for (const value of [
+      "https://finance.example.com/cost-centers/",
+      "https://finance.example.com?team=a",
+    ]) {
+      const config = loadConfig({
+        COST_CENTER_LOOKUP_URL: value,
+        STATIC_ROOT: "./public",
+      });
+      expect(config.costCenterLookupUrl).toBe(value);
+    }
+  });
+
+  // Verifies: WEB-PSA-10.02
+  it("omits the setting from the runtime allowlist when unset or blank", () => {
+    for (const value of [undefined, "", "   "]) {
+      const config = loadConfig({
+        ...(value === undefined ? {} : { COST_CENTER_LOOKUP_URL: value }),
+        STATIC_ROOT: "./public",
+      });
+      expect(config.costCenterLookupUrl).toBeUndefined();
+      expect(browserRuntimeConfig(config)).not.toHaveProperty(
+        "cost_center_lookup_url",
+      );
+    }
+  });
+
+  // Verifies: WEB-PSA-10, WEB-PSA-10.03
+  it.each([
+    ["an HTTP URL", "http://finance.example.com/cost-centers"],
+    ["a missing authority slash pair", "https:finance.example.com"],
+    ["a single authority slash", "https:/finance.example.com"],
+    ["three authority slashes", "https:///finance.example.com"],
+    ["credentials", "https://user:pw@finance.example.com"],
+    ["an empty userinfo", "https://@finance.example.com"],
+    ["an embedded space", "https://finance.example.com/cost centers"],
+    ["an embedded tab", "https://finance.example.com/cost\tcenters"],
+    ["an embedded line feed", "https://finance.example.com/cost\ncenters"],
+    ["a control character", "https://finance.example.com/cost\u0007"],
+    ["a bidirectional override", "https://finance.example.com/\u202Ecost"],
+    ["a zero-width space", "https://finance.example.com/\u200Bcost"],
+    ["a backslash in the path", "https://finance.example.com/cost\\centers"],
+    ["backslash separators", "https:\\\\finance.example.com\\cost"],
+    ["a relative path", "/cost-centers"],
+    ["a non-URL", "not a url"],
+  ])("fails startup for %s", (_label, value) => {
+    expect(() =>
+      loadConfig({ COST_CENTER_LOOKUP_URL: value, STATIC_ROOT: "./public" }),
+    ).toThrow(/COST_CENTER_LOOKUP_URL/u);
   });
 });
 

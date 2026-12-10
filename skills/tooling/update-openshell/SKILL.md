@@ -34,6 +34,13 @@ of the upstream source.
 |-------|-------------|-------------|----------------|
 | **Stable midstream** | Routine updates, production upgrades | `github.com/opendatahub-io/openshell` tags (`v0.0.NNN-rhaiv.M`) | `quay.io/opendatahub/odh-openshell-gateway:<tag>` |
 | **Agent build** | Unmerged upstream fix, pre-release validation, branch testing | `github.com/NVIDIA/OpenShell` branch or commit | Built and pushed by the HyperShell build agent; image ref returned by the agent |
+| **Gateway console** | Every bump and console-only updates | `github.com/ai-openshell/console` releases (`vX.Y.N`) | `quay.io/ai-openshell/console:<tag>` (pinned by digest); versions follow the gateway release line (major.minor) |
+
+This skill updates **two components**: the gateway images (gateway, supervisor,
+sandbox runtime, CLI) and the per-gateway console image. The console follows the
+gateway's release line (major.minor), so every gateway bump resolves the console
+target, and a new console release on the current line triggers a console-only
+update even when the gateway pin is already current (Step 3b).
 
 Use the stable midstream track unless you have a specific reason to test an
 unmerged upstream commit. The midstream `rhaiv.M` patch series applies Red Hat
@@ -167,6 +174,12 @@ grep -rn  "<OLD_VERSION>" . | grep -v '\.git/'      # must return only intention
 | Digests in specs and `ibm-cluster/SKILL.md` | `sha256:` of gateway, supervisor, sandbox | Replace the old digest strings too, not only the tag; read new ones from the Quay tag API. If the Quay API is unreachable, fall back to a tag-only reference (never pair a new tag with the old digest) and record the gap - see the 2026-10-23 Learnings entry |
 | `tests/e2e/cli_test.go` | `odh-openshell-cli:<TAG>` image pin used by the CLI e2e | Pin, not a fixture |
 | `DEVELOPMENT.md` | the `for example` tag in the "Controller image OpenShell release label" section | Prose doc example that is kept in sync with the real pin (it matched the current pin exactly before every prior bump); treat as a pin. Added on the v0.1.8-rhaiv.0 bump after the full-image grep missed it and the bare-digits grep caught it |
+| `components/control-plane/Dockerfile` | none | The image build stamps the packaged chart from `OPENSHELL_TAG`: version `<tag without v>+hs`, appVersion `<tag>` (OSG-HELM-07, CICD-IMG-07). Never edit `version`/`appVersion` in `charts/openshell/Chart.yaml`; it keeps upstream's placeholders. `make check` fails if the stamp wiring breaks or the new tag is not valid SemVer |
+| `.github/workflows/fullsend.yml` | fallback `OPENSHELL_VERSION` (`vars.FULLSEND_OPENSHELL_VERSION \|\| '<TAG>'`) | Pin. Installs the CLI that drives fullsend's disposable gateway. Before the v0.1.11-rhaiv.1 bump this pin lived in `fullsend-dispatch.yml` and `fullsend-agent-run.yml`, which no longer exist; the bare-digits grep finds it wherever it moves. A GitHub App token without the `workflows` permission cannot push workflow files (issue #1096); a run as a person can |
+| `specs/platform/hosted-sdlc-dispatch.spec.md`, `docs/development/fullsend-hosted.md` | `FULLSEND_OPENSHELL_VERSION` default in the variables table | Prose copy of the `fullsend.yml` fallback; keep them equal. Added on the v0.1.11-rhaiv.1 bump after a rebase brought them in (#1288) |
+| `.github/workflows/ci-federation-e2e-sandbox.yml` | `odh-openshell-cli:<TAG>` input default | Pin; same push limit as the row above |
+| `.tekton/hypershell-control-plane-main-{push,pull-request,merge-queue}.yaml` | `OPENSHELL_TAG` build arg | Stamped by `make sync-openshell-version`; check the stamp output lists all three |
+| `components/control-plane/internal/policyinterceptor/bindings_test.go` | the "at <TAG> (unchanged through <TAG>)" note above `routesAllowlist` | Diff upstream `crates/openshell-gateway-interceptors/src/routes.rs` between the two tags first. If the allowlist changed, update the list and the interceptor bindings, not only the note (see Contract surfaces) |
 | `components/control-plane/internal/helm/values_test.go` | none | Assertions copy the chart's rendered TOML text; update them when a chart upgrade changes spacing (see Learnings log) |
 
 **Do NOT change** version strings that are illustrative fixtures or historical
@@ -194,13 +207,23 @@ facts rather than the active pin:
   verbatim, not that it matches the real pin. Found while sweeping the
   footprint on the v0.1.6-rhaiv.4 bump (the full-image-string grep flags it
   because it contains `odh-openshell-gateway:`).
+- the example tag in the chart-version stamp: the comment in
+  `components/control-plane/Dockerfile`, the `tag` constant in
+  `components/control-plane/internal/helm/chart_version_stamp_test.go`, the
+  `chart_version_for_tag` case in `scripts/test_check_controller_image_label.py`,
+  and the OSG-HELM-07 scenario in
+  `specs/platform/openshell-gateway-helm-adoption.spec.md`. They show how a tag
+  becomes `<tag without v>+hs`, and they kept `v0.1.10-rhaiv.0` while `main`
+  pinned v0.1.8. The bare-digits grep flags them. (Noted on the
+  v0.1.11-rhaiv.0 bump.)
 
 If unsure whether an occurrence is a pin or a fixture, treat it as a pin and note
 the ambiguity in the [Learnings log](#learnings-log).
 
 **Beware the forbidden-terms whitelist.** `make check` runs
 `scripts/check_forbidden_terms.py`, which forbids em dashes (U+2014) and a few
-terms, with exceptions listed **by line number** in
+terms (the vendored `charts/openshell/` is exempt from the em-dash rule only),
+with exceptions listed **by line number** in
 `.forbidden-terms-whitelist.json`. If a spec edit *inserts or removes lines* in a
 file that has whitelist entries (e.g. `global-architecture.spec.md`, whose Mermaid
 control-plane node ids and an example GitOps path are whitelisted), those line
@@ -216,63 +239,48 @@ be investigated rather than retaining the old pin silently.
 
 ## Local patches to the vendored chart
 
-`charts/openshell/` is documented everywhere else in this skill as "replaced
-wholesale" from the upstream tag - that is true of everything **except** one
-spot, and getting this wrong silently reintroduces a real, previously-fixed
-production bug with no test failure to catch it.
+`charts/openshell/` is upstream's chart plus the HyperShell-local patches in
+`charts/patches/`. Each patch file's header says what it adds, which spec
+requires it, and when to drop it. `make vendor-openshell-chart` replaces the
+chart from the upstream tag, then runs `make apply-openshell-chart-patches`,
+which applies every `charts/patches/*.patch` in name order.
 
-**`charts/openshell/templates/service.yaml`, `values.yaml`, `README.md`, and
-`tests/service_test.yaml` carry a HyperShell-authored patch that does not exist
-upstream**: the `service.httpPort` Service port (`appProtocol: http`,
-default `8090`) implementing OSG-ROUT-13 (Dual-Protocol Backend for
-Sandbox-Service Traffic, `specs/platform/openshell-gateway-routing.spec.md`).
-It was added directly to the vendored tree in commit `50b58030` rather than
-contributed upstream, because the WebSocket-routing fix was needed immediately
-and upstream contribution takes longer. `components/control-plane/internal/gateway/reconciler.go`'s
-`gatewayServiceHTTPPort = 8090` constant and the sandbox `HTTPRoute` it builds
-depend on this port existing on the Service by number; nothing re-derives it
-from the chart at runtime.
+The `+hs` build metadata on the packaged chart version (stamped in
+`components/control-plane/Dockerfile`, OSG-HELM-07) marks that the deployed
+chart carries these patches. Keep it while any patch remains in
+`charts/patches/`.
 
-**`make vendor-openshell-chart`'s `rm -rf charts/openshell && cp -r ...` erases
-this patch on every single bump**, because it is a real local diff against the
-pristine upstream tree, not something upstream carries forward. This was
-discovered on the v0.1.6-rhaiv.2 -> v0.1.6-rhaiv.4 bump (2026-11-04): the
-vendor step silently dropped the `http` Service port, which would have broken
-every dedicated-route sandbox WebSocket connection with no build or test
-failure (see that Learnings entry for why `go test` cannot catch this).
+`make check` runs `make check-openshell-chart-patches`. It goes red when any
+patch is missing from the committed chart, so a re-vendor that lost a patch
+cannot pass the pre-commit hook.
 
-**After every `make vendor-openshell-chart`, before running `make check` or
-committing:**
+**When a patch no longer applies**, the vendor target stops with
+`ERROR: <patch> does not apply`. Upstream changed those lines or shipped its own
+version of the feature. Treat it as a `needs-decision` item:
 
-```bash
-git diff -- charts/openshell/templates/service.yaml charts/openshell/values.yaml \
-  charts/openshell/README.md charts/openshell/tests/service_test.yaml
-```
+1. Read the upstream diff for the files the patch touches.
+2. If upstream now ships an equivalent, confirm it matches what the control
+   plane expects (the patch header names the constant or value), switch the
+   control plane to it if needed, and delete the patch file.
+3. Otherwise refresh the patch against the new chart: make the same change by
+   hand in `charts/openshell/`, then regenerate the patch file from a pristine
+   copy of the upstream chart, keeping its header.
+4. Run `make vendor-openshell-chart` again. Done when it ends with every patch
+   applied and `make check-openshell-chart-patches` passes.
 
-If this shows the `httpPort` block, the `service.httpPort: 8090` value, the
-README row, or the whole `service_test.yaml` file as *removed*, the patch did
-not survive vendoring. Re-apply it (the full patch is commit `50b58030` in this
-repo's history: `git show 50b58030 -- charts/openshell/`) before proceeding.
-Confirm the restored diff against `HEAD` shows **zero** change to
-`templates/service.yaml` (it must be byte-identical to the pre-vendor file) and
-only the explanatory-comment addition to `service_test.yaml`.
+**When adding a patch**, put the change in a new numbered file
+(`000N-<topic>.patch`) with paths relative to `charts/openshell/`, a header in
+the same shape as the existing ones, and a `helm unittest` test file for the
+change inside the same patch. Change only the lines the feature needs; every
+edited upstream line is a future conflict. Leave `README.md` out: upstream
+generates it from `README.md.gotmpl`.
 
-If a future upstream release adds its own equivalent of this port (check the
-`service.yaml`/`values.yaml` diff for anything port- or protocol-related on
-every bump, not just this check), stop re-applying the local patch and instead
-treat the upstream version as a `needs-decision` item: confirm the port number,
-name, and `appProtocol` the reconciler expects still match before switching
-over, then delete this section's patch-reapplication step.
-
-**Known gap, not fixed by this entry:** `charts/openshell/tests/*.yaml` (the
-Helm `helm-unittest` suite, including `service_test.yaml` above) is not wired
-into `make check` or any CI target in this repo - `grep -rl "helm.*unittest"`
-over the Makefile and CI workflows returns nothing. A removed or broken chart
-template is invisible to every check this skill's Step 5 runs; only a manual
-`git diff` of the vendored tree (as required above) catches it. Wiring
-`helm unittest` into `make check` would close this gap properly; filed as a
-follow-up rather than done in-line here since it is a CI/tooling change, not a
-version bump.
+**Known gap:** the chart's `helm unittest` suite (`charts/openshell/tests/`) is
+not wired into `make check` or CI. `check-openshell-chart-patches` proves a
+patch is present, not that it renders correctly; run
+`helm unittest charts/openshell` when the plugin is installed, or at least
+`helm template` the changed templates with
+`--set agentSandbox.preflight.enabled=false`.
 
 ## Workflow
 
@@ -406,7 +414,8 @@ version bump.
    git init -q /tmp/os && cd /tmp/os
    git fetch -q --depth 400 https://github.com/opendatahub-io/openshell.git \
      tag <CURRENT_TAG> tag <TARGET_TAG>
-   git diff --stat <CURRENT_TAG> <TARGET_TAG> -- '*.proto' deploy/helm
+   git diff --stat <CURRENT_TAG> <TARGET_TAG> -- '*.proto' deploy/helm \
+     '*migrations*' crates/openshell-gateway-interceptors/src/routes.rs
    # Removed non-comment lines in a proto = possible breaking change (Step 3b)
    git diff <CURRENT_TAG> <TARGET_TAG> -- proto/ | grep -E '^-[^-]' | grep -v '^-\s*//'
    ```
@@ -443,10 +452,21 @@ version bump.
    make vendor-openshell-chart
    ```
 
-   This clones the upstream tag declared in `OPENSHELL_VERSION`, replaces
-   `charts/openshell/` wholesale, and strips em-dashes (U+2014) which the
-   pre-commit hook rejects. The resulting diff will be ~48 files and thousands
+   This clones the upstream tag declared in `OPENSHELL_VERSION`, and replaces
+   `charts/openshell/` wholesale with upstream's files, byte for byte. Upstream
+   uses em dashes (U+2014). The repository forbids them, but
+   `scripts/check_forbidden_terms.py` exempts `charts/openshell/` from the
+   em-dash rule only (`EM_DASH_EXEMPT_PREFIXES`); every other forbidden term
+   still applies there. Do not rewrite them: the chart's `helm unittest`
+   messages must match the rendered `fail` messages exactly. The patch files
+   in `charts/patches/` are not exempt, so keep em dashes out of their headers
+   and added lines. The resulting diff will be ~48 files and thousands
    of lines - that is expected. Every bump will look like this.
+
+   It then applies the HyperShell-local chart patches from `charts/patches/`.
+   If one fails to apply, follow
+   [Local patches to the vendored chart](#local-patches-to-the-vendored-chart)
+   before going on.
 
    The vendor target also runs `make sync-openshell-version`. This updates
    `OPENSHELL_SANDBOX_IMAGE` from the newly vendored chart's `sandbox.image`
@@ -467,54 +487,70 @@ version bump.
    ```
 
 3b. **Bump the console image.** Run this step on every bump, whatever triage
-   found. The per-gateway console is the OpenShell dashboard
-   (`github.com/Gkrumbach07/openshell-dashboard`, image
-   `quay.io/gkrumbach07/openshell-dashboard`). Its version follows the gateway's
-   **release line**, the major.minor of the gateway version (the dashboard's
-   ADR 0005): a dashboard release `vX.Y.N` is built and CI-tested for every
-   gateway `X.Y.x`. The target is the newest dashboard release on the line of
-   the new `OPENSHELL_TAG`:
+   found. The per-gateway console is the OpenShell gateway console
+   (`github.com/ai-openshell/console`, image `quay.io/ai-openshell/console`).
+   Releases up to v0.1.3 are only in the former `quay.io/gkrumbach07/openshell-dashboard`
+   repository (v0.1.4 is the first release in the new repository); reference the
+   old repository only to identify an old pin. Its version follows the gateway's
+   **release line**, the major.minor of the gateway version: a console release
+   `vX.Y.N` is built and CI-tested for every gateway `X.Y.x`. The target is the
+   newest console release on the line of the new `OPENSHELL_TAG`:
 
    ```bash
    . ./OPENSHELL_VERSION
-   LINE=$(printf '%s\n' "$OPENSHELL_TAG" | sed -E 's/^v([0-9]+\.[0-9]+)\..*/\1/')   # v0.1.5-rhaiv.0 -> 0.1
-   R=repos/Gkrumbach07/openshell-dashboard
+   LINE=$(printf '%s\n' "$OPENSHELL_TAG" | sed -E 's/^v([0-9]+\.[0-9]+)\..*/\1/')   # v0.1.8-rhaiv.0 -> 0.1
+   R=repos/ai-openshell/console
    REL=$(gh api "$R/releases" --jq '.[].tag_name' | grep -E "^v${LINE}\.[0-9]+$" | sort -V | tail -1)
-   TAG=${REL#v}                                       # quay tags drop the v: v0.1.1 -> 0.1.1
-   curl -s "https://quay.io/api/v1/repository/gkrumbach07/openshell-dashboard/tag/?specificTag=$TAG&onlyActiveTags=true" \
+   TAG=${REL#v}                                       # quay tags drop the v: v0.1.4 -> 0.1.4
+   curl -s "https://quay.io/api/v1/repository/ai-openshell/console/tag/?specificTag=$TAG&onlyActiveTags=true" \
      | jq -r '.tags[0].manifest_digest'
    ```
 
    - **Pin a release, by digest.** Release images carry tags `X.Y.N` and `X.Y`.
      The `latest`, `sha-<commit>` and `pr-<N>` tags are unreleased `main` and
      pull-request builds; keep them for manual trials. Name the release in the
-     comment above `HYPERSHELL_CONSOLE_IMAGE` in `deploy/base/platform-resources/controller.yaml`, e.g. "Pinned by digest to
-     dashboard release v0.1.1 (gateway line 0.1)".
-   - **No release on the line yet** (a new gateway minor the dashboard has not
+     comment above `HYPERSHELL_CONSOLE_IMAGE` in `deploy/base/platform-resources/controller.yaml`, e.g. "console release v0.1.4 (gateway line 0.1)".
+   - **No release on the line yet** (a new gateway minor the console has not
      caught up with): keep the current pin, mark it `needs-decision`, and file an
-     issue. A dashboard from another line shows a compatibility notice and may
+     issue. A console from another line shows a compatibility notice and may
      not work.
    - **Identify the current pin.** The digest's tags, including tags that have
      since moved, come from the tag history (page through `has_additional`):
      `curl -s ".../tag/?limit=100&page=<N>" | jq --arg d <DIGEST> '.tags[] | select(.manifest_digest==$d) | .name'`.
-     Put the dashboard release notes from that version to the target
-     (`gh api $R/releases --jq '.[] | .tag_name, .body'`) in the impact report.
+     Releases up to v0.1.3 are only in `quay.io/gkrumbach07/openshell-dashboard`;
+     use that repository only to identify an old pin. Read the "Supported OpenShell
+     gateways" part of the target release notes
+     (`gh api $R/releases --jq '.[] | .tag_name, .body'`) and record the tested
+     gateway version and SDK version in the impact report.
+   - **Check gateway compatibility (every run).** Read the console's SDK release
+     from the `ai-openshell/console` repository at the console tag -- its
+     `deploy/ci/gateway-pins.json` (field `release`), falling back to the SDK pin
+     in the console's `go.mod`/`go.sum`. Compare `proto/openshell.proto`,
+     `datamodel.proto`, `sandbox.proto` and `options.proto` from that NVIDIA
+     release to the target midstream tag. A removed, renumbered or retyped field
+     or RPC, or a changed authorization option, is a `needs-decision` item. If the
+     gateway line is newer than the newest console line, keep the pin and open a
+     `needs-decision` issue.
    - **Check the env contract.** The control plane builds the console Deployment
      itself (`buildConsoleDeployment` in
-     `components/control-plane/internal/gateway/console.go`). Compare the env it
-     sets with the release's `docs/configuration.md`. A newly required variable,
-     a renamed one, or a changed default for `PORT`, `AUTH_TOKEN_HEADER` or
-     `AUTH_USER_HEADER` is a code change, not a pin bump.
-   - **Write the pin.** Set `OPENSHELL_CONSOLE_DIGEST` in `OPENSHELL_VERSION` and
-     run `make sync-openshell-version`; it stamps `HYPERSHELL_CONSOLE_IMAGE`
-     in the base controller manifest, and `make check` fails when the two
-     disagree.
+     `components/control-plane/internal/gateway/console.go`). Compare each variable
+     it sets with the release's `docs/configuration.md` and
+     `backend/cmd/server/main.go`. Make sure `ADMIN_ROLE` and `USER_ROLE` equal
+     the gateway OIDC `admin_role` and `user_role` (both come from the shared
+     `GatewayAdminRole`/`GatewayUserRole` constants in `console.go`; see
+     OSG-CON-10). A newly required variable, a renamed one, or a changed default
+     for `PORT`, `AUTH_TOKEN_HEADER` or `AUTH_USER_HEADER` is a code change, not a
+     pin bump.
+   - **Write the pin.** Set `OPENSHELL_CONSOLE_IMAGE` and `OPENSHELL_CONSOLE_DIGEST`
+     in `OPENSHELL_VERSION` and run `make sync-openshell-version`; it stamps
+     `HYPERSHELL_CONSOLE_IMAGE` in the base controller manifest, and `make check`
+     fails when the two disagree.
    - **Trial on one gateway first** (optional, needs a live cluster). On the
      gateway's cluster run
-     `oc set image deploy/openshell-console -n <gateway-namespace> dashboard=quay.io/gkrumbach07/openshell-dashboard@<digest>`.
+     `oc set image deploy/openshell-console -n <gateway-namespace> dashboard=quay.io/ai-openshell/console@<digest>`.
      The control plane restores its pinned image the next time it reconciles
      that gateway's console, so this is a trial, not a deploy. A good trial has
-     the pod Ready, the BFF log line `openshell-dashboard BFF listening` with
+     the pod Ready, the BFF log line `console BFF listening` with
      `gatewayReleaseLine=<LINE>`, and a sandbox created from the console's
      Create sandbox form reaching Running.
 
@@ -543,7 +579,8 @@ version bump.
      carries a HyperShell-local patch (the `httpPort` dual-protocol port,
      OSG-ROUT-13) that upstream does not have** - see
      [Local patches to the vendored chart](#local-patches-to-the-vendored-chart).
-     A silent port removal here is not caught by `go test` (see that section).
+     `go test` cannot see the chart, so a port change upstream shows up only as
+     a patch that fails to apply or as a diff in this file.
    - **Sandbox API version**: confirm the `agents.x-k8s.io` API version the new
      gateway requires still matches `charts/openshell/templates/clusterrole.yaml`
      and `role.yaml` against `deploy/base/platform-resources/controller-rbac.yaml`.
@@ -590,6 +627,10 @@ does, the item is `needs-decision`:
 | Gateway/supervisor CLI flags & env | Control plane sets them via the chart's `gatewayConfig` values | `charts/openshell/templates/_toml.tpl`, `deployment.yaml`/`statefulset.yaml` |
 | PKI / TLS / ingress (Route, cert-manager, Gateway API) | HyperShell hand-rolls per-tenant PKI + ingress | `internal/gateway/` reconciler, ingress specs |
 | Auth (OIDC) | OIDC is the client auth mechanism (no client mTLS) | `ValidateOIDCConfig`, gateway OIDC config |
+| Chart defaults that turn a feature off | A new chart default can switch off a path HyperShell uses, with no build or test failure. Read every `values.yaml` default that changes, and every release-note line that says "no longer ... by default" | `internal/helm/values.go`; for example `enable_gateway_service_routing` (OSG-ROUT-13.04) |
+| Gateway interceptor method allowlist | The gateway rejects an interceptor binding to a method outside its allowlist, and an older gateway can crash on it | upstream `crates/openshell-gateway-interceptors/src/routes.rs`; `internal/policyinterceptor/` bindings and `bindings_test.go` |
+| Gateway database migrations | Each gateway migrates its own PostgreSQL database on start, forward only. A rollback to an older tag then runs against a newer schema | `crates/openshell-server/migrations/postgres/`; per-gateway database (`openshell-gateway-database.spec.md`). Record new migrations in the impact report so a rollback decision knows about them |
+| Image availability on Quay | A midstream tag can exist on GitHub before all its images are on Quay | Check gateway, supervisor, sandbox and CLI for the target tag (Step 1); pin the newest tag that has all four |
 
 Note: there is no `components/control-plane/manifests/gateway/` directory in
 the current architecture (a 2026-11-04 correction - see the Learnings log).
@@ -638,6 +679,150 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
+  no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.
+  `go build/vet/test` and `make check` pass.
+  - **Step 0.** The only `needs-decision` issue naming a version, #1096
+    (workflow pins to v0.1.8-rhaiv.2), has no human reply. It is also stale:
+    the workflow pins were bumped past it by later runs. Reported, not closed.
+  - **Images.** Gateway, supervisor, sandbox and CLI were all on Quay for the
+    target tag.
+  - **New gateway migration** `011_supervisor_retirement.sql`: two indexes and
+    a rewrite of retired supervisor assignments to a new object type. Additive,
+    but forward only. Added "Gateway database migrations" to Contract surfaces
+    and `*migrations*` to the triage diff.
+  - **Opt-in features, inert in HyperShell.** Gateway service authentication
+    (upstream #4963: `enable_gateway_service_auth`, `service_auth_login_origins`,
+    default off in `config.rs`) authenticates sandbox application requests
+    reached through gateway service routing. It overlaps the open sandbox
+    service URL work (#234, OSG-ROUT-13); not adopted. Also discovery-only
+    certificate readers (#4964) and template-driven sandbox warm pools (#5518).
+    `values.yaml` did not change, so none of them renders.
+  - **Chart.** Only a `role.yaml` comment and chart tests changed. All three
+    `charts/patches/` applied. `routes.rs` and the vendored protos' wire shape
+    are unchanged (proto diffs are comments plus new optional fields).
+    `OPENSHELL_SANDBOX_IMAGE` unchanged. Console stays on v0.1.5.
+  - **Footprint fix.** The fullsend workflow pin moved to
+    `.github/workflows/fullsend.yml`; the table still named two deleted files.
+  - **Rebase found new pins.** #1288 landed on `main` during review and
+    added the `FULLSEND_OPENSHELL_VERSION` default to a spec and a doc table.
+    Re-run the bare-digits grep after every rebase, not only before the first
+    commit.
+
+- **v0.1.11-rhaiv.0 (2026-12-07, v0.1.8-rhaiv.0 -> v0.1.11-rhaiv.0, interactive
+  run after a revert):** `main` had gone back to v0.1.8 (#1240) because
+  v0.1.10 broke all sandbox egress on kernels older than 6.4, which includes
+  RHEL 9 and RHCOS nodes (upstream issue 6069, fixed by upstream PR 6076).
+  - **Start from a revert of the revert.** `git revert --no-commit <revert>`
+    brought back #1199 (routing fix, TLS spec, pins) and #1228 (mutation
+    admission limit, needs v0.1.9 or newer) with no conflicts. Then the run
+    moved the pin from v0.1.10 to v0.1.11. Check the fix is in the target:
+    the fix's merge commit must be an ancestor of the tag
+    (`gh api .../compare/<fix-sha>...<tag>` shows `behind_by` 0).
+  - **Test on a RHEL 9 or RHCOS node before release.** Kind on a recent
+    kernel passed every e2e on v0.1.10 and still missed the egress break.
+    The release and fleet clusters run kernel 5.14.
+  - **Read-only gateway root filesystem** (upstream PR 6011) is now the chart
+    default, with an emptyDir at `/tmp`. HyperShell only adds a read-only
+    projected token mount, so nothing needs changing.
+  - **Upstream's default gateway resource limits** (upstream PR 6018, a 2Gi
+    memory limit) are in the NVIDIA release notes but not in the midstream
+    chart: `values.yaml` still has `resources: {}`. Re-check on every bump,
+    because a 2Gi limit can OOM-kill busy gateways.
+  - **Mechanical.** ClusterRole narrowed the SSH NetworkPolicy rule (fewer
+    verbs, so the controller RBAC still covers it). New StorageClass
+    preflight is off by default. No migrations changed. The interceptor,
+    datamodel and extension protos and `routes.rs` are unchanged; the other
+    protos only gained fields. Both chart patches applied unchanged. Console
+    stays on v0.1.5, still the newest release on line 0.1.
+  - **Tooling.** The GitHub compare API stops at 300 files, and this range
+    had 678 commits. Compare `git/trees/<tag>?recursive=1` blob SHAs between
+    the two tags instead; it lists every changed file.
+  - **Client behaviour to announce.** The v0.1.11 CLI verifies sandbox SSH
+    host keys and refuses sandboxes without a published fingerprint until
+    they are stopped and started again (upstream PR 5703).
+
+- **v0.1.10-rhaiv.0 + console v0.1.5 (2026-11-26, v0.1.8-rhaiv.0 -> v0.1.10-rhaiv.0,
+  interactive run):** Crosses two upstream base versions (v0.1.9, v0.1.10). One
+  breaking change needed a code fix.
+  - **Target held back one revision.** The newest tag, `v0.1.10-rhaiv.1`
+    (tagged 2026-11-25), had supervisor, sandbox and CLI images on Quay but no
+    gateway image. Pinned `v0.1.10-rhaiv.0`, the newest tag with all four. A
+    later run picks up `rhaiv.1` when its gateway image exists. PR #1128 had hit
+    the same problem with `v0.1.9-rhaiv.0`. Added an image-availability check to
+    Contract surfaces.
+  - **Breaking (fixed): gateway service routing is now opt-in on Kubernetes**
+    (upstream #5672). The chart renders `enable_gateway_service_routing = false`
+    unless the value is set. Every sandbox service URL (OSG-ROUT-13) would have
+    stopped working, with all builds and tests green. `values.go` now sets it to
+    `true` on every gateway. `TestBuild_WorkspaceModeRendersInChart` asserts it
+    in the rendered chart (OSG-ROUT-13.04) and fails without the fix.
+  - **OIDC CA scope narrowed** (upstream #3673). The chart no longer sets a
+    process-wide `SSL_CERT_FILE`. It writes `[openshell.gateway.oidc] ca_bundle`,
+    so the CA applies only to OIDC discovery and JWKS. HyperShell uses the CA only
+    for OIDC, so no code change. OSG-TLS-03 still described an older
+    `/etc/pki/tls/certs` mount and `SSL_CERT_FILE`; rewrote it to match.
+  - **Chart renamed** `helm-chart` -> `openshell` (upstream #5823). Not a
+    problem: `nameOverride` was already `openshell`, so selector labels did not
+    change, and `fullnameOverride` pins resource names. Fixed the stale comment in
+    `values.go`.
+  - **Mechanical.** No RBAC template diff. `listenAddress` defaults to `0.0.0.0`
+    (unchanged behaviour). The only removed proto lines are in
+    `supervisor_middleware.proto`, which HyperShell does not vendor, and
+    `EvaluateHttpRequest` is deprecated, not removed. The protos HyperShell vendors
+    gained fields only. `gateway_interceptor.proto`, `extension.proto`,
+    `datamodel.proto` and the interceptor allowlist (`routes.rs`) are byte-identical.
+    `OPENSHELL_SANDBOX_IMAGE` is unchanged. Upstream images also publish to
+    `quay.io/ai-openshell` now (#5822); HyperShell still pins the midstream
+    `quay.io/opendatahub` images.
+  - **Both local chart patches applied cleanly** from `charts/patches/`
+    (httpPort, extraInitContainers) after a rebase onto the patch-file change.
+  - **Console v0.1.4 -> v0.1.5** (line 0.1, tested on gateway 0.1.6). No backend,
+    configuration or `go.mod` change, so the env contract is the same. The only
+    runtime fix is a healthcheck path in the console's own Helm probes;
+    HyperShell's console uses a TCP probe, so it does not apply.
+  - **Footprint gaps fixed.** The three workflow files (issue #1096; a person's
+    push can write them), the `.tekton` build args and the `bindings_test.go`
+    allowlist note were not in the table. Added rows.
+
+- **Chart patches as files (2026-11-27, no version bump):** the two
+  HyperShell-local chart changes (`service.httpPort`, OSG-ROUT-13;
+  `server.extraInitContainers`, OSG-HELM-06) moved from hand-restored edits to
+  `charts/patches/0001-service-http-port.patch` and
+  `0002-extra-init-containers.patch`. `make vendor-openshell-chart` applies them
+  and `make check` fails if one is missing. Dropped two non-feature edits that
+  only widened the conflict surface: a hand-added `README.md` row and a reworded
+  `service.port` comment. Added a chart test for `extraInitContainers`. Older
+  entries below that describe re-applying the patches by hand predate this.
+- **Console repo move + v0.1.4 + USER_ROLE (2026-11-19, console 0.1.3 -> 0.1.4,
+  HYPERSHELL-546 / issue #1129):** The console moved to a new upstream and image
+  repository and got its first release there.
+  - **Repository move.** Source `github.com/Gkrumbach07/openshell-dashboard` ->
+    `github.com/ai-openshell/console`; image `quay.io/gkrumbach07/openshell-dashboard`
+    -> `quay.io/ai-openshell/console`. Releases up to v0.1.3 are only in the old
+    repository; v0.1.4 is the first release in the new one. The old repository is
+    now used only to identify an old pin. Updated `OPENSHELL_CONSOLE_IMAGE` and
+    `OPENSHELL_CONSOLE_DIGEST` in `OPENSHELL_VERSION`, re-ran
+    `make sync-openshell-version`, and updated `CONSOLE_REPO` in
+    `scripts/test_sync_openshell_version.py` and the comment in `scripts/kind/up.sh`.
+  - **v0.1.4 bump (gateway line 0.1).** Pinned
+    `quay.io/ai-openshell/console@sha256:5c93f09dc9eae4ece3b46160c981b7c8ba573f3ab7b08b1ef4db4c297d7d5b37`.
+    The env contract is unchanged (23 variables, same SDK pin); the BFF start log
+    line changed from `openshell-dashboard BFF listening` to `console BFF listening`.
+    Compatible with gateway v0.1.8-rhaiv.0/.2: all proto changes v0.1.6 -> v0.1.8
+    are additive.
+  - **USER_ROLE defect.** `buildConsoleDeployment` set `ADMIN_ROLE` but omitted
+    `USER_ROLE`, so a gateway member (who holds only `openshell-user`) saw the
+    console's unentitled page. Added `USER_ROLE=openshell-user` and moved both role
+    names to shared `GatewayAdminRole`/`GatewayUserRole` constants in `console.go`,
+    also used by `DesiredOIDCConfig`, so the console roles and the gateway OIDC
+    roles cannot diverge (OSG-CON-10). Added a unit test asserting the equality.
+  - **Automation scope.** The console is now a first-class component of this skill
+    and the agent: every run resolves the console target and does a console-only
+    update when only the console is behind. The agent's inlined copy of this skill
+    is regenerated from `SKILL.md` by `scripts/sync_inlined_skill.py`, and
+    `make check` fails when the two differ.
 
 - **v0.1.8-rhaiv.0 (2026-11-11, v0.1.6-rhaiv.4 -> v0.1.8-rhaiv.0, no-arg scheduled
   run = latest stable midstream):** Clean mechanical bump across two NVIDIA base
@@ -1042,7 +1227,8 @@ Newest first. Each entry: version, date, what happened, what changed in the repo
      every recipe, even `echo`). Do not depend on any `make` target in this
      runtime. Instead run the underlying commands directly: `git clone --depth 1
      --branch <tag> <chart repo>` + `cp -r .../deploy/helm/openshell charts/openshell`
-     + the em-dash `perl -pi` strip for chart vendoring, `python3
+     + `git apply --directory=charts/openshell` of each `charts/patches/*.patch`
+     in name order for chart vendoring (no em-dash rewrite), `python3
      scripts/sync_openshell_version.py --stamp` for the pin sync, and each
      `make check` sub-check's underlying `python3 scripts/check_*.py` /
      `python3 -m unittest scripts/test_*.py` command individually.

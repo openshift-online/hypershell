@@ -1,3 +1,5 @@
+import type { GatewayEffectivePolicies } from "./policy-types";
+
 export type ProvisioningConditionStatus =
   "Complete" | "Failed" | "InProgress" | "Pending";
 
@@ -18,6 +20,12 @@ export interface GatewayRecord {
   consoleUrl?: string;
   createdAt?: string;
   createdBy?: string;
+  /**
+   * The PlatformServiceAccount that created the gateway. Present only for a
+   * gateway that a platform service account created; it is the marker that
+   * `createdBy` names an account rather than a person (PLAT-DATA-36).
+   */
+  createdByServiceAccountId?: string;
   externalDns?: string;
   gatewayVersion?: string;
   id: string;
@@ -32,6 +40,11 @@ export interface GatewayRecord {
 }
 
 export interface GatewayPlacement {
+  /**
+   * Registration-owned capability labels of the managed cluster (for example
+   * `network/vpn`). Absent when the cluster reports none.
+   */
+  capabilities?: readonly string[];
   id: string;
   name: string;
   status?: string;
@@ -55,6 +68,7 @@ export type GatewaySortField =
 
 export interface GatewayListRequest {
   page: number;
+  searchCreatedBy?: boolean;
   search: string;
   size: number;
   sortDirection: GatewaySortDirection;
@@ -156,6 +170,7 @@ export interface OpenShellGatewayServiceAccountRecord {
   status: OpenShellGatewayServiceAccountStatus;
   subject: string;
   updatedAt: string;
+  workspaces: readonly string[];
 }
 
 export interface OpenShellGatewayServiceAccountConnection {
@@ -185,12 +200,21 @@ export interface OpenShellGatewayServiceAccountCapabilities {
   expirationPolicy: OpenShellGatewayServiceAccountExpirationPolicy;
 }
 
+/**
+ * Whether per-row workspace lists are real data. When unavailable, the rows
+ * are still correct but HyperShell could not read workspace memberships from
+ * OpenShell, so every row's workspace list is an empty placeholder.
+ */
+export type WorkspaceVisibility =
+  { status: "available" } | { detail?: string; status: "unavailable" };
+
 export interface OpenShellGatewayServiceAccountPage {
   capabilities: OpenShellGatewayServiceAccountCapabilities;
   items: readonly OpenShellGatewayServiceAccountRecord[];
   page: number;
   size: number;
   total: number;
+  workspaceVisibility: WorkspaceVisibility;
 }
 
 export interface OpenShellGatewayServiceAccountDetail {
@@ -208,6 +232,7 @@ export interface OpenShellGatewayServiceAccountCreateInput {
   expiresAt: string;
   name: string;
   role: OpenShellGatewayServiceAccountRole;
+  skipDefaultWorkspaceBootstrap?: boolean;
 }
 
 export interface OpenShellGatewayServiceAccountRoleUpdateInput {
@@ -243,13 +268,27 @@ export const defaultOpenShellGatewayServiceAccountListRequest: Readonly<OpenShel
 export type GatewayAccessRole = "admin" | "owner" | "user";
 
 export interface GatewayAccessGrantRecord {
+  /**
+   * Whether the caller may open the platform service account (an owner, a
+   * platform admin, or the account itself). Present only on platform service
+   * account rows (GTW-ACC-03).
+   */
+  canViewServiceAccount?: boolean;
+  /** The platform service account's client ID; absent for people. */
+  clientId?: string;
   email?: string;
   grantedAt: string;
   name?: string;
   role: GatewayAccessRole;
   roleBindingId: string;
+  /**
+   * The PlatformServiceAccount ID. Present only when the grant belongs to a
+   * platform service account; it is the service account marker (PLAT-PSA-09).
+   */
+  serviceAccountId?: string;
   userId: string;
   username: string;
+  workspaces: readonly string[];
 }
 
 export interface GatewayAccessCapabilities {
@@ -264,6 +303,8 @@ export interface GatewayAccessPage {
   page: number;
   size: number;
   total: number;
+  workspaceVisibility: WorkspaceVisibility;
+  workspaces: readonly string[];
 }
 
 export interface GatewayDirectoryUser {
@@ -273,10 +314,54 @@ export interface GatewayDirectoryUser {
   username: string;
 }
 
-export interface GatewayAccessGrantInput {
+/**
+ * A grant names exactly one subject: a person by directory identity, or a
+ * platform service account by its ID (GTW-ACC-04, PLAT-PSA-09).
+ */
+export type GatewayAccessGrantInput = {
+  skipDefaultWorkspaceBootstrap?: boolean;
   role: GatewayAccessRole;
+} & (
+  | { serviceAccountId?: never; subject?: string; username: string }
+  | { serviceAccountId: string; subject?: never; username?: never }
+);
+
+/** The subject type filter of the access list (GTW-ACC-03). */
+export type GatewayAccessSubjectType = "service_account" | "user";
+
+export type GatewayPlatformServiceAccountStatus =
+  "degraded" | "deleting" | "disabled" | "error" | "provisioning" | "ready";
+
+/** Statuses for which the grant API accepts a platform service account. */
+export const grantablePlatformServiceAccountStatuses: readonly GatewayPlatformServiceAccountStatus[] =
+  Object.freeze(["ready", "degraded"]);
+
+/** A platform service account the caller can see (PLAT-PSA-06). */
+export interface GatewayGrantablePlatformServiceAccount {
+  clientId: string;
+  id: string;
+  name: string;
+  status: GatewayPlatformServiceAccountStatus;
+  /** The OIDC subject of the account user; used for the workspace command. */
   subject?: string;
-  username: string;
+}
+
+export interface GatewayGrantablePlatformServiceAccountPage {
+  items: readonly GatewayGrantablePlatformServiceAccount[];
+  total: number;
+}
+
+/** Page size of the platform service account finder (WEB-ACC-12). */
+export const grantablePlatformServiceAccountPageSize = 20;
+
+/** A platform service account found by its exact client ID (GTW-ACC-16). */
+export interface GatewayAccessServiceAccountLookup {
+  hasAccess: boolean;
+  id: string;
+  name: string;
+  /** The account's current role on the gateway; set when `hasAccess`. */
+  role?: GatewayAccessRole;
+  status: GatewayPlatformServiceAccountStatus;
 }
 
 export type GatewayAccessSortField =
@@ -289,6 +374,8 @@ export interface GatewayAccessListRequest {
   search: string;
   size: number;
   sort: GatewayAccessSortField;
+  type?: GatewayAccessSubjectType;
+  workspace?: string;
 }
 
 export const gatewayAccessPageSizes = [10, 20, 50, 100] as const;
@@ -306,10 +393,14 @@ export type GatewayFailureKind =
   "cancelled" | "conflict" | "denied" | "not-found" | "unavailable" | "unknown";
 
 export type GatewayFailureCode =
-  "role-not-allowed" | "service-account-name-exists";
+  | "default-workspace-bootstrap-failed"
+  | "default-workspace-bootstrap-cleanup-failed"
+  | "role-not-allowed"
+  | "service-account-name-exists";
 
 export class GatewayOperationError extends Error {
   readonly code?: GatewayFailureCode;
+  readonly detail?: string;
   readonly kind: GatewayFailureKind;
   readonly operationId?: string;
 
@@ -317,12 +408,14 @@ export class GatewayOperationError extends Error {
     kind: GatewayFailureKind,
     options: ErrorOptions & {
       code?: GatewayFailureCode;
+      detail?: string;
       operationId?: string;
     } = {},
   ) {
     super(`Gateway operation failed: ${kind}`, options);
     this.name = "GatewayOperationError";
     this.code = options.code;
+    this.detail = options.detail;
     this.kind = kind;
     this.operationId = options.operationId;
   }
@@ -361,6 +454,25 @@ export interface GatewayControlPlane {
     search: string,
     context: GatewayInvocationContext,
   ): Promise<readonly GatewayDirectoryUser[]>;
+  /** Lists the platform service accounts the caller can see (PLAT-PSA-06). */
+  findGrantablePlatformServiceAccounts?(
+    search: string,
+    context: GatewayInvocationContext,
+  ): Promise<GatewayGrantablePlatformServiceAccountPage>;
+  /** Finds any platform service account by its exact client ID (GTW-ACC-16). */
+  lookupGatewayAccessServiceAccount?(
+    gatewayId: string,
+    clientId: string,
+    context: GatewayInvocationContext,
+  ): Promise<GatewayAccessServiceAccountLookup>;
+  /**
+   * Reads the OIDC subject of a platform service account the caller may read
+   * (PLAT-PSA-06), for the workspace command of an account row.
+   */
+  getPlatformServiceAccountSubject?(
+    serviceAccountId: string,
+    context: GatewayInvocationContext,
+  ): Promise<string>;
   deleteOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,
@@ -386,6 +498,11 @@ export interface GatewayControlPlane {
     gatewayId: string,
     context: GatewayInvocationContext,
   ): Promise<GatewayRecord>;
+  /** Reads the platform policies in effect on one gateway (PLAT-PGP-19). */
+  getGatewayEffectivePolicies?(
+    gatewayId: string,
+    context: GatewayInvocationContext,
+  ): Promise<GatewayEffectivePolicies>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,
@@ -459,6 +576,19 @@ export interface GatewayOperations {
     search: string,
     signal?: AbortSignal,
   ): Promise<readonly GatewayDirectoryUser[]>;
+  findGrantablePlatformServiceAccounts(
+    search: string,
+    signal?: AbortSignal,
+  ): Promise<GatewayGrantablePlatformServiceAccountPage>;
+  lookupGatewayAccessServiceAccount(
+    gatewayId: string,
+    clientId: string,
+    signal?: AbortSignal,
+  ): Promise<GatewayAccessServiceAccountLookup>;
+  getPlatformServiceAccountSubject(
+    serviceAccountId: string,
+    signal?: AbortSignal,
+  ): Promise<string>;
   deleteOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,
@@ -481,6 +611,10 @@ export interface GatewayOperations {
     signal?: AbortSignal,
   ): Promise<readonly GatewayPlacement[]>;
   getGateway(gatewayId: string, signal?: AbortSignal): Promise<GatewayRecord>;
+  getGatewayEffectivePolicies?(
+    gatewayId: string,
+    signal?: AbortSignal,
+  ): Promise<GatewayEffectivePolicies>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,

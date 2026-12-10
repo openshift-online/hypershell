@@ -1,6 +1,5 @@
 import {
   Alert,
-  Button,
   Checkbox,
   ClipboardCopy,
   ClipboardCopyButton,
@@ -13,13 +12,10 @@ import {
   DescriptionListGroup,
   DescriptionListTerm,
   ExpandableSection,
-  InputGroup,
-  InputGroupItem,
   Stack,
   StackItem,
-  TextInput,
+  Title,
 } from "@patternfly/react-core";
-import { EyeIcon, EyeSlashIcon } from "@patternfly/react-icons";
 import { useEffect, useId, useState } from "react";
 import { useIntl } from "react-intl";
 
@@ -33,6 +29,7 @@ import {
 } from "../gateways/command-highlight";
 import commandStyles from "../gateways/gateway-connection-steps.module.css";
 import { messages } from "../messages";
+import { SecretValueField } from "../shared/secret-value-field";
 import {
   buildClientCredentialsScript,
   buildOpenShellServiceAccountScript,
@@ -175,21 +172,19 @@ export function ServiceAccountSetupView({
   connection,
   isAcknowledged,
   onAcknowledgedChange,
+  skippedDefaultWorkspace = false,
 }: {
   account: OpenShellGatewayServiceAccountRecord;
   clientSecret?: string;
   connection: OpenShellGatewayServiceAccountConnection;
   isAcknowledged: boolean;
   onAcknowledgedChange: (value: boolean) => void;
+  skippedDefaultWorkspace?: boolean;
 }) {
   const intl = useIntl();
   const [isJwtExpanded, setIsJwtExpanded] = useState(false);
   const [isOpenShellExpanded, setIsOpenShellExpanded] = useState(true);
-  const [isSecretVisible, setIsSecretVisible] = useState(false);
-  const [secretCopied, setSecretCopied] = useState(false);
-  const [secretCopyFailed, setSecretCopyFailed] = useState(false);
   const acknowledgementId = useId();
-  const secretId = useId();
   const openShellScript = buildOpenShellServiceAccountScript(
     account.name,
     connection,
@@ -199,19 +194,6 @@ export function ServiceAccountSetupView({
     account.role === "openshell-user"
       ? buildWorkspaceMembershipCommand(account.subject)
       : undefined;
-  const copyClientSecret = async () => {
-    if (!clientSecret) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(clientSecret);
-      setSecretCopied(true);
-      setSecretCopyFailed(false);
-    } catch {
-      setSecretCopied(false);
-      setSecretCopyFailed(true);
-    }
-  };
   return (
     <Stack hasGutter>
       <StackItem>
@@ -244,70 +226,7 @@ export function ServiceAccountSetupView({
                 {intl.formatMessage(messages.clientSecret)}
               </DescriptionListTerm>
               <DescriptionListDescription>
-                <Stack hasGutter>
-                  <StackItem>
-                    <InputGroup>
-                      <InputGroupItem isFill>
-                        <TextInput
-                          aria-label={intl.formatMessage(messages.clientSecret)}
-                          id={secretId}
-                          readOnlyVariant="default"
-                          type={isSecretVisible ? "text" : "password"}
-                          value={clientSecret}
-                        />
-                      </InputGroupItem>
-                      <InputGroupItem>
-                        <Button
-                          aria-label={intl.formatMessage(
-                            isSecretVisible
-                              ? messages.hideClientSecret
-                              : messages.showClientSecret,
-                          )}
-                          icon={
-                            isSecretVisible ? (
-                              <EyeSlashIcon aria-hidden />
-                            ) : (
-                              <EyeIcon aria-hidden />
-                            )
-                          }
-                          onClick={() => {
-                            setIsSecretVisible((visible) => !visible);
-                          }}
-                          variant="control"
-                        />
-                      </InputGroupItem>
-                      <InputGroupItem>
-                        <ClipboardCopyButton
-                          aria-label={intl.formatMessage(
-                            messages.copyClientSecret,
-                          )}
-                          id={`${secretId}-copy`}
-                          onClick={() => {
-                            void copyClientSecret();
-                          }}
-                          onTooltipHidden={() => {
-                            setSecretCopied(false);
-                          }}
-                        >
-                          {intl.formatMessage(
-                            secretCopied ? messages.copied : messages.copy,
-                          )}
-                        </ClipboardCopyButton>
-                      </InputGroupItem>
-                    </InputGroup>
-                  </StackItem>
-                  {secretCopyFailed ? (
-                    <StackItem>
-                      <Alert
-                        isInline
-                        title={intl.formatMessage(
-                          messages.serviceAccountCopyFailed,
-                        )}
-                        variant="danger"
-                      />
-                    </StackItem>
-                  ) : null}
-                </Stack>
+                <SecretValueField secret={clientSecret} />
               </DescriptionListDescription>
             </DescriptionListGroup>
           ) : null}
@@ -336,15 +255,20 @@ export function ServiceAccountSetupView({
       {account.role === "openshell-user" ? (
         <>
           <StackItem>
-            <Alert
-              isInline
-              title={intl.formatMessage(messages.workspaceMembershipNote)}
-              variant="info"
-            />
+            <Title headingLevel="h3" size="md">
+              {intl.formatMessage(messages.serviceAccountDefaultWorkspaceTitle)}
+            </Title>
+            <Content component="p">
+              {intl.formatMessage(
+                skippedDefaultWorkspace
+                  ? messages.serviceAccountWithoutDefaultWorkspaceResult
+                  : messages.serviceAccountDefaultWorkspaceResult,
+              )}
+            </Content>
           </StackItem>
           <StackItem>
             <ExpandableSection
-              toggleText={intl.formatMessage(messages.grantWorkspaceAccess)}
+              toggleText={intl.formatMessage(messages.advancedWorkspaceCommand)}
               toggleWrapper="h3"
             >
               <Stack hasGutter>

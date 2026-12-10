@@ -42,11 +42,10 @@ func TestBuildConnectionScript_SandboxCreateOmitsResources(t *testing.T) {
 	if !strings.Contains(out, "openshell sandbox create") {
 		t.Errorf("expected sandbox create command, got:\n%s", out)
 	}
-	// The gateway's sandbox resource policy fills requests at its floor
-	// (250m CPU / 1Gi memory) and denies anything below, so the guidance
-	// must not suggest resource values: a caller driver config is refused
-	// unless the gateway enables allow_driver_config, and values under the
-	// floor would be denied once enforcement is on.
+	// The guidance must not suggest resource values: omitted values take the
+	// platform's fleet default resources (PLAT-PGP-08), which every enforced
+	// policy accepts (PLAT-PGP-04), and a caller driver config is refused
+	// unless the gateway enables allow_driver_config.
 	for _, banned := range []string{"DRIVER_CONFIG", "--driver-config-json", "100m", "512Mi"} {
 		if strings.Contains(out, banned) {
 			t.Errorf("expected no %q in sandbox create guidance, got:\n%s", banned, out)

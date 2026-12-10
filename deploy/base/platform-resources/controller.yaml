@@ -59,6 +59,14 @@ spec:
           # HYPERSHELL_GRPC_SERVER_ADDR selects the gRPC transport: in-cluster
           # names (no dot, *.svc, *.svc.*, localhost) dial plaintext, anything
           # else dials TLS with the system trust store.
+          # Optional and environment-specific, so never set here:
+          #   GATEWAY_ALLOWED_POD_LABELS  the sandbox Pod label keys or
+          #     <prefix>/* patterns a gateway client may set on the sandbox Pods
+          #     it creates, for every gateway on this control plane (OSG-CORE-21).
+          #     An environment that runs an integration which labels its own
+          #     sandbox Pods opts in with deploy/components/oce-sandbox-pod-labels
+          #     (see docs/runbooks/oce-gateway.md). Unset allows no client-settable
+          #     labels, the OpenShell driver default.
           env:
             - name: HYPERSHELL_GRPC_SERVER_ADDR
               value: "hypershell-api-server:9000"
@@ -79,22 +87,32 @@ spec:
               value: "0.0.0.0:9443"
             # Tags must match OPENSHELL_VERSION when bumping the OpenShell release.
             - name: GATEWAY_IMAGE
-              value: quay.io/opendatahub/odh-openshell-gateway:v0.1.8-rhaiv.0
+              value: quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.1
             - name: GATEWAY_SUPERVISOR_IMAGE
-              value: quay.io/opendatahub/odh-openshell-supervisor:v0.1.8-rhaiv.0
+              value: quay.io/opendatahub/odh-openshell-supervisor:v0.1.11-rhaiv.1
             - name: GATEWAY_SANDBOX_RUNTIME_IMAGE
-              value: quay.io/opendatahub/odh-openshell-sandbox:v0.1.8-rhaiv.0
-            # Per-gateway console (OpenShell dashboard), pinned by digest. Required:
-            # the controller refuses to start without it. Stamped from
+              value: quay.io/opendatahub/odh-openshell-sandbox:v0.1.11-rhaiv.1
+            # Per-gateway console (quay.io/ai-openshell/console), pinned by digest.
+            # Required: the controller refuses to start without it. Stamped from
             # OPENSHELL_CONSOLE_IMAGE and OPENSHELL_CONSOLE_DIGEST by
-            # `make sync-openshell-version`. Pinned to dashboard release v0.1.3
+            # `make sync-openshell-version`. Pinned to console release v0.1.5
             # (gateway line 0.1); edit this release note by hand on a bump.
             - name: HYPERSHELL_CONSOLE_IMAGE
-              value: quay.io/gkrumbach07/openshell-dashboard@sha256:873d4379edfa42a7ff56451a98d4f448c2b3a7085c7beb74d1368606addced80
+              value: quay.io/ai-openshell/console@sha256:de027da981bc7589f0ab16cffecbbc0e11501d17ca15794a82ae1edb16746716
             # Directory the gateway database admin credentials Secret is mounted
             # at (one file per key). The controller refuses to start without it.
             - name: GATEWAY_DATABASE_ADMIN_DIR
               value: /etc/hypershell/gateway-database
+            # In-cluster ReportPolicyEvents endpoint for the interceptor
+            # sidecars (CTRL-CORE-22). A NetworkPolicy admits only gateway pods.
+            - name: HYPERSHELL_POLICY_EVENTS_BIND_ADDRESS
+              value: "0.0.0.0:9444"
+            # The controller runs the sidecar from its own image digest, read
+            # from its own Pod status (PLAT-PGP-09).
+            - name: HYPERSHELL_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
           volumeMounts:
             - name: gateway-database-admin
               mountPath: /etc/hypershell/gateway-database
@@ -102,6 +120,8 @@ spec:
           ports:
             - containerPort: 9443
               name: provisioner
+            - containerPort: 9444
+              name: policy-events
           # These probes are coupled to the service account provisioner port (9443).
           # If HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_BIND_ADDRESS is ever empty,
           # the provisioner is disabled, nothing binds port 9443, and the controller will fail probes.
@@ -150,4 +170,8 @@ spec:
     - name: provisioner
       port: 9443
       targetPort: 9443
+      appProtocol: grpc
+    - name: policy-events
+      port: 9444
+      targetPort: 9444
       appProtocol: grpc

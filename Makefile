@@ -150,6 +150,7 @@ help:
 	@echo "    build-cli                Regenerate the generated commands, then build the CLI binary"
 	@echo "    build-controller         Build control plane container image"
 	@echo "    build-web-console        Build web console container image"
+	@echo "    hsctl-wasm               Build the hsctl browser module for the web console terminal"
 	@echo ""
 	@echo "  Test & Lint"
 	@echo "    unit-test-all            Run all unit test suites (Go, frontend, shell)"
@@ -226,6 +227,7 @@ build-api-server:
 build-controller:
 	$(CONTAINER_ENGINE) build -t $(control_plane_local) \
 		--build-arg OPENSHELL_TAG=$(OPENSHELL_TAG) \
+		--build-arg BUILD_TIME="$(build_time)" \
 		-f components/control-plane/Dockerfile .
 
 .PHONY: build-cli
@@ -234,10 +236,19 @@ build-controller:
 build-cli: generate-cli
 	cd components/cli && CGO_ENABLED=0 go build -ldflags="-s -w" -o hsctl ./cmd/hsctl
 
+.PHONY: hsctl-wasm
+# Build the hsctl browser module (hsctl.wasm + wasm_exec.js) for the web console
+# terminal into $(HSCTL_RUNTIME_DIR), default components/web-console/.hsctl-runtime,
+# and check its compressed size (specs/platform/hsctl-browser-build.spec.md).
+hsctl-wasm:
+	sh scripts/build-hsctl-wasm.sh
+	sh scripts/check-hsctl-wasm-size.sh
+
 .PHONY: build-web-console
 build-web-console:
 	$(CONTAINER_ENGINE) build -t $(web_console_local) \
 		--build-arg GIT_VERSION=$(build_version) \
+		--build-arg BUILD_TIME="$(build_time)" \
 		-f components/web-console/Dockerfile .
 
 # ============================================================================
@@ -305,6 +316,18 @@ check-dependency-age: test-dependency-age-policy
 sync-openshell-version:
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/sync_openshell_version.py --stamp
 
+.PHONY: sync-inlined-skill
+# Regenerate the update-openshell agent's inlined tooling skill from SKILL.md so
+# the scheduled agent and the interactive skill cannot diverge (issue #1129).
+sync-inlined-skill:
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/sync_inlined_skill.py --stamp
+
+.PHONY: check-inlined-skill
+# Fail when the update-openshell agent's inlined skill is out of date with
+# skills/tooling/update-openshell/SKILL.md.
+check-inlined-skill:
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/sync_inlined_skill.py
+
 .PHONY: vendor-openshell-chart
 vendor-openshell-chart:
 	@. ./OPENSHELL_VERSION && \
@@ -313,9 +336,34 @@ vendor-openshell-chart:
 	  rm -rf charts/openshell && \
 	  cp -r /tmp/openshell-chart-vendor/deploy/helm/openshell charts/openshell && \
 	  rm -rf /tmp/openshell-chart-vendor && \
-	  grep -rl $$'\xe2\x80\x94' charts/openshell/ | xargs -r perl -pi -e 's/\xe2\x80\x94/-/g' && \
 	  echo "Vendored charts/openshell/ at $$OPENSHELL_TAG"
+	$(MAKE) apply-openshell-chart-patches
 	$(MAKE) sync-openshell-version
+
+# HyperShell-local changes to the vendored chart live as patch files in
+# charts/patches/ and are applied in name order after every re-vendor. A patch
+# that no longer applies stops the target: upstream changed those lines or
+# shipped its own version, and a person must decide (see
+# skills/tooling/update-openshell/SKILL.md "Local patches to the vendored chart").
+OPENSHELL_CHART_PATCHES := $(sort $(wildcard charts/patches/*.patch))
+
+.PHONY: apply-openshell-chart-patches
+apply-openshell-chart-patches:
+	@set -e; for p in $(OPENSHELL_CHART_PATCHES); do \
+	  echo "Applying $$p"; \
+	  git apply --directory=charts/openshell "$$p" || { \
+	    echo "ERROR: $$p does not apply to the vendored chart. Refresh or drop it." >&2; exit 1; }; \
+	done
+
+# Fail when a chart patch is missing from charts/openshell/, for example after a
+# re-vendor that skipped apply-openshell-chart-patches. Offline: it only checks
+# that each patch reverse-applies to the committed tree.
+.PHONY: check-openshell-chart-patches
+check-openshell-chart-patches:
+	@set -e; for p in $(OPENSHELL_CHART_PATCHES); do \
+	  git apply --reverse --check --directory=charts/openshell "$$p" || { \
+	    echo "ERROR: $$p is not applied in charts/openshell/. Run make apply-openshell-chart-patches." >&2; exit 1; }; \
+	done; echo "OpenShell chart patches present: $(words $(OPENSHELL_CHART_PATCHES))"
 
 .PHONY: test-openshell-version-policy
 test-openshell-version-policy:
@@ -365,7 +413,7 @@ check-ci-impact-scopes: test-ci-impact-scopes-policy
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_ci_impact_scopes.py
 
 .PHONY: check
-check: check-forbidden-terms check-forbidden-dom-injection check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-coverage-report
+check: check-forbidden-terms check-openshell-chart-patches check-forbidden-dom-injection check-kind-conformance check-dependency-pins check-ci-components check-deploy-orphans check-dependency-age check-openshell-version check-inlined-skill check-cli-drift check-spec-ids check-ci-impact-scopes test-release-bundle test-delivery-replay test-coverage-report
 
 # ============================================================================
 # Git hooks
@@ -418,7 +466,14 @@ lint-cli:
 		exit 1; \
 	fi
 	cd components/cli && go vet ./...
+	cd components/cli && GOOS=js GOARCH=wasm go vet ./...
 	cd components/cli && go run $(GOLANGCI_LINT_PACKAGE) run --timeout=5m
+	@# The js/wasm-only files of the browser module (CLI-WASM-05). The linter is
+	@# built for the host, then loads the packages for js/wasm.
+	@lint_dir="$$(mktemp -d)"; \
+	GOBIN="$$lint_dir" go install $(GOLANGCI_LINT_PACKAGE) && \
+	(cd components/cli && GOOS=js GOARCH=wasm "$$lint_dir/golangci-lint" run --timeout=5m ./cmd/hsctl-wasm/... ./cmd/hsctl/commands/...); \
+	status=$$?; rm -rf "$$lint_dir"; exit $$status
 
 .PHONY: lint-control-plane
 lint-control-plane:
@@ -838,6 +893,11 @@ e2e-tracing:
 .PHONY: test-release-bundle
 test-release-bundle:
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_release_bundle.py
+
+.PHONY: test-delivery-replay
+# Pure-logic tests of the Delivery tab replay (FLT-DLV-21); no network.
+test-delivery-replay:
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_delivery_replay.py
 
 # Local Fullsend: pass values as environment entries, never interpolate them
 # into shell commands. The trusted env file is sourced only by local.sh.

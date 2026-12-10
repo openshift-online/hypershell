@@ -4,7 +4,7 @@
 
 Define the placement choices presented while provisioning an OpenShell gateway and the server-side resolution of those choices to a concrete `ManagedCluster`. ManagedClusters self-declare independent capability labels, and placement uses match-all label selectors rather than a hard-coded provider-by-network matrix. The provision form SHALL keep the user-facing provider and network choices, map them to selectors, and submit placement intent rather than a cluster identifier. The backend SHALL randomly select a matching eligible cluster and persist its identifier on the created gateway. When no eligible cluster matches, the backend SHALL NOT reject the create: the gateway is created unplaced and late-bound to a matching cluster when one appears (WEB-PLC-07), which lets a declarative Gateway that declares only a selector import before any matching cluster is connected.
 
-The production design-review states are represented by the `Default`, `LocalDevelopmentOnly`, and `VpnUnavailable` stories in `components/web-console/app/features/gateways/gateway-create.stories.tsx`. The implementation mockup and parity story are `specs/web-console/mockups/gateways/provision-gateway.stories.tsx` and `specs/web-console/mockups/gateways/provision-gateway.parity.stories.tsx`.
+The production design-review states are represented by the `Default`, `LocalDevelopmentOnly`, and `VpnUnavailable` stories in `components/web-console/app/features/gateways/gateway-create.stories.tsx`. The design reference mockup is `specs/web-console/mockups/gateways/provision-gateway.stories.tsx` (design intent, not a contract).
 
 ## Requirements
 
@@ -236,6 +236,8 @@ The existing gateway-name validation and normalization rules SHALL remain unchan
 
 The backend SHALL validate every required and excluded selector label using the ManagedCluster capability vocabulary. It SHALL normalize order and duplicates, reject malformed or unknown labels, and resolve a valid selector to registered clusters with connected control planes whose capability sets contain every required label and none of the excluded labels. Selector matching SHALL be literal and case-sensitive after validation; partial, wildcard, and match-any semantics SHALL NOT apply.
 
+The `managed-cluster/` namespace is the one exception to validating a selector label against the capability vocabulary: it is a distinct selector-layer identity token (not a capability) that a platform admin uses to target one cluster by name, defined canonically in [`../platform/data-model.spec.md`](../platform/data-model.spec.md) ("Requirement: Admin ManagedCluster Identity Selector", PLAT-DATA-31) and gated by [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (SEC-RBAC-33). The backend SHALL recognize a `managed-cluster/<name>` token rather than reject it as an unknown label, and SHALL resolve it by name under those rules. The web-console provision form SHALL NOT submit this token: it is an `hsctl` and API path for platform admins, and the form continues to submit only capability selectors.
+
 When one eligible cluster matches, the backend SHALL select that cluster. When multiple eligible clusters match, the backend SHALL select one at random. Each matching eligible cluster SHALL have an equal probability of selection.
 
 The backend SHALL NOT inspect, score, or rank clusters by CPU, memory, pod usage, or other capacity data. The client SHALL neither calculate nor submit the selected cluster.
@@ -280,6 +282,13 @@ The backend SHALL persist BOTH the `placement` required and excluded selectors (
 - AND one advertises `runtime/kata`
 - WHEN the backend resolves an intent that excludes `runtime/kata`
 - THEN the backend SHALL select the cluster that does not advertise `runtime/kata`
+
+#### Scenario: WEB-PLC-07.06 -- The admin identity token is resolved, not rejected as unknown
+
+- GIVEN a caller holding `gateway:cluster-targeting` (or `platform:admin`) submits `selector: ["managed-cluster/hyp0-mc1"]` over `hsctl` or the API
+- WHEN the backend validates the selector
+- THEN it SHALL NOT reject the `managed-cluster/` label as an unknown capability
+- AND it SHALL resolve the cluster by name per PLAT-DATA-31, under the cluster-targeting gate (SEC-RBAC-33)
 
 ### Requirement: WEB-PLC-09 -- API and Persistence
 

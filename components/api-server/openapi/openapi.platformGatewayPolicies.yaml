@@ -1,0 +1,1045 @@
+paths:
+  /api/hypershell/ext/platform_gateway_policies:
+    get:
+      operationId: listPlatformGatewayPolicies
+      summary: Returns a list of platform gateway policies
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: A JSON array of platform gateway policy objects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformGatewayPolicyList'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+        - $ref: '#/components/parameters/search'
+        - $ref: '#/components/parameters/orderBy'
+        - $ref: '#/components/parameters/fields'
+    post:
+      operationId: createPlatformGatewayPolicy
+      summary: Create a platform gateway policy (always stored in audit mode)
+      security:
+        - Bearer: []
+      requestBody:
+        description: Platform gateway policy data
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformGatewayPolicy'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformGatewayPolicy'
+        '400':
+          description: Validation error, including Cedar diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '409':
+          description: A policy with the same name already exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/ext/platform_gateway_policies/evaluate:
+    post:
+      operationId: evaluatePlatformGatewayPolicy
+      summary: Validate a draft policy and evaluate a sample request without saving
+      description: >-
+        Dry run for the policy editor (WEB-PADM-05/08/09). Validates the draft with the
+        write-time rules (PLAT-PGP-04), renders it (PLAT-PGP-17), and evaluates the
+        sample request against the draft with the same semantics as enforcement
+        (missing values take the fleet defaults), returning the denial text a user
+        would see (PLAT-PGP-14). Nothing is stored.
+      security:
+        - Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformGatewayPolicyEvaluationRequest'
+      responses:
+        '200':
+          description: Validation, rendering, and sample evaluation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformGatewayPolicyEvaluation'
+        '400':
+          description: Malformed request
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/ext/platform_gateway_policies/{id}:
+    get:
+      operationId: getPlatformGatewayPolicy
+      summary: Get a platform gateway policy by ID
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: Platform gateway policy found by ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformGatewayPolicy'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          description: No platform gateway policy with specified ID exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+    patch:
+      operationId: updatePlatformGatewayPolicy
+      summary: Update a platform gateway policy, including its enforcement mode
+      security:
+        - Bearer: []
+      requestBody:
+        description: Updated platform gateway policy data
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformGatewayPolicyPatchRequest'
+      responses:
+        '200':
+          description: Platform gateway policy updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformGatewayPolicy'
+        '400':
+          description: Validation error, including Cedar diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          description: No platform gateway policy with specified ID exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '409':
+          description: A policy with the same name already exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+    delete:
+      operationId: deletePlatformGatewayPolicy
+      summary: Delete a platform gateway policy (built-in policies cannot be deleted)
+      security:
+        - Bearer: []
+      responses:
+        '204':
+          description: Platform gateway policy deleted successfully
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          description: No platform gateway policy with specified ID exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '409':
+          description: The policy is built in and cannot be deleted
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+    parameters:
+      - $ref: '#/components/parameters/id'
+  /api/hypershell/ext/platform_gateway_policies/{id}/findings:
+    get:
+      operationId: listPlatformGatewayPolicyFindings
+      summary: List the audit findings that name a platform gateway policy
+      description: >-
+        A paginated sub-collection (STD-API-02, PLAT-PGP-21). Each finding carries
+        the server-joined gateway_name when the caller may read that gateway.
+      security:
+        - Bearer: []
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/subCollectionSize'
+        - name: orderBy
+          in: query
+          required: false
+          description: Only occurred_at is sortable; the default is occurred_at desc
+          schema:
+            type: string
+        - name: gateway_id
+          in: query
+          required: false
+          description: Only findings recorded on this gateway
+          schema:
+            type: string
+        - name: outcome
+          in: query
+          required: false
+          description: Only findings with this outcome
+          schema:
+            type: string
+            enum:
+              - would_reject
+              - would_add_defaults
+      responses:
+        '200':
+          description: Audit findings, newest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyAuditFindingList'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          description: No platform gateway policy with specified ID exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/ext/platform_gateway_policies/{id}/gateways:
+    get:
+      operationId: listPlatformGatewayPolicyGateways
+      summary: List the per-gateway rollout entries of a platform gateway policy
+      description: >-
+        A paginated sub-collection (STD-API-02, PLAT-PGP-23). search accepts
+        gateway_id, gateway_name, and condition. orderBy accepts gateway_name,
+        gateway_id, condition, would_reject_24h, and updated_at; the default is
+        gateway_name asc. gateway_name is joined on the server and omitted for a
+        gateway the caller may not read (SEC-RBAC-30).
+      security:
+        - Bearer: []
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/subCollectionSize'
+        - $ref: '#/components/parameters/search'
+        - $ref: '#/components/parameters/orderBy'
+      responses:
+        '200':
+          description: One page of rollout entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformGatewayPolicyGatewayList'
+        '400':
+          description: A page, size, search, or orderBy value is invalid
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          description: No platform gateway policy with specified ID exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/ext/platform_gateway_policies/{id}/enforcement_impact:
+    get:
+      operationId: getPlatformGatewayPolicyEnforcementImpact
+      summary: Read the server-computed impact summary of one policy's mode change
+      description: PLAT-PGP-24. Counts cover live gateways only; top_gateways holds at most 10 gateways.
+      security:
+        - Bearer: []
+      parameters:
+        - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: The enforcement impact summary of the policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyEnforcementImpact'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          description: No platform gateway policy with specified ID exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/ext/platform_gateway_policies/enforcement_impact:
+    get:
+      operationId: getPlatformGatewayPoliciesEnforcementImpact
+      summary: Read the server-computed impact summary of the global enforcement toggle
+      description: PLAT-PGP-24. Covers every policy. Counts cover live gateways only; top_gateways holds at most 10 gateways.
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: The global enforcement impact summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyEnforcementImpact'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/ext/platform_policy_settings:
+    get:
+      operationId: getPlatformPolicySettings
+      summary: Read the global policy enforcement toggle and the fleet defaults
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: The platform policy settings singleton
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformPolicySettings'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+    patch:
+      operationId: updatePlatformPolicySettings
+      summary: Change the global policy enforcement toggle
+      security:
+        - Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformPolicySettingsPatchRequest'
+      responses:
+        '200':
+          description: The updated platform policy settings singleton
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformPolicySettings'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+  /api/hypershell/v1/gateways/{gateway_id}/effective_policies:
+    parameters:
+      - name: gateway_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getGatewayEffectivePolicies
+      summary: Read the platform policies, fleet defaults, global mode, and audit findings for one gateway
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: The effective policies of the gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayEffectivePolicies'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '404':
+          description: Gateway not found or caller is not bound to it
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+components:
+  schemas:
+    PlatformGatewayPolicyTarget:
+      type: object
+      description: >-
+        The gateways a policy applies to (PLAT-PGP-01): all gateways, or the listed
+        gateway ids, minus the exclude list. Returned only to platform-policy:admin,
+        fleet:reader, and platform:admin (SEC-RBAC-31).
+      properties:
+        all:
+          type: boolean
+          description: Apply to every gateway (minus exclude). Defaults to true when no gateway_ids are set.
+        gateway_ids:
+          type: array
+          items:
+            type: string
+          description: Apply only to these gateways (ignored when all is true)
+        exclude:
+          type: array
+          items:
+            type: string
+          description: Gateways the policy never applies to
+    PlatformGatewayPolicyGatewayStatus:
+      type: object
+      description: >-
+        One gateway's rollout entry for a policy (PLAT-PGP-22), a row of the
+        policy gateways sub-collection (PLAT-PGP-23).
+      properties:
+        gateway_id:
+          type: string
+        gateway_name:
+          type: string
+          description: Joined on the server; omitted when the caller may not read the gateway (SEC-RBAC-30)
+        condition:
+          type: string
+          enum:
+            - Applied
+            - Pending
+            - Unsupported
+        revision:
+          type: string
+          description: The bundle revision the control plane wrote for the gateway
+        applied_revision:
+          type: string
+          description: The bundle revision the gateway's interceptor last reported as applied
+        effective_mode:
+          type: string
+          enum:
+            - audit
+            - enforce
+        message:
+          type: string
+        non_compliant_sandbox_count:
+          type: integer
+          format: int32
+          description: The true total of running sandboxes on the gateway that an enforced policy would reject (PLAT-PGP-16). Not capped; it can exceed the number of names in non_compliant_sandboxes.
+        non_compliant_sandboxes:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+          description: A sorted sample of at most 20 of the non-compliant sandbox names; non_compliant_sandbox_count is the total
+        would_reject_24h:
+          type: integer
+          format: int32
+          readOnly: true
+        observed_at:
+          type: string
+          format: date-time
+          description: When the control plane last observed this rollout entry
+        updated_at:
+          type: string
+          format: date-time
+          description: When the api-server last changed this rollout entry
+    PlatformGatewayPolicyGatewayList:
+      allOf:
+        - $ref: 'openapi.yaml#/components/schemas/List'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlatformGatewayPolicyGatewayStatus'
+    PolicyImpactGateway:
+      type: object
+      properties:
+        gateway_id:
+          type: string
+        gateway_name:
+          type: string
+          description: Joined on the server; omitted when the caller may not read the gateway (SEC-RBAC-30)
+        would_reject_24h:
+          type: integer
+          format: int32
+        condition:
+          type: string
+          description: The most severe condition across the policies in scope
+          enum:
+            - Applied
+            - Pending
+            - Unsupported
+        message:
+          type: string
+          description: The Unsupported message, when there is one
+    PolicyEnforcementImpact:
+      type: object
+      description: Server-computed impact of an enforcement change over live gateways (PLAT-PGP-24)
+      properties:
+        kind:
+          type: string
+        gateways:
+          type: integer
+          format: int32
+        affected_gateways:
+          type: integer
+          format: int32
+        pending_gateways:
+          type: integer
+          format: int32
+        unsupported_gateways:
+          type: integer
+          format: int32
+        would_reject_24h:
+          type: integer
+          format: int32
+        would_add_defaults_24h:
+          type: integer
+          format: int32
+        top_gateways:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/PolicyImpactGateway'
+    PolicyFindingCounts:
+      type: object
+      properties:
+        would_reject:
+          type: integer
+          format: int32
+        would_add_defaults:
+          type: integer
+          format: int32
+    PlatformGatewayPolicyValidation:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        schema_version:
+          type: string
+        diagnostics:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyDiagnostic'
+    PlatformGatewayPolicyStatus:
+      type: object
+      readOnly: true
+      properties:
+        validation:
+          $ref: '#/components/schemas/PlatformGatewayPolicyValidation'
+        rollout:
+          type: object
+          description: Rollout counts computed on the server over live gateways (PLAT-PGP-22)
+          properties:
+            applied:
+              type: integer
+              format: int32
+            pending:
+              type: integer
+              format: int32
+            unsupported:
+              type: integer
+              format: int32
+            total:
+              type: integer
+              format: int32
+        findings_last_24h:
+          $ref: '#/components/schemas/PolicyFindingCounts'
+    PlatformGatewayPolicy:
+      allOf:
+        - $ref: 'openapi.yaml#/components/schemas/ObjectReference'
+        - type: object
+          required:
+            - name
+            - cedar
+          properties:
+            name:
+              type: string
+              description: Stable identifier shown to users and used as the Cedar @id attribution (PLAT-PGP-14)
+            description:
+              type: string
+            target:
+              $ref: '#/components/schemas/PlatformGatewayPolicyTarget'
+            enforcement_mode:
+              type: string
+              description: audit or enforce. A new policy is always stored as audit (PLAT-PGP-01).
+              enum:
+                - audit
+                - enforce
+            effective_mode:
+              type: string
+              readOnly: true
+              description: The stricter of enforcement_mode and the global toggle (PLAT-PGP-06)
+              enum:
+                - audit
+                - enforce
+            user_message:
+              type: string
+              description: Text shown in the denial reason and the UI. Must not contain secrets.
+            documentation_url:
+              type: string
+            cedar:
+              type: string
+              description: One or more Cedar forbid statements (PLAT-PGP-04)
+            built_in:
+              type: boolean
+              readOnly: true
+            rendered:
+              type: array
+              readOnly: true
+              items:
+                $ref: '#/components/schemas/PolicyRenderedRule'
+            status:
+              $ref: '#/components/schemas/PlatformGatewayPolicyStatus'
+    PlatformGatewayPolicyList:
+      allOf:
+        - $ref: 'openapi.yaml#/components/schemas/List'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlatformGatewayPolicy'
+    PlatformGatewayPolicyPatchRequest:
+      type: object
+      properties:
+        description:
+          type: string
+        target:
+          $ref: '#/components/schemas/PlatformGatewayPolicyTarget'
+        enforcement_mode:
+          type: string
+          enum:
+            - audit
+            - enforce
+        user_message:
+          type: string
+        documentation_url:
+          type: string
+        cedar:
+          type: string
+    PolicyDiagnostic:
+      type: object
+      properties:
+        line:
+          type: integer
+          format: int32
+          description: 1-based line of the offending statement, 0 when no line applies
+        statement:
+          type: integer
+          format: int32
+        message:
+          type: string
+        suggestion:
+          type: string
+    PolicyBound:
+      type: object
+      properties:
+        field:
+          type: string
+          description: The Cedar context attribute, for example cpuRequestMillis
+        label:
+          type: string
+        op:
+          type: string
+          description: The forbid comparison operator
+        value:
+          type: integer
+          format: int64
+          description: The bound in schema units (millicores, bytes)
+        display:
+          type: string
+          description: The bound as a quantity, for example 4 or 16Gi
+        text:
+          type: string
+          description: The plain-words bound, for example "CPU request at most 4"
+    PolicyRenderedRule:
+      type: object
+      properties:
+        recognized:
+          type: boolean
+        summary:
+          type: array
+          items:
+            type: string
+        bounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyBound'
+        cedar:
+          type: string
+    FleetDefaults:
+      type: object
+      description: Fleet-wide sandbox resource defaults the api-server accepted from its configuration (PLAT-PGP-08)
+      properties:
+        cpu_request:
+          type: string
+        cpu_limit:
+          type: string
+        memory_request:
+          type: string
+        memory_limit:
+          type: string
+        cpu_request_millis:
+          type: integer
+          format: int64
+        cpu_limit_millis:
+          type: integer
+          format: int64
+        memory_request_bytes:
+          type: integer
+          format: int64
+        memory_limit_bytes:
+          type: integer
+          format: int64
+    PlatformPolicySettings:
+      type: object
+      properties:
+        kind:
+          type: string
+        mode:
+          type: string
+          description: The global minimum enforcement mode (PLAT-PGP-06). Defaults to audit.
+          enum:
+            - audit
+            - enforce
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: string
+        schema_version:
+          type: string
+          readOnly: true
+        defaults:
+          type: object
+          readOnly: true
+          description: >-
+            Fleet-wide sandbox resource defaults the api-server accepted (PLAT-PGP-08).
+            Configured once on the api-server Deployment, persisted with this
+            singleton, and distributed to every control plane through the settings
+            watch. Server-populated; not settable through PATCH.
+          properties:
+            cpu_request:
+              type: string
+            cpu_limit:
+              type: string
+            memory_request:
+              type: string
+            memory_limit:
+              type: string
+            cpu_request_millis:
+              type: integer
+              format: int64
+            cpu_limit_millis:
+              type: integer
+              format: int64
+            memory_request_bytes:
+              type: integer
+              format: int64
+            memory_limit_bytes:
+              type: integer
+              format: int64
+        defaults_accepted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the api-server last accepted a fleet defaults value (PLAT-PGP-08).
+        defaults_refusal:
+          type: string
+          readOnly: true
+          description: >-
+            Why the configured fleet defaults are refused and the accepted defaults
+            are still served, because an enforced policy forbids the new default
+            request (PLAT-PGP-08.02). Empty when the configured defaults are accepted.
+    PlatformPolicySettingsPatchRequest:
+      type: object
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+          enum:
+            - audit
+            - enforce
+    PolicySampleRequest:
+      type: object
+      description: A sample CreateSandbox request; omitted resources take the fleet defaults
+      properties:
+        cpu_request:
+          type: string
+        cpu_limit:
+          type: string
+        memory_request:
+          type: string
+        memory_limit:
+          type: string
+        gpu_count:
+          type: integer
+          format: int64
+        image:
+          type: string
+        sandbox_name:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    PlatformGatewayPolicyEvaluationRequest:
+      type: object
+      required:
+        - cedar
+      properties:
+        name:
+          type: string
+        cedar:
+          type: string
+        user_message:
+          type: string
+        documentation_url:
+          type: string
+        sample:
+          $ref: '#/components/schemas/PolicySampleRequest'
+    PlatformGatewayPolicyEvaluation:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        forbids_defaults:
+          type: boolean
+        diagnostics:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyDiagnostic'
+        rendered:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyRenderedRule'
+        defaults:
+          $ref: '#/components/schemas/FleetDefaults'
+        sample_allowed:
+          type: boolean
+        rejecting_statements:
+          type: array
+          items:
+            type: integer
+            format: int32
+        denial_text:
+          type: string
+    PolicyAuditFinding:
+      type: object
+      properties:
+        id:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        gateway_id:
+          type: string
+        gateway_name:
+          type: string
+          description: Joined on the server in the per-policy findings; omitted when the caller may not read the gateway (SEC-RBAC-30)
+        policy_names:
+          type: array
+          items:
+            type: string
+        bundle_revision:
+          type: string
+        principal_subject:
+          type: string
+        operation:
+          type: string
+        outcome:
+          type: string
+          enum:
+            - would_reject
+            - would_add_defaults
+        request_summary:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+    PolicyAuditFindingList:
+      allOf:
+        - $ref: 'openapi.yaml#/components/schemas/List'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PolicyAuditFinding'
+    EffectivePolicy:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        user_message:
+          type: string
+        documentation_url:
+          type: string
+        enforcement_mode:
+          type: string
+          enum:
+            - audit
+            - enforce
+        effective_mode:
+          type: string
+          enum:
+            - audit
+            - enforce
+        effective_mode_reason:
+          type: string
+          description: Why the policy is enforced or audit-only (policy setting or platform enforcement)
+          enum:
+            - policy_enforced
+            - platform_enforced
+            - audit
+        built_in:
+          type: boolean
+        cedar:
+          type: string
+        rendered:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyRenderedRule'
+        condition:
+          type: string
+          description: The rollout condition on this gateway (Applied, Pending, Unsupported)
+        revision:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        target:
+          $ref: '#/components/schemas/PlatformGatewayPolicyTarget'
+    GatewayEffectivePolicies:
+      type: object
+      properties:
+        gateway_id:
+          type: string
+        global_mode:
+          type: string
+          enum:
+            - audit
+            - enforce
+        schema_version:
+          type: string
+        defaults:
+          $ref: '#/components/schemas/FleetDefaults'
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/EffectivePolicy'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyAuditFinding'
+        findings_last_24h:
+          $ref: '#/components/schemas/PolicyFindingCounts'
+  parameters:
+    id:
+      name: id
+      in: path
+      description: The id of record
+      required: true
+      schema:
+        type: string
+    page:
+      name: page
+      in: query
+      description: Page number of record list when record list exceeds specified page size
+      schema:
+        type: integer
+        default: 1
+        minimum: 1
+      required: false
+    size:
+      name: size
+      in: query
+      description: Maximum number of records to return
+      schema:
+        type: integer
+        default: 100
+        minimum: 0
+      required: false
+    subCollectionSize:
+      name: size
+      in: query
+      description: Maximum number of records to return (STD-API-02)
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+      required: false
+    search:
+      name: search
+      in: query
+      required: false
+      description: Specifies the search criteria
+      schema:
+        type: string
+    orderBy:
+      name: orderBy
+      in: query
+      required: false
+      description: Specifies the order by criteria
+      schema:
+        type: string
+    fields:
+      name: fields
+      in: query
+      required: false
+      description: Supplies a comma-separated list of fields to be returned
+      schema:
+        type: string

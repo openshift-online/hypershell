@@ -1,18 +1,46 @@
 # Gateway Access Management Console Specification
 
-**Date:** 2026-10-05
+**Date:** 2026-10-05 (platform service accounts added 2026-12-08)
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway detail pages, application ports, probes), `components/web-console` (host routes, API adapter, composition root, BFF)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, and last-owner protection this surface consumes; `web-console/user_flows.md` -- "Sharing a team gateway"; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1253](https://github.com/openshift-online/hypershell/issues/1253) - platform service accounts in gateway access; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, client ID lookup (GTW-ACC-16), and last-owner protection this surface consumes; `platform/platform-service-accounts.spec.md` (PLAT-PSA-06, PLAT-PSA-09, PLAT-PSA-10) -- platform service account visibility, grants, and default-workspace membership; `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- the platform service accounts area that account names link to; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02)
+**Design reference:** `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` -- `UserAccess`, `UserAccessWorkspaceFilter`, and `AddUsers` (design intent, not a contract). The platform service account states are in this interactive mockup (design intent, not a contract):
+
+```markdown
+Mockup: specs/web-console/mockups/gateways/gateway-detail.stories.tsx
+Mockup source: kdoberst/hypershell branch mockups/platform-service-accounts
+```
+
+Its story names are the state vocabulary for platform service accounts on this tab: User access service account filter, Grant access to service account, Grant access service account selected, Grant access pasted client ID, Grant access pasted client ID unavailable, Grant access client ID not found, Remove service account access, and Add users (the Grant access dialog with Person selected). The mockup shows the whole page; only the regions that WEB-ACC-02, WEB-ACC-03, WEB-ACC-04, WEB-ACC-06, WEB-ACC-12, and WEB-ACC-13 describe are part of this specification.
 
 ---
 
 ## Purpose
 
-Define the **Manage access** tab on the gateway details page: a console surface where a gateway's administrators see who has access to the gateway, change or revoke that access, and add other users from the Keycloak realm directory.
+Define the **Manage access** tab on the gateway details page (labeled **User access**, WEB-GLIS-16): a console surface where a gateway's administrators see who has access to the gateway, change or revoke that access, and grant access to people from the Keycloak realm directory and to platform service accounts.
 
-This surface is a presentation and workflow layer over the gateway access API (`platform/gateway-access-management.spec.md`). It introduces no new authorization logic; the server is authoritative. It is structurally a sibling of the existing Service Accounts tab and SHALL reuse the same ports, table, query, and dialog patterns rather than introducing new ones.
+This surface is a presentation and workflow layer over the gateway access API (`platform/gateway-access-management.spec.md`). It introduces no new authorization logic; the server is authoritative. It is structurally a sibling of the existing Gateway service accounts tab and SHALL reuse the same ports, table, query, and dialog patterns rather than introducing new ones.
+
+## Terminology
+
+- **Person** is a human user from the Keycloak realm directory.
+- **Platform service account** is the console name for a PlatformServiceAccount (`web-console/platform-service-accounts.spec.md`, Terminology). Its account user can hold a gateway role like a person (PLAT-PSA-09). On this tab the console SHALL call it a platform service account in prose. The compact row and "Created by" marker MAY read "Service account", because it sits next to a name and the type filter and the Grant access dialog name the full term.
+- **Gateway service account** is an OpenShellGatewayServiceAccount, managed on the gateway's Gateway service accounts tab (WEB-GLIS-28). It never appears in the access list.
+- **Subject** is the person or platform service account that a grant names.
+
+## Data Sources
+
+Every value, list, and count on this tab comes from the API (UIS-PERF-02). The console SHALL NOT compute a count from fetched rows and SHALL NOT issue a request per row.
+
+| View element | Source | Page size |
+| --- | --- | --- |
+| Access table rows and total, including platform service account rows | `GET /api/hypershell/v1/gateways/{gateway_id}/access` (`page`, `size`, `search`, `role`, `type`, `workspace`, `sort`, `order`; `total`) (GTW-ACC-03) | 20 by default; options 10, 20, 50, 100 |
+| Platform service account marker, client ID, and name link | `service_account_id`, `client_id`, and `can_view_service_account` on each access row (GTW-ACC-03) | Not applicable |
+| Person candidates in the Grant access dialog | `GET .../gateways/{gateway_id}/access/directory?search=` (GTW-ACC-09) | Server-capped result set |
+| Platform service account options in the Grant access dialog | `GET /api/hypershell/v1/platform_service_accounts` (`search`, `sort=name`, `order=asc`, `size=20`): the accounts the caller can see under PLAT-PSA-06 | 20; no further pages are fetched |
+| Found account, its status, and whether it already has access | `GET .../gateways/{gateway_id}/access/service_account?client_id=` (GTW-ACC-16) | One account |
+| Access controls | `can_manage_access` and `can_manage_owners` capabilities of the access list (GTW-ACC-08) | Not applicable |
 
 ## Requirements
 
@@ -37,60 +65,130 @@ The Manage access tab SHALL render the gateway's access grants in the canonical 
 
 Each row SHALL show:
 
-| Column | Source (GTW-ACC-03) |
-| --- | --- |
-| Name | `name` (display name) |
-| User ID | `username` |
-| Role | `role` (`owner`, `admin`, or `user`), rendered as an inline control per WEB-ACC-05 |
-| (row action) | Remove access per WEB-ACC-06 |
+| Column       | Source (GTW-ACC-03)                                                                |
+| ------------ | ---------------------------------------------------------------------------------- |
+| Name         | `name` (display name); for a platform service account row, the current account name followed by the service account marker |
+| User ID      | `username`; for a platform service account row, `client_id`                        |
+| Gateway role | `role` (`owner`, `admin`, or `user`), rendered as an inline control per WEB-ACC-05 |
+| Workspaces   | `workspaces` for `user` rows; **All workspaces** for `owner` and `admin` rows      |
+| (row action) | Remove access per WEB-ACC-06                                                       |
+
+A row is a **platform service account row** when it carries `service_account_id` (GTW-ACC-03). Such a row SHALL show:
+
+- in **Name**, the account's current `name`, followed by a compact PatternFly `Label` with the text marker "Service account". The marker SHALL be text, not color or an icon alone, and SHALL be read by screen readers together with the name (`standards/ui/accessibility.spec.md`).
+- the name as a link to the account's detail page, `/platform-service-accounts/{service_account_id}` (WEB-PSA-02), only when the row's `can_view_service_account` is `true` (the caller may read the account under PLAT-PSA-06, as GTW-ACC-03 defines). When it is `false` or absent, the name SHALL be plain text, so that the console never links to a page that would answer "not found".
+- in **User ID**, the account's `client_id`. When `client_id` is absent, the column SHALL show the localized not-available fallback (`patterns/foundations/content-and-data.md`); the console SHALL NOT build a client ID from `service_account_id`.
+
+The **Gateway role**, **Workspaces**, the user workspace command (WEB-GLIS-16), and the **Remove access** action SHALL behave for a platform service account row exactly as for a person with the same role and the same caller capabilities, including the owner-tier and last-owner rules (WEB-ACC-07, WEB-ACC-08).
+
+The workspace command needs the account's subject, which the realm directory does not hold. The console SHALL read the subject from the account record (PLAT-PSA-06) only when the row's `can_view_service_account` is `true`, with one request when the user opens the command. When it is `false` or absent, the command dialog SHALL show an informational inline alert saying that the command is not available for this account and that an owner of the account can find its subject on the account page. This follows how the console already reports a person whose subject cannot be resolved. A `user` grant to an account found by a pasted client ID SHALL show the same alert after its grant result (WEB-ACC-05), because the caller may not be able to read that account.
 
 A row's role control and remove action SHALL be disabled with an accessible explanation when the server would reject the action (WEB-ACC-08): the user is the last remaining owner, or the current caller is not an owner and the row is an owner.
 
 The table SHALL show localized empty, loading, no-results, and error states and SHALL expose a manual refresh consistent with other gateway resource tables.
+
+For a `user` row, the **Workspaces** column SHALL show every gateway-scoped workspace name returned by GTW-ACC-03, regardless of the user's OpenShell workspace-level role. For `owner` and `admin` rows, the console SHALL show **All workspaces** and SHALL NOT list workspace memberships; admin-scope presentation takes precedence over user-scope membership.
+
+When the access list reports `workspace_visibility.status` `unavailable` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `user` rows SHALL show **Unavailable** in the **Workspaces** column, the workspace filter SHALL be hidden, and an inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with the server's reason (or a localized fallback) and a **Retry** action. It reuses the inline alert pattern of the table's error state.
 
 #### Scenario: WEB-ACC-02.01 -- Access rows render user name, user ID, and role
 
 - GIVEN the access list returns two owners, one admin, and one user
 - WHEN the table renders
 - THEN each row SHALL show the display name, username, and role (Owner/Admin/User)
+- AND the user row SHALL show that user's workspace names
+- AND the owner and admin rows SHALL show **All workspaces** in the **Workspaces** column
+
+#### Scenario: WEB-ACC-02.02 -- Platform service account row shows the marker and client ID
+
+- GIVEN the access list returns a row with `service_account_id`, `name` `fleet-bot`, `client_id` `hs-psa-35GtY7`, and `role` `admin`
+- WHEN the table renders
+- THEN the **Name** cell SHALL show `fleet-bot` followed by a compact "Service account" label
+- AND the **User ID** cell SHALL show `hs-psa-35GtY7`
+- AND the row SHALL offer the same role control and Remove access action as a person with the Admin role
+
+#### Scenario: WEB-ACC-02.03 -- Account name links only when the caller can open the account
+
+- GIVEN the access list returns `fleet-bot` with `can_view_service_account` `true` and `security-scanner` with `can_view_service_account` `false`
+- WHEN the table renders
+- THEN `fleet-bot` SHALL be a link to `/platform-service-accounts/{fleet-bot service_account_id}`
+- AND `security-scanner` SHALL be plain text with its "Service account" label
+
+#### Scenario: WEB-ACC-02.04 -- Workspace command for an account the caller cannot open
+
+- GIVEN `security-scanner` is a `user` row with `can_view_service_account` `false`
+- WHEN the user opens its workspace command
+- THEN the console SHALL NOT request the account record
+- AND the dialog SHALL show an informational alert that the command is not available for this account and that an owner of the account can find its subject on the account page
 
 ---
 
 ### Requirement: WEB-ACC-03 -- Search and Role Filter
 
-The table toolbar SHALL provide a **Find people...** search input and a **role** filter (All, Owner, Admin, User).
+The table toolbar SHALL provide a search input, a **gateway role** filter (All, Owner, Admin, User), a **subject type** filter, and a workspace filter when the gateway has more than one workspace. The search input's placeholder and accessible name SHALL say that it finds people or service accounts. The subject type filter SHALL be a PatternFly single `Select` placed in the filter group after the search input and the role filter and before the workspace filter. It SHALL offer All types (the default), People, and Platform service accounts, which map to omitting `type`, `type=user`, and `type=service_account` (GTW-ACC-03).
 
-Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL treat the entered text as a literal, and SHALL issue a bounded number of requests. Search and the role filter SHALL be applied server-side via the access list query (GTW-ACC-03). A localized no-results state SHALL offer clearing the filters.
+Search SHALL be debounced, SHALL cancel superseded in-flight requests, SHALL treat the entered text as a literal, and SHALL issue a bounded number of requests. Search, the gateway-role filter, the subject type filter, and the workspace filter SHALL be applied server-side via the access list query (GTW-ACC-03), so `total` and paging count only matching rows. Search SHALL match a name, a user ID, or a platform service account client ID, as the server defines. A change to search or a filter SHALL return to the first page. Filtering by a workspace SHALL include owner and admin rows because those gateway roles have gateway-wide access. A localized no-results state SHALL offer clearing the filters, and clearing SHALL reset the subject type filter to All types.
 
 #### Scenario: WEB-ACC-03.01 -- Filtering narrows the list
 
 - GIVEN the gateway has several grants
-- WHEN the user types in **Find people...** and selects role **User**
+- WHEN the user types in the search input and selects gateway role **User**
 - THEN the table SHALL show only user-tier grants matching the search text
 - AND clearing the filters SHALL restore the full list
 
+#### Scenario: WEB-ACC-03.02 -- Subject type filter runs on the server
+
+- GIVEN gw-1 has grants for three people and two platform service accounts, and the page size is 20
+- WHEN the user selects Platform service accounts in the subject type filter
+- THEN the access list request SHALL include `type=service_account`
+- AND the table SHALL show the two platform service account rows and a total of 2
+- AND selecting People SHALL request `type=user` and show a total of 3
+- AND selecting All types SHALL omit `type`
+
+#### Scenario: WEB-ACC-03.03 -- Search by client ID
+
+- GIVEN `fleet-bot` with client ID `hs-psa-35GtY7` has access to gw-1
+- WHEN the user enters `hs-psa-35GtY7` in the search input
+- THEN the access list request SHALL send that text as `search`
+- AND the table SHALL show the `fleet-bot` row
+
 ---
 
-### Requirement: WEB-ACC-04 -- Add Users Directory Picker
+### Requirement: WEB-ACC-04 -- Grant Access Dialog and Directory Picker
 
-The toolbar SHALL provide an **Add users** control that opens a searchable picker of people from the Keycloak realm directory (GTW-ACC-09).
+The toolbar SHALL provide one **Grant access** action that opens the **Grant access** dialog. The dialog SHALL start with a subject choice, a PatternFly `ToggleGroup` with an accessible group name, offering **Person** (selected by default) and **Platform service account**. Changing the choice SHALL clear the subject selected under the other choice, its lookup result, and any error, and SHALL keep the dialog open.
 
-The picker SHALL be a PatternFly typeahead with its own search box, modeled on the existing async typeahead (`gateway-placement-select`): debounced input, cancellation, a loading sentinel, a localized no-results state, and an error state with retry. It SHALL list candidates by display name and username and SHALL allow selecting any realm user, including users who have never signed in to HyperShell.
+With **Person** selected, the dialog SHALL show a searchable picker of people from the Keycloak realm directory (GTW-ACC-09). With **Platform service account** selected, it SHALL show the account finder of WEB-ACC-12.
 
-Selecting a candidate SHALL open the role assignment modal (WEB-ACC-05) for that user.
+The person picker SHALL be a PatternFly typeahead with its own search box, modeled on the existing async typeahead (`gateway-placement-select`): debounced input, cancellation, a loading sentinel, a localized no-results state, and an error state with retry. It SHALL list candidates by display name and username and SHALL allow selecting any realm user, including users who have never signed in to HyperShell.
 
-#### Scenario: WEB-ACC-04.01 -- Add users searches the realm directory
+Selecting a person SHALL show the role assignment (WEB-ACC-05) for that person in the same dialog. The grant request for a person SHALL send `username` and SHALL NOT send `service_account_id`.
+
+#### Scenario: WEB-ACC-04.01 -- Grant access searches the realm directory
 
 - GIVEN realm user `dana` has never signed in to HyperShell
-- WHEN an administrator opens **Add users** and searches `da`
+- WHEN an administrator opens **Grant access**, keeps **Person** selected, and searches `da`
 - THEN `dana` SHALL appear as a selectable candidate
-- AND selecting `dana` SHALL open the role assignment modal for `dana`
+- AND selecting `dana` SHALL show the role assignment for `dana`
+
+#### Scenario: WEB-ACC-04.02 -- Switching the subject choice clears the other selection
+
+- GIVEN an administrator selected `dana` under **Person**
+- WHEN the administrator selects **Platform service account** and then **Person** again
+- THEN no person SHALL be selected
+- AND the confirm action SHALL be disabled until a subject is selected
 
 ---
 
 ### Requirement: WEB-ACC-05 -- Role Assignment and Change
 
-Assigning a role to a newly selected user SHALL use a modal containing a **radio list** of the roles the current caller may assign, each with a short localized description. Owners SHALL see **User**, **Admin**, and **Owner**; admins (non-owners) SHALL see only **User** and **Admin** (the Owner option SHALL be absent or disabled with an explanation, per GTW-ACC-08). Confirming SHALL grant the selected role (GTW-ACC-04) and, on success, close the modal and refresh the access list.
+Assigning a role to a newly selected subject (a person, or a platform service account per WEB-ACC-12) SHALL use a **radio list** in the Grant access dialog of the roles the current caller may assign, each with a short localized description. The radio list SHALL appear only after a grantable subject is selected. Owners SHALL see **User**, **Admin**, and **Owner**; admins (non-owners) SHALL see only **User** and **Admin** (the Owner option SHALL be absent or disabled with an explanation, per GTW-ACC-08). Confirming SHALL grant the selected role (GTW-ACC-04), show the result state, and refresh the access list when the dialog closes.
+
+When the selected role is **User**, the dialog SHALL show a checkbox labeled **Automatically add this user to the default workspace**; for a platform service account the label SHALL say "account" instead of "user", because a platform service account granted the user tier is added to the default workspace under the same rule as a person (PLAT-PSA-10). The checkbox SHALL default to checked and helper copy SHALL explain that the default workspace is shared with other gateway users. When unchecked, the grant request SHALL set `skip_default_workspace_bootstrap` to `true`. The checkbox SHALL be hidden for **Admin** and **Owner**.
+
+After a successful **User** grant with the checkbox checked, the result SHALL state **Access granted. This user can now use the default workspace.** and include the shared-workspace note. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** For a platform service account, the result SHALL name the account and say "account" instead of "user" in the same messages. The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created.
+
+When the grant fails with `default_workspace_bootstrap_failed` or `default_workspace_bootstrap_unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the dialog SHALL instead show a danger alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`, which explains the reason. When the failed request had the checkbox checked and the role is **User**, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resend the grant with `skip_default_workspace_bootstrap: true`. A failed bootstrap creates no binding, so the retry is safe.
 
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
@@ -98,16 +196,32 @@ When the caller changes **their own** role (the row's user is the signed-in user
 
 Role submissions SHALL disable their confirm/select control while in flight and SHALL surface a localized error (keeping the user's selection) on failure.
 
-#### Scenario: WEB-ACC-05.01 -- Owner assigns the Owner role via the radio modal
+#### Scenario: WEB-ACC-05.01 -- Owner assigns the Owner role via the radio list
 
 - GIVEN an owner selected `dana` from the directory picker
-- WHEN the role modal shows **User**, **Admin**, and **Owner** radio options and the owner chooses **Owner** and confirms
+- WHEN the Grant access dialog shows **User**, **Admin**, and **Owner** radio options and the owner chooses **Owner** and confirms
 - THEN `dana` SHALL be granted owner access
-- AND the modal SHALL close and the access list SHALL show `dana` as Owner
+- AND the dialog SHALL close and the access list SHALL show `dana` as Owner
+
+#### Scenario: WEB-ACC-05.06 -- User grant can opt out of the default workspace
+
+- GIVEN an owner selected `dana` from the directory picker
+- WHEN the Grant access dialog shows **User** and the owner unchecks **Automatically add this user to the default workspace**
+- THEN the grant request SHALL include `skip_default_workspace_bootstrap: true`
+- AND a successful result SHALL state **Access granted without default-workspace access.**
+
+#### Scenario: WEB-ACC-05.07 -- Default-workspace failure explains the reason and offers a retry without it
+
+- GIVEN an owner grants `dana` the **User** role with **Automatically add this user to the default workspace** checked
+- WHEN the grant fails with `default_workspace_bootstrap_failed`
+- THEN the dialog SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
+- AND the alert SHALL offer **Retry without adding to the default workspace**
+- AND choosing it SHALL resend the grant with `skip_default_workspace_bootstrap: true`
+- AND a successful result SHALL state **Access granted without default-workspace access.**
 
 #### Scenario: WEB-ACC-05.02 -- Admin does not see the Owner option
 
-- GIVEN a non-owner admin opens the role modal or inline role control
+- GIVEN a non-owner admin opens the role radio list in the Grant access dialog or the inline role control
 - THEN only **User** and **Admin** SHALL be selectable (no Owner option)
 
 #### Scenario: WEB-ACC-05.03 -- Changing your own role requires confirmation
@@ -133,9 +247,9 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 
 ### Requirement: WEB-ACC-06 -- Remove Access
 
-Each row the caller may manage SHALL offer a **Remove access** action that opens a confirmation modal (reusing the lifecycle-dialog pattern) and, on confirm, revokes the grant (GTW-ACC-06), then closes and refreshes the list. The action SHALL be disabled per WEB-ACC-07 (owner rows for non-owners) and WEB-ACC-08 (last owner).
+Each row the caller may manage SHALL offer a **Remove access** action that opens a confirmation modal (reusing the lifecycle-dialog pattern) and, on confirm, revokes the grant (GTW-ACC-06), then closes and refreshes the list. The action SHALL be disabled per WEB-ACC-07 (owner rows for non-owners) and WEB-ACC-08 (last owner). The confirm button SHALL use the danger treatment without a warning icon in the title (WEB-GLIS-20).
 
-The confirmation SHALL name the user being removed. Removing one's own access SHALL be permitted unless the caller is the last remaining owner (WEB-ACC-08). Removing an owner SHALL be offered only to owners.
+The confirmation SHALL name the person or platform service account being removed. For a platform service account row, the confirmation SHALL say that the subject is a platform service account, that automation that uses it will no longer be able to manage or use this gateway, and that the account itself is not changed and keeps its access to other gateways. Revocation uses the row's `user_id`, the account user, as for a person (GTW-ACC-06, PLAT-PSA-09). Removing one's own access SHALL be permitted unless the caller is the last remaining owner (WEB-ACC-08). Removing an owner SHALL be offered only to owners.
 
 #### Scenario: WEB-ACC-06.01 -- Remove a user's access with confirmation
 
@@ -144,11 +258,19 @@ The confirmation SHALL name the user being removed. Removing one's own access SH
 - THEN `dana`'s access SHALL be revoked
 - AND the access list SHALL no longer include `dana`
 
+#### Scenario: WEB-ACC-06.02 -- Remove a platform service account's access
+
+- GIVEN `fleet-bot` has Admin access to gw-1
+- WHEN an administrator chooses **Remove access** on the `fleet-bot` row
+- THEN the confirmation SHALL name `fleet-bot` as a platform service account
+- AND it SHALL explain that automation that uses `fleet-bot` loses access to gw-1 and that the account keeps its access to other gateways
+- AND confirming SHALL revoke the access of the `fleet-bot` account user and remove the row from the list
+
 ---
 
 ### Requirement: WEB-ACC-07 -- Management Controls Gated to Administrators
 
-Access management controls (Add users, the inline role control, and Remove access) SHALL be presented only to callers the server authorizes to manage access -- those for whom the access-list capabilities report `can_manage_access` (a gateway owner or admin, or a `platform:admin`; GTW-ACC-08). Viewers SHALL see the access list read-only, without those controls. The console SHALL drive these gates from the server-reported capabilities (`can_manage_access`, `can_manage_owners`), not from the caller's own listed role, so a `platform:admin` who is not on the access list still receives the full controls.
+Access management controls (Grant access, the inline role control, and Remove access) SHALL be presented only to callers the server authorizes to manage access -- those for whom the access-list capabilities report `can_manage_access` (a gateway owner or admin, or a `platform:admin`; GTW-ACC-08). Viewers SHALL see the access list read-only, without those controls. The console SHALL drive these gates from the server-reported capabilities (`can_manage_access`, `can_manage_owners`), not from the caller's own listed role, so a `platform:admin` who is not on the access list still receives the full controls.
 
 Controls that touch the **Owner tier** -- assigning the Owner role, or changing/removing a user who is an owner -- SHALL be offered only when the capabilities report `can_manage_owners` (a gateway owner, or a `platform:admin`); for non-owner admins these SHALL be absent or disabled with an accessible explanation.
 
@@ -158,7 +280,7 @@ The console SHALL rely on server authorization as the source of truth: it SHALL 
 
 - GIVEN a viewer opens the Manage access tab
 - WHEN the list renders
-- THEN no Add users, role-change, or Remove access controls SHALL be offered
+- THEN no Grant access, role-change, or Remove access controls SHALL be offered
 
 #### Scenario: WEB-ACC-07.02 -- Admin cannot act on owner rows
 
@@ -188,11 +310,11 @@ When a user is the **last remaining owner**, that row's role control and Remove 
 
 ### Requirement: WEB-ACC-09 -- Hexagonal Boundary and Domain Probes
 
-Access-management workflows SHALL be expressed as application-owned operations on the existing gateway ports (`GatewayControlPlane` driven port and `GatewayOperations` driving port), named in domain language (for example `listGatewayAccess`, `grantGatewayAccess`, `changeGatewayAccessRole`, `revokeGatewayAccess`, `searchGatewayDirectory`), not as raw RoleBinding CRUD. React, TanStack Query, the generated SDK, and the BFF SHALL remain outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
+Access-management workflows SHALL be expressed as application-owned operations on the existing gateway ports (`GatewayControlPlane` driven port and `GatewayOperations` driving port), named in domain language (for example `listGatewayAccess`, `grantGatewayAccess`, `changeGatewayAccessRole`, `revokeGatewayAccess`, `searchGatewayDirectory`, `findGrantablePlatformServiceAccounts`, `lookupGatewayAccessServiceAccount`), not as raw RoleBinding CRUD. The grant operation SHALL take a subject that is either a person (`username`) or a platform service account (`service_account_id`), never both. React, TanStack Query, the generated SDK, and the BFF SHALL remain outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
 Every access operation SHALL route through the shared use-case executor so that each invocation emits exactly one started probe and one terminal probe (succeeded, failed, cancelled, denied, or conflicted), and dependency attempts emit their own, through the existing fan-out probe port. New `action` values SHALL be added to the gateway action catalog and kept in agreement with the probe schema. No `console.*` or vendor telemetry SHALL appear in production code (`standards/ui/domain-observability.spec.md`). Correlation and trace context SHALL propagate through the invocation context on every call.
 
-The API adapter SHALL map the access endpoints (GTW-ACC-03 through GTW-ACC-09) to domain types, mapping transport errors to typed operation errors (including `403` -> denied and `409` -> conflicted), and SHALL rely on the server-joined user fields rather than issuing per-row user lookups.
+The API adapter SHALL map the access endpoints (GTW-ACC-03 through GTW-ACC-09, and GTW-ACC-16) and the platform service account list it uses (PLAT-PSA-06) to domain types, mapping transport errors to typed operation errors (including `403` -> denied, `404` -> not found, and `409` -> conflicted), and SHALL rely on the server-joined user fields (`name`, `service_account_id`, `client_id`, `can_view_service_account`) rather than issuing per-row user or account lookups.
 
 #### Scenario: WEB-ACC-09.01 -- An access operation emits one started and one terminal probe
 
@@ -204,9 +326,9 @@ The API adapter SHALL map the access endpoints (GTW-ACC-03 through GTW-ACC-09) t
 
 ### Requirement: WEB-ACC-10 -- Server-State Freshness and Localization
 
-The access list SHALL load through TanStack Query keyed by gateway id and the active search/role/pagination parameters, with cancellation via request signals. Mutations (grant, change, revoke) SHALL invalidate the access list on success so the table reflects server state. The query SHALL only run while the tab is active.
+The access list SHALL load through TanStack Query keyed by gateway id and the active search/role/type/workspace/sort/pagination parameters, with cancellation via request signals. Mutations (grant, change, revoke) SHALL invalidate the access list on success so the table reflects server state. The query SHALL only run while the tab is active. The platform service account options and the client ID lookup of WEB-ACC-12 SHALL be keyed by gateway id and the search text or client ID, SHALL run only while the Grant access dialog shows the Platform service account choice, and SHALL be discarded when the dialog closes, so a reopened dialog shows the current account status and access.
 
-All user-visible strings (tab label, column headers, filter labels, **Find people...**, **Add users**, role names and descriptions, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
+All user-visible strings (tab label, column headers, filter labels and options, the search placeholder, **Grant access**, the subject choice, the "Service account" marker, role names and descriptions, account finder labels, helper text, and unavailable reasons, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
 
 #### Scenario: WEB-ACC-10.01 -- Mutations refresh the list
 
@@ -218,12 +340,119 @@ All user-visible strings (tab label, column headers, filter labels, **Find peopl
 
 ### Requirement: WEB-ACC-11 -- Verification
 
-The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, sole-owner disabled controls, and owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role modal grant including the owner-only Owner option; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
+The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, including the **Workspaces** column; sole-owner disabled controls; owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role list grant in the Grant access dialog, including the owner-only Owner option, user-only default-workspace checkbox, request payload, and result copy; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
 
-The production API adapter SHALL have contract tests mapping the access endpoints and their error codes to domain types. Storybook/fixtures SHALL include an access list with two owners, an admin, and a user.
+The tests SHALL also cover platform service accounts: the row marker, client ID, and the name link shown only when `can_view_service_account` is `true`; the subject type filter request parameter; the Person and Platform service account choice and its reset; owned-account options, including disabled options with their reasons; a pasted client ID that is found, found but already has access, found but not grantable, and not found; the lookup on selecting an owned account; a grant that sends the looked-up `id` as `service_account_id` and no `username`; the account wording of the default-workspace checkbox and result; a `409` grant response; and the platform service account remove confirmation.
+
+The production API adapter SHALL have contract tests mapping the access endpoints, the client ID lookup, and their error codes to domain types. Storybook/fixtures SHALL include an access list with two owners, an admin, a user, and two platform service accounts (one the caller can open and one it cannot), and Grant access dialog stories for the platform service account states named in the design reference.
 
 #### Scenario: WEB-ACC-11.01 -- CI exercises last-owner protection and probes in the UI
 
 - WHEN the UI test suite runs
 - THEN it SHALL assert the sole owner's controls are disabled
 - AND assert that a server `409` on a last-owner mutation yields a localized message and a single terminal `conflicted` probe
+
+---
+
+### Requirement: WEB-ACC-12 -- Find a Platform Service Account to Grant
+
+With **Platform service account** selected in the Grant access dialog (WEB-ACC-04), the dialog SHALL show one account finder: a PatternFly typeahead `Select` with a visible label that names the task of finding a platform service account and a placeholder that says the user can find by name or paste a client ID.
+
+**Accounts the caller can see.** When the entered text is not in the client ID form defined below, the finder SHALL list platform service accounts from `GET /api/hypershell/v1/platform_service_accounts` with the entered text as `search`, `sort=name`, `order=asc`, and `size=20`. The API returns only the accounts the caller owns, or every account for a `platform:admin` (PLAT-PSA-06). Input SHALL be debounced, SHALL cancel superseded requests, SHALL treat the text as a literal, and SHALL issue a bounded number of requests. The finder SHALL show a loading sentinel, a localized no-results state, and an error state with retry. When `total` is greater than the number of options shown, the menu SHALL say that more accounts match and ask the user to refine the search. The helper text SHALL explain that the list shows the accounts the caller owns (every account, for a platform admin) and that another team's account is found by pasting its full client ID. The no-results state SHALL repeat the paste hint.
+
+Each option SHALL show the account name with its `client_id` as the option description. An option whose `status` is `provisioning`, `disabled`, `deleting`, or `error` SHALL be a disabled option whose description gives the unavailable reason in place of the client ID, because the grant API refuses an account that is not ready or is disabled (PLAT-PSA-09). An option whose `status` is `ready` or `degraded` SHALL be selectable.
+
+**Pasted client ID.** When the entered text, with surrounding white space removed, starts with `hs-psa-`, has at least one more character, and has no white space, the finder SHALL treat it as a client ID. It SHALL NOT search the account list. It SHALL look the client ID up on this gateway with `GET .../gateways/{gateway_id}/access/service_account?client_id=` (GTW-ACC-16), debounced and with cancellation, one request per distinct value. This finds any platform service account, including one the caller does not own and cannot read.
+
+**Selecting an owned account.** The account list does not report access on this gateway. When the user selects an option, the console SHALL look up that option's `client_id` with the same request before it offers the grant, because a grant to an account that already has access changes its role (GTW-ACC-10).
+
+**Lookup result.** While a lookup runs, the confirm action SHALL be disabled and the helper text SHALL say the account is being checked. Then:
+
+| Lookup result | Finder state | Confirm action |
+| --- | --- | --- |
+| `200`, `has_access` `false`, `status` `ready` or `degraded` | The account is selected. Success helper text names the found account (for a pasted client ID) or shows its client ID (for a selected option). The role choice and default-workspace checkbox (WEB-ACC-05) appear | Enabled |
+| `200`, `has_access` `true` | Warning status on the finder. Helper text names the account, says it already has access to this gateway with its current `role`, and points to the access list to change the role | Disabled |
+| `200`, `status` `provisioning`, `disabled`, `deleting`, or `error` | Warning status on the finder. Helper text names the account and gives the same unavailable reason as a disabled option | Disabled |
+| `404` | Danger status on the finder. Helper text says that no platform service account has that client ID and suggests checking the ID with the account's owner | Disabled |
+| `403` | The denied treatment of WEB-ACC-07; the caller can no longer manage access | Disabled |
+| Any other failure | Danger status with a retry action; the entered text is kept | Disabled |
+
+When both apply, the already-has-access reason SHALL take precedence over a status reason. The role choice and checkbox SHALL be hidden in every state except the first row. Every state SHALL be identified in text, not by color alone, and the helper text SHALL be associated with the finder input so screen readers announce it (`standards/ui/accessibility.spec.md`).
+
+The console SHALL NOT derive a PlatformServiceAccount ID from a client ID, for example by removing the `hs-psa-` prefix. The grant SHALL use the `id` that the lookup returned (WEB-ACC-13).
+
+#### Scenario: WEB-ACC-12.01 -- Owned accounts are listed with their client IDs and unavailable reasons
+
+- GIVEN the caller owns `release-pipeline` (ready), `payments-ci` (disabled), and `docs-preview-bot` (provisioning)
+- WHEN the caller opens Grant access and selects **Platform service account**
+- THEN the finder SHALL list the three accounts by name, sorted by name
+- AND `release-pipeline` SHALL be selectable with its client ID as the description
+- AND `payments-ci` and `docs-preview-bot` SHALL be disabled options whose descriptions explain that the account is disabled or still provisioning
+
+#### Scenario: WEB-ACC-12.02 -- Pasted client ID finds another team's account
+
+- GIVEN `ml-training-scheduler` is ready, is owned by another team, and has no role on gw-1
+- WHEN an owner of gw-1 pastes the full client ID of `ml-training-scheduler` into the finder
+- THEN the console SHALL request the lookup with that `client_id` and SHALL NOT search the account list
+- AND the helper text SHALL say that `ml-training-scheduler` was found
+- AND the role choice SHALL appear and the confirm action SHALL be enabled
+
+#### Scenario: WEB-ACC-12.03 -- Pasted client ID of an account that already has access
+
+- GIVEN `security-scanner` holds the User role on gw-1
+- WHEN an owner pastes the client ID of `security-scanner`
+- THEN the finder SHALL show a warning status and helper text saying that `security-scanner` already has access to this gateway as User and that its role is changed in the access list
+- AND the role choice SHALL be hidden and the confirm action SHALL be disabled
+
+#### Scenario: WEB-ACC-12.04 -- Client ID not found
+
+- GIVEN no platform service account has the client ID `hs-psa-8Kq2WzRt5YbN`
+- WHEN an owner pastes `hs-psa-8Kq2WzRt5YbN`
+- THEN the lookup SHALL return `404`
+- AND the finder SHALL show a danger status and helper text saying that no platform service account has that client ID
+- AND the confirm action SHALL be disabled
+
+#### Scenario: WEB-ACC-12.05 -- Selecting an owned account checks its access on this gateway
+
+- GIVEN the caller owns `fleet-bot`, which is ready and already holds the Admin role on gw-1
+- WHEN the caller selects `fleet-bot` from the finder options
+- THEN the console SHALL look up the client ID of `fleet-bot` on gw-1
+- AND the finder SHALL show that `fleet-bot` already has access as Admin and keep the confirm action disabled
+
+#### Scenario: WEB-ACC-12.06 -- Owner tier follows the caller's capabilities
+
+- GIVEN a non-owner admin of gw-1 selects a grantable platform service account
+- WHEN the role choice appears
+- THEN only **User** and **Admin** SHALL be selectable, as for a person (WEB-ACC-05, WEB-ACC-07)
+
+---
+
+### Requirement: WEB-ACC-13 -- Grant Access to a Platform Service Account
+
+Confirming the Grant access dialog for a platform service account SHALL send `POST .../gateways/{gateway_id}/access` (GTW-ACC-04) with `service_account_id` set to the `id` from the lookup of WEB-ACC-12, the selected `role`, and `skip_default_workspace_bootstrap` per WEB-ACC-05. The request SHALL NOT contain `username` or `subject`. The confirm action SHALL be disabled while the request is in flight.
+
+On success the dialog SHALL show the result of WEB-ACC-05 with the account wording, and the access list SHALL be refreshed (WEB-ACC-10), so the account appears with its marker (WEB-ACC-02).
+
+On failure the dialog SHALL stay open, keep the selected account and role, and SHALL NOT present the grant as created:
+
+- `409` for an account that became not ready or disabled after the lookup (PLAT-PSA-09) SHALL show a localized error that says the account is not ready or is disabled and that an owner of the account must make it ready first.
+- A default-workspace failure (`default_workspace_bootstrap_failed` or `default_workspace_bootstrap_unavailable`) SHALL use the alert and the retry without the default workspace of WEB-ACC-05.
+- `404` for an account that no longer exists SHALL show a localized error that the account was not found.
+- `403` SHALL use the denied treatment of WEB-ACC-07.
+
+#### Scenario: WEB-ACC-13.01 -- Grant sends the looked-up ID
+
+- GIVEN the lookup of the pasted client ID of `ml-training-scheduler` returned `id` `psa-8Tr5`
+- WHEN the owner selects **User**, keeps the default-workspace checkbox checked, and confirms
+- THEN the request body SHALL be `service_account_id` `psa-8Tr5`, `role` `user`, and `skip_default_workspace_bootstrap` `false`, with no `username`
+- AND the result SHALL say that access was granted and that the account can now use the default workspace
+- AND the refreshed access list SHALL show `ml-training-scheduler` with the "Service account" label
+
+#### Scenario: WEB-ACC-13.02 -- Account disabled after the lookup
+
+- GIVEN the lookup found `release-pipeline` ready
+- AND an owner of the account disables it before the grant
+- WHEN the gateway owner confirms the grant
+- THEN the API SHALL return `409`
+- AND the dialog SHALL stay open with `release-pipeline` and the role still selected
+- AND it SHALL show an error that the account is not ready or is disabled

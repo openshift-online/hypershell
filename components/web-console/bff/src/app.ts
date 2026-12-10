@@ -14,13 +14,14 @@ import Fastify, {
 } from "fastify";
 
 import {
-  AUTH_DENIED_PAGE_HTML,
-  clearSession,
-  persistTokenSet,
+  endSession,
   registerAuth,
+  respondSessionStoreUnavailable,
 } from "./auth.js";
 import { queryAuthorizedGatewayInventory } from "./authorized-gateway-metrics.js";
-import { hasDashboardAdminRole } from "./roles.js";
+import { createRateCardSource, type RateCardSource } from "./cost-rate-card.js";
+import { registerCostRoutes } from "./cost-routes.js";
+import { hasDashboardViewerRole } from "./roles.js";
 import {
   browserRuntimeConfig,
   type BrowserRuntimeConfig,
@@ -52,6 +53,10 @@ import { queryPlatformInventory } from "./metrics-platform-inventory.js";
 import { queryRegisteredUsers } from "./metrics-registered-users.js";
 import { queryClusterPods } from "./metrics-cluster-pods.js";
 import { queryClusterNodes } from "./metrics-cluster-nodes.js";
+import {
+  type SessionRepository,
+  SessionStoreUnavailableError,
+} from "./session-store.js";
 import { tokenExpired } from "./tokens.js";
 import {
   disabledTracing,
@@ -59,6 +64,7 @@ import {
   type ProxyOutcome,
 } from "./tracing.js";
 import { routePaths, routes } from "../../shared/routes.js";
+import { isPublicDocsRoute, webAppManifestPath } from "./public-docs-routes.js";
 
 const correlationHeader = "x-hypershell-correlation-id";
 const validCorrelationId =
@@ -90,8 +96,9 @@ declare module "fastify" {
 }
 
 const applicationRoutePatterns = Object.values(routes).map((pattern) => {
+  // Every route parameter (":gatewayId", ":policyId", ...) matches one segment.
   const source = `${pattern.startsWith("/") ? "^" : "^/"}${pattern.replace(
-    ":gatewayId",
+    /:[A-Za-z][A-Za-z0-9]*/gu,
     "[^/]+",
   )}/?$`;
   return new RegExp(source, "u");
@@ -102,6 +109,29 @@ function isApplicationRoute(pathname: string): boolean {
     pathname === "/" ||
     applicationRoutePatterns.some((pattern) => pattern.test(pathname))
   );
+}
+
+// The hsctl terminal worker script (WEB-TERM-10). Vite emits the dedicated
+// worker as a self-contained, content-hashed asset with this name.
+const hsctlWorkerAssetPattern = /^\/assets\/hsctl-worker-[A-Za-z0-9_-]+\.js$/u;
+
+/**
+ * CSP for the hsctl terminal worker script response. A dedicated worker takes
+ * its policy from its own script response, so only the worker may compile
+ * WebAssembly; the SPA document policy never allows it (WEB-SEC-01). No policy
+ * allows 'unsafe-eval'.
+ */
+export const hsctlWorkerContentSecurityPolicy =
+  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/**
+ * Login URL that returns the browser to `requestUrl` after sign-in. The root
+ * path needs no return_to; over-long paths are dropped by /auth/login.
+ */
+function loginUrlFor(requestUrl: string): string {
+  return requestUrl === "/"
+    ? "/auth/login"
+    : `/auth/login?return_to=${encodeURIComponent(requestUrl)}`;
 }
 
 const DASHBOARD_HOST_PREFIX = "dashboard.";
@@ -246,10 +276,6 @@ function inlineScriptHashes(document: string): string[] {
   );
 }
 
-function inlineStyleHashes(document: string): string[] {
-  return cspHashes(document, /<style\b[^>]*>([\s\S]*?)<\/style>/giu);
-}
-
 function cspHashes(document: string, pattern: RegExp): string[] {
   const hashes = new Set<string>();
   for (const match of document.matchAll(pattern)) {
@@ -279,15 +305,20 @@ function outcomeForStatus(statusCode: number): ProxyOutcome {
   return "success";
 }
 
+export const SERVER_REQUEST_TIMEOUT_MS = 30_000;
+export const SERVER_CONNECTION_TIMEOUT_MS = 31_000;
+
 export async function buildApp(
   config: ServerConfig,
   tracing: BffTracing = disabledTracing,
+  rateCards: RateCardSource = createRateCardSource(config.costRateCardFile),
+  sessionRepository?: SessionRepository,
 ): Promise<FastifyInstance> {
   const indexPath = path.join(config.staticRoot, "index.html");
 
   const app = Fastify({
     bodyLimit: 1_048_576,
-    connectionTimeout: 10_000,
+    connectionTimeout: SERVER_CONNECTION_TIMEOUT_MS,
     keepAliveTimeout: 72_000,
     logController: new LogController({ disableRequestLogging: true }),
     logger: {
@@ -301,7 +332,7 @@ export async function buildApp(
         censor: "[REDACTED]",
       },
     },
-    requestTimeout: 30_000,
+    requestTimeout: SERVER_REQUEST_TIMEOUT_MS,
     trustProxy: config.nodeEnv !== "development" || !!config.oidcIssuer,
   });
 
@@ -322,7 +353,6 @@ export async function buildApp(
   // version value never affects the CSP script hashes -- compute them once from
   // the initial render; later re-renders only swap the meta content.
   const scriptHashes = inlineScriptHashes(indexDocument);
-  const styleHashes = inlineStyleHashes(AUTH_DENIED_PAGE_HTML);
 
   const refreshApiVersion = async (): Promise<void> => {
     const next = await fetchApiVersion(config, app.log);
@@ -346,6 +376,7 @@ export async function buildApp(
   versionRefreshTimer.unref();
   app.addHook("onClose", (_instance, done) => {
     clearInterval(versionRefreshTimer);
+    rateCards.close();
     done();
   });
 
@@ -372,8 +403,20 @@ export async function buildApp(
         imgSrc: ["'self'", "data:"],
         objectSrc: ["'none'"],
         scriptSrc: ["'self'", ...scriptHashes],
-        styleSrc: ["'self'", ...styleHashes],
-        styleSrcAttr: ["'none'"],
+        // Inline styles are a reviewed exception (WEB-SEC-01): Monaco, inside
+        // the PatternFly CodeEditor (UIS-PFLY-11), positions view lines with
+        // style attributes and injects token colours as a runtime <style>,
+        // with no nonce support. Hashes cannot be listed alongside, because
+        // browsers ignore 'unsafe-inline' when a hash is present. Scripts
+        // stay hash-only.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        styleSrcAttr: ["'unsafe-inline'"],
+        // The hsctl terminal runs in a same-origin dedicated worker, and the
+        // installable app window reads the same-origin web app manifest
+        // (WEB-TERM-10, WEB-TERM-11). The document never allows WebAssembly
+        // compilation; only the worker script response does.
+        workerSrc: ["'self'"],
+        manifestSrc: ["'self'"],
         // The BFF serves plain HTTP behind the deployment TLS terminator.
         // HTTPS already blocks mixed active content, while this directive
         // breaks direct local HTTP use in WebKit by upgrading relative assets.
@@ -384,11 +427,19 @@ export async function buildApp(
     referrerPolicy: { policy: "no-referrer" },
   });
 
-  app.addHook("onSend", async (_request, reply) => {
+  app.addHook("onSend", async (request, reply) => {
     reply.header(
       "Permissions-Policy",
       "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
     );
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      hsctlWorkerAssetPattern.test(
+        new URL(request.url, "http://bff.invalid").pathname,
+      )
+    ) {
+      reply.header("Content-Security-Policy", hsctlWorkerContentSecurityPolicy);
+    }
   });
 
   app.addHook("onResponse", async (request, reply) => {
@@ -410,7 +461,11 @@ export async function buildApp(
   });
 
   if (config.oidcIssuer) {
-    await registerAuth(app, config);
+    await registerAuth(
+      app,
+      config,
+      sessionRepository === undefined ? {} : { sessionRepository },
+    );
 
     // CSRF protection for mutating requests. The browser-set Fetch Metadata
     // header Sec-Fetch-Site is authoritative and cannot be forged by page
@@ -456,25 +511,36 @@ export async function buildApp(
     });
 
     // Auth enforcement: redirect unauthenticated browser navigations to the
-    // login page. Health, auth, and asset endpoints remain public.
+    // login page. Health, auth, and asset endpoints remain public. The SPA
+    // document for a declared docs route and the web app manifest are public
+    // too (WEB-UDOC-02, WEB-TERM-11): the document is identical for every
+    // reader and discloses no protected data, and every /api/* request keeps
+    // its session, CSRF, and authorization checks.
     app.addHook("onRequest", async (request, reply) => {
       const pathname = new URL(request.url, "http://bff.invalid").pathname;
       if (
         pathname.startsWith("/auth/") ||
         pathname.startsWith("/health/") ||
-        pathname.startsWith("/assets/")
+        pathname.startsWith("/assets/") ||
+        pathname === webAppManifestPath
+      ) {
+        return;
+      }
+      if (
+        (request.method === "GET" || request.method === "HEAD") &&
+        isPublicDocsRoute(pathname)
       ) {
         return;
       }
       if (request.method === "GET" && isApplicationRoute(pathname)) {
         const accessToken = request.session.get("accessToken");
         if (!accessToken) {
-          reply.redirect("/auth/login");
+          reply.redirect(loginUrlFor(request.url));
           return;
         }
         if (
           requiresDashboardAdminAccess(pathname) &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           reply.redirect(
             pathname === "/" && isDashboardHost(request.headers.host)
@@ -494,7 +560,36 @@ export async function buildApp(
     immutable: true,
     maxAge: "1y",
     index: false,
+    // Serve a build-time .br or .gz sibling when one exists, so the large
+    // hsctl.wasm runtime is not compressed on every request (CLI-WASM-05).
+    preCompressed: true,
     redirect: false,
+  });
+
+  // The web app manifest is emitted at the client build root by the console
+  // build. Browsers fetch a manifest without credentials, so it is served
+  // without a session (WEB-TERM-11). It is not content-hashed, so it is
+  // revalidated rather than cached as immutable.
+  const webAppManifest = await readFile(
+    path.join(config.staticRoot, "manifest.webmanifest"),
+    "utf8",
+  ).catch((error: unknown) => {
+    app.log.warn(
+      { err: error },
+      "web app manifest is missing from the static root; /manifest.webmanifest returns 404",
+    );
+    return undefined;
+  });
+
+  app.get(webAppManifestPath, async (_request, reply) => {
+    if (webAppManifest === undefined) {
+      reply.code(404);
+      return { error: "Not Found", statusCode: 404 };
+    }
+    reply.header("Cache-Control", "no-cache");
+    return reply
+      .type("application/manifest+json; charset=utf-8")
+      .send(webAppManifest);
   });
 
   app.get("/health/live", async (_request, reply) => {
@@ -508,6 +603,18 @@ export async function buildApp(
     // best-effort and must never gate serving (WEB-TRC-06) -- but the bounded
     // delivery-health snapshot rides along so span-export and relay losses are
     // observable rather than silently swallowed.
+    // An invalid cost rate card fails readiness (WEB-COST-03) so a bad
+    // ConfigMap is caught at rollout instead of serving wrong estimates.
+    if (rateCards.current().status === "invalid") {
+      reply.code(503);
+      return { status: "not-ready", reason: "cost-rate-card-invalid" };
+    }
+    // The session store gates readiness while it is unreachable or its schema
+    // is not migrated (SEC-OIDC-16.04). /health/live never depends on it.
+    if (app.sessionStoreReady && !(await app.sessionStoreReady())) {
+      reply.code(503);
+      return { status: "not-ready", reason: "session-store-unavailable" };
+    }
     return { status: "ready", tracing: tracing.deliveryHealth() };
   });
 
@@ -520,12 +627,13 @@ export async function buildApp(
     },
   ) => {
     const pathname = new URL(request.url, "http://bff.invalid").pathname;
-    // Dashboard admin enforcement applies only when OIDC is configured. In
-    // no-auth dev mode (OIDC_ISSUER unset) the operational dashboard is open.
+    // Dashboard viewer enforcement (dashboard:viewer or platform:admin,
+    // WEB-OPS-04) applies only when OIDC is configured. In no-auth dev mode
+    // (OIDC_ISSUER unset) the operational dashboard is open.
     if (
       config.oidcIssuer &&
       requiresDashboardAdminAccess(pathname) &&
-      !hasDashboardAdminRole(request.session.get("roles") ?? [])
+      !hasDashboardViewerRole(request.session.get("roles") ?? [])
     ) {
       return reply.redirect(
         pathname === "/" && isDashboardHost(request.headers.host)
@@ -535,6 +643,8 @@ export async function buildApp(
     }
 
     reply.header("Cache-Control", "no-store");
+    // For a HEAD request (public docs routes only), Node drops the body and
+    // keeps the GET Content-Length.
     return reply.type("text/html; charset=utf-8").send(indexDocument);
   };
 
@@ -566,7 +676,7 @@ export async function buildApp(
     if (!request.session.get("accessToken")) {
       return reply.send(respondReauth(reply));
     }
-    if (!hasDashboardAdminRole(request.session.get("roles") ?? [])) {
+    if (!hasDashboardViewerRole(request.session.get("roles") ?? [])) {
       return reply.code(403).send({ error: "Forbidden", statusCode: 403 });
     }
   };
@@ -640,7 +750,7 @@ export async function buildApp(
       try {
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           return await queryAuthorizedGatewayMetrics(
             config.apiOrigin,
@@ -682,8 +792,13 @@ export async function buildApp(
     };
   };
 
+  // Returns a usable access token, refreshing it through the shared session
+  // store when it is within the skew window. Undefined means the session is
+  // gone and the caller signals re-authentication. A store failure throws
+  // SessionStoreUnavailableError; callers answer it with a 503.
   const freshAccessToken = async (
     request: FastifyRequest,
+    reply: FastifyReply,
   ): Promise<string | undefined> => {
     if (!config.oidcIssuer) {
       return undefined;
@@ -696,22 +811,34 @@ export async function buildApp(
     if (!tokenExpired(request.session.get("expiresAt"))) {
       return accessToken;
     }
-
-    const refreshToken = request.tokenSession.get("refreshToken");
-    if (refreshToken === undefined || app.refreshAccessToken === undefined) {
-      clearSession(request);
+    if (app.refreshSession === undefined) {
+      await endSession(app, request, reply);
       return undefined;
     }
-
-    try {
-      const tokens = await app.refreshAccessToken(refreshToken);
-      persistTokenSet(request, tokens);
-      return tokens.accessToken;
-    } catch {
-      clearSession(request);
+    const outcome = await app.refreshSession(request, accessToken, false);
+    if (outcome.kind === "reauth") {
+      await endSession(app, request, reply);
       return undefined;
     }
+    return outcome.accessToken;
   };
+
+  // Maps a session store failure inside a metrics route to the 503 response;
+  // returns undefined for every other error so the route keeps its own mapping.
+  const storeFailure = (error: unknown, reply: FastifyReply) =>
+    error instanceof SessionStoreUnavailableError
+      ? respondSessionStoreUnavailable(reply)
+      : undefined;
+
+  registerCostRoutes(app, {
+    config,
+    freshAccessToken,
+    rateCards,
+    requireAdmin: requireDashboardMetricsAccess,
+    requireSignedIn: requireOperationalMetricsAccess,
+    respondReauth,
+    storeFailure,
+  });
 
   app.get(
     "/api/metrics/usage/gateways",
@@ -719,13 +846,13 @@ export async function buildApp(
     async (request, reply) => {
       try {
         const range = dashboardRange(request);
-        const accessToken = await freshAccessToken(request);
+        const accessToken = await freshAccessToken(request, reply);
         if (config.oidcIssuer && accessToken === undefined) {
           return respondReauth(reply);
         }
         const isAdmin =
           !config.oidcIssuer ||
-          hasDashboardAdminRole(request.session.get("roles") ?? []);
+          hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageGatewayMetrics(
           config.prometheusUrl,
@@ -738,6 +865,10 @@ export async function buildApp(
           },
         );
       } catch (error) {
+        const storeUnavailable = storeFailure(error, reply);
+        if (storeUnavailable !== undefined) {
+          return storeUnavailable;
+        }
         request.log.warn({ err: error }, "usage gateway metrics query failed");
         reply.code(502);
         return { error: "Metrics unavailable", statusCode: 502 };
@@ -751,13 +882,13 @@ export async function buildApp(
     async (request, reply) => {
       try {
         const range = dashboardRange(request);
-        const accessToken = await freshAccessToken(request);
+        const accessToken = await freshAccessToken(request, reply);
         if (config.oidcIssuer && accessToken === undefined) {
           return respondReauth(reply);
         }
         const isAdmin =
           !config.oidcIssuer ||
-          hasDashboardAdminRole(request.session.get("roles") ?? []);
+          hasDashboardViewerRole(request.session.get("roles") ?? []);
         const scope = await usageScope(request, accessToken);
         return await queryUsageSandboxMetrics(
           config.prometheusUrl,
@@ -769,6 +900,10 @@ export async function buildApp(
           },
         );
       } catch (error) {
+        const storeUnavailable = storeFailure(error, reply);
+        if (storeUnavailable !== undefined) {
+          return storeUnavailable;
+        }
         request.log.warn({ err: error }, "usage sandbox metrics query failed");
         reply.code(502);
         return { error: "Metrics unavailable", statusCode: 502 };
@@ -782,13 +917,13 @@ export async function buildApp(
     async (request, reply) => {
       try {
         const range = dashboardRange(request);
-        const accessToken = await freshAccessToken(request);
+        const accessToken = await freshAccessToken(request, reply);
         if (config.oidcIssuer && accessToken === undefined) {
           return respondReauth(reply);
         }
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           const scope = await usageScope(request, accessToken);
           return await queryUsageSandboxLifetime(
@@ -804,6 +939,10 @@ export async function buildApp(
           range,
         );
       } catch (error) {
+        const storeUnavailable = storeFailure(error, reply);
+        if (storeUnavailable !== undefined) {
+          return storeUnavailable;
+        }
         request.log.warn(
           { err: error },
           "usage sandbox lifetime metrics query failed",
@@ -951,7 +1090,7 @@ export async function buildApp(
       try {
         if (
           config.oidcIssuer &&
-          !hasDashboardAdminRole(request.session.get("roles") ?? [])
+          !hasDashboardViewerRole(request.session.get("roles") ?? [])
         ) {
           const authorizedMetrics = await queryAuthorizedGatewayMetrics(
             config.apiOrigin,
@@ -1160,6 +1299,16 @@ export async function buildApp(
         }
       }
       headers.set(correlationHeader, request.correlationId);
+      // Audit client IP (SEC-AUD-05): the BFF calls the API server with the
+      // user's token, so the actor is correct, but without X-Forwarded-For the
+      // API server records the BFF pod as the client. Forward the originating
+      // client address (request.ip, resolved by Fastify trustProxy) so the API
+      // server, trusting the BFF pod range (--audit-trusted-proxies), records
+      // the real client in source.ip. The inbound X-Forwarded-For is not copied
+      // (it is not in forwardedRequestHeaders), so this is the only, trusted hop.
+      if (request.ip) {
+        headers.set("x-forwarded-for", request.ip);
+      }
       const upstreamTrace = span.upstream();
       if (upstreamTrace) {
         headers.set("traceparent", upstreamTrace.traceparent);
@@ -1168,32 +1317,46 @@ export async function buildApp(
         }
       }
 
-      const refreshToken = config.oidcIssuer
-        ? request.tokenSession.get("refreshToken")
-        : undefined;
       let refreshed = false;
+      let forwardedAccessToken: string | undefined;
 
       // Ensure a valid access token before forwarding (proactive refresh).
+      // Refresh goes through the shared session store so concurrent requests
+      // on every replica share one token exchange (SEC-OIDC-15).
       if (config.oidcIssuer) {
         let accessToken = request.session.get("accessToken");
         const expiresAt = request.session.get("expiresAt");
-        if (!accessToken || tokenExpired(expiresAt)) {
-          if (!refreshToken || !app.refreshAccessToken) {
-            clearSession(request);
-            recordOutcome(401);
-            return respondReauth(reply);
-          }
-          try {
-            const tokens = await app.refreshAccessToken(refreshToken);
-            persistTokenSet(request, tokens);
-            accessToken = tokens.accessToken;
-            refreshed = true;
-          } catch {
-            clearSession(request);
-            recordOutcome(401);
-            return respondReauth(reply);
-          }
+        if (!accessToken) {
+          await endSession(app, request, reply);
+          recordOutcome(401);
+          return respondReauth(reply);
         }
+        if (tokenExpired(expiresAt)) {
+          if (!app.refreshSession) {
+            await endSession(app, request, reply);
+            recordOutcome(401);
+            return respondReauth(reply);
+          }
+          let outcome: Awaited<ReturnType<typeof app.refreshSession>>;
+          try {
+            outcome = await app.refreshSession(request, accessToken, false);
+          } catch (error) {
+            if (error instanceof SessionStoreUnavailableError) {
+              request.log.warn("session store unavailable during refresh");
+              recordOutcome(503);
+              return respondSessionStoreUnavailable(reply);
+            }
+            throw error;
+          }
+          if (outcome.kind === "reauth") {
+            await endSession(app, request, reply);
+            recordOutcome(401);
+            return respondReauth(reply);
+          }
+          refreshed = outcome.accessToken !== accessToken;
+          accessToken = outcome.accessToken;
+        }
+        forwardedAccessToken = accessToken;
         headers.set("authorization", `Bearer ${accessToken}`);
       }
 
@@ -1234,26 +1397,39 @@ export async function buildApp(
         let upstream = await runUpstream();
 
         // Reactive refresh: a token we believed valid was rejected upstream
-        // (clock skew, revocation, or key rotation). Refresh once and retry.
+        // (clock skew, revocation, or key rotation). When another request or
+        // replica already refreshed the session, the stored token is used
+        // without an exchange; otherwise refresh once and retry.
         if (
           config.oidcIssuer &&
           upstream.status === 401 &&
           !refreshed &&
-          refreshToken &&
-          app.refreshAccessToken
+          forwardedAccessToken !== undefined &&
+          app.refreshSession
         ) {
+          let outcome: Awaited<ReturnType<typeof app.refreshSession>>;
           try {
-            const tokens = await app.refreshAccessToken(refreshToken);
-            persistTokenSet(request, tokens);
-            headers.set("authorization", `Bearer ${tokens.accessToken}`);
+            outcome = await app.refreshSession(
+              request,
+              forwardedAccessToken,
+              true,
+            );
+          } catch (error) {
+            if (error instanceof SessionStoreUnavailableError) {
+              request.log.warn("session store unavailable during refresh");
+              recordOutcome(503);
+              return respondSessionStoreUnavailable(reply);
+            }
+            throw error;
+          }
+          if (outcome.kind === "fresh") {
+            headers.set("authorization", `Bearer ${outcome.accessToken}`);
             upstream = await runUpstream();
-          } catch {
-            // Fall through to the re-authentication response below.
           }
         }
 
         if (config.oidcIssuer && upstream.status === 401) {
-          clearSession(request);
+          await endSession(app, request, reply);
           recordOutcome(401);
           return respondReauth(reply);
         }
@@ -1288,9 +1464,12 @@ export async function buildApp(
   });
 
   app.setNotFoundHandler(async (request, reply) => {
+    const pathname = new URL(request.url, "http://localhost").pathname;
+    // HEAD is answered like GET only for the public docs routes, so link
+    // checkers that send HEAD see a refusal link as present (WEB-UDOC-02).
     if (
-      request.method === "GET" &&
-      isApplicationRoute(new URL(request.url, "http://localhost").pathname)
+      (request.method === "GET" && isApplicationRoute(pathname)) ||
+      (request.method === "HEAD" && isPublicDocsRoute(pathname))
     ) {
       return sendApplication(request, reply);
     }

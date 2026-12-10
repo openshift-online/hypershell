@@ -49,7 +49,7 @@ Mockups in `specs/web-console/mockups/` have their own Storybook configuration. 
 pnpm --dir components/web-console storybook:mockups
 ```
 
-Then open <http://127.0.0.1:6007>. Full-shell design-review stories are under `Mockups/...`; shell-free `Parity/...` stories are used for production screenshot comparison. To build the mockups without starting a server, run:
+Then open <http://127.0.0.1:6007>. Mockup stories are under `Mockups/...`. Use the `mockup-builder` skill (`skills/web-console/mockup-builder/`) to create or change them. To build the mockups without starting a server, run:
 
 ```sh
 pnpm --dir components/web-console build:storybook:mockups
@@ -66,6 +66,14 @@ pnpm test:e2e:chromium
 ```
 
 The complete browser matrix is available through `pnpm test:e2e` after installing Chromium, Firefox, and WebKit.
+
+The BFF session store's PostgreSQL adapter (row locks, rollback, migrations, and connection pools) has integration tests that need a real PostgreSQL server. Point `SESSION_STORE_TEST_DATABASE_URL` at a role that can create databases; each test creates and drops its own database:
+
+```sh
+podman run -d --rm --name console-session-it -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5432:5432 postgres:18
+SESSION_STORE_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres \
+  pnpm --filter @openshift-online/hypershell-web-console-bff test:integration
+```
 
 The deployed-cluster user journey runs with `make e2e-console`. Its shell
 launcher only discovers the Kind or OpenShift console route; all browser
@@ -92,6 +100,23 @@ variants by per-architecture digest (`amd64` and `arm64`). `docker`/`podman`
 `--platform` selects the pin. Its runtime contains the production BFF dependency closure and built assets, runs as a numeric non-root user, writes no files, exposes port 8080, and provides `/health/live` and `/health/ready` probes.
 
 The BFF proxies `/api/*` to the fixed `HYPERSHELL_API_ORIGIN` origin, which defaults to `http://127.0.0.1:8000` for a colocated API. Set that variable to an HTTP(S) origin reachable from the container when the API is deployed separately. Browser cookies and authorization headers are not forwarded; the current product assumption is that all gateway records are visible. `HYPERSHELL_API_TIMEOUT_MS` bounds each upstream request and defaults to 30 seconds.
+
+Optional browser-visible settings are validated at startup and relayed to the
+browser through the runtime configuration allowlist. They are unset by default,
+need no Secret, and an invalid value stops the BFF with an error that names the
+variable.
+
+- `HSCTL_DOWNLOAD_BASE_URL`: the `hsctl` release download directory for the
+  Install `hsctl` docs page, relayed as `hsctl_download_base_url`. Write it as
+  an absolute `https://host/path` URL without credentials, whitespace, control
+  or format characters, backslashes, query, or fragment. A trailing slash is
+  removed.
+- `COST_CENTER_LOOKUP_URL`: the page for finding a cost center, linked from the
+  platform service account Cost center helper text and relayed as
+  `cost_center_lookup_url`. Write it as an absolute `https://host...` URL
+  without credentials, whitespace, control or format characters, or
+  backslashes. A query and a fragment are allowed, and the value is kept as
+  written.
 
 Production external HTTPS URLs are centralized in
 `packages/gateway-management-ui/src/application/external-links.json`. Run
@@ -135,10 +160,12 @@ Query failures return HTTP 502. Provision duration has no data until a gateway
 provision operation supplies observations.
 
 The metric families have different namespace labels. API scrape metrics use
-`hypershell_gateways_total{namespace="<instance>"}`. The controller sends provision
-duration and sandbox attention gauges through OTLP, so
-`gateway_provision_duration_seconds_*` and `gateway_sandbox_*` use
-`k8s_namespace_name="<instance>"`. Its scrape `namespace` label identifies the
+`hypershell_gateways_total{namespace="<instance>"}`. The API server also emits the
+provision series `gateway_provision_duration_seconds_*` durably per OBS-SLI-04;
+these are fleet-level with no `k8s_namespace_name` (or any other gateway or
+namespace identifier) label, so their queries are never namespace scoped. The
+controller still sends sandbox attention gauges through OTLP, so `gateway_sandbox_*`
+use `k8s_namespace_name="<instance>"`. Its scrape `namespace` label identifies the
 collector's namespace, not the instance. Do not use that scrape label for OTLP
 queries. Attention fleet totals also use
 `sum(max by (hypershell_cluster_id) (...))` so control-plane replicas for the

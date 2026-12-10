@@ -4,6 +4,12 @@
 # Bump amd64 and arm64 together when changing tags.
 ARG BUILDARCH
 ARG TARGETARCH
+# Lead-time build metadata (OBS-SLI-09): the source commit and build time stamped
+# into the controller binary through linker flags. Konflux passes GIT_VERSION (the
+# cloned commit); BUILD_TIME defaults to the image build time computed below when
+# no explicit value is supplied, so a production image never reports "unknown".
+ARG GIT_VERSION=unknown
+ARG BUILD_TIME=unknown
 
 FROM registry.access.redhat.com/hi/go:1.26.7@sha256:2a2215ce496fdd33fdc19739eaadde902f7719c8be222f22f92fd7da02c889cb AS go-amd64
 FROM registry.access.redhat.com/hi/go:1.26.7@sha256:ba850dda34c47052bb8db5561c80c43fb08d0f9a729c90fddd755a2d5b46f74b AS go-arm64
@@ -40,8 +46,13 @@ COPY components/api-server/proto/ components/api-server/proto/
 COPY components/cli/pkg/kustomize/ components/cli/pkg/kustomize/
 COPY components/control-plane/cmd/ components/control-plane/cmd/
 COPY components/control-plane/internal/ components/control-plane/internal/
+COPY components/control-plane/pkg/ components/control-plane/pkg/
 
 ARG TARGETARCH
+# Re-declare the build-metadata args in this stage so the go build below can stamp
+# them into the binary through -ldflags -X (OBS-SLI-09).
+ARG GIT_VERSION
+ARG BUILD_TIME
 # GO_COVERAGE=true builds a coverage-instrumented binary for local Kind runs
 # (KIND_COVERAGE=true, specs/platform/local-development.spec.md DEV-LOC-18).
 # Release builds leave it off.
@@ -59,15 +70,36 @@ RUN cover_flags=""; \
   if [ "${GO_COVERAGE}" = "true" ]; then \
     cover_flags="-cover -covermode=atomic -coverpkg=github.com/openshift-online/hypershell/components/control-plane/..."; \
   fi; \
-  cd components/control-plane && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod ${cover_flags} -ldflags="-s -w" -o /workspace/hypershell-controller ./cmd/hypershell-controller
+  build_time="${BUILD_TIME}"; \
+  if [ -z "${build_time}" ] || [ "${build_time}" = "unknown" ]; then \
+    build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+  fi; \
+  cd components/control-plane && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod ${cover_flags} -ldflags="-s -w \
+    -X github.com/openshift-online/hypershell/components/control-plane/pkg/version.Version=${GIT_VERSION} \
+    -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
+    -o /workspace/hypershell-controller ./cmd/hypershell-controller && \
+  CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" go build -mod=mod ${cover_flags} -ldflags="-s -w \
+    -X github.com/openshift-online/hypershell/components/control-plane/pkg/version.Version=${GIT_VERSION} \
+    -X 'github.com/openshift-online/hypershell/components/control-plane/pkg/version.BuildTime=${build_time}'" \
+    -o /workspace/hypershell-policy-interceptor ./cmd/hypershell-policy-interceptor
 
 # Package Helm chart from the vendored source tree in charts/openshell.
 # The chart source is committed to the repository (no network access needed),
 # which is required for Konflux hermetic builds. When bumping OPENSHELL_VERSION,
 # update charts/openshell/ by extracting the chart from the new upstream tag.
+#
+# The committed Chart.yaml keeps upstream's 0.0.0 placeholders (it is replaced
+# wholesale on every bump), so the build stamps the real version from
+# OPENSHELL_TAG (OSG-HELM-07, CICD-IMG-07): version is the tag without its
+# leading "v" plus "+hs" SemVer build metadata marking the HyperShell-local
+# chart patches (v0.1.10-rhaiv.0 -> 0.1.10-rhaiv.0+hs); appVersion is the tag.
+# The control plane sets every rendered image explicitly, so appVersion never
+# becomes an image tag (OSG-HELM-07.02).
 COPY charts/openshell /tmp/chart-source/openshell
 RUN mkdir -p /workspace/charts && \
-    helm package /tmp/chart-source/openshell --destination /workspace/charts/ && \
+    helm package /tmp/chart-source/openshell \
+      --version "${OPENSHELL_TAG#v}+hs" --app-version "${OPENSHELL_TAG}" \
+      --destination /workspace/charts/ && \
     mv /workspace/charts/*.tgz /workspace/charts/openshell.tgz
 
 FROM registry.access.redhat.com/hi/static:1787099997@sha256:3d43712a61ce01c7049e983e7f4c4609aaad7582c7bbd930b57372f82c446f98 AS static-amd64
@@ -75,6 +107,9 @@ FROM registry.access.redhat.com/hi/static:1787099997@sha256:2ccd532da5e8868a92f4
 FROM static-${TARGETARCH}
 
 COPY --from=builder --chown=1001:0 /workspace/hypershell-controller /usr/local/bin/
+# The policy interceptor sidecar (PLAT-PGP-09) ships in this image as a second
+# binary; the controller runs it in each gateway pod at its own image digest.
+COPY --from=builder --chown=1001:0 /workspace/hypershell-policy-interceptor /usr/local/bin/
 COPY --from=builder --chown=1001:0 /workspace/charts/ /charts/
 COPY --from=builder --chown=1001:0 /workspace/helm-runtime /usr/local/bin/helm
 

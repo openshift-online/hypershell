@@ -10,19 +10,32 @@ import (
 )
 
 func TestQuayBundleRegistry(t *testing.T) {
-	// Verifies: FLT-DLV-06.03, FLT-DLV-12.01
+	// Verifies: FLT-DLV-06.03, FLT-DLV-06.05, FLT-DLV-12.01
 	var reads int32
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/api/v1/repository/ns/app/tag/"):
-			if got := r.URL.Query().Get("filter_tag_name"); got != "like:release-bundle-%" {
-				t.Errorf("filter = %q", got)
+			// Like Quay, "like:" keeps the tags that contain the text, with no
+			// wildcards: a filter with "%" matches no tag.
+			filter := r.URL.Query().Get("filter_tag_name")
+			if filter != "like:release-bundle-" {
+				t.Errorf("filter = %q, want %q", filter, "like:release-bundle-")
 			}
-			_, _ = w.Write([]byte(`{"tags":[
-				{"name":"release-bundle-20261101T100100000000Z-a","manifest_digest":"sha256:a","start_ts":1793527260},
-				{"name":"release-bundle-20261101T100200000000Z-b","manifest_digest":"sha256:b","start_ts":1793527320},
-				{"name":"other","manifest_digest":"sha256:c"}]}`))
+			text, _ := strings.CutPrefix(filter, "like:")
+			var tags []string
+			for _, tag := range []string{
+				`{"name":"release-bundle-20261101T100100000000Z-a","manifest_digest":"sha256:a","start_ts":1793527260}`,
+				`{"name":"release-bundle-20261101T100200000000Z-b","manifest_digest":"sha256:b","start_ts":1793527320}`,
+				`{"name":"other-release-bundle","manifest_digest":""}`,
+				`{"name":"other","manifest_digest":"sha256:c"}`,
+			} {
+				name := strings.SplitN(tag, `"`, 5)[3]
+				if strings.Contains(name, text) {
+					tags = append(tags, tag)
+				}
+			}
+			_, _ = w.Write([]byte(`{"tags":[` + strings.Join(tags, ",") + `]}`))
 		case r.URL.Path == "/token":
 			_, _ = w.Write([]byte(`{"token":"anon"}`))
 		case strings.HasPrefix(r.URL.Path, "/v2/"):
@@ -36,7 +49,7 @@ func TestQuayBundleRegistry(t *testing.T) {
 				_, _ = w.Write([]byte(`{"layers":[{"mediaType":"application/x","digest":"sha256:layer","annotations":{"org.opencontainers.image.title":"bundle.json"}}]}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"manifests":{"git":{"revision":"abc123"}}}`))
+			_, _ = w.Write([]byte(`{"manifests":{"git":{"revision":"abc123"}},"components":[{"name":"web","source":{"git":{"revision":"abc100"}}}]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -55,9 +68,9 @@ func TestQuayBundleRegistry(t *testing.T) {
 		t.Errorf("tags = %+v, want 2 bundle tags newest first with publication times", tags)
 	}
 	for i := 0; i < 2; i++ {
-		rev, err := q.ManifestsRevision(context.Background(), "sha256:b")
-		if err != nil || rev != "abc123" {
-			t.Fatalf("revision = %q, %v", rev, err)
+		c, err := q.BundleContent(context.Background(), "sha256:b")
+		if err != nil || c.ManifestsRev != "abc123" || c.Components["web"] != "abc100" {
+			t.Fatalf("content = %+v, %v", c, err)
 		}
 	}
 	if reads != 2 {

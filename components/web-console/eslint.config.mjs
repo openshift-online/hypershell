@@ -8,6 +8,7 @@ import query from "@tanstack/eslint-plugin-query";
 import tseslint from "typescript-eslint";
 
 import {
+  boundedRequestSyntax,
   browserApplicationRules,
   browserSdkAndTelemetryImportRule,
   browserTelemetryImportRule,
@@ -18,6 +19,7 @@ import {
 export default tseslint.config(
   {
     ignores: [
+      ".hsctl-runtime/**",
       ".react-router/**",
       "bff/**",
       "build/**",
@@ -73,6 +75,12 @@ export default tseslint.config(
   {
     files: ["app/**/*.{ts,tsx}"],
     rules: rawDiagnosticRules,
+  },
+  {
+    // UIS-PERF-02 rules 1-3. app/application/** and app/domain/** merge these
+    // selectors into browserApplicationRules, which replaces this entry there.
+    files: ["app/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": boundedRequestSyntax },
   },
   {
     files: ["app/**/*.{ts,tsx}"],

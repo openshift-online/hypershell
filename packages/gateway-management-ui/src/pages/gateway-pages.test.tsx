@@ -13,7 +13,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 
 import { GatewayUiProvider } from "../gateway-ui-provider";
 import type { GatewayConnection } from "../gateways/gateway-connections";
-import { GatewayPage, GatewaysPage } from "./gateway-pages";
+import { GatewayPage, GatewaysPage, toGatewayDetailTab } from "./gateway-pages";
 
 const previewGateway: GatewayConnection = {
   clusterId: "cluster-east",
@@ -70,6 +70,9 @@ const gatewayOperations = {
   searchGatewayDirectory: vi.fn(),
   deleteOpenShellGatewayServiceAccount: vi.fn(),
   findGatewayPlacements: vi.fn(),
+  findGrantablePlatformServiceAccounts: vi.fn(),
+  lookupGatewayAccessServiceAccount: vi.fn(),
+  getPlatformServiceAccountSubject: vi.fn(),
   getGateway: vi.fn(),
   getGatewayPlacement: getGatewayPlacementMock,
   getGatewayPlacements: getGatewayPlacementsMock,
@@ -88,6 +91,9 @@ const navigation = {
   createHref: "/gateways/new",
   detailHref: (gatewayId: string) => `/gateways/${gatewayId}`,
   navigate: navigateMock,
+  platformServiceAccountDetailHref: (id: string) =>
+    `/platform-service-accounts/${id}`,
+  platformServiceAccountsHref: "/platform-service-accounts",
 };
 
 function gatewayResponse(id: string, name: string) {
@@ -128,6 +134,7 @@ const serviceAccountCreateResult = {
     status: "ready" as const,
     subject: "service-subject",
     updatedAt: "2026-08-21T12:00:00Z",
+    workspaces: [],
   },
 };
 
@@ -147,10 +154,14 @@ function mockServiceAccountCollection() {
     page: 1,
     size: 20,
     total: 0,
+    workspaceVisibility: { status: "available" },
   });
 }
 
-function renderPage(Page: () => React.ReactNode) {
+function renderPage(
+  Page: () => React.ReactNode,
+  currentUser?: { isPlatformAdmin?: boolean; username?: string },
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -158,7 +169,11 @@ function renderPage(Page: () => React.ReactNode) {
   return render(
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
-        <GatewayUiProvider gateways={gatewayOperations} navigation={navigation}>
+        <GatewayUiProvider
+          currentUser={currentUser}
+          gateways={gatewayOperations}
+          navigation={navigation}
+        >
           <Page />
         </GatewayUiProvider>
       </QueryClientProvider>
@@ -212,6 +227,7 @@ describe("gateway shell pages", () => {
         gatewayId="gateway-1"
         gateway={{
           clusterId: "cluster-east",
+          createdBy: "kim-developer",
           consoleUrl: "https://console.example.test",
           externalDns: "gateway.example.com",
           gatewayVersion: "0.0.109",
@@ -259,6 +275,8 @@ describe("gateway shell pages", () => {
       screen.getByDisplayValue("https://gateway.example.com:443"),
     ).toBeTruthy();
     expect(screen.getByText("Cluster", { exact: true })).toBeTruthy();
+    expect(screen.getByText("Created by", { exact: true })).toBeTruthy();
+    expect(screen.getByText("kim-developer")).toBeTruthy();
     expect(await screen.findByText("Cluster East")).toBeTruthy();
     renameGatewayMock.mockResolvedValue(
       gatewayResponse("gateway-1", "Renamed team gateway"),
@@ -516,6 +534,31 @@ describe("gateway shell pages", () => {
     ).not.toContain("pf-m-secondary");
   });
 
+  // Verifies: GTW-PROG-06.02
+  it("hides the provisioning timeline while only the bootstrap marker is pending", () => {
+    renderPage(() => (
+      <GatewayPage
+        gateway={{
+          ...gatewayResponse("gateway-1", "Team gateway"),
+          provisioningConditions: [
+            ...completedProvisioningConditions,
+            {
+              conditionStatus: "Pending" as const,
+              message: "",
+              type: "DefaultWorkspaceBootstrapReady",
+            },
+          ],
+          status: "Healthy",
+        }}
+        gatewayId="gateway-1"
+      />
+    ));
+
+    expect(
+      screen.queryByRole("list", { name: "Provisioning progress" }),
+    ).toBeNull();
+  });
+
   it("keeps the provisioning timeline for the provisioning session", () => {
     renderPage(() => (
       <GatewayPage
@@ -605,11 +648,13 @@ describe("gateway shell pages", () => {
           status: "ready",
           subject: "service-subject",
           updatedAt: "2026-08-21T12:00:00Z",
+          workspaces: [],
         },
       ],
       page: 1,
       size: 20,
       total: 1,
+      workspaceVisibility: { status: "available" },
     });
     renderPage(() => (
       <GatewayPage
@@ -619,13 +664,18 @@ describe("gateway shell pages", () => {
     ));
 
     expect(
-      await screen.findByText("1 service account expires within 7 days"),
+      await screen.findByText(
+        "1 gateway service account expires within 7 days",
+      ),
     ).toBeTruthy();
 
-    await user.click(screen.getByRole("tab", { name: "Service accounts" }));
+    await user.click(
+      screen.getByRole("tab", { name: "Gateway service accounts" }),
+    );
 
     expect(
-      screen.getAllByText("1 service account expires within 7 days").length,
+      screen.getAllByText("1 gateway service account expires within 7 days")
+        .length,
     ).toBe(1);
   });
 
@@ -647,7 +697,9 @@ describe("gateway shell pages", () => {
       }),
     ).toBeNull();
 
-    await user.click(screen.getByRole("tab", { name: "Service accounts" }));
+    await user.click(
+      screen.getByRole("tab", { name: "Gateway service accounts" }),
+    );
     expect(onTabChange).toHaveBeenCalledWith("service-accounts");
 
     await user.click(screen.getByRole("tab", { name: "Details" }));
@@ -667,16 +719,20 @@ describe("gateway shell pages", () => {
       />
     ));
 
-    await user.click(screen.getByRole("tab", { name: "Service accounts" }));
     await user.click(
-      await screen.findByRole("button", { name: "Create service account" }),
+      screen.getByRole("tab", { name: "Gateway service accounts" }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Create gateway service account",
+      }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
     );
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     const secret =
       await screen.findByLabelText<HTMLInputElement>("Client secret");
@@ -716,16 +772,20 @@ describe("gateway shell pages", () => {
       />
     ));
 
-    await user.click(screen.getByRole("tab", { name: "Service accounts" }));
     await user.click(
-      await screen.findByRole("button", { name: "Create service account" }),
+      screen.getByRole("tab", { name: "Gateway service accounts" }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Create gateway service account",
+      }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
     );
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
     await screen.findByLabelText<HTMLInputElement>("Client secret");
 
@@ -763,16 +823,20 @@ describe("gateway shell pages", () => {
       />
     ));
 
-    await user.click(screen.getByRole("tab", { name: "Service accounts" }));
     await user.click(
-      await screen.findByRole("button", { name: "Create service account" }),
+      screen.getByRole("tab", { name: "Gateway service accounts" }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Create gateway service account",
+      }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Service account name" }),
       "release-bot",
     );
     await user.click(
-      screen.getByRole("button", { name: "Create service account" }),
+      screen.getByRole("button", { name: "Create gateway service account" }),
     );
 
     // The request has not resolved, so navigating away could discard the
@@ -1475,6 +1539,68 @@ describe("gateway shell pages", () => {
     );
   });
 
+  it("shows Created by only to platform admins and falls back when absent", () => {
+    const adminPage = renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            { ...previewGateway, createdBy: "kim-developer" },
+            { ...previewGateway, id: "gateway-2", name: "no-creator" },
+          ]}
+        />
+      ),
+      { isPlatformAdmin: true },
+    );
+
+    expect(
+      screen.getByRole("columnheader", { name: "Created by" }),
+    ).toBeTruthy();
+    expect(screen.getByText("kim-developer")).toBeTruthy();
+    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+
+    adminPage.unmount();
+    renderPage(() => <GatewaysPage gateways={previewGateways} />);
+
+    expect(
+      screen.queryByRole("columnheader", { name: "Created by" }),
+    ).toBeNull();
+  });
+
+  it("sorts the admin-only Created by column through the owner field", async () => {
+    const user = userEvent.setup();
+    const onCollectionStateChange = vi.fn();
+    const collectionState = {
+      page: 1,
+      search: "",
+      size: 20,
+      sortDirection: "asc" as const,
+      sortField: "name" as const,
+    };
+    renderPage(
+      () => (
+        <GatewaysPage
+          collectionState={collectionState}
+          gateways={previewGateways}
+          onCollectionStateChange={onCollectionStateChange}
+        />
+      ),
+      { isPlatformAdmin: true },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Created by" }));
+
+    expect(onCollectionStateChange).toHaveBeenCalledWith(
+      {
+        ...collectionState,
+        onlyMine: false,
+        page: 1,
+        sortDirection: "asc",
+        sortField: "owner",
+      },
+      "sort",
+    );
+  });
+
   it("sorts the gateway list by active sandbox count", async () => {
     const user = userEvent.setup();
     const onCollectionStateChange = vi.fn();
@@ -1521,12 +1647,11 @@ describe("gateway shell pages", () => {
 
   it("renders the mockup table columns, headers, and widths", () => {
     renderPage(() => <GatewaysPage gateways={previewGateways} />);
-
     const expectedColumns = [
-      { name: "Gateway name", width: "30%" },
+      { name: "Gateway name", width: "25%" },
       { name: "Sandboxes", width: "15%" },
-      { name: "Status", width: "20%" },
-      { name: "Version", width: "15%" },
+      { name: "Status", width: "15%" },
+      { name: "Version", width: "10%" },
       { name: "Created", width: "20%" },
     ];
     const headers = screen.getAllByRole("columnheader");
@@ -2351,5 +2476,144 @@ describe("gateway shell pages", () => {
 
     resolveRetry?.();
     expect(await screen.findByText("1 gateway deletion accepted")).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-02.06
+  it("marks a platform service account creator in the Created by column", () => {
+    renderPage(
+      () => (
+        <GatewaysPage
+          gateways={[
+            {
+              ...previewGateway,
+              createdBy: "fleet-bot",
+              createdByServiceAccountId: "35GtY7",
+              id: "research-gateway",
+              name: "research-gateway",
+            },
+            {
+              ...previewGateway,
+              createdBy: "alice",
+              id: "gw-a",
+              name: "gw-a",
+            },
+          ]}
+        />
+      ),
+      { isPlatformAdmin: true },
+    );
+
+    const accountRow = screen.getByRole("row", { name: /research-gateway/u });
+    expect(within(accountRow).getByText("fleet-bot")).toBeTruthy();
+    expect(within(accountRow).getByText("Service account")).toBeTruthy();
+    expect(within(accountRow).queryByRole("link", { name: "fleet-bot" })).toBe(
+      null,
+    );
+    const personRow = screen.getByRole("row", { name: /gw-a/u });
+    expect(within(personRow).getByText("alice")).toBeTruthy();
+    expect(within(personRow).queryByText("Service account")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-09.04
+  it("marks a platform service account creator on the Overview card", () => {
+    const page = renderPage(() => (
+      <GatewayPage
+        gateway={{
+          ...gatewayResponse("gateway-1", "Team gateway"),
+          createdBy: "fleet-bot",
+          createdByServiceAccountId: "35GtY7",
+        }}
+        gatewayId="gateway-1"
+      />
+    ));
+    expect(screen.getByText("fleet-bot")).toBeTruthy();
+    expect(screen.getByText("Service account")).toBeTruthy();
+    page.unmount();
+
+    renderPage(() => (
+      <GatewayPage
+        gateway={{
+          ...gatewayResponse("gateway-1", "Team gateway"),
+          createdByServiceAccountId: "35GtY7",
+        }}
+        gatewayId="gateway-1"
+      />
+    ));
+    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Service account")).toBeNull();
+  });
+
+  // Verifies: WEB-GLIS-28.01, WEB-GLIS-28.02, WEB-GLIS-28.03
+  it("names gateway service accounts and links to platform service accounts", async () => {
+    mockServiceAccountCollection();
+    renderPage(() => (
+      <GatewayPage
+        activeTab="service-accounts"
+        gateway={gatewayResponse("gateway-1", "Team gateway")}
+        gatewayId="gateway-1"
+      />
+    ));
+
+    expect(
+      screen.getByRole("tab", {
+        name: "Gateway service accounts",
+        selected: true,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Gateway service accounts" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/work only with this gateway/u)).toBeTruthy();
+    const link = screen.getByRole("link", { name: "platform service account" });
+    expect(link.getAttribute("href")).toBe("/platform-service-accounts");
+    expect(
+      await screen.findByRole("button", {
+        name: "Create gateway service account",
+      }),
+    ).toBeTruthy();
+    expect(await screen.findByText("No gateway service accounts")).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-28.04
+  it("opens the renamed tab from an existing ?tab=service-accounts link", () => {
+    mockServiceAccountCollection();
+    renderPage(() => (
+      <GatewayPage
+        activeTab={toGatewayDetailTab("service-accounts")}
+        gateway={gatewayResponse("gateway-1", "Team gateway")}
+        gatewayId="gateway-1"
+      />
+    ));
+
+    expect(
+      screen.getByRole("tab", {
+        name: "Gateway service accounts",
+        selected: true,
+      }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-GLIS-12.01
+  it("points the automation card to the Gateway service accounts tab", async () => {
+    const user = userEvent.setup();
+    const onTabChange = vi.fn();
+    renderPage(() => (
+      <GatewayPage
+        activeTab="connection"
+        gateway={gatewayResponse("gateway-1", "Team gateway")}
+        gatewayId="gateway-1"
+        onTabChange={onTabChange}
+      />
+    ));
+
+    expect(
+      screen.getByText(
+        "CI/CD pipelines and bots should use gateway service accounts.",
+      ),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: "View gateway service accounts" }),
+    );
+    expect(onTabChange).toHaveBeenCalledWith("service-accounts");
   });
 });

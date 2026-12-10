@@ -29,8 +29,9 @@ import { messages } from "../messages";
 import { externalLinkUrls } from "../application/external-links";
 import { CommandBlock, sanitizeFieldValue } from "./editable-command";
 import {
-  buildGatewayAddCommand,
+  buildGatewaySelectCommand,
   buildOpenShellInstallCommand,
+  doubleQuotedShellArgument,
   isGatewayReadyToConnect,
   type GatewayConnection,
   installDocsUrl,
@@ -108,11 +109,11 @@ function buildEnmaasProviderCreateCommand(
     "",
     '  : "${ENMAAS_KEY:?ENMAAS_KEY must not be empty}"',
     "",
-    '  ANTHROPIC_API_KEY="$ENMAAS_KEY" openshell provider create \\',
+    '  ANTHROPIC_API_KEY="$ENMAAS_KEY" OPENSHELL_FORWARD_ENV=ANTHROPIC_API_KEY openshell provider create \\',
     `    -g ${shellArgument(gatewayName)} \\`,
     `    --name ${shellArgument(providerName)} \\`,
     "    --type enmaas \\",
-    "    --global-profile",
+    "    --global-profile \\",
     "    --from-existing",
     "fi",
   ].join("\n");
@@ -127,6 +128,7 @@ function buildEnmaasSandboxCommand(
   name: string,
   model: string,
   providerName: string,
+  resources: { cpu?: string; memory?: string } = {},
 ): string {
   const settings = JSON.stringify({
     modelPicker: {
@@ -139,46 +141,36 @@ function buildEnmaasSandboxCommand(
       ],
     },
   });
+  const startupCommand = `claude --bare --settings ${shellArgument(settings)} --model ${shellArgument(model)}; exec bash -l`;
 
-  // CPU and memory requests are deliberately not set: the gateway's sandbox
-  // resource policy assigns them when the caller omits them (250m CPU / 1Gi
-  // memory) and denies requests below that floor, so per-sandbox flags are
-  // only needed to ask for more. Keep in sync with
-  // specs/web-console/mockups/gateways/gateway-detail.tsx.
   return [
     "openshell sandbox create \\",
     `  --name ${shellArgument(name)} \\`,
     `  --from ${shellArgument(enmaasHostedImage)} \\`,
+    // Fleet default resources (WEB-GLIS-26.02); omitted flags take the
+    // fleet defaults on the gateway.
+    ...(resources.cpu ? [`  --cpu ${shellArgument(resources.cpu)} \\`] : []),
+    ...(resources.memory
+      ? [`  --memory ${shellArgument(resources.memory)} \\`]
+      : []),
     `  --provider ${shellArgument(providerName)} \\`,
     `  -g ${shellArgument(gatewayName)} \\`,
     `  --env=ANTHROPIC_BASE_URL=${externalLinkUrls.enmaasApiEndpoint} \\`,
     "  --env=CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1 \\",
     "  --no-auto-providers \\",
-    `  -- bash -lc "claude --bare --settings ${shellArgument(settings)} --model ${shellArgument(model)}; exec bash -l"`,
-  ].join("\n");
-}
-
-function buildGatewaySelectCommand(gateway: GatewayConnection) {
-  const gatewayAdd = buildGatewayAddCommand(gateway);
-  if (!gatewayAdd) {
-    return undefined;
-  }
-  const gatewayMatch = `"name": "${gateway.name}"`;
-
-  return [
-    `if ! openshell gateway list -o json | grep -qF -- ${shellArgument(gatewayMatch)}; then`,
-    `  ${gatewayAdd.replaceAll("\n", "\n  ")}`,
-    "fi",
-    `openshell gateway select ${shellArgument(gateway.name)}`,
+    `  -- bash -lc ${doubleQuotedShellArgument(startupCommand)}`,
   ].join("\n");
 }
 
 export function GatewayConnectionSteps({
   gateway,
   isProvisioning,
+  sandboxResources,
 }: {
   gateway: GatewayConnection;
   isProvisioning?: boolean;
+  /** Fleet default `--cpu` / `--memory` values for the sandbox command. */
+  sandboxResources?: { cpu?: string; memory?: string };
 }) {
   const intl = useIntl();
   const [expandedStep, setExpandedStep] = useState<ConnectionStepId | "">("");
@@ -209,7 +201,13 @@ export function GatewayConnectionSteps({
     ? buildEnmaasProviderCreateCommand(gateway.name, providerName)
     : undefined;
   const sandboxCommand = gatewayReady
-    ? buildEnmaasSandboxCommand(gateway.name, sandboxName, model, providerName)
+    ? buildEnmaasSandboxCommand(
+        gateway.name,
+        sandboxName,
+        model,
+        providerName,
+        sandboxResources,
+      )
     : undefined;
   const openClaudeCommand = gatewayReady
     ? buildOpenClaudeCommand(sandboxName)

@@ -54,6 +54,10 @@ type Gateway struct {
 	ConsoleAddress *string `json:"console_address,omitempty"`
 	// Runtime version from the last successful gateway health response
 	GatewayVersion *string `json:"gateway_version,omitempty"`
+	// Control-plane build (release bundle name, or controller image) that ran the last successful provisioning pass (PLAT-DATA-34)
+	DeployedBundle *string `json:"deployed_bundle,omitempty"`
+	// Release bundle a platform administrator wants this gateway to run, \"<bundle>[#<token>]\"; the token only forces a reapply, and \"current\" means the controller's own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only.
+	TargetBundle *string `json:"target_bundle,omitempty"`
 	// JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning)
 	Oidc *string `json:"oidc,omitempty"`
 	// JSON-encoded route configuration; platform-managed, control-plane-only (PLAT-DATA-23). The optional certificate sub-key (an empty object) marks a gateway opted in to dedicated per-gateway certificate provisioning; it is provision-time only and cannot be added, removed, or changed after creation.
@@ -68,8 +72,10 @@ type Gateway struct {
 	ActiveSandboxCount *int32 `json:"active_sandbox_count,omitempty"`
 	// Ordered list of provisioning conditions describing sub-phase progress
 	ProvisioningConditions []GatewayAllOfProvisioningConditions `json:"provisioning_conditions,omitempty"`
-	// Username of the user who provisioned this gateway, resolved from RBAC role bindings
+	// Display name of the gateway creator, computed at read time from the oldest live gateway:owner binding (PLAT-DATA-36). The username for a human creator, or the current PlatformServiceAccount name when the creator is a platform service account. Absent when the gateway has no live owner.
 	CreatedBy *string `json:"created_by,omitempty"`
+	// ID of the PlatformServiceAccount when the creator is a platform service account (PLAT-DATA-36). Absent for a human creator or when there is no creator.
+	CreatedByServiceAccountId *string `json:"created_by_service_account_id,omitempty"`
 	// Monotonic desired-state revision, incremented by the API server on any desired-spec change
 	Generation *int64 `json:"generation,omitempty"`
 	// Generation the control plane last successfully applied; converged when equal to generation
@@ -688,6 +694,70 @@ func (o *Gateway) SetGatewayVersion(v string) {
 	o.GatewayVersion = &v
 }
 
+// GetDeployedBundle returns the DeployedBundle field value if set, zero value otherwise.
+func (o *Gateway) GetDeployedBundle() string {
+	if o == nil || IsNil(o.DeployedBundle) {
+		var ret string
+		return ret
+	}
+	return *o.DeployedBundle
+}
+
+// GetDeployedBundleOk returns a tuple with the DeployedBundle field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetDeployedBundleOk() (*string, bool) {
+	if o == nil || IsNil(o.DeployedBundle) {
+		return nil, false
+	}
+	return o.DeployedBundle, true
+}
+
+// HasDeployedBundle returns a boolean if a field has been set.
+func (o *Gateway) HasDeployedBundle() bool {
+	if o != nil && !IsNil(o.DeployedBundle) {
+		return true
+	}
+
+	return false
+}
+
+// SetDeployedBundle gets a reference to the given string and assigns it to the DeployedBundle field.
+func (o *Gateway) SetDeployedBundle(v string) {
+	o.DeployedBundle = &v
+}
+
+// GetTargetBundle returns the TargetBundle field value if set, zero value otherwise.
+func (o *Gateway) GetTargetBundle() string {
+	if o == nil || IsNil(o.TargetBundle) {
+		var ret string
+		return ret
+	}
+	return *o.TargetBundle
+}
+
+// GetTargetBundleOk returns a tuple with the TargetBundle field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetTargetBundleOk() (*string, bool) {
+	if o == nil || IsNil(o.TargetBundle) {
+		return nil, false
+	}
+	return o.TargetBundle, true
+}
+
+// HasTargetBundle returns a boolean if a field has been set.
+func (o *Gateway) HasTargetBundle() bool {
+	if o != nil && !IsNil(o.TargetBundle) {
+		return true
+	}
+
+	return false
+}
+
+// SetTargetBundle gets a reference to the given string and assigns it to the TargetBundle field.
+func (o *Gateway) SetTargetBundle(v string) {
+	o.TargetBundle = &v
+}
+
 // GetOidc returns the Oidc field value if set, zero value otherwise.
 func (o *Gateway) GetOidc() string {
 	if o == nil || IsNil(o.Oidc) {
@@ -944,6 +1014,38 @@ func (o *Gateway) SetCreatedBy(v string) {
 	o.CreatedBy = &v
 }
 
+// GetCreatedByServiceAccountId returns the CreatedByServiceAccountId field value if set, zero value otherwise.
+func (o *Gateway) GetCreatedByServiceAccountId() string {
+	if o == nil || IsNil(o.CreatedByServiceAccountId) {
+		var ret string
+		return ret
+	}
+	return *o.CreatedByServiceAccountId
+}
+
+// GetCreatedByServiceAccountIdOk returns a tuple with the CreatedByServiceAccountId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Gateway) GetCreatedByServiceAccountIdOk() (*string, bool) {
+	if o == nil || IsNil(o.CreatedByServiceAccountId) {
+		return nil, false
+	}
+	return o.CreatedByServiceAccountId, true
+}
+
+// HasCreatedByServiceAccountId returns a boolean if a field has been set.
+func (o *Gateway) HasCreatedByServiceAccountId() bool {
+	if o != nil && !IsNil(o.CreatedByServiceAccountId) {
+		return true
+	}
+
+	return false
+}
+
+// SetCreatedByServiceAccountId gets a reference to the given string and assigns it to the CreatedByServiceAccountId field.
+func (o *Gateway) SetCreatedByServiceAccountId(v string) {
+	o.CreatedByServiceAccountId = &v
+}
+
 // GetGeneration returns the Generation field value if set, zero value otherwise.
 func (o *Gateway) GetGeneration() int64 {
 	if o == nil || IsNil(o.Generation) {
@@ -1165,6 +1267,12 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.GatewayVersion) {
 		toSerialize["gateway_version"] = o.GatewayVersion
 	}
+	if !IsNil(o.DeployedBundle) {
+		toSerialize["deployed_bundle"] = o.DeployedBundle
+	}
+	if !IsNil(o.TargetBundle) {
+		toSerialize["target_bundle"] = o.TargetBundle
+	}
 	if !IsNil(o.Oidc) {
 		toSerialize["oidc"] = o.Oidc
 	}
@@ -1188,6 +1296,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.CreatedBy) {
 		toSerialize["created_by"] = o.CreatedBy
+	}
+	if !IsNil(o.CreatedByServiceAccountId) {
+		toSerialize["created_by_service_account_id"] = o.CreatedByServiceAccountId
 	}
 	if !IsNil(o.Generation) {
 		toSerialize["generation"] = o.Generation
