@@ -15,6 +15,13 @@ type grantItemResponse struct {
 	Role          string    `json:"role"`
 	GrantedAt     time.Time `json:"granted_at"`
 	Workspaces    []string  `json:"workspaces"`
+	// ServiceAccountID marks a grant of a PlatformServiceAccount (PLAT-PSA-09).
+	ServiceAccountID *string `json:"service_account_id,omitempty"`
+	// ClientID is the account's client ID; absent for people (GTW-ACC-03).
+	ClientID *string `json:"client_id,omitempty"`
+	// CanViewServiceAccount tells whether the caller may read the account;
+	// absent for people (GTW-ACC-03).
+	CanViewServiceAccount *bool `json:"can_view_service_account,omitempty"`
 }
 
 type capabilitiesResponse struct {
@@ -54,6 +61,16 @@ type directoryResponse struct {
 	Items []directoryCandidateResponse `json:"items"`
 }
 
+// serviceAccountLookupResponse is the PlatformServiceAccount found by client
+// ID (GTW-ACC-16). It carries exactly these fields.
+type serviceAccountLookupResponse struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	HasAccess bool   `json:"has_access"`
+	Role      string `json:"role,omitempty"`
+}
+
 // The response types share field names, types, and order with their domain
 // counterparts; a direct conversion keeps the JSON tags while avoiding a
 // field-by-field copy. A later divergence turns into a compile error here.
@@ -67,4 +84,8 @@ func presentCapabilities(c Capabilities) capabilitiesResponse {
 
 func presentCandidate(c DirectoryCandidate) directoryCandidateResponse {
 	return directoryCandidateResponse(c)
+}
+
+func presentServiceAccountLookup(l ServiceAccountLookup) serviceAccountLookupResponse {
+	return serviceAccountLookupResponse(l)
 }

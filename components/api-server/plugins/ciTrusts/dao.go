@@ -18,7 +18,10 @@ type CITrustDao interface {
 	Delete(ctx context.Context, id string) error
 	FindByIDs(ctx context.Context, ids []string) (CITrustList, error)
 	All(ctx context.Context) (CITrustList, error)
-	CIProviderExists(ctx context.Context, ciProviderID string) (bool, error)
+	// CIProviderForge returns the forge of the referenced live CIProvider
+	// (found=false when none has that id). Subject validation is discriminated by
+	// it (PLAT-DATA-25).
+	CIProviderForge(ctx context.Context, ciProviderID string) (forge string, found bool, err error)
 	GatewayExists(ctx context.Context, gatewayID string) (bool, error)
 	// GatewayRepositoryID returns the repository_id ownership mark of the referenced
 	// gateway (found=false when no live gateway has that id). It backs the imported
@@ -91,15 +94,19 @@ func (d *sqlCITrustDao) All(ctx context.Context) (CITrustList, error) {
 	return items, nil
 }
 
-func (d *sqlCITrustDao) CIProviderExists(ctx context.Context, ciProviderID string) (bool, error) {
+func (d *sqlCITrustDao) CIProviderForge(ctx context.Context, ciProviderID string) (string, bool, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	var count int64
+	var forges []string
 	if err := g2.Table("ci_providers").
 		Where("id = ? AND deleted_at IS NULL", ciProviderID).
-		Count(&count).Error; err != nil {
-		return false, err
+		Limit(1).
+		Pluck("forge", &forges).Error; err != nil {
+		return "", false, err
 	}
-	return count > 0, nil
+	if len(forges) == 0 {
+		return "", false, nil
+	}
+	return forges[0], true, nil
 }
 
 func (d *sqlCITrustDao) GatewayExists(ctx context.Context, gatewayID string) (bool, error) {

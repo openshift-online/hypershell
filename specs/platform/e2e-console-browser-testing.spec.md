@@ -90,9 +90,26 @@ The existing distributed tracing test remains in the same Playwright live suite.
 - `E2E_BROWSER_PAGE_TIMEOUT_MS` bounds rendered-page assertions.
 - `E2E_CONSOLE_ARTIFACT_DIR` selects Playwright's failure artifact directory.
 - `E2E_SKIP_CLEANUP=1` preserves the gateway for investigation.
+- `E2E_RECORD_VIDEO=1` records every test with its test title as an opening card.
+- `E2E_LOCAL_KEYCLOAK_ORIGIN` enables the local-login hint for that Keycloak origin.
+- `E2E_PLACEMENT_PROVIDER=ibm` selects the public IBM placement.
 - `E2E_CONSOLE_CONTAINER=true` runs the suite in container mode (Kind only).
 - `E2E_BROWSER_HOST_RESOLVER_RULES` passes Chromium a `--host-resolver-rules`
   value. Container mode sets it; it is unset otherwise.
+
+## Live hub runner
+
+`python3 tests/e2e/run-live-hub-console.py` detects hyp0, hyp1, or hyp2 from the
+current Kubernetes context, checks prerequisites, and asks for confirmation.
+It reuses the owner and member specified by `E2E_OIDC_USERNAME` and
+`E2E_DEV_USERNAME`; environment-specified users must exist. Their passwords can
+be supplied with `E2E_OIDC_PASSWORD` and `E2E_DEV_PASSWORD`, or entered at the
+prompt. The runner deletes users it creates on completion and preserves existing
+users. A newly created member can take several minutes to appear in the
+directory. With `E2E_RECORD_VIDEO=1`, ffmpeg combines the executed tests in
+order as `<hub>-console-e2e.webm` in the artifact directory, even after a test
+failure when recordings are available. The picker retries transient empty
+searches with a bounded wait after the directory preflight succeeds.
 
 ## Container mode
 
@@ -120,6 +137,7 @@ with the `kind` driver; `e2e-console.sh` SHALL refuse it with any other driver.
 
 ```shell
 make e2e-console
+E2E_RECORD_VIDEO=1 python3 tests/e2e/run-live-hub-console.py
 E2E_MODE=short make e2e-console
 E2E_CONSOLE_CONTAINER=true make e2e-console
 pnpm --filter @openshift-online/hypershell-web-console test:e2e:console:live

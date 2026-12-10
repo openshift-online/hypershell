@@ -89,9 +89,11 @@ type quayTagPage struct {
 }
 
 // ListBundles implements BundleRegistry with one tag-list call (FLT-DLV-12).
+// Quay's "like:" filter matches tags that contain the text. It has no
+// wildcards: a "%" is a literal character, and with one no tag matches.
 func (q *QuayBundleRegistry) ListBundles(ctx context.Context) ([]RegistryBundle, error) {
 	u := fmt.Sprintf("%s://%s/api/v1/repository/%s/tag/?onlyActiveTags=true&limit=%d&filter_tag_name=%s",
-		q.scheme, q.host, q.repo, bundleTagLimit, url.QueryEscape("like:"+bundleTagPrefix+"%"))
+		q.scheme, q.host, q.repo, bundleTagLimit, url.QueryEscape("like:"+bundleTagPrefix))
 	var page quayTagPage
 	if err := q.getJSON(ctx, u, "", &page); err != nil {
 		return nil, fmt.Errorf("list bundle tags: %w", err)

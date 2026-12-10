@@ -120,3 +120,20 @@ func HasFleetReaderRole(ctx context.Context, userID string) bool {
 	}
 	return false
 }
+
+// HasDashboardViewerRole reports whether the caller carries the dashboard:viewer
+// realm role (SEC-RBAC-37). Like fleet:reader it lets the gateway list handler
+// return the unfiltered fleet, for the operational dashboard's platform panels.
+// It confers no other authority. platform:admin callers are matched separately
+// by HasPlatformAdminRole.
+func HasDashboardViewerRole(ctx context.Context, userID string) bool {
+	if userID == "" {
+		return false
+	}
+	for _, role := range GetJWTRolesFromContext(ctx) {
+		if role == "dashboard:viewer" {
+			return true
+		}
+	}
+	return false
+}

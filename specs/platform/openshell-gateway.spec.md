@@ -64,7 +64,7 @@ The API server assigns the Gateway namespace as `openshell-<id-hex-8>` before pe
 
 ### Relationship to the RepositoryReconciler
 
-The `RepositoryReconciler` reconciles the `Repository` Kind: it reads the declared `.hypershell` subtree of a registered repository over the GitHub API and renders it in memory through the shared `pkg/kustomize` library, then upserts the ext resources it finds into the API server over the gRPC write path. The importable Kinds are defined canonically in [`data-model.spec.md`](./data-model.spec.md) ("Declarative `.hypershell` Import"); that set includes `kind: Gateway`. The `RepositoryReconciler` applies Gateway resources to the API server just like any other kind; it does NOT deploy them to a cluster. The `GatewayReconciler` then reconciles each Gateway resource into Kubernetes, rendering the gateway workload through Helm. There is exactly ONE git-to-API sync component, the `RepositoryReconciler`; it is the same component described as the declarative `.hypershell` import reconciler in [`control-plane.spec.md`](./control-plane.spec.md) and [`data-model.spec.md`](./data-model.spec.md), not a second, separate sync engine.
+The `RepositoryReconciler` reconciles the `Repository` Kind: it reads the declared `.hypershell` subtree of a registered repository over the GitHub API and renders it in memory through the shared `pkg/kustomize` library, then upserts the importable resources it finds into the API server over the gRPC write path. The importable Kinds are defined canonically in [`data-model.spec.md`](./data-model.spec.md) ("Declarative `.hypershell` Import"); that set includes `kind: Gateway`. The `RepositoryReconciler` applies Gateway resources to the API server just like any other kind; it does NOT deploy them to a cluster. The `GatewayReconciler` then reconciles each Gateway resource into Kubernetes, rendering the gateway workload through Helm. There is exactly ONE git-to-API sync component, the `RepositoryReconciler`; it is the same component described as the declarative `.hypershell` import reconciler in [`control-plane.spec.md`](./control-plane.spec.md) and [`data-model.spec.md`](./data-model.spec.md), not a second, separate sync engine.
 
 ### Route Exposure Data Flow
 
@@ -365,7 +365,7 @@ The GatewayReconciler SHALL validate Gateway resource fields before applying K8s
 - THEN validation SHALL fail with a descriptive error
 - AND the Gateway SHALL not be reconciled until the configuration is corrected
 
-> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.8-rhaiv.0`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
+> **Image tag convention:** OpenShell gateway and supervisor images are published on `quay.io/opendatahub/` with semver tags (e.g., `v0.1.11-rhaiv.1`) and pinned by digest for reproducibility. The GatewayReconciler continuously reconciles the image field, so the gitops overlay must be the source of truth for the image tag - manual image changes on the Deployment will be reverted.
 
 #### Scenario: OSG-CORE-07.03 -- Invalid DNS name
 
@@ -1007,6 +1007,55 @@ that Gateway to be re-rendered by another change.
 - THEN the rendered `allowed_pod_labels` SHALL contain both patterns
 - AND neither setting SHALL narrow the other
 
+
+### Requirement: OSG-CORE-20 -- Fleet-Wide Mutation Admission Limit
+
+OpenShell keeps one durable admission record for each write call that carries a
+`request_id`, so a retry with the same ID returns the first result. It caps the
+records one caller can hold with `[openshell.gateway].mutation_admission_limit_per_caller`
+(default 1000, OpenShell v0.1.9 and later). A successful record holds its slot for
+the replay window (24 hours by default), so the cap limits how many such writes one
+caller can make per window. A caller over the cap gets `RESOURCE_EXHAUSTED`.
+
+The control plane SHALL read an optional positive integer from the
+`GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` environment variable on the
+control-plane deployment. When unset or empty, the value SHALL be 50000, because
+OpenShell's 1000 is small enough for one automation caller to exhaust in a few
+hours. The control plane SHALL pass the value to the chart as
+`gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` for every
+gateway on the cluster. To restore OpenShell's own default, set the variable to
+`1000`.
+
+Gateway images older than OpenShell v0.1.9 do not know this key and refuse to
+start with it. This matches the other keys the control plane renders for the
+current pin: an unpinned gateway receives the current image in the same Helm
+upgrade, and a gateway pinned to an older image is not supported.
+
+The setting is cluster-wide. There is no per-gateway field, and no caller can set
+it through the API. The value reaches a gateway at its next Helm install or
+upgrade: a new gateway, or an existing one redeployed through its target bundle
+(PLAT-DATA-33). Changing the variable alone does not redeploy existing gateways.
+
+#### Scenario: OSG-CORE-20.01 -- A configured limit is rendered for every gateway
+
+- GIVEN `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER=10000`
+- WHEN the control plane builds a gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` SHALL be `10000`
+- AND the other `gatewayConfig."openshell.gateway"` keys SHALL be kept
+
+#### Scenario: OSG-CORE-20.02 -- An unset limit uses the HyperShell default
+
+- GIVEN `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` is unset or empty
+- WHEN the controller loads its configuration and builds a gateway's Helm values
+- THEN `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` SHALL be `50000`
+
+#### Scenario: OSG-CORE-20.03 -- An invalid limit fails controller startup
+
+- GIVEN `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` is not an integer, or is outside 1 through 1000000
+- WHEN the controller loads its configuration
+- THEN it SHALL fail to start with an error naming the variable
+- AND it SHALL NOT fall back to the default, because a silently ignored limit would leave callers blocked with no signal
+
 ## Configuration
 
 ### Gateway Resource Schema (Consolidated)
@@ -1042,11 +1091,12 @@ that Gateway to be re-rendered by another change.
 | Variable | Default | Description |
 |---|---|---|
 | `HYPERSHELL_CLUSTER_PLATFORM` | *(required; no default)* | Host platform: `openshift` or `kubernetes`. Selects platform-specific pod security and SCC integration (OSG-CORE-14). Validated at startup (CTRL-CORE-16). |
-| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.8-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
-| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.8-rhaiv.0@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
+| `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
+| `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.11-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
 | `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, the union of the two apply. Omitted from chart values when unset, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |
 | `GATEWAY_RESOURCES` | *(unset - requests `cpu: 100m`, `memory: 512Mi`; limits `cpu: 500m`, `memory: 1Gi`)* | Gateway container requests and limits as a JSON Kubernetes `ResourceRequirements` object, e.g. `{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"1Gi"}}`. Replaces the defaults entirely (not merged). MUST set `limits.memory`; no request may exceed its limit; `claims` is not supported. An invalid value fails controller startup. Applied to every gateway on the cluster on its next reconcile (Helm upgrade, which restarts the gateway pod). The Kind overlay (`deploy/kind`) sets lower requests (`cpu: 50m`, `memory: 128Mi`) with the default limits, so more gateways fit on the single Kind node. |
+| `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` | `50000` | Durable mutation admission records one caller can hold on each gateway, 1 through 1000000. Passed to the chart as `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` on every gateway; `1000` restores OpenShell's default. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade (OSG-CORE-20). |
 | `GATEWAY_ADDITIONAL_CA_CONFIGMAP_NAME` | *(unset)* | Operator-owned public destination CA ConfigMap in the controller namespace, with `ca.crt` or `ca-bundle.crt`. Passed to sandbox supervisor trust independently of gateway mTLS, OIDC, and Vault (OSG-TLS-07). |
 | `GATEWAY_ADDITIONAL_CA_REQUIRED_CAPABILITY` | *(unset)* | Optional exact capability required in `HYPERSHELL_MANAGED_CLUSTER_CAPABILITIES` before applying the destination CA bundle. Corporate VPN trust uses `network/vpn`; a mismatch disables propagation. |
 | `GATEWAY_API_GATEWAY_NAME` | *(required)* | Name of the pre-existing Gateway resource that tenant GRPCRoutes attach to |
@@ -1142,6 +1192,7 @@ Each row names a chart value and the HyperShell input that sets it:
 | `sandbox.image.{repository,tag,digest}` | Vendored chart default for `[openshell.drivers.kubernetes].default_image`; e2e and Kind preload track it through `OPENSHELL_SANDBOX_IMAGE` | `charts/openshell/values.yaml`, `scripts/sync_openshell_version.py` |
 | `server.defaultRuntimeClassName` | `GATEWAY_SANDBOX_RUNTIME_CLASS` env var; omitted from values when unset. The chart conditionally renders this into `gateway.toml` `default_runtime_class_name` and sets `runtimeClassName` on sandbox pods | `internal/helm/values.go` |
 | `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` | `GATEWAY_ALLOWED_POD_LABELS` env var in every workspace mode, plus an operator gateway's `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`; omitted from values when neither is set, so the driver allows no client-settable Pod labels (OSG-CORE-21) | `internal/helm/values.go` |
+| `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` env var, default `50000` (OSG-CORE-20) | `internal/config/config.go`, `internal/helm/values.go` |
 | `podLabels["hypershell.redhat.io/openshell-dev-build"]` | `Gateway.dev_build`; set only when true | `internal/helm/values.go` |
 | `podAnnotations["hypershell.redhat.io/openshell-dev-build-*"]` | `Gateway.dev_build_metadata.{ref,sha,repo}` | `internal/helm/values.go` |
 | `pkiInitJob.serverDnsNames={...}` | `serverDnsNames` field on the Gateway API resource. When cert-manager is present, the same names also go to `certManager.serverDnsNames`, because the chart then ignores `pkiInitJob.serverDnsNames` | `internal/helm/values.go` |

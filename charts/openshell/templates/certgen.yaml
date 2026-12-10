@@ -1,6 +1,26 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+{{- /*
+Certgen is idempotent: a pre-upgrade run against an existing secret set writes
+nothing, so an upgrade or restart keeps the sandbox JWT signing key and the TLS
+material byte-identical, and the tokens of running sandboxes keep validating.
+
+Checked at OPENSHELL_TAG v0.1.8-rhaiv.0, crates/openshell-server/src/certgen.rs
+(decide_k8s, decide_local, and the skip branch in run_kubernetes). Every mode
+reads its targets first: all present, logs "PKI secrets already exist,
+skipping" and writes nothing; none present, generates all of them; JWT Secret
+missing while TLS exists, generates only the signing key; any other mix, fails
+the hook with a recovery hint, which blocks the upgrade until an operator
+deletes the Secrets. Deleting the sandbox JWT signing Secret is the destructive
+act: the next run mints a new signing key and every running sandbox token stops
+validating.
+
+The Job's Role below grants only get and create on Secrets, so the hook cannot
+rewrite existing key material even if the generator's behaviour changes;
+tests/certgen_idempotency_test.yaml pins that. Re-check this note, and
+specs/platform/openshell-gateway-tls.spec.md, whenever OPENSHELL_TAG moves.
+*/}}
 {{- if or .Values.pkiInitJob.enabled .Values.certManager.enabled }}
 {{- $hookName := printf "%s-certgen" (include "openshell.fullname" .) }}
 {{- $ns := .Release.Namespace }}

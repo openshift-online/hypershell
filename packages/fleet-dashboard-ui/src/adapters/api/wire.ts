@@ -8,6 +8,7 @@
 // wire spells `activeGates`), throwing at render time.
 
 import type { InstancesData } from "../../application/ports";
+import { UNKNOWN_VERSION, type BuildVersion } from "../../domain/version";
 import type {
   E2eDiagnosticSection,
   E2eDiagnosticSeverity,
@@ -457,6 +458,14 @@ function mapInstanceFleet(key: string, raw: WireInstanceFleet): InstanceFleet {
     loginsHistory: (raw.loginsHistory ?? []).map((v) => num(v)),
     historyTimes: (raw.historyTimes ?? []).map((v) => num(v)),
   };
+}
+
+/** Decodes /api/version; a missing or non-string field reads as "unknown". */
+export function mapVersion(raw: unknown): BuildVersion {
+  const w = (raw ?? {}) as { version?: unknown; buildTime?: unknown };
+  const text = (v: unknown): string =>
+    typeof v === "string" && v !== "" ? v : UNKNOWN_VERSION.version;
+  return { version: text(w.version), buildTime: text(w.buildTime) };
 }
 
 export function mapFleet(raw: unknown): FleetData {

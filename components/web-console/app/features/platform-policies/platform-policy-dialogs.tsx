@@ -8,6 +8,7 @@ import {
   ModalFooter,
   ModalHeader,
   ModalVariant,
+  Spinner,
   Stack,
   StackItem,
 } from "@patternfly/react-core";
@@ -15,14 +16,28 @@ import { Table, Tbody, Td, Th, Thead, Tr } from "@patternfly/react-table";
 import type { MouseEvent } from "react";
 import { useIntl } from "react-intl";
 
-import type { PlatformPolicy } from "../../application/platform-policies/platform-policy-types";
+import type {
+  PlatformPolicy,
+  PlatformPolicyEnforcementImpact,
+} from "../../application/platform-policies/platform-policy-types";
 import { platformPoliciesMessages as messages } from "./platform-policies-messages";
 import {
-  enforcementImpact,
+  impactRows,
   type GatewayImpact,
   type PlatformPolicyDialog,
   type PlatformPolicyWriteFailure,
 } from "./platform-policy-summary";
+
+/**
+ * A server-computed enforcement impact summary as a confirmation shows it
+ * (WEB-PADM-03, PLAT-PGP-24): the global summary for the platform toggle and
+ * the policy's own summary for a policy mode change.
+ */
+export interface PlatformPolicyImpactView {
+  data?: PlatformPolicyEnforcementImpact;
+  isError: boolean;
+  isLoading: boolean;
+}
 
 /** Link props that route in-app on a plain primary click. */
 export function navigationLinkProps(
@@ -48,7 +63,13 @@ export function navigationLinkProps(
   };
 }
 
-function ImpactTable({ rows }: { rows: readonly GatewayImpact[] }) {
+function ImpactTable({
+  affected,
+  rows,
+}: {
+  affected: number;
+  rows: readonly GatewayImpact[];
+}) {
   const intl = useIntl();
   if (rows.length === 0) {
     return (
@@ -61,56 +82,72 @@ function ImpactTable({ rows }: { rows: readonly GatewayImpact[] }) {
   const rejectHeading = intl.formatMessage(messages.columnWouldRejectShort);
   const noteHeading = intl.formatMessage(messages.columnNote);
   return (
-    <Table
-      aria-label={intl.formatMessage(messages.dialogImpactTable)}
-      variant="compact"
-    >
-      <Thead>
-        <Tr>
-          <Th>{gatewayHeading}</Th>
-          <Th>{rejectHeading}</Th>
-          <Th>{noteHeading}</Th>
-        </Tr>
-      </Thead>
-      <Tbody>
-        {rows.map((row) => {
-          let note = intl.formatMessage(messages.notApplicable);
-          if (row.note === "pending") {
-            note = intl.formatMessage(messages.noteRevisionPending);
-          } else if (row.note === "unsupported") {
-            note = row.message
-              ? intl.formatMessage(messages.noteCannotEnforce, {
-                  message: row.message,
-                })
-              : intl.formatMessage(messages.noteCannotEnforceNoReason);
-          }
-          return (
-            <Tr key={row.gatewayId}>
-              <Td dataLabel={gatewayHeading}>{row.label}</Td>
-              <Td dataLabel={rejectHeading}>{row.wouldReject}</Td>
-              <Td dataLabel={noteHeading}>{note}</Td>
+    <Stack>
+      <StackItem>
+        <Content component="small">
+          {intl.formatMessage(messages.dialogImpactTopCaption, {
+            affected,
+            shown: rows.length,
+          })}
+        </Content>
+      </StackItem>
+      <StackItem>
+        <Table
+          aria-label={intl.formatMessage(messages.dialogImpactTable)}
+          variant="compact"
+        >
+          <Thead>
+            <Tr>
+              <Th>{gatewayHeading}</Th>
+              <Th>{rejectHeading}</Th>
+              <Th>{noteHeading}</Th>
             </Tr>
-          );
-        })}
-      </Tbody>
-    </Table>
+          </Thead>
+          <Tbody>
+            {rows.map((row) => {
+              let note = intl.formatMessage(messages.notApplicable);
+              if (row.note === "pending") {
+                note = intl.formatMessage(messages.noteRevisionPending);
+              } else if (row.note === "unsupported") {
+                note = row.message
+                  ? intl.formatMessage(messages.noteCannotEnforce, {
+                      message: row.message,
+                    })
+                  : intl.formatMessage(messages.noteCannotEnforceNoReason);
+              }
+              return (
+                <Tr key={row.gatewayId}>
+                  <Td dataLabel={gatewayHeading}>{row.label}</Td>
+                  <Td dataLabel={rejectHeading}>{row.wouldReject}</Td>
+                  <Td dataLabel={noteHeading}>{note}</Td>
+                </Tr>
+              );
+            })}
+          </Tbody>
+        </Table>
+      </StackItem>
+    </Stack>
   );
 }
 
 /**
  * Confirmation dialogs for the global toggle, a policy's own mode, and
  * deletion. Both mode directions require confirmation; raising to Enforced is
- * the higher-consequence action and shows the 24-hour impact by gateway and an
- * explicit gateway count on the confirm button (WEB-PADM-03, UIS-CONT-03).
+ * the higher-consequence action and shows the server-computed 24-hour impact,
+ * at most 10 most affected gateways, and an explicit gateway count on the
+ * confirm button (WEB-PADM-03, UIS-CONT-03). Gateway counts come from the
+ * impact summary or `status.rollout`, never from per-gateway rows.
  */
 export function PlatformPolicyDialogs({
   dialog,
+  impact,
   isWriting,
   onClose,
   onConfirm,
   policies,
 }: {
   dialog?: PlatformPolicyDialog;
+  impact: PlatformPolicyImpactView;
   isWriting: boolean;
   onClose: () => void;
   onConfirm: (dialog: PlatformPolicyDialog) => void;
@@ -127,16 +164,22 @@ export function PlatformPolicyDialogs({
   if (dialog.kind !== "global-mode" && !policy) {
     return null;
   }
-  const scope = policy ? [policy] : policies;
-  const impact = enforcementImpact(scope);
+  const summary = impact.data;
+  // A policy reaches the gateways its server-computed rollout counts; the
+  // platform toggle reaches every live gateway in the global summary.
+  const gatewayCount = policy ? policy.rollout.total : (summary?.gateways ?? 0);
   const cancel = (
     <Button isDisabled={isWriting} onClick={onClose} variant="link">
       {intl.formatMessage(messages.cancel)}
     </Button>
   );
-  const confirm = (label: string, variant: "danger" | "primary") => (
+  const confirm = (
+    label: string,
+    variant: "danger" | "primary",
+    isWaiting = false,
+  ) => (
     <Button
-      isDisabled={isWriting}
+      isDisabled={isWriting || isWaiting}
       isLoading={isWriting}
       onClick={() => {
         onConfirm(dialog);
@@ -164,7 +207,7 @@ export function PlatformPolicyDialogs({
         />
         <ModalBody>
           {intl.formatMessage(messages.dialogDeleteBody, {
-            count: impact.gatewayCount,
+            count: gatewayCount,
           })}
         </ModalBody>
         <ModalFooter>
@@ -199,7 +242,7 @@ export function PlatformPolicyDialogs({
             policy
               ? messages.dialogAuditPolicyBody
               : messages.dialogAuditAllBody,
-            { count: impact.gatewayCount },
+            { count: gatewayCount },
           )}
         </ModalBody>
         <ModalFooter>
@@ -231,9 +274,11 @@ export function PlatformPolicyDialogs({
             ? intl.formatMessage(messages.dialogStartEnforcingTitle, {
                 name: policy.name,
               })
-            : intl.formatMessage(messages.dialogEnforceAllTitle, {
-                count: impact.gatewayCount,
-              })
+            : summary
+              ? intl.formatMessage(messages.dialogEnforceAllTitle, {
+                  count: summary.gateways,
+                })
+              : intl.formatMessage(messages.dialogEnforceAllTitleUnknown)
         }
         titleIconVariant="warning"
       />
@@ -246,32 +291,67 @@ export function PlatformPolicyDialogs({
                 : messages.dialogEnforceAllBody,
             )}
           </StackItem>
-          <StackItem>
-            <Alert
-              isInline
-              title={intl.formatMessage(messages.dialogImpactTitle, {
-                count: impact.wouldReject,
-              })}
-              variant="warning"
-            >
-              {intl.formatMessage(messages.dialogImpactBody, {
-                count: impact.wouldAddDefaults,
-              })}
-            </Alert>
-          </StackItem>
-          <StackItem>
-            <ImpactTable rows={impact.rows} />
-          </StackItem>
+          {impact.isLoading ? (
+            <StackItem>
+              <Spinner
+                aria-label={intl.formatMessage(messages.dialogImpactLoading)}
+                size="lg"
+              />
+            </StackItem>
+          ) : summary ? (
+            <>
+              <StackItem>
+                <Alert
+                  isInline
+                  title={intl.formatMessage(messages.dialogImpactTitle, {
+                    count: summary.wouldReject24h,
+                  })}
+                  variant="warning"
+                >
+                  {intl.formatMessage(messages.dialogImpactBody, {
+                    count: summary.wouldAddDefaults24h,
+                  })}
+                </Alert>
+              </StackItem>
+              <StackItem>
+                <Content component="p">
+                  {intl.formatMessage(messages.dialogImpactAffected, {
+                    affected: summary.affectedGateways,
+                    pending: summary.pendingGateways,
+                    total: summary.gateways,
+                    unsupported: summary.unsupportedGateways,
+                  })}
+                </Content>
+              </StackItem>
+              <StackItem>
+                <ImpactTable
+                  affected={summary.affectedGateways}
+                  rows={impactRows(summary)}
+                />
+              </StackItem>
+            </>
+          ) : (
+            <StackItem>
+              <Alert
+                isInline
+                title={intl.formatMessage(messages.dialogImpactUnavailable)}
+                variant="warning"
+              />
+            </StackItem>
+          )}
         </Stack>
       </ModalBody>
       <ModalFooter>
         {confirm(
           policy
             ? intl.formatMessage(messages.dialogStartEnforcingConfirm)
-            : intl.formatMessage(messages.dialogEnforceAllConfirm, {
-                count: impact.gatewayCount,
-              }),
+            : summary
+              ? intl.formatMessage(messages.dialogEnforceAllConfirm, {
+                  count: summary.gateways,
+                })
+              : intl.formatMessage(messages.dialogEnforceAllConfirmUnknown),
           "primary",
+          impact.isLoading,
         )}
         {cancel}
       </ModalFooter>

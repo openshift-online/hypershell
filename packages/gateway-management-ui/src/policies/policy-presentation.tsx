@@ -41,8 +41,8 @@ import {
 } from "./policy-quantities";
 
 /*
- * Shared rendered-rule presentation (specs/web-console/mockups/common/
- * policy-rules.tsx) used by the read-only gateway Policies tab (WEB-GLIS-26)
+ * Shared rendered-rule presentation used by the read-only gateway Policies tab
+ * (WEB-GLIS-26)
  * and the platform policy admin panel (WEB-PADM-02/04/09). Mode is always a
  * status label, never a switch.
  */

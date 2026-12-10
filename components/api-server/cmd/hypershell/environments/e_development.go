@@ -6,7 +6,6 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/authz"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/config"
-	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db/db_session"
 	pkgenv "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 )
 
@@ -17,7 +16,11 @@ type DevEnvImpl struct {
 var _ pkgenv.EnvironmentImpl = &DevEnvImpl{}
 
 func (e *DevEnvImpl) OverrideDatabase(c *pkgenv.Database) error {
-	c.SessionFactory = db_session.NewProdFactory(e.Env.Config.Database)
+	factory, err := newPooledSessionFactory(e.Env.Config.Database)
+	if err != nil {
+		return err
+	}
+	c.SessionFactory = factory
 	return nil
 }
 

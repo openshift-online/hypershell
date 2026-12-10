@@ -43,6 +43,32 @@ ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -mod=mod -buildvcs=false -ldflags="-s -w" -o /gh github.com/cli/cli/v2/cmd/gh
 
+# Build buf from pinned source for `make proto` (agent-runtime-images.spec.md,
+# ARI-01) instead of downloading the upstream release binary. buf is
+# source-available, so building it from the components/agents/tools/buf tool
+# module (buf v1.75.0) attributes its full gomod closure through Hermeto
+# (CICD-ECC-02). `-buildvcs=false` keeps the binary reproducible.
+FROM go-${TARGETARCH} AS buf-builder
+WORKDIR /buf-src
+COPY components/agents/tools/buf/go.mod components/agents/tools/buf/go.sum ./
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+    go build -mod=mod -buildvcs=false -ldflags="-s -w" -o /buf github.com/bufbuild/buf/cmd/buf
+
+# Build gitleaks from pinned source for the Fullsend sandbox contract
+# (agent-runtime-images.spec.md, ARI-08), exactly as Containerfile.fullsend-sandbox
+# does: the components/agents/tools/gitleaks tool module (gitleaks v8.30.1) is
+# already in this pipeline's prefetch-input, so its gomod closure is attributed
+# through Hermeto (CICD-ECC-02, CICD-ECC-02.08).
+FROM go-${TARGETARCH} AS gitleaks-builder
+WORKDIR /gitleaks-src
+COPY components/agents/tools/gitleaks/go.mod components/agents/tools/gitleaks/go.sum ./
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+    go build -mod=mod -buildvcs=false \
+      -ldflags="-s -w -X=github.com/zricethezav/gitleaks/v8/version.Version=8.30.1" \
+      -o /gitleaks github.com/zricethezav/gitleaks/v8
+
 FROM registry.access.redhat.com/hi/python:3.15.2@sha256:aa39244ba3d818c35f744af0608a300032e3eb24c45d234a935141e66ae4043b AS runtime-base
 FROM registry.access.redhat.com/hi/python:3.15.2-builder@sha256:10ed0d7bbc96458cd2112e8b4b5ec77bc364a35e7aba4241b38fc75ba7ba4e73 AS tools
 USER 0
@@ -54,11 +80,31 @@ RUN python3 /inputs/install-tools.py tools /inputs/locks/tools-${TARGETARCH}.jso
 FROM tools AS full-tools
 COPY components/agents/locks/full-tools-*.json /inputs/locks/
 RUN python3 /inputs/install-tools.py tools /inputs/locks/full-tools-${TARGETARCH}.json /full-tools
+# Fullsend sandbox Python tools (ARI-08): pre-commit, gitlint and jsonschema with
+# their complete dependency closure, as SHA-256-locked wheels (one lock per
+# architecture for the two compiled wheels). pip installs only those verified
+# local files: no index, no dependency resolution, no source builds. They go to
+# the system prefix (/usr/lib*/python3.15/site-packages, scripts in /usr/bin)
+# because `python3 -I` (isolated mode, used by Fullsend hooks and checks) does
+# not put /usr/local site-packages on sys.path in this Python build. Entry-point
+# scripts are re-pointed from the builder interpreter path to the runtime's
+# /usr/local/bin/python3 (/usr/bin/python3 is the RPM python3.14 in the full image).
+COPY components/agents/locks/full-python-*.json /inputs/locks/
+COPY components/agents/strip-python-cyclonedx.sh /inputs/
+# Wheel SBOMs (*.dist-info/sboms/*.cdx.json) are removed after pip check: the
+# roxctl-scan task cannot index a layer that carries them (CICD-ECC-08).
+RUN python3 /inputs/install-tools.py tools /inputs/locks/full-python-${TARGETARCH}.json /wheels && \
+    python3 -m pip install --no-index --no-deps --no-compile --disable-pip-version-check \
+      --root-user-action=ignore --root /python-tools --prefix /usr /wheels/*.whl && \
+    sed -i '1s|^#!.*python3.*$|#!/usr/local/bin/python3|' /python-tools/usr/bin/* && \
+    PYTHONPATH="$(echo /python-tools/usr/lib/python3*/site-packages):$(echo /python-tools/usr/lib64/python3*/site-packages)" \
+      python3 -m pip check && \
+    bash /inputs/strip-python-cyclonedx.sh /python-tools
 
 FROM registry.access.redhat.com/hi/python:3.15.2-builder@sha256:10ed0d7bbc96458cd2112e8b4b5ec77bc364a35e7aba4241b38fc75ba7ba4e73 AS assembler
 USER 0
 COPY --from=runtime-base / /rootfs/
-COPY components/agents/install-tools.py components/agents/assemble-rootfs.sh /inputs/
+COPY components/agents/install-tools.py components/agents/assemble-rootfs.sh components/agents/strip-python-cyclonedx.sh /inputs/
 COPY components/agents/locks/ /inputs/locks/
 ARG TARGETARCH
 RUN bash /inputs/assemble-rootfs.sh full ${TARGETARCH}
@@ -71,10 +117,29 @@ COPY --from=tools /tools/ /usr/local/bin/
 COPY --from=hsctl-builder /hsctl /usr/local/bin/hsctl
 COPY --from=fullsend-builder /fullsend /usr/local/bin/fullsend
 COPY --from=gh-builder /gh /usr/local/bin/gh
+COPY --from=buf-builder /buf /usr/local/bin/buf
 COPY --from=hsctl-builder /usr/lib/golang/ /usr/local/go/
 COPY --from=full-tools /full-tools/pnpm/ /usr/local/lib/pnpm/
+# Container-free generation and verification toolchain (ARI-01). The JAR is the
+# path the api-server `make generate OPENAPI_GENERATOR=jar` mode expects; it runs
+# on the locked java-21-openjdk-headless RPM. The Chromium headless shell matches
+# the repository's Playwright version and uses Playwright's browser-cache layout so
+# Playwright finds it through PLAYWRIGHT_BROWSERS_PATH without a download; its
+# runtime libraries come from the locked RPM closure. PostgreSQL server binaries
+# (initdb, pg_ctl, postgres) come from the locked postgresql-server RPM.
+COPY --from=full-tools /full-tools/openapi-generator-cli.jar /usr/local/lib/openapi-generator-cli/openapi-generator-cli.jar
+COPY --from=full-tools /full-tools/chromium_headless_shell-1228/ /usr/local/lib/ms-playwright/chromium_headless_shell-1228/
+# Fullsend sandbox tools (ARI-08): tirith is the Bash PreToolUse security-hook
+# binary (every Fullsend Bash hook fails without it); gitleaks, fd, shellcheck,
+# pre-commit, gitlint and jsonschema are what the agents and hooks call. The
+# sandbox/supervisor users and /sandbox seed files come from assemble-rootfs.sh.
+COPY --from=gitleaks-builder /gitleaks /usr/local/bin/gitleaks
+COPY --from=full-tools /full-tools/tirith /full-tools/fd /full-tools/shellcheck /usr/local/bin/
+COPY --from=full-tools /python-tools/usr/ /usr/
 USER 0
-RUN /usr/bin/ln -s /usr/local/lib/pnpm/package/bin/pnpm.mjs /usr/local/bin/pnpm && /usr/bin/ln -s /usr/local/lib/pnpm/package/bin/pnpx.mjs /usr/local/bin/pnpx
+RUN /usr/bin/ln -s /usr/local/lib/pnpm/package/bin/pnpm.mjs /usr/local/bin/pnpm && /usr/bin/ln -s /usr/local/lib/pnpm/package/bin/pnpx.mjs /usr/local/bin/pnpx && \
+    /usr/bin/touch /usr/local/lib/ms-playwright/chromium_headless_shell-1228/INSTALLATION_COMPLETE && \
+    /usr/local/bin/python3 -I -c "import jsonschema, pre_commit, gitlint"
 ENV HOME=/home/agent \
     XDG_CONFIG_HOME=/home/agent/.config \
     XDG_CACHE_HOME=/home/agent/.cache \
@@ -88,10 +153,13 @@ ENV PATH=/home/agent/.local/bin:/home/agent/go/bin:/home/agent/.cargo/bin:/usr/l
     GOROOT=/usr/local/go \
     GOPATH=/home/agent/go \
     GOCACHE=/home/agent/.cache/go-build \
+    GOMODCACHE=/home/agent/go/pkg/mod \
     GOTOOLCHAIN=local \
     CARGO_HOME=/home/agent/.cargo \
     npm_config_cache=/home/agent/.cache/npm \
-    npm_config_prefix=/home/agent/.local
+    npm_config_prefix=/home/agent/.local \
+    pnpm_config_store_dir=/home/agent/.cache/pnpm-store \
+    PLAYWRIGHT_BROWSERS_PATH=/usr/local/lib/ms-playwright
 WORKDIR /sandbox
 USER 10001:0
 ENTRYPOINT []
@@ -100,7 +168,7 @@ CMD ["/bin/bash"]
 ARG GIT_REVISION=unknown
 ARG GIT_VERSION=development
 LABEL org.opencontainers.image.title="HyperShell agent-runtime" \
-      org.opencontainers.image.description="Development agent runtime with Go, Rust, Node.js/npm, Python, hsctl, Claude Code, GitHub CLI and Atlassian CLI" \
+      org.opencontainers.image.description="Development agent runtime with Go, Rust, Node.js/npm, Python, hsctl, Claude Code, GitHub CLI, Atlassian CLI, buf, Java with openapi-generator-cli, PostgreSQL server, headless Chromium and the Fullsend sandbox contract (tirith, gitleaks, sandbox user)" \
       org.opencontainers.image.source="https://github.com/openshift-online/hypershell" \
       org.opencontainers.image.url="https://github.com/openshift-online/hypershell" \
       org.opencontainers.image.documentation="https://github.com/openshift-online/hypershell/tree/main/components/agents" \
@@ -116,7 +184,7 @@ LABEL org.opencontainers.image.title="HyperShell agent-runtime" \
       maintainer="HyperShell contributors" \
       name="hypershell/agent-runtime" \
       summary="HyperShell agent execution environment" \
-      description="Development agent runtime with Go, Rust, Node.js/npm, Python, hsctl, Claude Code, GitHub CLI and Atlassian CLI" \
+      description="Development agent runtime with Go, Rust, Node.js/npm, Python, hsctl, Claude Code, GitHub CLI, Atlassian CLI, buf, Java with openapi-generator-cli, PostgreSQL server, headless Chromium and the Fullsend sandbox contract (tirith, gitleaks, sandbox user)" \
       com.redhat.component="hypershell-agent-runtime" \
       distribution-scope="public" \
       url="https://github.com/openshift-online/hypershell" \
@@ -124,6 +192,6 @@ LABEL org.opencontainers.image.title="HyperShell agent-runtime" \
       version="${GIT_VERSION}" \
       release="${GIT_REVISION}" \
       io.k8s.display-name="HyperShell agent-runtime" \
-      io.k8s.description="Development agent runtime with Go, Rust, Node.js/npm, Python, hsctl, Claude Code, GitHub CLI and Atlassian CLI" \
+      io.k8s.description="Development agent runtime with Go, Rust, Node.js/npm, Python, hsctl, Claude Code, GitHub CLI, Atlassian CLI, buf, Java with openapi-generator-cli, PostgreSQL server, headless Chromium and the Fullsend sandbox contract (tirith, gitleaks, sandbox user)" \
       io.openshift.tags="hypershell,agents" \
       io.openshift.non-scalable="true"

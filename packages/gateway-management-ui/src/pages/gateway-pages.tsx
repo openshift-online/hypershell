@@ -45,6 +45,7 @@ import {
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
+import { GatewayCreatedBy } from "../shared/service-account-marker";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import { messages } from "../messages";
 import { GatewayCreatedDate, GatewaySuccessAlerts } from "./gateway-page-parts";
@@ -372,10 +373,12 @@ export function GatewaysPage({
           {
             id: "owner",
             label: intl.formatMessage(messages.createdBy),
-            render: ({ createdBy }) =>
-              createdBy?.trim()
-                ? createdBy
-                : intl.formatMessage(messages.notAvailable),
+            render: ({ createdBy, createdByServiceAccountId }) => (
+              <GatewayCreatedBy
+                createdBy={createdBy}
+                createdByServiceAccountId={createdByServiceAccountId}
+              />
+            ),
             width: 15,
           },
         ]

@@ -1557,6 +1557,47 @@ describe("web-console BFF with OIDC enabled", () => {
     expect(response.headers["content-type"]).toContain("text/html");
   });
 
+  // Verifies: WEB-OPS-04.08
+  it.each([
+    "/dashboard/reliability",
+    "/dashboard/adoption",
+    "/dashboard/provisioning",
+    "/dashboard/inventory",
+  ])("serves %s to dashboard:viewer without platform:admin", async (url) => {
+    const cookie = await signIn(sessions, {
+      accessToken: "test-access-token",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      roles: ["dashboard:viewer"],
+    });
+    const response = await app.inject({
+      headers: { cookie },
+      method: "GET",
+      url,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/html");
+  });
+
+  // Verifies: WEB-OPS-04.08
+  it("serves fleet-wide gateway metrics to dashboard:viewer without the caller-scoped API list", async () => {
+    const cookie = await signIn(sessions, {
+      accessToken: "test-access-token",
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      roles: ["dashboard:viewer"],
+    });
+
+    await app.inject({
+      headers: { cookie },
+      method: "GET",
+      url: "/api/metrics/gateways",
+    });
+
+    // The fleet-wide branch reads Prometheus; the caller-scoped branch would
+    // list the caller's gateways from the API with the user's token.
+    expect(apiRequests).toHaveLength(0);
+  });
+
   it("redirects hypershell-admins away from /metrics", async () => {
     const cookie = await signIn(sessions, {
       accessToken: "test-access-token",

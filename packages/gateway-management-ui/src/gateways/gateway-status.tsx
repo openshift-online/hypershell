@@ -64,14 +64,20 @@ function GatewayStatusIcon({
 }
 
 export function GatewayStatus({
+  appearance: appearanceOverride,
   label,
   status,
 }: {
+  /**
+   * Overrides the shared status mapping for a resource-specific status word,
+   * for example platform service account `degraded` (WEB-PSA-07).
+   */
+  appearance?: GatewayStatusAppearance;
   label?: React.ReactNode;
   status: string;
 }) {
   const intl = useIntl();
-  const appearance = gatewayStatusAppearance(status);
+  const appearance = appearanceOverride ?? gatewayStatusAppearance(status);
 
   // Show "Attention required" for unhealthy states (WEB-GLIS-03), but only
   // when no explicit label was provided - respect caller's label if given

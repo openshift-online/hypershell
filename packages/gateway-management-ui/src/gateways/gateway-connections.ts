@@ -12,6 +12,7 @@ export interface GatewayConnection {
   consoleUrl?: string;
   createdAt?: string;
   createdBy?: string;
+  createdByServiceAccountId?: string;
   endpoint?: string;
   gatewayVersion?: string;
   id: string;
@@ -370,6 +371,7 @@ export function gatewayStatusAppearance(
     case "degraded":
     case "warning":
       return "warning";
+    case "disabled":
     case "expired":
     case "revoked":
       return "inactive";

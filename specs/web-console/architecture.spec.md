@@ -91,7 +91,7 @@ The masthead and browser page titles SHALL use HyperShell product branding and t
 
 Resource collections SHALL use a shared PatternFly table pattern with client-side search, sortable data columns, result counts, pagination, responsive row presentation, and explicit empty and no-match states. API-backed pagination and filtering SHALL be used for the gateway collection to support platform:admin users viewing all gateways across the platform. The gateway list SHALL default to 20 items per page and allow selection up to 100 items per page. Selecting an items-per-page value SHALL reset the collection to its first page and request the selected page size from the authoritative data source. The gateway search input SHALL filter by gateway name or ID, be debounced for 300 milliseconds, and cancel in-flight requests when a new search is initiated.
 
-The gateway collection SHALL expose the Created by column as an authoritative sortable column only to users with the `platform:admin` role. The console SHALL preserve this sort in URL collection state and request creator username ordering from the API. The API SHALL apply creator ordering before pagination so that each page is part of one globally ordered result set. For platform admins, generic gateway-list search SHALL also match the creator username; the API SHALL apply that search before pagination and return an accurate total.
+The gateway collection SHALL expose the Created by column as an authoritative sortable column only to users with the `platform:admin` role. The console SHALL preserve this sort in URL collection state and request creator ordering from the API. The API SHALL order by the `created_by` value (a username, or a PlatformServiceAccount name; `platform/data-model.spec.md`, PLAT-DATA-36) before pagination so that each page is part of one globally ordered result set. For platform admins, generic gateway-list search SHALL also match the `created_by` value; the API SHALL apply that search before pagination and return an accurate total.
 
 The gateway collection SHALL default to newest-first ordering. When the user has not chosen a sort, the API SHALL order the complete visible collection by creation time descending, with a stable secondary order by gateway identifier so that equal creation timestamps produce a deterministic order across pages. This default SHALL be applied before pagination so the first page contains the newest accessible gateways overall. A user-chosen sort (such as the Created by column) SHALL override the default while it is active, and clearing it SHALL restore newest-first. The API contract for this default order and its stable tiebreak is defined in WEB-API-01.
 
@@ -100,7 +100,7 @@ The gateway collection SHALL default to newest-first ordering. When the user has
 - GIVEN the gateway collection contains gateways created by different users
 - WHEN the user sorts the Created by column
 - THEN the console SHALL request the corresponding creator sort direction
-- AND the API SHALL order the complete visible gateway collection by creator username before selecting the requested page
+- AND the API SHALL order the complete visible gateway collection by the `created_by` value before selecting the requested page
 - AND the console SHALL preserve the creator sort field and direction in the collection URL
 
 #### Scenario: WEB-ARCH-02.02 -- Gateways default to newest first across pages
@@ -764,6 +764,16 @@ Every Clipboard Copy control SHALL have a localized accessible name and visible 
 - WHEN the user reads the combined script in its single Clipboard Copy value
 - THEN a command that downloads the provider profile file SHALL appear before the `openshell provider profile import` command
 
+#### Scenario: WEB-UIEX-05.07 -- Provider Credential Reaches a Containerized CLI
+
+On macOS, `scripts/install-openshell.sh` installs downstream OpenShell builds as a wrapper that runs the CLI in a podman or docker container. The wrapper forwards a fixed set of variables into the container, plus each variable named in `OPENSHELL_FORWARD_ENV` (names separated by spaces or commas). It forwards every variable by name only, so the value never appears in process arguments. The native CLI on Linux ignores `OPENSHELL_FORWARD_ENV`.
+
+- GIVEN the `Connection` tab renders the provider-create command for a provider that reads its credential from the user's environment with `--from-existing`
+- WHEN the user copies the command
+- THEN the command SHALL set `OPENSHELL_FORWARD_ENV` to the name of each credential variable the provider reads (for EnMaaS, `ANTHROPIC_API_KEY`) on the same `openshell provider create` invocation
+- AND the command SHALL NOT place the credential value in `OPENSHELL_FORWARD_ENV` or in any command argument
+- AND the same command SHALL work unchanged with the native CLI and with the macOS wrapper
+
 ### Requirement: WEB-I18N-01 -- Localization from First Implementation
 
 React Intl / FormatJS SHALL own user-facing application messages from the first implementation. Messages SHALL use complete ICU expressions; concatenated translatable fragments and ad hoc pluralization are prohibited. CI SHALL extract and validate message catalogs and reject missing or malformed messages for supported release locales.
@@ -828,7 +838,7 @@ The runtime container and Kubernetes workload SHALL run as non-root, disallow pr
 
 Content-hashed static assets SHALL use long-lived immutable caching and compression. The application HTML and deployment configuration SHALL not use long-lived caching. Source maps SHALL be uploaded privately to the selected error system or retained as protected build artifacts; they SHALL NOT be publicly served by default.
 
-`VITE_*` variables SHALL be treated as public compile-time constants and SHALL never contain credentials, tokens, private origins, or other secrets. Environment-specific server settings and sensitive configuration SHALL be read and validated by the BFF at runtime. Any browser-visible runtime configuration endpoint SHALL expose only an allowlisted, non-sensitive schema. Build identification is non-sensitive: the runtime configuration allowlist SHALL include the console build version stamped into the image and the API server build version relayed by the BFF from the API metadata endpoint. A missing, unreachable, or malformed version SHALL degrade to an `unknown` placeholder rather than disabling the console or its tracing configuration. The allowlist SHALL also include the optional `hsctl` release download location `hsctl_download_base_url` (`user-documentation.spec.md` WEB-UDOC-08).
+`VITE_*` variables SHALL be treated as public compile-time constants and SHALL never contain credentials, tokens, private origins, or other secrets. Environment-specific server settings and sensitive configuration SHALL be read and validated by the BFF at runtime. Any browser-visible runtime configuration endpoint SHALL expose only an allowlisted, non-sensitive schema. Build identification is non-sensitive: the runtime configuration allowlist SHALL include the console build version stamped into the image and the API server build version relayed by the BFF from the API metadata endpoint. A missing, unreachable, or malformed version SHALL degrade to an `unknown` placeholder rather than disabling the console or its tracing configuration. The allowlist SHALL also include the optional `hsctl` release download location `hsctl_download_base_url` (`user-documentation.spec.md` WEB-UDOC-08) and the optional cost center lookup page `cost_center_lookup_url` (`platform-service-accounts.spec.md` WEB-PSA-10).
 
 No service worker or offline mutation queue SHALL ship initially. The public web app manifest (`hsctl-browser-terminal.spec.md` WEB-TERM-11) registers no service worker. Either feature requires an explicit cache invalidation, privacy, session-transition, update, conflict, and recovery design.
 

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useGatewayUi } from "@openshift-online/hypershell-gateway-management-ui";
+import { useDashboardUi } from "@openshift-online/hypershell-operational-dashboard-ui";
 import { IntlProvider } from "react-intl";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, vi } from "vitest";
@@ -23,6 +24,9 @@ const { checkAccessMock, getPolicyMock, inPageCheckAccessMock } = vi.hoisted(
     inPageCheckAccessMock: vi.fn(),
   }),
 );
+const { getPlatformServiceAccountMock } = vi.hoisted(() => ({
+  getPlatformServiceAccountMock: vi.fn(),
+}));
 const navigateToGatewayLabel = "Navigate to gateway";
 const openPoliciesLabel = "Open policies";
 const policyListHeading = "Policy list";
@@ -32,6 +36,12 @@ vi.mock("../../composition/platform-policy-composition", () => ({
   platformPolicyOperations: {
     checkAccess: checkAccessMock,
     getPolicy: getPolicyMock,
+  },
+}));
+
+vi.mock("../../composition/platform-service-account-composition", () => ({
+  platformServiceAccountOperations: {
+    getPlatformServiceAccount: getPlatformServiceAccountMock,
   },
 }));
 
@@ -68,6 +78,7 @@ vi.mock("../../composition/session-composition", () => ({
 function RouteContent() {
   const { pathname } = useLocation();
   const { currentUser, navigation } = useGatewayUi();
+  const { isAdmin: isDashboardViewer } = useDashboardUi();
 
   return (
     <>
@@ -83,6 +94,10 @@ function RouteContent() {
       <div
         data-testid="gateway-current-user-role"
         data-is-platform-admin={currentUser?.isPlatformAdmin ?? false}
+      />
+      <div
+        data-testid="dashboard-viewer-role"
+        data-is-dashboard-viewer={isDashboardViewer ?? false}
       />
     </>
   );
@@ -119,6 +134,103 @@ describe("ApplicationShell", () => {
       id: "gateway-b",
       name: "Friendly gateway",
     });
+    getPlatformServiceAccountMock.mockResolvedValue({
+      id: "account-1",
+      name: "fleet-bot",
+    });
+  });
+
+  // Verifies: WEB-PSA-01.01
+  it("shows platform service accounts to a gateway creator after Gateways", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["gateway:creator"],
+    });
+    renderShell("/platform-service-accounts/account-1");
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    const primaryNavigation = screen.getByRole("navigation", {
+      name: "Primary navigation",
+    });
+    const entry = await within(primaryNavigation).findByRole("link", {
+      name: "Platform service accounts",
+    });
+    expect(entry.getAttribute("href")).toBe("/platform-service-accounts");
+    expect(entry.className).toContain("pf-m-current");
+    const names = within(primaryNavigation)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(names.indexOf("Platform service accounts")).toBe(
+      names.indexOf("OpenShell Gateways") + 1,
+    );
+    expect(names.indexOf("Dashboard")).toBe(
+      names.indexOf("Platform service accounts") + 1,
+    );
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(await within(breadcrumb).findByText("fleet-bot")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-02
+  it("leaves the loading breadcrumb when the account fails to load", async () => {
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["gateway:creator"],
+    });
+    getPlatformServiceAccountMock.mockRejectedValue(new Error("unavailable"));
+    renderShell("/platform-service-accounts/account-1");
+
+    // The query retries once on its own before it reports the error.
+    await waitFor(
+      () => {
+        const breadcrumb = screen.getByRole("navigation", {
+          name: "Breadcrumb",
+        });
+        expect(
+          within(breadcrumb).getByText("Platform service account"),
+        ).toBeTruthy();
+      },
+      { timeout: 3000 },
+    );
+    expect(screen.queryByText("Loading platform service account")).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-01.02
+  it("shows platform service accounts to a platform admin", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["platform:admin"],
+    });
+    renderShell();
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    expect(
+      await screen.findByRole("link", { name: "Platform service accounts" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-01.03
+  it("hides platform service accounts from a user with neither role", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["dashboard:viewer"],
+    });
+    renderShell("/platform-service-accounts/account-1");
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    await waitFor(() => {
+      expect(getSessionMock).toHaveBeenCalled();
+    });
+    expect(
+      screen.queryByRole("link", { name: "Platform service accounts" }),
+    ).toBeNull();
+    expect(getPlatformServiceAccountMock).not.toHaveBeenCalled();
   });
 
   it("supplies the session platform-admin role to gateway UI consumers", async () => {
@@ -134,6 +246,46 @@ describe("ApplicationShell", () => {
         screen
           .getByTestId("gateway-current-user-role")
           .getAttribute("data-is-platform-admin"),
+      ).toBe("true");
+    });
+  });
+
+  // Verifies: WEB-OPS-04.08
+  it("grants dashboard:viewer the dashboard without gateway platform-admin affordances", async () => {
+    getSessionMock.mockResolvedValue({
+      authenticated: true,
+      roles: ["dashboard:viewer"],
+    });
+
+    renderShell();
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getByTestId("dashboard-viewer-role")
+          .getAttribute("data-is-dashboard-viewer"),
+      ).toBe("true");
+    });
+    expect(
+      screen
+        .getByTestId("gateway-current-user-role")
+        .getAttribute("data-is-platform-admin"),
+    ).toBe("false");
+  });
+
+  it("grants platform:admin dashboard access too", async () => {
+    getSessionMock.mockResolvedValue({
+      authenticated: true,
+      roles: ["platform:admin"],
+    });
+
+    renderShell();
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getByTestId("dashboard-viewer-role")
+          .getAttribute("data-is-dashboard-viewer"),
       ).toBe("true");
     });
   });

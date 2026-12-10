@@ -4,8 +4,8 @@
 
 **Date:** 2026-11-20
 **Status:** Draft
-**Source mockups:** `specs/web-console/mockups/admin/` (platform-policies list, enforcement-toggle confirmation, policy detail, and the create/edit Cedar editor states), `specs/web-console/mockups/common/policy-rules.tsx` (shared rendered-rule presentation). The admin mockups are `platform-policies.tsx`, `platform-policy-detail.tsx`, and `platform-policy-form.tsx` in that directory, each with `Mockups/Administration/...` design-review stories and `Parity/Administration/...` stories; mockup-to-mockup navigation uses `specs/web-console/mockups/common/story-links.ts`. This spec cites the story states it governs. The mockup Cedar editor uses a monospace text area as a stand-in for the PatternFly code editor required by UIS-PFLY-11.
-**Related:** [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md) (policy behavior, validation, enforcement mode, defaults, denial text, and the Cedar display renderer PLAT-PGP-01..21), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31), [`gateway-list-detail.spec.md`](./gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/ui/patternfly.spec.md`](../standards/ui/patternfly.spec.md) (code-editor admission UIS-PFLY-11), [`../standards/ui/hexagonal-architecture.spec.md`](../standards/ui/hexagonal-architecture.spec.md), [`../standards/ui/domain-observability.spec.md`](../standards/ui/domain-observability.spec.md), [`../standards/ui/content-localization.spec.md`](../standards/ui/content-localization.spec.md), [`../standards/ui/verification.spec.md`](../standards/ui/verification.spec.md), [`architecture.spec.md`](./architecture.spec.md) (console shell, routing, BFF, SDK boundary), [`user-documentation.spec.md`](./user-documentation.spec.md) (resource limit help page WEB-UDOC-09)
+**Design reference:** `specs/web-console/mockups/admin/` (`platform-policies.tsx`, `platform-policy-detail.tsx`, and `platform-policy-form.tsx`, with `Mockups/Administration/...` stories) and `specs/web-console/mockups/common/policy-rules.tsx` (shared rendered-rule presentation); design intent, not a contract. The mockup Cedar editor uses a monospace text area as a stand-in for the PatternFly code editor required by UIS-PFLY-11.
+**Related:** [`../platform/platform-gateway-policy.spec.md`](../platform/platform-gateway-policy.spec.md) (policy behavior, validation, enforcement mode, defaults, denial text, the Cedar display renderer, the gateways sub-collection, and the enforcement impact summary PLAT-PGP-01..24), [`../security/rbac-enforcement.spec.md`](../security/rbac-enforcement.spec.md) (`platform-policy:admin` SEC-RBAC-30, effective-policies and findings authorization SEC-RBAC-31), [`gateway-list-detail.spec.md`](./gateway-list-detail.spec.md) (read-only gateway Policies tab WEB-GLIS-26), [`../standards/ui/patternfly.spec.md`](../standards/ui/patternfly.spec.md) (code-editor admission UIS-PFLY-11), [`../standards/ui/hexagonal-architecture.spec.md`](../standards/ui/hexagonal-architecture.spec.md), [`../standards/ui/domain-observability.spec.md`](../standards/ui/domain-observability.spec.md), [`../standards/ui/content-localization.spec.md`](../standards/ui/content-localization.spec.md), [`../standards/ui/verification.spec.md`](../standards/ui/verification.spec.md), [`../standards/ui/trust-performance.spec.md`](../standards/ui/trust-performance.spec.md) (bounded requests and server-computed summaries UIS-PERF-02), [`architecture.spec.md`](./architecture.spec.md) (console shell, routing, BFF, SDK boundary), [`user-documentation.spec.md`](./user-documentation.spec.md) (resource limit help page WEB-UDOC-09)
 
 ## Purpose
 
@@ -52,17 +52,36 @@ write as a denied operation, not an error to retry.
 
 The admin panel SHALL list every `PlatformGatewayPolicy` with, per row: name, target
 (all gateways or a summarized selector), effective mode (**Enforced** or **Audit
-only**), rollout status across targeted gateways (for example applied, pending, and
-unsupported counts), and a findings summary for the last 24 hours. The list SHALL
-support the console's standard table state (sort, filter, and URL-addressable state)
-and SHALL open a policy's detail view from its row.
+only**), rollout status across targeted gateways (for example "Applied on 7 of 13"),
+and a findings summary for the last 24 hours. The list SHALL support the console's
+standard table state (sort, filter, and URL-addressable state) and SHALL open a
+policy's detail view from its row.
+
+Data sources (UIS-PERF-02):
+
+- The rows SHALL come from the policy list endpoint (PLAT-PGP-01). The rollout
+  status SHALL use only the server-computed `status.rollout` counts, and the
+  findings summary SHALL use only `status.findings_last_24h`.
+- The page's fleet-wide findings summary (would-reject operations, would-add-defaults
+  operations, and "gateways affected, of total") SHALL use the global enforcement
+  impact summary (PLAT-PGP-24).
+- The list page SHALL send no gateway, gateway-name, or per-gateway rollout request
+  of any kind. Its cold load SHALL send the policy list pages, the settings read,
+  and the global enforcement impact read, whatever the number of gateways.
 
 #### Scenario: WEB-PADM-02.01 -- Row Shows Mode, Rollout, and Findings
 
 - GIVEN two policies, one audit-only and one enforced on a subset of gateways
 - WHEN the admin opens the policies list
-- THEN each row SHALL show its effective mode, its per-gateway rollout counts, and its 24-hour findings summary
+- THEN each row SHALL show its effective mode, its rollout counts from `status.rollout`, and its 24-hour findings summary
 - AND selecting a row SHALL open that policy's detail view
+
+#### Scenario: WEB-PADM-02.02 -- The List Loads on a Large Fleet Without Gateway Lookups
+
+- GIVEN a fixture with 500 live gateways and a `target: all` policy
+- WHEN the admin opens the policies list cold
+- THEN the page SHALL render the policy's rollout counts and the fleet-wide findings summary
+- AND it SHALL send no request to a gateway or rollout endpoint, and every request URL SHALL be shorter than 2 KiB
 
 ---
 
@@ -72,6 +91,11 @@ The admin panel SHALL present the global enforcement toggle (`audit` or `enforce
 PLAT-PGP-06) and SHALL require a confirmation in both directions before it changes.
 The confirmation SHALL show the gateways the change affects and the last 24 hours of
 findings for the affected scope, so the administrator sees impact before enforcing.
+The confirmation SHALL take its counts and its list of at most 10 most affected
+gateways from the global enforcement impact summary (PLAT-PGP-24); a policy mode
+confirmation SHALL take them from that policy's enforcement impact summary. A
+confirmation SHALL show the number of affected gateways, not one row per gateway in
+the fleet, and SHALL show a gateway id where the summary omits the gateway name.
 Raising the toggle to `enforce` SHALL be presented as a higher-consequence action
 than lowering it, consistent with the material-consequence content rules
 (UIS-CONT-03).
@@ -80,7 +104,7 @@ than lowering it, consistent with the material-consequence content rules
 
 - GIVEN the global toggle is `audit`
 - WHEN the admin switches it to `enforce`
-- THEN a confirmation SHALL show the affected gateways and the last 24 hours of findings
+- THEN a confirmation SHALL show the affected-gateway counts, at most 10 most affected gateways, and the last 24 hours of findings from the global enforcement impact summary
 - AND the change SHALL apply only after the admin confirms
 
 ---
@@ -94,12 +118,43 @@ The policy detail view SHALL show the policy's rendered rules in plain words
 the policy's audit findings with filters. A statement the renderer cannot summarize
 SHALL be shown as its Cedar source with the policy message, never hidden.
 
+Data sources (UIS-PERF-02):
+
+- The overview's rollout status SHALL use the policy's `status.rollout` counts.
+- The **Gateways** tab SHALL read the policy's gateways sub-collection
+  (PLAT-PGP-23) one page at a time, with a PatternFly `Pagination` whose page-size
+  options are 10, 20, 50, and 100 (default 20). Search by gateway name or id
+  (debounced 250 milliseconds), the condition filter, and column sort SHALL run on
+  the server, and their state SHALL be part of the URL and of the query identity.
+  Gateway names SHALL come from the sub-collection rows; a row without
+  `gateway_name` SHALL show its gateway id.
+- The **Audit findings** tab SHALL read the per-policy findings sub-collection
+  (PLAT-PGP-21) one page at a time and SHALL show each finding's server-joined
+  `gateway_name`, or its gateway id when the name is omitted. Its gateway filter
+  SHALL be a typeahead that searches the gateways sub-collection (page size 10,
+  debounced 250 milliseconds), not a list of every targeted gateway.
+- The detail view SHALL send no separate gateway or gateway-name lookup.
+
 #### Scenario: WEB-PADM-04.01 -- Detail Shows Rendered Rules, Source, and Per-Gateway Rollout
 
 - GIVEN an enforced policy targeting several gateways, one of which is `Unsupported`
 - WHEN the admin opens the policy detail view
 - THEN it SHALL show the rendered rules and the Cedar source
 - AND it SHALL show each targeted gateway's rollout state including the `Unsupported` gateway, with that gateway's findings
+
+#### Scenario: WEB-PADM-04.02 -- The Gateways Tab Pages on the Server
+
+- GIVEN a fixture with a `target: all` policy and 500 live gateways
+- WHEN the admin opens the policy's **Gateways** tab cold
+- THEN the console SHALL request one page of `.../gateways` with `size=20` and show 20 rows and a total of 500
+- AND a page change, a search, or a sort SHALL each request one new page, and every request URL SHALL be shorter than 2 KiB
+
+#### Scenario: WEB-PADM-04.03 -- A Gateway Without a Readable Name Shows Its Id
+
+- GIVEN a sub-collection row whose `gateway_name` the server omitted
+- WHEN the **Gateways** tab renders the row
+- THEN the row SHALL show the gateway id in the gateway column
+- AND the console SHALL NOT send a request to resolve the name
 
 ---
 
@@ -235,8 +290,9 @@ telemetry calls and no secret or policy-author credential in a probe payload.
 
 The admin panel SHALL load policies, rollout status, and findings through the
 console's server-state layer with explicit staleness, refetch, and invalidation: a
-successful policy write or mode change SHALL invalidate the affected list and detail
-queries so the view reflects the new state without a full reload. All user-facing
+successful policy write or mode change SHALL invalidate the affected list, detail,
+gateways sub-collection, findings, and enforcement impact queries so the view
+reflects the new state without a full reload. All user-facing
 copy SHALL be externalized and localizable (UIS-CONT, UIS-I18N); rendered rule text
 and denial previews SHALL be composed from localizable messages rather than
 concatenated fragments.
@@ -252,20 +308,23 @@ concatenated fragments.
 
 ### Requirement: WEB-PADM-12 -- Verification
 
-The admin panel's design-review states SHALL be covered by Storybook stories and
-mockup parity stories under `specs/web-console/mockups/admin/`, and the production
-pages SHALL pass the mandatory web-console completion gate (mockup-to-production
-parity, accessibility, and the non-parity checks). The policies list, the
+The admin panel's production pages SHALL be covered by production Storybook
+stories and SHALL pass the web-console checks, including accessibility. The
+policies list, the
 enforcement-toggle confirmation, the policy detail, and the Cedar editor states
 (default, validation problems, add-a-rule snippet, and test request) SHALL each have
-a governing story state.
+a governing story state. The list, the detail **Gateways** tab, the detail
+**Audit findings** tab, and the enforcement confirmation SHALL each have a
+high-volume test with a fixture of at least 500 gateways that asserts the cold-load
+request count, the rows transferred, and a longest request URL shorter than 2 KiB
+(UIS-PERF-02).
 
-#### Scenario: WEB-PADM-12.01 -- Design-Review States Have Stories and Pass the Gate
+#### Scenario: WEB-PADM-12.01 -- Governed States Have Stories and Pass the Checks
 
-- GIVEN the admin panel pages and their mockups
-- WHEN the web-console completion gate runs
+- GIVEN the admin panel production pages
+- WHEN the web-console checks run
 - THEN each governed state (list, toggle confirmation, policy detail, and the editor states) SHALL have a story
-- AND the production pages SHALL pass parity, accessibility, and the non-parity checks
+- AND the production pages SHALL pass the web-console checks, including accessibility
 
 ---
 

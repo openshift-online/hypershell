@@ -303,3 +303,49 @@ func TestMigrationAddPlatformPolicyAdminRoleIsIdempotent(t *testing.T) {
 		t.Errorf("%s must not be JWT-synced", RolePlatformPolicyAdmin)
 	}
 }
+
+// Verifies: SEC-RBAC-37
+// The dashboard:viewer seed is additive, idempotent, built-in, listed in the
+// runtime seed list, and JWT-synced.
+func TestMigrationAddDashboardViewerRoleIsIdempotent(t *testing.T) {
+	env := environments.Environment()
+	if env == nil || env.Database.SessionFactory == nil {
+		t.Fatal("test environment is not initialized")
+	}
+	session := env.Database.SessionFactory.New(context.Background())
+	if err := session.Unscoped().Where("name = ?", RoleDashboardViewer).Delete(&Role{}).Error; err != nil {
+		t.Fatalf("clear the seeded role: %s", err)
+	}
+	migration := migrationAddDashboardViewerRole()
+	if err := migration.Migrate(session); err != nil {
+		t.Fatalf("first migration run: %s", err)
+	}
+	if err := migration.Migrate(session); err != nil {
+		t.Fatalf("second migration run must be a no-op: %s", err)
+	}
+	var seeded []Role
+	if err := session.Where("name = ?", RoleDashboardViewer).Find(&seeded).Error; err != nil {
+		t.Fatalf("read the seeded role: %s", err)
+	}
+	if len(seeded) != 1 || !seeded[0].BuiltIn {
+		t.Fatalf("want exactly one built-in %s row, got %+v", RoleDashboardViewer, seeded)
+	}
+	if seeded[0].DisplayName == nil || *seeded[0].DisplayName != dashboardViewerDisplayName {
+		t.Errorf("seeded display name = %v, want %q", seeded[0].DisplayName, dashboardViewerDisplayName)
+	}
+	if seeded[0].Permissions == nil || !strings.Contains(*seeded[0].Permissions, "managed_clusters") {
+		t.Errorf("seeded permissions must name managed_clusters, got %v", seeded[0].Permissions)
+	}
+	found := false
+	for _, seed := range builtInRoleSeeds {
+		if seed.Name == RoleDashboardViewer {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("builtInRoleSeeds must include %s", RoleDashboardViewer)
+	}
+	if !JWTSyncedRoles[RoleDashboardViewer] {
+		t.Errorf("%s must be JWT-synced", RoleDashboardViewer)
+	}
+}
