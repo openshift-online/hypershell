@@ -135,8 +135,9 @@ Apply these while building, from
   screen when layout changes.
 - **Usability heuristics:** visible status and progress, clear primary action,
   recovery from errors, consistent wording.
-- **Content and status:** terminology, status vocabulary, and icon and color
-  mapping from `specs/web-console/patterns/foundations/`.
+- **Content and status:** terminology, voice and tone, status vocabulary, and
+  icon and color mapping from `specs/web-console/patterns/foundations/`. Write
+  all visible copy to `foundations/voice-and-tone.md`.
 - **Patterns:** every checklist item from section 2 is met, or is a recorded,
   developer-approved departure. Name any new pattern you propose.
 
