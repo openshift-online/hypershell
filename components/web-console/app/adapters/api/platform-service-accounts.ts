@@ -150,18 +150,20 @@ function toFederatedSubject(
 ): PlatformServiceAccountFederatedSubjectEntry[] {
   // Keep every key the API sets, also one the console does not know, so no
   // part of the matcher is hidden (WEB-PSA-25). Unset keys are left out.
-  return Object.entries(asRecord(value)).flatMap(([key, entry]) => {
-    if (typeof entry === "boolean") {
-      return [{ key, value: entry }];
-    }
-    if (typeof entry === "string" && entry !== "") {
-      return [{ key, value: entry }];
-    }
-    if (typeof entry === "number" && Number.isFinite(entry)) {
-      return [{ key, value: String(entry) }];
-    }
-    return [];
-  });
+  return Object.entries(asRecord(value)).flatMap(
+    ([key, entry]): PlatformServiceAccountFederatedSubjectEntry[] => {
+      if (typeof entry === "boolean") {
+        return [{ key, value: entry }];
+      }
+      if (typeof entry === "string" && entry !== "") {
+        return [{ key, value: entry }];
+      }
+      if (typeof entry === "number" && Number.isFinite(entry)) {
+        return [{ key, value: String(entry) }];
+      }
+      return [];
+    },
+  );
 }
 
 function toFederatedCredential(
