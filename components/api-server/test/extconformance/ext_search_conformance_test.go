@@ -93,8 +93,12 @@ func TestEveryExtKindRegistersSearchableFields(t *testing.T) {
 // presentedNotSearchable lists, per ext Kind path, the columns that the Kind's
 // representation returns but that the Kind's spec excludes from its searchable
 // fields (STD-API-04 lets a Kind declare a smaller set). Every entry MUST cite
-// the spec requirement that excludes it. No Kind declares a smaller set today.
-var presentedNotSearchable = map[string]map[string]bool{}
+// the spec requirement that excludes it.
+var presentedNotSearchable = map[string]map[string]bool{
+	// PLAT-DATA-38, "Searchable fields": returned only while the Repository is
+	// not Verified.
+	"repositories": {"pull_request_number": true, "pull_request_url": true},
+}
 
 // TestExtKindSearchableFieldsMatchRepresentation proves each declared field
 // against the Kind's REST presenter: a column is searchable exactly when

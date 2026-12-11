@@ -269,3 +269,37 @@ func statusOf(t *testing.T, err *errors.ServiceError) int {
 	}
 	return err.HttpCode
 }
+
+// TestExtKindDisallowedFieldNeverSearchable: a SearchDisallowedFields column is
+// refused in search and orderBy, in any letter case, even when the Kind's
+// registration declares it searchable (PLAT-DATA-41). The refusal has the
+// STD-API-04 form, so it does not reveal that the column exists.
+func TestExtKindDisallowedFieldNeverSearchable(t *testing.T) {
+	type challengeModel struct {
+		api.Meta
+		Name      string `json:"name"`
+		Challenge string `json:"challenge"`
+	}
+	if err := RegisterKind(func(m *challengeModel) (interface{}, error) { return m, nil }, "name", "challenge"); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	services.SearchDisallowedFields["challengeModel"] = map[string]string{"challenge": "challenge"}
+	t.Cleanup(func() { delete(services.SearchDisallowedFields, "challengeModel") })
+
+	svc := NewValidatingService(&recordingService{})
+	var items []challengeModel
+	for _, args := range []*services.ListArguments{
+		{Search: "challenge like 'a%'"},
+		{Search: "CHALLENGE like 'a%'"},
+		{Search: "challenge_models.challenge = 'x'"},
+		{OrderBy: []string{"Challenge desc"}},
+	} {
+		_, serr := svc.List(context.Background(), "someone", args, &items)
+		if serr == nil || statusOf(t, serr) != http.StatusBadRequest || !strings.Contains(serr.Error(), "unknown ") {
+			t.Errorf("args %+v: want a STD-API-04 400, got %v", args, serr)
+		}
+	}
+	if _, serr := svc.List(context.Background(), "someone", &services.ListArguments{Search: "name = 'x'", OrderBy: []string{"name"}}, &items); serr != nil {
+		t.Errorf("a searchable field was refused: %v", serr)
+	}
+}

@@ -1771,6 +1771,14 @@ observation report, a verification request (PLAT-DATA-43), or the expiry:
 | `verification_mode` | string | The current verification mode of the instance, `observe` or `enforce` (PLAT-DATA-44). It is not stored |
 | `enforce_would_block` | list of strings | What the mode `enforce` blocks for this registration (PLAT-DATA-44, "Status of what enforce blocks"). It is computed at read time |
 
+**Searchable fields.** `Repository` declares a smaller set of searchable fields
+(`standards/platform/api-conventions.spec.md`, STD-API-04): the stored
+`pull_request_number` and `pull_request_url` columns are not searchable fields.
+The representation returns them only while the state is not `Verified`, so a
+search or a sort on them could reveal a value that the representation does not
+return. `owners` and `challenge` are not searchable either, because the
+representation does not return the stored column value.
+
 **Import gating.** The `RepositoryReconciler` SHALL import nothing from a `Repository`
 whose `import_allowed` is `false`, and the API server SHALL refuse its import create
 and update writes (`security/rbac-enforcement.spec.md`, SEC-RBAC-09). For a
