@@ -307,6 +307,15 @@ type Config struct {
 	// Sourced from HYPERSHELL_GATEWAY_INSECURE.
 	GatewayInsecureTLS bool
 
+	// AppListenerEnabled toggles the supervisor application listener on every
+	// gateway this control plane provisions (OSG-APPL-01). OFF by default: with
+	// it off no gateway renders the listener values and no listener certificate
+	// or ingress NetworkPolicy is created, so existing gateways are unchanged.
+	// The listener needs the shared Gateway's wildcard base domain
+	// (GATEWAY_API_BASE_DOMAIN), so enabling it without one fails closed at
+	// reconcile. Sourced from HYPERSHELL_APP_LISTENER_ENABLED.
+	AppListenerEnabled bool
+
 	// RepositoryImportEnabled toggles the declarative `.hypershell` import
 	// reconciler (the RepositoryReconciler). It is OFF by default: the reconciler
 	// reads repository subtrees over the GitHub API with the platform GitHub App
@@ -413,6 +422,7 @@ func Load() (*Config, error) {
 		CITokenExchangeMode:            getEnv("HYPERSHELL_CI_TOKEN_EXCHANGE_MODE", CITokenExchangeModeFGAPv1),
 		CIWorkspaceProvisioningEnabled: getEnvBool("HYPERSHELL_CI_WORKSPACE_PROVISIONING_ENABLED", false),
 		GatewayInsecureTLS:             getEnvBool("HYPERSHELL_GATEWAY_INSECURE", true),
+		AppListenerEnabled:             getEnvBool("HYPERSHELL_APP_LISTENER_ENABLED", false),
 		RepositoryImportEnabled:        getEnvBool("HYPERSHELL_REPOSITORY_IMPORT_ENABLED", false),
 		RepositoryImportInterval:       getEnvDuration("HYPERSHELL_REPOSITORY_IMPORT_INTERVAL", time.Hour),
 		GitHubAPIBase:                  strings.TrimSpace(os.Getenv(GitHubAPIBaseSetting)),

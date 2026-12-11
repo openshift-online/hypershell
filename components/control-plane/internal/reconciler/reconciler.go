@@ -155,6 +155,13 @@ type GatewayReconciler struct {
 	keycloakConfig        *gateway.KeycloakConfig
 	exposure              exposure.Port
 	ingressBaseDomain     string
+	// appListenerEnabled is the deployment switch for the supervisor application
+	// listener (HYPERSHELL_APP_LISTENER_ENABLED, OSG-APPL-01); off by default.
+	appListenerEnabled bool
+	// gatewayBaseDomain is the shared Gateway's wildcard base domain
+	// (GATEWAY_API_BASE_DOMAIN). The application listener advertises it and its
+	// certificate is the single-level wildcard for it.
+	gatewayBaseDomain string
 	// database locates the mounted admin credentials every gateway database is
 	// provisioned with; validated once at controller startup.
 	database  gateway.DatabaseConfig
@@ -281,6 +288,8 @@ func NewGatewayReconciler(
 	operatorWorkspace *helm.OperatorWorkspaceConfig,
 	operatorNamespaceLabelKey string,
 	operatorSandboxRuntimeClass string,
+	appListenerEnabled bool,
+	gatewayBaseDomain string,
 	bootstrapAdmin BootstrapAdminProvisioner,
 ) (*GatewayReconciler, error) {
 	if database.AdminCredentialsDir == "" {
@@ -346,6 +355,8 @@ func NewGatewayReconciler(
 		operatorWorkspace:           operatorWorkspace,
 		operatorNamespaceLabelKey:   operatorNamespaceLabelKey,
 		operatorSandboxRuntimeClass: operatorSandboxRuntimeClass,
+		appListenerEnabled:          appListenerEnabled,
+		gatewayBaseDomain:           gatewayBaseDomain,
 		bootstrapAdmin:              bootstrapAdmin,
 	}, nil
 }
@@ -846,6 +857,20 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 
 		MutationAdmissionLimitPerCaller: r.mutationAdmissionLimitPerCaller,
 	}
+
+	// The supervisor application listener is deployment configuration, not a
+	// per-gateway API field (OSG-APPL-01): the switch enables it for every gateway
+	// this control plane provisions, and each gateway still gets its own values,
+	// certificate and ingress policy. Enabling it without a shared Gateway base
+	// domain fails closed rather than rendering a listener nobody can reach.
+	appListener, appListenerErr := gateway.AppListenerValues(r.appListenerEnabled, r.gatewayBaseDomain)
+	if appListenerErr != nil {
+		outcome = cpotel.OutcomeFailed
+		reason = cpotel.ReasonInvalidConfig
+		reconcileErr = fmt.Errorf("app listener values for gateway %s: %w", gw.Name, appListenerErr)
+		return reconcileErr
+	}
+	opts.AppListener = appListener
 
 	if r.policyInterceptor != nil {
 		pi, piErr := r.policyInterceptor(ctx, event.ResourceID, namespace, gwConfig.WorkspaceMode)
