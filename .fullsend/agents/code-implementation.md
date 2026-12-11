@@ -148,6 +148,21 @@ List other mockup differences from production in your result `comment` under
 **Out-of-scope differences noticed**; do not implement them.
 
 
+### Checkpoint pushes (time budget)
+
+The harness stops this agent after its time budget (`timeout_minutes` in
+`.fullsend/harness/code-implementation.yaml`), and work that is not pushed is
+lost with the sandbox. While you work through Step 4 and Step 5:
+
+- After each completed slice of the work, and at least every 40 minutes, commit
+  and push what you have to `$LINKED_PULL_REQUEST`, even when the gates are not
+  green yet. Prefix the subject with `wip:`; later commits fix it up.
+- Before a long command (a full test suite, `make check`), push first.
+- A work-in-progress push is safe: the item stays in implementation until you
+  write the result, and code review starts only after that.
+- The next attempt continues from the pushed branch: read it first, and do not
+  redo work that is already there.
+
 ### Step 5: Review Changes
 
 Execute the [amber-review skill](../../skills/review/amber-review/SKILL.md) against the implementation produced by Step 4.
