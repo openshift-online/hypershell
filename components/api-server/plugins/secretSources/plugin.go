@@ -124,7 +124,7 @@ func init() {
 
 	// Search and orderBy accept only the columns that the REST representation
 	// returns (STD-API-04).
-	if err := extsearch.RegisterKind(func(m *SecretSource) interface{} { return PresentSecretSource(m) },
+	if err := extsearch.RegisterKind(func(m *SecretSource) (interface{}, error) { return PresentSecretSource(m), nil },
 		"id", "created_at", "updated_at", "name", "agent_runtime_id", "purpose",
 		"backend", "path", "key_mappings", "repository_id",
 	); err != nil {

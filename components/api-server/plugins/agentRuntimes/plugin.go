@@ -137,7 +137,7 @@ func init() {
 	// Search and orderBy accept only the columns that the REST representation
 	// returns (STD-API-04).
 	// status_message is not searchable: the REST representation does not return it.
-	if err := extsearch.RegisterKind(func(m *AgentRuntime) interface{} { return PresentAgentRuntime(m) },
+	if err := extsearch.RegisterKind(func(m *AgentRuntime) (interface{}, error) { return PresentAgentRuntime(m), nil },
 		"id", "created_at", "updated_at", "name", "cluster_id", "gateway_id",
 		"sandbox_template_id", "repository_id", "selector", "description", "cron",
 		"coordinator_image", "concurrency_policy", "login_refresh_seconds",

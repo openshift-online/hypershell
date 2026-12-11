@@ -32,7 +32,7 @@ type Kind struct {
 	table     string
 	columns   map[string]bool
 	fields    map[string]bool
-	present   func(model interface{}) interface{}
+	present   func(model interface{}) (interface{}, error)
 	err       error
 }
 
@@ -44,7 +44,8 @@ var (
 // RegisterKind declares the searchable fields of an extension Kind whose model
 // is T (STD-API-04). present is the Kind's REST presenter; it is the source of
 // truth for which columns the representation returns, and the Kind conformance
-// test (SDLC-CONF-13.09) proves each declared field against it. fields are the
+// test (SDLC-CONF-13.09) proves each declared field against it. present returns
+// the presenter's error for a model it cannot render. fields are the
 // column names that the representation returns. A field that is not a column of
 // T, or is not a plain lower-case identifier, makes the registration invalid.
 //
@@ -54,15 +55,15 @@ var (
 //
 // Call RegisterKind from the plugin's init function, next to the presenter
 // path and kind registration.
-func RegisterKind[T any](present func(*T) interface{}, fields ...string) error {
+func RegisterKind[T any](present func(*T) (interface{}, error), fields ...string) error {
 	modelType := reflect.TypeOf((*T)(nil)).Elem()
 	k := &Kind{
 		modelType: modelType,
 		fields:    map[string]bool{},
-		present: func(model interface{}) interface{} {
+		present: func(model interface{}) (interface{}, error) {
 			m, ok := model.(*T)
 			if !ok {
-				return nil
+				return nil, fmt.Errorf("present %s: got %T, want *%s", modelType, model, modelType)
 			}
 			return present(m)
 		},
@@ -136,8 +137,14 @@ func (k *Kind) Columns() []string { return sortedKeys(k.columns) }
 func (k *Kind) Fields() []string { return sortedKeys(k.fields) }
 
 // Present renders model, a pointer to the Kind's model, with the Kind's REST
-// presenter.
-func (k *Kind) Present(model interface{}) interface{} { return k.present(model) }
+// presenter. It returns the presenter's error, or an error when model is not a
+// pointer to the Kind's model or the Kind has no presenter.
+func (k *Kind) Present(model interface{}) (interface{}, error) {
+	if k.present == nil {
+		return nil, fmt.Errorf("present %s: the Kind has no registered presenter", k.modelType)
+	}
+	return k.present(model)
+}
 
 // searchable reports whether a search or orderBy identifier names one of the
 // Kind's searchable fields. The field name is compared case-insensitively. It

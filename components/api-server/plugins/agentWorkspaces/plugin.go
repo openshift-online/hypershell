@@ -127,7 +127,7 @@ func init() {
 
 	// Search and orderBy accept only the columns that the REST representation
 	// returns (STD-API-04).
-	if err := extsearch.RegisterKind(func(m *AgentWorkspace) interface{} { return PresentAgentWorkspace(m) },
+	if err := extsearch.RegisterKind(func(m *AgentWorkspace) (interface{}, error) { return PresentAgentWorkspace(m), nil },
 		"id", "created_at", "updated_at", "agent_runtime_id", "gateway_id", "name",
 		"status",
 	); err != nil {

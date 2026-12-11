@@ -33,8 +33,8 @@ type unregisteredExtModel struct {
 
 func (unregisteredExtModel) TableName() string { return "repositories" }
 
-func presentExtModel(m *extModel) interface{} {
-	return map[string]interface{}{"id": m.ID, "name": m.Name, "subject": map[string]interface{}{"ref": m.SubjectRef}}
+func presentExtModel(m *extModel) (interface{}, error) {
+	return map[string]interface{}{"id": m.ID, "name": m.Name, "subject": map[string]interface{}{"ref": m.SubjectRef}}, nil
 }
 
 // extModelRegistrationErr is checked by TestExtModelRegistration.
@@ -214,7 +214,7 @@ func TestRegisterKindRefusesInvalidFields(t *testing.T) {
 		api.Meta
 		Name string `json:"name"`
 	}
-	present := func(m *badModel) interface{} { return m.Name }
+	present := func(m *badModel) (interface{}, error) { return m.Name, nil }
 	for _, fields := range [][]string{{"name", "not_a_column"}, {"Name"}, {"name;"}} {
 		if err := RegisterKind(present, fields...); err == nil {
 			t.Fatalf("RegisterKind(%v) should fail", fields)
@@ -223,6 +223,42 @@ func TestRegisterKindRefusesInvalidFields(t *testing.T) {
 		if !ok || len(k.Fields()) != 0 {
 			t.Fatalf("an invalid registration must fail closed with no fields, got %v", k.Fields())
 		}
+	}
+}
+
+// TestKindPresentReturnsPresenterErrors: Present passes on the presenter's
+// error (for example a stored JSON column that does not parse) and refuses a
+// model of the wrong type or a Kind with no presenter, so the conformance
+// probe never compares a failed rendering.
+func TestKindPresentReturnsPresenterErrors(t *testing.T) {
+	type failingModel struct {
+		api.Meta
+		Name string `json:"name"`
+	}
+	presentErr := errors.GeneralError("unable to present")
+	if err := RegisterKind(func(m *failingModel) (interface{}, error) {
+		if m.Name == "bad" {
+			return nil, presentErr
+		}
+		return m.Name, nil
+	}, "name"); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	k, ok := kindOf(reflect.TypeOf(failingModel{}))
+	if !ok {
+		t.Fatal("failingModel is not registered")
+	}
+	if got, err := k.Present(&failingModel{Name: "ok"}); err != nil || got != "ok" {
+		t.Fatalf("Present(ok) = %v, %v", got, err)
+	}
+	if _, err := k.Present(&failingModel{Name: "bad"}); err == nil || !strings.Contains(err.Error(), "unable to present") {
+		t.Fatalf("Present must return the presenter error, got %v", err)
+	}
+	if _, err := k.Present(failingModel{}); err == nil {
+		t.Fatal("Present must refuse a model that is not a pointer to the Kind's model")
+	}
+	if _, err := (&Kind{modelType: reflect.TypeOf(failingModel{})}).Present(&failingModel{}); err == nil {
+		t.Fatal("Present must refuse a Kind with no presenter")
 	}
 }
 

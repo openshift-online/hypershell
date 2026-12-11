@@ -73,7 +73,7 @@ func init() {
 
 	// Search and orderBy accept only the columns that the REST representation
 	// returns (STD-API-04).
-	if err := extsearch.RegisterKind(func(m *WorkspaceMembership) interface{} { return PresentWorkspaceMembership(m) },
+	if err := extsearch.RegisterKind(func(m *WorkspaceMembership) (interface{}, error) { return PresentWorkspaceMembership(m), nil },
 		"id", "created_at", "updated_at", "name", "workspace_id", "subject",
 		"role",
 	); err != nil {

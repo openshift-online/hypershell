@@ -184,7 +184,9 @@ func init() {
 	// Search and orderBy accept only the columns that the REST representation
 	// returns (STD-API-04).
 	// The stored status column is not searchable: the REST status is computed.
-	if err := extsearch.RegisterKind(func(m *PlatformGatewayPolicy) interface{} { return PresentPolicy(m, policyView{includeTarget: true}) },
+	if err := extsearch.RegisterKind(func(m *PlatformGatewayPolicy) (interface{}, error) {
+		return PresentPolicy(m, policyView{includeTarget: true}), nil
+	},
 		"id", "created_at", "updated_at", "name", "description", "target",
 		"enforcement_mode", "user_message", "documentation_url", "cedar",
 		"built_in",

@@ -302,7 +302,11 @@ func representationReturns(k *extsearch.Kind, sch *schema.Schema, col string) (b
 				return "", err
 			}
 		}
-		out, err := json.Marshal(k.Present(m.Interface()))
+		presented, err := k.Present(m.Interface())
+		if err != nil {
+			return "", err
+		}
+		out, err := json.Marshal(presented)
 		return string(out), err
 	}
 	a, err := render(1)
@@ -321,6 +325,11 @@ func representationReturns(k *extsearch.Kind, sch *schema.Schema, col string) (b
 // 1, variant 2) so the probe reaches the decoded fields.
 var jsonDocumentProbes = map[string][3]string{
 	"platform_gateway_policies.target": {`{"all":true}`, `{"gateway_ids":["g1"]}`, `{"gateway_ids":["g2"],"exclude":["g3"]}`},
+	"ci_providers.conditions": {
+		`[]`,
+		`[{"type":"BrokerOnlyExchange","status":"True","reason":"probe-1","message":"m1","last_transition_time":"2024-01-02T03:04:05Z"}]`,
+		`[{"type":"BrokerOnlyExchange","status":"False","reason":"probe-2","message":"m2","last_transition_time":"2024-01-02T04:04:05Z"}]`,
+	},
 }
 
 var probeTime = time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)

@@ -73,7 +73,7 @@ func init() {
 
 	// Search and orderBy accept only the columns that the REST representation
 	// returns (STD-API-04).
-	if err := extsearch.RegisterKind(func(m *CITrust) interface{} { return PresentCITrust(m) },
+	if err := extsearch.RegisterKind(func(m *CITrust) (interface{}, error) { return PresentCITrust(m), nil },
 		"id", "created_at", "updated_at", "name", "ci_provider_id", "gateway_id",
 		"subject_repository", "subject_project_path", "subject_ref",
 		"subject_environment", "subject_ref_protected", "subject_workflow_ref",

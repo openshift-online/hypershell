@@ -73,7 +73,7 @@ func init() {
 
 	// Search and orderBy accept only the columns that the REST representation
 	// returns (STD-API-04).
-	if err := extsearch.RegisterKind(func(m *SandboxTemplate) interface{} { return PresentSandboxTemplate(m) },
+	if err := extsearch.RegisterKind(func(m *SandboxTemplate) (interface{}, error) { return PresentSandboxTemplate(m), nil },
 		"id", "created_at", "updated_at", "name", "image", "name_prefix", "policy",
 		"repository_id", "status",
 	); err != nil {
