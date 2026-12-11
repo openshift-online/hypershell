@@ -217,6 +217,11 @@ facts rather than the active pin:
   pinned v0.1.8. The bare-digits grep flags them. (Noted on the
   v0.1.11-rhaiv.0 bump.)
 
+- `.fullsend/agents/update-openshell.md`. It inlines this file, so every
+  version the Learnings log names shows up in the old-version greps. Do not
+  edit it by hand; run `make sync-inlined-skill` after editing this file
+  (`make check` fails on drift). (Noted on the v0.1.11-rhaiv.2 bump.)
+
 If unsure whether an occurrence is a pin or a fixture, treat it as a pin and note
 the ambiguity in the [Learnings log](#learnings-log).
 
@@ -697,6 +702,39 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.11-rhaiv.2 + console v0.1.6 (2026-12-09, v0.1.11-rhaiv.1 ->
+  v0.1.11-rhaiv.2, interactive run with an explicit target):** Mechanical bump,
+  no code change. 9 commits, same NVIDIA base. `go build/vet/test` and
+  `make check` pass.
+  - **Target held back on purpose.** `v0.1.12-rhaiv.0` was tagged the same day,
+    with all four images on Quay. This run pinned rhaiv.2 to keep the bump small
+    and to try `test-openshell-upgrade` on it. v0.1.12-rhaiv.0 carries
+    upstream #6183 (route reports replace serving leases; upgrade gateway and
+    supervisor together; rollback limits), so it gets its own PR.
+  - **NVIDIA release notes overstate a midstream bump.** The midstream merges
+    upstream `main` continuously, so a feature listed in NVIDIA's v0.1.12 notes
+    can already be in a v0.1.11 rhaiv tag. Here #5489 (`gateway.d/` drop-ins),
+    #4964 (discovery certificates) and #4963 (service auth) were already in
+    rhaiv.2; only #6183 was new in v0.1.12-rhaiv.0. Before calling a release
+    note new, check that its PR is not in the current tag:
+    `git log --oneline <CURRENT_TAG> | grep '(#<PR>)'` in the scratch clone.
+  - **No contract surface touched.** The proto, `deploy/helm`, migrations and
+    `routes.rs` diffs are empty, and the vendored chart came out byte-identical.
+    All three `charts/patches/` applied. `OPENSHELL_SANDBOX_IMAGE` unchanged.
+  - **Supervisor egress path changed (watch, not a decision).** Upstream #5534
+    adds the policy generation to allow and deny decisions
+    (`firewall_rule.version`, `active_generation` on policy-load events) and
+    reworks `proxy.rs` and `l7/relay.rs` (about 550 lines). No netns, nftables,
+    landlock or seccomp change, so the kernel-5.14 egress risk of v0.1.10 is not
+    in this range. Egress is still the check to watch in the live upgrade test.
+    Upstream #6201 fixes a retry that started too close to its deadline.
+  - **Console v0.1.5 -> v0.1.6** (line 0.1, tested on gateway 0.1.9, SDK
+    v0.1.9). It adds suspend and resume, and fixes the profile form. No proto
+    line was removed between NVIDIA v0.1.9 and the target, and the env contract
+    changed in docs only. Step 3b caught it although triage found nothing.
+  - **Footprint.** No new pin locations. The inlined agent copy of this skill
+    shows up in the old-version grep; added it to the "do not change" list.
 
 - **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
   no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.
