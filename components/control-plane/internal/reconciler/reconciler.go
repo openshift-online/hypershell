@@ -350,6 +350,43 @@ func NewGatewayReconciler(
 	}, nil
 }
 
+// gatewayReconcileFailure classifies a failed gateway provisioning pass
+// (an error from gateway.ReconcileGateway) into the convergence action the
+// Handle path takes: the metric outcome/reason for the pass, and the gateway
+// phase. The classification is a dedicated seam so the phase contract is
+// unit-tested: an in-flight dedicated-certificate issuance is retryable and
+// must leave the gateway at its current (Provisioning) phase
+// (OSG-ROUT-12.08), while invalid configuration and every other failure
+// record phase Failed.
+type gatewayReconcileFailure int
+
+const (
+	// reconcileFailureGeneric records phase Failed (with the unknown metric
+	// reason) and returns the error for the reconcile retry loop.
+	reconcileFailureGeneric gatewayReconcileFailure = iota
+	// reconcileFailureInvalidConfig records phase Failed with the validation
+	// error as the health reason and the invalid_config metric reason.
+	reconcileFailureInvalidConfig
+	// reconcileFailureCertificateIssuing keeps the gateway's current
+	// (Provisioning) phase and returns a retryable-dependency outcome, so the
+	// reconcile retry loop re-enters the pass while cert-manager issues the
+	// dedicated certificate (OSG-ROUT-12.08).
+	reconcileFailureCertificateIssuing
+)
+
+// classifyGatewayReconcileFailure maps a gateway.ReconcileGateway error to
+// the handler's convergence action.
+func classifyGatewayReconcileFailure(err error) gatewayReconcileFailure {
+	var renderErr *gateway.ConfigValidationError
+	if errors.As(err, &renderErr) {
+		return reconcileFailureInvalidConfig
+	}
+	if gateway.IsExternalCertificateIssuing(err) {
+		return reconcileFailureCertificateIssuing
+	}
+	return reconcileFailureGeneric
+}
+
 func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.Gateway]) error {
 	r.mu.Lock()
 	if _, ok := r.active[event.ResourceID]; ok {
@@ -867,16 +904,33 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 	r.updateGatewayPhase(ctx, event.ResourceID, string(gatewayhealth.PhaseProvisioning))
 
 	if err := gateway.ReconcileGateway(ctx, r.dynamicClient, r.clientset, r.helmClient, nsConfig, opts); err != nil {
-		var renderErr *gateway.ConfigValidationError
-		if errors.As(err, &renderErr) {
-			failReason := fmt.Sprintf("generated configuration validation failed: %v", renderErr.Err)
-			r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseFailed), failReason)
-			slog.ErrorContext(ctx, "Gateway generated configuration invalid", "gateway_name", gw.Name, "namespace", namespace, "error", renderErr.Err)
+		switch failure := classifyGatewayReconcileFailure(err); failure {
+		case reconcileFailureInvalidConfig:
+			var renderErr *gateway.ConfigValidationError
+			if errors.As(err, &renderErr) { // the classifier guarantees this
+				failReason := fmt.Sprintf("generated configuration validation failed: %v", renderErr.Err)
+				r.updateGatewayHealth(ctx, event.ResourceID, string(gatewayhealth.PhaseFailed), failReason)
+				slog.ErrorContext(ctx, "Gateway generated configuration invalid", "gateway_name", gw.Name, "namespace", namespace, "error", renderErr.Err)
+			}
 			outcome = cpotel.OutcomeFailed
 			reason = cpotel.ReasonInvalidConfig
-		} else if r.updateGatewayPhase(ctx, event.ResourceID, string(gatewayhealth.PhaseFailed)) {
-			outcome = cpotel.OutcomeFailed
-			reason = cpotel.ReasonUnknown
+		case reconcileFailureCertificateIssuing:
+			// The dedicated-route certificate is still being issued by
+			// cert-manager (OSG-ROUT-12.08): a normal multi-minute DNS-01
+			// issuance, not a failure. The pass already reported GatewayDeployed
+			// InProgress; keep the gateway at its current Provisioning phase and
+			// treat the pass as retryable so the reconcile retry loop re-enters it
+			// until the Secret appears or the issuance window closes.
+			slog.InfoContext(ctx, "Gateway certificate issuance in progress; requeueing", "gateway_name", gw.Name, "namespace", namespace)
+			outcome = cpotel.OutcomeRetryable
+			reason = cpotel.ReasonDependencyNotReady
+			reconcileErr = fmt.Errorf("reconcile gateway %s: %w", gw.Name, err)
+			return watcher.WithRetryableReason(watcher.PreservePayloadForRetry(reconcileErr), reason)
+		default: // reconcileFailureGeneric
+			if r.updateGatewayPhase(ctx, event.ResourceID, string(gatewayhealth.PhaseFailed)) {
+				outcome = cpotel.OutcomeFailed
+				reason = cpotel.ReasonUnknown
+			}
 		}
 		reconcileErr = fmt.Errorf("reconcile gateway %s: %w", gw.Name, err)
 		return reconcileErr
