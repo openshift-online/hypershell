@@ -501,52 +501,39 @@ type contentSource struct {
 // heldSource selects the content of a pass with no report of the same pass:
 // the verified_commit_sha for verified_commit, the legacy subtree for legacy
 // (and for an API server that predates verification). For a refused import it
-// selects the content that the PlatformServiceAccount reports are taken from:
-// the verified_commit_sha by forge repository ID when there is one, else the
-// legacy subtree of a Repository with no recorded forge identity.
+// selects the content that the PlatformServiceAccount reports are taken from
+// (PLAT-PSA-27, refusal 5), and never a commit that no report verified
+// (CTRL-CORE-06, step 2): the verified_commit_sha by forge repository ID when
+// there is one, else the legacy subtree unless the import_source is
+// verified_commit. A refused import writes nothing in any case.
 func (r *RepositoryReconciler) heldSource(repo *pb.Repository) contentSource {
 	verifiedAt := contentSource{atCommit: true, forgeID: repo.GetForgeRepositoryId(),
 		commit: repo.GetVerifiedCommitSha(), forgeBranch: repo.GetForgeDefaultBranch()}
 	hasVerified := r.forge != nil && verifiedAt.forgeID != "" && commitSHAPattern.MatchString(verifiedAt.commit)
 	switch {
-	case importRefused(repo):
-		if hasVerified {
-			return verifiedAt
-		}
-		if repo.GetForgeRepositoryId() == "" {
-			return contentSource{}
-		}
-		return contentSource{none: true}
-	case repo.GetImportSource() == importSourceVerifiedCommit:
-		if !hasVerified {
-			return contentSource{none: true}
-		}
+	case hasVerified && (importRefused(repo) || repo.GetImportSource() == importSourceVerifiedCommit):
 		return verifiedAt
+	case repo.GetImportSource() == importSourceVerifiedCommit:
+		return contentSource{none: true}
 	}
 	return contentSource{}
 }
 
 // reportedSource selects the content of a pass whose report the API server
 // accepted, from the Repository of its response: the reported commit when the
-// response shows the Repository Verified at it, the legacy subtree when the
-// response says legacy, and otherwise (a refused import) the reported commit,
-// only to evaluate the PlatformServiceAccount reports.
+// response shows the Repository Verified at it and allows the import, the
+// legacy subtree when the response says legacy, and otherwise what heldSource
+// selects for the response, so a refused import never reads the reported
+// commit that no report verified.
 func (r *RepositoryReconciler) reportedSource(cur *pb.Repository, res verificationResult) contentSource {
-	reported := contentSource{atCommit: true, forgeID: res.forgeID, commit: res.commit, forgeBranch: res.forgeBranch}
-	hasCommit := res.forgeID != "" && commitSHAPattern.MatchString(res.commit)
-	switch {
-	case importRefused(cur):
-		if hasCommit {
-			return reported
-		}
-		return contentSource{none: true}
-	case cur.GetImportSource() == importSourceVerifiedCommit:
-		if hasCommit && cur.GetVerificationState() == verificationStateVerified && cur.GetVerifiedCommitSha() == res.commit {
-			return reported
+	if cur.GetImportSource() == importSourceVerifiedCommit && !importRefused(cur) {
+		if res.forgeID != "" && commitSHAPattern.MatchString(res.commit) &&
+			cur.GetVerificationState() == verificationStateVerified && cur.GetVerifiedCommitSha() == res.commit {
+			return contentSource{atCommit: true, forgeID: res.forgeID, commit: res.commit, forgeBranch: res.forgeBranch}
 		}
 		return contentSource{none: true}
 	}
-	return contentSource{}
+	return r.heldSource(cur)
 }
 
 // importContent reads the content that src selects, renders it, filters to the
