@@ -245,6 +245,13 @@ func WriteCITrustAdvisory(w io.Writer, body []byte, created bool, lookup ModeLoo
 	repository = registrationguidance.Plain(repository)
 	blocks := registrationguidance.Plain(strings.Join(trust.EnforceWouldBlock, ", "))
 	registered := registrationguidance.Plain(trust.RegisteredRepositoryID)
+	if contains(trust.EnforceWouldBlock, BlockNotRegistered) {
+		// A trust whose registered_repository_id names a deleted Repository
+		// reads as repository_not_registered and keeps the ID (PLAT-DATA-42).
+		// That registration no longer exists, so the steps register the
+		// repository again and do not name the stored ID.
+		registered = ""
+	}
 
 	mode := ""
 	switch {

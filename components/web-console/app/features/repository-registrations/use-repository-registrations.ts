@@ -131,11 +131,7 @@ export function useRepositoryRegistration(repositoryId: string) {
 }
 
 export type VerifyNowMessage =
-  | "accepted"
-  | "closed"
-  | "denied"
-  | "failed"
-  | "unavailable";
+  "accepted" | "closed" | "denied" | "failed" | "unavailable";
 
 export interface VerifyNowState {
   /** The last announced change of availability, for the live region. */

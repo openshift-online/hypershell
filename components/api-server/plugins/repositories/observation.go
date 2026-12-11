@@ -360,8 +360,6 @@ func firstQualifyingCandidate(candidates []PullRequestCandidate, instanceURL, fo
 	return PullRequestCandidate{}, false
 }
 
-// truncateRunes returns the first n Unicode characters of s, with the bytes
-// of s otherwise unchanged. An invalid UTF-8 byte counts as one character.
 // storableText is s as PostgreSQL text accepts it: each invalid UTF-8
 // sequence becomes U+FFFD and each NUL character is removed. A forge title
 // or author with such bytes would otherwise fail every report of the
@@ -371,6 +369,8 @@ func storableText(s string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 }
 
+// truncateRunes returns the first n Unicode characters of s, with the bytes
+// of s otherwise unchanged. An invalid UTF-8 byte counts as one character.
 func truncateRunes(s string, n int) string {
 	count := 0
 	for i := range s {

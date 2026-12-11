@@ -85,19 +85,22 @@ export function RepositoryPullRequestStatus({
       </FlexItem>
       <FlexItem>
         <Content component="p">
-          {intl.formatMessage(messages.pullRequestOpen, { number })}{" "}
-          {isHttpsUrl(pullRequest.url) ? (
-            <ExternalLink
-              ariaLabel={intl.formatMessage(messages.pullRequestLink, {
-                number,
-              })}
-              href={pullRequest.url}
-            >
-              {pullRequest.url}
-            </ExternalLink>
-          ) : (
-            pullRequest.url
-          )}
+          {intl.formatMessage(messages.pullRequestOpen, { number })}
+          <>
+            {" "}
+            {isHttpsUrl(pullRequest.url) ? (
+              <ExternalLink
+                ariaLabel={intl.formatMessage(messages.pullRequestLink, {
+                  number,
+                })}
+                href={pullRequest.url}
+              >
+                {pullRequest.url}
+              </ExternalLink>
+            ) : (
+              pullRequest.url
+            )}
+          </>
         </Content>
         <Content component="dl">
           <Content component="dt">

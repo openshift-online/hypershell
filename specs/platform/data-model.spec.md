@@ -2167,7 +2167,7 @@ or terminal control sequences (PLAT-DATA-45, "Pull request").
 - GIVEN the `Pending` `Repository` R1 with `forge_repository_id` `123`
 - WHEN the control plane reports `forge_full_name` `acme/app` and a qualifying candidate #42 whose title is 300 characters long and contains `<a href="https://evil.example">` and an ANSI escape sequence
 - THEN `pull_request.url` SHALL be `https://github.com/acme/app/pull/42`
-- AND `pull_request.title` SHALL be the first 256 characters of the title, stored as the plain text that the forge returned
+- AND `pull_request.title` SHALL be the first 256 characters of the title, stored as the plain text that the forge returned, with each NUL character removed and each invalid UTF-8 sequence replaced by U+FFFD
 - AND when a later report has the same candidate and the resulting state is `Verified`, `pull_request` SHALL be `null`
 
 #### Scenario: PLAT-DATA-40.11 -- The first qualifying candidate is shown

@@ -971,3 +971,40 @@ func TestCITrustUpdateNotRegisteredClaimsNoMode(t *testing.T) {
 		t.Errorf("requests = %+v, want a PATCH of the trust", *requests)
 	}
 }
+
+// A trust whose registered_repository_id names a deleted Repository reads as
+// repository_not_registered and keeps the ID (PLAT-DATA-42). That
+// registration can no longer be read or verified, so hsctl gives the steps to
+// register the repository and does not name the stored ID.
+// Verifies: CLI-RVER-03, CLI-RVER-03.04, PLAT-DATA-42
+func TestCITrustDeletedRegistrationIsNotNamed(t *testing.T) {
+	stored := strings.Replace(observeTrust, `"registered_repository_id":""`, `"registered_repository_id":"r-deleted"`, 1)
+	existing := `{"kind":"CITrustList","page":1,"size":1,"total":1,"items":[` + stored + `]}`
+	updated := strings.Replace(stored, `"role":"openshell-user"`, `"role":"openshell-admin"`, 1)
+	requests, mu := repoServer(t, "user-a", map[string]func(http.ResponseWriter){
+		"GET /api/hypershell/ext/ci_trusts":      respondJSON(http.StatusOK, existing),
+		"PATCH /api/hypershell/ext/ci_trusts/t1": respondJSON(http.StatusOK, updated),
+	})
+	path := writeFile(t, t.TempDir(), "trust.yaml", "apiVersion: hypershell.redhat.io/v1\nkind: CITrust\nmetadata:\n  name: app-ci\n"+
+		"spec:\n  ci_provider_id: p1\n  gateway_id: g1\n  role: openshell-admin\n  subject:\n    repository: acme/app\n")
+	_, stderr, err := runCaptured(t, "apply", "-f", path)
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, "repository_not_registered") {
+		t.Errorf("stderr does not name repository_not_registered:\n%s", stderr)
+	}
+	assertRegistrationSteps(t, stderr)
+	for _, notWant := range []string{"r-deleted", "not enforced", "The trust needs no change"} {
+		if strings.Contains(stderr, notWant) {
+			t.Errorf("stderr contains %q:\n%s", notWant, stderr)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, r := range *requests {
+		if r.method == http.MethodGet && strings.HasPrefix(r.path, "/api/hypershell/ext/repositories") {
+			t.Errorf("hsctl read a repository: %+v", r)
+		}
+	}
+}

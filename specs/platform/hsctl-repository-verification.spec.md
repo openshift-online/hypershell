@@ -222,6 +222,11 @@ refuses that create), or a `verification_mode` of `observe` read from the
 `registered_repository_id`. An update that keeps `repository_not_registered` succeeds in
 `enforce` too (PLAT-DATA-42.04), so for an update, or when the mode is not known, `hsctl`
 SHALL write a note that names the blocked values and the steps and claims neither mode.
+When `enforce_would_block` has `repository_not_registered`, the advisory or note SHALL
+give the steps to register the repository and SHALL NOT name the
+`registered_repository_id`: a trust whose stored registration was deleted keeps that ID
+and reads as `repository_not_registered` (PLAT-DATA-42), and that registration can no
+longer be read or verified.
 
 #### Scenario: CLI-RVER-03.01 -- A refused trust explains how to register and verify
 
@@ -245,6 +250,14 @@ SHALL write a note that names the blocked values and the steps and claims neithe
 - WHEN user-a runs `hsctl apply -f` with a manifest that changes only its `role`, and the API server returns the updated trust with `enforce_would_block` `[repository_not_registered]`
 - THEN standard error SHALL name `repository_not_registered` and give the steps
 - AND it SHALL NOT say that the rule is not enforced on this instance
+- AND the command SHALL exit `0`
+
+#### Scenario: CLI-RVER-03.04 -- A trust whose registration was deleted does not name it
+
+- GIVEN a `CITrust` whose `registered_repository_id` names the deleted `Repository` R1, so that it reads with `enforce_would_block` `[repository_not_registered]`
+- WHEN user-a runs `hsctl apply -f` with a manifest that changes only its `role`
+- THEN standard error SHALL name `repository_not_registered` and give the steps to register the repository
+- AND it SHALL NOT name R1, `hsctl get repository R1`, or `hsctl verify repository R1`
 - AND the command SHALL exit `0`
 
 ### Requirement: CLI-RVER-04 -- Verification State in the Repository List
