@@ -415,7 +415,8 @@ func main() {
 			// every full pass of the leader.
 			namespaceChecker := &psaidentity.NamespaceChecker{
 				Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace,
-				Observer: psaidentity.ProbeObserver{Logger: slog.Default(), Record: cpotel.RecordPSANamespaceDrift},
+				APIServerUser: cfg.PlatformServiceAccountAPIServerUser,
+				Observer:      psaidentity.ProbeObserver{Logger: slog.Default(), Record: cpotel.RecordPSANamespaceDrift},
 			}
 			identityReconciler := psaidentity.NewReconciler(identity, identityAPI, clientset,
 				cfg.PlatformServiceAccountResyncInterval, psaidentity.WithNamespaceCheck(namespaceChecker))

@@ -6,22 +6,24 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/kubernetes"
 )
 
-// Reasons of the namespace self-check (#1294 Decision 24). They come before
-// every per-account reason except NamespaceMissing in the IdentityReady table.
+// Reasons of the namespace self-check (#1294 Decision 24 and its amendment).
+// In the IdentityReady table they come after NotConfigured and
+// NamespaceUnavailable, and before every per-account reason.
 const (
 	ReasonRBACDrift               = "RBACDrift"
 	ReasonNamespaceHardeningDrift = "NamespaceHardeningDrift"
@@ -31,56 +33,114 @@ const (
 )
 
 // Names of the namespace hardening objects that the deployment configuration
-// provides (PLAT-PSA-29, "Deployment configuration").
+// provides (PLAT-PSA-29, "Deployment configuration"). The two
+// ValidatingAdmissionPolicy objects are cluster-scoped, and each has a
+// ValidatingAdmissionPolicyBinding of the same name.
 const (
 	ResourceQuotaName = "no-pods"
 	NetworkPolicyName = "default-deny"
+	// NoTokenSecretsPolicyName denies create and update of a Secret of type
+	// kubernetes.io/service-account-token in the account namespace.
+	NoTokenSecretsPolicyName = "hypershell-psa-no-token-secrets"
+	// RBACFromGitOpsPolicyName denies create, update, and delete of a Role or
+	// RoleBinding in the account namespace by anyone but the Argo CD
+	// application controller.
+	RBACFromGitOpsPolicyName = "hypershell-psa-rbac-from-gitops"
 )
+
+// AdmissionPolicyNames lists both admission policies, in check order.
+var AdmissionPolicyNames = []string{NoTokenSecretsPolicyName, RBACFromGitOpsPolicyName}
 
 // Check names of the hypershell_psa_namespace_drift{check} metric.
 const (
-	CheckSelfRules     = "self_rules"
-	CheckGroupAccess   = "group_access"
-	CheckResourceQuota = "resource_quota"
-	CheckNetworkPolicy = "network_policy"
+	CheckNamespace         = "namespace"
+	CheckSelfRules         = "self_rules"
+	CheckAPIServerRights   = "api_server_rights"
+	CheckGroupAccess       = "group_access"
+	CheckResourceQuota     = "resource_quota"
+	CheckNetworkPolicy     = "network_policy"
+	CheckAdmissionPolicies = "admission_policies"
 )
 
 // AllChecks lists every check, in evaluation order.
-var AllChecks = []string{CheckSelfRules, CheckGroupAccess, CheckResourceQuota, CheckNetworkPolicy}
-
-// requiredServiceAccountVerbs are exactly the rights the control plane needs on
-// serviceaccounts in the namespace.
-var requiredServiceAccountVerbs = []string{"create", "delete", "get", "list", "patch", "watch"}
-
-// forbiddenResources are resources on which the control plane must have no
-// right in the namespace, with their API group.
-var forbiddenResources = []struct{ group, resource string }{
-	{"", "serviceaccounts/token"},
-	{"", "secrets"},
-	{"", "pods"},
-	{"rbac.authorization.k8s.io", "roles"},
-	{"rbac.authorization.k8s.io", "rolebindings"},
+var AllChecks = []string{
+	CheckNamespace, CheckSelfRules, CheckAPIServerRights, CheckGroupAccess,
+	CheckResourceQuota, CheckNetworkPolicy, CheckAdmissionPolicies,
 }
 
-// broadGroups must not be able to mint tokens or write ServiceAccounts in the
+// right is one action on a resource in the namespace.
+type right struct {
+	verb, group, resource, subresource string
+	// name is the object name when only one object needs the right.
+	name string
+}
+
+func (r right) String() string {
+	resource := r.resource
+	if r.subresource != "" {
+		resource += "/" + r.subresource
+	}
+	if r.group != "" {
+		resource += "." + r.group
+	}
+	return r.verb + " " + resource
+}
+
+// requiredSelfRights are the rights the control plane needs in the namespace.
+// Its cluster-wide rights also cover the namespace; they are a documented
+// trust root, not drift (#1294 Decision 24 amendment, item 2).
+var requiredSelfRights = []right{
+	{verb: "get", resource: "serviceaccounts"},
+	{verb: "list", resource: "serviceaccounts"},
+	{verb: "watch", resource: "serviceaccounts"},
+	{verb: "create", resource: "serviceaccounts"},
+	{verb: "patch", resource: "serviceaccounts"},
+	{verb: "delete", resource: "serviceaccounts"},
+	{verb: "get", resource: "resourcequotas", name: ResourceQuotaName},
+	{verb: "get", group: "networking.k8s.io", resource: "networkpolicies", name: NetworkPolicyName},
+}
+
+// apiServerRequiredRights are the rights the API server (the token minter)
+// SHALL have in the namespace.
+var apiServerRequiredRights = []right{
+	{verb: "create", resource: "serviceaccounts", subresource: "token"},
+}
+
+// apiServerForbiddenRights are the rights the API server SHALL NOT have in the
 // namespace.
+var apiServerForbiddenRights = []right{
+	{verb: "create", resource: "pods"},
+	{verb: "create", resource: "secrets"},
+	{verb: "create", group: "rbac.authorization.k8s.io", resource: "roles"},
+	{verb: "create", group: "rbac.authorization.k8s.io", resource: "rolebindings"},
+	{verb: "get", resource: "secrets"},
+	{verb: "list", resource: "secrets"},
+	{verb: "update", resource: "serviceaccounts"},
+	{verb: "patch", resource: "serviceaccounts"},
+}
+
+// broadGroups must not be able to mint tokens, write ServiceAccounts, or create
+// Secrets in the namespace.
 var broadGroups = []string{"system:authenticated", "system:unauthenticated", "system:serviceaccounts"}
 
-// groupActions are the actions that no broad group may hold.
-var groupActions = []struct{ verb, resource, subresource string }{
-	{"create", "serviceaccounts", "token"},
-	{"create", "serviceaccounts", ""},
-	{"patch", "serviceaccounts", ""},
+// groupForbiddenRights are the rights that no broad group may hold.
+var groupForbiddenRights = []right{
+	{verb: "create", resource: "serviceaccounts", subresource: "token"},
+	{verb: "create", resource: "serviceaccounts"},
+	{verb: "patch", resource: "serviceaccounts"},
+	{verb: "create", resource: "secrets"},
 }
 
 // DriftResult is the outcome of one complete namespace self-check.
 type DriftResult struct {
-	// Reason is empty when every check passed, else ReasonRBACDrift or
-	// ReasonNamespaceHardeningDrift (RBAC drift wins when both hold).
+	// Reason is empty when every check passed, else
+	// ReasonNamespaceUnavailable, ReasonRBACDrift, or
+	// ReasonNamespaceHardeningDrift, in that order of precedence.
 	Reason string
 	// Message names each right or object that does not match.
 	Message string
-	// Drift has one entry per check: true when that check found drift.
+	// Drift has one entry per evaluated check: true when that check found
+	// drift.
 	Drift map[string]bool
 }
 
@@ -94,46 +154,70 @@ type DriftObserver interface {
 	NamespaceDrift(ctx context.Context, check string, drift bool, message string)
 }
 
-// NamespaceChecker runs the self-check of the account namespace: a
-// SelfSubjectRulesReview for the exact rights of the control plane,
-// SubjectAccessReviews for the broad groups, and a get of the quota and the
-// network policy (#1294 Decision 24, PLAT-PSA-29).
+// NamespaceChecker runs the self-check of the account namespace (#1294
+// Decision 24 and its amendment, PLAT-PSA-29). It compares what matters, not
+// exact sets:
+//
+//   - the namespace is available to the control plane;
+//   - the control plane has the rights it needs (SelfSubjectRulesReview);
+//   - the API server can mint tokens and has none of the forbidden rights
+//     (SubjectAccessReview);
+//   - no broad group can mint tokens, write ServiceAccounts, or create Secrets
+//     (SubjectAccessReview);
+//   - the quota, the network policy, and both admission policies with their
+//     bindings exist and hold.
 type NamespaceChecker struct {
 	Kube      kubernetes.Interface
 	Namespace string
-	Observer  DriftObserver
+	// APIServerUser is the Kubernetes user of the API server, the token
+	// minter: system:serviceaccount:<namespace>:<name>.
+	APIServerUser string
+	Observer      DriftObserver
 }
 
 // Check runs every check once. An error means at least one check could not be
 // evaluated (a failed read, STD-RCON-08): the caller keeps the last result. A
 // Forbidden answer is not an error: a right that the check needs and does not
-// have is drift, so the check fails closed.
+// have is drift, so the check fails closed. When the namespace is unavailable,
+// the other checks are not run: they would only repeat that fact.
 func (c *NamespaceChecker) Check(ctx context.Context) (DriftResult, error) {
 	result := DriftResult{Drift: map[string]bool{}}
-	var rbac, hardening []string
 	var errs []error
-	record := func(check string, problems []string, err error) {
+	record := func(check string, problems []string, err error) []string {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", check, err))
-			return
+			return nil
 		}
 		result.Drift[check] = len(problems) > 0
 		if c.Observer != nil {
 			c.Observer.NamespaceDrift(ctx, check, len(problems) > 0, strings.Join(problems, "; "))
 		}
+		return problems
 	}
+	namespace, unavailable, err := c.checkNamespace(ctx)
+	unavailableProblems := record(CheckNamespace, unavailable, err)
+	if err != nil {
+		return DriftResult{}, errors.Join(errs...)
+	}
+	if len(unavailableProblems) > 0 {
+		result.Reason = ReasonNamespaceUnavailable
+		result.Message = fmt.Sprintf("namespace %s is missing, or the control plane has no rights in it: %s",
+			c.Namespace, strings.Join(unavailableProblems, "; "))
+		return result, nil
+	}
+	var rbac, hardening []string
 	problems, err := c.checkSelfRules(ctx)
-	record(CheckSelfRules, problems, err)
-	rbac = append(rbac, problems...)
+	rbac = append(rbac, record(CheckSelfRules, problems, err)...)
+	problems, err = c.checkAPIServerRights(ctx)
+	rbac = append(rbac, record(CheckAPIServerRights, problems, err)...)
 	problems, err = c.checkGroups(ctx)
-	record(CheckGroupAccess, problems, err)
-	rbac = append(rbac, problems...)
+	rbac = append(rbac, record(CheckGroupAccess, problems, err)...)
 	problems, err = c.checkQuota(ctx)
-	record(CheckResourceQuota, problems, err)
-	hardening = append(hardening, problems...)
+	hardening = append(hardening, record(CheckResourceQuota, problems, err)...)
 	problems, err = c.checkNetworkPolicy(ctx)
-	record(CheckNetworkPolicy, problems, err)
-	hardening = append(hardening, problems...)
+	hardening = append(hardening, record(CheckNetworkPolicy, problems, err)...)
+	problems, err = c.checkAdmissionPolicies(ctx, namespace)
+	hardening = append(hardening, record(CheckAdmissionPolicies, problems, err)...)
 	if len(errs) > 0 {
 		return DriftResult{}, errors.Join(errs...)
 	}
@@ -148,9 +232,38 @@ func (c *NamespaceChecker) Check(ctx context.Context) (DriftResult, error) {
 	return result, nil
 }
 
-// checkSelfRules compares the control plane's own rights in the namespace with
-// the exact set: serviceaccounts get, list, watch, create, patch, delete, and no
-// right on serviceaccounts/token, secrets, pods, roles, rolebindings, or *.
+// checkNamespace reports the namespace unavailable when Kubernetes answers
+// NotFound or Forbidden for it. With only the namespace Role, a missing
+// namespace answers Forbidden, so both mean the same (#1294 Decision 24
+// amendment, item 4). It returns the namespace when the control plane can read
+// it, for the scope check of the admission policies.
+func (c *NamespaceChecker) checkNamespace(ctx context.Context) (*corev1.Namespace, []string, error) {
+	namespace, err := c.Kube.CoreV1().Namespaces().Get(ctx, c.Namespace, metav1.GetOptions{})
+	switch {
+	case err == nil:
+		return namespace, nil, nil
+	case apierrors.IsNotFound(err):
+		return nil, []string{"namespace " + c.Namespace + " does not exist"}, nil
+	case !apierrors.IsForbidden(err):
+		return nil, nil, fmt.Errorf("get namespace %s: %w", c.Namespace, err)
+	}
+	// The control plane may hold only the namespace Role. A list of the
+	// account ServiceAccounts then shows whether it has rights in the
+	// namespace.
+	_, err = c.Kube.CoreV1().ServiceAccounts(c.Namespace).List(ctx, metav1.ListOptions{Limit: 1})
+	switch {
+	case err == nil:
+		return nil, nil, nil
+	case apierrors.IsNotFound(err), apierrors.IsForbidden(err):
+		return nil, []string{"list serviceaccounts in " + c.Namespace + " is " + strings.ToLower(string(apierrors.ReasonForError(err)))}, nil
+	default:
+		return nil, nil, fmt.Errorf("list serviceaccounts in %s: %w", c.Namespace, err)
+	}
+}
+
+// checkSelfRules requires the rights the control plane needs in the namespace.
+// Extra rights are not drift: the control plane's cluster-wide rights are a
+// documented trust root.
 func (c *NamespaceChecker) checkSelfRules(ctx context.Context) ([]string, error) {
 	review, err := c.Kube.AuthorizationV1().SelfSubjectRulesReviews().Create(ctx, &authorizationv1.SelfSubjectRulesReview{
 		Spec: authorizationv1.SelfSubjectRulesReviewSpec{Namespace: c.Namespace},
@@ -164,97 +277,141 @@ func (c *NamespaceChecker) checkSelfRules(ctx context.Context) ([]string, error)
 	return EvaluateRules(review.Status), nil
 }
 
-// EvaluateRules returns one problem for each right in status that differs from
-// the exact set. An incomplete review cannot prove the exact set, so it fails
-// closed.
+// EvaluateRules returns one problem for each right that the control plane
+// needs and that status does not grant. A right the review does not show is
+// missing; when the review is incomplete, the problem says so, because the
+// right may exist in a rule the review could not evaluate.
 func EvaluateRules(status authorizationv1.SubjectRulesReviewStatus) []string {
-	var problems []string
+	var missing []string
+	for _, need := range requiredSelfRights {
+		if !slices.ContainsFunc(status.ResourceRules, func(rule authorizationv1.ResourceRule) bool { return ruleGrants(rule, need) }) {
+			missing = append(missing, need.String())
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	problems := []string{"the control plane is missing " + strings.Join(missing, ", ")}
 	if status.Incomplete {
 		problems = append(problems, "the rules review is incomplete: "+status.EvaluationError)
 	}
-	verbs := map[string]bool{}
-	forbidden := map[string]bool{}
-	for _, rule := range status.ResourceRules {
-		if slices.Contains(rule.Resources, "*") {
-			problems = append(problems, fmt.Sprintf("wildcard resource right %v on groups %v", rule.Verbs, rule.APIGroups))
-		}
-		// A "*" verb on serviceaccounts is reported as an extra verb below,
-		// and any verb on a forbidden resource as a right on it.
-		if ruleMatches(rule, "", "serviceaccounts") {
-			for _, verb := range rule.Verbs {
-				verbs[verb] = true
-			}
-		}
-		for _, f := range forbiddenResources {
-			if ruleMatches(rule, f.group, f.resource) {
-				forbidden[f.resource] = true
-			}
-		}
-	}
-	for _, f := range forbiddenResources {
-		if forbidden[f.resource] {
-			problems = append(problems, "right on "+f.resource)
-		}
-	}
-	var extra, missing []string
-	for verb := range verbs {
-		if !slices.Contains(requiredServiceAccountVerbs, verb) {
-			extra = append(extra, verb)
-		}
-	}
-	for _, verb := range requiredServiceAccountVerbs {
-		if !verbs[verb] && !verbs["*"] {
-			missing = append(missing, verb)
-		}
-	}
-	sort.Strings(extra)
-	if len(extra) > 0 {
-		problems = append(problems, "extra verbs on serviceaccounts: "+strings.Join(extra, ","))
-	}
-	if len(missing) > 0 {
-		problems = append(problems, "missing verbs on serviceaccounts: "+strings.Join(missing, ","))
-	}
-	return dedupe(problems)
+	return problems
 }
 
-// ruleMatches reports whether rule grants something on resource in group.
-func ruleMatches(rule authorizationv1.ResourceRule, group, resource string) bool {
-	groupOK := slices.Contains(rule.APIGroups, group) || slices.Contains(rule.APIGroups, "*")
+// ruleGrants reports whether rule grants need. A rule limited to resource
+// names grants need only when need names one of those objects.
+func ruleGrants(rule authorizationv1.ResourceRule, need right) bool {
+	if !slices.Contains(rule.Verbs, need.verb) && !slices.Contains(rule.Verbs, "*") {
+		return false
+	}
+	if !slices.Contains(rule.APIGroups, need.group) && !slices.Contains(rule.APIGroups, "*") {
+		return false
+	}
+	resource := need.resource
+	if need.subresource != "" {
+		resource += "/" + need.subresource
+	}
 	resourceOK := slices.Contains(rule.Resources, resource) || slices.Contains(rule.Resources, "*")
-	if !resourceOK && strings.Contains(resource, "/") {
-		// serviceaccounts/* also covers serviceaccounts/token.
-		parent := strings.SplitN(resource, "/", 2)[0]
-		resourceOK = slices.Contains(rule.Resources, parent+"/*")
+	if !resourceOK && need.subresource != "" {
+		resourceOK = slices.Contains(rule.Resources, need.resource+"/*")
 	}
-	return groupOK && resourceOK && len(rule.Verbs) > 0
+	if !resourceOK {
+		return false
+	}
+	if len(rule.ResourceNames) > 0 {
+		return need.name != "" && slices.Contains(rule.ResourceNames, need.name)
+	}
+	return true
 }
 
-// checkGroups runs one SubjectAccessReview per broad group and action. Any
-// allowed action is drift.
+// checkAPIServerRights runs one SubjectAccessReview per right of the API
+// server: it SHALL be able to mint tokens, and SHALL hold no forbidden right.
+func (c *NamespaceChecker) checkAPIServerRights(ctx context.Context) ([]string, error) {
+	groups, err := serviceAccountGroups(c.APIServerUser)
+	if err != nil {
+		return []string{err.Error()}, nil
+	}
+	var problems []string
+	for _, need := range apiServerRequiredRights {
+		allowed, err := c.access(ctx, c.APIServerUser, groups, need)
+		if err != nil {
+			return nil, err
+		}
+		if allowed == nil {
+			return []string{sarForbidden}, nil
+		}
+		if !*allowed {
+			problems = append(problems, fmt.Sprintf("the API server %s cannot %s", c.APIServerUser, need))
+		}
+	}
+	for _, forbidden := range apiServerForbiddenRights {
+		allowed, err := c.access(ctx, c.APIServerUser, groups, forbidden)
+		if err != nil {
+			return nil, err
+		}
+		if allowed == nil {
+			return []string{sarForbidden}, nil
+		}
+		if *allowed {
+			problems = append(problems, fmt.Sprintf("the API server %s can %s", c.APIServerUser, forbidden))
+		}
+	}
+	return problems, nil
+}
+
+// serviceAccountGroups returns the groups Kubernetes gives the ServiceAccount
+// user, so that a review also sees the rights granted to those groups.
+func serviceAccountGroups(user string) ([]string, error) {
+	parts := strings.Split(user, ":")
+	if len(parts) != 4 || parts[0] != "system" || parts[1] != "serviceaccount" || parts[2] == "" || parts[3] == "" {
+		return nil, fmt.Errorf("the API server user %q is not system:serviceaccount:<namespace>:<name>", user)
+	}
+	return []string{"system:serviceaccounts", "system:serviceaccounts:" + parts[2], "system:authenticated"}, nil
+}
+
+const sarForbidden = "SubjectAccessReview is forbidden: the control plane needs create on subjectaccessreviews"
+
+// access runs one SubjectAccessReview in the namespace. It returns nil when
+// the review itself is forbidden.
+func (c *NamespaceChecker) access(ctx context.Context, user string, groups []string, r right) (*bool, error) {
+	review, err := c.Kube.AuthorizationV1().SubjectAccessReviews().Create(ctx, &authorizationv1.SubjectAccessReview{
+		Spec: authorizationv1.SubjectAccessReviewSpec{
+			User:   user,
+			Groups: groups,
+			ResourceAttributes: &authorizationv1.ResourceAttributes{
+				Namespace: c.Namespace, Verb: r.verb, Group: r.group, Resource: r.resource, Subresource: r.subresource,
+			},
+		},
+	}, metav1.CreateOptions{})
+	if apierrors.IsForbidden(err) {
+		return nil, nil
+	}
+	if err != nil {
+		who := user
+		if who == "" {
+			who = strings.Join(groups, ",")
+		}
+		return nil, fmt.Errorf("SubjectAccessReview for %s %s: %w", who, r, err)
+	}
+	allowed := review.Status.Allowed
+	return &allowed, nil
+}
+
+// checkGroups runs one SubjectAccessReview per broad group and right. Any
+// allowed right is drift.
 func (c *NamespaceChecker) checkGroups(ctx context.Context) ([]string, error) {
 	var problems []string
 	for _, group := range broadGroups {
-		for _, action := range groupActions {
-			review, err := c.Kube.AuthorizationV1().SubjectAccessReviews().Create(ctx, &authorizationv1.SubjectAccessReview{
-				Spec: authorizationv1.SubjectAccessReviewSpec{
-					Groups: []string{group},
-					ResourceAttributes: &authorizationv1.ResourceAttributes{
-						Namespace: c.Namespace, Verb: action.verb, Resource: action.resource, Subresource: action.subresource,
-					},
-				},
-			}, metav1.CreateOptions{})
-			if apierrors.IsForbidden(err) {
-				return []string{"SubjectAccessReview is forbidden: the control plane needs create on subjectaccessreviews"}, nil
-			}
+		for _, forbidden := range groupForbiddenRights {
+			allowed, err := c.access(ctx, "", []string{group}, forbidden)
 			if err != nil {
-				return nil, fmt.Errorf("SubjectAccessReview for %s: %w", group, err)
+				return nil, err
 			}
-			if review.Status.Allowed {
-				resource := action.resource
-				if action.subresource != "" {
-					resource += "/" + action.subresource
-				}
-				problems = append(problems, fmt.Sprintf("group %s can %s %s", group, action.verb, resource))
+			if allowed == nil {
+				return []string{sarForbidden}, nil
+			}
+			if *allowed {
+				problems = append(problems, fmt.Sprintf("group %s can %s", group, forbidden))
 			}
 		}
 	}
@@ -264,13 +421,8 @@ func (c *NamespaceChecker) checkGroups(ctx context.Context) ([]string, error) {
 // checkQuota requires the ResourceQuota no-pods with a hard pods limit of 0.
 func (c *NamespaceChecker) checkQuota(ctx context.Context) ([]string, error) {
 	quota, err := c.Kube.CoreV1().ResourceQuotas(c.Namespace).Get(ctx, ResourceQuotaName, metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		return []string{"ResourceQuota " + ResourceQuotaName + " is missing"}, nil
-	case apierrors.IsForbidden(err):
-		return []string{"get ResourceQuota " + ResourceQuotaName + " is forbidden"}, nil
-	case err != nil:
-		return nil, fmt.Errorf("get ResourceQuota %s: %w", ResourceQuotaName, err)
+	if problems, err := readProblems("ResourceQuota "+ResourceQuotaName, err); problems != nil || err != nil {
+		return problems, err
 	}
 	pods, ok := quota.Spec.Hard[corev1.ResourcePods]
 	if !ok || pods.Cmp(resource.MustParse("0")) != 0 {
@@ -283,18 +435,88 @@ func (c *NamespaceChecker) checkQuota(ctx context.Context) ([]string, error) {
 // selector, the Ingress and Egress policy types, and no rule.
 func (c *NamespaceChecker) checkNetworkPolicy(ctx context.Context) ([]string, error) {
 	policy, err := c.Kube.NetworkingV1().NetworkPolicies(c.Namespace).Get(ctx, NetworkPolicyName, metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		return []string{"NetworkPolicy " + NetworkPolicyName + " is missing"}, nil
-	case apierrors.IsForbidden(err):
-		return []string{"get NetworkPolicy " + NetworkPolicyName + " is forbidden"}, nil
-	case err != nil:
-		return nil, fmt.Errorf("get NetworkPolicy %s: %w", NetworkPolicyName, err)
+	if problems, err := readProblems("NetworkPolicy "+NetworkPolicyName, err); problems != nil || err != nil {
+		return problems, err
 	}
 	if !DefaultDeny(policy) {
 		return []string{"NetworkPolicy " + NetworkPolicyName + " is not default deny"}, nil
 	}
 	return nil, nil
+}
+
+// checkAdmissionPolicies requires both ValidatingAdmissionPolicy objects and
+// their bindings: each policy fails closed, and each binding of the same name
+// binds that policy with the Deny action. When the control plane can read the
+// namespace, the policy and the binding SHALL also select it.
+func (c *NamespaceChecker) checkAdmissionPolicies(ctx context.Context, namespace *corev1.Namespace) ([]string, error) {
+	var problems []string
+	for _, name := range AdmissionPolicyNames {
+		policy, err := c.Kube.AdmissionregistrationV1().ValidatingAdmissionPolicies().Get(ctx, name, metav1.GetOptions{})
+		found, err := readProblems("ValidatingAdmissionPolicy "+name, err)
+		if err != nil {
+			return nil, err
+		}
+		if found != nil {
+			problems = append(problems, found...)
+		} else {
+			if policy.Spec.FailurePolicy != nil && *policy.Spec.FailurePolicy != admissionregistrationv1.Fail {
+				problems = append(problems, "ValidatingAdmissionPolicy "+name+" does not fail closed")
+			}
+			if !selectsNamespace(policy.Spec.MatchConstraints, namespace) {
+				problems = append(problems, "ValidatingAdmissionPolicy "+name+" does not select namespace "+c.Namespace)
+			}
+		}
+		binding, err := c.Kube.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Get(ctx, name, metav1.GetOptions{})
+		found, err = readProblems("ValidatingAdmissionPolicyBinding "+name, err)
+		if err != nil {
+			return nil, err
+		}
+		if found != nil {
+			problems = append(problems, found...)
+			continue
+		}
+		if binding.Spec.PolicyName != name {
+			problems = append(problems, "ValidatingAdmissionPolicyBinding "+name+" does not bind policy "+name)
+		}
+		if !slices.Contains(binding.Spec.ValidationActions, admissionregistrationv1.Deny) {
+			problems = append(problems, "ValidatingAdmissionPolicyBinding "+name+" does not deny")
+		}
+		if !selectsNamespace(binding.Spec.MatchResources, namespace) {
+			problems = append(problems, "ValidatingAdmissionPolicyBinding "+name+" does not select namespace "+c.Namespace)
+		}
+	}
+	return problems, nil
+}
+
+// selectsNamespace reports whether the namespace selector of match selects
+// namespace. Without a namespace object (the control plane cannot read it),
+// or without a selector, it reports true. An invalid selector selects
+// nothing.
+func selectsNamespace(match *admissionregistrationv1.MatchResources, namespace *corev1.Namespace) bool {
+	if namespace == nil || match == nil || match.NamespaceSelector == nil {
+		return true
+	}
+	selector, err := metav1.LabelSelectorAsSelector(match.NamespaceSelector)
+	if err != nil {
+		return false
+	}
+	return selector.Matches(labels.Set(namespace.Labels))
+}
+
+// readProblems maps the error of a get of a hardening object: NotFound and
+// Forbidden are drift (fail closed), another error is unknown. It returns nil
+// and nil when the get succeeded.
+func readProblems(object string, err error) ([]string, error) {
+	switch {
+	case err == nil:
+		return nil, nil
+	case apierrors.IsNotFound(err):
+		return []string{object + " is missing"}, nil
+	case apierrors.IsForbidden(err):
+		return []string{"get " + object + " is forbidden"}, nil
+	default:
+		return nil, fmt.Errorf("get %s: %w", object, err)
+	}
 }
 
 // DefaultDeny reports whether policy selects every pod and denies all ingress
@@ -308,18 +530,6 @@ func DefaultDeny(policy *networkingv1.NetworkPolicy) bool {
 	}
 	return slices.Contains(policy.Spec.PolicyTypes, networkingv1.PolicyTypeIngress) &&
 		slices.Contains(policy.Spec.PolicyTypes, networkingv1.PolicyTypeEgress)
-}
-
-func dedupe(in []string) []string {
-	seen := map[string]bool{}
-	out := in[:0]
-	for _, s := range in {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 // namespaceGuard holds the last complete self-check result. Before the first

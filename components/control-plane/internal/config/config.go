@@ -344,7 +344,17 @@ type Config struct {
 	// per-account identity reconciler, from 1m to 1h inclusive. Sourced from
 	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL.
 	PlatformServiceAccountResyncInterval time.Duration
+	// PlatformServiceAccountAPIServerUser is the Kubernetes user of the API
+	// server, the token minter whose rights in the account namespace the
+	// namespace self-check verifies (#1294 Decision 24 amendment). Sourced from
+	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER; the default is
+	// system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server.
+	PlatformServiceAccountAPIServerUser string
 }
+
+// DefaultAPIServerServiceAccountName is the API server ServiceAccount of the
+// base manifests (deploy/base/applications/api-server.yaml).
+const DefaultAPIServerServiceAccountName = "hypershell-api-server"
 
 // DefaultPlatformServiceAccountResyncInterval is the default full-pass interval
 // of the per-account identity reconciler (PLAT-PSA-29).
@@ -540,6 +550,29 @@ func loadPlatformServiceAccountIdentity(cfg *Config) error {
 			return fmt.Errorf("invalid HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL %q: must be from 1m to 1h inclusive", raw)
 		}
 		cfg.PlatformServiceAccountResyncInterval = parsed
+	}
+	cfg.PlatformServiceAccountAPIServerUser = "system:serviceaccount:" + cfg.Namespace + ":" + DefaultAPIServerServiceAccountName
+	if raw := strings.TrimSpace(os.Getenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER")); raw != "" {
+		if err := validateServiceAccountUser(raw); err != nil {
+			return fmt.Errorf("invalid HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER %q: %w", raw, err)
+		}
+		cfg.PlatformServiceAccountAPIServerUser = raw
+	}
+	return nil
+}
+
+// validateServiceAccountUser requires system:serviceaccount:<namespace>:<name>,
+// with a DNS-1123 label namespace and a DNS-1123 subdomain name.
+func validateServiceAccountUser(user string) error {
+	parts := strings.Split(user, ":")
+	if len(parts) != 4 || parts[0] != "system" || parts[1] != "serviceaccount" {
+		return fmt.Errorf("must be system:serviceaccount:<namespace>:<name>")
+	}
+	if problems := validation.IsDNS1123Label(parts[2]); len(problems) > 0 {
+		return fmt.Errorf("namespace must be a DNS-1123 label: %s", strings.Join(problems, "; "))
+	}
+	if problems := validation.IsDNS1123Subdomain(parts[3]); len(problems) > 0 {
+		return fmt.Errorf("name must be a DNS-1123 subdomain: %s", strings.Join(problems, "; "))
 	}
 	return nil
 }

@@ -11,7 +11,7 @@ import (
 // Condition reasons of IdentityReady, in the order of the PLAT-PSA-29 table.
 const (
 	ConditionType                 = "IdentityReady"
-	ReasonNamespaceMissing        = "NamespaceMissing"
+	ReasonNamespaceUnavailable    = "NamespaceUnavailable"
 	ReasonServiceAccountConflict  = "ServiceAccountConflict"
 	ReasonServiceAccountPending   = "ServiceAccountPending"
 	ReasonIdentityProviderMissing = "IdentityProviderMissing"
@@ -81,9 +81,9 @@ func (i *Identity) Ensure(ctx context.Context, account Account) (*serviceaccount
 		switch {
 		case errors.As(err, &conflict):
 			return nil, &StepError{Reason: ReasonServiceAccountConflict, Message: conflict.Error(), Err: err}
-		case errors.Is(err, ErrNamespaceMissing):
-			return nil, &StepError{Reason: ReasonNamespaceMissing,
-				Message: fmt.Sprintf("namespace %s does not exist", ns), Err: err}
+		case errors.Is(err, ErrNamespaceUnavailable):
+			return nil, &StepError{Reason: ReasonNamespaceUnavailable,
+				Message: fmt.Sprintf("namespace %s is missing, or the control plane has no rights in it", ns), Err: err}
 		case ctx.Err() != nil, errors.Is(err, ErrUnknown):
 			// A failed read leaves the state unknown, not pending.
 			return nil, &StepError{Message: "apply ServiceAccount " + ns + "/" + name, Err: errors.Join(ErrUnknown, err)}

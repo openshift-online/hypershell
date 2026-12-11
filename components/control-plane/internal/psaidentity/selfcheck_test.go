@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -28,17 +30,29 @@ type rbacState struct {
 	rules []authorizationv1.ResourceRule
 	// rulesErr fails the SelfSubjectRulesReview.
 	rulesErr error
-	// allowed holds "group verb resource[/sub]" entries a SubjectAccessReview allows.
+	// allowed holds "user-or-group verb resource[/sub]" entries a
+	// SubjectAccessReview allows. A review with a user is keyed by the user.
 	allowed map[string]bool
 	// sarErr fails every SubjectAccessReview.
 	sarErr error
 }
 
-func exactRules() []authorizationv1.ResourceRule {
+const testAPIServerUser = "system:serviceaccount:hypershell-system:hypershell-api-server"
+
+// neededRules are the rights the control plane needs in the namespace.
+func neededRules() []authorizationv1.ResourceRule {
 	return []authorizationv1.ResourceRule{
 		{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"get", "list", "watch", "create", "patch", "delete"}},
+		{APIGroups: []string{""}, Resources: []string{"resourcequotas"}, Verbs: []string{"get"}, ResourceNames: []string{ResourceQuotaName}},
+		{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"get"}},
 		{APIGroups: []string{"authorization.k8s.io"}, Resources: []string{"selfsubjectrulesreviews", "selfsubjectaccessreviews"}, Verbs: []string{"create"}},
 	}
+}
+
+// baseAllowed is a matching namespace: the API server can mint tokens, and
+// nothing else is allowed.
+func baseAllowed() map[string]bool {
+	return map[string]bool{testAPIServerUser + " create serviceaccounts/token": true}
 }
 
 func quota(pods string) *corev1.ResourceQuota {
@@ -49,6 +63,38 @@ func quota(pods string) *corev1.ResourceQuota {
 func denyAll() *networkingv1.NetworkPolicy {
 	return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: NetworkPolicyName, Namespace: testNamespace},
 		Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress}}}
+}
+
+func namespaceSelector() *admissionregistrationv1.MatchResources {
+	return &admissionregistrationv1.MatchResources{NamespaceSelector: &metav1.LabelSelector{
+		MatchLabels: map[string]string{"kubernetes.io/metadata.name": testNamespace}}}
+}
+
+func admissionPolicy(name string) *admissionregistrationv1.ValidatingAdmissionPolicy {
+	fail := admissionregistrationv1.Fail
+	return &admissionregistrationv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: admissionregistrationv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail, MatchConstraints: namespaceSelector()}}
+}
+
+func admissionBinding(name string) *admissionregistrationv1.ValidatingAdmissionPolicyBinding {
+	return &admissionregistrationv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: admissionregistrationv1.ValidatingAdmissionPolicyBindingSpec{PolicyName: name,
+			ValidationActions: []admissionregistrationv1.ValidationAction{admissionregistrationv1.Deny},
+			MatchResources:    namespaceSelector()}}
+}
+
+// hardeningObjects are the namespace and its hardening objects of a matching
+// namespace.
+func hardeningObjects() []runtime.Object {
+	objects := []runtime.Object{
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace,
+			Labels: map[string]string{"kubernetes.io/metadata.name": testNamespace}}},
+		quota("0"), denyAll(),
+	}
+	for _, name := range AdmissionPolicyNames {
+		objects = append(objects, admissionPolicy(name), admissionBinding(name))
+	}
+	return objects
 }
 
 // installRBAC answers the authorization reviews of kube from state.
@@ -74,11 +120,20 @@ func installRBAC(kube *fake.Clientset, state *rbacState) {
 		}
 		review := action.(k8stesting.CreateAction).GetObject().(*authorizationv1.SubjectAccessReview).DeepCopy()
 		attrs := review.Spec.ResourceAttributes
+		if attrs.Namespace != testNamespace {
+			return true, nil, errors.New("unexpected namespace " + attrs.Namespace)
+		}
 		res := attrs.Resource
 		if attrs.Subresource != "" {
 			res += "/" + attrs.Subresource
 		}
-		review.Status.Allowed = state.allowed[review.Spec.Groups[0]+" "+attrs.Verb+" "+res]
+		who := review.Spec.User
+		if who == "" {
+			who = review.Spec.Groups[0]
+		} else if !slices.Contains(review.Spec.Groups, "system:serviceaccounts") {
+			return true, nil, errors.New("a ServiceAccount review must carry the ServiceAccount groups")
+		}
+		review.Status.Allowed = state.allowed[who+" "+attrs.Verb+" "+res]
 		return true, review, nil
 	})
 }
@@ -109,53 +164,109 @@ func (o *recordingObserver) last() map[string]bool {
 	return out
 }
 
+func newChecker(kube *fake.Clientset, observer DriftObserver) *NamespaceChecker {
+	return &NamespaceChecker{Kube: kube, Namespace: testNamespace, APIServerUser: testAPIServerUser, Observer: observer}
+}
+
 func newCheckerFixture(t *testing.T) (*fake.Clientset, *rbacState, *NamespaceChecker, *recordingObserver) {
 	t.Helper()
-	kube := fake.NewClientset(
-		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}, quota("0"), denyAll())
-	state := &rbacState{rules: exactRules(), allowed: map[string]bool{}}
+	kube := fake.NewClientset(hardeningObjects()...)
+	state := &rbacState{rules: neededRules(), allowed: baseAllowed()}
 	installRBAC(kube, state)
 	observer := &recordingObserver{}
-	return kube, state, &NamespaceChecker{Kube: kube, Namespace: testNamespace, Observer: observer}, observer
+	return kube, state, newChecker(kube, observer), observer
 }
 
 var forbiddenErr = apierrors.NewForbidden(schema.GroupResource{Group: "authorization.k8s.io", Resource: "subjectaccessreviews"}, "", errors.New("denied"))
+
+// allow returns a drift step that allows one SubjectAccessReview entry, and
+// its restore step.
+func allow(entry string) (func(*testing.T, *fake.Clientset, *rbacState), func(*testing.T, *fake.Clientset, *rbacState)) {
+	return func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed[entry] = true },
+		func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = baseAllowed() }
+}
+
+// replace returns a drift step that replaces one cluster-scoped admission
+// object, and the restore step that puts the matching object back.
+func replaceAdmission(drifted, matching runtime.Object) (func(*testing.T, *fake.Clientset, *rbacState), func(*testing.T, *fake.Clientset, *rbacState)) {
+	put := func(obj runtime.Object) func(*testing.T, *fake.Clientset, *rbacState) {
+		return func(t *testing.T, kube *fake.Clientset, _ *rbacState) {
+			ctx := context.Background()
+			var err error
+			switch o := obj.(type) {
+			case *admissionregistrationv1.ValidatingAdmissionPolicy:
+				_, err = kube.AdmissionregistrationV1().ValidatingAdmissionPolicies().Update(ctx, o, metav1.UpdateOptions{})
+			case *admissionregistrationv1.ValidatingAdmissionPolicyBinding:
+				_, err = kube.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Update(ctx, o, metav1.UpdateOptions{})
+			}
+			must(t, err)
+		}
+	}
+	return put(drifted), put(matching)
+}
 
 // Each drift fails closed with its reason and recovers when the namespace
 // matches again.
 // Verifies: PLAT-PSA-29.19
 func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
-	cases := []struct {
+	type step = func(t *testing.T, kube *fake.Clientset, s *rbacState)
+	type driftCase struct {
 		name      string
 		check     string
 		reason    string
 		detail    string
-		drift     func(t *testing.T, kube *fake.Clientset, s *rbacState)
-		restore   func(t *testing.T, kube *fake.Clientset, s *rbacState)
+		drift     step
+		restore   step
 		ruleDrift []authorizationv1.ResourceRule
-	}{
-		{name: "extra verb", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "extra verbs on serviceaccounts: update",
-			ruleDrift: append(exactRules(), authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"update"}})},
-		{name: "missing verb", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "missing verbs on serviceaccounts: delete",
-			ruleDrift: []authorizationv1.ResourceRule{{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"get", "list", "watch", "create", "patch"}}}},
-		{name: "token right", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "right on serviceaccounts/token",
-			ruleDrift: append(exactRules(), authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"}, Verbs: []string{"create"}, ResourceNames: []string{"other"}})},
-		{name: "secrets right", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "right on secrets",
-			ruleDrift: append(exactRules(), authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}})},
-		{name: "rolebindings right", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "right on rolebindings",
-			ruleDrift: append(exactRules(), authorizationv1.ResourceRule{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"rolebindings"}, Verbs: []string{"create"}})},
-		{name: "wildcard resource", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "wildcard resource right",
-			ruleDrift: append(exactRules(), authorizationv1.ResourceRule{APIGroups: []string{"*"}, Resources: []string{"*"}, Verbs: []string{"get"}})},
-		{name: "broad group can mint tokens", check: CheckGroupAccess, reason: ReasonRBACDrift, detail: "group system:authenticated can create serviceaccounts/token",
-			drift: func(_ *testing.T, _ *fake.Clientset, s *rbacState) {
-				s.allowed["system:authenticated create serviceaccounts/token"] = true
-			},
-			restore: func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = map[string]bool{} }},
-		{name: "broad group can patch accounts", check: CheckGroupAccess, reason: ReasonRBACDrift, detail: "group system:serviceaccounts can patch serviceaccounts",
-			drift: func(_ *testing.T, _ *fake.Clientset, s *rbacState) {
-				s.allowed["system:serviceaccounts patch serviceaccounts"] = true
-			},
-			restore: func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = map[string]bool{} }},
+	}
+	withAllow := func(name, check, detail, entry string) driftCase {
+		d, r := allow(entry)
+		return driftCase{name: name, check: check, reason: ReasonRBACDrift, detail: detail, drift: d, restore: r}
+	}
+	withAdmission := func(name, detail string, drifted, matching runtime.Object) driftCase {
+		d, r := replaceAdmission(drifted, matching)
+		return driftCase{name: name, check: CheckAdmissionPolicies, reason: ReasonNamespaceHardeningDrift, detail: detail, drift: d, restore: r}
+	}
+	auditOnly := admissionBinding(NoTokenSecretsPolicyName)
+	auditOnly.Spec.ValidationActions = []admissionregistrationv1.ValidationAction{admissionregistrationv1.Audit}
+	otherPolicy := admissionBinding(RBACFromGitOpsPolicyName)
+	otherPolicy.Spec.PolicyName = NoTokenSecretsPolicyName
+	otherNamespace := admissionBinding(NoTokenSecretsPolicyName)
+	otherNamespace.Spec.MatchResources.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] = "elsewhere"
+	ignore := admissionregistrationv1.Ignore
+	failOpen := admissionPolicy(RBACFromGitOpsPolicyName)
+	failOpen.Spec.FailurePolicy = &ignore
+	cases := []driftCase{
+		{name: "missing verb", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "the control plane is missing delete serviceaccounts",
+			ruleDrift: []authorizationv1.ResourceRule{
+				{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"get", "list", "watch", "create", "patch"}},
+				neededRules()[1], neededRules()[2]}},
+		{name: "missing quota right", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "get resourcequotas",
+			ruleDrift: []authorizationv1.ResourceRule{neededRules()[0], neededRules()[2]}},
+		{name: "quota right for another object", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "get resourcequotas",
+			ruleDrift: []authorizationv1.ResourceRule{neededRules()[0], neededRules()[2],
+				{APIGroups: []string{""}, Resources: []string{"resourcequotas"}, Verbs: []string{"get"}, ResourceNames: []string{"other"}}}},
+		{name: "missing network policy right", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "get networkpolicies.networking.k8s.io",
+			ruleDrift: []authorizationv1.ResourceRule{neededRules()[0], neededRules()[1]}},
+		{name: "rules review forbidden", check: CheckSelfRules, reason: ReasonRBACDrift, detail: "SelfSubjectRulesReview is forbidden",
+			drift:   func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.rulesErr = forbiddenErr },
+			restore: func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.rulesErr = nil }},
+		{name: "API server cannot mint tokens", check: CheckAPIServerRights, reason: ReasonRBACDrift,
+			detail:  "the API server " + testAPIServerUser + " cannot create serviceaccounts/token",
+			drift:   func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = map[string]bool{} },
+			restore: func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = baseAllowed() }},
+		withAllow("API server can create pods", CheckAPIServerRights, "can create pods", testAPIServerUser+" create pods"),
+		withAllow("API server can create secrets", CheckAPIServerRights, "can create secrets", testAPIServerUser+" create secrets"),
+		withAllow("API server can read secrets", CheckAPIServerRights, "can get secrets", testAPIServerUser+" get secrets"),
+		withAllow("API server can list secrets", CheckAPIServerRights, "can list secrets", testAPIServerUser+" list secrets"),
+		withAllow("API server can create roles", CheckAPIServerRights, "can create roles.rbac.authorization.k8s.io", testAPIServerUser+" create roles"),
+		withAllow("API server can create rolebindings", CheckAPIServerRights, "can create rolebindings.rbac.authorization.k8s.io", testAPIServerUser+" create rolebindings"),
+		withAllow("API server can update accounts", CheckAPIServerRights, "can update serviceaccounts", testAPIServerUser+" update serviceaccounts"),
+		withAllow("API server can patch accounts", CheckAPIServerRights, "can patch serviceaccounts", testAPIServerUser+" patch serviceaccounts"),
+		withAllow("broad group can mint tokens", CheckGroupAccess, "group system:authenticated can create serviceaccounts/token", "system:authenticated create serviceaccounts/token"),
+		withAllow("broad group can create accounts", CheckGroupAccess, "group system:unauthenticated can create serviceaccounts", "system:unauthenticated create serviceaccounts"),
+		withAllow("broad group can patch accounts", CheckGroupAccess, "group system:serviceaccounts can patch serviceaccounts", "system:serviceaccounts patch serviceaccounts"),
+		withAllow("broad group can create secrets", CheckGroupAccess, "group system:authenticated can create secrets", "system:authenticated create secrets"),
 		{name: "SubjectAccessReview forbidden", check: CheckGroupAccess, reason: ReasonRBACDrift, detail: "create on subjectaccessreviews",
 			drift:   func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.sarErr = forbiddenErr },
 			restore: func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.sarErr = nil }},
@@ -195,13 +306,35 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 				_, err := kube.NetworkingV1().NetworkPolicies(testNamespace).Update(context.Background(), denyAll(), metav1.UpdateOptions{})
 				must(t, err)
 			}},
+		{name: "missing admission policy", check: CheckAdmissionPolicies, reason: ReasonNamespaceHardeningDrift,
+			detail: "ValidatingAdmissionPolicy " + NoTokenSecretsPolicyName + " is missing",
+			drift: func(t *testing.T, kube *fake.Clientset, _ *rbacState) {
+				must(t, kube.AdmissionregistrationV1().ValidatingAdmissionPolicies().Delete(context.Background(), NoTokenSecretsPolicyName, metav1.DeleteOptions{}))
+			},
+			restore: func(t *testing.T, kube *fake.Clientset, _ *rbacState) {
+				_, err := kube.AdmissionregistrationV1().ValidatingAdmissionPolicies().Create(context.Background(), admissionPolicy(NoTokenSecretsPolicyName), metav1.CreateOptions{})
+				must(t, err)
+			}},
+		{name: "missing admission binding", check: CheckAdmissionPolicies, reason: ReasonNamespaceHardeningDrift,
+			detail: "ValidatingAdmissionPolicyBinding " + RBACFromGitOpsPolicyName + " is missing",
+			drift: func(t *testing.T, kube *fake.Clientset, _ *rbacState) {
+				must(t, kube.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Delete(context.Background(), RBACFromGitOpsPolicyName, metav1.DeleteOptions{}))
+			},
+			restore: func(t *testing.T, kube *fake.Clientset, _ *rbacState) {
+				_, err := kube.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Create(context.Background(), admissionBinding(RBACFromGitOpsPolicyName), metav1.CreateOptions{})
+				must(t, err)
+			}},
+		withAdmission("binding only audits", "does not deny", auditOnly, admissionBinding(NoTokenSecretsPolicyName)),
+		withAdmission("binding binds another policy", "does not bind policy "+RBACFromGitOpsPolicyName, otherPolicy, admissionBinding(RBACFromGitOpsPolicyName)),
+		withAdmission("binding selects another namespace", "does not select namespace "+testNamespace, otherNamespace, admissionBinding(NoTokenSecretsPolicyName)),
+		withAdmission("policy fails open", "does not fail closed", failOpen, admissionPolicy(RBACFromGitOpsPolicyName)),
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			kube, state, checker, observer := newCheckerFixture(t)
 			if tc.ruleDrift != nil {
 				state.rules = tc.ruleDrift
-				tc.restore = func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.rules = exactRules() }
+				tc.restore = func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.rules = neededRules() }
 			} else {
 				tc.drift(t, kube, state)
 			}
@@ -229,6 +362,65 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 	}
 }
 
+// The control plane's extra rights, including the cluster-wide rights of its
+// base ClusterRole, are a documented trust root and not drift.
+// Verifies: PLAT-PSA-29.19
+func TestNamespaceCheckIgnoresExtraControlPlaneRights(t *testing.T) {
+	_, state, checker, _ := newCheckerFixture(t)
+	state.rules = append(neededRules(),
+		authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"namespaces", "secrets", "serviceaccounts", "pods"}, Verbs: []string{"get", "list", "watch", "create", "update", "patch", "delete"}},
+		authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"}, Verbs: []string{"create"}, ResourceNames: []string{"hypershell-controller"}},
+		authorizationv1.ResourceRule{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles", "rolebindings"}, Verbs: []string{"*"}})
+	result, err := checker.Check(context.Background())
+	if err != nil || !result.OK() {
+		t.Fatalf("result = %+v %v, want no drift", result, err)
+	}
+}
+
+// NotFound and Forbidden on the namespace both report NamespaceUnavailable,
+// and the other checks are not run (#1294 Decision 24 amendment, item 4).
+// Verifies: PLAT-PSA-29.11
+func TestNamespaceCheckUnavailableNamespace(t *testing.T) {
+	notFound := func(t *testing.T, kube *fake.Clientset) {
+		must(t, kube.CoreV1().Namespaces().Delete(context.Background(), testNamespace, metav1.DeleteOptions{}))
+	}
+	forbidden := func(_ *testing.T, kube *fake.Clientset) {
+		deny := func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, testNamespace, errors.New("denied"))
+		}
+		kube.PrependReactor("get", "namespaces", deny)
+		kube.PrependReactor("list", "serviceaccounts", deny)
+	}
+	for name, makeUnavailable := range map[string]func(*testing.T, *fake.Clientset){"not found": notFound, "forbidden": forbidden} {
+		t.Run(name, func(t *testing.T) {
+			kube, _, checker, observer := newCheckerFixture(t)
+			makeUnavailable(t, kube)
+			result, err := checker.Check(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Reason != ReasonNamespaceUnavailable || !strings.Contains(result.Message, "missing, or the control plane has no rights in it") {
+				t.Fatalf("result = %+v, want NamespaceUnavailable", result)
+			}
+			if facts := observer.last(); len(facts) != 1 || !facts[CheckNamespace] {
+				t.Fatalf("facts = %v, want only the namespace fact", facts)
+			}
+		})
+	}
+	// A Forbidden namespace read with rights in the namespace (only the
+	// namespace Role) is available.
+	t.Run("namespace read forbidden, rights in it", func(t *testing.T) {
+		kube, _, checker, _ := newCheckerFixture(t)
+		kube.PrependReactor("get", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, testNamespace, errors.New("denied"))
+		})
+		result, err := checker.Check(context.Background())
+		if err != nil || !result.OK() {
+			t.Fatalf("result = %+v %v, want no drift", result, err)
+		}
+	})
+}
+
 // A failed review or read is unknown, not drift: Check returns an error and
 // the guard keeps the last result (STD-RCON-08).
 // Verifies: PLAT-PSA-29.19
@@ -254,15 +446,15 @@ func TestNamespaceCheckFailedReadKeepsLastResult(t *testing.T) {
 }
 
 // On drift every desired account reports IdentityReady=False with the drift
-// reason; after the namespace matches again the accounts report Ready.
+// reason and its client stays enabled; after the namespace matches again the accounts report Ready.
 // Before the first complete check no condition is written.
 // Verifies: PLAT-PSA-29.19
 func TestReconcilerReportsNamespaceDrift(t *testing.T) {
-	h := newHarness(t, true, []runtime.Object{quota("0"), denyAll()}, account(testID, 1), account("Second", 1))
-	state := &rbacState{rules: exactRules(), allowed: map[string]bool{}}
+	h := newHarness(t, false, hardeningObjects(), account(testID, 1), account("Second", 1))
+	state := &rbacState{rules: neededRules(), allowed: baseAllowed()}
 	installRBAC(h.kube, state)
 	observer := &recordingObserver{}
-	h.r.guard = &namespaceGuard{checker: &NamespaceChecker{Kube: h.kube, Namespace: testNamespace, Observer: observer}, logger: slog.Default()}
+	h.r.guard = &namespaceGuard{checker: newChecker(h.kube, observer), logger: slog.Default()}
 
 	state.rulesErr = errors.New("apiserver unavailable")
 	h.pass()
@@ -280,9 +472,14 @@ func TestReconcilerReportsNamespaceDrift(t *testing.T) {
 		if c := lastCondition(t, h.api, id); c.GetStatus() != "False" || c.GetReason() != ReasonRBACDrift {
 			t.Fatalf("%s condition = %s/%s, want False/RBACDrift", id, c.GetStatus(), c.GetReason())
 		}
+		// Drift only reports IdentityReady=False; it does not disable the
+		// client (#1294 Decision 24 amendment, item 3).
+		if c := h.kc.client(id); c == nil || !c.enabled {
+			t.Fatalf("%s client was disabled on drift", id)
+		}
 	}
 
-	state.allowed = map[string]bool{}
+	state.allowed = baseAllowed()
 	must(t, h.kube.NetworkingV1().NetworkPolicies(testNamespace).Delete(h.ctx, NetworkPolicyName, metav1.DeleteOptions{}))
 	h.pass()
 	if c := lastCondition(t, h.api, testID); c.GetReason() != ReasonNamespaceHardeningDrift {
@@ -317,30 +514,37 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// Wildcards and subresource wildcards count as the rights they cover.
+// Wildcards, subresource wildcards, and resource names count as the rights
+// they cover. Only missing rights are drift.
 func TestEvaluateRulesWildcards(t *testing.T) {
+	sa := authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"*"}}
 	cases := []struct {
 		name  string
 		rules []authorizationv1.ResourceRule
 		want  string
 	}{
-		{"wildcard verb on serviceaccounts", []authorizationv1.ResourceRule{{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"*"}}}, "extra verbs on serviceaccounts: *"},
-		{"subresource wildcard", append(exactRules(), authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts/*"}, Verbs: []string{"create"}}), "right on serviceaccounts/token"},
-		{"wildcard group on pods", append(exactRules(), authorizationv1.ResourceRule{APIGroups: []string{"*"}, Resources: []string{"pods"}, Verbs: []string{"list"}}), "right on pods"},
+		{"wildcard everything", []authorizationv1.ResourceRule{{APIGroups: []string{"*"}, Resources: []string{"*"}, Verbs: []string{"*"}}}, ""},
+		{"wildcard verb on serviceaccounts", []authorizationv1.ResourceRule{sa, neededRules()[1], neededRules()[2]}, ""},
+		{"wildcard verb, no quota", []authorizationv1.ResourceRule{sa, neededRules()[2]}, "get resourcequotas"},
+		{"subresource wildcard is not the parent", []authorizationv1.ResourceRule{
+			{APIGroups: []string{""}, Resources: []string{"serviceaccounts/*"}, Verbs: []string{"*"}}, neededRules()[1], neededRules()[2]}, "get serviceaccounts"},
+		{"network policy right in the core group", []authorizationv1.ResourceRule{neededRules()[0], neededRules()[1],
+			{APIGroups: []string{""}, Resources: []string{"networkpolicies"}, Verbs: []string{"get"}}}, "get networkpolicies.networking.k8s.io"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := strings.Join(EvaluateRules(authorizationv1.SubjectRulesReviewStatus{ResourceRules: tc.rules}), "; ")
-			if !strings.Contains(got, tc.want) {
+			if tc.want == "" && got != "" || !strings.Contains(got, tc.want) {
 				t.Fatalf("problems = %q, want %q", got, tc.want)
 			}
 		})
 	}
-	if got := EvaluateRules(authorizationv1.SubjectRulesReviewStatus{ResourceRules: exactRules()}); len(got) != 0 {
-		t.Fatalf("exact rules reported %v", got)
+	if got := EvaluateRules(authorizationv1.SubjectRulesReviewStatus{ResourceRules: neededRules(), Incomplete: true}); len(got) != 0 {
+		t.Fatalf("an incomplete review that grants every needed right reported %v", got)
 	}
-	if got := EvaluateRules(authorizationv1.SubjectRulesReviewStatus{ResourceRules: exactRules(), Incomplete: true}); len(got) == 0 {
-		t.Fatal("an incomplete review must fail closed")
+	got := EvaluateRules(authorizationv1.SubjectRulesReviewStatus{ResourceRules: neededRules()[:1], Incomplete: true})
+	if !strings.Contains(strings.Join(got, "; "), "incomplete") {
+		t.Fatalf("an incomplete review with missing rights must say so: %v", got)
 	}
 }
 
@@ -348,10 +552,10 @@ func TestEvaluateRulesWildcards(t *testing.T) {
 // the next full pass, and no account converges while the state is unknown.
 // Verifies: PLAT-PSA-29.19
 func TestFailedFirstSelfCheckIsRetriedBeforeTheNextPass(t *testing.T) {
-	h := newHarness(t, true, []runtime.Object{quota("0"), denyAll()}, account(testID, 1))
-	state := &rbacState{rules: exactRules(), allowed: map[string]bool{}, rulesErr: errors.New("apiserver unavailable")}
+	h := newHarness(t, false, hardeningObjects(), account(testID, 1))
+	state := &rbacState{rules: neededRules(), allowed: baseAllowed(), rulesErr: errors.New("apiserver unavailable")}
 	installRBAC(h.kube, state)
-	h.r.guard = &namespaceGuard{checker: &NamespaceChecker{Kube: h.kube, Namespace: testNamespace}, logger: slog.Default(), retryAfter: time.Nanosecond}
+	h.r.guard = &namespaceGuard{checker: newChecker(h.kube, nil), logger: slog.Default(), retryAfter: time.Nanosecond}
 	h.pass()
 	if indexOf(h.kc.Calls(), "converge:") >= 0 || h.sa(testID) != nil {
 		t.Fatal("the account converged before the first complete self-check")

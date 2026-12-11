@@ -331,12 +331,12 @@ func TestCrashBetweenStepsConverges(t *testing.T) {
 	}
 }
 
-// A missing namespace reports NamespaceMissing and writes no client.
+// A missing namespace reports NamespaceUnavailable and writes no client.
 // Verifies: PLAT-PSA-29.11
 func TestMissingNamespace(t *testing.T) {
 	h := newHarness(t, false, nil, account(testID, 1))
 	h.pass()
-	if c := lastCondition(t, h.api, testID); c.GetReason() != ReasonNamespaceMissing || !strings.Contains(c.GetMessage(), testNamespace) {
+	if c := lastCondition(t, h.api, testID); c.GetReason() != ReasonNamespaceUnavailable || !strings.Contains(c.GetMessage(), testNamespace) {
 		t.Fatalf("condition = %+v", c)
 	}
 	if indexOf(h.kc.Calls(), "converge:") >= 0 {
@@ -558,10 +558,10 @@ func TestRunConverges(t *testing.T) {
 	}
 }
 
-// A namespace-missing apply error from the API maps to NamespaceMissing even
+// A namespace-missing apply error from the API maps to NamespaceUnavailable even
 // when the namespace read is forbidden.
 // Verifies: PLAT-PSA-29.11
-func TestApplyNotFoundIsNamespaceMissing(t *testing.T) {
+func TestApplyNotFoundIsNamespaceUnavailable(t *testing.T) {
 	kube := fake.NewClientset()
 	kube.PrependReactor("get", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errForbidden()
@@ -570,8 +570,35 @@ func TestApplyNotFoundIsNamespaceMissing(t *testing.T) {
 		return true, nil, errNamespaceNotFound()
 	})
 	s := &ServiceAccounts{Kube: kube, Namespace: testNamespace}
-	if _, err := s.Ensure(context.Background(), testID); !errors.Is(err, ErrNamespaceMissing) {
-		t.Fatalf("err = %v, want ErrNamespaceMissing", err)
+	if _, err := s.Ensure(context.Background(), testID); !errors.Is(err, ErrNamespaceUnavailable) {
+		t.Fatalf("err = %v, want ErrNamespaceUnavailable", err)
+	}
+}
+
+// A Forbidden read or apply of the ServiceAccount is NamespaceUnavailable,
+// like a missing namespace (#1294 Decision 24 amendment, item 4), and the
+// reconciler reports that reason.
+// Verifies: PLAT-PSA-29.11
+func TestForbiddenServiceAccountIsNamespaceUnavailable(t *testing.T) {
+	for _, verb := range []string{"get", "patch"} {
+		t.Run(verb, func(t *testing.T) {
+			kube := fake.NewClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}})
+			kube.PrependReactor(verb, "serviceaccounts", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, errForbidden()
+			})
+			s := &ServiceAccounts{Kube: kube, Namespace: testNamespace}
+			if _, err := s.Ensure(context.Background(), testID); !errors.Is(err, ErrNamespaceUnavailable) {
+				t.Fatalf("err = %v, want ErrNamespaceUnavailable", err)
+			}
+		})
+	}
+	h := newHarness(t, true, nil, account(testID, 1))
+	h.kube.PrependReactor("get", "serviceaccounts", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errForbidden()
+	})
+	h.pass()
+	if c := lastCondition(t, h.api, testID); c.GetStatus() != "False" || c.GetReason() != ReasonNamespaceUnavailable {
+		t.Fatalf("condition = %s/%s, want False/NamespaceUnavailable", c.GetStatus(), c.GetReason())
 	}
 }
 
@@ -648,14 +675,14 @@ func TestFailedServiceAccountReadKeepsCondition(t *testing.T) {
 }
 
 // With both the namespace and the identity provider missing, the reason is
-// NamespaceMissing, the first row of the table that holds.
+// NamespaceUnavailable, the first row of the table that holds.
 // Verifies: PLAT-PSA-29.11
-func TestNamespaceMissingOutranksIdentityProviderMissing(t *testing.T) {
+func TestNamespaceUnavailableOutranksIdentityProviderMissing(t *testing.T) {
 	h := newHarness(t, false, nil, account(testID, 1))
 	h.kc.idpExists = false
 	h.pass()
-	if got := lastCondition(t, h.api, testID).GetReason(); got != ReasonNamespaceMissing {
-		t.Fatalf("reason %q, want NamespaceMissing", got)
+	if got := lastCondition(t, h.api, testID).GetReason(); got != ReasonNamespaceUnavailable {
+		t.Fatalf("reason %q, want NamespaceUnavailable", got)
 	}
 }
 

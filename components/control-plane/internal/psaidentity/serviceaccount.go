@@ -37,9 +37,12 @@ const (
 // ManagedBySelector is the label selector of the observed ServiceAccounts.
 var ManagedBySelector = ManagedByLabel + "=" + ManagedByValue
 
-// ErrNamespaceMissing means Kubernetes reports that the namespace of the
-// account ServiceAccounts does not exist.
-var ErrNamespaceMissing = errors.New("the platform service-account namespace does not exist")
+// ErrNamespaceUnavailable means Kubernetes reports that the namespace of the
+// account ServiceAccounts does not exist (NotFound), or that the control plane
+// has no rights in it (Forbidden). With only the namespace Role, a missing
+// namespace also answers Forbidden, so the two cannot be told apart (#1294
+// Decision 24 amendment, item 4).
+var ErrNamespaceUnavailable = errors.New("the platform service-account namespace is missing, or the control plane has no rights in it")
 
 // ConflictError means an object of the ServiceAccount name names another
 // account ID. The control plane does not adopt or change it.
@@ -83,7 +86,12 @@ func Matches(sa *corev1.ServiceAccount, accountID string) bool {
 
 // Ensure applies the account ServiceAccount and returns once Kubernetes
 // confirms that it exists and matches. changed is true when it wrote. It
-// returns ErrNamespaceMissing, a *ConflictError, or a wrapped API error.
+// returns ErrNamespaceUnavailable, a *ConflictError, or a wrapped API error.
+//
+// Server-side apply with Force cannot remove a field that another field
+// manager added, such as a secrets entry. Such a ServiceAccount stays not
+// matching, so the account stays ServiceAccountPending and its client is not
+// converged (fail closed) until an operator removes the field.
 func (s *ServiceAccounts) Ensure(ctx context.Context, accountID string) (changed bool, err error) {
 	name := ServiceAccountName(accountID)
 	client := s.Kube.CoreV1().ServiceAccounts(s.Namespace)
@@ -100,6 +108,8 @@ func (s *ServiceAccounts) Ensure(ctx context.Context, accountID string) (changed
 		if nsErr := s.namespaceExists(ctx); nsErr != nil {
 			return false, nsErr
 		}
+	case apierrors.IsForbidden(err):
+		return false, fmt.Errorf("read ServiceAccount %s/%s: %w", s.Namespace, name, errors.Join(ErrNamespaceUnavailable, err))
 	default:
 		return false, fmt.Errorf("read ServiceAccount %s/%s: %w", s.Namespace, name, errors.Join(ErrUnknown, err))
 	}
@@ -111,8 +121,8 @@ func (s *ServiceAccounts) Ensure(ctx context.Context, accountID string) (changed
 		WithAutomountServiceAccountToken(false)
 	applied, err := client.Apply(ctx, apply, metav1.ApplyOptions{FieldManager: FieldManager, Force: true})
 	if err != nil {
-		if apierrors.IsNotFound(err) {
-			return false, fmt.Errorf("apply ServiceAccount %s/%s: %w", s.Namespace, name, ErrNamespaceMissing)
+		if apierrors.IsNotFound(err) || apierrors.IsForbidden(err) {
+			return false, fmt.Errorf("apply ServiceAccount %s/%s: %w", s.Namespace, name, errors.Join(ErrNamespaceUnavailable, err))
 		}
 		return false, fmt.Errorf("apply ServiceAccount %s/%s: %w", s.Namespace, name, err)
 	}
@@ -126,14 +136,15 @@ func (s *ServiceAccounts) Ensure(ctx context.Context, accountID string) (changed
 
 // namespaceExists distinguishes a missing namespace from a missing
 // ServiceAccount. A Forbidden read of the namespace is not evidence that it is
-// missing; the apply then reports a missing namespace as NotFound.
+// missing; the apply then reports NotFound or Forbidden, and both mean
+// ErrNamespaceUnavailable.
 func (s *ServiceAccounts) namespaceExists(ctx context.Context) error {
 	_, err := s.Kube.CoreV1().Namespaces().Get(ctx, s.Namespace, metav1.GetOptions{})
 	switch {
 	case err == nil, apierrors.IsForbidden(err):
 		return nil
 	case apierrors.IsNotFound(err):
-		return fmt.Errorf("namespace %s: %w", s.Namespace, ErrNamespaceMissing)
+		return fmt.Errorf("namespace %s: %w", s.Namespace, ErrNamespaceUnavailable)
 	default:
 		return fmt.Errorf("read namespace %s: %w", s.Namespace, errors.Join(ErrUnknown, err))
 	}

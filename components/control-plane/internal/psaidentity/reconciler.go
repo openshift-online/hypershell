@@ -473,7 +473,7 @@ func (r *Reconciler) ensure(ctx context.Context, account *pb.ImportedPlatformSer
 		// Unknown state: no condition change, retry with backoff.
 		return err
 	}
-	if r.guard != nil && condition.GetReason() != ReasonNamespaceMissing {
+	if r.guard != nil && condition.GetReason() != ReasonNamespaceUnavailable {
 		if drift, _ := r.guard.state(); !drift.OK() {
 			condition = newCondition("False", drift.Reason, drift.Message, account.GetGeneration())
 		}

@@ -247,7 +247,7 @@ func importedStepError(ctx context.Context, accountID string, err error) error {
 	switch step.Reason {
 	case psaidentity.ReasonIdentityProviderMissing:
 		return status.Error(codes.FailedPrecondition, "the realm has no kubernetes identity provider")
-	case psaidentity.ReasonNamespaceMissing, psaidentity.ReasonServiceAccountConflict:
+	case psaidentity.ReasonNamespaceUnavailable, psaidentity.ReasonServiceAccountConflict:
 		return status.Error(codes.FailedPrecondition, step.Message)
 	case psaidentity.ReasonKeycloakClientPending:
 		if errors.Is(err, serviceaccountkeycloak.ErrOriginMismatch) {

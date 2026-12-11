@@ -189,7 +189,7 @@ func requireApplyOwnsDesiredFields(t *testing.T, sa *corev1.ServiceAccount) {
 	if e == nil || e.FieldsV1 == nil {
 		t.Fatalf("no managedFields entry with manager %s and operation Apply: %+v", FieldManager, sa.ManagedFields)
 	}
-	owned := string(e.FieldsV1.Raw)
+	owned := e.FieldsV1.GetRawString()
 	for _, field := range []string{`"f:automountServiceAccountToken"`, `"f:` + ManagedByLabel + `"`, `"f:` + AccountIDLabel + `"`} {
 		if !strings.Contains(owned, field) {
 			t.Fatalf("apply entry of %s does not own %s: %s", FieldManager, field, owned)
@@ -527,7 +527,7 @@ func TestEnvtestCrashBetweenStepsConverges(t *testing.T) {
 func TestEnvtestMissingNamespace(t *testing.T) {
 	h := newEnvHarness(t, false, account(testID, 1))
 	h.run()
-	c := envWaitReason(t, h.api, testID, ReasonNamespaceMissing)
+	c := envWaitReason(t, h.api, testID, ReasonNamespaceUnavailable)
 	if c.GetStatus() != "False" || !strings.Contains(c.GetMessage(), h.ns) {
 		t.Fatalf("condition = %+v", c)
 	}

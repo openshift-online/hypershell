@@ -71,11 +71,18 @@ rules:
     resources: ["tokenreviews"]
     verbs: ["create"]
   # The platform service-account namespace self-check (PLAT-PSA-29, #1294
-  # Decision 24) proves with SubjectAccessReviews that broad groups cannot
-  # mint tokens or write ServiceAccounts in the account namespace.
+  # Decision 24) proves with SubjectAccessReviews that the API server has
+  # exactly the rights it needs in the account namespace and that broad groups
+  # cannot mint tokens, write ServiceAccounts, or create Secrets there.
   - apiGroups: ["authorization.k8s.io"]
     resources: ["subjectaccessreviews"]
     verbs: ["create"]
+  # The same self-check reads the two admission policies that hypershell-gitops
+  # applies for the account namespace. Read-only, and only these names.
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    resourceNames: ["hypershell-psa-no-token-secrets", "hypershell-psa-rbac-from-gitops"]
+    verbs: ["get"]
   - apiGroups: ["agents.x-k8s.io"]
     resources: ["sandboxes", "sandboxes/status"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

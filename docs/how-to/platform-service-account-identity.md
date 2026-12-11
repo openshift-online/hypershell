@@ -21,6 +21,7 @@ ServiceAccount.
 | --- | --- | --- | --- |
 | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` | No | None | A DNS-1123 label: the namespace of the account ServiceAccounts. |
 | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` | No | `10m` | A Go duration from `1m` to `1h`, inclusive: the interval of the full pass. |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER` | No | `system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server` | `system:serviceaccount:<namespace>:<name>`: the API server identity that the namespace self-check reviews. Set it only when the API server runs as another ServiceAccount. |
 
 - A value that breaks its rule stops the control plane at start, and the error
   names the setting.
@@ -61,14 +62,17 @@ spec:
 
 The deployment configuration creates and owns the namespace and every object in
 this section. The control plane never creates, changes, or deletes the
-namespace or any object in it, except account ServiceAccounts. A missing
-namespace is reported as `NamespaceMissing`; the control plane does not repair
-it. The examples use the namespace `hypershell-psa` and the base-manifest
+namespace or any object in it, except account ServiceAccounts. A namespace
+that is missing, or in which the control plane has no rights (Kubernetes
+answers `NotFound` or `Forbidden`), is reported as `NamespaceUnavailable`; the
+control plane does not repair it. The examples use the namespace `hypershell-psa` and the base-manifest
 namespace `hypershell-system`.
 
 ### Namespace
 
-The namespace holds only account ServiceAccounts and the objects below.
+The namespace holds only account ServiceAccounts and the objects below. The
+admission policies below select it by the `kubernetes.io/metadata.name` label,
+which Kubernetes sets on every namespace.
 
 ```yaml
 apiVersion: v1
@@ -125,13 +129,94 @@ kubectl get secrets -n hypershell-psa \
 
 The command must return no object.
 
+### Admission policies
+
+Two `ValidatingAdmissionPolicy` objects, each with a
+`ValidatingAdmissionPolicyBinding` of the same name, harden the namespace. The
+control plane checks that each policy and binding exists, that the policy fails
+closed (`failurePolicy: Fail`), that the binding names the policy and uses the
+action `Deny`, and that both select the namespace. It does not evaluate the
+expressions; the deployment configuration owns them. The base ClusterRole lets
+the control plane `get` only these four objects.
+
+- `hypershell-psa-no-token-secrets` denies a Secret of type
+  `kubernetes.io/service-account-token` in the namespace.
+- `hypershell-psa-rbac-from-gitops` denies a create, update, or delete of a
+  `Role` or `RoleBinding` in the namespace by anyone except the Argo CD
+  application controller.
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: hypershell-psa-no-token-secrets
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: hypershell-psa
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+  validations:
+    - expression: "!has(object.type) || object.type != 'kubernetes.io/service-account-token'"
+      message: "service-account token Secrets are not allowed in the platform service-account namespace"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: hypershell-psa-no-token-secrets
+spec:
+  policyName: hypershell-psa-no-token-secrets
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: hypershell-psa
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: hypershell-psa-rbac-from-gitops
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: hypershell-psa
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["roles", "rolebindings"]
+  validations:
+    - expression: "request.userInfo.username == 'system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller'"
+      message: "RBAC in the platform service-account namespace comes only from the deployment configuration"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: hypershell-psa-rbac-from-gitops
+spec:
+  policyName: hypershell-psa-rbac-from-gitops
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: hypershell-psa
+```
+
 ### Role and RoleBinding of the control plane
 
 For the control-plane ServiceAccount (`hypershell-controller`): `get`, `list`,
 `watch`, `create`, `patch`, and `delete` on `serviceaccounts`, and `get` on
 `resourcequotas` and `networkpolicies` for the namespace self-check, in this
-namespace only. No other right of the control plane, including a cluster-wide
-one, may cover the namespace (see "Namespace self-check").
+namespace only. The control plane also has cluster-wide rights from its base
+ClusterRole. Those rights are a documented trust root of the hub control plane,
+and the self-check does not treat them as drift (see "Namespace self-check").
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -249,25 +334,41 @@ kubectl get lease -n hypershell-system hypershell-platform-service-account-ident
 At the start of each full pass (at start and at least once an hour) the leader
 checks the namespace:
 
-- A `SelfSubjectRulesReview` must show exactly `get`, `list`, `watch`,
-  `create`, `patch`, and `delete` on `serviceaccounts`, and no right on
-  `serviceaccounts/token`, `secrets`, `pods`, `roles`, `rolebindings`, or `*`.
-  The review includes cluster-wide rights, so a ClusterRole that grants any of
-  these cluster-wide also fails the check.
-- A `SubjectAccessReview` for each of `system:authenticated`,
-  `system:unauthenticated`, and `system:serviceaccounts` must show that the
-  group cannot `create` `serviceaccounts/token` and cannot `create` or `patch`
-  `serviceaccounts`. The base ClusterRole grants `create` on
-  `subjectaccessreviews` for this.
-- The `ResourceQuota` `no-pods` must set `pods: 0`, and the `NetworkPolicy`
-  `default-deny` must be default deny.
+- **Namespace** (`namespace`): a `get` of the namespace finds it. When that
+  `get` is `Forbidden`, a `list` of its ServiceAccounts must succeed. A
+  `NotFound` or `Forbidden` answer reports `NamespaceUnavailable`, and the other
+  checks do not run.
+- **Own rights** (`self_rules`): a `SelfSubjectRulesReview` must show the
+  rights that the control plane needs: `get`, `list`, `watch`, `create`,
+  `patch`, and `delete` on `serviceaccounts`, `get` on the `ResourceQuota`
+  `no-pods`, and `get` on `networkpolicies`. Only a missing right is drift.
+  Extra rights, including the cluster-wide rights of the base ClusterRole, are
+  not.
+- **API server rights** (`api_server_rights`): `SubjectAccessReviews` for the
+  API server identity (`HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER`)
+  must show that it can `create` `serviceaccounts/token`, and that it cannot
+  `create` `pods`, `secrets`, `roles`, or `rolebindings`, cannot `get` or `list`
+  `secrets`, and cannot `update` or `patch` `serviceaccounts`.
+- **Broad groups** (`group_access`): a `SubjectAccessReview` for each of
+  `system:authenticated`, `system:unauthenticated`, and
+  `system:serviceaccounts` must show that the group cannot `create`
+  `serviceaccounts/token`, cannot `create` or `patch` `serviceaccounts`, and
+  cannot `create` `secrets`. The base ClusterRole grants `create` on
+  `subjectaccessreviews` for this check and the previous one.
+- **Hardening** (`resource_quota`, `network_policy`): the `ResourceQuota`
+  `no-pods` must set `pods: 0`, and the `NetworkPolicy` `default-deny` must be
+  default deny.
+- **Admission policies** (`admission_policies`): both policies and their
+  bindings (see "Admission policies") must exist, fail closed, deny, and select
+  the namespace.
 
 A `Forbidden` answer counts as drift. On drift every imported account reports
 `RBACDrift` or `NamespaceHardeningDrift`, the control plane logs the event
 `psa.namespace_drift` with the failing `check`, and the gauge
-`hypershell_psa_namespace_drift{check}` is `1` for that check (`self_rules`,
-`group_access`, `resource_quota`, or `network_policy`). Fix the namespace; the
-next full pass reports `Ready` again.
+`hypershell_psa_namespace_drift{check}` is `1` for that check. Drift only sets
+`IdentityReady` to `False`: the control plane keeps the clients enabled, and the
+CI token broker refuses tokens until the condition is `True` again. Fix the
+namespace; the next full pass reports `Ready` again.
 
 ## Verify IdentityReady
 
@@ -278,11 +379,11 @@ API (`GET /api/hypershell/v1/platform_service_accounts/{id}`, field
 | `status` | `reason` | Meaning |
 | --- | --- | --- |
 | `False` | `NotConfigured` | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is unset on the control plane. |
-| `False` | `NamespaceMissing` | The namespace does not exist. Create it from the deployment configuration. |
-| `False` | `RBACDrift` | The namespace self-check found a control-plane right that differs, or a broad group that can mint a token or write a ServiceAccount. |
-| `False` | `NamespaceHardeningDrift` | The `ResourceQuota` `no-pods` or the `NetworkPolicy` `default-deny` is missing or changed. |
+| `False` | `NamespaceUnavailable` | The namespace does not exist, or the control plane has no rights in it. Create it, and the control-plane Role, from the deployment configuration. |
+| `False` | `RBACDrift` | The namespace self-check found a missing control-plane right, an API server right that is missing or forbidden, or a broad group that can mint a token, write a ServiceAccount, or create a Secret. |
+| `False` | `NamespaceHardeningDrift` | The `ResourceQuota` `no-pods`, the `NetworkPolicy` `default-deny`, or an admission policy or binding is missing or changed. |
 | `False` | `ServiceAccountConflict` | An object named `hs-psa-<lowercase ID>` names another account ID. Remove or rename that object. |
-| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. Check the control-plane Role. |
+| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. Check the control-plane Role. A field that another field manager owns, such as a `secrets` entry added out of band, keeps the account here, because server-side apply cannot remove it; remove the field by hand. |
 | `False` | `IdentityProviderMissing` | The realm has no `kubernetes` identity provider. |
 | `False` | `KeycloakClientPending` | The client does not exist or does not match yet. |
 | `False` | `Disabled` | The account is disabled; its client is disabled and its ServiceAccount exists. |

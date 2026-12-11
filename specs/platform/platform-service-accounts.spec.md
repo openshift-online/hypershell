@@ -1330,6 +1330,7 @@ The control plane SHALL converge both objects from any starting state, and SHALL
 | --- | --- | --- | --- |
 | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` | No | None | A DNS-1123 label. It is the namespace of the account ServiceAccounts on the hub cluster. |
 | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` | No | `10m` | A Go duration from `1m` to `1h`, inclusive. It is the interval of the full pass (below). |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER` | No | `system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server` | `system:serviceaccount:<namespace>:<name>`, with a DNS-1123 label as the namespace and a DNS-1123 subdomain as the name. It is the API server identity that the namespace self-check reviews (below). |
 
 - For a value that breaks its rule, the control plane SHALL fail to start and SHALL name the setting.
 - When `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is set and `HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_BIND_ADDRESS` is not set, the control plane SHALL fail to start and SHALL name both settings. Only the control plane that holds the Keycloak administrator credential can converge clients.
@@ -1337,7 +1338,7 @@ The control plane SHALL converge both objects from any starting state, and SHALL
 - When `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is not set, the imported path SHALL make no Keycloak administrator call: no client read or write, no telemetry scope convergence, and no namespace self-check (#1294 Decision 25). The control plane that runs the provisioner with a Keycloak administrator client SHALL instead write `IdentityReady` `False` with reason `NotConfigured` for each imported account that has no `IdentityReady` condition or whose condition has reason `NotConfigured`. It writes only that condition, only when it changes, and with the account `generation` as `observed_generation`. It SHALL NOT replace a condition with another reason, because a control plane that has the setting wrote it; two writers would otherwise flip the condition forever. Every replica writes the same value, so this writer needs no leader election. `Delete` of an account still deletes its client through the provisioner, so that no client outlives its account.
 - The deployment configuration sets the namespace setting only on the control plane of the hub cluster, the cluster whose service-account issuer the realm's `kubernetes` identity provider trusts. The CI token broker requests ServiceAccount tokens in the same namespace, so the deployment configuration SHALL give the API server the same namespace.
 
-**Ownership and placement.** The deployment configuration (hypershell-gitops) creates and owns the namespace and the objects in "Deployment configuration" below. The control plane SHALL NOT create, change, or delete the namespace or any object in it, except account ServiceAccounts. A missing namespace is a reported state (`NamespaceMissing`), not a state that the control plane repairs.
+**Ownership and placement.** The deployment configuration (hypershell-gitops) creates and owns the namespace and the objects in "Deployment configuration" below. The control plane SHALL NOT create, change, or delete the namespace or any object in it, except account ServiceAccounts. A namespace that is missing, or in which the control plane has no rights, is a reported state (`NamespaceUnavailable`), not a state that the control plane repairs.
 
 **Deterministic identity.** The account ID, not the account `name`, SHALL select every object. The account `name` SHALL NOT appear in an object name, a label, or `jwt.credential.sub`.
 
@@ -1413,24 +1414,27 @@ The control plane SHALL link the telemetry scope as an optional client scope to 
 - When a ServiceAccount or a client is changed out of band, the control plane SHALL restore every value of this requirement. Server-side apply restores the ServiceAccount fields that the field manager owns.
 - An object named `hs-psa-<lowercase account ID>` whose `hypershell.redhat.io/platform-service-account-id` label names another account ID SHALL NOT be adopted or changed. The control plane SHALL report the conflict as `ServiceAccountConflict` and SHALL NOT create or converge the client of the account.
 
-**Namespace self-check.** At the start of each full pass, so at start and at least once an hour, the leader SHALL check the namespace (#1294 Decision 24):
+**Namespace self-check.** At the start of each full pass, so at start and at least once an hour, the leader SHALL check the namespace (#1294 Decision 24, as amended):
 
-- **Own rights.** A `SelfSubjectRulesReview` in the namespace SHALL show exactly `get`, `list`, `watch`, `create`, `patch`, and `delete` on `serviceaccounts`. It SHALL show no right on `serviceaccounts/token`, `secrets`, `pods`, `roles`, or `rolebindings`, and no right with the resource `*`. An incomplete review is drift.
-- **Broad groups.** A `SubjectAccessReview` for each of the groups `system:authenticated`, `system:unauthenticated`, and `system:serviceaccounts` SHALL show that the group can neither `create` `serviceaccounts/token` nor `create` or `patch` `serviceaccounts` in the namespace.
+- **Namespace.** A `get` of the namespace SHALL find it. When that `get` is `Forbidden`, a `list` of `serviceaccounts` in the namespace with a limit of 1 SHALL succeed. A `NotFound` or `Forbidden` answer means that the namespace is unavailable. The check then reports `NamespaceUnavailable` and runs no other check of this list.
+- **Own rights.** A `SelfSubjectRulesReview` in the namespace SHALL show the rights that the control plane needs there: `get`, `list`, `watch`, `create`, `patch`, and `delete` on `serviceaccounts`, `get` on the `resourcequotas` `no-pods`, and `get` on `networkpolicies` (`networking.k8s.io`). A wildcard verb, group, or resource covers the rights it names. Only a missing right is drift. Other rights of the control plane, including its cluster-wide rights from the base ClusterRole, are a documented trust root of the hub control plane and are not drift. When rights are missing and the review is incomplete, the drift message SHALL say so.
+- **API server rights.** A `SubjectAccessReview` for the API server identity (`HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER`, with the groups `system:serviceaccounts`, `system:serviceaccounts:<its namespace>`, and `system:authenticated`) SHALL show that it can `create` `serviceaccounts/token` in the namespace. Reviews of the same identity SHALL show that it cannot `create` `pods`, `secrets`, `roles`, or `rolebindings`, cannot `get` or `list` `secrets`, and cannot `update` or `patch` `serviceaccounts` there.
+- **Broad groups.** A `SubjectAccessReview` for each of the groups `system:authenticated`, `system:unauthenticated`, and `system:serviceaccounts` SHALL show that the group cannot `create` `serviceaccounts/token`, cannot `create` or `patch` `serviceaccounts`, and cannot `create` `secrets` in the namespace.
 - **Hardening.** A `get` of the `ResourceQuota` `no-pods` SHALL show a hard limit of `pods: 0`. A `get` of the `NetworkPolicy` `default-deny` SHALL show an empty `podSelector`, the `policyTypes` `Ingress` and `Egress`, and no rule.
+- **Admission policies.** A `get` of each of the `ValidatingAdmissionPolicy` objects `hypershell-psa-no-token-secrets` and `hypershell-psa-rbac-from-gitops` SHALL find it with the failure policy `Fail` (or unset) and match constraints that select the namespace. A `get` of the `ValidatingAdmissionPolicyBinding` of the same name SHALL find it with that `policyName`, the validation action `Deny`, and match resources that select the namespace. The control plane does not evaluate the policy expressions: hypershell-gitops owns them (Deployment configuration).
 
-A `Forbidden` answer to a review or a `get` is drift, so the check fails closed. Another failed read is unknown: the control plane keeps the last result (STD-RCON-08). Before the first complete check it converges no account, writes no condition, and retries each account with backoff; an account retry also runs the check again, at most once every 5 seconds. On drift every account of the desired set SHALL report `IdentityReady` `False` with reason `RBACDrift` (own rights or broad groups) or `NamespaceHardeningDrift` (quota or network policy). For each check and pass, the control plane SHALL publish a typed drift fact as a structured log record (event `psa.namespace_drift`) and the gauge `hypershell_psa_namespace_drift{check}`, with `1` for drift and `0` for a match. The `check` values are `self_rules`, `group_access`, `resource_quota`, and `network_policy`. The API server broker's own self-check is not part of this requirement.
+A `Forbidden` answer to a review or a `get` of a hardening object is drift, so the check fails closed. Another failed read is unknown: the control plane keeps the last result (STD-RCON-08). Before the first complete check it converges no account, writes no condition, and retries each account with backoff; an account retry also runs the check again, at most once every 5 seconds. On drift every account of the desired set SHALL report `IdentityReady` `False` with reason `RBACDrift` (own rights, API server rights, or broad groups) or `NamespaceHardeningDrift` (quota, network policy, or admission policies). Drift only sets this condition. The control plane SHALL keep converging the ServiceAccounts and clients, and SHALL NOT disable a client because of drift; the CI token broker refuses tokens while the condition is not `True`. For each check and pass, the control plane SHALL publish a typed drift fact as a structured log record (event `psa.namespace_drift`) and the gauge `hypershell_psa_namespace_drift{check}`, with `1` for drift and `0` for a match. The `check` values are `namespace`, `self_rules`, `api_server_rights`, `group_access`, `resource_quota`, `network_policy`, and `admission_policies`. When the namespace is unavailable, only the `namespace` fact is published for that pass. The API server broker's own self-check is not part of this requirement, and hub-only identity reports (`security/rbac-enforcement.spec.md`, SEC-RBAC-09) are follow-up work.
 
 **Status.** For each account of the desired set, the control plane SHALL write the `IdentityReady` condition. The reason SHALL be the first row of this table that holds:
 
 | `status` | `reason` | When |
 | --- | --- | --- |
 | `False` | `NotConfigured` | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is not set (Settings) |
-| `False` | `NamespaceMissing` | Kubernetes reports that the namespace does not exist |
-| `False` | `RBACDrift` | The last complete namespace self-check found a right that differs, or a broad group that can mint a token or write a ServiceAccount |
-| `False` | `NamespaceHardeningDrift` | The last complete namespace self-check found the quota or the network policy missing or changed |
+| `False` | `NamespaceUnavailable` | Kubernetes answers `NotFound` or `Forbidden` for the namespace, or for a read or apply of the account ServiceAccount |
+| `False` | `RBACDrift` | The last complete namespace self-check found a missing right of the control plane, an API server right that is missing or forbidden, or a broad group that can mint a token, write a ServiceAccount, or create a Secret |
+| `False` | `NamespaceHardeningDrift` | The last complete namespace self-check found the quota, the network policy, or an admission policy or binding missing or changed |
 | `False` | `ServiceAccountConflict` | An object of the ServiceAccount name names another account ID |
-| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet |
+| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. This includes a field that another field manager owns, such as a `secrets` entry added out of band: server-side apply with `force` cannot remove it, so the account stays here until an operator removes the field (fail closed). |
 | `False` | `IdentityProviderMissing` | The realm has no `kubernetes` identity provider |
 | `False` | `KeycloakClientPending` | The client does not exist or does not match yet, including its enabled state |
 | `False` | `Disabled` | The account is disabled. Its client is disabled, and its ServiceAccount exists. |
@@ -1460,7 +1464,7 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 
 - **Provision with `imported` set:**
   1. Read the `kubernetes` identity provider. When it does not exist, return `FailedPrecondition` with a message that names it. When the read fails, return `Unavailable`.
-  2. Apply the ServiceAccount. When the namespace does not exist, or an object of that name names another account ID, return `FailedPrecondition` with a message that names the namespace or the object. When the write fails, return `Unavailable`.
+  2. Apply the ServiceAccount. When the namespace is unavailable (`NotFound` or `Forbidden`), or an object of that name names another account ID, return `FailedPrecondition` with a message that names the namespace or the object. When the write fails, return `Unavailable`.
   3. Create or converge the client.
   4. Read the client and its scope links back. Report success only when the read-back matches this requirement. Do not request a token, because only the account ServiceAccount can authenticate as the client.
   5. Return the client UUID, the subject, and the service-account username, with an empty `client_secret`.
@@ -1476,7 +1480,7 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 - The control plane SHALL hold the `coordination.k8s.io/v1` Lease `hypershell-platform-service-account-identity` in its own namespace (`HYPERSHELL_NAMESPACE`), with a lease duration of 15 seconds, a renew deadline of 10 seconds, and a retry period of 2 seconds.
 - A replica that is not the leader SHALL make no write of this reconciler, and SHALL write no `IdentityReady` condition. A replica that loses the lease SHALL stop the reconciler before it makes another write.
 - The provisioner is request-driven and is not part of this reconciler. It serves on every replica, and it collects no orphan.
-- The base manifests of this repository SHALL let the control-plane ServiceAccount `get`, `create`, and `update` that Lease, and `create` `subjectaccessreviews` (`authorization.k8s.io`) for the namespace self-check.
+- The base manifests of this repository SHALL let the control-plane ServiceAccount `get`, `create`, and `update` that Lease, and `create` `subjectaccessreviews` (`authorization.k8s.io`) and `get` the `validatingadmissionpolicies` and `validatingadmissionpolicybindings` (`admissionregistration.k8s.io`) named `hypershell-psa-no-token-secrets` and `hypershell-psa-rbac-from-gitops` for the namespace self-check.
 
 **Deployment configuration.** The deployment configuration (hypershell-gitops) SHALL provide these objects on the hub cluster. The document `docs/how-to/platform-service-account-identity.md` SHALL describe each of them, with an example manifest:
 
@@ -1486,7 +1490,9 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 | `ResourceQuota` `no-pods` | `pods: 0`, so that no pod can run as an account ServiceAccount |
 | `NetworkPolicy` `default-deny` | Default deny: an empty `podSelector`, and `policyTypes` `Ingress` and `Egress` with no rule |
 | Legacy token Secrets | None. No object of type `kubernetes.io/service-account-token` exists in the namespace, and the control plane creates none. |
-| Role and RoleBinding of the control plane | For the control-plane ServiceAccount (`hypershell-controller` in the base manifests): `get`, `list`, `watch`, `create`, `patch`, and `delete` on `serviceaccounts`, and `get` on `resourcequotas` and `networkpolicies` for the namespace self-check, in this namespace only. No other right of the control plane, including a cluster-wide one, SHALL cover the namespace. |
+| `ValidatingAdmissionPolicy` and binding `hypershell-psa-no-token-secrets` | Failure policy `Fail`, binding action `Deny`, both selecting the namespace. It denies the create or update of a Secret of type `kubernetes.io/service-account-token` in the namespace. |
+| `ValidatingAdmissionPolicy` and binding `hypershell-psa-rbac-from-gitops` | Failure policy `Fail`, binding action `Deny`, both selecting the namespace. It denies the create, update, or delete of a `Role` or `RoleBinding` in the namespace by any user except the Argo CD application controller (`system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller`). |
+| Role and RoleBinding of the control plane | For the control-plane ServiceAccount (`hypershell-controller` in the base manifests): `get`, `list`, `watch`, `create`, `patch`, and `delete` on `serviceaccounts`, and `get` on `resourcequotas` and `networkpolicies` for the namespace self-check, in this namespace only. The control plane also has cluster-wide rights from its base ClusterRole. Those rights are a documented trust root of the hub control plane, which holds the Keycloak administrator credential, and the self-check does not treat them as drift. |
 | Role and RoleBinding of the API server | For the API server ServiceAccount (`hypershell-api-server` in the base manifests): `create` on `serviceaccounts/token` in this namespace only, and no other right in it. The broker's TokenRequest uses the realm issuer as its only audience and a lifetime of 10 minutes or less (PLAT-PSA-25). |
 | Realm `kubernetes` identity provider | It trusts the service-account issuer of the hub cluster |
 
@@ -1570,12 +1576,13 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 - THEN its first full pass SHALL create the client of `acme-ci`
 - AND it SHALL NOT create a second ServiceAccount or a second client
 
-#### Scenario: PLAT-PSA-29.11 -- Missing namespace
+#### Scenario: PLAT-PSA-29.11 -- Unavailable namespace
 
-- GIVEN `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is `hypershell-psa`, and that namespace does not exist
+- GIVEN `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is `hypershell-psa`, and that namespace does not exist, or Kubernetes answers `Forbidden` for the namespace and for a read of its ServiceAccounts
 - WHEN the control plane runs a pass for the imported account `acme-ci`
 - THEN it SHALL NOT create the namespace and SHALL NOT create or converge the client of `acme-ci`
-- AND `IdentityReady` of `acme-ci` SHALL be `False` with reason `NamespaceMissing`
+- AND `IdentityReady` of `acme-ci` SHALL be `False` with reason `NamespaceUnavailable`
+- AND `hypershell_psa_namespace_drift{check="namespace"}` SHALL be `1`
 - AND the CI token broker SHALL refuse every federated token for `acme-ci`
 
 #### Scenario: PLAT-PSA-29.12 -- ServiceAccount of another account is not adopted
@@ -1632,11 +1639,13 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 #### Scenario: PLAT-PSA-29.19 -- Namespace drift fails closed and recovers
 
 - GIVEN the imported account `acme-ci` reports `IdentityReady` `True`
-- WHEN the control plane gains an extra verb on `serviceaccounts`, loses one of the six verbs, gains a right on `serviceaccounts/token`, or `system:authenticated` gains `create` on `serviceaccounts/token` in the namespace
+- WHEN the control plane loses one of the six verbs on `serviceaccounts`, the API server loses `create` on `serviceaccounts/token` or gains `create` on `secrets`, or `system:authenticated` gains `create` on `serviceaccounts/token` or on `secrets` in the namespace
 - THEN after the next full pass `IdentityReady` of every imported account SHALL be `False` with reason `RBACDrift`
+- AND the client of each enabled account SHALL stay enabled
 - AND `hypershell_psa_namespace_drift{check}` SHALL be `1` for the failing check
-- WHEN instead the `ResourceQuota` `no-pods` or the `NetworkPolicy` `default-deny` is deleted
+- WHEN instead the `ResourceQuota` `no-pods`, the `NetworkPolicy` `default-deny`, or the `ValidatingAdmissionPolicyBinding` `hypershell-psa-no-token-secrets` is deleted
 - THEN the reason SHALL be `NamespaceHardeningDrift`
+- AND an extra right of the control plane, such as a cluster-wide right of its ClusterRole, SHALL NOT be drift
 - AND after the namespace matches again, the next full pass SHALL report `True` with reason `Ready` and the gauge SHALL be `0`
 - AND a failed review read SHALL keep the last result and, before the first complete check, SHALL write no condition
 
@@ -1820,7 +1829,7 @@ The control-plane tests SHALL cover PLAT-PSA-29 against a real Kubernetes API (e
 - **Fault tests:** a ServiceAccount deleted out of band, a client deleted out of band, an injected orphan ServiceAccount and an injected orphan client, a stop after each step of a create and of a delete, a missing namespace, a ServiceAccount whose label names another account, a failed Keycloak read, and two control-plane replicas of which only the leader acts (PLAT-PSA-29.07 to PLAT-PSA-29.14).
 - **A Keycloak integration test** whose `kubernetes` identity provider trusts the test cluster's service-account issuer. It SHALL show PLAT-PSA-29.02 and PLAT-PSA-29.03: a Client Credentials grant with a client secret fails, a grant with the token of another ServiceAccount, including the API server's own, fails, and each of two accounts authenticates as its own client with the token of its own ServiceAccount.
 - **Unit tests** of the telemetry scope mappers, the refusal to convert a client of the other origin, the `RegenerateSecret` refusal, the missing `kubernetes` identity provider, the settings and their start failures, and the pass that repairs a changed client and then makes no write (PLAT-PSA-29.04, PLAT-PSA-29.15 to PLAT-PSA-29.18).
-- **Namespace self-check tests:** an extra verb, a missing verb, a token right, a broad group grant, a forbidden review, and a missing or changed quota or network policy. Each SHALL fail closed with its reason and recover after the fix, and a failed read SHALL keep the last result (PLAT-PSA-29.19). A test SHALL show that without the namespace setting imported accounts report `NotConfigured` and a recording Keycloak receives no call (PLAT-PSA-29.20).
+- **Namespace self-check tests:** a missing right of the control plane, an API server that lacks the token right or has each forbidden right, a broad group grant (including `create` `secrets`), a forbidden review, a missing or changed quota or network policy, and a missing, fail-open, audit-only, or mis-bound admission policy or binding. A test SHALL show that extra control-plane rights are not drift, that drift does not disable a client, and that `NotFound` or `Forbidden` on the namespace or on the account ServiceAccount reports `NamespaceUnavailable` (PLAT-PSA-29.11). Each SHALL fail closed with its reason and recover after the fix, and a failed read SHALL keep the last result (PLAT-PSA-29.19). A test SHALL show that without the namespace setting imported accounts report `NotConfigured` and a recording Keycloak receives no call (PLAT-PSA-29.20).
 
 The API server tests SHALL cover `PlatformServiceAccountIdentityService`: the `PermissionDenied` refusal for a user caller and for a `platform:admin`, a list and a watch that return only imported accounts, the delete event, the `observed_generation` range check, the update of `keycloak_client_uuid` and `subject` after a recreate, and the report that makes no write when it equals the stored state.
 

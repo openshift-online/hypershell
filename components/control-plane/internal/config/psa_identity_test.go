@@ -71,3 +71,42 @@ func TestLoadPlatformServiceAccountIdentitySettings(t *testing.T) {
 		})
 	}
 }
+
+// The API server user of the namespace self-check defaults to the base
+// manifests' ServiceAccount in the control plane's namespace; a present but
+// invalid value fails startup and names the setting (#1294 Decisions 24, 25).
+// Verifies: PLAT-PSA-29.18
+func TestLoadPlatformServiceAccountAPIServerUser(t *testing.T) {
+	t.Run("default", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("HYPERSHELL_NAMESPACE", "hypershell-system")
+		t.Setenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER", "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if want := "system:serviceaccount:hypershell-system:hypershell-api-server"; cfg.PlatformServiceAccountAPIServerUser != want {
+			t.Fatalf("user = %q, want %q", cfg.PlatformServiceAccountAPIServerUser, want)
+		}
+	})
+	t.Run("set", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER", "system:serviceaccount:hyp0:api-server")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.PlatformServiceAccountAPIServerUser != "system:serviceaccount:hyp0:api-server" {
+			t.Fatalf("user = %q", cfg.PlatformServiceAccountAPIServerUser)
+		}
+	})
+	for _, value := range []string{"hypershell-api-server", "system:serviceaccount:hyp0", "system:serviceaccount:Hyp_0:api", "system:serviceaccount:hyp0:API_SERVER", "user:serviceaccount:hyp0:api"} {
+		t.Run("invalid "+value, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER", value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER") {
+				t.Fatalf("Load error = %v, want one naming the setting", err)
+			}
+		})
+	}
+}
