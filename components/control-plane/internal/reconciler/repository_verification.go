@@ -314,7 +314,8 @@ func (r *RepositoryReconciler) readObservation(ctx context.Context, repo *pb.Rep
 // registration file, for display only (CTRL-CORE-06, "Pull request search").
 // It returns SKIPPED for a Verified Repository, for one with no recorded forge
 // identity, and for a read that is not FOUND; and when a search read is rate
-// limited or fails. A core rate limit of steps 2 to 4 also starts the core
+// limited or fails. During a search backoff it sends the cached candidates of
+// the last 10 minutes, even for a verification request. A core rate limit of steps 2 to 4 also starts the core
 // backoff, which the later reads of the pass honor.
 func (r *RepositoryReconciler) searchPullRequests(ctx context.Context, repo *pb.Repository, req *pb.ReportRepositoryObservationRequest, read forgeRepository, token string, fresh bool) (pb.RepositoryPullRequestSearch, []*pb.RepositoryPullRequestCandidate) {
 	skipped := pb.RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED
@@ -325,16 +326,29 @@ func (r *RepositoryReconciler) searchPullRequests(ctx context.Context, repo *pb.
 	}
 	repoID := repo.GetMetadata().GetId()
 	now := r.clock()
-	if !fresh {
+	cached := func() ([]*pb.RepositoryPullRequestCandidate, bool) {
 		r.mu.Lock()
 		entry, ok := r.prSearch[repoID]
 		r.mu.Unlock()
 		if ok && entry.forgeID == read.ID && now.Sub(entry.at) < pullRequestSearchCacheTTL {
-			return done, entry.candidates
+			return entry.candidates, true
+		}
+		return nil, false
+	}
+	// A verification request bypasses the cache, except during a search
+	// backoff: then no search is made and the cached candidates are sent.
+	if _, searchBlocked := r.limits.blocked(rateLimitClassSearch); !fresh || searchBlocked {
+		if candidates, ok := cached(); ok {
+			return done, candidates
 		}
 	}
 	candidates, err := r.findCandidates(ctx, repo.GetChallengeId(), read, token)
 	if err != nil {
+		if _, searchBlocked := r.limits.blocked(rateLimitClassSearch); searchBlocked {
+			if candidates, ok := cached(); ok {
+				return done, candidates
+			}
+		}
 		slog.InfoContext(ctx, "Repository verification: pull request search skipped",
 			"name", repo.GetName(),
 			"repository_id", repoID,

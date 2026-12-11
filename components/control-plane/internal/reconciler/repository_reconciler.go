@@ -454,7 +454,7 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 			r.postpone(repo, passOptions{verify: true, freshSearch: opts.freshSearch})
 		}
 		if res.reported {
-			r.markSeen(repoID, res.repo)
+			r.markReported(repoID, res.repo, repo)
 		}
 		return errors.Join(importErr, verifyErr)
 	}
@@ -473,7 +473,7 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 		return nil
 	}
 	cur := res.repo
-	r.markSeen(repoID, cur)
+	r.markReported(repoID, cur, repo)
 	src := r.reportedSource(cur, res)
 	postponed, err := r.importContent(ctx, cur, token, opts.force, src)
 	if postponed {
@@ -725,6 +725,17 @@ func (r *RepositoryReconciler) markSeen(repoID string, repo *pb.Repository) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lastSeen[repoID] = seenState{key: contentKey(repo), requested: requestedAt(repo)}
+}
+
+// markReported records the content fields of the report response, so the
+// update event of the report causes no second read, and keeps the
+// verification_requested_at of the Repository that the pass started with. A
+// verification request made while the pass ran is not served by it: its update
+// event still starts a pass with a fresh search (CTRL-CORE-06.27).
+func (r *RepositoryReconciler) markReported(repoID string, response, started *pb.Repository) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lastSeen[repoID] = seenState{key: contentKey(response), requested: requestedAt(started)}
 }
 
 // recordPSAState stores whether repoID owns or declares a PlatformServiceAccount

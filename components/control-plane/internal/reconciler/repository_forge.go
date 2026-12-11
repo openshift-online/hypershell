@@ -226,8 +226,9 @@ func (l *ForgeRateLimits) blocked(class string) (time.Time, bool) {
 // X-RateLimit-Resource header names, else requestClass. A 403 or 429 with a
 // Retry-After header or with X-RateLimit-Remaining 0 starts a backoff until the
 // Retry-After time, else X-RateLimit-Reset, else 60 seconds doubled for each
-// further rate-limited response, at most 1 hour. Any other response ends the
-// doubling of its class. It logs one line when a backoff starts, which names
+// further rate-limited response, at most 1 hour. Any other response received
+// after the backoff ended resets the doubling of its class; one received while
+// the backoff is active was already in flight and changes nothing. It logs one line when a backoff starts, which names
 // the class and the end time and contains no token.
 func (l *ForgeRateLimits) observe(ctx context.Context, requestClass string, resp *http.Response) (bool, string, time.Time) {
 	if l == nil {
@@ -244,11 +245,15 @@ func (l *ForgeRateLimits) observe(ctx context.Context, requestClass string, resp
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	b := l.classes[class]
 	if !limited {
-		delete(l.classes, class)
+		// A response that arrives while the backoff is active was sent before
+		// it started; it neither ends the backoff nor resets the doubling.
+		if b != nil && !now.Before(b.until) {
+			delete(l.classes, class)
+		}
 		return false, class, time.Time{}
 	}
-	b := l.classes[class]
 	if b == nil {
 		b = &rateLimitBackoff{}
 		l.classes[class] = b

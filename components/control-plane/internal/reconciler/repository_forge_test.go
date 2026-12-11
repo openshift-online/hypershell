@@ -269,6 +269,41 @@ func TestGitHubForge_RateLimitBackoff(t *testing.T) {
 	}
 }
 
+// A response that was in flight when a backoff started arrives during it: it
+// neither ends the backoff nor resets the doubling.
+// Verifies: CTRL-CORE-06.24
+func TestForgeRateLimits_InFlightSuccessKeepsBackoff(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	limits := NewForgeRateLimits(func() time.Time { return now })
+	ctx := context.Background()
+	limited := func() *http.Response {
+		h := http.Header{}
+		h.Set("X-RateLimit-Remaining", "0")
+		return &http.Response{StatusCode: http.StatusForbidden, Header: h}
+	}
+	ok := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
+
+	limits.observe(ctx, rateLimitClassCore, limited())
+	limits.observe(ctx, rateLimitClassCore, ok)
+	until, blocked := limits.blocked(rateLimitClassCore)
+	if !blocked || !until.Equal(now.Add(60*time.Second)) {
+		t.Fatalf("after an in-flight success: until %v (%v), want a 60s backoff", until, blocked)
+	}
+
+	now = until
+	limits.observe(ctx, rateLimitClassCore, limited())
+	if until, _ := limits.blocked(rateLimitClassCore); !until.Equal(now.Add(120 * time.Second)) {
+		t.Fatalf("second strike: until %v, want 120s", until)
+	}
+
+	now, _ = limits.blocked(rateLimitClassCore)
+	limits.observe(ctx, rateLimitClassCore, ok)
+	limits.observe(ctx, rateLimitClassCore, limited())
+	if until, _ := limits.blocked(rateLimitClassCore); !until.Equal(now.Add(60 * time.Second)) {
+		t.Fatalf("after a success past the backoff: until %v, want 60s", until)
+	}
+}
+
 // SubtreeAt reads the `.hypershell` root at a commit through the tree and blob
 // endpoints of the repository ID.
 // Verifies: CTRL-CORE-06.14

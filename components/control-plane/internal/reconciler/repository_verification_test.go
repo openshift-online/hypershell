@@ -1114,6 +1114,38 @@ func TestVerificationPass_VerificationRequest(t *testing.T) {
 	}
 }
 
+// A verification request made while a pass runs is not served by that pass,
+// even though the report response already carries it: its update event starts
+// a verification pass with a fresh search.
+// Verifies: CTRL-CORE-06.27
+func TestVerificationPass_RequestDuringPassIsServed(t *testing.T) {
+	h := newVerifyHarness(t)
+	h.publicRepo(commitC1)
+	rp := h.registration("r1", verificationStatePending, "none", false)
+	h.pass(rp, passOptions{verify: true})
+
+	// The request lands between the forge read and the report of a drift pass.
+	h.now = h.now.Add(time.Minute)
+	requested := proto.Clone(rp).(*pb.Repository)
+	requested.VerificationRequestedAt = timestamppb.New(h.now)
+	h.api.held["r1"] = requested
+	if err := h.r.reconcileRepository(context.Background(), rp, passOptions{verify: true}); err != nil {
+		t.Fatalf("reconcileRepository: %v", err)
+	}
+	reports := h.api.reportsFor("r1")
+	if len(reports) != 2 {
+		t.Fatalf("reports = %d, want 2", len(reports))
+	}
+
+	h.forge.reset()
+	if err := h.r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventUpdated, Resource: requested}); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if len(h.api.reportsFor("r1")) != 3 || h.searches() != 1 {
+		t.Fatalf("reports %d searches %d, want a third report with a fresh search", len(h.api.reportsFor("r1")), h.searches())
+	}
+}
+
 // The candidates of the last search are kept for 10 minutes: a second pass in
 // that time sends them with DONE and no search read; after 10 minutes it
 // searches again. A Verified Repository makes no search.
@@ -1143,6 +1175,23 @@ func TestVerificationPass_PullRequestSearchCache(t *testing.T) {
 	if h.searches() != 2 {
 		t.Fatalf("searches = %d, want a new search after 10 minutes", h.searches())
 	}
+
+	// A verification request during a search backoff sends the cached
+	// candidates instead of SKIPPED, for the search that starts the backoff
+	// and for a pass inside it, which sends no search.
+	h.forge.rateLimit["search"] = true
+	for i := 0; i < 2; i++ {
+		h.pass(rp, passOptions{verify: true, freshSearch: true})
+		last := h.api.reportsFor("r1")
+		got := last[len(last)-1]
+		if got.GetPullRequestSearch() != pb.RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_DONE || len(got.GetPullRequestCandidates()) != 1 {
+			t.Fatalf("pass %d in a search backoff: report %v, want the cached candidate with DONE", i+1, got)
+		}
+	}
+	if h.searches() != 3 {
+		t.Fatalf("searches = %d, want no search during the backoff", h.searches())
+	}
+	h.forge.rateLimit["search"] = false
 
 	r2 := h.registration("r2", verificationStateVerified, importSourceVerifiedCommit, true)
 	before := h.searches()

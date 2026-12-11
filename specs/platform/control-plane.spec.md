@@ -680,7 +680,9 @@ header or with `X-RateLimit-Remaining` `0`, the control plane SHALL send no furt
 request of that class until the time that `Retry-After` gives, or else
 `X-RateLimit-Reset`. When the response gives neither time, the backoff SHALL be 60
 seconds, doubled for each further rate-limited response of that class, at most 1
-hour, and reset by the first response that is not rate limited. During a `core`
+hour, and reset by the first response that is not rate limited and arrives after the
+backoff ends; a response that arrives during the backoff was sent before it started
+and SHALL NOT end the backoff. During a `core`
 backoff the control plane SHALL make no verification read and no import read, SHALL
 send no report for a pass that starts in the backoff, and SHALL keep at most one
 postponed pass for each `Repository`: a later pass of the same `Repository`
