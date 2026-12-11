@@ -204,6 +204,20 @@ components:
               type: string
               readOnly: true
               description: Repository that owns this CITrust through the control-plane .hypershell import. Null for trusts created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
+            registered_repository_id:
+              type: string
+              readOnly: true
+              description: The Repository registration of the repository that the subject names, recorded at create and at a subject or ci_provider_id change (PLAT-DATA-42). Empty when no registration was found.
+            repository_registration:
+              type: string
+              readOnly: true
+              description: verified, repository_not_verified, or repository_not_registered; computed at read time
+            enforce_would_block:
+              type: array
+              readOnly: true
+              items:
+                type: string
+              description: What the verification mode enforce blocks for this CITrust; computed at read time
             status:
               type: object
               readOnly: true

@@ -39,6 +39,13 @@ func NewValidatingService(inner services.GenericService) services.GenericService
 // reflection, mirroring how the upstream generic service determines the resource
 // type, so no caller needs to pass the model explicitly.
 func (s *validatingService) List(ctx context.Context, username string, args *services.ListArguments, resourceList interface{}) (*api.PagingMeta, *errors.ServiceError) {
+	if args != nil && len(args.OrderBy) > 0 {
+		if model, ok := modelPointer(resourceList); ok {
+			if serr := ValidateOrderBy(args.OrderBy, model); serr != nil {
+				return nil, serr
+			}
+		}
+	}
 	if args != nil && args.Search != "" {
 		// Search-column validation is a best-effort defense that upgrades a bad
 		// search column from a transaction-poisoning 500 to a clean 400. It must

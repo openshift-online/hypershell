@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -538,27 +539,81 @@ func TestPSAImport_RefusedPruneRetriedWithoutSecondDisable(t *testing.T) {
 	}
 }
 
-// Refusal 5 is reported for an unchanged declaration too, and while it holds no
-// account of the Repository is written or pruned.
-// Verifies: PLAT-PSA-27
-func TestPSAImport_RepositoryURLNotUnique(t *testing.T) {
+// Another Repository with the same normalized url does not stop the PSA
+// import of the import holder: the holder's account is created, an undeclared
+// account is pruned, and the status reports nothing. The API server decides the
+// import holder (import_allowed and the import gate), so the control plane has
+// no url-shared refusal.
+// Verifies: PLAT-DATA-44.10
+func TestPSAImport_DuplicateRepositoryDoesNotStopHolder(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
+	duplicate := &pb.Repository{Metadata: &pb.ObjectReference{Id: "r2"}, Url: "https://GitHub.com/openshift-online/hypershell.git"}
+	h.repos.repos = []*pb.Repository{h.repo, duplicate}
+	h.writer.seed("r1", "old-bot", "ready")
+	h.pass()
+
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("the holder's account was not imported while a duplicate exists")
+	}
+	if !slices.Contains(h.writer.deletes, "old-bot") {
+		t.Errorf("deletes = %v, want the undeclared old-bot pruned while a duplicate exists", h.writer.deletes)
+	}
+	if h.repo.GetStatus() != "" {
+		t.Errorf("status = %q, want no report for the duplicate", h.repo.GetStatus())
+	}
+}
+
+// A registration that may not import (it is not the import holder, or in
+// enforce it is not Verified) creates, changes, prunes, and disables nothing,
+// also for an account and a resource it imported earlier that its root no
+// longer declares; each declared account is reported. Once the API server
+// allows its import, the next pass imports and prunes as usual.
+// Verifies: PLAT-DATA-44.10, PLAT-PSA-27, PLAT-DATT-01.05
+func TestPSAImport_RefusedRepositoryImportsAndPrunesNothing(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
+	h.repo.ImportSource = "none"
+	h.repo.ImportAllowed = false
+	h.repo.VerificationState = "Superseded"
+	h.writer.seed("r1", "old-bot", "ready")
+	oldTrust := ResourceRef{Kind: "CITrust", Name: "old-trust", ID: "ct-1"}
+	h.writer.owned["r1"] = map[ResourceRef]RenderedResource{oldTrust: {Kind: "CITrust", Name: "old-trust"}}
+	h.pass()
+
+	if len(h.writer.creates)+len(h.writer.updates)+len(h.writer.deletes)+len(h.writer.disables) != 0 {
+		t.Fatalf("PSA writes = creates %v updates %v deletes %v disables %v, want none",
+			h.writer.creates, h.writer.updates, h.writer.deletes, h.writer.disables)
+	}
+	if len(h.writer.upserts) != 0 || len(h.writer.fakeImportWriter.deletes) != 0 {
+		t.Fatalf("ext writes = upserts %v deletes %v, want none", h.writer.upserts, h.writer.fakeImportWriter.deletes)
+	}
+	lines := h.statusLines()
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "PlatformServiceAccount/fullsend-hosted: repository_not_verified: ") {
+		t.Fatalf("status = %q, want one repository_not_verified report for fullsend-hosted", h.repo.GetStatus())
+	}
+
+	h.repo.ImportSource = "legacy"
+	h.repo.ImportAllowed = true
+	h.repo.VerificationState = "Pending"
+	h.pass()
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("the account was not imported once the import was allowed")
+	}
+	if !slices.Contains(h.writer.deletes, "old-bot") {
+		t.Errorf("deletes = %v, want the undeclared old-bot pruned once the import was allowed", h.writer.deletes)
+	}
+	if h.repo.GetStatus() != "" {
+		t.Errorf("status = %q, want the report removed", h.repo.GetStatus())
+	}
+}
+
+// An API server that predates Repository verification sends no import_source;
+// the import keeps its earlier behavior during the rolling upgrade.
+// Verifies: PLAT-PSA-27, PLAT-DATT-01.05
+func TestPSAImport_NoImportSourceKeepsImporting(t *testing.T) {
 	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
 	h.pass()
 	if h.writer.byName("fullsend-hosted") == nil {
-		t.Fatal("setup: fullsend-hosted was not imported")
-	}
-	h.writer.seed("r1", "old-bot", "ready")
-	h.repos.repos = []*pb.Repository{h.repo, {Metadata: &pb.ObjectReference{Id: "r2"}, Url: "https://GitHub.com/openshift-online/hypershell.git"}}
-	if err := h.r.reconcileRepository(context.Background(), h.repo, true); err != nil {
-		t.Fatalf("reconcile error = %v", err)
-	}
-	h.repo.Status = h.repos.statusWrites[len(h.repos.statusWrites)-1].Status
-	want := `PlatformServiceAccount/fullsend-hosted: repository_url_not_unique: platform service account "fullsend-hosted": another repository has the same url as this repository`
-	if h.repo.GetStatus() != want {
-		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
-	}
-	if len(h.writer.updates) != 0 || len(h.writer.deletes) != 0 || len(h.writer.disables) != 0 {
-		t.Errorf("updates = %v deletes = %v disables = %v, want no write while the url is shared", h.writer.updates, h.writer.deletes, h.writer.disables)
+		t.Fatal("the account was not imported from a Repository with no import_source")
 	}
 }
 

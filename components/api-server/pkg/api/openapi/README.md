@@ -194,6 +194,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**UpdateSecretSource**](docs/DefaultAPI.md#updatesecretsource) | **Patch** /api/hypershell/ext/secret_sources/{id} | Update a secret source
 *DefaultAPI* | [**UpdateWorkspaceMembership**](docs/DefaultAPI.md#updateworkspacemembership) | **Patch** /api/hypershell/ext/workspace_memberships/{id} | Update a workspace membership
 *DefaultAPI* | [**UploadSecretSourceMaterial**](docs/DefaultAPI.md#uploadsecretsourcematerial) | **Post** /api/hypershell/ext/secret_sources/{id}/material | Upload the durable material for an existing secret source
+*DefaultAPI* | [**VerifyRepository**](docs/DefaultAPI.md#verifyrepository) | **Post** /api/hypershell/ext/repositories/{id}/verify | Request a verification of a repository registration
 
 
 ## Documentation For Models
@@ -315,6 +316,7 @@ Class | Method | HTTP request | Description
  - [Repository](docs/Repository.md)
  - [RepositoryList](docs/RepositoryList.md)
  - [RepositoryPatchRequest](docs/RepositoryPatchRequest.md)
+ - [RepositoryPullRequest](docs/RepositoryPullRequest.md)
  - [Role](docs/Role.md)
  - [RoleBinding](docs/RoleBinding.md)
  - [RoleBindingList](docs/RoleBindingList.md)

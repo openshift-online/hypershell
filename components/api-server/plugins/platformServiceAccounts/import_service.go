@@ -27,13 +27,13 @@ const ImportErrorDomain = "hypershell.platform-service-accounts"
 // Reason codes of the import write path. The import writes the same codes to
 // the Repository status (PLAT-PSA-27).
 const (
-	ReasonInvalidManifest        = "invalid_manifest"
-	ReasonForeignRepository      = "foreign_repository"
-	ReasonInvalidOwner           = "invalid_owner"
-	ReasonNameTaken              = "name_taken"
-	ReasonRepositoryURLNotUnique = "repository_url_not_unique"
-	ReasonInvalidContent         = "invalid_content"
-	ReasonPruneRefused           = "prune_refused"
+	ReasonInvalidManifest       = "invalid_manifest"
+	ReasonForeignRepository     = "foreign_repository"
+	ReasonInvalidOwner          = "invalid_owner"
+	ReasonNameTaken             = "name_taken"
+	ReasonRepositoryNotVerified = "repository_not_verified"
+	ReasonInvalidContent        = "invalid_content"
+	ReasonPruneRefused          = "prune_refused"
 )
 
 var federatedCredentialNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -202,17 +202,14 @@ func (s *importService) Get(ctx context.Context, id string) (*PlatformServiceAcc
 
 // checkDeclaration runs steps 3 to 6 of PLAT-PSA-28 on the declaration. It
 // is pure so the order of checks can be tested without a database.
-// otherURLs are the stored URLs of every other Repository, and forges maps
-// each existing CIProvider ID to its forge.
-func checkDeclaration(create bool, decl *importDeclaration, repo *importRepository, otherURLs []string, forges map[string]string) *importError {
+// importAllowed is the computed import status of the Repository, and forges
+// maps each existing CIProvider ID to its forge.
+func checkDeclaration(create bool, decl *importDeclaration, repo *importRepository, importAllowed bool, forges map[string]string) *importError {
 	account := decl.Name
-	// Step 3: unique repository (PLAT-DATA-10).
-	key := repourl.Key(repo.URL)
-	for _, other := range otherURLs {
-		if repourl.Key(other) == key {
-			return refuse(codes.FailedPrecondition, ReasonRepositoryURLNotUnique,
-				"platform service account %q: another repository has the same url as this repository", account)
-		}
+	// Step 3: import allowed (PLAT-DATA-38, PLAT-DATA-44).
+	if !importAllowed {
+		return refuse(codes.FailedPrecondition, ReasonRepositoryNotVerified,
+			"platform service account %q: the import of this repository is not allowed until it is verified, or another registration of the repository holds the import", account)
 	}
 	// Step 4: manifest shape (PLAT-PSA-26).
 	if create && strings.TrimSpace(decl.Name) == "" {
@@ -300,9 +297,9 @@ func subjectOf(c FederatedCredential) cisubject.Subject {
 
 // validate runs steps 3 to 6 with the data they need.
 func (s *importService) validate(ctx context.Context, create bool, decl *importDeclaration, repo *importRepository) *importError {
-	others, err := s.data.otherRepositoryURLs(ctx, repo.ID)
+	allowed, err := s.data.importAllowed(ctx, repo.ID)
 	if err != nil {
-		slog.ErrorContext(ctx, "repository URL lookup failed", "repository_id", repo.ID, "error", err)
+		slog.ErrorContext(ctx, "repository import status lookup failed", "repository_id", repo.ID, "error", err)
 		return importInternal()
 	}
 	ids := make([]string, 0, len(decl.FederatedCredentials))
@@ -314,7 +311,7 @@ func (s *importService) validate(ctx context.Context, create bool, decl *importD
 		slog.ErrorContext(ctx, "CI provider lookup failed", "repository_id", repo.ID, "error", err)
 		return importInternal()
 	}
-	return checkDeclaration(create, decl, repo, others, forges)
+	return checkDeclaration(create, decl, repo, allowed, forges)
 }
 
 // resolvedOwner is a username that passed PLAT-PSA-22 steps 1 and 2.
