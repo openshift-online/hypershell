@@ -672,6 +672,13 @@ bootstrap bypass:
   source"). This applies to every importable Kind, including `Gateway` and
   `AgentRuntime`. A delete is not gated by
   this rule. The import itself prunes nothing from such a `Repository` (PLAT-DATA-38).
+- A create or update for a `Repository` whose `import_source` is `verified_commit`
+  SHALL be refused with `FailedPrecondition`, whose message starts with
+  `repository_commit_not_verified`, when its metadata `x-hypershell-import-commit-sha`
+  is absent or is not the `verified_commit_sha` of the `Repository`
+  (`platform/data-model.spec.md`, PLAT-DATA-11, "Source commit"). The API server SHALL
+  set the `source_commit_sha` of the written resource only from that metadata. This
+  applies to every importable Kind. A delete is not gated by this rule.
 - The bootstrap-service-account allowlist exemption remains a distinct, pre-existing
   mechanism for fully-trusted internal identities; the import write authority derives
   from the control-plane identity and `Repository` ownership, not from that allowlist.
@@ -798,6 +805,14 @@ so these rules are the only boundary between tenants, and between clusters, on t
 - WHEN it calls `CreateSandboxTemplate`, `UpdateSandboxTemplate`, or `CreateGateway` with R1's import metadata
 - THEN each call SHALL return `FailedPrecondition` whose message starts with `repository_not_verified`, and SHALL change nothing
 - AND `DeleteSandboxTemplate` for `st-1` with R1's import metadata SHALL be authorized
+
+#### Scenario: SEC-RBAC-09.12 -- Import writes need the verified commit
+
+- GIVEN the import reconciler reconciling the `Verified` `Repository` R1 with `import_source` `verified_commit` and `verified_commit_sha` C1, and R1 owns the `SandboxTemplate` `st-1`
+- WHEN it calls `UpdateSandboxTemplate` or `CreateGateway` with R1's import metadata and `x-hypershell-import-commit-sha` C2, or with no commit metadata
+- THEN each call SHALL return `FailedPrecondition` whose message starts with `repository_commit_not_verified`, and SHALL change nothing
+- AND the same calls with `x-hypershell-import-commit-sha` C1 SHALL be authorized and SHALL store `source_commit_sha` C1
+- AND `DeleteSandboxTemplate` for `st-1` with R1's import metadata and no commit metadata SHALL be authorized
 
 ### Requirement: SEC-RBAC-18 -- Gateway Field Write Policy
 

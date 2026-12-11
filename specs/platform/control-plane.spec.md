@@ -606,17 +606,83 @@ PLAT-DATA-44), or whose `verification_reason` is `RepositoryHostNotSupported`. A
 verification read SHALL NOT delay or replace the `legacy` import of the same pass: when
 the forge rate limit allows only one of them, the reconciler SHALL make the `legacy`
 import first. For a `Repository` that
-is not `Verified`, it SHALL also search the repository's open pull requests for
-`challenge_id` and report one that it finds; for a `Verified` `Repository` it SHALL
-make no pull request search. The forge reads are anonymous, or send the credential of
+is not `Verified`, it SHALL also search for pull requests that add its registration
+entry and report them ("Pull request search" below); for a `Verified` `Repository` it
+SHALL make no pull request search. The forge reads are anonymous, or send the credential of
 step 1 below only to raise the rate limit; the result rules of PLAT-DATA-40 are the
 same with and without it. When the forge cannot be read (a rate limit, a `5xx`, or a
 timeout), the control plane SHALL send no report for that pass and SHALL import
 nothing in it at a new verified commit, so a forge outage changes no verification
-state; the next event or drift re-check tries again. When the API server refuses a
+state; the next event, drift re-check, or the end of a rate-limit backoff ("Forge
+rate limits" below) tries again. When the API server refuses a
 report with `Unavailable`, the control plane SHALL import nothing at a new verified
 commit in that pass. For a `Repository` in the
 state `Superseded` or `Expired` the control plane SHALL make no forge read.
+
+**Pull request search.** The search shows the user an open pull request that would
+verify the registration once it is merged. It is for display only: the API server
+never changes a state because of a pull request ([`data-model.spec.md`](./data-model.spec.md),
+PLAT-DATA-40, "Pull request detection"). For a `Repository` that is not `Verified` and
+has a recorded forge identity, each verification pass SHALL search as follows, and
+SHALL send the result with `pull_request_search` `DONE`:
+
+1. Find candidates by the public `challenge_id` through the forge search API. For
+   GitHub: `GET <api base>/search/issues` with the query `"<challenge_id>" is:pr
+   is:open repo:<forge_full_name>`, the first page only, at most 10 results. The search
+   API has no form that takes a repository ID, so this is the only forge request that
+   names the repository. The name SHALL be the `full_name` that the read by
+   `forge_repository_id` returned in the same pass, and steps 2 to 4 confirm each
+   result by the ID.
+2. For each result, at most 5, read the pull request by repository ID: for GitHub,
+   `GET /repositories/{forge_repository_id}/pulls/{number}`. Keep the pull request only
+   when the forge returns `200`, `state` `open`, and a `base.repo.id` equal to
+   `forge_repository_id`. A result in another repository is dropped.
+3. Read its changed files by repository ID (for GitHub,
+   `GET /repositories/{forge_repository_id}/pulls/{number}/files`, the first page). Keep
+   the pull request only when the files add, change, or rename to
+   `.hypershell/registration.yaml`. A pull request that only mentions `challenge_id`
+   in its title, body, or commit message is dropped.
+4. Read `.hypershell/registration.yaml` at the pull request head commit by repository
+   ID, at most 64 KiB, and send it as a candidate with the `number`, the `title`, the
+   author login, and the head commit. A fork pull request is read through the head
+   commit that the forge serves for the base repository.
+
+The control plane SHALL NOT match the entries of a candidate: it does not know the
+challenge, and the API server decides which candidate, if any, to show. For a
+`Repository` with no recorded forge identity, for a `Verified` `Repository`, and in a
+pass whose read of the repository gives `result` `NOT_FOUND` or `NOT_PUBLIC`, the
+control plane SHALL make no search and SHALL send `pull_request_search` `SKIPPED`.
+
+The search SHALL use a bounded part of the forge rate limit:
+
+- The control plane SHALL keep the candidates of the last search of each `Repository`
+  for 10 minutes, and a pass in that time SHALL send them with `DONE` and search
+  again only for a verification request (PLAT-DATA-43).
+- It SHALL send the reads of steps 2 to 4 as conditional requests (`If-None-Match`
+  with the ETag of the last response), and SHALL reuse the cached body on
+  `304 Not Modified`.
+- When a search read is rate limited or fails, the pass SHALL send
+  `pull_request_search` `SKIPPED` and SHALL still report the default-branch commit,
+  so a search outage neither delays a verification nor changes the shown pull
+  request.
+
+**Forge rate limits.** The control plane SHALL keep a backoff for each rate-limit class
+of the forge that a response names (for GitHub, the `X-RateLimit-Resource` header, for
+example `core` and `search`). When a response is `403` or `429` with a `Retry-After`
+header or with `X-RateLimit-Remaining` `0`, the control plane SHALL send no further
+request of that class until the time that `Retry-After` gives, or else
+`X-RateLimit-Reset`. When the response gives neither time, the backoff SHALL be 60
+seconds, doubled for each further rate-limited response of that class, at most 1
+hour, and reset by the first response that is not rate limited. During a `core`
+backoff the control plane SHALL make no verification read and no import read, SHALL
+send no report, and SHALL keep each pass that it postpones; when the backoff ends it
+SHALL run the postponed passes, with the `legacy` import first as "Verification reads"
+above requires. During a `search` backoff the control plane SHALL make no pull
+request search: the pass sends the cached candidates of the last 10 minutes with
+`DONE` when it has them, and otherwise `pull_request_search` `SKIPPED`. The control
+plane SHALL
+log one line when a backoff starts, which names the class and the end time and
+contains no token. A backoff changes no verification state.
 
 **Forge settings.** The control plane SHALL read these existing settings at start.
 Each one is optional, and an empty value SHALL count as unset:
@@ -635,12 +701,15 @@ settings of the same names with the same contract
 
 **Verification requests.** When an update event changes `verification_requested_at`
 ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-43), the control plane SHALL
-make a verification pass for that `Repository` at once: it SHALL read the repository
-and the registration file at the current default-branch commit, skip the conditional
-fetch, search the pull requests when the `Repository` is not `Verified`, report the
-result, and then import that commit when the report made the `Repository` `Verified`.
-The API server limits these requests to one each minute for each `Repository`, so the
-pass needs no limit of its own.
+make a verification pass for that `Repository` at once: it SHALL start the pass
+within 10 seconds after the event arrives, read the repository and the registration
+file at the current default-branch commit, skip the conditional fetch and the cached
+pull request search, search the pull requests when the `Repository` is not
+`Verified`, report the result, and then import that commit when the report made the
+`Repository` `Verified`. During a `core` rate-limit backoff ("Forge rate limits"
+above) it SHALL start the pass when the backoff ends. The API server limits these
+requests to one each minute for each `Repository`, so the pass needs no limit of its
+own.
 
 For each `Repository` that passes the verification gate the control plane SHALL:
 
@@ -697,7 +766,39 @@ For each `Repository` that passes the verification gate the control plane SHALL:
 4. Reconcile the rendered ext resources into the API over the generated gRPC write
    path - create new declarations, update changed declarations, and prune
    declarations removed from the repository. Each written resource SHALL be
-   ownership-marked with its originating `Repository` (`repository_id`).
+   ownership-marked with its originating `Repository` (`repository_id`). Each create
+   and update SHALL carry the commit that the import read in the metadata
+   `x-hypershell-import-commit-sha`, so the API server records it as the resource's
+   `source_commit_sha` ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-11,
+   "Source commit"). The import SHALL make no update for a resource whose rendered
+   content did not change.
+
+**Tests.** The control-plane tests SHALL use a fake forge and a fake API server. They
+SHALL include one table test of the verification pass that, for each state (`Pending`,
+`Verified`, `Unverified`, `Superseded`, `Expired`) and each `import_source`
+(`verified_commit`, `legacy`, `none`), checks the forge reads, the report fields, and
+the import decision. They SHALL also cover the scenarios of this requirement and these
+cases, which name the API-server outcome that the fake returns:
+
+- a squatter's `Pending` registration does not block the real one (PLAT-DATA-38.03);
+- a file for another instance does not verify (PLAT-DATA-39.01);
+- a file on a branch other than the forge default branch does not verify
+  (PLAT-DATA-40.01);
+- a removed file stops the import and prunes nothing (CTRL-CORE-06.15);
+- a fork pull request is reported as a candidate and does not verify until it is
+  merged (PLAT-DATA-40.02);
+- a decoy pull request is not reported as a candidate (CTRL-CORE-06.25);
+- a forge rate limit leads to a backoff (CTRL-CORE-06.24);
+- a deleted repository whose name a new repository took does not verify
+  (CTRL-CORE-06.26);
+- a transfer gives `Unverified` (PLAT-DATA-40.03), and a rename keeps `Verified`
+  (PLAT-DATA-40.04);
+- a file entry with the wrong `repository_id` does not verify (PLAT-DATA-39.02);
+- a proof removed at commit N blocks the import of commit N, also when the
+  `.hypershell` tree changed in the same commit (CTRL-CORE-06.15);
+- the import follows `import_source` in both verification modes, and with none of the
+  forge settings it imports as before verification (CTRL-CORE-06.09, CTRL-CORE-06.22,
+  CTRL-CORE-06.23).
 
 Reconciliation SHALL converge, not create-and-skip, and SHALL be idempotent
 against unchanged repository state: a re-run over an unchanged `Repository` SHALL
@@ -921,10 +1022,12 @@ The authorization contract is specified in
 
 #### Scenario: CTRL-CORE-06.16 -- Pull requests are searched only before verification
 
-- GIVEN the `Pending` `Repository` R1 with `challenge_id` `hsreg-r1`, and the `Verified` `Repository` R2
+- GIVEN the `Pending` `Repository` R1 with `forge_repository_id` `123` and `challenge_id` `hsreg-r1`, and the `Verified` `Repository` R2
+- AND the open pull request #42 of the repository `123` adds `.hypershell/registration.yaml`, and its title contains `hsreg-r1`
 - WHEN a verification pass runs for each one
-- THEN for R1 the control plane SHALL search the open pull requests of the repository for `hsreg-r1` and report one that it finds in `pull_request`
-- AND for R2 it SHALL make no pull request search and send no `pull_request`
+- THEN for R1 the control plane SHALL search for `hsreg-r1` in the repository that `GET /repositories/123` names, read #42 through `GET /repositories/123/pulls/42`, its files, and the registration file at its head commit, and report #42 as a candidate with `pull_request_search` `DONE`
+- AND for R2 it SHALL make no pull request search and send `pull_request_search` `SKIPPED`
+- AND a second pass for R1 within 10 minutes SHALL send the cached candidate with no search read
 
 #### Scenario: CTRL-CORE-06.17 -- A verification request causes an immediate pass
 
@@ -975,6 +1078,41 @@ The authorization contract is specified in
 - WHEN it starts
 - THEN it SHALL start, log one line for each of the two settings, and read the forge at `https://api.github.com` with no platform credential
 - AND a start with `HYPERSHELL_GITHUB_API_BASE` `api.github.com` (no scheme) SHALL exit with an error that names the setting
+
+#### Scenario: CTRL-CORE-06.24 -- A forge rate limit leads to a backoff
+
+- GIVEN the `Pending` `Repository` R1 and the `Verified` `Repository` R2, and the forge answers a read of R1 with `403`, `X-RateLimit-Resource` `core`, `X-RateLimit-Remaining` `0`, and `X-RateLimit-Reset` 20 minutes later
+- WHEN the hourly drift re-check runs, and an owner's verification request for R2 arrives 5 minutes later
+- THEN the control plane SHALL send no report for R1 or R2 and send no `core` forge request for 20 minutes
+- AND it SHALL log one line that names the class `core` and the end time
+- AND when the backoff ends it SHALL run the postponed passes of R1 and R2, and R1 and R2 SHALL keep their states until then
+- AND when only the search API answers with a rate limit, the pass for R1 SHALL report the default-branch commit with `pull_request_search` `SKIPPED`, and the shown `pull_request` of R1 SHALL be unchanged
+
+#### Scenario: CTRL-CORE-06.25 -- A decoy pull request is not reported
+
+- GIVEN the `Pending` `Repository` R1 with `forge_repository_id` `123` and `challenge_id` `hsreg-r1`
+- AND the open pull request #50 of the repository `123` has `hsreg-r1` in its title and body and changes only `README.md`
+- AND the search API also returns #7, which adds `.hypershell/registration.yaml`, but which the read through `GET /repositories/123/pulls/7` shows as closed
+- WHEN a verification pass for R1 runs
+- THEN the control plane SHALL report no candidate, with `pull_request_search` `DONE`
+- AND it SHALL read no registration file of #50 or #7
+- AND R1 SHALL show no `pull_request`
+
+#### Scenario: CTRL-CORE-06.26 -- A reused repository name does not verify
+
+- GIVEN the `Pending` `Repository` R1 for `https://github.com/acme/app` with `forge_repository_id` `123`
+- AND the repository `123` was deleted, and a new repository with ID `555` took the name `acme/app` and holds a copy of a registration file with the challenge of R1
+- WHEN a verification pass for R1 runs
+- THEN the control plane SHALL read `GET /repositories/123`, get `404`, and report `result` `NOT_FOUND`
+- AND it SHALL make no read of `acme/app` and no pull request search
+- AND R1 SHALL stay `Pending` with `verification_reason` `RepositoryNotFound`
+
+#### Scenario: CTRL-CORE-06.27 -- A verification request is served within seconds
+
+- GIVEN the `Pending` `Repository` R1, whose maintainers merged a matching registration entry, and the forge is not in a rate-limit backoff
+- WHEN an owner's verification request sets `verification_requested_at` of R1
+- THEN the control plane SHALL start a verification pass for R1 within 10 seconds after the update event arrives
+- AND it SHALL make one read of the default-branch commit and one report, and search the pull requests again even when it holds a cached search result
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 

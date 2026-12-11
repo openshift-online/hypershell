@@ -137,8 +137,10 @@ erDiagram
         string[] owners "from the registration file"
         time verified_at
         string verified_commit_sha
-        int pull_request_number "nullable"
-        string pull_request_url "nullable"
+        int pull_request_number "nullable; display only"
+        string pull_request_title "nullable; plain text from the forge"
+        string pull_request_author "nullable; plain text from the forge"
+        string pull_request_url "nullable; built from forge_full_name and the number"
         time verification_requested_at "nullable; last accepted verification request"
         time created_at
         time updated_at
@@ -827,7 +829,9 @@ pattern.
   `observed_generation`, `active_sandbox_count`.
   `deployed_bundle` (PLAT-DATA-34) is also in this class.
 - **Server-owned (no caller writes):** `namespace`, `generation`, `repository_id`,
-  and the timestamps.
+  `source_commit_sha` (set only from the import metadata, PLAT-DATA-11, "Source
+  commit"), and the timestamps. A change of `source_commit_sha` alone SHALL NOT advance
+  `generation`.
 
 **Default-deny guarantee.** Because the policy is an allowlist, a newly added Gateway
 model field SHALL be control-plane-only automatically, with no per-field change. The
@@ -1691,8 +1695,10 @@ source"). A `Superseded` or `Expired` registration imports nothing in either mod
   cryptographically secure random source, encoded as base64url with no padding. Only
   the API server generates it. It SHALL NOT be derived from any other field;
 - `challenge_id`: `hsreg-` followed by the `Repository` `id`. It is public. Clients
-  put it in the commit message of the registration file, so that the control plane
-  can find a pull request that adds the file (PLAT-DATA-40);
+  put it in the commit message of the registration file and in the title of the pull
+  request that adds the file, so that the control plane's search finds the pull
+  request (PLAT-DATA-40, "Pull request detection"). A mention of `challenge_id` alone
+  shows no pull request;
 - `pending_expires_at` as "Expiry" below defines.
 
 **Pending limit.** In the mode `enforce`, a registrant SHALL hold at most 10
@@ -1764,7 +1770,7 @@ observation report, a verification request (PLAT-DATA-43), or the expiry:
 | `pending_expires_at` | timestamp, nullable | See "Expiry" |
 | `verified_at` | timestamp, nullable | The time of the last move to `Verified` |
 | `verified_commit_sha` | string | The commit of the last matching observation; empty before the first one |
-| `pull_request` | object, nullable | `number` and `url` of an open pull request that the last observation found for `challenge_id` (PLAT-DATA-40). `null` in the state `Verified` |
+| `pull_request` | object, nullable | `number`, `title`, `author`, and `url` of an open pull request that adds or changes the registration file with an entry for this registration (PLAT-DATA-40, "Pull request detection"). For display only: it never changes the state. `null` in the state `Verified` |
 | `import_source` | string | `verified_commit`, `legacy`, or `none` (PLAT-DATA-44, "Import source") |
 | `import_allowed` | boolean | `true` when `import_source` is not `none` |
 | `verification_requested_at` | timestamp, nullable | The time of the last accepted verification request (PLAT-DATA-43); `null` before the first one |
@@ -1997,7 +2003,8 @@ other caller, including a `platform:admin`, SHALL get `PermissionDenied`.
 | `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | When `result` is `FOUND` | The values that the forge reports |
 | `commit_sha` | When `result` is `FOUND` | The 40-hex commit that the default branch resolved to |
 | `registration_file` | No | The raw bytes of `.hypershell/registration.yaml` at `commit_sha`, at most 64 KiB. Absent when the file does not exist at that commit. |
-| `pull_request` | No | `number` (a positive integer) and `url` (`https://github.com/<owner>/<name>/pull/<number>`) of an open pull request whose title, body, or commits contain `challenge_id` |
+| `pull_request_search` | Yes | `DONE` (the control plane searched the pull requests in this pass, or reused the search result that it caches) or `SKIPPED` (it made no search: the `Repository` is `Verified`, or the forge search is rate limited or failed) |
+| `pull_request_candidates` | No | At most 5 open pull requests that the search found, each with `number` (a positive integer), `title`, `author` (the forge login of the pull request author), `head_commit_sha` (40 hex characters), and `registration_file`: the raw bytes of `.hypershell/registration.yaml` at that head commit, at most 64 KiB. Only when `pull_request_search` is `DONE`. The control plane sends only a pull request whose changed files add or change `.hypershell/registration.yaml` (CTRL-CORE-06, "Pull request search") |
 
 **What the control plane reads.** The control plane SHALL read anonymously, or with a
 credential that only raises the rate limit, and SHALL address the repository by its
@@ -2019,7 +2026,7 @@ first row that holds:
 
 | Step | Condition | Outcome |
 | --- | --- | --- |
-| 1 | The request breaks the table above | `InvalidArgument`. No change. |
+| 1 | The request breaks the table above, other than in a field of one pull request candidate ("Pull request detection" below) | `InvalidArgument`. No change. |
 | 2 | The registration is `Superseded` or `Expired`, or is `Pending` after `pending_expires_at` | `FailedPrecondition` with the reason `repository_registration_closed`. No change, except the storage of `Expired`. |
 | 3 | `HYPERSHELL_INSTANCE_URL` is unset (PLAT-DATA-44, "Verification disabled") | `FailedPrecondition` with the reason `repository_verification_unavailable`. No change. |
 | 4 | The host of `url` breaks the host rule of PLAT-DATA-37 | Non-matching, reason `RepositoryHostNotSupported` |
@@ -2053,12 +2060,50 @@ The API server SHALL then apply the transition of PLAT-DATA-38 for a matching or
 non-matching observation. For a report with `result` `FOUND`, it SHALL also store
 `forge_full_name` and `forge_default_branch`, so that a rename that keeps the
 repository ID and the owner ID changes no state and shows the current name. It SHALL
-store `pull_request` from the report when the resulting state is not `Verified`, and
-SHALL clear it in the state `Verified` or when the report has none. A matching
+set `pull_request` as "Pull request detection" below defines. A matching
 observation SHALL also set `verified_commit_sha` to `commit_sha`. The response SHALL
 carry the `Repository` without `challenge`. A refused report SHALL change nothing.
-`registration_file` SHALL NOT enter an event, a log, a metric label, or a trace
-attribute.
+`registration_file` and the `registration_file` of each candidate SHALL NOT enter an
+event, a log, a metric label, or a trace attribute.
+
+**Pull request detection.** A pull request is shown to help the user find and merge
+the change that verifies the registration. It is for display only: a pull request
+SHALL NOT change `verification_state`, `verification_reason`, `owners`, or
+`verified_commit_sha`, and SHALL NOT allow an import. Only the registration file at a
+commit of the forge default branch verifies (PLAT-DATA-38, PLAT-DATA-39). The API
+server SHALL set `pull_request` after it applies the transition, in this order:
+
+1. When the resulting state is `Verified`, or `result` is not `FOUND`, it SHALL clear
+   `pull_request`.
+2. When `pull_request_search` is `SKIPPED`, it SHALL keep the stored `pull_request`.
+3. Otherwise it SHALL set `pull_request` from the qualifying candidate with the lowest
+   `number`, or clear it when no candidate qualifies.
+
+A candidate qualifies only when its `registration_file` is a valid file (PLAT-DATA-39,
+"Valid file") with at least one entry whose `repository_id` equals the recorded
+`forge_repository_id` as a decimal value and whose `challenge` equals the
+registration's `challenge`, compared in constant time. The `instance` and the owners
+of the entry are not checked for display. A pull request whose title, body, or commit
+message mentions `challenge_id`, but whose changes do not add such an entry, SHALL NOT
+be shown. Thus a decoy pull request cannot put a link on the registration. A
+candidate that breaks the request table (for example a `title` longer than 256
+characters, an `author` that is not 1 to 64 characters of ASCII letters, digits, `-`,
+`[`, and `]`, or a `title` with a control character) SHALL be ignored, and the rest of
+the report SHALL apply, so that one bad pull request cannot block a verification.
+
+The stored `pull_request` SHALL have:
+
+| Field | Source |
+| --- | --- |
+| `number` | The candidate `number` |
+| `title` | The candidate `title` |
+| `author` | The candidate `author` |
+| `url` | `https://github.com/<forge_full_name>/pull/<number>`, built by the API server from the `forge_full_name` of the same report, which the control plane read by `forge_repository_id`, and the `number`. The API server SHALL NOT take a URL, a host, or a path from the pull request. |
+
+`title` and `author` are untrusted text from the forge. Every client of the REST,
+gRPC, and CLI representations (the web console and `hsctl`) SHALL show `number`,
+`title`, and `author` as plain text, never as HTML, Markdown, or another markup, and
+SHALL take the link only from `url`.
 
 #### Scenario: PLAT-DATA-40.01 -- A file on another branch does not verify
 
@@ -2068,9 +2113,10 @@ attribute.
 
 #### Scenario: PLAT-DATA-40.02 -- A fork pull request is shown but does not verify
 
-- GIVEN the `Pending` `Repository` R1, and a fork pull request #42 that adds a correct registration file and has `challenge_id` in its commit message
-- WHEN the control plane reports the default-branch commit, which has no registration file, with `pull_request` `#42`
-- THEN R1 SHALL stay `Pending` and its `pull_request` SHALL be `#42` with its URL
+- GIVEN the `Pending` `Repository` R1 for `acme/app` with `forge_repository_id` `123`, and a fork pull request #42 by `contrib-1` with the title `Register hsreg-r1`, which adds `.hypershell/registration.yaml` with an entry that has `repository_id` `123` and the challenge of R1
+- WHEN the control plane reports the default-branch commit, which has no registration file, with `pull_request_search` `DONE` and #42 as a candidate with its file at the head commit
+- THEN R1 SHALL stay `Pending` with `verification_reason` `RegistrationFileMissing`
+- AND its `pull_request` SHALL have `number` `42`, `title` `Register hsreg-r1`, `author` `contrib-1`, and `url` `https://github.com/acme/app/pull/42`
 - AND after the pull request is merged, a report of the new default-branch commit SHALL make R1 `Verified` and clear `pull_request`
 
 #### Scenario: PLAT-DATA-40.03 -- A transferred repository is unverified
@@ -2112,6 +2158,25 @@ attribute.
 - AND a later report for R1 with `forge_repository_id` `999` SHALL return `InvalidArgument` and change nothing
 - AND on an instance in `enforce`, for the `Pending` `Repository` R2 for `https://github.com/acme/old` with no recorded forge identity, a report with `forge_full_name` `acme/new` SHALL leave R2 `Pending` with `verification_reason` `RepositoryUrlNotCanonical` and no forge identity
 - AND on an instance in `observe`, the same report SHALL record the forge identity of R2 from the report
+
+#### Scenario: PLAT-DATA-40.09 -- A decoy pull request is not shown
+
+- GIVEN the `Pending` `Repository` R1 with `forge_repository_id` `123` and `challenge_id` `hsreg-r1`
+- AND the open pull request #50 has `hsreg-r1` in its title and body and adds `.hypershell/registration.yaml` whose only entry has the challenge `hsrc_other`
+- AND the open pull request #51 adds a registration file whose entry has the challenge of R1 and `repository_id` `777`
+- AND the open pull request #60 adds a registration file whose entry has the challenge of R1 and `repository_id` `123`, but a title of 300 characters
+- WHEN the control plane reports a non-matching observation with `pull_request_search` `DONE` and #50, #51, and #60 as candidates
+- THEN R1 SHALL have no `pull_request`
+- AND R1 SHALL have the state and the `verification_reason` of the observation, as with no candidate
+
+#### Scenario: PLAT-DATA-40.10 -- The lowest qualifying pull request is shown as plain text
+
+- GIVEN the `Pending` `Repository` R1 for `acme/app` with `forge_repository_id` `123`
+- AND the open pull requests #42 and #57 each add a registration file with an entry that has the challenge of R1 and `repository_id` `123`, and #42 has the title `<a href="https://evil.example">verify</a>`
+- WHEN the control plane reports a non-matching observation with `forge_full_name` `acme/app` and #57 and #42 as candidates
+- THEN R1 SHALL have `pull_request` `number` `42` with `url` `https://github.com/acme/app/pull/42` and the title as the literal text that the forge reported
+- AND the web console and `hsctl` SHALL show that title as text, with no link to `https://evil.example`
+- AND a later report with `pull_request_search` `SKIPPED` SHALL keep `pull_request` #42, and a later report with `pull_request_search` `DONE` and no candidate SHALL clear it
 
 ### Requirement: PLAT-DATA-41 -- Repository Access
 
@@ -2680,6 +2745,29 @@ SHALL be idempotent. The pruning of imported resources SHALL be scoped to the
 owning `Repository`, so one Repository's import SHALL NOT delete resources owned
 by another Repository or created directly through the REST API or `hsctl apply`.
 
+**Source commit.** Every importable Kind SHALL carry a nullable, read-only
+`source_commit_sha` in its REST and gRPC representations: the 40-hex commit from which
+the import last created or changed the resource. It is empty for a resource created
+directly through the REST API or `hsctl apply`, and for an imported resource that no
+import has written since the field was added. The import SHALL send the commit that it
+read in the gRPC metadata `x-hypershell-import-commit-sha` of each import create and
+update: for the `import_source` `verified_commit`, the verified commit of
+[`control-plane.spec.md`](./control-plane.spec.md) (CTRL-CORE-06, step 2); for
+`legacy`, the head commit of `default_branch` that the import read. The API server SHALL
+set `source_commit_sha` only from that metadata, and SHALL ignore a client value of
+the field in a request body. For a `Repository` whose `import_source` is
+`verified_commit`, the API server SHALL refuse an import create or update whose
+metadata is absent or is not the `verified_commit_sha` of the `Repository`, with
+`FailedPrecondition` whose message starts with `repository_commit_not_verified`, and
+SHALL change nothing (`security/rbac-enforcement.spec.md`, SEC-RBAC-09). Thus no
+resource is written from a commit that no report verified, and a proof removed at a
+commit blocks the import of that commit. For `legacy`, the API server SHALL accept an
+import write with no metadata and store an empty `source_commit_sha`. A metadata value
+that is not 40 hexadecimal characters SHALL get `InvalidArgument`. A delete needs no
+metadata. The import SHALL NOT rewrite a resource whose rendered content did not
+change only to change its `source_commit_sha`, so a new commit that changes nothing
+in a resource makes no write for it.
+
 The control-plane import SHALL render declared YAML and SHALL NOT invoke scripts
 found in the repository.
 
@@ -2734,6 +2822,15 @@ found in the repository.
 - AND the importer SHALL NOT log `ignoring non-importable kind kind=PlatformServiceAccount`
 - AND a declared account whose credential trusts a different repository SHALL be refused (PLAT-PSA-27)
 - AND in the legacy import (PLAT-DATA-44), a declared account SHALL be refused when the `Repository`'s `default_branch` is not the forge default branch or its `import_path` is not `.hypershell` (PLAT-PSA-27, refusal 7)
+
+#### Scenario: PLAT-DATA-11.08 -- Imported resources record their source commit
+
+- GIVEN an instance in the verification mode `enforce`, and the `Verified` `Repository` R1 with `verified_commit_sha` C1, whose `.hypershell` root at C1 declares the `SandboxTemplate` `st-1` and the `Gateway` `gw-a`
+- WHEN the import writes both resources at C1
+- THEN `st-1` and `gw-a` SHALL each have `source_commit_sha` C1
+- AND when commit C2 changes only `st-1` and a report verifies C2, the import SHALL update `st-1` with `source_commit_sha` C2 and SHALL make no write for `gw-a`, which keeps C1
+- AND an import update for R1 with `x-hypershell-import-commit-sha` C3, which no report verified, SHALL return `FailedPrecondition` whose message starts with `repository_commit_not_verified`, and SHALL change nothing
+- AND a `SandboxTemplate` created through the REST API with a `source_commit_sha` in its body SHALL have an empty `source_commit_sha`
 
 ---
 
@@ -4094,6 +4191,8 @@ hsctl create gateway --name api-gateway --placement-selector provider/aws
 | Verification runs per instance in `observe` or `enforce` | Instances get a new release through normal promotion, but only some of them are ready for the verification rules. In `observe` (the default) every part of verification works and the status shows what `enforce` would block, but nothing is blocked, so an instance keeps working as before verification on the new release with no new setting. `enforce` applies the rules in full. The grace period of each existing registration starts at the first run in `enforce`, not at the migration, so that an instance that moves to `enforce` later still gets 14 days. An absent setting disables only its feature; only a set but invalid value stops the API server (PLAT-DATA-44). |
 | One import holder for each repository | URL uniqueness applies only among `Verified` registrations, so several registrations of one repository can exist. Only one of them imports as before verification, the `Verified` one or else the oldest open one, so that two registrations never import and prune the same content and the self-trust check of PLAT-PSA-27 has one `Repository` for each repository (PLAT-DATA-44, "Import source"). |
 | The control plane reads; the API server decides | The control plane has the forge access and reads the registration file, and the API server owns the state machine, the challenge, and the uniqueness transaction. The control plane reports what it read (PLAT-DATA-40), and the API server matches the entry and applies the transition. Thus the challenge goes only to the registrant and the owners, and the state machine has one owner that API server tests cover. |
+| A pull request is shown only when it adds the entry, and never verifies | A pull request is not a proof of control: anyone can open one, also from a fork. It is shown only to help the user merge the change that verifies the registration. A pull request that only mentions the public `challenge_id` could put a decoy link on the registration, so the API server shows a pull request only when its registration file holds an entry with the registration's challenge and `repository_id`, builds the link from the recorded repository and the number, and clients show the title and the author as plain text (PLAT-DATA-40, "Pull request detection"). |
+| Imported resources record their source commit | Each imported resource carries the commit that it came from (`source_commit_sha`), and for an import at a verified commit the API server accepts a write only at the `verified_commit_sha` of the `Repository`. Thus the proof and the imported content come from one commit, and an operator can trace each imported resource to that commit (PLAT-DATA-11, "Source commit"). |
 | AgentRuntime.selector as a label list (match-any) | Declarative repository scanning needs no repository script. A simple label list is enough to express "scan these items" (e.g. `agent/reviewable`); an item matching any label yields one sandbox from the runtime's SandboxTemplate. Requires `repository_id`. |
 | Declarative `.hypershell` import over script invocation | Rendering declared Kustomize YAML into the API is safer and more predictable than executing scripts found in an arbitrary repo. Imported resources are owned and pruned by the Repository (reconcile, don't create-or-skip). |
 | `.hypershell` import hosted by the control plane, not the api-server | The import must read each `Repository`'s `secret_source_id` credential and read the `.hypershell` root over the GitHub API. The control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub App credential; the api-server has no store read access and reads no repository content (it reads only the public repository metadata of PLAT-DATA-37). Hosting the import in the control plane places it where the credential read and repository access already live and removes the in-process-secret-resolution blocker. The import is the single bounded control-plane path that writes API desired state (over the gRPC write path, `Repository`-scoped), scoped to create/update/prune of `Repository`-owned ext resources. The api-server's only secret role is a write-only POST endpoint that stores the submitted value in the secret store and its reference (a `SecretSource`) in the database. |
