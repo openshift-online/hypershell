@@ -148,7 +148,7 @@ info "account namespace: ${ACCOUNT_NAMESPACE}"
 # The broker's namespace self-check (PLAT-CITR-25) keeps the account path off
 # for an hour when the API server started without this right, so a missing
 # RoleBinding is reported here instead of as a test timeout.
-if ! kube auth can-i create serviceaccounts/token -n "${ACCOUNT_NAMESPACE}" \
+if ! kube auth can-i create serviceaccounts --subresource=token -n "${ACCOUNT_NAMESPACE}" \
   --as="system:serviceaccount:${KIND_NAMESPACE}:hypershell-api-server" >/dev/null; then
   error "the API server cannot create ServiceAccount tokens in ${ACCOUNT_NAMESPACE}; apply deploy/kind/ci-broker.yaml and restart the API server"
   exit 1
