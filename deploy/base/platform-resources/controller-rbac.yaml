@@ -70,6 +70,20 @@ rules:
   - apiGroups: ["authentication.k8s.io"]
     resources: ["tokenreviews"]
     verbs: ["create"]
+  # The platform service-account namespace self-check (PLAT-PSA-29, #1294
+  # Decision 24) proves with SubjectAccessReviews that the API server can
+  # create serviceaccounts/token and holds none of the forbidden rights in the
+  # account namespace, and that broad groups cannot mint tokens, write
+  # ServiceAccounts, or create Secrets there.
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+  # The same self-check reads the two admission policies that hypershell-gitops
+  # applies for the account namespace. Read-only, and only these names.
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    resourceNames: ["hypershell-psa-no-token-secrets", "hypershell-psa-rbac-from-gitops"]
+    verbs: ["get"]
   - apiGroups: ["agents.x-k8s.io"]
     resources: ["sandboxes", "sandboxes/status"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -85,6 +99,46 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: hypershell-controller
+subjects:
+  - kind: ServiceAccount
+    name: hypershell-controller
+    namespace: hypershell-system
+---
+# Leader election of the per-account identity reconciler of imported
+# PlatformServiceAccounts (specs/platform/platform-service-accounts.spec.md,
+# PLAT-PSA-29; STD-RCON-12 recorded exception). The reconciler runs only when
+# HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE is set. Kubernetes cannot
+# restrict create by resourceName, so create is granted on leases in this
+# namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hypershell-controller-psa-identity-lease
+  namespace: hypershell-system
+  labels:
+    app.kubernetes.io/name: hypershell
+    app.kubernetes.io/component: controller
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["hypershell-platform-service-account-identity"]
+    verbs: ["get", "update"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hypershell-controller-psa-identity-lease
+  namespace: hypershell-system
+  labels:
+    app.kubernetes.io/name: hypershell
+    app.kubernetes.io/component: controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hypershell-controller-psa-identity-lease
 subjects:
   - kind: ServiceAccount
     name: hypershell-controller

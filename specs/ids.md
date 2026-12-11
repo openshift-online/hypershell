@@ -159,7 +159,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
 | `PLAT-PGP` | `platform/platform-gateway-policy.spec.md` | 24 |
-| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 28 |
+| `PLAT-PSA` | `platform/platform-service-accounts.spec.md` | 29 |
 | `PLAT-USR` | `platform/registered-users.spec.md` | 15 |
 
 ### REL

@@ -985,6 +985,16 @@ The control plane SHALL write the result to the `CIProvider` status as the condi
 | `False` | `MissingRequester` | The federation client cannot exchange |
 | `Unknown` | `CheckFailed` | The control plane could not read the configuration; the message names the failed read |
 
+When more than one `False` case holds, the reason SHALL be the first of
+`PublicRequester`, `ExtraRequester`, and `MissingRequester` that holds. The message SHALL
+describe every case that holds and SHALL name each extra client ID. For example, while
+the federation client is public and `hypershell-e2e` can also exchange, the reason is
+`PublicRequester` and the message names `hypershell-e2e`. When the federation client
+does not exist in the realm, the reason SHALL be `MissingRequester`. When
+`status.idp_alias` is empty, the condition SHALL be `Unknown` with reason `CheckFailed`
+and a message that says the identity provider alias is not resolved. A failed read
+SHALL give `Unknown` and SHALL NOT give `False` (STD-RCON-08).
+
 The condition SHALL report only. It SHALL NOT change whether the `CIProvider` is
 Ready, SHALL NOT stop the reconcile of a `CITrust`, and the control plane SHALL NOT
 remove a permission of another client because of it. The control plane SHALL update
@@ -1008,6 +1018,21 @@ the condition only when its status, reason, or message changes.
 - GIVEN the federation client `ci-federation` is public
 - WHEN the control plane reconciles a `CIProvider`
 - THEN its `BrokerOnlyExchange` condition SHALL be `False` with reason `PublicRequester`
+
+#### Scenario: PLAT-CITR-21.04 -- Public federation client and another requester
+
+- GIVEN the federation client `ci-federation` is public
+- AND a policy that names `hypershell-e2e` is attached to the `github-actions` identity provider's `token-exchange` permission
+- WHEN the control plane reconciles the `github-actions` `CIProvider`
+- THEN its `BrokerOnlyExchange` condition SHALL be `False` with reason `PublicRequester`
+- AND the message SHALL name `hypershell-e2e`
+
+#### Scenario: PLAT-CITR-21.05 -- The configuration cannot be read
+
+- GIVEN the Keycloak admin API returns an error when the control plane reads the `token-exchange` permission of the `github-actions` identity provider
+- WHEN the control plane reconciles the `github-actions` `CIProvider`
+- THEN its `BrokerOnlyExchange` condition SHALL be `Unknown` with reason `CheckFailed` and a message that names the failed read
+- AND the control plane SHALL change no permission and SHALL NOT change whether the `CIProvider` is Ready
 
 ---
 
