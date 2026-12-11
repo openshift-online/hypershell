@@ -573,7 +573,7 @@ func (b brokerCaller) waitForAccountPath(accountName string) {
 		Audience: ciBrokerManagementAudience, ServiceAccount: accountName,
 	}
 	deadline := time.Now().Add(ciBrokerReadyTimeout)
-	last := "no response"
+	var last string
 	for {
 		response, err := b.try(probe)
 		switch {
