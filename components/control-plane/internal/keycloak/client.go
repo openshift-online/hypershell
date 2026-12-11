@@ -279,9 +279,8 @@ func (c *Client) DeleteGatewayServiceAccountClients(ctx context.Context, gateway
 // consistency). Callers keep their previous snapshot and read again.
 var ErrInconsistentListing = errors.New("realm users changed during the listing")
 
-// realmUserPageSize is the page size of ListRealmUsers. It is a var so tests
-// can exercise multi-page listings with small realms.
-var realmUserPageSize = 100
+// realmUserPageSize is the page size of ListRealmUsers.
+const realmUserPageSize = 100
 
 // ListRealmUsers returns every user in the configured realm as a directory
 // projection (GTW-ACC-09), paging the Keycloak Admin users endpoint. The name is the
@@ -308,6 +307,15 @@ var realmUserPageSize = 100
 // paging relies on. Each page is one read, so the users that sort after an
 // anchor are read from one moment. A rejected listing returns an error
 // wrapping ErrInconsistentListing.
+//
+// Known limits, which the directory's confirming read (directory.refreshOnce)
+// covers: a listing that reached the count can still miss an existing user
+// when a user created and deleted during the read took its place, and a
+// username rename that moves a user before the anchor, together with a delete,
+// can hide that user. A provider that does not return users in a stable order
+// fails the anchor check on every multi-page listing, so the directory keeps
+// its previous snapshot and logs the failed cycles rather than publishing a
+// wrong one.
 //
 // The count bounds the page sizes: no request reaches past the count, because
 // over-fetching a federated realm can time out. The count may include users

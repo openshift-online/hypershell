@@ -1127,6 +1127,8 @@ type changingRealm struct {
 	// extraCount adds users the count includes but the listing leaves out
 	// (Keycloak service-account users).
 	extraCount int
+	// served records the admin request URIs, without the token request.
+	served []string
 }
 
 func (r *changingRealm) server(t *testing.T) *httptest.Server {
@@ -1135,12 +1137,12 @@ func (r *changingRealm) server(t *testing.T) *httptest.Server {
 	mux.HandleFunc(fmt.Sprintf("/realms/%s/protocol/openid-connect/token", testRealm), func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "t", "expires_in": 300})
 	})
-	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users/count", testRealm), func(w http.ResponseWriter, _ *http.Request) {
-		users := r.next()
+	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users/count", testRealm), func(w http.ResponseWriter, req *http.Request) {
+		users := r.next(req)
 		_, _ = fmt.Fprintf(w, "%d", len(users)+r.extraCount)
 	})
 	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users", testRealm), func(w http.ResponseWriter, req *http.Request) {
-		users := r.next()
+		users := r.next(req)
 		first, _ := strconv.Atoi(req.URL.Query().Get("first"))
 		pageMax, _ := strconv.Atoi(req.URL.Query().Get("max"))
 		if first > len(users) {
@@ -1157,11 +1159,12 @@ func (r *changingRealm) server(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// next applies onRequest for the next request and returns the realm users to serve.
-func (r *changingRealm) next() []keycloakUser {
+// next records req, applies onRequest for it, and returns the realm users to serve.
+func (r *changingRealm) next(req *http.Request) []keycloakUser {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.requests++
+	r.served = append(r.served, req.URL.RequestURI())
 	if r.onRequest != nil {
 		r.users = r.onRequest(r.requests, r.users)
 	}
@@ -1179,8 +1182,8 @@ func numberedRealmUsers(n int) []keycloakUser {
 // TestListRealmUsers_RealmChangeBetweenPagesIsInconsistent covers
 // GTW-ACC-09.03: a user deleted before the read offset between two page reads
 // shifts the later page, so offset paging alone would skip an existing user.
-// The count changes too, and the listing is reported inconsistent rather than
-// published without that user.
+// Page 2 no longer begins with the last user of page 1, and the listing is
+// reported inconsistent rather than published without that user.
 func TestListRealmUsers_RealmChangeBetweenPagesIsInconsistent(t *testing.T) {
 	realm := &changingRealm{
 		users: numberedRealmUsers(150),
@@ -1202,9 +1205,9 @@ func TestListRealmUsers_RealmChangeBetweenPagesIsInconsistent(t *testing.T) {
 
 // TestListRealmUsers_CreateAndDeleteWithSameCountIsInconsistent covers the
 // case counts alone cannot detect: one user is deleted before the read offset
-// and another created after it, so the count is unchanged but the first
-// listing skips an existing user. The second listing differs and the listing
-// is reported inconsistent.
+// and another created after it, so the count is unchanged but offset paging
+// alone would skip an existing user. Page 2 no longer begins with the last
+// user of page 1, and the listing is reported inconsistent.
 func TestListRealmUsers_CreateAndDeleteWithSameCountIsInconsistent(t *testing.T) {
 	realm := &changingRealm{
 		users: numberedRealmUsers(150),
@@ -1312,6 +1315,38 @@ func TestListRealmUsers_GrowthAfterTheCountIsInconsistent(t *testing.T) {
 	}
 }
 
+// TestListRealmUsers_ShortLivedUserKeepsTheCount pins the known limit that the
+// directory's confirming read covers: a user created after the count and
+// deleted before the second count takes the place of an existing user who
+// sorts last. The counts agree and the listing is returned without user002,
+// but it holds the short-lived user, so it differs from any listing that the
+// directory could confirm it with.
+func TestListRealmUsers_ShortLivedUserKeepsTheCount(t *testing.T) {
+	realm := &changingRealm{
+		users: numberedRealmUsers(3),
+		onRequest: func(n int, users []keycloakUser) []keycloakUser {
+			switch n {
+			case 2: // after the count, before the page
+				return append([]keycloakUser{users[0], {ID: "sub-short", Username: "user000a"}}, users[1:]...)
+			case 3: // after the page, before the second count
+				return append([]keycloakUser{users[0]}, users[2:]...)
+			}
+			return users
+		},
+	}
+	got, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if err != nil {
+		t.Fatalf("ListRealmUsers: %v", err)
+	}
+	var names []string
+	for _, u := range got {
+		names = append(names, u.Username)
+	}
+	if strings.Join(names, ",") != "user000,user000a,user001" {
+		t.Fatalf("listing = %v, want the short-lived user in place of user002", names)
+	}
+}
+
 // TestListRealmUsers_DeleteAfterTheAnchorIsConsistent covers a realm change
 // that cannot hide an existing user: a user that sorts after page 1 is deleted
 // between the page reads. The anchor still matches, the last page comes back
@@ -1339,25 +1374,6 @@ func TestListRealmUsers_DeleteAfterTheAnchorIsConsistent(t *testing.T) {
 			t.Fatal("the deleted user was listed")
 		}
 	}
-}
-
-// requestLog records the admin requests a fake Keycloak served, without the
-// token request.
-type requestLog struct {
-	mu       sync.Mutex
-	requests []string
-}
-
-func (l *requestLog) add(r *http.Request) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.requests = append(l.requests, r.URL.RequestURI())
-}
-
-func (l *requestLog) all() []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return append([]string(nil), l.requests...)
 }
 
 // TestListRealmUsers_ReadsTheCountAndTheListingOnce measures the Keycloak
@@ -1397,37 +1413,16 @@ func TestListRealmUsers_ReadsTheCountAndTheListingOnce(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			log := &requestLog{}
 			realm := &changingRealm{users: numberedRealmUsers(tc.users), extraCount: max(tc.count-tc.users, 0)}
-			srv := realm.server(t)
-			logged := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasPrefix(r.URL.Path, "/admin/") {
-					log.add(r)
-				}
-				proxy, err := http.NewRequestWithContext(r.Context(), r.Method, srv.URL+r.URL.RequestURI(), r.Body)
-				if err != nil {
-					t.Errorf("proxy request: %v", err)
-					return
-				}
-				resp, err := srv.Client().Do(proxy)
-				if err != nil {
-					t.Errorf("proxy: %v", err)
-					return
-				}
-				defer resp.Body.Close()
-				_, _ = io.Copy(w, resp.Body)
-			}))
-			t.Cleanup(logged.Close)
-
-			got, err := NewClient(logged.URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+			got, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
 			if err != nil {
 				t.Fatalf("ListRealmUsers: %v", err)
 			}
 			if len(got) != tc.users {
 				t.Fatalf("got %d users, want %d", len(got), tc.users)
 			}
-			if requests := log.all(); strings.Join(requests, "\n") != strings.Join(tc.want, "\n") {
-				t.Fatalf("admin requests = %q, want %q", requests, tc.want)
+			if strings.Join(realm.served, "\n") != strings.Join(tc.want, "\n") {
+				t.Fatalf("admin requests = %q, want %q", realm.served, tc.want)
 			}
 		})
 	}
