@@ -10,7 +10,7 @@ import (
 // so that two concurrent requests with one token cannot both proceed.
 func migrationUsedTokens() *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID: "2026121112000001",
+		ID: "2026121118000001",
 		Migrate: func(tx *gorm.DB) error {
 			return tx.Exec(`
 				CREATE TABLE IF NOT EXISTS ci_broker_used_tokens (
