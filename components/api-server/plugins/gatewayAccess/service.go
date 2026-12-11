@@ -207,11 +207,13 @@ var (
 // sets the dependency deadline of every access facade request. An unset value
 // keeps DefaultDependencyDeadline. A set but invalid value is an error that
 // names the setting, so the server does not start with a deadline it did not
-// ask for (GTW-ACC-17).
+// ask for (GTW-ACC-17). The deadline in use is logged at INFO, so the logs of a
+// run show the budget that the call timing records are measured against.
 func ConfigureDependencyDeadline(getenv func(string) string) error {
 	raw := strings.TrimSpace(getenv(EnvDependencyDeadline))
 	if raw == "" {
 		dependencyDeadline = DefaultDependencyDeadline
+		slog.Info("Access dependency deadline", "deadline_ms", dependencyDeadline.Milliseconds(), "source", "default")
 		return nil
 	}
 	deadline, err := time.ParseDuration(raw)
@@ -222,6 +224,7 @@ func ConfigureDependencyDeadline(getenv func(string) string) error {
 		return fmt.Errorf("%s must be between %s and %s, got %s", EnvDependencyDeadline, minDependencyDeadline, maxDependencyDeadline, deadline)
 	}
 	dependencyDeadline = deadline
+	slog.Info("Access dependency deadline", "deadline_ms", dependencyDeadline.Milliseconds(), "source", EnvDependencyDeadline)
 	return nil
 }
 
