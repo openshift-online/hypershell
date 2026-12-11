@@ -37,8 +37,14 @@ type CITrust struct {
 	// The gateway role granted to the federated CI session
 	Role string `json:"role"`
 	// Repository that owns this CITrust through the control-plane .hypershell import. Null for trusts created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
-	RepositoryId *string             `json:"repository_id,omitempty"`
-	Status       *CITrustAllOfStatus `json:"status,omitempty"`
+	RepositoryId *string `json:"repository_id,omitempty"`
+	// The Repository registration of the repository that the subject names, recorded at create and at a subject or ci_provider_id change (PLAT-DATA-42). Empty when no registration was found.
+	RegisteredRepositoryId *string `json:"registered_repository_id,omitempty"`
+	// verified, repository_not_verified, or repository_not_registered; computed at read time
+	RepositoryRegistration *string `json:"repository_registration,omitempty"`
+	// What the verification mode enforce blocks for this CITrust; computed at read time
+	EnforceWouldBlock []string            `json:"enforce_would_block,omitempty"`
+	Status            *CITrustAllOfStatus `json:"status,omitempty"`
 }
 
 type _CITrust CITrust
@@ -384,6 +390,102 @@ func (o *CITrust) SetRepositoryId(v string) {
 	o.RepositoryId = &v
 }
 
+// GetRegisteredRepositoryId returns the RegisteredRepositoryId field value if set, zero value otherwise.
+func (o *CITrust) GetRegisteredRepositoryId() string {
+	if o == nil || IsNil(o.RegisteredRepositoryId) {
+		var ret string
+		return ret
+	}
+	return *o.RegisteredRepositoryId
+}
+
+// GetRegisteredRepositoryIdOk returns a tuple with the RegisteredRepositoryId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CITrust) GetRegisteredRepositoryIdOk() (*string, bool) {
+	if o == nil || IsNil(o.RegisteredRepositoryId) {
+		return nil, false
+	}
+	return o.RegisteredRepositoryId, true
+}
+
+// HasRegisteredRepositoryId returns a boolean if a field has been set.
+func (o *CITrust) HasRegisteredRepositoryId() bool {
+	if o != nil && !IsNil(o.RegisteredRepositoryId) {
+		return true
+	}
+
+	return false
+}
+
+// SetRegisteredRepositoryId gets a reference to the given string and assigns it to the RegisteredRepositoryId field.
+func (o *CITrust) SetRegisteredRepositoryId(v string) {
+	o.RegisteredRepositoryId = &v
+}
+
+// GetRepositoryRegistration returns the RepositoryRegistration field value if set, zero value otherwise.
+func (o *CITrust) GetRepositoryRegistration() string {
+	if o == nil || IsNil(o.RepositoryRegistration) {
+		var ret string
+		return ret
+	}
+	return *o.RepositoryRegistration
+}
+
+// GetRepositoryRegistrationOk returns a tuple with the RepositoryRegistration field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CITrust) GetRepositoryRegistrationOk() (*string, bool) {
+	if o == nil || IsNil(o.RepositoryRegistration) {
+		return nil, false
+	}
+	return o.RepositoryRegistration, true
+}
+
+// HasRepositoryRegistration returns a boolean if a field has been set.
+func (o *CITrust) HasRepositoryRegistration() bool {
+	if o != nil && !IsNil(o.RepositoryRegistration) {
+		return true
+	}
+
+	return false
+}
+
+// SetRepositoryRegistration gets a reference to the given string and assigns it to the RepositoryRegistration field.
+func (o *CITrust) SetRepositoryRegistration(v string) {
+	o.RepositoryRegistration = &v
+}
+
+// GetEnforceWouldBlock returns the EnforceWouldBlock field value if set, zero value otherwise.
+func (o *CITrust) GetEnforceWouldBlock() []string {
+	if o == nil || IsNil(o.EnforceWouldBlock) {
+		var ret []string
+		return ret
+	}
+	return o.EnforceWouldBlock
+}
+
+// GetEnforceWouldBlockOk returns a tuple with the EnforceWouldBlock field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CITrust) GetEnforceWouldBlockOk() ([]string, bool) {
+	if o == nil || IsNil(o.EnforceWouldBlock) {
+		return nil, false
+	}
+	return o.EnforceWouldBlock, true
+}
+
+// HasEnforceWouldBlock returns a boolean if a field has been set.
+func (o *CITrust) HasEnforceWouldBlock() bool {
+	if o != nil && !IsNil(o.EnforceWouldBlock) {
+		return true
+	}
+
+	return false
+}
+
+// SetEnforceWouldBlock gets a reference to the given []string and assigns it to the EnforceWouldBlock field.
+func (o *CITrust) SetEnforceWouldBlock(v []string) {
+	o.EnforceWouldBlock = v
+}
+
 // GetStatus returns the Status field value if set, zero value otherwise.
 func (o *CITrust) GetStatus() CITrustAllOfStatus {
 	if o == nil || IsNil(o.Status) {
@@ -450,6 +552,15 @@ func (o CITrust) ToMap() (map[string]interface{}, error) {
 	toSerialize["role"] = o.Role
 	if !IsNil(o.RepositoryId) {
 		toSerialize["repository_id"] = o.RepositoryId
+	}
+	if !IsNil(o.RegisteredRepositoryId) {
+		toSerialize["registered_repository_id"] = o.RegisteredRepositoryId
+	}
+	if !IsNil(o.RepositoryRegistration) {
+		toSerialize["repository_registration"] = o.RepositoryRegistration
+	}
+	if !IsNil(o.EnforceWouldBlock) {
+		toSerialize["enforce_would_block"] = o.EnforceWouldBlock
 	}
 	if !IsNil(o.Status) {
 		toSerialize["status"] = o.Status

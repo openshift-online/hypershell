@@ -170,6 +170,11 @@ func (k *Kind) searchable(ident string) bool {
 		return false
 	}
 	col = strings.ToLower(col)
+	if disallowedFields(reflect.New(k.modelType).Interface())[col] {
+		// A SearchDisallowedFields column is never searchable, even if a
+		// registration declares it (PLAT-DATA-41).
+		return false
+	}
 	return fieldPattern.MatchString(col) && k.fields[col]
 }
 
@@ -181,7 +186,7 @@ func (k *Kind) searchable(ident string) bool {
 // columns exist.
 func (k *Kind) validate(args *services.ListArguments) *errors.ServiceError {
 	if search := strings.TrimSpace(args.Search); search != "" {
-		if serr := validateSearch(search, k.searchable); serr != nil {
+		if serr := validateSearch(search, k.searchable, nil); serr != nil {
 			return serr
 		}
 	}

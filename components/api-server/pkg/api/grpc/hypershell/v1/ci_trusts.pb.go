@@ -48,8 +48,13 @@ type CITrust struct {
 	RepositoryId *string `protobuf:"bytes,15,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
 	// subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
 	SubjectWorkflowRef *string `protobuf:"bytes,16,opt,name=subject_workflow_ref,json=subjectWorkflowRef,proto3,oneof" json:"subject_workflow_ref,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Read-only repository registration fields (data-model.spec.md
+	// PLAT-DATA-42, PLAT-DATA-44).
+	RegisteredRepositoryId string   `protobuf:"bytes,17,opt,name=registered_repository_id,json=registeredRepositoryId,proto3" json:"registered_repository_id,omitempty"`
+	RepositoryRegistration string   `protobuf:"bytes,18,opt,name=repository_registration,json=repositoryRegistration,proto3" json:"repository_registration,omitempty"`
+	EnforceWouldBlock      []string `protobuf:"bytes,19,rep,name=enforce_would_block,json=enforceWouldBlock,proto3" json:"enforce_would_block,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *CITrust) Reset() {
@@ -192,6 +197,27 @@ func (x *CITrust) GetSubjectWorkflowRef() string {
 		return *x.SubjectWorkflowRef
 	}
 	return ""
+}
+
+func (x *CITrust) GetRegisteredRepositoryId() string {
+	if x != nil {
+		return x.RegisteredRepositoryId
+	}
+	return ""
+}
+
+func (x *CITrust) GetRepositoryRegistration() string {
+	if x != nil {
+		return x.RepositoryRegistration
+	}
+	return ""
+}
+
+func (x *CITrust) GetEnforceWouldBlock() []string {
+	if x != nil {
+		return x.EnforceWouldBlock
+	}
+	return nil
 }
 
 type GetCITrustRequest struct {
@@ -921,7 +947,7 @@ var File_hypershell_v1_ci_trusts_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\n" +
-	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xc9\a\n" +
+	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xec\b\n" +
 	"\aCITrust\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12$\n" +
 	"\x0eci_provider_id\x18\x02 \x01(\tR\fciProviderId\x12\x1d\n" +
@@ -942,7 +968,10 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x04name\x18\x0e \x01(\tR\x04name\x12(\n" +
 	"\rrepository_id\x18\x0f \x01(\tH\tR\frepositoryId\x88\x01\x01\x125\n" +
 	"\x14subject_workflow_ref\x18\x10 \x01(\tH\n" +
-	"R\x12subjectWorkflowRef\x88\x01\x01B\x15\n" +
+	"R\x12subjectWorkflowRef\x88\x01\x01\x128\n" +
+	"\x18registered_repository_id\x18\x11 \x01(\tR\x16registeredRepositoryId\x127\n" +
+	"\x17repository_registration\x18\x12 \x01(\tR\x16repositoryRegistration\x12.\n" +
+	"\x13enforce_would_block\x18\x13 \x03(\tR\x11enforceWouldBlockB\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +

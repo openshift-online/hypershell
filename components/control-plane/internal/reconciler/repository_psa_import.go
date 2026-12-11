@@ -12,7 +12,6 @@ import (
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
-	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -31,11 +30,11 @@ const (
 	// identical to api-server plugins/platformServiceAccounts ImportErrorDomain.
 	psaErrorDomain = "hypershell.platform-service-accounts"
 
-	psaReasonInvalidManifest      = "invalid_manifest"
-	psaReasonInvalidContent       = "invalid_content"
-	psaReasonNotDefaultBranchRoot = "not_default_branch_root"
-	psaReasonURLNotUnique         = "repository_url_not_unique"
-	psaReasonPruneRefused         = "prune_refused"
+	psaReasonInvalidManifest       = "invalid_manifest"
+	psaReasonInvalidContent        = "invalid_content"
+	psaReasonNotDefaultBranchRoot  = "not_default_branch_root"
+	psaReasonPruneRefused          = "prune_refused"
+	psaReasonRepositoryNotVerified = "repository_not_verified"
 
 	psaMaxOwners      = 20
 	psaMaxCredentials = 20
@@ -505,23 +504,6 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 		return res
 	}
 
-	// Refusal 5: while another Repository has the same normalized url, no
-	// account of this Repository is created, changed, or pruned. The check runs
-	// here as well as in the API server, so an unchanged declaration, which
-	// makes no write, is still reported.
-	shared, err := r.repositoryURLShared(ctx, repo)
-	if err != nil {
-		res.errs = append(res.errs, err)
-		return res
-	}
-	if shared {
-		for _, doc := range docs {
-			res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: psaReasonURLNotUnique,
-				Detail: fmt.Sprintf("platform service account %q: another repository has the same url as this repository", doc.Name)})
-		}
-		return res
-	}
-
 	ownedByName := make(map[string]*pb.PlatformServiceAccount, len(owned))
 	for _, account := range owned {
 		ownedByName[account.GetName()] = account
@@ -600,22 +582,6 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 		res.collect(name, "prune", err)
 	}
 	return res
-}
-
-// repositoryURLShared reports whether another registered Repository has the
-// same normalized url as repo (PLAT-DATA-10), compared as the API server does.
-func (r *RepositoryReconciler) repositoryURLShared(ctx context.Context, repo *pb.Repository) (bool, error) {
-	all, err := r.listRepositories(ctx)
-	if err != nil {
-		return false, fmt.Errorf("check repository url uniqueness: %w", err)
-	}
-	key := repourl.Key(repo.GetUrl())
-	for _, other := range all {
-		if other.GetMetadata().GetId() != repo.GetMetadata().GetId() && repourl.Key(other.GetUrl()) == key {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // collect records err of the named account as a report when it is an import

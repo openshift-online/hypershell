@@ -15,6 +15,9 @@ Name | Type | Description | Notes
 **Subject** | [**CITrustAllOfSubject**](CITrustAllOfSubject.md) |  |
 **Role** | **string** | The gateway role granted to the federated CI session |
 **RepositoryId** | Pointer to **string** | Repository that owns this CITrust through the control-plane .hypershell import. Null for trusts created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract. | [optional] [readonly]
+**RegisteredRepositoryId** | Pointer to **string** | The Repository registration of the repository that the subject names, recorded at create and at a subject or ci_provider_id change (PLAT-DATA-42). Empty when no registration was found. | [optional] [readonly]
+**RepositoryRegistration** | Pointer to **string** | verified, repository_not_verified, or repository_not_registered; computed at read time | [optional] [readonly]
+**EnforceWouldBlock** | Pointer to **[]string** | What the verification mode enforce blocks for this CITrust; computed at read time | [optional] [readonly]
 **Status** | Pointer to [**CITrustAllOfStatus**](CITrustAllOfStatus.md) |  | [optional]
 
 ## Methods
@@ -290,6 +293,81 @@ SetRepositoryId sets RepositoryId field to given value.
 `func (o *CITrust) HasRepositoryId() bool`
 
 HasRepositoryId returns a boolean if a field has been set.
+
+### GetRegisteredRepositoryId
+
+`func (o *CITrust) GetRegisteredRepositoryId() string`
+
+GetRegisteredRepositoryId returns the RegisteredRepositoryId field if non-nil, zero value otherwise.
+
+### GetRegisteredRepositoryIdOk
+
+`func (o *CITrust) GetRegisteredRepositoryIdOk() (*string, bool)`
+
+GetRegisteredRepositoryIdOk returns a tuple with the RegisteredRepositoryId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetRegisteredRepositoryId
+
+`func (o *CITrust) SetRegisteredRepositoryId(v string)`
+
+SetRegisteredRepositoryId sets RegisteredRepositoryId field to given value.
+
+### HasRegisteredRepositoryId
+
+`func (o *CITrust) HasRegisteredRepositoryId() bool`
+
+HasRegisteredRepositoryId returns a boolean if a field has been set.
+
+### GetRepositoryRegistration
+
+`func (o *CITrust) GetRepositoryRegistration() string`
+
+GetRepositoryRegistration returns the RepositoryRegistration field if non-nil, zero value otherwise.
+
+### GetRepositoryRegistrationOk
+
+`func (o *CITrust) GetRepositoryRegistrationOk() (*string, bool)`
+
+GetRepositoryRegistrationOk returns a tuple with the RepositoryRegistration field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetRepositoryRegistration
+
+`func (o *CITrust) SetRepositoryRegistration(v string)`
+
+SetRepositoryRegistration sets RepositoryRegistration field to given value.
+
+### HasRepositoryRegistration
+
+`func (o *CITrust) HasRepositoryRegistration() bool`
+
+HasRepositoryRegistration returns a boolean if a field has been set.
+
+### GetEnforceWouldBlock
+
+`func (o *CITrust) GetEnforceWouldBlock() []string`
+
+GetEnforceWouldBlock returns the EnforceWouldBlock field if non-nil, zero value otherwise.
+
+### GetEnforceWouldBlockOk
+
+`func (o *CITrust) GetEnforceWouldBlockOk() (*[]string, bool)`
+
+GetEnforceWouldBlockOk returns a tuple with the EnforceWouldBlock field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetEnforceWouldBlock
+
+`func (o *CITrust) SetEnforceWouldBlock(v []string)`
+
+SetEnforceWouldBlock sets EnforceWouldBlock field to given value.
+
+### HasEnforceWouldBlock
+
+`func (o *CITrust) HasEnforceWouldBlock() bool`
+
+HasEnforceWouldBlock returns a boolean if a field has been set.
 
 ### GetStatus
 

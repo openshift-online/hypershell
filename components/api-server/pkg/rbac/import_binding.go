@@ -41,6 +41,9 @@ const ImportRepositoryMetadataKey = "x-hypershell-import-repository-id"
 // plugin is not registered, in which case import writes cannot be authorized.
 type ImportRepositoryResolver interface {
 	RepositoryExists(ctx context.Context, repositoryID string) (bool, error)
+	// RepositoryImportAllowed reports the import_allowed of a Repository
+	// (data-model.spec.md PLAT-DATA-38, PLAT-DATA-44).
+	RepositoryImportAllowed(ctx context.Context, repositoryID string) (bool, error)
 }
 
 // importExtKindServices are the ext-kind gRPC services whose writes the declarative
@@ -133,6 +136,31 @@ func authorizeImportWrite(ctx context.Context, imports ImportRepositoryResolver)
 	}
 	if !exists {
 		return denied()
+	}
+	return nil
+}
+
+// ImportNotVerifiedReason starts the message of an import create or update that
+// the import gate refuses (SEC-RBAC-09, "Declarative-import writes").
+const ImportNotVerifiedReason = "repository_not_verified"
+
+// authorizeImportSpecWrite is authorizeImportWrite for an import write of an
+// importable Kind. A create or update is also refused with FailedPrecondition
+// when the reconciled Repository's import_allowed is false; a delete is not
+// gated by this rule (SEC-RBAC-09.11).
+func authorizeImportSpecWrite(ctx context.Context, imports ImportRepositoryResolver, method string) error {
+	if err := authorizeImportWrite(ctx, imports); err != nil {
+		return err
+	}
+	if strings.HasPrefix(method, "Delete") {
+		return nil
+	}
+	allowed, err := imports.RepositoryImportAllowed(ctx, ImportRepositoryIDFromContext(ctx))
+	if err != nil {
+		return status.Error(codes.Unavailable, "repository import status lookup failed; cannot verify the reconciled repository")
+	}
+	if !allowed {
+		return status.Error(codes.FailedPrecondition, ImportNotVerifiedReason+": the reconciled repository's import is not allowed")
 	}
 	return nil
 }

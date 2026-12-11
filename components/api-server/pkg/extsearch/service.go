@@ -43,7 +43,9 @@ func NewValidatingService(inner services.GenericService) services.GenericService
 //
 // For an extension Kind, search and orderBy accept only the Kind's searchable
 // fields (STD-API-04). For a core Kind, a search may name any column of the
-// model (SDLC-CONF-13), and the upstream service checks orderBy.
+// model (SDLC-CONF-13) except the Kind's SearchDisallowedFields, which search
+// and orderBy refuse in every letter case (PLAT-DATA-41); the upstream service
+// also checks orderBy.
 func (s *validatingService) List(ctx context.Context, username string, args *services.ListArguments, resourceList interface{}) (*api.PagingMeta, *errors.ServiceError) {
 	if args != nil && (args.Search != "" || len(args.OrderBy) > 0) {
 		// An extension Kind is always identified by its model type, and every
@@ -64,9 +66,15 @@ func (s *validatingService) List(ctx context.Context, username string, args *ser
 				if serr := kind.validate(args); serr != nil {
 					return nil, serr
 				}
-			} else if args.Search != "" {
-				if serr := ValidateSearchColumns(args.Search, reflect.New(modelType).Interface()); serr != nil {
+			} else {
+				model := reflect.New(modelType).Interface()
+				if serr := ValidateOrderBy(args.OrderBy, model); serr != nil {
 					return nil, serr
+				}
+				if args.Search != "" {
+					if serr := ValidateSearchColumns(args.Search, model); serr != nil {
+						return nil, serr
+					}
 				}
 			}
 		}
