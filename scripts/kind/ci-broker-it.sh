@@ -59,13 +59,16 @@ REALM_CREATED=""
 
 admin_token() {
   # Keycloak master administrator tokens live about a minute, so each phase
-  # gets a fresh one. The token stays in curl's header file; it is never echoed.
+  # gets a fresh one (cleanup runs after the test). The token stays in curl's
+  # header file; it is never echoed.
   local token
-  token="$(curl -fsS "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
+  # The password reaches curl on stdin (printf is a shell builtin), so it is
+  # not on any command line.
+  token="$(printf '%s' "${E2E_KC_ADMIN_PASSWORD}" | curl -fsS "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
     --data-urlencode "grant_type=password" \
     --data-urlencode "client_id=admin-cli" \
     --data-urlencode "username=${E2E_KC_ADMIN_USER}" \
-    --data-urlencode "password=${E2E_KC_ADMIN_PASSWORD}" | jq -r '.access_token // empty')" || return 1
+    --data-urlencode "password@-" | jq -r '.access_token // empty')" || return 1
   if [[ -z "${token}" ]]; then
     return 1
   fi
@@ -94,7 +97,7 @@ cleanup() {
       warn "could not delete the disposable realm ${JWKS_REALM}"
     fi
   fi
-  for pid in "${PF_PIDS[@]}"; do
+  for pid in ${PF_PIDS[@]+"${PF_PIDS[@]}"}; do
     kill "${pid}" 2>/dev/null || true
   done
   rm -rf "${TMP_DIR}"
@@ -112,7 +115,10 @@ done
 port_forward() {
   # port_forward NAME NAMESPACE TARGET LOCAL:REMOTE
   local name="$1" namespace="$2" target="$3" ports="$4"
-  kube port-forward -n "${namespace}" "${target}" "${ports}" >"${TMP_DIR}/${name}-port-forward.log" 2>&1 &
+  # kubectl itself runs in the background, not the kube function in a
+  # subshell, so the cleanup kill stops the port-forward.
+  kubectl --context "$(kctx)" port-forward -n "${namespace}" "${target}" "${ports}" \
+    >"${TMP_DIR}/${name}-port-forward.log" 2>&1 &
   PF_PIDS+=("$!")
   for _ in $(seq 1 30); do
     if grep -q "Forwarding from" "${TMP_DIR}/${name}-port-forward.log" 2>/dev/null; then
@@ -139,6 +145,14 @@ if ! kube get namespace "${ACCOUNT_NAMESPACE}" >/dev/null 2>&1; then
   exit 1
 fi
 info "account namespace: ${ACCOUNT_NAMESPACE}"
+# The broker's namespace self-check (PLAT-CITR-25) keeps the account path off
+# for an hour when the API server started without this right, so a missing
+# RoleBinding is reported here instead of as a test timeout.
+if ! kube auth can-i create serviceaccounts/token -n "${ACCOUNT_NAMESPACE}" \
+  --as="system:serviceaccount:${KIND_NAMESPACE}:hypershell-api-server" >/dev/null; then
+  error "the API server cannot create ServiceAccount tokens in ${ACCOUNT_NAMESPACE}; apply deploy/kind/ci-broker.yaml and restart the API server"
+  exit 1
+fi
 # A kubeconfig of only the Kind context: the test creates and removes the
 # account ServiceAccounts as the cluster administrator.
 kind get kubeconfig --name "${KIND_CLUSTER_NAME}" >"${TMP_DIR}/kubeconfig"
@@ -268,7 +282,7 @@ if ! HYPERSHELL_REQUIRE_CI_BROKER_IT=1 \
   -count=1 -v -timeout 10m; then
   error "CI broker integration test failed; the API server's broker decisions follow"
   kube logs "deployment/hypershell-api-server" -n "${KIND_NAMESPACE}" --tail=2000 2>/dev/null |
-    grep -E 'CI token broker|ci_broker|ciBroker' | tail -n 50 >&2 || true
+    grep -E 'CI token broker|ci_broker|ciBroker|namespace rights' | tail -n 50 >&2 || true
   exit 1
 fi
 success "CI broker integration test passed"

@@ -309,6 +309,13 @@ func TestIntegrationCIBrokerExchangesForTwoAccountsUnderOneIdentityProvider(t *t
 			t.Fatalf("CI token with %s: status %d, code %q; want 403 ci_token_rejected", c.name, response.status, response.code)
 		}
 	}
+
+	// A new CI token with the recorded forge identity still succeeds, so the
+	// refusals above come from the replay and the forge identity, not from the
+	// provider, the signature, or the credential.
+	if response := broker.call(request(accounts[0].name, ciToken(fixture.forgeRepoID, fixture.forgeOwnerID))); response.status != http.StatusOK {
+		t.Fatalf("new CI token after the refusals: status %d, code %q; want 200", response.status, response.code)
+	}
 }
 
 // readSigningKey reads the PKCS #8 PEM RSA private key of the test JWKS.
@@ -533,14 +540,22 @@ func (b brokerCaller) try(req brokerRequest) (brokerResponse, error) {
 		return brokerResponse{}, err
 	}
 	defer func() { _ = response.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return brokerResponse{}, fmt.Errorf("read the HTTP %d response: %w", response.StatusCode, err)
+	}
 	var decoded struct {
 		Code        string `json:"code"`
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int64  `json:"expires_in"`
 		Audience    string `json:"audience"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&decoded); err != nil {
-		return brokerResponse{}, fmt.Errorf("decode the HTTP %d response: %w", response.StatusCode, err)
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		// A broker body is JSON; anything else (a proxy or port-forward
+		// error) is shown, cut short. A broker body never holds a token
+		// unless it is a 200, which is always JSON.
+		return brokerResponse{}, fmt.Errorf("decode the HTTP %d response %q: %w",
+			response.StatusCode, string(raw[:min(len(raw), 512)]), err)
 	}
 	return brokerResponse{
 		status: response.StatusCode, code: decoded.Code, accessToken: decoded.AccessToken,
