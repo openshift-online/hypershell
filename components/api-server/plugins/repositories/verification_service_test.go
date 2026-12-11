@@ -1,0 +1,849 @@
+package repositories
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+)
+
+// ---------------------------------------------------------------------------
+// Create (PLAT-DATA-37, PLAT-DATA-38)
+// ---------------------------------------------------------------------------
+
+// Without HYPERSHELL_INSTANCE_URL the API server notes that verification is
+// disabled, a create returns a Pending registration with an empty
+// instance_url and no forge request, the other requests behave as in observe,
+// and a verification request is 503 repository_verification_unavailable.
+// Verifies: PLAT-DATA-37.08
+func TestVerificationNoInstanceURLDisablesOnlyVerification(t *testing.T) {
+	// The start notes: one names HYPERSHELL_INSTANCE_URL and says that
+	// verification is disabled.
+	settings, notes, err := repoverify.LoadSettings(func(name string) string {
+		if name == repoverify.EnvVerification {
+			return "enforce"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("settings without an instance URL must load: %v", err)
+	}
+	disabledNotes := 0
+	for _, n := range notes {
+		if strings.Contains(n, repoverify.EnvInstanceURL) && strings.Contains(n, "disabled") {
+			disabledNotes++
+		}
+	}
+	if disabledNotes != 1 {
+		t.Fatalf("got %d start notes naming %s as disabled, want 1", disabledNotes, repoverify.EnvInstanceURL)
+	}
+	if settings.Mode() != repoverify.ModeObserve {
+		t.Fatalf("mode = %s, want observe", settings.Mode())
+	}
+
+	vfSettings(t, repoverify.ModeEnforce, "")
+	forge := vfUseForge(t, map[string]repoverify.ForgeResult{"acme/app": vfPublic("123", "456", "acme/app")})
+	f := newVFFixture(vfValid("maint-1"))
+
+	rec := f.do(t, "create", "user-a", "", `{"name":"app","url":"https://github.com/acme/app","provider":"github"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, want 201 (reason %q)", rec.Code, vfReason(t, rec))
+	}
+	created := vfRepresentation(t, rec)
+	if created.GetVerificationState() != repoverify.StatePending {
+		t.Fatalf("verification_state = %q, want Pending", created.GetVerificationState())
+	}
+	if v, ok := created.GetInstanceUrlOk(); !ok || *v != "" {
+		t.Fatalf("instance_url must be present and empty")
+	}
+	if created.GetVerificationMode() != string(repoverify.ModeObserve) {
+		t.Fatalf("verification_mode = %q, want observe", created.GetVerificationMode())
+	}
+	if created.GetForgeRepositoryId() != "" {
+		t.Fatalf("forge_repository_id = %q, want none", created.GetForgeRepositoryId())
+	}
+	if got := forge.requested(); len(got) != 0 {
+		t.Fatalf("forge requests = %v, want none", got)
+	}
+	id := created.GetId()
+
+	// Get, PATCH, and list behave as in observe.
+	if rec := f.do(t, "get", "user-a", id, ""); rec.Code != http.StatusOK {
+		t.Fatalf("get = %d, want 200", rec.Code)
+	}
+	if rec := f.do(t, "list", "user-a", "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("list = %d, want 200", rec.Code)
+	}
+	if rec := f.do(t, "patch", "user-p", id, `{"secret_source_id":"ss-1"}`); rec.Code != http.StatusOK {
+		t.Fatalf("patch = %d, want 200", rec.Code)
+	}
+
+	// A verification request is 503.
+	rec = f.do(t, "verify", "user-a", id, "")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("verify = %d, want 503", rec.Code)
+	}
+	if reason := vfReason(t, rec); !strings.HasPrefix(reason, "repository_verification_unavailable:") {
+		t.Fatalf("verify reason = %q, want prefix repository_verification_unavailable:", reason)
+	}
+	if got := f.dao.stored(id).VerificationRequestedAt; got != nil {
+		t.Fatal("a refused verification request stored verification_requested_at")
+	}
+
+	// Delete behaves as in observe: the registrant of a registration with no
+	// owners deletes it.
+	if rec := f.do(t, "delete", "user-a", id, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d, want 204", rec.Code)
+	}
+}
+
+// In observe the create checks are advisory: a not-public, an internal, a
+// renamed, and an other-host repository are each accepted as Pending with the
+// reason of the failed check and the matching enforce_would_block entry; no
+// forge request is sent for the other host.
+// Verifies: PLAT-DATA-37.11
+func TestVerificationCreateChecksAdvisoryInObserve(t *testing.T) {
+	vfSettings(t, repoverify.ModeObserve, vfInstance)
+	forge := vfUseForge(t, map[string]repoverify.ForgeResult{
+		"acme/secret": {Outcome: repoverify.ForgeNotPublic},
+		"acme/inner":  {Outcome: repoverify.ForgeNotPublic},
+		"acme/old":    vfNotCanonical("777", "888", "acme/new"),
+	})
+	f := newVFFixture(vfValid())
+	ctx := vfCtx("user-a")
+
+	cases := []struct {
+		url, secretSource, reason, block string
+		wantIdentity                     bool
+	}{
+		{"https://github.com/acme/secret", "ss-1", repoverify.ReasonRepositoryNotPublic, repoverify.BlockNotPublic, false},
+		{"https://github.com/acme/inner", "", repoverify.ReasonRepositoryNotPublic, repoverify.BlockNotPublic, false},
+		{"https://github.com/acme/old", "", repoverify.ReasonRepositoryURLNotCanonical, repoverify.BlockURLNotCanonical, true},
+		{"https://github.example.com/acme/app", "", repoverify.ReasonRepositoryHostNotSupported, repoverify.BlockHostNotSupported, false},
+	}
+	for _, c := range cases {
+		created, svcErr := f.svc.Create(ctx, &Repository{Name: c.url, Url: c.url, Provider: "github", SecretSourceId: c.secretSource})
+		if svcErr != nil {
+			t.Fatalf("create %s: %d %s", c.url, svcErr.HttpCode, svcErr.Reason)
+		}
+		if created.VerificationState != repoverify.StatePending || created.VerificationReason != c.reason {
+			t.Fatalf("create %s: state/reason = %s/%s, want Pending/%s", c.url, created.VerificationState, created.VerificationReason, c.reason)
+		}
+		if c.wantIdentity {
+			if created.ForgeRepositoryID != "777" || created.ForgeOwnerID != "888" || created.ForgeFullName != "acme/new" {
+				t.Fatalf("create %s: identity = %s/%s/%s, want the identity of acme/new", c.url,
+					created.ForgeRepositoryID, created.ForgeOwnerID, created.ForgeFullName)
+			}
+		} else if created.ForgeRepositoryID != "" || created.ForgeOwnerID != "" {
+			t.Fatalf("create %s: recorded a forge identity", c.url)
+		}
+		if st := f.status(t, created.ID); !slices.Contains(st.EnforceWouldBlock, c.block) {
+			t.Fatalf("create %s: enforce_would_block = %v, want %s", c.url, st.EnforceWouldBlock, c.block)
+		}
+	}
+	if got, want := forge.requested(), []string{"acme/secret", "acme/inner", "acme/old"}; !slices.Equal(got, want) {
+		t.Fatalf("forge requests = %v, want %v", got, want)
+	}
+}
+
+// In observe a forge outage keeps the create: Pending, AwaitingProof, no
+// forge identity; a later FOUND report records the identity.
+// Verifies: PLAT-DATA-37.12
+func TestVerificationForgeOutageInObserve(t *testing.T) {
+	vfSettings(t, repoverify.ModeObserve, vfInstance)
+	vfUseForge(t, nil) // every path is unavailable
+	f := newVFFixture(vfValid())
+
+	rec := f.do(t, "create", "user-a", "", `{"name":"app","url":"https://github.com/acme/app","provider":"github"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, want 201 (reason %q)", rec.Code, vfReason(t, rec))
+	}
+	created := vfRepresentation(t, rec)
+	if created.GetVerificationState() != repoverify.StatePending || created.GetVerificationReason() != repoverify.ReasonAwaitingProof {
+		t.Fatalf("state/reason = %s/%s, want Pending/AwaitingProof", created.GetVerificationState(), created.GetVerificationReason())
+	}
+	if created.GetForgeRepositoryId() != "" || created.GetForgeOwnerId() != "" {
+		t.Fatal("a create during a forge outage recorded a forge identity")
+	}
+
+	got, err := f.svc.ReportObservation(context.Background(), created.GetId(), vfFound("123", "456", "acme/app", vfShaC1, nil))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.ForgeRepositoryID != "123" || got.ForgeOwnerID != "456" {
+		t.Fatalf("identity = %s/%s, want 123/456", got.ForgeRepositoryID, got.ForgeOwnerID)
+	}
+}
+
+// The forge identity is read-only: a PATCH by an owner that sets
+// forge_repository_id changes nothing, and a report with another
+// forge_repository_id is InvalidArgument and changes nothing.
+// Verifies: PLAT-DATA-37.07
+func TestVerificationForgeIdentityReadOnly(t *testing.T) {
+	vfSettings(t, repoverify.ModeObserve, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+
+	rec := f.do(t, "patch", "maint-1", r1.ID, `{"forge_repository_id":"999","forge_owner_id":"999"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch by an owner = %d, want 200 (reason %q)", rec.Code, vfReason(t, rec))
+	}
+	if got := f.dao.stored(r1.ID); got.ForgeRepositoryID != "123" || got.ForgeOwnerID != "456" {
+		t.Fatalf("after patch: identity = %s/%s, want 123/456", got.ForgeRepositoryID, got.ForgeOwnerID)
+	}
+
+	before := f.dao.stored(r1.ID)
+	writes, events := f.dao.writeCount(), f.events.total()
+	_, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("999", "456", "acme/app", vfShaC2, nil))
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("report with forge_repository_id 999 = %s, want InvalidArgument", status.Code(err))
+	}
+	after := f.dao.stored(r1.ID)
+	if after.ForgeRepositoryID != "123" || after.ForgeOwnerID != "456" || !vfSameStored(before, after) {
+		t.Fatal("a refused report changed the registration")
+	}
+	if f.dao.writeCount() != writes || f.events.total() != events {
+		t.Fatal("a refused report wrote or emitted an event")
+	}
+}
+
+// A new registration in enforce (enforcement start in the past) is Pending,
+// AwaitingProof, with the registrant, no owners, an hsrc_ challenge, the
+// challenge_id, the instance URL, import_source none, and a pending expiry 14
+// days after created_at.
+// Verifies: PLAT-DATA-38.01
+func TestVerificationNewRegistrationIsPendingWithChallenge(t *testing.T) {
+	const instance = "https://api.hyp0.infra.hypershell.app"
+	vfSettings(t, repoverify.ModeEnforce, instance)
+	vfUseForge(t, map[string]repoverify.ForgeResult{"acme/app": vfPublic("123", "456", "acme/app")})
+	f := newVFFixture(vfValid())
+
+	rec := f.do(t, "create", "user-a", "", `{"name":"app","url":"https://github.com/acme/app","provider":"github"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, want 201 (reason %q)", rec.Code, vfReason(t, rec))
+	}
+	got := vfRepresentation(t, rec)
+	if got.GetVerificationState() != repoverify.StatePending || got.GetVerificationReason() != repoverify.ReasonAwaitingProof {
+		t.Fatalf("state/reason = %s/%s, want Pending/AwaitingProof", got.GetVerificationState(), got.GetVerificationReason())
+	}
+	if got.GetRegistrant() != "user-a" {
+		t.Fatalf("registrant = %q, want user-a", got.GetRegistrant())
+	}
+	if owners, ok := got.GetOwnersOk(); !ok || len(owners) != 0 {
+		t.Fatalf("owners = %v, want an empty list", owners)
+	}
+	if !strings.HasPrefix(got.GetChallenge(), "hsrc_") {
+		t.Fatal("challenge does not start with hsrc_")
+	}
+	if got.GetChallengeId() != "hsreg-"+got.GetId() {
+		t.Fatalf("challenge_id = %q, want hsreg-%s", got.GetChallengeId(), got.GetId())
+	}
+	if got.GetInstanceUrl() != instance {
+		t.Fatalf("instance_url = %q, want %s", got.GetInstanceUrl(), instance)
+	}
+	if got.GetImportSource() != repoverify.ImportNone || got.GetImportAllowed() {
+		t.Fatalf("import_source/import_allowed = %s/%v, want none/false", got.GetImportSource(), got.GetImportAllowed())
+	}
+	expires, ok := got.GetPendingExpiresAtOk()
+	if !ok || expires == nil {
+		t.Fatal("pending_expires_at is not set")
+	}
+	if want := got.GetCreatedAt().Add(14 * 24 * time.Hour); !expires.Equal(want) {
+		t.Fatalf("pending_expires_at = %s, want created_at + 14 days = %s", expires, want)
+	}
+}
+
+// A registrant with 10 Pending registrations gets 429
+// repository_pending_limit in enforce, with no forge request and no write; in
+// observe the create succeeds and lists repository_pending_limit in
+// enforce_would_block.
+// Verifies: PLAT-DATA-38.08
+func TestVerificationPendingLimit(t *testing.T) {
+	seed := func(t *testing.T, f *vfFixture) {
+		for i := 0; i < repoverify.PendingLimit; i++ {
+			f.dao.seed(&Repository{
+				Url: "https://github.com/acme/app-" + string(rune('a'+i)), Provider: "github", Registrant: "user-a",
+				Challenge: vfChallenge(t), VerificationState: repoverify.StatePending,
+				VerificationReason: repoverify.ReasonAwaitingProof, Meta: api.Meta{CreatedAt: time.Now().UTC().Add(-time.Hour + time.Duration(i)*time.Second)},
+			})
+		}
+	}
+	body := `{"name":"next","url":"https://github.com/acme/next","provider":"github"}`
+
+	t.Run("enforce", func(t *testing.T) {
+		vfSettings(t, repoverify.ModeEnforce, vfInstance)
+		forge := vfUseForge(t, map[string]repoverify.ForgeResult{"acme/next": vfPublic("9", "10", "acme/next")})
+		f := newVFFixture(vfValid())
+		seed(t, f)
+		rec := f.do(t, "create", "user-a", "", body)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("create = %d, want 429", rec.Code)
+		}
+		if reason := vfReason(t, rec); !strings.HasPrefix(reason, "repository_pending_limit:") {
+			t.Fatalf("reason = %q, want prefix repository_pending_limit:", reason)
+		}
+		if got := forge.requested(); len(got) != 0 {
+			t.Fatalf("forge requests = %v, want none", got)
+		}
+		if f.dao.count() != repoverify.PendingLimit || f.dao.writeCount() != 0 || f.events.total() != 0 {
+			t.Fatal("a refused create stored a registration or emitted an event")
+		}
+	})
+
+	t.Run("observe", func(t *testing.T) {
+		vfSettings(t, repoverify.ModeObserve, vfInstance)
+		vfUseForge(t, map[string]repoverify.ForgeResult{"acme/next": vfPublic("9", "10", "acme/next")})
+		f := newVFFixture(vfValid())
+		seed(t, f)
+		rec := f.do(t, "create", "user-a", "", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create = %d, want 201 (reason %q)", rec.Code, vfReason(t, rec))
+		}
+		got := vfRepresentation(t, rec)
+		if got.GetVerificationState() != repoverify.StatePending {
+			t.Fatalf("state = %s, want Pending", got.GetVerificationState())
+		}
+		if !slices.Contains(got.GetEnforceWouldBlock(), repoverify.BlockPendingLimit) {
+			t.Fatalf("enforce_would_block = %v, want repository_pending_limit", got.GetEnforceWouldBlock())
+		}
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Observation reports (PLAT-DATA-38, PLAT-DATA-39, PLAT-DATA-40)
+// ---------------------------------------------------------------------------
+
+// A matching report makes the Pending registration Verified with the owners
+// of the entry and the commit; import_source is verified_commit in enforce and
+// legacy in observe; the registrant gets no owner right.
+// Verifies: PLAT-DATA-38.02
+func TestVerificationReportVerifiesAndNamesOwners(t *testing.T) {
+	for _, tc := range []struct {
+		mode   repoverify.Mode
+		source string
+	}{
+		{repoverify.ModeEnforce, repoverify.ImportVerifiedCommit},
+		{repoverify.ModeObserve, repoverify.ImportLegacy},
+	} {
+		t.Run(string(tc.mode), func(t *testing.T) {
+			vfSettings(t, tc.mode, vfInstance)
+			vfUseForge(t, nil)
+			f := newVFFixture(vfValid("maint-1", "maint-2"))
+			r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+			file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1", "maint-2"))
+
+			got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, file))
+			if err != nil {
+				t.Fatalf("report: %v", err)
+			}
+			if got.VerificationState != repoverify.StateVerified {
+				t.Fatalf("state = %s, want Verified", got.VerificationState)
+			}
+			if owners := repoverify.ParseOwners(got.Owners); !slices.Equal(owners, []string{"maint-1", "maint-2"}) {
+				t.Fatalf("owners = %v, want [maint-1 maint-2]", owners)
+			}
+			if got.VerifiedCommitSha != vfShaC1 {
+				t.Fatalf("verified_commit_sha = %s, want the reported commit", got.VerifiedCommitSha)
+			}
+			st := f.status(t, r1.ID)
+			if !st.ImportAllowed() || st.ImportSource != tc.source {
+				t.Fatalf("import_allowed/import_source = %v/%s, want true/%s", st.ImportAllowed(), st.ImportSource, tc.source)
+			}
+			registrant := caller{username: "user-a"}
+			if registrant.canPatch(got) || registrant.canDelete(got) {
+				t.Fatal("the registrant got an owner right on the Verified registration")
+			}
+			if f.events.of(r1.ID, api.UpdateEventType) != 1 {
+				t.Fatalf("update events = %d, want 1", f.events.of(r1.ID, api.UpdateEventType))
+			}
+		})
+	}
+}
+
+// A report whose file lost the entry of a Verified registration makes it
+// Unverified with RegistrationEntryMismatch and import_allowed false; the
+// report deletes nothing and emits only the update event of R1. (The gate
+// that then refuses the import writes of R1 with FailedPrecondition is
+// TestAuthorizeControlPlaneGRPC_ImportGateRefusesNotAllowedRepository.)
+// Verifies: PLAT-DATA-38.06
+func TestVerificationRemovedProofUnverifies(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	if !f.status(t, r1.ID).ImportAllowed() {
+		t.Fatal("precondition: a Verified registration allows the import")
+	}
+	file := vfFile(vfEntry(vfInstance, "123", "some-other-challenge", "maint-1"))
+
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC2, file))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.VerificationState != repoverify.StateUnverified || got.VerificationReason != repoverify.ReasonRegistrationEntryMismatch {
+		t.Fatalf("state/reason = %s/%s, want Unverified/RegistrationEntryMismatch", got.VerificationState, got.VerificationReason)
+	}
+	if f.status(t, r1.ID).ImportAllowed() {
+		t.Fatal("import_allowed is true for an Unverified registration in enforce")
+	}
+	if f.dao.deletes != 0 || f.dao.stored(r1.ID) == nil {
+		t.Fatal("the report deleted something")
+	}
+	if f.events.total() != 1 || f.events.of(r1.ID, api.UpdateEventType) != 1 {
+		t.Fatalf("events = %d, want only the update event of R1", f.events.total())
+	}
+}
+
+// A matching report for an Unverified registration, with no other Verified
+// registration of its repository, makes it Verified with the new owners.
+// Verifies: PLAT-DATA-38.07
+func TestVerificationRestoredProofVerifiesAgain(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1", "maint-3"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	f.dao.mutate(r1.ID, func(r *Repository) {
+		r.VerificationState, r.VerificationReason = repoverify.StateUnverified, repoverify.ReasonRegistrationEntryMismatch
+	})
+	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-3"))
+
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC2, file))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.VerificationState != repoverify.StateVerified {
+		t.Fatalf("state = %s, want Verified", got.VerificationState)
+	}
+	if owners := repoverify.ParseOwners(got.Owners); !slices.Equal(owners, []string{"maint-3"}) {
+		t.Fatalf("owners = %v, want [maint-3]", owners)
+	}
+}
+
+// The owner check ignores an owner that is not a realm user and a
+// PlatformServiceAccount user. It only reads the directory: the report writes
+// nothing but the registration, so no user record is created for ghost.
+// Verifies: PLAT-DATA-39.05
+func TestVerificationOwnerThatCannotOwnIsIgnored(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	dir := &vfDirectory{users: map[string]bool{"maint-1": true, "maint-2": true}}
+	f := newVFFixture(directoryOwnerChecker{resolver: dir, isAccount: func(context.Context, string) (bool, error) { return false, nil }})
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "ghost", "maint-1", "service-account-hs-psa-bot", "maint-2"))
+
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, file))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.VerificationState != repoverify.StateVerified {
+		t.Fatalf("state = %s, want Verified", got.VerificationState)
+	}
+	if owners := repoverify.ParseOwners(got.Owners); !slices.Equal(owners, []string{"maint-1", "maint-2"}) {
+		t.Fatalf("owners = %v, want [maint-1 maint-2]", owners)
+	}
+	if slices.Contains(dir.resolved, "service-account-hs-psa-bot") {
+		t.Fatal("the PlatformServiceAccount user was looked up in the directory")
+	}
+	if f.dao.writeCount() != 1 || f.dao.count() != 1 {
+		t.Fatalf("writes = %d, want only the registration write", f.dao.writeCount())
+	}
+}
+
+// An entry with only owners that cannot own keeps a Pending registration
+// Pending and makes a Verified one Unverified, both with NoValidOwner; the
+// Verified one keeps its owners and loses the import in enforce.
+// Verifies: PLAT-DATA-39.06
+func TestVerificationEntryWithNoValidOwner(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	dir := &vfDirectory{users: map[string]bool{"maint-1": true}}
+	f := newVFFixture(directoryOwnerChecker{resolver: dir, isAccount: func(context.Context, string) (bool, error) { return false, nil }})
+	r1 := f.vfPending(t, "https://github.com/acme/one", "user-a", "111", "456")
+	r2 := f.vfVerified(t, "https://github.com/acme/two", "user-a", "222", "456", "maint-1")
+
+	got1, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("111", "456", "acme/one", vfShaC1,
+		vfFile(vfEntry(vfInstance, "111", r1.Challenge, "ghost", "service-account-hs-psa-bot"))))
+	if err != nil {
+		t.Fatalf("report R1: %v", err)
+	}
+	if got1.VerificationState != repoverify.StatePending || got1.VerificationReason != repoverify.ReasonNoValidOwner {
+		t.Fatalf("R1 state/reason = %s/%s, want Pending/NoValidOwner", got1.VerificationState, got1.VerificationReason)
+	}
+
+	got2, err := f.svc.ReportObservation(context.Background(), r2.ID, vfFound("222", "456", "acme/two", vfShaC2,
+		vfFile(vfEntry(vfInstance, "222", r2.Challenge, "nobody", "service-account-hs-psa-other"))))
+	if err != nil {
+		t.Fatalf("report R2: %v", err)
+	}
+	if got2.VerificationState != repoverify.StateUnverified || got2.VerificationReason != repoverify.ReasonNoValidOwner {
+		t.Fatalf("R2 state/reason = %s/%s, want Unverified/NoValidOwner", got2.VerificationState, got2.VerificationReason)
+	}
+	if owners := repoverify.ParseOwners(got2.Owners); !slices.Equal(owners, []string{"maint-1"}) {
+		t.Fatalf("R2 owners = %v, want [maint-1]", owners)
+	}
+	if f.status(t, r2.ID).ImportAllowed() {
+		t.Fatal("R2 import_allowed is true in enforce")
+	}
+}
+
+// When the realm directory is not available the report is Unavailable, the
+// registration is unchanged, and no event is emitted.
+// Verifies: PLAT-DATA-39.07
+func TestVerificationDirectoryOutageChangesNothing(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	for name, owners := range map[string]ownerChecker{
+		"no directory":         directoryOwnerChecker{},
+		"directory lookup err": directoryOwnerChecker{resolver: &vfDirectory{err: directory.ErrUnavailable}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newVFFixture(owners)
+			r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+			before := f.dao.stored(r1.ID)
+			file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+
+			_, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, file))
+			if status.Code(err) != codes.Unavailable {
+				t.Fatalf("report = %s, want Unavailable", status.Code(err))
+			}
+			if !vfSameStored(before, f.dao.stored(r1.ID)) || f.dao.writeCount() != 0 {
+				t.Fatal("the registration changed during a directory outage")
+			}
+			if f.events.total() != 0 {
+				t.Fatalf("events = %d, want 0", f.events.total())
+			}
+		})
+	}
+}
+
+// A default-branch commit with no registration file keeps the registration
+// Pending with RegistrationFileMissing.
+// Verifies: PLAT-DATA-40.01
+func TestVerificationFileOnAnotherBranch(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, nil))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.VerificationState != repoverify.StatePending || got.VerificationReason != repoverify.ReasonRegistrationFileMissing {
+		t.Fatalf("state/reason = %s/%s, want Pending/RegistrationFileMissing", got.VerificationState, got.VerificationReason)
+	}
+}
+
+// A fork pull request is shown on the Pending registration but does not
+// verify it; after the merge, a matching report verifies it and clears
+// pull_request.
+// Verifies: PLAT-DATA-40.02
+func TestVerificationForkPullRequestShownNotVerified(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	const prURL = "https://github.com/acme/app/pull/42"
+
+	o := vfFound("123", "456", "acme/app", vfShaC1, nil)
+	o.PullRequestNumber, o.PullRequestURL = 42, prURL
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, o); err != nil {
+		t.Fatalf("report with the pull request: %v", err)
+	}
+	shown := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
+	if shown.GetVerificationState() != repoverify.StatePending {
+		t.Fatalf("state = %s, want Pending", shown.GetVerificationState())
+	}
+	pr, ok := shown.GetPullRequestOk()
+	if !ok || pr == nil || pr.GetNumber() != 42 || pr.GetUrl() != prURL {
+		t.Fatal("pull_request is not #42 with its URL")
+	}
+
+	merged := vfFound("123", "456", "acme/app", vfShaC2, vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1")))
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, merged); err != nil {
+		t.Fatalf("report after the merge: %v", err)
+	}
+	after := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
+	if after.GetVerificationState() != repoverify.StateVerified {
+		t.Fatalf("state after the merge = %s, want Verified", after.GetVerificationState())
+	}
+	if pr, ok := after.GetPullRequestOk(); ok && pr != nil {
+		t.Fatal("pull_request is not cleared after the registration verified")
+	}
+	if stored := f.dao.stored(r1.ID); stored.PullRequestNumber != nil || stored.PullRequestUrl != nil {
+		t.Fatal("the stored pull_request is not cleared")
+	}
+}
+
+// A FOUND report with another forge_owner_id makes a Verified registration
+// Unverified with RepositoryOwnerChanged.
+// Verifies: PLAT-DATA-40.03
+func TestVerificationTransferredRepositoryUnverified(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "999", "acme/app", vfShaC1, file))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.VerificationState != repoverify.StateUnverified || got.VerificationReason != repoverify.ReasonRepositoryOwnerChanged {
+		t.Fatalf("state/reason = %s/%s, want Unverified/RepositoryOwnerChanged", got.VerificationState, got.VerificationReason)
+	}
+}
+
+// A matching report with a new forge_full_name and the recorded ids keeps the
+// state and stores the new name.
+// Verifies: PLAT-DATA-40.04
+func TestVerificationRenameKeepsState(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app2", vfShaC1, file))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.VerificationState != repoverify.StateVerified {
+		t.Fatalf("state = %s, want Verified", got.VerificationState)
+	}
+	if got.ForgeFullName != "acme/app2" {
+		t.Fatalf("forge_full_name = %s, want acme/app2", got.ForgeFullName)
+	}
+}
+
+// A NOT_PUBLIC or NOT_FOUND report makes a Verified registration Unverified
+// with RepositoryNotPublic or RepositoryNotFound, and import_allowed false in
+// enforce.
+// Verifies: PLAT-DATA-40.05
+func TestVerificationRepositoryBecomesPrivate(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	for result, reason := range map[string]string{
+		ResultNotPublic: repoverify.ReasonRepositoryNotPublic,
+		ResultNotFound:  repoverify.ReasonRepositoryNotFound,
+	} {
+		t.Run(result, func(t *testing.T) {
+			f := newVFFixture(vfValid("maint-1"))
+			r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
+			got, err := f.svc.ReportObservation(context.Background(), r1.ID, &Observation{Result: result})
+			if err != nil {
+				t.Fatalf("report: %v", err)
+			}
+			if got.VerificationState != repoverify.StateUnverified || got.VerificationReason != reason {
+				t.Fatalf("state/reason = %s/%s, want Unverified/%s", got.VerificationState, got.VerificationReason, reason)
+			}
+			if f.status(t, r1.ID).ImportAllowed() {
+				t.Fatal("import_allowed is true in enforce")
+			}
+		})
+	}
+}
+
+// The same matching report a second time writes nothing and emits no event.
+// Verifies: PLAT-DATA-40.06
+func TestVerificationUnchangedReportWritesNothing(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	report := func() *Observation {
+		return vfFound("123", "456", "acme/app", vfShaC1, vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1")))
+	}
+	if got, err := f.svc.ReportObservation(context.Background(), r1.ID, report()); err != nil || got.VerificationState != repoverify.StateVerified {
+		t.Fatalf("first report: err %v", err)
+	}
+	before := f.dao.stored(r1.ID)
+	writes, events := f.dao.writeCount(), f.events.total()
+
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, report()); err != nil {
+		t.Fatalf("second report: %v", err)
+	}
+	if f.dao.writeCount() != writes {
+		t.Fatalf("writes = %d, want %d", f.dao.writeCount(), writes)
+	}
+	if f.events.total() != events {
+		t.Fatalf("events = %d, want %d", f.events.total(), events)
+	}
+	if !vfSameStored(before, f.dao.stored(r1.ID)) {
+		t.Fatal("the unchanged report changed the stored registration")
+	}
+}
+
+// The first accepted FOUND report records a missing forge identity (the
+// full_name is compared case-insensitively); a later report with another id
+// is InvalidArgument and changes nothing. In enforce a report naming another
+// repository leaves the registration Pending with RepositoryUrlNotCanonical
+// and no identity; in observe the same report records the identity.
+// Verifies: PLAT-DATA-40.08
+func TestVerificationFirstReportRecordsIdentity(t *testing.T) {
+	t.Run("identity capture", func(t *testing.T) {
+		vfSettings(t, repoverify.ModeEnforce, vfInstance)
+		vfUseForge(t, nil)
+		f := newVFFixture(vfValid("maint-1"))
+		r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "", "")
+		got, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "Acme/App", vfShaC1, nil))
+		if err != nil {
+			t.Fatalf("report: %v", err)
+		}
+		if got.ForgeRepositoryID != "123" || got.ForgeOwnerID != "456" {
+			t.Fatalf("identity = %s/%s, want 123/456", got.ForgeRepositoryID, got.ForgeOwnerID)
+		}
+		before := f.dao.stored(r1.ID)
+		writes, events := f.dao.writeCount(), f.events.total()
+		_, err = f.svc.ReportObservation(context.Background(), r1.ID, vfFound("999", "456", "Acme/App", vfShaC2, nil))
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("report with 999 = %s, want InvalidArgument", status.Code(err))
+		}
+		if !vfSameStored(before, f.dao.stored(r1.ID)) || f.dao.writeCount() != writes || f.events.total() != events {
+			t.Fatal("the refused report changed something")
+		}
+	})
+
+	t.Run("enforce refuses another repository", func(t *testing.T) {
+		vfSettings(t, repoverify.ModeEnforce, vfInstance)
+		vfUseForge(t, nil)
+		f := newVFFixture(vfValid("maint-1"))
+		r2 := f.vfPending(t, "https://github.com/acme/old", "user-a", "", "")
+		got, err := f.svc.ReportObservation(context.Background(), r2.ID, vfFound("321", "654", "acme/new", vfShaC1, nil))
+		if err != nil {
+			t.Fatalf("report: %v", err)
+		}
+		if got.VerificationState != repoverify.StatePending || got.VerificationReason != repoverify.ReasonRepositoryURLNotCanonical {
+			t.Fatalf("state/reason = %s/%s, want Pending/RepositoryUrlNotCanonical", got.VerificationState, got.VerificationReason)
+		}
+		if got.ForgeRepositoryID != "" || got.ForgeOwnerID != "" || got.ForgeFullName != "" {
+			t.Fatal("enforce recorded the identity of another repository")
+		}
+	})
+
+	t.Run("observe records the identity", func(t *testing.T) {
+		vfSettings(t, repoverify.ModeObserve, vfInstance)
+		vfUseForge(t, nil)
+		f := newVFFixture(vfValid("maint-1"))
+		r2 := f.vfPending(t, "https://github.com/acme/old", "user-a", "", "")
+		got, err := f.svc.ReportObservation(context.Background(), r2.ID, vfFound("321", "654", "acme/new", vfShaC1, nil))
+		if err != nil {
+			t.Fatalf("report: %v", err)
+		}
+		if got.ForgeRepositoryID != "321" || got.ForgeOwnerID != "654" {
+			t.Fatalf("identity = %s/%s, want 321/654", got.ForgeRepositoryID, got.ForgeOwnerID)
+		}
+	})
+}
+
+// An expired Pending registration (enforce) reads as Expired; ExpirePending
+// stores Expired with one update event; a later report is refused and changes
+// nothing. (The SQL DAO path is covered by the integration test of the same
+// scenario.)
+// Verifies: PLAT-DATA-38.05
+func TestVerificationPendingRegistrationExpires(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	start := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	f.dao.start = &start
+	r1 := f.dao.seed(&Repository{
+		Url: "https://github.com/acme/app", Provider: "github", Registrant: "user-a", Challenge: vfChallenge(t),
+		VerificationState: repoverify.StatePending, VerificationReason: repoverify.ReasonAwaitingProof,
+		ForgeRepositoryID: "123", ForgeOwnerID: "456", Meta: api.Meta{CreatedAt: time.Now().UTC().Add(-15 * 24 * time.Hour)},
+	})
+
+	read := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
+	if read.GetVerificationState() != repoverify.StateExpired {
+		t.Fatalf("read state = %s, want Expired", read.GetVerificationState())
+	}
+
+	if err := f.svc.ExpirePending(context.Background()); err != nil {
+		t.Fatalf("expire: %v", err)
+	}
+	if got := f.dao.stored(r1.ID); got.VerificationState != repoverify.StateExpired {
+		t.Fatalf("stored state = %s, want Expired", got.VerificationState)
+	}
+	if n := f.events.of(r1.ID, api.UpdateEventType); n != 1 {
+		t.Fatalf("update events = %d, want 1", n)
+	}
+
+	before := f.dao.stored(r1.ID)
+	writes, events := f.dao.writeCount(), f.events.total()
+	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+	_, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, file))
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("report = %s, want FailedPrecondition", status.Code(err))
+	}
+	if !vfSameStored(before, f.dao.stored(r1.ID)) || f.dao.writeCount() != writes || f.events.total() != events {
+		t.Fatal("a refused report changed something")
+	}
+}
+
+// A report for a stored-Pending registration whose expiry passed is refused,
+// and stores the expiry.
+func TestVerificationReportOnUnsweptExpiredRegistration(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	start := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	f.dao.start = &start
+	r1 := f.dao.seed(&Repository{
+		Url: "https://github.com/acme/app", Provider: "github", Registrant: "user-a", Challenge: vfChallenge(t),
+		VerificationState: repoverify.StatePending, ForgeRepositoryID: "123", ForgeOwnerID: "456",
+		Meta: api.Meta{CreatedAt: time.Now().UTC().Add(-15 * 24 * time.Hour)},
+	})
+	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+	_, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, file))
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("report = %s, want FailedPrecondition", status.Code(err))
+	}
+	if got := f.dao.stored(r1.ID); got.VerificationState != repoverify.StateExpired || got.Owners != "" {
+		t.Fatalf("stored state = %s, want Expired with no owners", got.VerificationState)
+	}
+}
+
+// A report while verification is disabled is refused before any decision.
+func TestVerificationReportWhileDisabled(t *testing.T) {
+	vfSettings(t, repoverify.ModeObserve, "")
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	_, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, nil))
+	st, _ := status.FromError(err)
+	if st.Code() != codes.FailedPrecondition || st.Message() != "repository_verification_unavailable" {
+		t.Fatalf("report = %s %q, want FailedPrecondition repository_verification_unavailable", st.Code(), st.Message())
+	}
+	if f.dao.writeCount() != 0 {
+		t.Fatal("a refused report wrote")
+	}
+}
+
+// An error of a report never quotes the registration file.
+func TestVerificationReportErrorsDoNotQuoteTheFile(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfOwners{err: errors.New("directory down")})
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	file := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+	_, err := f.svc.ReportObservation(context.Background(), r1.ID, vfFound("123", "456", "acme/app", vfShaC1, file))
+	if err == nil || strings.Contains(err.Error(), r1.Challenge) {
+		t.Fatal("the report error is missing or quotes the challenge")
+	}
+	big := &Observation{Result: ResultNotFound, RegistrationFile: make([]byte, MaxRegistrationFileBytes+1)}
+	_, err = f.svc.ReportObservation(context.Background(), r1.ID, big)
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("oversized file = %s, want InvalidArgument", status.Code(err))
+	}
+}

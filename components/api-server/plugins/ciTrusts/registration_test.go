@@ -241,3 +241,48 @@ func TestCreate_GitLabUsesProjectPath(t *testing.T) {
 		t.Fatalf("Create() = %v, want repository_not_registered: acme/app", svcErr)
 	}
 }
+
+// The CITrust write cases of the observe and enforce table: each case runs in
+// both modes and checks the result of each (PLAT-DATA-44, "Mode rules").
+// Verifies: PLAT-DATA-44.09
+func TestCITrustWriteModeTable(t *testing.T) {
+	cases := []struct {
+		name       string
+		repository string
+		registered string // the stored registered_repository_id on success
+		observeOK  bool
+		enforceOK  bool
+	}{
+		{"verified repository", "acme/app", "R1", true, true},
+		{"unregistered repository", "acme/other", "", true, false},
+	}
+	for _, tc := range cases {
+		for _, m := range []repoverify.Mode{repoverify.ModeObserve, repoverify.ModeEnforce} {
+			t.Run(tc.name+"/"+string(m), func(t *testing.T) {
+				withMode(t, m)
+				dao := registrationFakeDao()
+				svc := NewCITrustService(dao, subjectFakeEvents{})
+				created, svcErr := svc.Create(context.Background(), newTrust(tc.repository))
+				wantOK := tc.observeOK
+				if m == repoverify.ModeEnforce {
+					wantOK = tc.enforceOK
+				}
+				if !wantOK {
+					if svcErr == nil || !strings.HasPrefix(svcErr.Reason, NotRegisteredReasonPrefix) {
+						t.Fatalf("Create() = %v, want %s", svcErr, NotRegisteredReasonPrefix)
+					}
+					if dao.creates != 0 {
+						t.Errorf("creates = %d, want 0", dao.creates)
+					}
+					return
+				}
+				if svcErr != nil {
+					t.Fatalf("Create() = %v, want success", svcErr)
+				}
+				if created.RegisteredRepositoryID != tc.registered {
+					t.Errorf("registered_repository_id = %q, want %q", created.RegisteredRepositoryID, tc.registered)
+				}
+			})
+		}
+	}
+}
