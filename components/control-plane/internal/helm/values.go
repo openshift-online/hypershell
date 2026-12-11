@@ -153,6 +153,14 @@ type ValuesBuilder struct {
 	// (OSG-CORE-19, OSG-HELM-06).
 	PolicyInterceptor *PolicyInterceptorConfig
 
+	// AppListener, when set, enables the supervisor application listener for
+	// this gateway (OSG-APPL-01): the listener runtime settings
+	// ([openshell.supervisor.app_listener]) and the Secret the Kubernetes driver
+	// mounts into the supervisor that owns each sandbox
+	// ([openshell.drivers.kubernetes.sandbox_runtime.app_listener]). Nil renders
+	// neither section, so the chart default (listener off) applies.
+	AppListener *AppListenerConfig
+
 	// MutationAdmissionLimitPerCaller sets
 	// [openshell.gateway].mutation_admission_limit_per_caller
 	// (GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER, OSG-CORE-20). Zero omits
@@ -181,6 +189,11 @@ func (b *ValuesBuilder) Build() (map[string]interface{}, error) {
 	// Ingress values
 	if err := b.buildIngressValues(values); err != nil {
 		return nil, fmt.Errorf("build ingress values: %w", err)
+	}
+
+	// Supervisor application listener (conditional; OSG-APPL-01)
+	if err := b.buildAppListenerValues(values); err != nil {
+		return nil, fmt.Errorf("build app listener values: %w", err)
 	}
 
 	// OpenShift values (conditional)
@@ -506,6 +519,54 @@ func appendNestedSlice(m map[string]interface{}, items []interface{}, path ...st
 	key := path[len(path)-1]
 	existing, _ := current[key].([]interface{})
 	current[key] = append(existing, items...)
+}
+
+// AppListenerConfig holds the supervisor application listener settings rendered
+// into one gateway's chart values (OSG-APPL-01). The gateway's own CA issues the
+// listener certificate into TLSSecretName (OSG-APPL-02), and BaseDomain is the
+// public base domain the shared Gateway serves, so every hashed service hostname
+// the gateway mints is one label below it.
+type AppListenerConfig struct {
+	// BaseDomain is the public wildcard base domain the listener advertises, for
+	// example apps.example.com. The listener base_url is https://<BaseDomain>; the
+	// chart requires it whenever the listener is enabled.
+	BaseDomain string
+	// Port is the listener port. The platform pins 9443 so the certificate, the
+	// ingress NetworkPolicy and the discovery endpoints all agree.
+	Port int
+	// TLSSecretName is the Secret holding the listener certificate and key. The
+	// Kubernetes driver mounts it into the supervisor that owns each sandbox.
+	TLSSecretName string
+}
+
+// buildAppListenerValues renders the two gatewayConfig sections the supervisor
+// application listener needs. They are free-form gatewayConfig keys, so the chart
+// needs no change for them; without them the listener stays off, which is the
+// chart default and the behaviour every existing gateway keeps.
+func (b *ValuesBuilder) buildAppListenerValues(values map[string]interface{}) error {
+	app := b.AppListener
+	if app == nil {
+		return nil
+	}
+	baseDomain := strings.TrimSpace(app.BaseDomain)
+	if baseDomain == "" {
+		return fmt.Errorf("app listener requires a base domain")
+	}
+	if strings.Contains(baseDomain, "://") {
+		return fmt.Errorf("app listener base domain %q must be a DNS domain, not a URL", app.BaseDomain)
+	}
+	if app.Port <= 0 || app.Port > 65535 {
+		return fmt.Errorf("app listener port %d is out of range", app.Port)
+	}
+	if strings.TrimSpace(app.TLSSecretName) == "" {
+		return fmt.Errorf("app listener requires a TLS secret name")
+	}
+
+	setNestedValue(values, true, "gatewayConfig", "openshell.supervisor.app_listener", "enabled")
+	setNestedValue(values, app.Port, "gatewayConfig", "openshell.supervisor.app_listener", "port")
+	setNestedValue(values, "https://"+baseDomain, "gatewayConfig", "openshell.supervisor.app_listener", "base_url")
+	setNestedValue(values, app.TLSSecretName, "gatewayConfig", "openshell.drivers.kubernetes.sandbox_runtime.app_listener", "tls_secret_name")
+	return nil
 }
 
 // buildIngressValues builds ingress-related Helm chart values.

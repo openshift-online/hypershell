@@ -67,6 +67,14 @@ spec:
           #     sandbox Pods opts in with deploy/components/oce-sandbox-pod-labels
           #     (see docs/runbooks/oce-gateway.md). Unset allows no client-settable
           #     labels, the OpenShell driver default.
+          #   HYPERSHELL_APP_LISTENER_ENABLED  true turns on the supervisor
+          #     application listener for every gateway this control plane
+          #     provisions or upgrades, with a per-gateway certificate from the
+          #     gateway's own CA and an additive ingress NetworkPolicy
+          #     (openshell-gateway-app-listener.spec.md, OSG-APPL). Requires
+          #     GATEWAY_API_BASE_DOMAIN; enabling without it fails the gateway
+          #     reconcile closed. Off by default. See
+          #     docs/runbooks/gateway-app-listener.md.
           env:
             - name: HYPERSHELL_GRPC_SERVER_ADDR
               value: "hypershell-api-server:9000"

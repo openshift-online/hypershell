@@ -1175,3 +1175,174 @@ func TestBuild_AdditionalCARendersInChart(t *testing.T) {
 		t.Errorf("rendered chart does not contain %q", want)
 	}
 }
+
+// appListenerNested reads a nested value out of the built values map.
+func appListenerNested(values map[string]interface{}, path ...string) interface{} {
+	var cur interface{} = values
+	for _, key := range path {
+		m, ok := cur.(map[string]interface{})
+		if !ok {
+			return nil
+		}
+		cur = m[key]
+	}
+	return cur
+}
+
+// TestBuild_AppListener verifies the two gatewayConfig sections the supervisor
+// application listener needs, and that leaving it off renders neither. The
+// sections are free-form gatewayConfig keys, so the chart needs no change for
+// them and an existing gateway keeps the chart default (listener off).
+// Verifies: OSG-APPL-01.01, OSG-APPL-01.02
+func TestBuild_AppListener(t *testing.T) {
+	base := func(app *AppListenerConfig) map[string]interface{} {
+		t.Helper()
+		builder := ValuesBuilder{
+			Gateway:     GatewayConfig{WorkspaceMode: "shared", Image: "quay.io/test/gateway:v1"},
+			Namespace:   "test-ns",
+			AppListener: app,
+		}
+		values, err := builder.Build()
+		if err != nil {
+			t.Fatalf("Build() returned error: %v", err)
+		}
+		return values
+	}
+
+	off := base(nil)
+	if got := appListenerNested(off, "gatewayConfig", "openshell.supervisor.app_listener"); got != nil {
+		t.Errorf("listener section rendered with the listener off: %v", got)
+	}
+	if got := appListenerNested(off, "gatewayConfig", "openshell.drivers.kubernetes.sandbox_runtime.app_listener"); got != nil {
+		t.Errorf("driver app_listener section rendered with the listener off: %v", got)
+	}
+
+	on := base(&AppListenerConfig{BaseDomain: "apps.example.com", Port: 9443, TLSSecretName: "openshell-app-tls"})
+	want := map[string]interface{}{
+		"enabled":  true,
+		"port":     9443,
+		"base_url": "https://apps.example.com",
+	}
+	section, ok := appListenerNested(on, "gatewayConfig", "openshell.supervisor.app_listener").(map[string]interface{})
+	if !ok {
+		t.Fatalf("listener section = %v, want a map", appListenerNested(on, "gatewayConfig", "openshell.supervisor.app_listener"))
+	}
+	for key, value := range want {
+		if section[key] != value {
+			t.Errorf("listener section[%s] = %v, want %v", key, section[key], value)
+		}
+	}
+	if got := appListenerNested(on, "gatewayConfig", "openshell.drivers.kubernetes.sandbox_runtime.app_listener", "tls_secret_name"); got != "openshell-app-tls" {
+		t.Errorf("tls_secret_name = %v, want openshell-app-tls", got)
+	}
+}
+
+// TestBuild_AppListenerValidation verifies a malformed listener configuration is
+// a values error rather than a silently wrong listener: the chart requires a
+// base URL, and the platform pins the port and Secret name.
+// Verifies: OSG-APPL-01.03
+func TestBuild_AppListenerValidation(t *testing.T) {
+	cases := map[string]*AppListenerConfig{
+		"no base domain":      {Port: 9443, TLSSecretName: "openshell-app-tls"},
+		"base domain is URL":  {BaseDomain: "https://apps.example.com", Port: 9443, TLSSecretName: "openshell-app-tls"},
+		"port out of range":   {BaseDomain: "apps.example.com", Port: 70000, TLSSecretName: "openshell-app-tls"},
+		"no TLS secret name":  {BaseDomain: "apps.example.com", Port: 9443},
+		"zero port accepted?": nil,
+	}
+	for name, app := range cases {
+		if app == nil {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			builder := ValuesBuilder{Gateway: GatewayConfig{WorkspaceMode: "shared"}, Namespace: "test-ns", AppListener: app}
+			if _, err := builder.Build(); err == nil {
+				t.Fatalf("Build() with %s returned no error", name)
+			}
+		})
+	}
+}
+
+// TestBuild_AppListenerRendersInChart verifies the rendered chart carries the
+// listener settings the supervisor reads: the gateway.toml section, the driver
+// value the supervisor Pod mounts its certificate from, and, when the shared
+// supervisor topology is used, the listener environment and Secret volume the
+// chart derives from them. It also pins that the listener renders nothing when
+// it is off.
+// Verifies: OSG-APPL-01.02
+func TestBuild_AppListenerRendersInChart(t *testing.T) {
+	helmBin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm binary not found on PATH")
+	}
+	chart, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "charts", "openshell"))
+	if err != nil {
+		t.Fatalf("resolve chart path: %v", err)
+	}
+
+	render := func(t *testing.T, app *AppListenerConfig) string {
+		t.Helper()
+		builder := ValuesBuilder{
+			Gateway: GatewayConfig{
+				WorkspaceMode: "shared",
+				Image:         "quay.io/test/gateway:v1",
+			},
+			Namespace:      "test-ns",
+			HasCertManager: true,
+			AppListener:    app,
+		}
+		values, err := builder.Build()
+		if err != nil {
+			t.Fatalf("Build() returned error: %v", err)
+		}
+		// The chart renders the shared supervisor only for topology=gateway.
+		// Set it here (as the flat gatewayConfig key the chart reads) to
+		// exercise the chart's own validation of the listener values and the
+		// env/volume it derives, without changing what the control plane
+		// renders for a gateway.
+		gc, ok := values["gatewayConfig"].(map[string]interface{})
+		if !ok {
+			gc = make(map[string]interface{})
+			values["gatewayConfig"] = gc
+		}
+		gc["openshell.drivers.kubernetes"] = map[string]interface{}{"supervisor_topology": "gateway"}
+		raw, err := json.Marshal(values)
+		if err != nil {
+			t.Fatalf("marshal values: %v", err)
+		}
+		valuesFile := filepath.Join(t.TempDir(), "values.json")
+		if err := os.WriteFile(valuesFile, raw, 0o600); err != nil {
+			t.Fatalf("write values: %v", err)
+		}
+		out, err := exec.Command(helmBin, "template", "t", chart, "-n", "test-ns", "-f", valuesFile,
+			"--set", "agentSandbox.preflight.enabled=false",
+		).CombinedOutput()
+		if err != nil {
+			t.Fatalf("helm template: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+
+	on := render(t, &AppListenerConfig{BaseDomain: "apps.example.com", Port: 9443, TLSSecretName: "openshell-app-tls"})
+	for _, want := range []string{
+		"[openshell.supervisor.app_listener]",
+		`base_url = "https://apps.example.com"`,
+		"enabled = true",
+		"port = 9443",
+		`app_listener = { tls_secret_name = "openshell-app-tls" }`,
+		"OPENSHELL_APP_LISTENER_ENABLED",
+		"0.0.0.0:9443",
+		"OPENSHELL_APP_TLS_CERT",
+		"openshell-app-tls",
+	} {
+		if !strings.Contains(on, want) {
+			t.Errorf("rendered chart with the listener on does not contain %q", want)
+		}
+	}
+
+	off := render(t, nil)
+	for _, unwanted := range []string{"OPENSHELL_APP_LISTENER_ENABLED", "[openshell.supervisor.app_listener]"} {
+		if strings.Contains(off, unwanted) {
+			t.Errorf("rendered chart with the listener off contains %q", unwanted)
+		}
+	}
+}

@@ -228,6 +228,8 @@ The GatewayReconciler SHALL translate Gateway resource fields and cluster-derive
 | cert-manager present | `certManager.enabled` | Resolved through the shared, refreshable dependency discovery (CTRL-CORE-18); TLS-dependent work is gated per OSG-TLS-01 |
 | DB credentials Secret name | `server.externalDbSecret` | `openshell-gateway-db-credentials` |
 | Trusted CA ConfigMap name | `server.oidc.caConfigMapName` | `gateway-trusted-ca` (when present) |
+| `HYPERSHELL_APP_LISTENER_ENABLED=true` plus `GATEWAY_API_BASE_DOMAIN` | `gatewayConfig["openshell.supervisor.app_listener"]` = `enabled`, `port`, `base_url` | Off by default; see OSG-APPL-01 |
+| `HYPERSHELL_APP_LISTENER_ENABLED=true` plus `GATEWAY_API_BASE_DOMAIN` | `gatewayConfig["openshell.drivers.kubernetes.sandbox_runtime.app_listener"]` = `tls_secret_name` | Off by default; the Secret is control-plane-provisioned (OSG-APPL-01, OSG-APPL-02) |
 
 #### OIDC Values (conditional)
 

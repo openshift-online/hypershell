@@ -3,7 +3,7 @@
 **Date:** 2026-08-12
 **Status:** Draft
 **Parent:** `openshell-gateway.spec.md` - core gateway provisioning
-**Related:** `openshell-gateway-database.spec.md` - database credentials; `openshell-gateway-credentials.spec.md` - credential storage drivers; `openshell-gateway-tls.spec.md` - TLS certificates
+**Related:** `openshell-gateway-database.spec.md` - database credentials; `openshell-gateway-credentials.spec.md` - credential storage drivers; `openshell-gateway-tls.spec.md` - TLS certificates; `openshell-gateway-app-listener.spec.md` - the application listener certificate, which needs a restart (OSG-APPL-04)
 
 ---
 
@@ -16,6 +16,7 @@ This specification records how each secret of a gateway is renewed today, and wh
 | Database password (`openshell-gateway-db-credentials`) | Control plane | Not rotated; see [`openshell-gateway-database.spec.md`](./openshell-gateway-database.spec.md) Requirement: No Credential Rotation. When provisioning repair writes a new password for a lost Secret, the running gateway is not restarted. It keeps the old password, which it reads from the `OPENSHELL_DB_URL` environment variable, until its pod next restarts. |
 | Credential KEK (`openshell-gateway-credential-storage-key-encryption-key`) | OpenShell chart, on first install of a gateway that uses the KEK-encrypted database store | Not rotated. Every later Helm upgrade reuses the existing value. |
 | TLS certificates (`openshell-server-tls`, `openshell-client-tls`) | cert-manager, from the chart's Certificate resources | Renewed by cert-manager; the gateway reloads them without a restart (OSG-ROT-03) |
+| Application listener certificate (`openshell-app-tls`) | cert-manager, from the `openshell-app-tls` Certificate the control plane creates | Renewed by cert-manager, but the supervisor reads the PEM pair once when it binds the listener, so the supervisor Pod must be restarted for the new material to take effect (OSG-APPL-04.03, [`gateway-app-listener.md`](../../docs/runbooks/gateway-app-listener.md)) |
 | Provider credentials | The gateway, through its credential driver | Depends on the driver (OSG-ROT-04) |
 
 ---
