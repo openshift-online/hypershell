@@ -50,7 +50,7 @@ export async function selectDirectoryUser(
       const count = await option.count();
       if (count > 1) {
         throw new Error(
-          `Directory picker showed ${count} options for user ${username}; expected exactly one. Picker showed: ${shown}`,
+          `Directory picker showed ${String(count)} options for user ${username}; expected exactly one. Picker showed: ${shown}`,
         );
       }
       try {
@@ -67,7 +67,7 @@ export async function selectDirectoryUser(
     const interval = retryIntervalsMs[attempt - 1] ?? lastRetryIntervalMs;
     if (Date.now() + interval >= deadline) {
       throw new Error(
-        `Directory picker did not show user ${username} after repeated searches (${attempt} in ${timeout} ms). Last search showed: ${lastSearch}`,
+        `Directory picker did not show user ${username} after repeated searches (${String(attempt)} in ${String(timeout)} ms). Last search showed: ${lastSearch}`,
       );
     }
     await page.waitForTimeout(interval);
