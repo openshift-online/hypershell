@@ -179,6 +179,16 @@ func TestLoadSettingsInvalidStopsStart(t *testing.T) {
 		{name: "37.09 API base ftp", env: map[string]string{EnvGitHubAPIBase: "ftp://api.github.com"}, setting: EnvGitHubAPIBase},
 		{name: "37.09 API base relative", env: map[string]string{EnvGitHubAPIBase: "/api/v3"}, setting: EnvGitHubAPIBase},
 		{name: "37.09 API base with no host", env: map[string]string{EnvGitHubAPIBase: "https://"}, setting: EnvGitHubAPIBase},
+		{
+			name:    "37.09 API base with user information",
+			env:     map[string]string{EnvGitHubAPIBase: "https://someone:hunter2@api.github.com"},
+			setting: EnvGitHubAPIBase,
+			secret:  "hunter2",
+		},
+		{name: "37.09 API base with a query", env: map[string]string{EnvGitHubAPIBase: "https://api.github.com/?x=1"}, setting: EnvGitHubAPIBase},
+		{name: "37.09 API base with an empty query", env: map[string]string{EnvGitHubAPIBase: "https://api.github.com/?"}, setting: EnvGitHubAPIBase},
+		{name: "37.09 API base with a fragment", env: map[string]string{EnvGitHubAPIBase: "https://api.github.com/#x"}, setting: EnvGitHubAPIBase},
+		{name: "37.09 API base with an empty fragment", env: map[string]string{EnvGitHubAPIBase: "https://api.github.com/#"}, setting: EnvGitHubAPIBase},
 		{name: "37.09 API base unparsable", env: map[string]string{EnvGitHubAPIBase: "http://[::1"}, setting: EnvGitHubAPIBase},
 	}
 	for _, tc := range cases {

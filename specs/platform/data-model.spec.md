@@ -1549,7 +1549,7 @@ An empty value SHALL count as unset.
 | --- | --- | --- | --- |
 | `HYPERSHELL_REPOSITORY_VERIFICATION` | No | `observe` or `enforce` | `observe` (PLAT-DATA-44) |
 | `HYPERSHELL_INSTANCE_URL` | No | An absolute `https` URL with a host and no user information, query, or fragment. The API server SHALL lowercase the scheme and the host and remove trailing `/` characters. | Repository verification is disabled (PLAT-DATA-44, "Verification disabled"). `Repository` create, reads, the other writes, and the import work as in the mode `observe`. |
-| `HYPERSHELL_GITHUB_API_BASE` | No | An absolute `https` or `http` URL | `https://api.github.com`. This is the same setting, with the same default, that the control plane reads (`control-plane.spec.md`, CTRL-CORE-06). |
+| `HYPERSHELL_GITHUB_API_BASE` | No | An absolute `https` or `http` URL with a host and no user information, query, or fragment | `https://api.github.com`. This is the same setting, with the same default, that the control plane reads (`control-plane.spec.md`, CTRL-CORE-06). |
 | `HYPERSHELL_GITHUB_TOKEN_FILE` | No | The path of a file that holds a GitHub token | The API server sends each forge request anonymously. |
 
 `HYPERSHELL_INSTANCE_URL` is the URL of this HyperShell instance that a registration
@@ -1622,7 +1622,7 @@ anonymously and SHALL record a warning that names the setting and contains no to
 
 #### Scenario: PLAT-DATA-37.09 -- An invalid setting stops the API server at start
 
-- GIVEN `HYPERSHELL_INSTANCE_URL` is an `http` URL, an `https` URL with user information, or a value with no scheme; or `HYPERSHELL_GITHUB_API_BASE` is a value that is not an absolute `https` or `http` URL; or `HYPERSHELL_REPOSITORY_VERIFICATION` is `strict`
+- GIVEN `HYPERSHELL_INSTANCE_URL` is an `http` URL, an `https` URL with user information, or a value with no scheme; or `HYPERSHELL_GITHUB_API_BASE` is a value that is not an absolute `https` or `http` URL, or has user information, a query, or a fragment; or `HYPERSHELL_REPOSITORY_VERIFICATION` is `strict`
 - WHEN the API server starts
 - THEN it SHALL exit with an error that names the invalid setting
 - AND it SHALL serve no request
@@ -1884,8 +1884,10 @@ spec:
 
 **Valid file.** The API server SHALL treat the file as invalid when it is larger than
 64 KiB, is not one YAML document, does not have this shape, or has a field that the
-table does not list. An invalid file verifies nothing, also when one of its entries
-would match.
+table does not list. Each field other than `repository_id` SHALL be a YAML string: a
+number, a boolean, or a null in `apiVersion`, `kind`, `instance`, `challenge`, or
+`owners` makes the file invalid. An invalid file verifies nothing, also when one of its
+entries would match.
 
 **Matching entry.** An entry SHALL match a registration only when all of these hold:
 

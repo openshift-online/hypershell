@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -91,7 +92,12 @@ func (c *GitHubClient) PublicCheck(ctx context.Context, path string) ForgeResult
 	settings := Current()
 	ctx, cancel := context.WithTimeout(ctx, forgeTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, settings.GitHubAPIBase+"/repos/"+path, nil)
+	owner, name, _ := strings.Cut(path, "/")
+	endpoint, err := url.JoinPath(settings.GitHubAPIBase, "repos", owner, name)
+	if err != nil {
+		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return ForgeResult{Outcome: ForgeUnavailable}
 	}

@@ -95,8 +95,9 @@ func LoadSettings(getenv func(string) string) (Settings, []string, error) {
 		notes = append(notes, EnvGitHubAPIBase+" is unset; the GitHub API base is "+DefaultGitHubAPIBase)
 	} else {
 		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return Settings{}, nil, fmt.Errorf("%s must be an absolute https or http URL", EnvGitHubAPIBase)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+			u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+			return Settings{}, nil, fmt.Errorf("%s must be an absolute https or http URL with no user information, query, or fragment", EnvGitHubAPIBase)
 		}
 		s.GitHubAPIBase = strings.TrimRight(raw, "/")
 	}

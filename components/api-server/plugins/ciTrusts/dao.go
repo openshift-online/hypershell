@@ -3,6 +3,7 @@ package ciTrusts
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -153,8 +154,16 @@ func (d *sqlCITrustDao) GatewayRepositoryID(ctx context.Context, gatewayID strin
 	return row.RepositoryID, true, nil
 }
 
+// VerifiedRepositoryID first takes the repository url lock in the caller's
+// transaction, the lock that a move to Verified takes before it links the
+// unlinked trusts of its repository (PLAT-DATA-42). Thus a trust written at
+// the same time as a verification is either found by that link or finds the
+// Verified registration here; it never stays unlinked.
 func (d *sqlCITrustDao) VerifiedRepositoryID(ctx context.Context, provider, path string) (string, error) {
 	g2 := (*d.sessionFactory).New(ctx)
+	if err := g2.Exec("SELECT pg_advisory_xact_lock(?)", repoverify.URLLockKey).Error; err != nil {
+		return "", fmt.Errorf("take the repository url lock: %w", err)
+	}
 	var rows []struct {
 		ID  string
 		URL string `gorm:"column:url"`

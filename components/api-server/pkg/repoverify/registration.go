@@ -38,18 +38,31 @@ type RegistrationFile struct {
 }
 
 type rawRegistrationFile struct {
-	APIVersion string `yaml:"apiVersion"`
-	Kind       string `yaml:"kind"`
+	APIVersion yamlString `yaml:"apiVersion"`
+	Kind       yamlString `yaml:"kind"`
 	Spec       *struct {
 		Registrations []rawRegistrationEntry `yaml:"registrations"`
 	} `yaml:"spec"`
 }
 
 type rawRegistrationEntry struct {
-	Instance     string    `yaml:"instance"`
-	RepositoryID yaml.Node `yaml:"repository_id"`
-	Challenge    string    `yaml:"challenge"`
-	Owners       []string  `yaml:"owners"`
+	Instance     yamlString   `yaml:"instance"`
+	RepositoryID yaml.Node    `yaml:"repository_id"`
+	Challenge    yamlString   `yaml:"challenge"`
+	Owners       []yamlString `yaml:"owners"`
+}
+
+// yamlString is a YAML string scalar. The schema of PLAT-DATA-39 says these
+// fields are strings, so a number, a boolean, or a null that yaml.v3 would
+// otherwise convert to a Go string is refused.
+type yamlString string
+
+func (s *yamlString) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+		return errors.New("a string field holds a value that is not a string")
+	}
+	*s = yamlString(n.Value)
+	return nil
 }
 
 // ParseRegistrationFile validates raw as the registration file of
@@ -69,10 +82,10 @@ func ParseRegistrationFile(raw []byte) (*RegistrationFile, error) {
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, errors.New("the file has more than one YAML document")
 	}
-	if doc.APIVersion != RegistrationAPIVersion {
+	if string(doc.APIVersion) != RegistrationAPIVersion {
 		return nil, fmt.Errorf("apiVersion must be %s", RegistrationAPIVersion)
 	}
-	if doc.Kind != RegistrationKind {
+	if string(doc.Kind) != RegistrationKind {
 		return nil, fmt.Errorf("kind must be %s", RegistrationKind)
 	}
 	if doc.Spec == nil || len(doc.Spec.Registrations) < 1 || len(doc.Spec.Registrations) > maxRegistrationEntries {
@@ -80,7 +93,7 @@ func ParseRegistrationFile(raw []byte) (*RegistrationFile, error) {
 	}
 	out := &RegistrationFile{Entries: make([]RegistrationEntry, 0, len(doc.Spec.Registrations))}
 	for i, e := range doc.Spec.Registrations {
-		instance, err := NormalizeInstanceURL(e.Instance)
+		instance, err := NormalizeInstanceURL(string(e.Instance))
 		if err != nil || e.Instance == "" {
 			return nil, fmt.Errorf("spec.registrations[%d].instance must be an absolute https URL", i)
 		}
@@ -88,14 +101,16 @@ func ParseRegistrationFile(raw []byte) (*RegistrationFile, error) {
 		if err != nil {
 			return nil, fmt.Errorf("spec.registrations[%d].repository_id %s", i, err)
 		}
-		if e.Challenge == "" || utf8.RuneCountInString(e.Challenge) > maxRegistrationChallenge {
+		if e.Challenge == "" || utf8.RuneCountInString(string(e.Challenge)) > maxRegistrationChallenge {
 			return nil, fmt.Errorf("spec.registrations[%d].challenge must be 1 to 128 characters", i)
 		}
 		if len(e.Owners) < 1 || len(e.Owners) > maxRegistrationOwners {
 			return nil, fmt.Errorf("spec.registrations[%d].owners must have 1 to 20 usernames", i)
 		}
 		seen := map[string]bool{}
-		for _, owner := range e.Owners {
+		owners := make([]string, 0, len(e.Owners))
+		for _, o := range e.Owners {
+			owner := string(o)
 			if owner == "" || utf8.RuneCountInString(owner) > maxRegistrationOwnerLength {
 				return nil, fmt.Errorf("spec.registrations[%d].owners must be non-empty usernames of at most 255 characters", i)
 			}
@@ -103,8 +118,9 @@ func ParseRegistrationFile(raw []byte) (*RegistrationFile, error) {
 				return nil, fmt.Errorf("spec.registrations[%d].owners must be distinct", i)
 			}
 			seen[owner] = true
+			owners = append(owners, owner)
 		}
-		out.Entries = append(out.Entries, RegistrationEntry{Instance: instance, RepositoryID: id, Challenge: e.Challenge, Owners: e.Owners})
+		out.Entries = append(out.Entries, RegistrationEntry{Instance: instance, RepositoryID: id, Challenge: string(e.Challenge), Owners: owners})
 	}
 	return out, nil
 }

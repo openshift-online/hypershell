@@ -35,8 +35,8 @@ func mustParse(t *testing.T, raw string) *RegistrationFile {
 
 func TestParseRegistrationFileValid(t *testing.T) {
 	raw := registrationYAML(
-		entryYAML("https://API.Hyp0.infra.hypershell.app/", "123", challengeA, "[maint-1, maint-2]") +
-			entryYAML(hyp1, `"00123"`, challengeB, "[maint-3]"))
+		entryYAML("https://API.Hyp0.infra.hypershell.app/", "123", challengeA, `[maint-1, "maint-2"]`) +
+			entryYAML(hyp1, `"00123"`, `"`+challengeB+`"`, "['maint-3']"))
 	f := mustParse(t, raw)
 	want := []RegistrationEntry{
 		{Instance: hyp0, RepositoryID: 123, Challenge: challengeA, Owners: []string{"maint-1", "maint-2"}},
@@ -99,6 +99,14 @@ func TestParseRegistrationFileInvalid(t *testing.T) {
 		{name: "owners duplicate", raw: registrationYAML(entryYAML(hyp0, "123", challengeA, "[maint-1, maint-1]"))},
 		{name: "owner empty string", raw: registrationYAML(entryYAML(hyp0, "123", challengeA, `[maint-1, ""]`))},
 		{name: "owner 256 characters", raw: registrationYAML(entryYAML(hyp0, "123", challengeA, "["+strings.Repeat("o", 256)+"]"))},
+		{name: "challenge a number", raw: registrationYAML(entryYAML(hyp0, "123", "12345", "[maint-1]"))},
+		{name: "challenge a boolean", raw: registrationYAML(entryYAML(hyp0, "123", "true", "[maint-1]"))},
+		{name: "challenge null", raw: registrationYAML(entryYAML(hyp0, "123", "null", "[maint-1]"))},
+		{name: "owner a number", raw: registrationYAML(entryYAML(hyp0, "123", challengeA, "[maint-1, 42]"))},
+		{name: "owner a boolean", raw: registrationYAML(entryYAML(hyp0, "123", challengeA, "[true]"))},
+		{name: "owner a map", raw: registrationYAML(entryYAML(hyp0, "123", challengeA, "[{a: b}]"))},
+		{name: "instance a number", raw: registrationYAML(entryYAML("42", "123", challengeA, "[maint-1]"))},
+		{name: "kind a number", raw: strings.Replace(registrationYAML(matching), "RepositoryRegistration", "1", 1)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

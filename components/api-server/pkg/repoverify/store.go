@@ -23,6 +23,12 @@ var (
 	startCached *time.Time
 )
 
+// URLLockKey is the transaction-scoped advisory lock key of the repository
+// url: every Repository uniqueness check and its write, every move to
+// Verified with its CITrust link, and every CITrust repository lookup take it
+// (PLAT-DATA-10, PLAT-DATA-42). The value is the ASCII bytes of "repourl".
+const URLLockKey int64 = 0x7265706f75726c
+
 // Sessions opens database sessions. *db.SessionFactory satisfies it: New
 // binds the request transaction carried by ctx, if any, and a context with no
 // transaction gives an autocommit session.

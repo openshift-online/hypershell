@@ -92,8 +92,8 @@ var ErrPendingLimit = errors.New("repository pending limit")
 // repositoryURLLockKey is the fixed transaction-scoped advisory lock key that
 // serializes every Repository uniqueness check with its write, so two
 // concurrent creates or verifications cannot give two Verified registrations
-// of one repository. The value is the ASCII bytes of "repourl".
-const repositoryURLLockKey int64 = 0x7265706f75726c
+// of one repository. A CITrust write takes it before its repository lookup.
+const repositoryURLLockKey = repoverify.URLLockKey
 
 var _ RepositoryDao = &sqlRepositoryDao{}
 
