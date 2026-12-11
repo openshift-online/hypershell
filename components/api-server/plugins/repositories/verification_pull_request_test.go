@@ -99,7 +99,8 @@ func TestVerificationForkPullRequestShownNotVerified(t *testing.T) {
 }
 
 // A pull request whose file has an entry with another repository_id, and one
-// whose file has a matching entry but an unknown field, are not shown.
+// whose file has a matching entry but an unknown field or another instance,
+// are not shown.
 // Verifies: PLAT-DATA-40.09
 func TestVerificationDecoyPullRequestNotShown(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
@@ -108,6 +109,7 @@ func TestVerificationDecoyPullRequestNotShown(t *testing.T) {
 	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
 	entry := vfEntry(vfInstance, "123", r1.Challenge, "maint-1")
 	wrongID := vfFile(vfEntry(vfInstance, "777", r1.Challenge, "maint-1"))
+	otherInstance := vfFile(vfEntry("https://other.example.com", "123", r1.Challenge, "maint-1"))
 	unknownField := []byte("apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  note: decoy\n  registrations:\n" + entry)
 	if _, err := repoverify.ParseRegistrationFile(unknownField); err == nil {
 		t.Fatal("the file with spec.note must be invalid")
@@ -115,7 +117,8 @@ func TestVerificationDecoyPullRequestNotShown(t *testing.T) {
 
 	o := vfWithCandidates(vfFound("123", "456", "acme/app", vfShaC1, nil),
 		vfCandidate(8, "Register "+repoverify.ChallengeID(r1.ID), "decoy", wrongID),
-		vfCandidate(9, "Register", "decoy", unknownField))
+		vfCandidate(9, "Register", "decoy", unknownField),
+		vfCandidate(10, "Register", "decoy", otherInstance))
 	got, err := f.svc.ReportObservation(context.Background(), r1.ID, o)
 	if err != nil {
 		t.Fatalf("report: %v", err)
@@ -128,7 +131,7 @@ func TestVerificationDecoyPullRequestNotShown(t *testing.T) {
 	}
 
 	// The same entry in a valid file qualifies, so the decoys failed only
-	// for the repository_id and the unknown field.
+	// for the repository_id, the unknown field, and the other instance.
 	control := vfWithCandidates(vfFound("123", "456", "acme/app", vfShaC1, nil), vfCandidate(9, "Register", "maint", vfFile(entry)))
 	if got, err := f.svc.ReportObservation(context.Background(), r1.ID, control); err != nil || got.PullRequestNumber == nil || *got.PullRequestNumber != 9 {
 		t.Fatalf("control report = %v, want pull_request #9", err)
