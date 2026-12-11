@@ -41,3 +41,22 @@ func TestSetupWithNoSettings(t *testing.T) {
 		}
 	}
 }
+
+// The broker route is exactly POST on the full broker path, and it passes
+// the request to the broker handler.
+// Verifies: SEC-RBAC-11.01
+func TestExactRoute(t *testing.T) {
+	called := false
+	route := ExactRoute(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	if route.Method != http.MethodPost || route.Path != "/api/hypershell/v1/ci/token" {
+		t.Fatalf("route = %s %s", route.Method, route.Path)
+	}
+	rec := httptest.NewRecorder()
+	route.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, Path, strings.NewReader(`{}`)))
+	if !called || rec.Code != http.StatusNoContent {
+		t.Fatalf("called = %v, status = %d", called, rec.Code)
+	}
+}

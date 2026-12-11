@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"sync"
@@ -16,13 +15,6 @@ import (
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 )
-
-// brokerRoute is the only endpoint served without HyperShell
-// authentication: exactly POST on the raw path of the CI token broker
-// (PLAT-CITR-17, SEC-RBAC-11).
-func brokerRoute(handler http.Handler) apiserver.ExactRoute {
-	return apiserver.ExactRoute{Method: http.MethodPost, Path: ciBroker.Path, Handler: handler}
-}
 
 // runServe mirrors the framework's serve command (rh-trex-ai pkg/cmd
 // runServe) with the HyperShell API server, which serves the CI token broker
@@ -52,7 +44,7 @@ func runServe(getSpecData func() ([]byte, error)) {
 	controllersServer := pkgserver.NewDefaultControllersServer(env)
 	go controllersServer.Start()
 
-	apiServer, err := apiserver.New(env, specData, brokerRoute(brokerHandler))
+	apiServer, err := apiserver.New(env, specData, ciBroker.ExactRoute(brokerHandler))
 	if err != nil {
 		slog.Error("Unable to build the API server", "error", err)
 		os.Exit(1)

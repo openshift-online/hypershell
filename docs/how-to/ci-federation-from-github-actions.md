@@ -187,10 +187,12 @@ and repeats the exchange about every 120 seconds while the job works. The job ne
 
 ```shell
 #!/usr/bin/env bash
-# Usage: HYPERSHELL_URL=https://api.example AUDIENCE=<gateway id> broker-token.sh
+# Usage: HYPERSHELL_URL=https://api.example AUDIENCE=<gateway id> GW=<gateway name> \
+#        ISSUER=https://keycloak.example/realms/hypershell broker-token.sh
 set -uo pipefail
 
-: "${HYPERSHELL_URL:?}" "${AUDIENCE:?}"
+: "${HYPERSHELL_URL:?}" "${AUDIENCE:?}" "${GW:?}" "${ISSUER:?}"
+mkdir -p "$HOME/.config/openshell/gateways/$GW"
 PROVIDER=${PROVIDER:-github-actions}
 FLEET_AUD=${FLEET_AUD:-openshell-fleet}
 work=$(mktemp -d); chmod 700 "$work"; trap 'rm -rf "$work"' EXIT
@@ -205,14 +207,14 @@ exchange() {
   echo "::add-mask::${ci}"
   jq -n --arg p "$PROVIDER" --arg t "$ci" --arg a "$AUDIENCE" \
     '{provider: $p, subject_token: $t, audience: $a}' > "$work/req"
-  status=$(curl -sS -o "$work/body" -w '%{http_code}' -X POST \
+  status=$(curl -sS --max-time 30 -o "$work/body" -w '%{http_code}' -X POST \
     -H 'Content-Type: application/json' --data @"$work/req" \
     "${HYPERSHELL_URL}/api/hypershell/v1/ci/token")
   case "$status" in
     200) jq -r '.access_token' "$work/body" > "$work/token"
          echo "::add-mask::$(cat "$work/token")"
          return 0 ;;
-    502|503) return 2 ;;
+    000|502|503) return 2 ;;  # 000: no answer (network error)
     *) echo "broker answered HTTP ${status}: $(jq -c '{code, reason}' "$work/body")" >&2
        return 1 ;;
   esac
@@ -238,8 +240,12 @@ for step in 1 2 3 4 5; do
     get_token || exit 1
     last=$SECONDS
   fi
-  curl -sS -H "Authorization: Bearer $(cat "$work/token")" \
-    "${HYPERSHELL_URL}/api/hypershell/v1/gateways" > /dev/null
+  # Use the gateway token, for example through the OpenShell token store of
+  # Step 4 (GW is the gateway name, AUDIENCE its id).
+  jq -n --rawfile t "$work/token" --arg c "$AUDIENCE" --arg i "$ISSUER" \
+    '{access_token: ($t | rtrimstr("\n")), issuer: $i, client_id: $c}' \
+    > "$HOME/.config/openshell/gateways/$GW/oidc_token.json"
+  openshell -g "$GW" sandbox list
   sleep 60
 done
 ```

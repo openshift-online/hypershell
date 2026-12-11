@@ -2,6 +2,7 @@ package ciBroker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 	"github.com/prometheus/client_golang/prometheus"
@@ -18,6 +20,33 @@ import (
 // server serves exactly POST on this raw path outside its authentication
 // chain (SEC-RBAC-11); it is not in --auth-bypass-paths.
 const Path = "/api/hypershell/v1" + Route
+
+// ExactRoute mounts handler as the only endpoint served without HyperShell
+// authentication: exactly POST on the raw path of the CI token broker
+// (PLAT-CITR-17, SEC-RBAC-11). The serve command and the integration test
+// server both use it, so tests run the production chain.
+//
+// The route reads the request body within BodyReadTimeout, so an
+// unauthenticated client cannot hold a connection open by sending its body
+// slowly.
+func ExactRoute(handler http.Handler) apiserver.ExactRoute {
+	return apiserver.ExactRoute{Method: http.MethodPost, Path: Path, Handler: withBodyDeadline(handler, BodyReadTimeout)}
+}
+
+// BodyReadTimeout bounds the time to read a broker request body (at most
+// 64 KiB).
+const BodyReadTimeout = 10 * time.Second
+
+func withBodyDeadline(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A writer without deadline support (a test recorder) keeps the
+		// server-wide limits; the body is still size-capped.
+		if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			slog.WarnContext(r.Context(), "CI token broker could not set the body read deadline", "error", err.Error())
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // PurgeInterval is how often the single-use records are purged; the purge
 // deletes each row whose exp is more than ExpirySkew in the past

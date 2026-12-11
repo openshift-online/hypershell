@@ -172,8 +172,13 @@ func New(env *environments.Env, specData []byte, routes ...ExactRoute) (*Server,
 		return nil, err
 	}
 	return &Server{
-		env:        env,
-		httpServer: &http.Server{Addr: env.Config.Server.BindAddress, Handler: handler, ReadHeaderTimeout: 30 * time.Second},
+		env: env,
+		httpServer: &http.Server{
+			Addr:              env.Config.Server.BindAddress,
+			Handler:           handler,
+			ReadHeaderTimeout: 30 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		},
 	}, nil
 }
 
