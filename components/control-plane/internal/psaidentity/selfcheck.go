@@ -83,6 +83,9 @@ func (r right) String() string {
 	if r.group != "" {
 		resource += "." + r.group
 	}
+	if r.name != "" {
+		resource += " " + r.name
+	}
 	return r.verb + " " + resource
 }
 
@@ -130,6 +133,22 @@ var groupForbiddenRights = []right{
 	{verb: "patch", resource: "serviceaccounts"},
 	{verb: "create", resource: "secrets"},
 }
+
+// nameScopedRights are the forbidden rights that RBAC can limit to resource
+// names. A review without a name does not see a grant limited to names, so the
+// self-check also reviews these rights for each account ServiceAccount.
+// Kubernetes cannot limit create of a new object by name, so create on
+// serviceaccounts and secrets needs no named review.
+var (
+	apiServerNameScopedRights = []right{
+		{verb: "update", resource: "serviceaccounts"},
+		{verb: "patch", resource: "serviceaccounts"},
+	}
+	groupNameScopedRights = []right{
+		{verb: "create", resource: "serviceaccounts", subresource: "token"},
+		{verb: "patch", resource: "serviceaccounts"},
+	}
+)
 
 // DriftResult is the outcome of one complete namespace self-check.
 type DriftResult struct {
@@ -208,10 +227,15 @@ func (c *NamespaceChecker) Check(ctx context.Context) (DriftResult, error) {
 	var rbac, hardening []string
 	problems, err := c.checkSelfRules(ctx)
 	rbac = append(rbac, record(CheckSelfRules, problems, err)...)
-	problems, err = c.checkAPIServerRights(ctx)
-	rbac = append(rbac, record(CheckAPIServerRights, problems, err)...)
-	problems, err = c.checkGroups(ctx)
-	rbac = append(rbac, record(CheckGroupAccess, problems, err)...)
+	if accounts, listProblems, listErr := c.accountNames(ctx); listErr != nil {
+		record(CheckAPIServerRights, nil, listErr)
+		record(CheckGroupAccess, nil, listErr)
+	} else {
+		problems, err = c.checkAPIServerRights(ctx, accounts)
+		rbac = append(rbac, record(CheckAPIServerRights, problems, err)...)
+		problems, err = c.checkGroups(ctx, accounts)
+		rbac = append(rbac, record(CheckGroupAccess, append(problems, listProblems...), err)...)
+	}
 	problems, err = c.checkQuota(ctx)
 	hardening = append(hardening, record(CheckResourceQuota, problems, err)...)
 	problems, err = c.checkNetworkPolicy(ctx)
@@ -311,9 +335,11 @@ func ruleGrants(rule authorizationv1.ResourceRule, need right) bool {
 	if need.subresource != "" {
 		resource += "/" + need.subresource
 	}
+	// The RBAC matching of Kubernetes: "*", the exact resource, or
+	// "*/<subresource>" for a subresource.
 	resourceOK := slices.Contains(rule.Resources, resource) || slices.Contains(rule.Resources, "*")
 	if !resourceOK && need.subresource != "" {
-		resourceOK = slices.Contains(rule.Resources, need.resource+"/*")
+		resourceOK = slices.Contains(rule.Resources, "*/"+need.subresource)
 	}
 	if !resourceOK {
 		return false
@@ -326,7 +352,7 @@ func ruleGrants(rule authorizationv1.ResourceRule, need right) bool {
 
 // checkAPIServerRights runs one SubjectAccessReview per right of the API
 // server: it SHALL be able to mint tokens, and SHALL hold no forbidden right.
-func (c *NamespaceChecker) checkAPIServerRights(ctx context.Context) ([]string, error) {
+func (c *NamespaceChecker) checkAPIServerRights(ctx context.Context, accounts []string) ([]string, error) {
 	groups, err := serviceAccountGroups(c.APIServerUser)
 	if err != nil {
 		return []string{err.Error()}, nil
@@ -356,6 +382,21 @@ func (c *NamespaceChecker) checkAPIServerRights(ctx context.Context) ([]string, 
 			problems = append(problems, fmt.Sprintf("the API server %s can %s", c.APIServerUser, forbidden))
 		}
 	}
+	for _, name := range accounts {
+		for _, forbidden := range apiServerNameScopedRights {
+			forbidden.name = name
+			allowed, err := c.access(ctx, c.APIServerUser, groups, forbidden)
+			if err != nil {
+				return nil, err
+			}
+			if allowed == nil {
+				return []string{sarForbidden}, nil
+			}
+			if *allowed {
+				problems = append(problems, fmt.Sprintf("the API server %s can %s", c.APIServerUser, forbidden))
+			}
+		}
+	}
 	return problems, nil
 }
 
@@ -379,7 +420,7 @@ func (c *NamespaceChecker) access(ctx context.Context, user string, groups []str
 			User:   user,
 			Groups: groups,
 			ResourceAttributes: &authorizationv1.ResourceAttributes{
-				Namespace: c.Namespace, Verb: r.verb, Group: r.group, Resource: r.resource, Subresource: r.subresource,
+				Namespace: c.Namespace, Verb: r.verb, Group: r.group, Resource: r.resource, Subresource: r.subresource, Name: r.name,
 			},
 		},
 	}, metav1.CreateOptions{})
@@ -399,10 +440,17 @@ func (c *NamespaceChecker) access(ctx context.Context, user string, groups []str
 
 // checkGroups runs one SubjectAccessReview per broad group and right. Any
 // allowed right is drift.
-func (c *NamespaceChecker) checkGroups(ctx context.Context) ([]string, error) {
+func (c *NamespaceChecker) checkGroups(ctx context.Context, accounts []string) ([]string, error) {
 	var problems []string
 	for _, group := range broadGroups {
-		for _, forbidden := range groupForbiddenRights {
+		forbiddenRights := slices.Clone(groupForbiddenRights)
+		for _, name := range accounts {
+			for _, scoped := range groupNameScopedRights {
+				scoped.name = name
+				forbiddenRights = append(forbiddenRights, scoped)
+			}
+		}
+		for _, forbidden := range forbiddenRights {
 			allowed, err := c.access(ctx, "", []string{group}, forbidden)
 			if err != nil {
 				return nil, err
@@ -416,6 +464,29 @@ func (c *NamespaceChecker) checkGroups(ctx context.Context) ([]string, error) {
 		}
 	}
 	return problems, nil
+}
+
+// accountNames lists the names of the account ServiceAccounts, for the named
+// reviews. A Forbidden list is drift; another failed list is unknown.
+func (c *NamespaceChecker) accountNames(ctx context.Context) ([]string, []string, error) {
+	var names []string
+	options := metav1.ListOptions{LabelSelector: ManagedBySelector, Limit: 500}
+	for {
+		list, err := c.Kube.CoreV1().ServiceAccounts(c.Namespace).List(ctx, options)
+		if apierrors.IsForbidden(err) {
+			return nil, []string{"list ServiceAccounts is forbidden: the named reviews cannot run"}, nil
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("list ServiceAccounts in %s: %w", c.Namespace, err)
+		}
+		for i := range list.Items {
+			names = append(names, list.Items[i].Name)
+		}
+		if list.Continue == "" {
+			return names, nil, nil
+		}
+		options.Continue = list.Continue
+	}
 }
 
 // checkQuota requires the ResourceQuota no-pods with a hard pods limit of 0.
@@ -444,11 +515,40 @@ func (c *NamespaceChecker) checkNetworkPolicy(ctx context.Context) ([]string, er
 	return nil, nil
 }
 
+// admissionRequest is one request that an admission policy SHALL match.
+type admissionRequest struct {
+	group, resource string
+	operation       admissionregistrationv1.OperationType
+}
+
+// admissionCoverage holds the requests that each admission policy and its
+// binding SHALL match in the namespace.
+var admissionCoverage = map[string][]admissionRequest{
+	NoTokenSecretsPolicyName: {
+		{resource: "secrets", operation: admissionregistrationv1.Create},
+		{resource: "secrets", operation: admissionregistrationv1.Update},
+	},
+	RBACFromGitOpsPolicyName: {
+		{group: "rbac.authorization.k8s.io", resource: "roles", operation: admissionregistrationv1.Create},
+		{group: "rbac.authorization.k8s.io", resource: "roles", operation: admissionregistrationv1.Update},
+		{group: "rbac.authorization.k8s.io", resource: "roles", operation: admissionregistrationv1.Delete},
+		{group: "rbac.authorization.k8s.io", resource: "rolebindings", operation: admissionregistrationv1.Create},
+		{group: "rbac.authorization.k8s.io", resource: "rolebindings", operation: admissionregistrationv1.Update},
+		{group: "rbac.authorization.k8s.io", resource: "rolebindings", operation: admissionregistrationv1.Delete},
+	},
+}
+
 // checkAdmissionPolicies requires both ValidatingAdmissionPolicy objects and
 // their bindings: each policy fails closed, and each binding of the same name
-// binds that policy with the Deny action. When the control plane can read the
-// namespace, the policy and the binding SHALL also select it.
+// binds that policy with the Deny action. The policy and the binding SHALL
+// select the namespace, match every request of admissionCoverage, and exclude
+// nothing. The policy expressions belong to the deployment configuration and
+// are not evaluated.
 func (c *NamespaceChecker) checkAdmissionPolicies(ctx context.Context, namespace *corev1.Namespace) ([]string, error) {
+	nsLabels := labels.Set{corev1.LabelMetadataName: c.Namespace}
+	if namespace != nil {
+		nsLabels = labels.Set(namespace.Labels)
+	}
 	var problems []string
 	for _, name := range AdmissionPolicyNames {
 		policy, err := c.Kube.AdmissionregistrationV1().ValidatingAdmissionPolicies().Get(ctx, name, metav1.GetOptions{})
@@ -462,9 +562,8 @@ func (c *NamespaceChecker) checkAdmissionPolicies(ctx context.Context, namespace
 			if policy.Spec.FailurePolicy != nil && *policy.Spec.FailurePolicy != admissionregistrationv1.Fail {
 				problems = append(problems, "ValidatingAdmissionPolicy "+name+" does not fail closed")
 			}
-			if !selectsNamespace(policy.Spec.MatchConstraints, namespace) {
-				problems = append(problems, "ValidatingAdmissionPolicy "+name+" does not select namespace "+c.Namespace)
-			}
+			problems = append(problems, matchProblems("ValidatingAdmissionPolicy "+name, policy.Spec.MatchConstraints, true,
+				nsLabels, c.Namespace, admissionCoverage[name])...)
 		}
 		binding, err := c.Kube.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Get(ctx, name, metav1.GetOptions{})
 		found, err = readProblems("ValidatingAdmissionPolicyBinding "+name, err)
@@ -481,26 +580,68 @@ func (c *NamespaceChecker) checkAdmissionPolicies(ctx context.Context, namespace
 		if !slices.Contains(binding.Spec.ValidationActions, admissionregistrationv1.Deny) {
 			problems = append(problems, "ValidatingAdmissionPolicyBinding "+name+" does not deny")
 		}
-		if !selectsNamespace(binding.Spec.MatchResources, namespace) {
-			problems = append(problems, "ValidatingAdmissionPolicyBinding "+name+" does not select namespace "+c.Namespace)
-		}
+		problems = append(problems, matchProblems("ValidatingAdmissionPolicyBinding "+name, binding.Spec.MatchResources, false,
+			nsLabels, c.Namespace, admissionCoverage[name])...)
 	}
 	return problems, nil
 }
 
-// selectsNamespace reports whether the namespace selector of match selects
-// namespace. Without a namespace object (the control plane cannot read it),
-// or without a selector, it reports true. An invalid selector selects
-// nothing.
-func selectsNamespace(match *admissionregistrationv1.MatchResources, namespace *corev1.Namespace) bool {
-	if namespace == nil || match == nil || match.NamespaceSelector == nil {
-		return true
+// matchProblems checks the match resources of a policy or a binding. They
+// SHALL select the namespace, exclude no request, and use no object selector.
+// A policy SHALL match every request in want; a binding without resource rules
+// keeps the rules of its policy. When the control plane cannot read the
+// namespace, nsLabels holds only the kubernetes.io/metadata.name label, which
+// Kubernetes sets on every namespace.
+func matchProblems(object string, match *admissionregistrationv1.MatchResources, policy bool,
+	nsLabels labels.Set, namespace string, want []admissionRequest) []string {
+	if match == nil {
+		if policy {
+			return []string{object + " has no match constraints"}
+		}
+		return nil
 	}
-	selector, err := metav1.LabelSelectorAsSelector(match.NamespaceSelector)
-	if err != nil {
+	var problems []string
+	if match.NamespaceSelector != nil {
+		selector, err := metav1.LabelSelectorAsSelector(match.NamespaceSelector)
+		if err != nil || !selector.Matches(nsLabels) {
+			problems = append(problems, object+" does not select namespace "+namespace)
+		}
+	}
+	if match.ObjectSelector != nil && (len(match.ObjectSelector.MatchLabels) > 0 || len(match.ObjectSelector.MatchExpressions) > 0) {
+		problems = append(problems, object+" limits its objects with an object selector")
+	}
+	if len(match.ExcludeResourceRules) > 0 {
+		problems = append(problems, object+" excludes resources")
+	}
+	if !policy && len(match.ResourceRules) == 0 {
+		return problems
+	}
+	for _, request := range want {
+		if !slices.ContainsFunc(match.ResourceRules, func(rule admissionregistrationv1.NamedRuleWithOperations) bool {
+			return ruleMatches(rule, request)
+		}) {
+			problems = append(problems, fmt.Sprintf("%s does not match %s of %s", object, request.operation, request.resource))
+		}
+	}
+	return problems
+}
+
+// ruleMatches reports whether rule matches every object of request in the
+// namespace.
+func ruleMatches(rule admissionregistrationv1.NamedRuleWithOperations, request admissionRequest) bool {
+	if len(rule.ResourceNames) > 0 {
 		return false
 	}
-	return selector.Matches(labels.Set(namespace.Labels))
+	if rule.Scope != nil && *rule.Scope != admissionregistrationv1.AllScopes && *rule.Scope != admissionregistrationv1.NamespacedScope {
+		return false
+	}
+	anyOr := func(values []string, value string) bool {
+		return slices.Contains(values, "*") || slices.Contains(values, value)
+	}
+	operationOK := slices.ContainsFunc(rule.Operations, func(op admissionregistrationv1.OperationType) bool {
+		return op == admissionregistrationv1.OperationAll || op == request.operation
+	})
+	return operationOK && anyOr(rule.APIGroups, request.group) && anyOr(rule.APIVersions, "v1") && anyOr(rule.Resources, request.resource)
 }
 
 // readProblems maps the error of a get of a hardening object: NotFound and

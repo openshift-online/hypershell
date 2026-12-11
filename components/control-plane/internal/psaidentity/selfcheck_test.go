@@ -31,7 +31,8 @@ type rbacState struct {
 	// rulesErr fails the SelfSubjectRulesReview.
 	rulesErr error
 	// allowed holds "user-or-group verb resource[/sub]" entries a
-	// SubjectAccessReview allows. A review with a user is keyed by the user.
+	// SubjectAccessReview allows, with " <name>" appended for a named review.
+	// A review with a user is keyed by the user.
 	allowed map[string]bool
 	// sarErr fails every SubjectAccessReview.
 	sarErr error
@@ -72,8 +73,20 @@ func namespaceSelector() *admissionregistrationv1.MatchResources {
 
 func admissionPolicy(name string) *admissionregistrationv1.ValidatingAdmissionPolicy {
 	fail := admissionregistrationv1.Fail
+	match := namespaceSelector()
+	rule := admissionregistrationv1.RuleWithOperations{
+		Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update},
+		Rule:       admissionregistrationv1.Rule{APIGroups: []string{""}, APIVersions: []string{"v1"}, Resources: []string{"secrets"}},
+	}
+	if name == RBACFromGitOpsPolicyName {
+		rule = admissionregistrationv1.RuleWithOperations{
+			Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update, admissionregistrationv1.Delete},
+			Rule:       admissionregistrationv1.Rule{APIGroups: []string{"rbac.authorization.k8s.io"}, APIVersions: []string{"v1"}, Resources: []string{"roles", "rolebindings"}},
+		}
+	}
+	match.ResourceRules = []admissionregistrationv1.NamedRuleWithOperations{{RuleWithOperations: rule}}
 	return &admissionregistrationv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: admissionregistrationv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail, MatchConstraints: namespaceSelector()}}
+		Spec: admissionregistrationv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail, MatchConstraints: match}}
 }
 
 func admissionBinding(name string) *admissionregistrationv1.ValidatingAdmissionPolicyBinding {
@@ -127,11 +140,18 @@ func installRBAC(kube *fake.Clientset, state *rbacState) {
 		if attrs.Subresource != "" {
 			res += "/" + attrs.Subresource
 		}
+		if attrs.Name != "" {
+			res += " " + attrs.Name
+		}
 		who := review.Spec.User
 		if who == "" {
 			who = review.Spec.Groups[0]
-		} else if !slices.Contains(review.Spec.Groups, "system:serviceaccounts") {
-			return true, nil, errors.New("a ServiceAccount review must carry the ServiceAccount groups")
+		} else {
+			for _, group := range []string{"system:serviceaccounts", "system:serviceaccounts:hypershell-system", "system:authenticated"} {
+				if !slices.Contains(review.Spec.Groups, group) {
+					return true, nil, errors.New("a ServiceAccount review must carry the group " + group)
+				}
+			}
 		}
 		review.Status.Allowed = state.allowed[who+" "+attrs.Verb+" "+res]
 		return true, review, nil
@@ -186,7 +206,21 @@ func allow(entry string) (func(*testing.T, *fake.Clientset, *rbacState), func(*t
 		func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = baseAllowed() }
 }
 
-// replace returns a drift step that replaces one cluster-scoped admission
+// allowForAccount returns a drift step that creates the account ServiceAccount
+// name and allows one named SubjectAccessReview entry on it, and its restore
+// step.
+func allowForAccount(name, entry string) (func(*testing.T, *fake.Clientset, *rbacState), func(*testing.T, *fake.Clientset, *rbacState)) {
+	return func(t *testing.T, kube *fake.Clientset, s *rbacState) {
+			_, err := kube.CoreV1().ServiceAccounts(testNamespace).Create(context.Background(), &corev1.ServiceAccount{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace, Labels: map[string]string{ManagedByLabel: ManagedByValue}},
+			}, metav1.CreateOptions{})
+			must(t, err)
+			s.allowed[entry+" "+name] = true
+		},
+		func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = baseAllowed() }
+}
+
+// replaceAdmission returns a drift step that replaces one cluster-scoped admission
 // object, and the restore step that puts the matching object back.
 func replaceAdmission(drifted, matching runtime.Object) (func(*testing.T, *fake.Clientset, *rbacState), func(*testing.T, *fake.Clientset, *rbacState)) {
 	put := func(obj runtime.Object) func(*testing.T, *fake.Clientset, *rbacState) {
@@ -223,6 +257,10 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 		d, r := allow(entry)
 		return driftCase{name: name, check: check, reason: ReasonRBACDrift, detail: detail, drift: d, restore: r}
 	}
+	withAccount := func(name, check, detail, entry string) driftCase {
+		d, r := allowForAccount("hs-psa-35gty7example", entry)
+		return driftCase{name: name, check: check, reason: ReasonRBACDrift, detail: detail, drift: d, restore: r}
+	}
 	withAdmission := func(name, detail string, drifted, matching runtime.Object) driftCase {
 		d, r := replaceAdmission(drifted, matching)
 		return driftCase{name: name, check: CheckAdmissionPolicies, reason: ReasonNamespaceHardeningDrift, detail: detail, drift: d, restore: r}
@@ -233,6 +271,19 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 	otherPolicy.Spec.PolicyName = NoTokenSecretsPolicyName
 	otherNamespace := admissionBinding(NoTokenSecretsPolicyName)
 	otherNamespace.Spec.MatchResources.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] = "elsewhere"
+	excluding := admissionBinding(NoTokenSecretsPolicyName)
+	excluding.Spec.MatchResources.ExcludeResourceRules = []admissionregistrationv1.NamedRuleWithOperations{{}}
+	objectSelector := admissionBinding(RBACFromGitOpsPolicyName)
+	objectSelector.Spec.MatchResources.ObjectSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"never": "set"}}
+	narrowBinding := admissionBinding(RBACFromGitOpsPolicyName)
+	narrowBinding.Spec.MatchResources.ResourceRules = []admissionregistrationv1.NamedRuleWithOperations{{RuleWithOperations: admissionregistrationv1.RuleWithOperations{
+		Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.OperationAll},
+		Rule:       admissionregistrationv1.Rule{APIGroups: []string{"*"}, APIVersions: []string{"*"}, Resources: []string{"roles"}},
+	}}}
+	noDelete := admissionPolicy(RBACFromGitOpsPolicyName)
+	noDelete.Spec.MatchConstraints.ResourceRules[0].Operations = []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update}
+	configMaps := admissionPolicy(NoTokenSecretsPolicyName)
+	configMaps.Spec.MatchConstraints.ResourceRules[0].Resources = []string{"configmaps"}
 	ignore := admissionregistrationv1.Ignore
 	failOpen := admissionPolicy(RBACFromGitOpsPolicyName)
 	failOpen.Spec.FailurePolicy = &ignore
@@ -263,6 +314,11 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 		withAllow("API server can create rolebindings", CheckAPIServerRights, "can create rolebindings.rbac.authorization.k8s.io", testAPIServerUser+" create rolebindings"),
 		withAllow("API server can update accounts", CheckAPIServerRights, "can update serviceaccounts", testAPIServerUser+" update serviceaccounts"),
 		withAllow("API server can patch accounts", CheckAPIServerRights, "can patch serviceaccounts", testAPIServerUser+" patch serviceaccounts"),
+		withAccount("API server can patch one account", CheckAPIServerRights, "can patch serviceaccounts hs-psa-35gty7example", testAPIServerUser+" patch serviceaccounts"),
+		withAccount("broad group can mint a token for one account", CheckGroupAccess,
+			"group system:authenticated can create serviceaccounts/token hs-psa-35gty7example", "system:authenticated create serviceaccounts/token"),
+		withAccount("broad group can patch one account", CheckGroupAccess,
+			"group system:serviceaccounts can patch serviceaccounts hs-psa-35gty7example", "system:serviceaccounts patch serviceaccounts"),
 		withAllow("broad group can mint tokens", CheckGroupAccess, "group system:authenticated can create serviceaccounts/token", "system:authenticated create serviceaccounts/token"),
 		withAllow("broad group can create accounts", CheckGroupAccess, "group system:unauthenticated can create serviceaccounts", "system:unauthenticated create serviceaccounts"),
 		withAllow("broad group can patch accounts", CheckGroupAccess, "group system:serviceaccounts can patch serviceaccounts", "system:serviceaccounts patch serviceaccounts"),
@@ -328,6 +384,11 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 		withAdmission("binding binds another policy", "does not bind policy "+RBACFromGitOpsPolicyName, otherPolicy, admissionBinding(RBACFromGitOpsPolicyName)),
 		withAdmission("binding selects another namespace", "does not select namespace "+testNamespace, otherNamespace, admissionBinding(NoTokenSecretsPolicyName)),
 		withAdmission("policy fails open", "does not fail closed", failOpen, admissionPolicy(RBACFromGitOpsPolicyName)),
+		withAdmission("binding excludes resources", "excludes resources", excluding, admissionBinding(NoTokenSecretsPolicyName)),
+		withAdmission("binding has an object selector", "object selector", objectSelector, admissionBinding(RBACFromGitOpsPolicyName)),
+		withAdmission("binding narrows the resources", "does not match CREATE of rolebindings", narrowBinding, admissionBinding(RBACFromGitOpsPolicyName)),
+		withAdmission("policy does not match delete", "does not match DELETE of roles", noDelete, admissionPolicy(RBACFromGitOpsPolicyName)),
+		withAdmission("policy matches another resource", "does not match CREATE of secrets", configMaps, admissionPolicy(NoTokenSecretsPolicyName)),
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,6 +478,16 @@ func TestNamespaceCheckUnavailableNamespace(t *testing.T) {
 		result, err := checker.Check(context.Background())
 		if err != nil || !result.OK() {
 			t.Fatalf("result = %+v %v, want no drift", result, err)
+		}
+		// The selection is still checked, by the kubernetes.io/metadata.name
+		// label that Kubernetes sets on every namespace.
+		other := admissionBinding(NoTokenSecretsPolicyName)
+		other.Spec.MatchResources.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] = "elsewhere"
+		_, err = kube.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Update(context.Background(), other, metav1.UpdateOptions{})
+		must(t, err)
+		result, err = checker.Check(context.Background())
+		if err != nil || result.Reason != ReasonNamespaceHardeningDrift || !strings.Contains(result.Message, "does not select namespace") {
+			t.Fatalf("result = %+v %v, want NamespaceHardeningDrift on the selection", result, err)
 		}
 	})
 }
@@ -538,6 +609,13 @@ func TestEvaluateRulesWildcards(t *testing.T) {
 				t.Fatalf("problems = %q, want %q", got, tc.want)
 			}
 		})
+	}
+	token := right{verb: "create", resource: "serviceaccounts", subresource: "token"}
+	if !ruleGrants(authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"*/token"}, Verbs: []string{"create"}}, token) {
+		t.Fatal("*/token grants serviceaccounts/token in Kubernetes RBAC")
+	}
+	if ruleGrants(authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts/*"}, Verbs: []string{"create"}}, token) {
+		t.Fatal("serviceaccounts/* does not grant serviceaccounts/token in Kubernetes RBAC")
 	}
 	if got := EvaluateRules(authorizationv1.SubjectRulesReviewStatus{ResourceRules: neededRules(), Incomplete: true}); len(got) != 0 {
 		t.Fatalf("an incomplete review that grants every needed right reported %v", got)

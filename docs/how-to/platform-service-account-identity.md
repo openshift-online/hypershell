@@ -135,15 +135,19 @@ Two `ValidatingAdmissionPolicy` objects, each with a
 `ValidatingAdmissionPolicyBinding` of the same name, harden the namespace. The
 control plane checks that each policy and binding exists, that the policy fails
 closed (`failurePolicy: Fail`), that the binding names the policy and uses the
-action `Deny`, and that both select the namespace. It does not evaluate the
-expressions; the deployment configuration owns them. The base ClusterRole lets
+action `Deny`, and that both select the namespace, match the requests below
+without resource names, and have no `excludeResourceRules` and no object
+selector. It does not evaluate the expressions or match conditions; the
+deployment configuration owns them. The base ClusterRole lets
 the control plane `get` only these four objects.
 
-- `hypershell-psa-no-token-secrets` denies a Secret of type
-  `kubernetes.io/service-account-token` in the namespace.
-- `hypershell-psa-rbac-from-gitops` denies a create, update, or delete of a
-  `Role` or `RoleBinding` in the namespace by anyone except the Argo CD
-  application controller.
+- `hypershell-psa-no-token-secrets` matches `CREATE` and `UPDATE` of
+  `secrets`, and denies a Secret of type `kubernetes.io/service-account-token`
+  in the namespace.
+- `hypershell-psa-rbac-from-gitops` matches `CREATE`, `UPDATE`, and `DELETE` of
+  `roles` and `rolebindings`, and denies them to anyone except the Argo CD
+  application controller. It also lets the namespace controller delete them, so
+  that a deletion of the namespace can finish.
 
 ```yaml
 apiVersion: admissionregistration.k8s.io/v1
@@ -193,7 +197,9 @@ spec:
         operations: ["CREATE", "UPDATE", "DELETE"]
         resources: ["roles", "rolebindings"]
   validations:
-    - expression: "request.userInfo.username == 'system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller'"
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller' ||
+        (request.operation == 'DELETE' && request.userInfo.username == 'system:serviceaccount:kube-system:namespace-controller')
       message: "RBAC in the platform service-account namespace comes only from the deployment configuration"
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -355,6 +361,11 @@ checks the namespace:
   `serviceaccounts/token`, cannot `create` or `patch` `serviceaccounts`, and
   cannot `create` `secrets`. The base ClusterRole grants `create` on
   `subjectaccessreviews` for this check and the previous one.
+- **Named reviews** (part of `api_server_rights` and `group_access`): a review
+  without an object name does not see a grant limited to `resourceNames`. For
+  each managed account ServiceAccount, the control plane also reviews, by
+  name, that no broad group can mint its token or patch it, and that the API
+  server cannot update or patch it.
 - **Hardening** (`resource_quota`, `network_policy`): the `ResourceQuota`
   `no-pods` must set `pods: 0`, and the `NetworkPolicy` `default-deny` must be
   default deny.
