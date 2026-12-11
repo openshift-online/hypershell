@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +23,11 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// psaIdentityITRequireVar makes the integration test fail instead of skip when
+// its environment is missing. CI sets it (scripts/kind/psa-identity-it.sh, run
+// by `make e2e` on Kind), so a broken setup cannot pass as a skip.
+const psaIdentityITRequireVar = "HYPERSHELL_REQUIRE_PSA_IDENTITY_IT"
+
 // TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount
 // shows PLAT-PSA-29.02 and PLAT-PSA-29.03 against a real Keycloak and a real
 // cluster. Run it only against a disposable realm whose "kubernetes" identity
@@ -30,13 +36,24 @@ import (
 // ServiceAccounts in HYPERSHELL_PSA_IDENTITY_IT_NAMESPACE and its own clients.
 // HYPERSHELL_PSA_IDENTITY_IT_API_SERVER_SERVICE_ACCOUNT (<namespace>/<name>),
 // when set, names the API server's ServiceAccount, whose token must be refused.
+// `make kind-psa-identity-it` prepares a Kind cluster and runs it; the Kind
+// E2E job runs it through `make e2e`.
+//
+// KEYCLOAK_INTEGRATION_URL only has to reach Keycloak (for example a
+// port-forward). The test reads the realm issuer from the discovery document
+// and uses it as the audience of the ServiceAccount tokens, so a Keycloak with
+// a fixed frontend hostname works through any backchannel URL.
 //
 // Verifies: PLAT-PSA-29.02, PLAT-PSA-29.03
 func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t *testing.T) {
-	base := os.Getenv("KEYCLOAK_INTEGRATION_URL")
+	base := strings.TrimRight(os.Getenv("KEYCLOAK_INTEGRATION_URL"), "/")
 	kubeconfig := os.Getenv("HYPERSHELL_PSA_IDENTITY_IT_KUBECONFIG")
 	if base == "" || kubeconfig == "" {
-		t.Skip("set KEYCLOAK_INTEGRATION_URL, provisioner credentials, HYPERSHELL_PSA_IDENTITY_IT_KUBECONFIG, and HYPERSHELL_PSA_IDENTITY_IT_NAMESPACE")
+		const missing = "set KEYCLOAK_INTEGRATION_URL, provisioner credentials, HYPERSHELL_PSA_IDENTITY_IT_KUBECONFIG, and HYPERSHELL_PSA_IDENTITY_IT_NAMESPACE"
+		if os.Getenv(psaIdentityITRequireVar) == "1" {
+			t.Fatal(missing + " (" + psaIdentityITRequireVar + "=1)")
+		}
+		t.Skip(missing)
 	}
 	realm := os.Getenv("KEYCLOAK_INTEGRATION_REALM")
 	clientID := os.Getenv("KEYCLOAK_INTEGRATION_CLIENT_ID")
@@ -54,7 +71,9 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 		t.Fatalf("build Kubernetes client: %v", err)
 	}
 	keycloak := NewClient(base, realm, clientID, secret)
-	issuer := keycloak.Issuer()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	issuer := discoverIssuer(t, httpClient, base+"/realms/"+realm)
+	tokenEndpoint := base + "/realms/" + realm + "/protocol/openid-connect/token"
 
 	type account struct {
 		id, serviceAccount string
@@ -108,12 +127,11 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 		}
 		return response.Status.Token
 	}
-	httpClient := &http.Client{Timeout: 30 * time.Second}
-	grant := func(form url.Values) (int, jwt.MapClaims) {
+	grant := func(form url.Values) (int, string, jwt.MapClaims) {
 		t.Helper()
 		form.Set("grant_type", "client_credentials")
 		form.Set("scope", TelemetryScopeName)
-		response, err := httpClient.PostForm(issuer+"/protocol/openid-connect/token", form)
+		response, err := httpClient.PostForm(tokenEndpoint, form)
 		if err != nil {
 			t.Fatal("token request failed")
 		}
@@ -123,7 +141,14 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 			}
 		}()
 		if response.StatusCode != http.StatusOK {
-			return response.StatusCode, nil
+			// An error response carries no token. Its error code and text say
+			// why Keycloak refused the grant, which a failure message needs.
+			var refusal struct {
+				Error       string `json:"error"`
+				Description string `json:"error_description"`
+			}
+			_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&refusal)
+			return response.StatusCode, strings.TrimSpace(refusal.Error + " " + refusal.Description), nil
 		}
 		var result struct {
 			AccessToken string `json:"access_token"`
@@ -135,53 +160,80 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 		if _, _, err := jwt.NewParser().ParseUnverified(result.AccessToken, claims); err != nil {
 			t.Fatal("invalid token payload")
 		}
-		return response.StatusCode, claims
+		return response.StatusCode, "", claims
 	}
+	// Federated client authentication selects the client by the assertion
+	// issuer and subject. A grant that names a client sends client_id too;
+	// Keycloak 26.6 and later refuse a client_id that differs from the
+	// assertion subject, so the grants that must succeed send none
+	// (outside-prober.spec.md, OBS-PRB-06).
 	assertion := func(client, assertion string) url.Values {
-		return url.Values{
-			"client_id":             {client},
+		form := url.Values{
 			"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
 			"client_assertion":      {assertion},
 		}
+		if client != "" {
+			form.Set("client_id", client)
+		}
+		return form
+	}
+	importedClients := map[string]bool{}
+	for _, acct := range accounts {
+		importedClients[acct.result.ClientID] = true
+	}
+	authorizedParty := func(claims jwt.MapClaims) string {
+		azp, _ := claims["azp"].(string)
+		return azp
 	}
 
 	first, second := accounts[0], accounts[1]
 	// PLAT-PSA-29.02: a client secret never authenticates the client, not even
 	// a value that Keycloak stores for it.
 	secrets := []string{"not-the-secret"}
-	if stored, err := keycloak.getClientSecret(t.Context(), first.result.ClientUUID); err == nil {
+	if stored, err := keycloak.getClientSecret(t.Context(), first.result.ClientUUID); err == nil && stored != "" {
 		secrets = append(secrets, stored)
 	}
 	for _, value := range secrets {
-		if status, _ := grant(url.Values{"client_id": {first.result.ClientID}, "client_secret": {value}}); status == http.StatusOK {
+		if status, _, _ := grant(url.Values{"client_id": {first.result.ClientID}, "client_secret": {value}}); status == http.StatusOK {
 			t.Fatal("a Client Credentials grant with a client secret succeeded")
 		}
 	}
 
-	// PLAT-PSA-29.03: the token of another ServiceAccount is refused.
-	if status, _ := grant(assertion(first.result.ClientID, token(namespace, second.serviceAccount))); status == http.StatusOK {
+	// PLAT-PSA-29.03: a grant for the client of the first account with the
+	// token of the second account's ServiceAccount is refused, and that token
+	// alone never yields a token of the first account.
+	secondToken := token(namespace, second.serviceAccount)
+	if status, _, _ := grant(assertion(first.result.ClientID, secondToken)); status == http.StatusOK {
 		t.Fatal("the client accepted the token of another account's ServiceAccount")
+	}
+	if status, _, claims := grant(assertion("", secondToken)); status == http.StatusOK &&
+		(authorizedParty(claims) == first.result.ClientID || claims["sub"] == first.result.ServiceAccountUserID) {
+		t.Fatal("the token of another account's ServiceAccount authenticated as the first account")
 	}
 	if apiServer := os.Getenv("HYPERSHELL_PSA_IDENTITY_IT_API_SERVER_SERVICE_ACCOUNT"); apiServer != "" {
 		apiNamespace, apiName, ok := strings.Cut(apiServer, "/")
 		if !ok || apiNamespace == "" || apiName == "" {
 			t.Fatal("HYPERSHELL_PSA_IDENTITY_IT_API_SERVER_SERVICE_ACCOUNT must be <namespace>/<name>")
 		}
-		if status, _ := grant(assertion(first.result.ClientID, token(apiNamespace, apiName))); status == http.StatusOK {
+		apiToken := token(apiNamespace, apiName)
+		if status, _, _ := grant(assertion(first.result.ClientID, apiToken)); status == http.StatusOK {
 			t.Fatal("the client accepted the token of the API server's ServiceAccount")
+		}
+		if status, _, claims := grant(assertion("", apiToken)); status == http.StatusOK && importedClients[authorizedParty(claims)] {
+			t.Fatal("the token of the API server's ServiceAccount authenticated as an imported account")
 		}
 	}
 
 	// Each account authenticates as its own client with its own ServiceAccount.
 	for _, acct := range accounts {
-		status, claims := grant(assertion(acct.result.ClientID, token(namespace, acct.serviceAccount)))
+		status, refusal, claims := grant(assertion("", token(namespace, acct.serviceAccount)))
 		if status != http.StatusOK {
-			t.Fatalf("account %s could not authenticate with its own ServiceAccount (HTTP %d)", acct.id, status)
+			t.Fatalf("account %s could not authenticate with its own ServiceAccount (HTTP %d: %s)", acct.id, status, refusal)
 		}
 		if claims["sub"] != acct.result.ServiceAccountUserID {
 			t.Fatalf("account %s token subject does not match its service-account user", acct.id)
 		}
-		if azp, _ := claims["azp"].(string); azp != "" && azp != acct.result.ClientID {
+		if azp := authorizedParty(claims); azp != "" && azp != acct.result.ClientID {
 			t.Fatalf("account %s token authorized party does not match its client", acct.id)
 		}
 		if !equalStrings(audienceClaim(claims["aud"]), []string{TelemetryAudience}) {
@@ -191,6 +243,31 @@ func TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount(t 
 			t.Fatalf("account %s telemetry token carries realm roles", acct.id)
 		}
 	}
+}
+
+// discoverIssuer reads the realm issuer from the OpenID discovery document at
+// realmURL. With a fixed frontend hostname the issuer differs from realmURL.
+func discoverIssuer(t *testing.T, httpClient *http.Client, realmURL string) string {
+	t.Helper()
+	response, err := httpClient.Get(realmURL + "/.well-known/openid-configuration")
+	if err != nil {
+		t.Fatalf("read the realm discovery document: %v", err)
+	}
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			t.Error("close discovery response body failed")
+		}
+	}()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("read the realm discovery document: HTTP %d", response.StatusCode)
+	}
+	var discovery struct {
+		Issuer string `json:"issuer"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&discovery); err != nil || discovery.Issuer == "" {
+		t.Fatal("the realm discovery document has no issuer")
+	}
+	return discovery.Issuer
 }
 
 // restConfigFromKubeconfig builds a client configuration from the current

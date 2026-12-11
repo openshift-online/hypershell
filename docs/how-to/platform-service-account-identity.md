@@ -316,6 +316,41 @@ control plane reads it before it creates or converges a client, and reports
 }
 ```
 
+### Keycloak prerequisites
+
+- **Federated client authentication.** Keycloak must accept client assertions
+  that the `kubernetes` identity provider validates (the `federated-jwt` client
+  authenticator), as for the prober. On a Keycloak where these features are
+  still preview features, enable `client-auth-federated` and
+  `kubernetes-service-accounts`. The Kind Keycloak enables them in
+  `deploy/kind/keycloak/kustomization.yaml`.
+- **Control-plane administrator client.** The Keycloak client of the control
+  plane (`hypershell-provisioner` in the Secret `hypershell-keycloak-admin`)
+  needs the `realm-management` role `view-identity-providers`, in addition to
+  `manage-clients`, `manage-users`, and `manage-authorization`, and a client
+  scope mapping that puts the role in its token. Without it the read of the
+  `kubernetes` identity provider fails, and no imported client converges. The
+  realm of this repository (`deploy/base/keycloak/keycloak.yaml`) grants it;
+  the platform realm in hypershell-gitops must grant it too.
+
+## Test against a real Keycloak
+
+`make kind-psa-identity-it` runs the integration test of PLAT-PSA-29.02 and
+PLAT-PSA-29.03 against the Kind Keycloak and the Kind API server
+(`scripts/kind/psa-identity-it.sh`). It creates the namespace
+`hypershell-psa-it` and the realm's `kubernetes` identity provider with the
+Kind service-account issuer, then shows that:
+
+- a Client Credentials grant with a client secret fails;
+- a grant for one account's client with the token of another account's
+  ServiceAccount, or of the API server's ServiceAccount, fails; and
+- each of two accounts authenticates as its own client with the token of its
+  own ServiceAccount.
+
+`make e2e` runs this target first when `E2E_INFRA_DRIVER=kind`, so the Kind
+E2E job runs it on every pull request. The test fails, and does not skip, when
+`HYPERSHELL_REQUIRE_PSA_IDENTITY_IT=1` is set and its environment is missing.
+
 ## Leader election
 
 Only the leader replica of the hub control plane runs the reconciler. It holds
