@@ -212,14 +212,14 @@ function PlatformPoliciesDialog({
     return (
       <Modal isOpen onClose={onClose} variant={ModalVariant.small}>
         <ModalHeader
-          title="Delete sandbox-resource-baseline?"
+          title="Permanently delete sandbox-resource-baseline?"
           titleIconVariant="warning"
         />
         <ModalBody>
           The policy is removed from 4 gateways. This action cannot be undone.
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Delete policy</Button>
+          <Button variant="danger">Delete</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>

@@ -211,7 +211,7 @@ export function PlatformPolicyDialogs({
           })}
         </ModalBody>
         <ModalFooter>
-          {confirm(intl.formatMessage(messages.deletePolicy), "danger")}
+          {confirm(intl.formatMessage(messages.dialogDeleteConfirm), "danger")}
           {cancel}
         </ModalFooter>
       </Modal>

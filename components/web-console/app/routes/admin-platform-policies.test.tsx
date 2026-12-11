@@ -251,7 +251,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     expect(
@@ -268,7 +268,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     await waitFor(() => {

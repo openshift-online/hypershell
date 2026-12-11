@@ -2262,7 +2262,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 2 gateways" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     await waitFor(() => {
       expect(deleteGatewayMock).toHaveBeenCalledWith("gw-a");
@@ -2333,7 +2337,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 1 selected gateway" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 1 gateway" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     // The now-empty page 2 is clamped back to the last non-empty page rather
     // than left showing an empty later page (WEB-UIEX-08.06).
@@ -2380,7 +2388,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 2 gateways" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     expect(
       await screen.findByText("1 of 2 gateway deletions failed"),
@@ -2442,7 +2454,11 @@ describe("gateway shell pages", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete 2 selected gateways" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete 2 gateways" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
 
     await user.click(
       await screen.findByRole("button", { name: "Retry failed deletions" }),

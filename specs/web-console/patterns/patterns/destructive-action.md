@@ -50,7 +50,9 @@ affected set in an accessible way.
 ## Accessibility
 
 - Focus the modal on open and return focus to the invoking control on close.
-- Make the confirming action name specific, such as `Delete gateway`.
+- Name the confirming action with the title's verb, such as `Delete` under
+  `Permanently delete payments-gateway?`. The title names the object
+  (`foundations/voice-and-tone.md`).
 - Do not rely on color alone to communicate danger.
 - Keep cancel reachable with keyboard and screen reader.
 

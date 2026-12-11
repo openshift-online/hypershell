@@ -500,7 +500,7 @@ export const docsMessages = defineMessages({
   openTerminalBody: {
     id: "app.docs.install.openTerminalBody",
     defaultMessage:
-      "Signed in? You can run hsctl commands in your browser without installing anything.",
+      "Logged in? You can run hsctl commands in your browser without installing anything.",
     description: "Prose next to the Open hsctl terminal button",
   },
   refusalTitle: {

@@ -311,7 +311,7 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
     >
       <ModalHeader
         labelId={titleId}
-        title={`Delete ${names.length} gateways?`}
+        title={`Permanently delete ${names.length} gateways?`}
         titleIconVariant="warning"
       />
       <ModalBody>
@@ -327,9 +327,7 @@ function BulkDeleteConfirmModal({ names }: { names: string[] }) {
         </List>
       </ModalBody>
       <ModalFooter>
-        <Button isDanger variant="primary">
-          Delete {names.length} gateways
-        </Button>
+        <Button isDanger variant="primary">Delete</Button>
         <Button variant="link">Cancel</Button>
       </ModalFooter>
     </Modal>
