@@ -189,11 +189,12 @@ const DefaultDependencyDeadline = 12 * time.Second
 const EnvDependencyDeadline = "HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE"
 
 // Bounds of a configured dependency deadline. The response bound is the
-// deadline plus one second and must stay inside the longest route timeout
-// that this repository deploys, the 30-second OpenShift router timeout.
+// deadline plus one second, and it must stay inside the longest route timeout
+// that this repository deploys, the 30-second OpenShift router timeout, with
+// at least one more second for the work before the facade starts.
 const (
 	minDependencyDeadline = time.Second
-	maxDependencyDeadline = 29 * time.Second
+	maxDependencyDeadline = 28 * time.Second
 )
 
 var (

@@ -81,8 +81,10 @@ func (t *callTiming) log(ctx context.Context, err error) {
 	default:
 		outcome = "error"
 	}
+	// A call that its deadline or its caller ended has no failure reason of
+	// its own: the reason of the error would only say which hop it ended in.
 	var bootstrapErr *BootstrapError
-	if errors.As(err, &bootstrapErr) {
+	if outcome == "error" && errors.As(err, &bootstrapErr) {
 		reason = string(bootstrapErr.Reason)
 	}
 	slog.InfoContext(ctx, "Default-workspace gateway call",

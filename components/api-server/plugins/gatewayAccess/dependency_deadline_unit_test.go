@@ -19,13 +19,13 @@ func TestConfigureDependencyDeadline(t *testing.T) {
 		{name: "a valid duration replaces the default", value: "10s", want: 10 * time.Second},
 		{name: "spaces are ignored", value: " 11s ", want: 11 * time.Second},
 		{name: "the lowest value", value: "1s", want: time.Second},
-		{name: "the highest value", value: "29s", want: 29 * time.Second},
+		{name: "the highest value", value: "28s", want: 28 * time.Second},
 		{name: "not a duration", value: "twelve", wantErr: true},
 		{name: "a number without a unit", value: "12", wantErr: true},
 		{name: "zero", value: "0s", wantErr: true},
 		{name: "negative", value: "-5s", wantErr: true},
 		{name: "below the lowest value", value: "500ms", wantErr: true},
-		{name: "above the highest value", value: "30s", wantErr: true},
+		{name: "above the highest value", value: "29s", wantErr: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

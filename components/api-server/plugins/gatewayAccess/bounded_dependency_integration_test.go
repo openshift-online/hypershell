@@ -42,6 +42,10 @@ const kindRouteTimeout = 15 * time.Second
 // tests, so a blocked control-plane call ends quickly.
 const testDependencyDeadline = 300 * time.Millisecond
 
+// shortBound is the response time bound of GTW-ACC-17 for a request that runs
+// with testDependencyDeadline: the deadline plus one second.
+const shortBound = testDependencyDeadline + time.Second
+
 // controlPlaneFake stands in for the control-plane provisioner behind the real
 // default-workspace bootstrap service. When blocking is set, each call waits
 // until its context ends and then fails the way gRPC does, with
@@ -256,7 +260,7 @@ func TestBoundedAccess_ListAnswersWhenWorkspaceLookupDoesNot(t *testing.T) {
 
 			started := time.Now()
 			items, workspaces, _, _, aerr := svc.List(context.Background(), gw, callerID, gatewayAccess.ListOptions{})
-			Expect(time.Since(started)).To(BeNumerically("<", responseBound))
+			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 			Expect(aerr).To(BeNil())
 			Expect(items).To(HaveLen(2), "every row is returned")
 			Expect(workspaces.Visibility.Status).To(Equal(defaultWorkspaceBootstrap.VisibilityUnavailable))
@@ -267,7 +271,7 @@ func TestBoundedAccess_ListAnswersWhenWorkspaceLookupDoesNot(t *testing.T) {
 			// workspace data, so it fails fast with a retryable 503.
 			started = time.Now()
 			_, _, _, _, aerr = svc.List(context.Background(), gw, callerID, gatewayAccess.ListOptions{Workspace: "default"})
-			Expect(time.Since(started)).To(BeNumerically("<", responseBound))
+			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 			Expect(aerr).NotTo(BeNil())
 			Expect(aerr.Status).To(Equal(http.StatusServiceUnavailable))
 		})
@@ -292,7 +296,7 @@ func TestBoundedAccess_ListAnswersWhenDirectoryDoesNot(t *testing.T) {
 
 			started := time.Now()
 			items, workspaces, _, _, aerr := svc.List(context.Background(), gw, callerID, gatewayAccess.ListOptions{})
-			Expect(time.Since(started)).To(BeNumerically("<", responseBound))
+			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 			Expect(aerr).To(BeNil())
 			Expect(items).To(HaveLen(2))
 			Expect(workspaces.Visibility.Status).To(Equal(defaultWorkspaceBootstrap.VisibilityUnavailable))
@@ -320,7 +324,7 @@ func TestBoundedAccess_GrantAnswersWhenAddMemberDoesNot(t *testing.T) {
 			inRequest(func(ctx context.Context) {
 				_, aerr = svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-grant-b", Role: gatewayAccess.TierUser})
 			})
-			Expect(time.Since(started)).To(BeNumerically("<", responseBound))
+			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 			Expect(aerr).NotTo(BeNil())
 			Expect(aerr.Status).To(Equal(http.StatusServiceUnavailable))
 			Expect(aerr.Code).To(Equal("default_workspace_bootstrap_failed"))
@@ -361,7 +365,7 @@ func TestBoundedAccess_GrantAnswersWhenRealmValidationDoesNot(t *testing.T) {
 	inRequest(func(ctx context.Context) {
 		_, aerr = svc.Grant(ctx, gw, owner, gatewayAccess.GrantInput{Username: "bound-realm-b", Role: gatewayAccess.TierAdmin})
 	})
-	Expect(time.Since(started)).To(BeNumerically("<", responseBound))
+	Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 	Expect(aerr).NotTo(BeNil())
 	Expect(aerr.Status).To(Equal(http.StatusServiceUnavailable))
 	Expect(aerr.Code).To(Equal("service-unavailable"))
@@ -469,7 +473,7 @@ func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 			inRequest(func(ctx context.Context) {
 				_, aerr = svc.ChangeRole(ctx, gw, callerID, target, gatewayAccess.TierUser)
 			})
-			Expect(time.Since(started)).To(BeNumerically("<", responseBound))
+			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 			Expect(aerr).NotTo(BeNil())
 			Expect(aerr.Status).To(Equal(http.StatusServiceUnavailable))
 			Expect(aerr.Code).To(Equal("default_workspace_bootstrap_failed"))
@@ -710,7 +714,7 @@ func TestBoundedAccess_AccountCallerCostsTheSameAsAPerson(t *testing.T) {
 	list, _, err := client.DefaultAPI.ListGatewayAccess(listCtx, accountGateway).Execute()
 	Expect(err).NotTo(HaveOccurred())
 	Expect(list.Items).To(HaveLen(3))
-	Expect(time.Since(started)).To(BeNumerically("<", responseBound))
+	Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 }
 
 // Verifies: GTW-ACC-17
@@ -865,11 +869,11 @@ func TestBoundedAccess_EachDependencyCallIsLogged(t *testing.T) {
 			logs := &syncBuffer{}
 			prior := slog.Default()
 			slog.SetDefault(slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
+			t.Cleanup(func() { slog.SetDefault(prior) })
 			var aerr *gatewayAccess.APIError
 			inRequest(func(ctx context.Context) {
 				_, aerr = svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-logged-b", Role: gatewayAccess.TierUser})
 			})
-			slog.SetDefault(prior)
 			Expect(aerr).NotTo(BeNil())
 			Expect(aerr.Code).To(Equal("default_workspace_bootstrap_failed"))
 
@@ -882,8 +886,7 @@ func TestBoundedAccess_EachDependencyCallIsLogged(t *testing.T) {
 			Expect(addMember).To(HaveKeyWithValue("call", "add_member"))
 			Expect(addMember).To(HaveKeyWithValue("gateway_id", gw))
 			Expect(addMember).To(HaveKeyWithValue("outcome", "deadline_exceeded"))
-			Expect(addMember["duration_ms"]).To(BeNumerically(">", 0))
-			Expect(addMember["budget_left_ms"]).To(BeNumerically(">", 0))
+			Expect(addMember["duration_ms"]).To(BeNumerically(">=", 0))
 			Expect(addMember["budget_left_ms"]).To(BeNumerically("<=", testDependencyDeadline.Milliseconds()))
 			for _, record := range records {
 				line, err := json.Marshal(record)

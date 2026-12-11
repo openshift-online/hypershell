@@ -139,3 +139,35 @@ func TestAdminTokenRefreshIsLoggedWithoutTheToken(t *testing.T) {
 		}
 	}
 }
+
+// Verifies: GTW-ACC-18.03
+func TestAdminTokenLockWaitIsLoggedWhenTheDeadlineEndsIt(t *testing.T) {
+	var logs bytes.Buffer
+	prior := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	defer slog.SetDefault(prior)
+	// The lock wait ends before any Keycloak request, so the server is never called.
+	client := NewClient("https://keycloak.invalid", "realm", "provisioner", "admin-secret")
+	// Another call holds the token lock while it refreshes the token.
+	if err := client.mu.Lock(context.Background()); err != nil {
+		t.Fatalf("take the token lock: %v", err)
+	}
+	defer client.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := client.ensureAdminToken(ctx); err == nil {
+		t.Fatal("ensureAdminToken() error = nil, want the deadline error")
+	}
+
+	var record map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(logs.String())), &record); err != nil {
+		t.Fatalf("log %q is not one JSON record: %v", logs.String(), err)
+	}
+	if record["msg"] != "Keycloak administrator token wait ended" || record["level"] != "INFO" || record["outcome"] != "deadline_exceeded" {
+		t.Fatalf("record = %v, want an INFO token wait record with outcome deadline_exceeded", record)
+	}
+	if wait, ok := record["wait_ms"].(float64); !ok || wait < 50 {
+		t.Fatalf("wait_ms = %v, want the time spent waiting for the lock", record["wait_ms"])
+	}
+}

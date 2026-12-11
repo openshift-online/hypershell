@@ -60,10 +60,8 @@ func (m *Manager) gatewayIsRemote(gatewayClusterID string) (bool, error) {
 }
 
 // gatewayAccess resolves where to send an OpenShell call and the bootstrap
-// admin token to send with it.
-// gatewayAccess finds the gateway target and the bootstrap admin's access
-// token. timing, which may be nil, records how long the admin and token hops
-// take (GTW-ACC-18).
+// admin token to send with it. timing, which may be nil, records how long the
+// admin and token hops take (GTW-ACC-18).
 func (m *Manager) gatewayAccess(ctx context.Context, timing *callTiming, spec AdminSpec, gatewayClusterID, publicEndpoint string) (GatewayTarget, string, error) {
 	remote, err := m.gatewayIsRemote(gatewayClusterID)
 	if err != nil {
@@ -90,8 +88,7 @@ func (m *Manager) gatewayAccess(ctx context.Context, timing *callTiming, spec Ad
 		return GatewayTarget{}, "", &BootstrapError{Reason: pb.BootstrapAdminUnavailable, Cause: err}
 	}
 	tokenStarted := time.Now()
-	_, cached := m.cachedAccessToken(admin.ClientUUID)
-	token, err := m.accessToken(ctx, m.provider.Issuer(), admin)
+	token, cached, err := m.accessToken(ctx, m.provider.Issuer(), admin)
 	timing.recordToken(tokenStarted, cached)
 	if err != nil {
 		return GatewayTarget{}, "", &BootstrapError{

@@ -1282,7 +1282,7 @@ func (c *Client) ensureAdminToken(ctx context.Context) (_ string, err error) {
 	waitStarted := time.Now()
 	if err := c.mu.Lock(ctx); err != nil {
 		slog.InfoContext(ctx, "Keycloak administrator token wait ended",
-			"wait_ms", time.Since(waitStarted).Milliseconds(), "outcome", "deadline")
+			"wait_ms", time.Since(waitStarted).Milliseconds(), "outcome", tokenOutcome(ctx, err))
 		return "", fmt.Errorf("wait for the Keycloak administrator token: %w", err)
 	}
 	defer c.mu.Unlock()
@@ -1290,17 +1290,13 @@ func (c *Client) ensureAdminToken(ctx context.Context) (_ string, err error) {
 		return c.token, nil
 	}
 	refreshStarted := time.Now()
-	defer func() {
-		outcome := "ok"
-		if err != nil {
-			outcome = "error"
-		}
-		slog.InfoContext(ctx, "Keycloak administrator token refresh",
-			"wait_ms", refreshStarted.Sub(waitStarted).Milliseconds(),
-			"refresh_ms", time.Since(refreshStarted).Milliseconds(), "outcome", outcome)
-	}()
 	refreshCtx, cancel := context.WithTimeout(ctx, adminTokenRefreshTimeout)
 	defer cancel()
+	defer func() {
+		slog.InfoContext(ctx, "Keycloak administrator token refresh",
+			"wait_ms", refreshStarted.Sub(waitStarted).Milliseconds(),
+			"refresh_ms", time.Since(refreshStarted).Milliseconds(), "outcome", tokenOutcome(refreshCtx, err))
+	}()
 	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {c.clientID}, "client_secret": {c.clientSecret}}
 	req, err := http.NewRequestWithContext(refreshCtx, http.MethodPost, c.issuer()+"/protocol/openid-connect/token", strings.NewReader(form.Encode()))
 	if err != nil {
@@ -1328,6 +1324,22 @@ func (c *Client) ensureAdminToken(ctx context.Context) (_ string, err error) {
 	c.token = token.AccessToken
 	c.tokenExpiry = time.Now().Add(time.Duration(float64(token.ExpiresIn)*0.8) * time.Second)
 	return c.token, nil
+}
+
+// tokenOutcome classifies the result of a token wait or refresh for its log
+// record: ok, deadline_exceeded (the caller's deadline or the refresh bound
+// ended it), canceled, or error.
+func tokenOutcome(ctx context.Context, err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "deadline_exceeded"
+	case errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled):
+		return "canceled"
+	default:
+		return "error"
+	}
 }
 
 func (c *Client) admin(ctx context.Context, method, path string, body []byte) ([]byte, int, error) {

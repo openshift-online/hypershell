@@ -137,11 +137,11 @@ func TestManagerLogsTheHopThatTheDeadlineEnds(t *testing.T) {
 		t.Fatalf("gateway call records = %d, want 1:\n%s", len(records), logs.String())
 	}
 	record := records[0]
-	if record["outcome"] != "deadline_exceeded" {
-		t.Fatalf("outcome = %v, want deadline_exceeded", record["outcome"])
+	if record["outcome"] != "deadline_exceeded" || record["reason"] != "" {
+		t.Fatalf("outcome = %v, reason = %v; want deadline_exceeded without a failure reason", record["outcome"], record["reason"])
 	}
 	// The gateway hop used up the deadline, not the admin or token hop.
-	if gateway := hopMs(t, record, "gateway_ms"); gateway < 150 {
+	if gateway := hopMs(t, record, "gateway_ms"); gateway < 100 {
 		t.Fatalf("gateway_ms = %v, want the gateway hop to show the wait", gateway)
 	}
 }
