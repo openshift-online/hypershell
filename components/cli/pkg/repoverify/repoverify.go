@@ -6,7 +6,6 @@ package repoverify
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -137,12 +136,6 @@ func ExplainCITrustWrite(status int, body, request []byte) error {
 	return &NotRegisteredError{Repository: subjectRepository(request, problem.Reason), Problem: problem}
 }
 
-// IsNotRegistered reports whether err is, or wraps, a NotRegisteredError.
-func IsNotRegistered(err error) bool {
-	var target *NotRegisteredError
-	return errors.As(err, &target)
-}
-
 // subjectRepository is subject.repository or subject.project_path of the
 // request, else the repository that the reason names after the code.
 func subjectRepository(request []byte, reason string) string {
@@ -212,11 +205,14 @@ const verifySteps = "To verify the registration:\n" +
 
 // WriteCITrustAdvisory writes the advisory of CLI-RVER-03 to w after a
 // successful write of the CITrust in body that has a non-empty
-// enforce_would_block. A CITrust carries enforce_would_block in both modes
-// (PLAT-DATA-42), so the mode decides the text:
+// enforce_would_block. created is true when the write created the trust. A
+// CITrust carries enforce_would_block in both modes (PLAT-DATA-42), so the
+// mode decides the text:
 //
-//   - repository_not_registered: enforce refuses such a write, so the
-//     instance is in observe; the observe advisory.
+//   - repository_not_registered on a create: enforce refuses such a create,
+//     so the instance is in observe; the observe advisory. An update that
+//     keeps repository_not_registered succeeds in enforce too
+//     (PLAT-DATA-42.04), so an update gives the note that claims neither mode.
 //   - repository_not_verified with a registered_repository_id: lookup reads
 //     the verification_mode of that Repository once. observe gives the observe
 //     advisory; enforce gives a note that the CI token broker refuses the trust
@@ -225,7 +221,7 @@ const verifySteps = "To verify the registration:\n" +
 //
 // It writes nothing for an empty enforce_would_block. Nothing it writes is an
 // error: no line starts with Error or Warning.
-func WriteCITrustAdvisory(w io.Writer, body []byte, lookup ModeLookup) error {
+func WriteCITrustAdvisory(w io.Writer, body []byte, created bool, lookup ModeLookup) error {
 	var trust struct {
 		Name    string `json:"name"`
 		Subject struct {
@@ -253,7 +249,9 @@ func WriteCITrustAdvisory(w io.Writer, body []byte, lookup ModeLookup) error {
 	mode := ""
 	switch {
 	case contains(trust.EnforceWouldBlock, BlockNotRegistered):
-		mode = registrationguidance.ModeObserve
+		if created {
+			mode = registrationguidance.ModeObserve
+		}
 	case contains(trust.EnforceWouldBlock, BlockNotVerified) && trust.RegisteredRepositoryID != "" && lookup != nil:
 		if m, err := lookup(trust.RegisteredRepositoryID); err == nil {
 			mode = m

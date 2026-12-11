@@ -142,7 +142,7 @@ func run(cmd *cobra.Command, argv []string) error {
 				getName(resource),
 				result["status"])
 		}
-		writeAfterResult(stderr, guidanceOut, resource.Kind, written, username, repoverify.ConnectionModeLookup(conn))
+		writeAfterResult(stderr, guidanceOut, resource.Kind, written, result["status"] == "created", username, repoverify.ConnectionModeLookup(conn))
 	}
 
 	if args.outputFmt == "json" {
@@ -344,16 +344,16 @@ func isSupportedKind(kind string) bool {
 
 // writeAfterResult writes what follows the result line of a written resource:
 // the registration guidance of a Repository (CLI-RVER-01), and the advisory of
-// a CITrust that the mode enforce would block (CLI-RVER-03). Neither one
-// changes the exit status.
-func writeAfterResult(stderr, guidanceOut io.Writer, kind string, written []byte, username string, lookup repoverify.ModeLookup) {
+// a CITrust that the mode enforce would block (CLI-RVER-03). created is true
+// when the write created the resource. Neither one changes the exit status.
+func writeAfterResult(stderr, guidanceOut io.Writer, kind string, written []byte, created bool, username string, lookup repoverify.ModeLookup) {
 	switch kind {
 	case "Repository":
 		if err := repoverify.WriteGuidance(guidanceOut, written, username); err != nil {
 			fmt.Fprintf(stderr, "The registration guidance is not available: %v\n", err)
 		}
 	case "CITrust":
-		if err := repoverify.WriteCITrustAdvisory(stderr, written, lookup); err != nil {
+		if err := repoverify.WriteCITrustAdvisory(stderr, written, created, lookup); err != nil {
 			fmt.Fprintf(stderr, "The CI trust advisory is not available: %v\n", err)
 		}
 	}

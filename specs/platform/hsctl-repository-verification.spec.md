@@ -215,6 +215,14 @@ that on an instance in `enforce` the write or the CI token broker would refuse t
 trust, and give the steps above. It SHALL NOT present the advisory as an error, and the
 command SHALL exit `0` when the write succeeded.
 
+A `CITrust` carries `enforce_would_block` in both modes (PLAT-DATA-42), so `hsctl` SHALL
+say that the rule is not enforced only when it knows the instance is in `observe`: a
+successful create whose `enforce_would_block` has `repository_not_registered` (`enforce`
+refuses that create), or a `verification_mode` of `observe` read from the
+`registered_repository_id`. An update that keeps `repository_not_registered` succeeds in
+`enforce` too (PLAT-DATA-42.04), so for an update, or when the mode is not known, `hsctl`
+SHALL write a note that names the blocked values and the steps and claims neither mode.
+
 #### Scenario: CLI-RVER-03.01 -- A refused trust explains how to register and verify
 
 - GIVEN an instance in the verification mode `enforce`, and no `Verified` `Repository` for `acme/app`
@@ -229,6 +237,14 @@ command SHALL exit `0` when the write succeeded.
 - WHEN user-a runs `hsctl create ciTrust --repository acme/app` and the API server returns the trust with `enforce_would_block` `[repository_not_registered]`
 - THEN standard output SHALL be the created trust
 - AND standard error SHALL say that the rule is not enforced on this instance and that `enforce` would refuse the trust, and give the steps
+- AND the command SHALL exit `0`
+
+#### Scenario: CLI-RVER-03.03 -- An update in enforce claims no mode
+
+- GIVEN an instance in the verification mode `enforce`, and a `CITrust` stored before the rule, with no `registered_repository_id`
+- WHEN user-a runs `hsctl apply -f` with a manifest that changes only its `role`, and the API server returns the updated trust with `enforce_would_block` `[repository_not_registered]`
+- THEN standard error SHALL name `repository_not_registered` and give the steps
+- AND it SHALL NOT say that the rule is not enforced on this instance
 - AND the command SHALL exit `0`
 
 ### Requirement: CLI-RVER-04 -- Verification State in the Repository List

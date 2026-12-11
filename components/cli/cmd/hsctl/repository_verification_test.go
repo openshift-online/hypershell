@@ -527,13 +527,13 @@ func TestVerifyRepositoryResponses(t *testing.T) {
 		{name: "202 alias", alias: "repositories", respond: verifyResponse(http.StatusAccepted, "", string(pendingRepository(t))),
 			wantStderr: []string{"was requested"}},
 		{name: "429 Retry-After", respond: verifyResponse(http.StatusTooManyRequests, "40", problem("HYPERSHELL-429", "repository_verify_rate_limited: wait")),
-			wantErr: true, wantStderr: []string{"repository_verify_rate_limited", "possible in 40 seconds"}},
+			wantErr: true, wantStderr: []string{"repository_verify_rate_limited", "next check is possible in 40 seconds"}},
 		{name: "429 no Retry-After", respond: verifyResponse(http.StatusTooManyRequests, "", problem("HYPERSHELL-429", "repository_verify_rate_limited: wait")),
-			wantErr: true, wantStderr: []string{"repository_verify_rate_limited", "possible in 60 seconds"}},
+			wantErr: true, wantStderr: []string{"repository_verify_rate_limited", "next check is possible in 60 seconds"}},
 		{name: "429 bad Retry-After", respond: verifyResponse(http.StatusTooManyRequests, "-5", problem("HYPERSHELL-429", "repository_verify_rate_limited: wait")),
-			wantErr: true, wantStderr: []string{"possible in 60 seconds"}},
+			wantErr: true, wantStderr: []string{"next check is possible in 60 seconds"}},
 		{name: "429 date Retry-After", respond: verifyResponse(http.StatusTooManyRequests, "Wed, 21 Oct 2026 07:28:00 GMT", problem("HYPERSHELL-429", "repository_verify_rate_limited: wait")),
-			wantErr: true, wantStderr: []string{"possible in 60 seconds"}},
+			wantErr: true, wantStderr: []string{"next check is possible in 60 seconds"}},
 		{name: "409", respond: verifyResponse(http.StatusConflict, "", problem("HYPERSHELL-409", "repository_registration_closed: the registration is Expired")),
 			wantErr: true, wantStderr: []string{"repository_registration_closed", "Superseded or Expired", "cannot verify", "new registration"}},
 		{name: "503", respond: verifyResponse(http.StatusServiceUnavailable, "", problem("HYPERSHELL-503", "repository_verification_unavailable: HYPERSHELL_INSTANCE_URL is unset")),
@@ -903,8 +903,9 @@ func TestCITrustNotVerifiedAdvisoryFollowsTheMode(t *testing.T) {
 	}
 }
 
-// A trust with repository_not_registered was written, so the instance is in
-// observe: hsctl writes the observe advisory without reading a Repository.
+// A trust with repository_not_registered was created, so the instance is in
+// observe (enforce refuses such a create): hsctl writes the observe advisory
+// without reading a Repository.
 // Verifies: CLI-RVER-03.02, PLAT-DATA-42
 func TestCITrustNotRegisteredAdvisoryReadsNoRepository(t *testing.T) {
 	requests, mu := repoServer(t, "user-a", map[string]func(http.ResponseWriter){
@@ -918,5 +919,55 @@ func TestCITrustNotRegisteredAdvisoryReadsNoRepository(t *testing.T) {
 	defer mu.Unlock()
 	if len(*requests) != 1 {
 		t.Errorf("requests = %+v, want only the POST", *requests)
+	}
+}
+
+// An update that keeps repository_not_registered succeeds in enforce too
+// (PLAT-DATA-42.04), so hsctl apply does not say that the rule is not
+// enforced: it writes the note that claims neither mode, with the steps.
+// Verifies: CLI-RVER-03, CLI-RVER-03.03, PLAT-DATA-42.04
+func TestCITrustUpdateNotRegisteredClaimsNoMode(t *testing.T) {
+	existing := `{"kind":"CITrustList","page":1,"size":1,"total":1,"items":[` + observeTrust + `]}`
+	updated := strings.Replace(observeTrust, `"role":"openshell-user"`, `"role":"openshell-admin"`, 1)
+	requests, mu := repoServer(t, "user-a", map[string]func(http.ResponseWriter){
+		"GET /api/hypershell/ext/ci_trusts":      respondJSON(http.StatusOK, existing),
+		"PATCH /api/hypershell/ext/ci_trusts/t1": respondJSON(http.StatusOK, updated),
+	})
+	path := writeFile(t, t.TempDir(), "trust.yaml", "apiVersion: hypershell.redhat.io/v1\nkind: CITrust\nmetadata:\n  name: app-ci\n"+
+		"spec:\n  ci_provider_id: p1\n  gateway_id: g1\n  role: openshell-admin\n  subject:\n    repository: acme/app\n")
+	stdout, stderr, err := runCaptured(t, "apply", "-f", path)
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "citrust/app-ci configured") {
+		t.Errorf("apply did not update the trust:\n%s", stdout)
+	}
+	for _, want := range []string{"Note for CI trust app-ci", "repository_not_registered", "On an instance in the mode enforce"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not contain %q:\n%s", want, stderr)
+		}
+	}
+	assertRegistrationSteps(t, stderr)
+	for _, notWant := range []string{"not enforced", "This instance is in the mode enforce"} {
+		if strings.Contains(stderr, notWant) {
+			t.Errorf("stderr contains %q:\n%s", notWant, stderr)
+		}
+	}
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.HasPrefix(line, "Error") || strings.HasPrefix(line, "Warning") {
+			t.Errorf("line reads as an error: %q", line)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var patched bool
+	for _, r := range *requests {
+		patched = patched || (r.method == http.MethodPatch && r.path == "/api/hypershell/ext/ci_trusts/t1")
+		if r.method == http.MethodGet && strings.HasPrefix(r.path, "/api/hypershell/ext/repositories") {
+			t.Errorf("hsctl read a repository: %+v", r)
+		}
+	}
+	if !patched {
+		t.Errorf("requests = %+v, want a PATCH of the trust", *requests)
 	}
 }

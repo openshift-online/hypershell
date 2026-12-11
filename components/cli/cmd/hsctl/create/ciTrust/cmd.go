@@ -136,8 +136,8 @@ func run(cmd *cobra.Command, argv []string) error {
 	// would block, and is not an error (CLI-RVER-03).
 	// A failure to write the advisory does not change the exit status of a
 	// successful write.
-	if err := repoverify.WriteCITrustAdvisory(cmd.ErrOrStderr(), respBody, repoverify.ConnectionModeLookup(conn)); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", err)
+	if err := repoverify.WriteCITrustAdvisory(cmd.ErrOrStderr(), respBody, true, repoverify.ConnectionModeLookup(conn)); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "The CI trust advisory is not available: %v\n", err)
 	}
 	return nil
 }

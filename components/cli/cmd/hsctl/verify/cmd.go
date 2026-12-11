@@ -105,7 +105,7 @@ func AcceptedMessage(id string) string {
 // that PLAT-DATA-43 gives the status when the body has none.
 func RefusalError(id string, status int, retryAfter string, body []byte) error {
 	problem := repoverify.ParseProblem(body)
-	code := problem.ErrorCode()
+	code := registrationguidance.Plain(problem.ErrorCode())
 	shown := registrationguidance.Plain(id)
 	what := "can't request a verification of repository " + shown
 	withCode := func(fallback string) string {
@@ -117,7 +117,7 @@ func RefusalError(id string, status int, retryAfter string, body []byte) error {
 	switch status {
 	case http.StatusTooManyRequests:
 		return fmt.Errorf("%s: a verification of this repository was requested less than a minute ago; "+
-			"the next request is possible in %d seconds", withCode(codeRateLimited), RetryAfterSeconds(retryAfter))
+			"the next check is possible in %d seconds", withCode(codeRateLimited), RetryAfterSeconds(retryAfter))
 	case http.StatusConflict:
 		return fmt.Errorf("%s: the registration is Superseded or Expired and cannot verify; "+
 			"a new registration of the repository is needed (hsctl apply -f with a Repository manifest)", withCode(codeClosed))
@@ -127,7 +127,7 @@ func RefusalError(id string, status int, retryAfter string, body []byte) error {
 		return &apierror.DeniedError{
 			Operation: "request a verification of repository " + shown,
 			Requires:  "the caller to be the registrant of the registration, one of its owners, or a platform admin",
-			Code:      problem.Code,
+			Code:      registrationguidance.Plain(problem.Code),
 			Reason:    registrationguidance.Plain(problem.Reason),
 		}
 	case http.StatusNotFound:
