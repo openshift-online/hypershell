@@ -450,9 +450,7 @@ export function GatewayBulkDeleteConfirmModal({
           spinnerAriaValueText={intl.formatMessage(messages.deletingGateway)}
           variant="danger"
         >
-          {intl.formatMessage(messages.bulkDeleteConfirmButton, {
-            count: targets.length,
-          })}
+          {intl.formatMessage(messages.bulkDeleteConfirmButton)}
         </Button>
         <Button isDisabled={isBusy} onClick={onCancel} variant="link">
           <FormattedMessage {...messages.cancel} />

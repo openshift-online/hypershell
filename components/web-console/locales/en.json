@@ -1732,7 +1732,7 @@
     "description": "Button on the Install hsctl page that opens the browser hsctl terminal"
   },
   "app.docs.install.openTerminalBody": {
-    "defaultMessage": "Signed in? You can run hsctl commands in your browser without installing anything.",
+    "defaultMessage": "Logged in? You can run hsctl commands in your browser without installing anything.",
     "description": "Prose next to the Open hsctl terminal button"
   },
   "app.docs.install.releaseChoose": {
@@ -2572,8 +2572,8 @@
     "description": "Explanation shown in the bulk-delete confirmation dialog before deletion."
   },
   "app.gateway.bulkDelete.confirmButton": {
-    "defaultMessage": "Delete {count, plural, one {# gateway} other {# gateways}}",
-    "description": "Confirming action in the bulk-delete dialog, stating how many gateways will be deleted."
+    "defaultMessage": "Delete",
+    "description": "Confirming action in the bulk-delete dialog. It repeats only the title's verb; the title states how many gateways will be deleted."
   },
   "app.gateway.bulkDelete.confirmTitle": {
     "defaultMessage": "Permanently delete {count, plural, one {# gateway} other {# gateways}}?",
@@ -4714,6 +4714,10 @@
   "app.platformPolicies.dialog.deleteBody": {
     "defaultMessage": "The policy is removed from {count, plural, one {# gateway} other {# gateways}}. This action cannot be undone.",
     "description": "Confirmation body when deleting a policy."
+  },
+  "app.platformPolicies.dialog.deleteConfirm": {
+    "defaultMessage": "Delete",
+    "description": "Confirming button in the delete policy dialog. It repeats only the title's verb."
   },
   "app.platformPolicies.dialog.deleteTitle": {
     "defaultMessage": "Permanently delete {name}?",

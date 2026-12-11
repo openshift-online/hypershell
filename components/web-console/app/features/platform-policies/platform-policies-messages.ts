@@ -498,6 +498,12 @@ export const platformPoliciesMessages = defineMessages({
       "The policy is removed from {count, plural, one {# gateway} other {# gateways}}. This action cannot be undone.",
     description: "Confirmation body when deleting a policy.",
   },
+  dialogDeleteConfirm: {
+    id: "app.platformPolicies.dialog.deleteConfirm",
+    defaultMessage: "Delete",
+    description:
+      "Confirming button in the delete policy dialog. It repeats only the title's verb.",
+  },
   cancel: {
     id: "app.platformPolicies.dialog.cancel",
     defaultMessage: "Cancel",

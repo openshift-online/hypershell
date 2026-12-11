@@ -771,7 +771,7 @@ function AccessTab({
       {isProvisioning ? (
         <StackItem>
           <Alert isInline title="User access can be granted now" variant="info">
-            People you add will be able to sign in once gateway provisioning
+            People you add will be able to log in once gateway provisioning
             completes.
           </Alert>
         </StackItem>
@@ -1615,7 +1615,7 @@ function DetailDialog({
     return (
       <Modal isOpen onClose={onClose} variant={small}>
         <ModalHeader
-          title="Delete payments-gateway?"
+          title="Permanently delete payments-gateway?"
           titleIconVariant="warning"
         />
         <ModalBody>
@@ -1634,7 +1634,7 @@ function DetailDialog({
           </Stack>
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Delete gateway</Button>
+          <Button variant="danger">Delete</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -2147,7 +2147,7 @@ function DetailDialog({
           </Stack>
         </ModalBody>
         <ModalFooter>
-          <Button variant="danger">Revoke service account</Button>
+          <Button variant="danger">Revoke</Button>
           <Button onClick={onClose} variant="link">
             Cancel
           </Button>
@@ -2158,11 +2158,14 @@ function DetailDialog({
 
   return (
     <Modal isOpen onClose={onClose} variant={small}>
-      <ModalHeader title="Delete ci-pipeline?" titleIconVariant="warning" />
+      <ModalHeader
+        title="Permanently delete ci-pipeline?"
+        titleIconVariant="warning"
+      />
       <ModalBody>
         <Stack hasGutter>
           <StackItem>
-            This permanently deletes ci-pipeline and its sign-in identity. A
+            This permanently deletes ci-pipeline and its login identity. A
             ready account is revoked first.
           </StackItem>
           <StackItem>
@@ -2172,7 +2175,7 @@ function DetailDialog({
         </Stack>
       </ModalBody>
       <ModalFooter>
-        <Button variant="danger">Delete service account</Button>
+        <Button variant="danger">Delete</Button>
         <Button onClick={onClose} variant="link">
           Cancel
         </Button>

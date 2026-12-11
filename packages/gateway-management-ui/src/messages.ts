@@ -51,10 +51,9 @@ export const messages = defineMessages({
   },
   bulkDeleteConfirmButton: {
     id: "app.gateway.bulkDelete.confirmButton",
-    defaultMessage:
-      "Delete {count, plural, one {# gateway} other {# gateways}}",
+    defaultMessage: "Delete",
     description:
-      "Confirming action in the bulk-delete dialog, stating how many gateways will be deleted.",
+      "Confirming action in the bulk-delete dialog. It repeats only the title's verb; the title states how many gateways will be deleted.",
   },
   bulkDeleteConfirmTitle: {
     id: "app.gateway.bulkDelete.confirmTitle",

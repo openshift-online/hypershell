@@ -182,7 +182,9 @@ describe("PlatformPoliciesPage", () => {
       ),
     ).toBeTruthy();
     await userEvent.click(
-      screen.getByRole("button", { name: "Delete policy" }),
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
     );
     expect(props.onConfirmDialog).toHaveBeenCalledWith({
       kind: "delete",
