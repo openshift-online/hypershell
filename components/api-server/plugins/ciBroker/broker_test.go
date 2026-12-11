@@ -199,13 +199,21 @@ type fakeUsedTokens struct {
 	acceptErr  error
 	releaseErr error
 	releases   int
+	// onAccept runs inside Accept with the context the broker passed;
+	// acceptCtxErr is that context's error after onAccept returns.
+	onAccept     func()
+	acceptCtxErr error
 }
 
 func newFakeUsedTokens() *fakeUsedTokens { return &fakeUsedTokens{rows: map[string]time.Time{}} }
 
-func (f *fakeUsedTokens) Accept(_ context.Context, providerID, jti string, exp time.Time) (bool, error) {
+func (f *fakeUsedTokens) Accept(ctx context.Context, providerID, jti string, exp time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onAccept != nil {
+		f.onAccept()
+		f.acceptCtxErr = ctx.Err()
+	}
 	if f.acceptErr != nil {
 		return false, f.acceptErr
 	}

@@ -103,7 +103,7 @@ func NewMetricsProbe(reg prometheus.Registerer) (*MetricsProbe, error) {
 	}
 	drift := prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: RightsDriftMetricName,
-		Help: "1 when the last CI token broker namespace self-check found drift, 0 for a match (PLAT-CITR-25).",
+		Help: "0 when the last CI token broker namespace self-check found a match, 1 for drift or before any check has matched (PLAT-CITR-25).",
 	})
 	if err := reg.Register(drift); err != nil {
 		var are prometheus.AlreadyRegisteredError
@@ -117,6 +117,11 @@ func NewMetricsProbe(reg prometheus.Registerer) (*MetricsProbe, error) {
 	}
 	return &MetricsProbe{counter: counter, drift: drift}, nil
 }
+
+// RightsUnverified sets the gauge to 1 before the first self-check: the
+// account path is unavailable until a check reports a match (PLAT-CITR-25),
+// so an alert on drift fires when no check ever passes.
+func (m *MetricsProbe) RightsUnverified() { m.drift.Set(1) }
 
 // NamespaceRights sets the gauge; a failed review keeps its value.
 func (m *MetricsProbe) NamespaceRights(_ context.Context, fact RightsFact) {

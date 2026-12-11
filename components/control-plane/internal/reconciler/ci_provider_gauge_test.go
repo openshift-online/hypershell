@@ -43,7 +43,7 @@ func upsertNamed(t *testing.T, r *CIProviderReconciler, id, name string) {
 
 // A renamed provider drops the series of its old name; a delete event of a
 // provider the reconciler never saw removes nothing.
-// Verifies: PLAT-CITR-21.06
+// Verifies: PLAT-CITR-21.07
 func TestBrokerOnlyExchange_RenameAndUnknownDelete(t *testing.T) {
 	server, _ := newFakeExchangeKeycloak(t)
 	r := brokerCheckReconciler(server, &recordingCIProviderSvc{})
@@ -74,7 +74,7 @@ func TestBrokerOnlyExchange_RenameAndUnknownDelete(t *testing.T) {
 // A resync removes the series of a provider whose delete event the watch
 // missed, but only after a point read returns NotFound. A provider the LIST
 // missed but that still exists, and a provider whose read fails, keep theirs.
-// Verifies: PLAT-CITR-21.06
+// Verifies: PLAT-CITR-21.07
 func TestBrokerOnlyExchange_PruneAfterResync(t *testing.T) {
 	server, _ := newFakeExchangeKeycloak(t)
 	svc := &getCIProviderSvc{get: map[string]error{

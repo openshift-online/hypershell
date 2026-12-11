@@ -1,10 +1,13 @@
 package ciBroker
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -231,5 +234,29 @@ func TestGatewayClientID(t *testing.T) {
 		if got := gatewayClientID("gw-1", c.oidc); got != c.want {
 			t.Errorf("oidc %v: %q, want %q", c.oidc, got, c.want)
 		}
+	}
+}
+
+// PLAT-CITR-24: the single-use insert does not stop when the client
+// disconnects, so a committed row is never left behind a 502 with no
+// release.
+//
+// Verifies: PLAT-CITR-24
+func TestAcceptIgnoresCallerCancellation(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h.used.onAccept = cancel
+	data, err := json.Marshal(reqBody("github-actions", h.token(githubClaims()), "gw-1", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, Path, bytes.NewReader(data)).WithContext(ctx)
+	h.handler.ServeHTTP(httptest.NewRecorder(), req)
+	if ctx.Err() == nil {
+		t.Fatal("the broker did not reach the single-use insert")
+	}
+	if h.used.acceptCtxErr != nil {
+		t.Fatalf("the single-use insert saw the caller's cancellation: %v", h.used.acceptCtxErr)
 	}
 }

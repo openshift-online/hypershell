@@ -130,19 +130,29 @@ func Setup(ctx context.Context, env *environments.Env) (http.Handler, error) {
 	}
 	go RunPurge(ctx, used, PurgeInterval, time.Now)
 	if cfg.AccountNamespace != "" {
-		k8s, err := NewInClusterTokenRequestClient()
-		if err != nil {
-			// The self-check cannot run, so the account path stays
-			// unavailable (account_rights_drift); the CITrust path works.
-			slog.Error("CI token broker cannot reach the Kubernetes API; the PlatformServiceAccount path is unavailable", "error", err)
-		} else {
-			check := &RightsCheck{Namespace: cfg.AccountNamespace, Reviewer: k8s, Probe: probes}
-			broker.ServiceAccounts = k8s
-			broker.Rights = check
-			go check.Run(ctx, RightsCheckInterval, RightsRetryMin)
-		}
+		startRightsCheck(ctx, cfg.AccountNamespace, broker, probes, metrics, NewInClusterTokenRequestClient)
 	}
 	return &Handler{Broker: broker, Probe: probes}, nil
+}
+
+// startRightsCheck wires the account path and starts the namespace
+// self-check (PLAT-CITR-25). The drift gauge is 1 until a check reports a
+// match, because the account path is unavailable until then. When the
+// Kubernetes client cannot be built, the self-check cannot run: the account
+// path stays unavailable (account_rights_drift), an unknown fact is
+// published, and the gauge stays 1. The CITrust path does not depend on it.
+func startRightsCheck(ctx context.Context, namespace string, broker *Broker, probes RightsProbe, metrics *MetricsProbe, newClient func() (KubernetesAPI, error)) {
+	metrics.RightsUnverified()
+	k8s, err := newClient()
+	if err != nil {
+		slog.ErrorContext(ctx, "CI token broker cannot reach the Kubernetes API; the PlatformServiceAccount path is unavailable", "error", err)
+		probes.NamespaceRights(ctx, RightsFact{Namespace: namespace, Result: RightsUnknown})
+		return
+	}
+	check := &RightsCheck{Namespace: namespace, Reviewer: k8s, Probe: probes}
+	broker.ServiceAccounts = k8s
+	broker.Rights = check
+	go check.Run(ctx, RightsCheckInterval, RightsRetryMin)
 }
 
 // RunPurge deletes expired single-use records every interval until ctx ends

@@ -182,20 +182,30 @@ A `200 OK` answer carries `access_token`, `token_type`, `expires_in`, and `audie
 The script below follows the pattern of
 [`.hypershell/execute-sdlc/keyless-exchange.sh`](../../.hypershell/execute-sdlc/keyless-exchange.sh):
 it mints a fresh GitHub OIDC token for each attempt, retries only `502` and `503`,
-and repeats the exchange about every 120 seconds while the job works. The job needs
+checks the token age right before every command that uses it, and exchanges again
+at once when a command is refused as unauthenticated. The job needs
 `id-token: write`.
+
+- `umask 077` keeps the token files readable by the job user only, and the `EXIT`
+  trap removes them, including the OpenShell token store.
+- The age check runs before each gateway command, not once per step, so a command
+  never starts with a token older than 120 seconds. Keep each command shorter than
+  60 seconds, or split it, so that the token does not expire while it runs.
 
 ```shell
 #!/usr/bin/env bash
 # Usage: HYPERSHELL_URL=https://api.example AUDIENCE=<gateway id> GW=<gateway name> \
 #        ISSUER=https://keycloak.example/realms/hypershell broker-token.sh
 set -uo pipefail
+umask 077
 
 : "${HYPERSHELL_URL:?}" "${AUDIENCE:?}" "${GW:?}" "${ISSUER:?}"
-mkdir -p "$HOME/.config/openshell/gateways/$GW"
 PROVIDER=${PROVIDER:-github-actions}
 FLEET_AUD=${FLEET_AUD:-openshell-fleet}
-work=$(mktemp -d); chmod 700 "$work"; trap 'rm -rf "$work"' EXIT
+store="$HOME/.config/openshell/gateways/$GW/oidc_token.json"
+mkdir -p "$(dirname "$store")"
+work=$(mktemp -d)
+trap 'rm -rf "$work"; rm -f "$store"' EXIT
 
 # exchange: one attempt with a NEW CI token. Writes the access token to
 # $work/token. Returns 0 on success, 1 on a denial, 2 on a retryable failure.
@@ -220,33 +230,45 @@ exchange() {
   esac
 }
 
-# get_token: up to 4 attempts, waiting 5, 10, 20 seconds between them.
+# get_token: up to 4 attempts, waiting 5, 10, 20 seconds between them. On
+# success it writes the OpenShell token store of Step 4 and resets the age.
 get_token() {
-  local try wait=5 rc
-  for try in 1 2 3 4; do
+  local wait=5 rc
+  for _ in 1 2 3 4; do
     exchange; rc=$?
-    test "$rc" -eq 0 && return 0
+    if test "$rc" -eq 0; then
+      jq -n --rawfile t "$work/token" --arg c "$AUDIENCE" --arg i "$ISSUER" \
+        '{access_token: ($t | rtrimstr("\n")), issuer: $i, client_id: $c}' > "$store"
+      last=$SECONDS
+      return 0
+    fi
     test "$rc" -eq 1 && return 1
     sleep "$wait"; wait=$((wait * 2))
   done
   return 1
 }
 
-get_token || exit 1
-last=$SECONDS
-for step in 1 2 3 4 5; do
-  # Refresh about 120 seconds after the last exchange, before the 180 s expiry.
+# gw: run one openshell command with a fresh token. It exchanges again first
+# when the token is 120 seconds old or more, and at once after an
+# unauthenticated (401) refusal, then runs the command one more time.
+gw() {
   if test $((SECONDS - last)) -ge 120; then
-    get_token || exit 1
-    last=$SECONDS
+    get_token || return 1
   fi
-  # Use the gateway token, for example through the OpenShell token store of
-  # Step 4 (GW is the gateway name, AUDIENCE its id).
-  jq -n --rawfile t "$work/token" --arg c "$AUDIENCE" --arg i "$ISSUER" \
-    '{access_token: ($t | rtrimstr("\n")), issuer: $i, client_id: $c}' \
-    > "$HOME/.config/openshell/gateways/$GW/oidc_token.json"
-  openshell -g "$GW" sandbox list
-  sleep 60
+  openshell -g "$GW" "$@" 2> "$work/err" && return 0
+  if grep -qiE 'unauthenticated|401' "$work/err"; then
+    get_token || return 1
+    openshell -g "$GW" "$@"
+    return
+  fi
+  cat "$work/err" >&2
+  return 1
+}
+
+get_token || exit 1
+for _ in 1 2 3 4 5; do
+  gw sandbox list || exit 1
+  sleep 60  # other work of the step
 done
 ```
 

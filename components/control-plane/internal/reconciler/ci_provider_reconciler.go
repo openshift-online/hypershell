@@ -107,28 +107,32 @@ func (r *CIProviderReconciler) Handle(ctx context.Context, event watcher.Event[*
 	return r.handleUpsert(ctx, id, provider)
 }
 
-// trackGaugeName records the gauge series name of a provider and returns the
-// name of a series the provider no longer uses (a renamed provider), or "".
-// The old series is returned only when no other tracked provider uses it.
-func (r *CIProviderReconciler) trackGaugeName(id, name string) string {
+// recordGauge publishes the broker-only exchange fact of a provider and
+// records the series name its ID uses. When the provider was renamed, the
+// series of the old name is removed first, unless another tracked provider
+// still uses that name. The probe calls run under gaugeMu, so a delete and a
+// same-name upsert of two different IDs on two queue workers cannot
+// interleave and remove the live series.
+func (r *CIProviderReconciler) recordGauge(ctx context.Context, id string, fact BrokerOnlyExchangeFact) {
 	r.gaugeMu.Lock()
 	defer r.gaugeMu.Unlock()
 	if r.gaugeNames == nil {
 		r.gaugeNames = map[string]string{}
 	}
 	prev, had := r.gaugeNames[id]
-	r.gaugeNames[id] = name
-	if !had || prev == name || r.gaugeNameInUseLocked(prev) {
-		return ""
+	r.gaugeNames[id] = fact.Provider
+	if had && prev != fact.Provider && !r.gaugeNameInUseLocked(prev) {
+		r.probe.BrokerOnlyExchangeRemoved(ctx, prev)
 	}
-	return prev
+	r.probe.BrokerOnlyExchange(ctx, fact)
 }
 
-// untrackGaugeName forgets a deleted provider and returns the gauge series
-// name to remove, or "" when another tracked provider still uses that name.
-// fallback is the name from a delete payload, used when the provider was
-// never tracked (a payload is not sent in production, but is accepted).
-func (r *CIProviderReconciler) untrackGaugeName(id, fallback string) string {
+// removeGauge forgets a deleted provider and removes its series, unless
+// another tracked provider still uses that name. fallback is the name from
+// a delete payload, used when the ID was never tracked (production deletes
+// carry no payload, but one is accepted). The probe call runs under gaugeMu
+// (see recordGauge).
+func (r *CIProviderReconciler) removeGauge(ctx context.Context, id, fallback string) {
 	r.gaugeMu.Lock()
 	defer r.gaugeMu.Unlock()
 	name, had := r.gaugeNames[id]
@@ -137,9 +141,9 @@ func (r *CIProviderReconciler) untrackGaugeName(id, fallback string) string {
 		name = fallback
 	}
 	if name == "" || r.gaugeNameInUseLocked(name) {
-		return ""
+		return
 	}
-	return name
+	r.probe.BrokerOnlyExchangeRemoved(ctx, name)
 }
 
 func (r *CIProviderReconciler) gaugeNameInUseLocked(name string) bool {
@@ -180,9 +184,7 @@ func (r *CIProviderReconciler) PruneCIProviders(ctx context.Context, present map
 			slog.WarnContext(ctx, "Could not confirm CI provider absence, keeping its gauge series", "ci_provider_id", id, "error", err)
 			continue
 		}
-		if name := r.untrackGaugeName(id, ""); name != "" {
-			r.probe.BrokerOnlyExchangeRemoved(ctx, name)
-		}
+		r.removeGauge(ctx, id, "")
 	}
 }
 
@@ -232,10 +234,7 @@ func (r *CIProviderReconciler) handleUpsert(ctx context.Context, id string, prov
 	if r.exchangeReader != nil {
 		cond, extra := brokerOnlyExchangeCondition(ctx, r.exchangeReader, r.tokenExchangeMode, r.federationClientID, alias)
 		if r.probe != nil {
-			if stale := r.trackGaugeName(id, provider.GetName()); stale != "" {
-				r.probe.BrokerOnlyExchangeRemoved(ctx, stale)
-			}
-			r.probe.BrokerOnlyExchange(ctx, BrokerOnlyExchangeFact{
+			r.recordGauge(ctx, id, BrokerOnlyExchangeFact{
 				Provider:       provider.GetName(),
 				Status:         cond.GetStatus(),
 				Reason:         cond.GetReason(),
@@ -267,9 +266,7 @@ func (r *CIProviderReconciler) handleDelete(ctx context.Context, id string, prov
 	// The gauge series of a deleted provider is removed (PLAT-CITR-21). The
 	// series name comes from the last upsert of this ID.
 	if r.probe != nil {
-		if name := r.untrackGaugeName(id, provider.GetName()); name != "" {
-			r.probe.BrokerOnlyExchangeRemoved(ctx, name)
-		}
+		r.removeGauge(ctx, id, provider.GetName())
 	}
 
 	if provider == nil {

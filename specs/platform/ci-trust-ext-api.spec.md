@@ -1218,7 +1218,12 @@ typed broker fact through its domain probe port: a structured log record (event
 extra client IDs, and the gauge `hypershell_ci_broker_only_exchange{provider}`, with
 `1` when the condition is `True` and `0` when it is `False` or `Unknown`. `provider` is
 the `CIProvider` name. The control plane SHALL remove the gauge series of a deleted
-`CIProvider`. A dashboard or an alert can thus show a provider whose direct exchange is
+`CIProvider`. A delete watch event carries only the provider ID, so the control plane
+SHALL remember the name of each provider it has reported and remove the series by ID.
+When a resync list does not return a reported provider and a read of that provider
+answers `NotFound`, the control plane SHALL remove its series too; any other read
+error keeps the series until a later resync. When a provider's name changes, the series
+of the old name SHALL be removed. A dashboard or an alert can thus show a provider whose direct exchange is
 open. The move to the broker is complete only when every instance with CI federation
 reports `True` for every `CIProvider` (PLAT-CITT check 2).
 
@@ -1262,6 +1267,14 @@ reports `True` for every `CIProvider` (PLAT-CITT check 2).
 - WHEN a policy that names `hypershell-e2e` is attached to its identity provider's `token-exchange` permission, and the control plane reconciles it
 - THEN `hypershell_ci_broker_only_exchange{provider="github-actions"}` SHALL change from `1` to `0`
 - AND the control plane log SHALL contain one `ci.broker_only_exchange` record that names `hypershell-e2e`
+
+#### Scenario: PLAT-CITR-21.07 -- A deleted CIProvider's series is removed
+
+- GIVEN the control plane has reported `hypershell_ci_broker_only_exchange{provider="github-actions"}` for the `CIProvider` with ID `prov-1`
+- WHEN `prov-1` is deleted, and the delete watch event carries only the ID
+- THEN the series `hypershell_ci_broker_only_exchange{provider="github-actions"}` SHALL be removed
+- AND when the watch missed the delete, the next complete resync whose read of `prov-1` answers `NotFound` SHALL remove the series, and a resync whose read fails another way SHALL keep it
+- AND when `prov-1` is renamed to `github-actions-2` instead, the series of `github-actions` SHALL be removed
 
 ---
 
@@ -1584,6 +1597,10 @@ the API server's own guard.
   right, and whether the review was incomplete; and the gauge
   `hypershell_ci_broker_namespace_rights_drift`, with `1` for drift and `0` for a
   match. The fact SHALL contain no token.
+- The gauge SHALL be `1` from the start of the self-check until a check reports a
+  match, because the PlatformServiceAccount path is unavailable until then. When the
+  API server cannot build its Kubernetes client, so that no review can be sent, it
+  SHALL publish the fact with the result `unknown`, and the gauge SHALL stay `1`.
 
 #### Scenario: PLAT-CITR-25.01 -- The needed right alone passes
 
@@ -1607,6 +1624,13 @@ the API server's own guard.
 - THEN each valid request that sets `service_account` SHALL get `503 Service Unavailable` with `ci_broker_unavailable`, and the fact SHALL name `create serviceaccounts/token`
 - AND after the Role is restored, the next check SHALL report `match`, and account requests SHALL succeed again with no restart
 
+
+#### Scenario: PLAT-CITR-25.04 -- The gauge is 1 until a check matches
+
+- GIVEN `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is `hypershell-psa`
+- WHEN the API server starts, and either it cannot build its Kubernetes client or every review fails
+- THEN `hypershell_ci_broker_namespace_rights_drift` SHALL be `1`, and a valid request that sets `service_account` SHALL get `503 Service Unavailable` with `ci_broker_unavailable`
+- AND when the Kubernetes client cannot be built, the self-check fact SHALL have the result `unknown`
 ---
 
 ## Security analysis

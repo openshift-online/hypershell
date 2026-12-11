@@ -398,7 +398,11 @@ func (b *Broker) accept(ctx context.Context, t acceptedToken, fact Fact) (Result
 	if b.Used == nil {
 		return fail(fact, outcomeFailed, reasonStoreError, errors.New("the single-use store is not configured")), false
 	}
-	replayed, err := b.Used.Accept(ctx, t.providerID, t.jti, t.exp)
+	// The insert ignores caller cancellation, as release does: a client that
+	// disconnects while the INSERT runs could otherwise leave a committed row
+	// behind a 502 store_error with no release, and the caller's retry would
+	// get 403 until exp plus the skew (PLAT-CITR-24).
+	replayed, err := b.Used.Accept(context.WithoutCancel(ctx), t.providerID, t.jti, t.exp)
 	if err != nil {
 		return fail(fact, outcomeFailed, reasonStoreError, fmt.Errorf("recording the CI token as accepted: %w", err)), false
 	}

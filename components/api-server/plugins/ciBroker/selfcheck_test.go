@@ -153,7 +153,7 @@ func TestRightsCheckTransitions(t *testing.T) {
 // the CI token is verified while the check does not pass; the CITrust path
 // does not depend on it.
 //
-// Verifies: PLAT-CITR-25.02
+// Verifies: PLAT-CITR-25.02, PLAT-CITR-25.04
 func TestAccountPathWaitsForRights(t *testing.T) {
 	h := newHarness(t)
 	h.rights.passing.Store(false)
@@ -212,4 +212,78 @@ func TestRulesReviewClient(t *testing.T) {
 	if _, _, err := c.RulesReview(context.Background(), "hypershell-psa"); !errors.Is(err, ErrRulesReviewForbidden) {
 		t.Fatalf("err = %v, want ErrRulesReviewForbidden", err)
 	}
+}
+
+// failingKubernetes is a KubernetesAPI whose rules review always fails.
+type failingKubernetes struct{ fakeReviewer }
+
+func (failingKubernetes) CreateToken(context.Context, string, string, []string, int64) (string, error) {
+	return "", errors.New("not used")
+}
+
+// PLAT-CITR-25: the drift gauge is 1 from the start until a check reports a
+// match. It stays 1 when the Kubernetes client cannot be built (and an
+// unknown fact is published) and while every review fails, so an alert on
+// drift fires although the account path never became available.
+//
+// Verifies: PLAT-CITR-25.04
+func TestStartRightsCheckGaugeBeforeFirstMatch(t *testing.T) {
+	newProbes := func(t *testing.T) (*MetricsProbe, *bytes.Buffer, FanOut, func() float64) {
+		t.Helper()
+		metrics, err := NewMetricsProbe(prometheus.NewRegistry())
+		if err != nil {
+			t.Fatal(err)
+		}
+		logs := &bytes.Buffer{}
+		gauge := func() float64 {
+			m := &dto.Metric{}
+			if err := metrics.drift.Write(m); err != nil {
+				t.Fatal(err)
+			}
+			return m.GetGauge().GetValue()
+		}
+		return metrics, logs, FanOut{LogProbe{Logger: slog.New(slog.NewJSONHandler(logs, nil))}, metrics}, gauge
+	}
+
+	t.Run("no Kubernetes client", func(t *testing.T) {
+		metrics, logs, probes, gauge := newProbes(t)
+		broker := &Broker{}
+		startRightsCheck(t.Context(), "hypershell-psa", broker, probes, metrics, func() (KubernetesAPI, error) {
+			return nil, errors.New("not in a cluster")
+		})
+		if gauge() != 1 {
+			t.Fatalf("gauge = %v, want 1", gauge())
+		}
+		if broker.Rights != nil || broker.ServiceAccounts != nil {
+			t.Fatal("the account path must stay unavailable without a Kubernetes client")
+		}
+		var fact map[string]any
+		if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &fact); err != nil {
+			t.Fatalf("fact: %v (%q)", err, logs.String())
+		}
+		if fact["event"] != NamespaceRightsEvent || fact["result"] != RightsUnknown || fact["namespace"] != "hypershell-psa" {
+			t.Fatalf("fact = %v", fact)
+		}
+	})
+
+	t.Run("every review fails", func(t *testing.T) {
+		metrics, _, probes, gauge := newProbes(t)
+		broker := &Broker{}
+		k8s := &failingKubernetes{fakeReviewer{err: errors.New("connection refused")}}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		check := &RightsCheck{Namespace: "hypershell-psa", Reviewer: k8s, Probe: probes, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))}
+		metrics.RightsUnverified()
+		if got := check.CheckOnce(ctx); got != RightsUnknown {
+			t.Fatalf("result = %s, want unknown", got)
+		}
+		if gauge() != 1 || check.Passing() {
+			t.Fatalf("gauge %v passing %v, want 1 and false", gauge(), check.Passing())
+		}
+		// startRightsCheck wires the check and sets the gauge to 1.
+		startRightsCheck(ctx, "hypershell-psa", broker, probes, metrics, func() (KubernetesAPI, error) { return k8s, nil })
+		if broker.Rights == nil || broker.Rights.Passing() || gauge() != 1 {
+			t.Fatalf("after start: rights %v gauge %v, want a non-passing check and 1", broker.Rights, gauge())
+		}
+	})
 }
