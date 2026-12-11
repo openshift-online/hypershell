@@ -226,7 +226,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 13 |
 | `WEB-API` | `web-console/architecture.spec.md` | 1 |
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
-| `WEB-AUTH` | `web-console/architecture.spec.md` | 4 |
+| `WEB-AUTH` | `web-console/architecture.spec.md` | 5 |
 | `WEB-BFF` | `web-console/architecture.spec.md` | 1 |
 | `WEB-COST` | `web-console/cost-dashboard.spec.md` | 10 |
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |

@@ -85,7 +85,12 @@ The web console host SHALL extend dashboard composition so `ReliabilityDashboard
 
 Access to the reliability dashboard SHALL use the **same** dashboard-admin gate as the operational dashboard (WEB-OPS-04): users with the `platform:admin` realm role (effective `platform:admin` RoleBinding, including JWT-synced `platform:admin` realm role). The legacy Keycloak realm role `hypershell-admins` SHALL NOT grant access on its own.
 
-The SPA route module for `/dashboard/reliability` SHALL wrap `ReliabilityDashboardPage` in `RequireDashboardAdmin` with the same empty-state behavior as `/dashboard`.
+The SPA route module for `/dashboard/reliability` SHALL wrap `ReliabilityDashboardPage` in the shared route permission gate (WEB-AUTH-05) with the dashboard-operator access rule (WEB-OPS-04). The gate values are:
+
+- **Area:** the Reliability dashboard.
+- **Signed-out explanation:** the dashboard is available to platform administrators and dashboard viewers.
+- **No-role explanation:** the user doesn't have access to the Reliability dashboard; it is available to platform administrators and dashboard viewers; ask a platform administrator for the `dashboard:viewer` role.
+- **Next action:** a link to the operational dashboard (`/dashboard`).
 
 When OIDC is enabled, the BFF SHALL enforce the same role requirement for browser navigations to `/dashboard/reliability` and for `GET /api/metrics/api-reliability`, `GET /api/metrics/control-plane-reconciliation`, and `GET /api/metrics/oidc-client-sync`. Authenticated non-admins SHALL receive HTTP `403` on these metrics routes. Unauthenticated callers SHALL receive HTTP `401` or the standard BFF re-authentication response. When OIDC is disabled (no-auth dev mode), page and metrics routes SHALL remain open, matching operational dashboard behavior.
 
@@ -94,7 +99,8 @@ When OIDC is enabled, the BFF SHALL enforce the same role requirement for browse
 - GIVEN OIDC is enabled and the signed-in user has only `hypershell-users`
 - WHEN the user navigates to `/dashboard/reliability`
 - THEN the BFF SHALL redirect away from the reliability route
-- AND the SPA SHALL render the access-denied empty state if the route still mounts
+- AND if the SPA route still mounts, the gate SHALL show the No role state with a link to the operational dashboard (WEB-AUTH-05)
+- AND the console SHALL NOT request reliability metrics
 
 #### Scenario: REL-DASH-04.02 -- Platform admin can open the reliability dashboard
 
@@ -152,8 +158,8 @@ The navigation SHALL:
 - Be keyboard-accessible and expose an accessible name for the navigation region
 
 The navigation SHALL show only destinations available to the signed-in user.
-Access-denied states SHALL NOT show the secondary navigation as an alternate
-entry path.
+The route permission gate's states other than Allowed (WEB-AUTH-05) SHALL NOT
+show the secondary navigation as an alternate entry path.
 
 PatternFly Tabs SHALL NOT be used as the primary cross-dashboard switcher. Tabs remain appropriate inside a single page for local perspective changes; these are peer destinations with distinct routes.
 

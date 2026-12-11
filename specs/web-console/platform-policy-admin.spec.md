@@ -27,17 +27,34 @@ this spec defines the console surface over that behavior.
 The console SHALL show the platform policy administration entry point only to a user
 who holds `platform-policy:admin` or `platform:admin`; for every other user the
 navigation entry SHALL be hidden and a direct route to an admin policy view SHALL
-render the standard not-authorized state rather than policy data. Hiding the
+render the shared route permission gate (`web-console/architecture.spec.md`
+WEB-AUTH-05) rather than policy data. Hiding the
 navigation SHALL NOT be the authorization boundary: the API server remains the
 enforcement point (SEC-RBAC-30), and the console SHALL treat a `403` from a policy
 write as a denied operation, not an error to retry.
+
+Every route under `/admin/platform-policies` (the list, a policy's detail, new
+policy, and edit policy) SHALL use the gate with these values:
+
+- **Access rule:** the policy access check (`GET
+  /api/hypershell/ext/platform_policy_settings`) answers authorized. The check
+  runs only for a signed-in user, or in no-auth development mode. A denial is the
+  No role state. Any other failure of the check is the Access check failed state,
+  and Try again repeats the check.
+- **Area:** platform policies.
+- **Signed-out explanation:** platform policies are available to platform
+  administrators.
+- **No-role explanation:** the user doesn't have access to platform policies; ask
+  a platform administrator for the `platform-policy:admin` role.
+- **Next action:** a link to the gateway list.
 
 #### Scenario: WEB-PADM-01.01 -- Entry Hidden Without the Role
 
 - GIVEN a signed-in user without `platform-policy:admin` or `platform:admin`
 - WHEN the console renders the navigation
 - THEN the platform policy administration entry SHALL NOT appear
-- AND navigating directly to an admin policy route SHALL render the not-authorized state, not policy data
+- AND navigating directly to an admin policy route SHALL render the gate's No role state with a link to the gateway list, not policy data
+- AND the console SHALL NOT request policy data
 
 #### Scenario: WEB-PADM-01.02 -- Write Denial Surfaced as Denied
 
