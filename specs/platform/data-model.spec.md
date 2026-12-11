@@ -4129,11 +4129,11 @@ The gateway access facade is a gateway-scoped, enriched projection over the `rol
 | REST API | `hsctl` Command | Status |
 |---|---|---|
 | `GET /api/hypershell/ext/repositories` | `hsctl list repositories` | ✅ implemented |
-| `GET /api/hypershell/ext/repositories/{id}` | `hsctl get repository <id>` | ✅ implemented; the registration guidance of PLAT-DATA-45 is planned ([`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md), CLI-RVER-01) |
+| `GET /api/hypershell/ext/repositories/{id}` | `hsctl get repository <id>` | ✅ implemented, with the registration guidance of PLAT-DATA-45 ([`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md), CLI-RVER-01) |
 | `POST /api/hypershell/ext/repositories` | `hsctl create repository --name <n> --url <url> --provider <p> [--secret-source-id <s>] [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
 | `PATCH /api/hypershell/ext/repositories/{id}` | `hsctl update repository <id> --secret-source-id <s>` | 🔲 planned |
 | `DELETE /api/hypershell/ext/repositories/{id}` | `hsctl delete repository <id>` | 🔲 planned |
-| `POST /api/hypershell/ext/repositories/{id}/verify` | `hsctl verify repository <id>` | 🔲 planned ([`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md), CLI-RVER-02) |
+| `POST /api/hypershell/ext/repositories/{id}/verify` | `hsctl verify repository <id>` | ✅ implemented ([`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md), CLI-RVER-02) |
 
 The Extension kind resource commands above (including `hsctl list repositories`
 and `hsctl get repository <id>`, where `get` renders the read-only `status`) are

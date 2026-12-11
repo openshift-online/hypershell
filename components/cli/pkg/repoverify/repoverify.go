@@ -9,13 +9,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v4"
 
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
+	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/registrationguidance"
+	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
 // SignedInUsername returns the preferred_username claim of the stored access
@@ -163,17 +167,73 @@ func subjectRepository(request []byte, reason string) string {
 	return rest
 }
 
-// WriteCITrustAdvisory writes the advisory of CLI-RVER-03 to w when the CITrust
-// in body has a non-empty enforce_would_block. It writes nothing otherwise. The
-// advisory is not an error: no line starts with Error or Warning.
-func WriteCITrustAdvisory(w io.Writer, body []byte) error {
+// The values of a CITrust's enforce_would_block (PLAT-DATA-42).
+const (
+	BlockNotRegistered = "repository_not_registered"
+	BlockNotVerified   = "repository_not_verified"
+)
+
+// ModeLookup returns the verification_mode of the Repository with the ID, or
+// an error when it cannot read it.
+type ModeLookup func(id string) (string, error)
+
+// ConnectionModeLookup reads the verification_mode of a Repository with one
+// GET of the Repository.
+func ConnectionModeLookup(conn *connection.Connection) ModeLookup {
+	return func(id string) (string, error) {
+		resp, err := conn.Get(urls.RepositoryPath(url.PathEscape(id)), nil)
+		if err != nil {
+			return "", fmt.Errorf("can't read repository %s: %w", id, err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return "", fmt.Errorf("can't read repository %s: %w", id, err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("can't read repository %s: API returned %d", id, resp.StatusCode)
+		}
+		var repo struct {
+			VerificationMode string `json:"verification_mode"`
+		}
+		if err := json.Unmarshal(body, &repo); err != nil {
+			return "", fmt.Errorf("can't parse repository %s: %w", id, err)
+		}
+		return repo.VerificationMode, nil
+	}
+}
+
+// verifySteps are the steps for a trust whose Repository registration exists
+// and is not Verified: the trust itself needs no change. %[1]s is the ID.
+const verifySteps = "To verify the registration:\n" +
+	"  1. hsctl get repository %[1]s shows the registration file that a maintainer commits.\n" +
+	"  2. hsctl verify repository %[1]s requests the check.\n" +
+	"  3. The trust needs no change: once the registration is Verified, the CI token broker accepts it.\n"
+
+// WriteCITrustAdvisory writes the advisory of CLI-RVER-03 to w after a
+// successful write of the CITrust in body that has a non-empty
+// enforce_would_block. A CITrust carries enforce_would_block in both modes
+// (PLAT-DATA-42), so the mode decides the text:
+//
+//   - repository_not_registered: enforce refuses such a write, so the
+//     instance is in observe; the observe advisory.
+//   - repository_not_verified with a registered_repository_id: lookup reads
+//     the verification_mode of that Repository once. observe gives the observe
+//     advisory; enforce gives a note that the CI token broker refuses the trust
+//     until the registration is Verified; an error or an unknown mode gives a
+//     note that claims neither mode.
+//
+// It writes nothing for an empty enforce_would_block. Nothing it writes is an
+// error: no line starts with Error or Warning.
+func WriteCITrustAdvisory(w io.Writer, body []byte, lookup ModeLookup) error {
 	var trust struct {
 		Name    string `json:"name"`
 		Subject struct {
 			Repository  string `json:"repository"`
 			ProjectPath string `json:"project_path"`
 		} `json:"subject"`
-		EnforceWouldBlock []string `json:"enforce_would_block"`
+		RegisteredRepositoryID string   `json:"registered_repository_id"`
+		EnforceWouldBlock      []string `json:"enforce_would_block"`
 	}
 	if err := json.Unmarshal(body, &trust); err != nil || len(trust.EnforceWouldBlock) == 0 {
 		return nil
@@ -185,12 +245,51 @@ func WriteCITrustAdvisory(w io.Writer, body []byte) error {
 	if repository == "" {
 		repository = "the repository of its subject"
 	}
-	text := fmt.Sprintf("Advisory for CI trust %s: the rule that a CITrust needs a Verified Repository registration is not enforced on this instance. "+
-		"For %s, the mode enforce would block: %s. On an instance in the mode enforce, the write or the CI token broker would refuse this trust.\n%s\n",
-		registrationguidance.Plain(trust.Name), registrationguidance.Plain(repository),
-		registrationguidance.Plain(strings.Join(trust.EnforceWouldBlock, ", ")), registrationSteps)
+	name := registrationguidance.Plain(trust.Name)
+	repository = registrationguidance.Plain(repository)
+	blocks := registrationguidance.Plain(strings.Join(trust.EnforceWouldBlock, ", "))
+	registered := registrationguidance.Plain(trust.RegisteredRepositoryID)
+
+	mode := ""
+	switch {
+	case contains(trust.EnforceWouldBlock, BlockNotRegistered):
+		mode = registrationguidance.ModeObserve
+	case contains(trust.EnforceWouldBlock, BlockNotVerified) && trust.RegisteredRepositoryID != "" && lookup != nil:
+		if m, err := lookup(trust.RegisteredRepositoryID); err == nil {
+			mode = m
+		}
+	}
+
+	var text string
+	switch {
+	case mode == registrationguidance.ModeObserve:
+		text = fmt.Sprintf("Advisory for CI trust %s: the rule that a CITrust needs a Verified Repository registration is not enforced on this instance. "+
+			"For %s, the mode enforce would block: %s. On an instance in the mode enforce, the write or the CI token broker would refuse this trust.\n%s\n",
+			name, repository, blocks, registrationSteps)
+	case mode == registrationguidance.ModeEnforce && registered != "":
+		text = fmt.Sprintf("Note for CI trust %s: the Repository registration %s of %s is not Verified (%s). "+
+			"This instance is in the mode enforce, so the CI token broker refuses this trust until the Repository registration is Verified.\n",
+			name, registered, repository, blocks) + fmt.Sprintf(verifySteps, registered)
+	case registered != "":
+		text = fmt.Sprintf("Note for CI trust %s: the Repository registration %s of %s is not Verified (%s). "+
+			"On an instance in the mode enforce, the CI token broker refuses this trust until the Repository registration is Verified.\n",
+			name, registered, repository, blocks) + fmt.Sprintf(verifySteps, registered)
+	default:
+		text = fmt.Sprintf("Note for CI trust %s: for %s, the mode enforce blocks: %s. "+
+			"On an instance in the mode enforce, the CI token broker refuses this trust until %s has a Verified Repository registration.\n%s\n",
+			name, repository, blocks, repository, registrationSteps)
+	}
 	if _, err := io.WriteString(w, text); err != nil {
 		return fmt.Errorf("can't write the CI trust advisory: %w", err)
 	}
 	return nil
+}
+
+func contains(values []string, want string) bool {
+	for _, v := range values {
+		if v == want {
+			return true
+		}
+	}
+	return false
 }

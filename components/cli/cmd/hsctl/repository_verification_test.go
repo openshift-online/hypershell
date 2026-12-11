@@ -815,3 +815,108 @@ func TestVerifyRepositoryIsNotLocalOnly(t *testing.T) {
 		}
 	}
 }
+
+const notVerifiedTrust = `{"kind":"CITrust","id":"t1","name":"app-ci","ci_provider_id":"p1","gateway_id":"g1","role":"openshell-user",` +
+	`"subject":{"repository":"acme/app"},"registered_repository_id":"r1","repository_registration":"repository_not_verified",` +
+	`"enforce_would_block":["repository_not_verified"]}`
+
+// A CITrust carries enforce_would_block in both modes. For
+// repository_not_verified hsctl reads the mode of the linked Repository once:
+// observe gives the observe advisory, enforce a note that the broker refuses the
+// trust until the registration is Verified, and a failed read a note that claims
+// no mode. None of them is an error, and the command exits 0.
+// Verifies: CLI-RVER-03, CLI-RVER-03.02, PLAT-DATA-42
+func TestCITrustNotVerifiedAdvisoryFollowsTheMode(t *testing.T) {
+	pending := func(mode string) func(http.ResponseWriter) {
+		return respondJSON(http.StatusOK, `{"id":"r1","name":"app","verification_state":"Pending","verification_mode":"`+mode+`"}`)
+	}
+	for _, tc := range []struct {
+		name     string
+		get      func(http.ResponseWriter)
+		want     []string
+		notWant  []string
+		manifest bool
+	}{
+		{name: "observe", get: pending("observe"),
+			want: []string{"Advisory for CI trust app-ci", "not enforced on this instance", "repository_not_verified", "would refuse this trust"}},
+		{name: "enforce", get: pending("enforce"),
+			want:    []string{"Note for CI trust app-ci", "registration r1 of acme/app is not Verified", "This instance is in the mode enforce", "the CI token broker refuses this trust until the Repository registration is Verified", "hsctl get repository r1", "hsctl verify repository r1"},
+			notWant: []string{"not enforced"}},
+		{name: "get fails", get: respondJSON(http.StatusInternalServerError, `{"code":"HYPERSHELL-500","reason":"boom"}`),
+			want:    []string{"Note for CI trust app-ci", "On an instance in the mode enforce, the CI token broker refuses this trust until the Repository registration is Verified", "hsctl verify repository r1"},
+			notWant: []string{"not enforced", "This instance is in the mode enforce"}},
+		{name: "unknown mode", get: pending(""),
+			want:    []string{"On an instance in the mode enforce, the CI token broker refuses this trust"},
+			notWant: []string{"not enforced", "This instance is in the mode enforce"}},
+		{name: "enforce apply", get: pending("enforce"), manifest: true,
+			want:    []string{"This instance is in the mode enforce", "hsctl verify repository r1"},
+			notWant: []string{"not enforced"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests, mu := repoServer(t, "user-a", map[string]func(http.ResponseWriter){
+				"GET /api/hypershell/ext/ci_trusts":       respondJSON(http.StatusOK, `{"kind":"CITrustList","page":1,"size":0,"total":0,"items":[]}`),
+				"POST /api/hypershell/ext/ci_trusts":      respondJSON(http.StatusCreated, notVerifiedTrust),
+				"GET /api/hypershell/ext/repositories/r1": tc.get,
+			})
+			argv := []string{"create", "ciTrust", "--ci-provider-id", "p1", "--gateway-id", "g1", "--role", "openshell-user", "--repository", "acme/app"}
+			if tc.manifest {
+				path := writeFile(t, t.TempDir(), "trust.yaml", "apiVersion: hypershell.redhat.io/v1\nkind: CITrust\nmetadata:\n  name: app-ci\n"+
+					"spec:\n  ci_provider_id: p1\n  gateway_id: g1\n  role: openshell-user\n  subject:\n    repository: acme/app\n")
+				argv = []string{"apply", "-f", path}
+			}
+			stdout, stderr, err := runCaptured(t, argv...)
+			if err != nil {
+				t.Fatalf("%v: %v\n%s", argv, err, stderr)
+			}
+			if !tc.manifest {
+				if doc, _ := oneJSONDocument(t, stdout).(map[string]interface{}); doc["id"] != "t1" {
+					t.Errorf("stdout is not the trust: %s", stdout)
+				}
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr does not contain %q:\n%s", want, stderr)
+				}
+			}
+			for _, notWant := range tc.notWant {
+				if strings.Contains(stderr, notWant) {
+					t.Errorf("stderr contains %q:\n%s", notWant, stderr)
+				}
+			}
+			for _, line := range strings.Split(stderr, "\n") {
+				if strings.HasPrefix(line, "Error") || strings.HasPrefix(line, "Warning") {
+					t.Errorf("line reads as an error: %q", line)
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			gets := 0
+			for _, r := range *requests {
+				if r.method == http.MethodGet && r.path == "/api/hypershell/ext/repositories/r1" {
+					gets++
+				}
+			}
+			if gets != 1 {
+				t.Errorf("hsctl read the repository %d times, want once", gets)
+			}
+		})
+	}
+}
+
+// A trust with repository_not_registered was written, so the instance is in
+// observe: hsctl writes the observe advisory without reading a Repository.
+// Verifies: CLI-RVER-03.02, PLAT-DATA-42
+func TestCITrustNotRegisteredAdvisoryReadsNoRepository(t *testing.T) {
+	requests, mu := repoServer(t, "user-a", map[string]func(http.ResponseWriter){
+		"POST /api/hypershell/ext/ci_trusts": respondJSON(http.StatusCreated, observeTrust),
+	})
+	_, stderr, err := runCaptured(t, "create", "ciTrust", "--ci-provider-id", "p1", "--gateway-id", "g1", "--role", "openshell-user", "--repository", "acme/app")
+	if err != nil || !strings.Contains(stderr, "not enforced on this instance") {
+		t.Fatalf("err = %v, stderr:\n%s", err, stderr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*requests) != 1 {
+		t.Errorf("requests = %+v, want only the POST", *requests)
+	}
+}

@@ -134,5 +134,5 @@ func run(cmd *cobra.Command, argv []string) error {
 	}
 	// In the mode observe the write succeeds; the advisory says what enforce
 	// would block, and is not an error (CLI-RVER-03).
-	return repoverify.WriteCITrustAdvisory(cmd.ErrOrStderr(), respBody)
+	return repoverify.WriteCITrustAdvisory(cmd.ErrOrStderr(), respBody, repoverify.ConnectionModeLookup(conn))
 }
