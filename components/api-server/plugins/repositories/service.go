@@ -222,7 +222,7 @@ func (s *sqlRepositoryService) Create(ctx context.Context, repository *Repositor
 	repository.ForgeRepositoryID, repository.ForgeOwnerID = "", ""
 	repository.ForgeFullName, repository.ForgeDefaultBranch = "", ""
 	repository.VerifiedAt, repository.VerifiedCommitSha = nil, ""
-	repository.PullRequestNumber, repository.PullRequestUrl = nil, nil
+	clearPullRequest(repository)
 	repository.VerificationRequestedAt = nil
 	repository.Status = nil
 

@@ -149,4 +149,5 @@ func init() {
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositorySelector())
 	db.RegisterMigration(migrationAddStatusMessage())
+	db.RegisterMigration(migrationAddSourceCommit())
 }

@@ -71,6 +71,8 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 		// Import ownership is set server-side from trusted metadata; a client-supplied
 		// repository_id is ignored so ownership cannot be forged (SEC-RBAC-26).
 		RepositoryID: pkgrbac.ImportOwnershipMark(ctx),
+		// PLAT-DATA-11 source commit, from the import metadata only.
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil),
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {
@@ -93,6 +95,10 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryID); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write (the CITrust reconciler's status
+	// write-back, a human PATCH) keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
 	if pkgrbac.ImportRepositoryIDFromContext(ctx) != "" {
 		// Declarative import is DESIRED STATE: the mutable subject predicate and role
 		// are REPLACED wholesale with the manifest's values, so a subject field the

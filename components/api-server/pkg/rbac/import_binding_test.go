@@ -14,14 +14,23 @@ type fakeImportResolver struct {
 	known map[string]bool
 	// notAllowed lists the known Repositories whose import_allowed is false.
 	notAllowed map[string]bool
-	err        error
+	// verified maps a known Repository whose import_source is verified_commit
+	// to its verified_commit_sha. Any other allowed Repository is legacy.
+	verified map[string]string
+	err      error
 }
 
-func (f fakeImportResolver) RepositoryImportAllowed(_ context.Context, id string) (bool, error) {
+func (f fakeImportResolver) RepositoryImport(_ context.Context, id string) (RepositoryImportState, error) {
 	if f.err != nil {
-		return false, f.err
+		return RepositoryImportState{}, f.err
 	}
-	return f.known[id] && !f.notAllowed[id], nil
+	if !f.known[id] || f.notAllowed[id] {
+		return RepositoryImportState{Source: ImportSourceNone}, nil
+	}
+	if sha, ok := f.verified[id]; ok {
+		return RepositoryImportState{Source: ImportSourceVerifiedCommit, VerifiedCommitSHA: sha}, nil
+	}
+	return RepositoryImportState{Source: ImportSourceLegacy}, nil
 }
 
 func (f fakeImportResolver) RepositoryExists(_ context.Context, id string) (bool, error) {

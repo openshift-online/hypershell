@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -37,10 +39,38 @@ type Observation struct {
 	ForgeDefaultBranch string
 	CommitSha          string
 	// RegistrationFile is nil when the file does not exist at CommitSha.
-	RegistrationFile  []byte
-	PullRequestNumber int64
-	PullRequestURL    string
+	RegistrationFile []byte
+	// PullRequestSearch is PullRequestSearchDone or PullRequestSearchSkipped.
+	PullRequestSearch string
+	// PullRequestCandidates are the open pull requests that the search found;
+	// only when PullRequestSearch is PullRequestSearchDone.
+	PullRequestCandidates []PullRequestCandidate
 }
+
+// PullRequestCandidate is one open pull request of a report (PLAT-DATA-40,
+// "Request"). It is for display only and never changes the state.
+type PullRequestCandidate struct {
+	Number        int64
+	Title         string
+	Author        string
+	HeadCommitSha string
+	// RegistrationFile is the raw registration file at HeadCommitSha. It never
+	// enters an event, a log, a metric label, or a trace attribute.
+	RegistrationFile []byte
+}
+
+// Values of pull_request_search (PLAT-DATA-40, "Request").
+const (
+	PullRequestSearchDone    = "DONE"
+	PullRequestSearchSkipped = "SKIPPED"
+)
+
+// Limits of the pull request candidates of a report (PLAT-DATA-40, "Request"
+// and "Pull request detection").
+const (
+	MaxPullRequestCandidates = 5
+	maxPullRequestTitleChars = 256
+)
 
 // Reasons of a refused report (PLAT-DATA-40, "Outcome").
 const (
@@ -49,9 +79,12 @@ const (
 )
 
 var (
-	commitSHAPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	forgeIDPattern     = regexp.MustCompile(`^[0-9]{1,20}$`)
-	pullRequestPattern = regexp.MustCompile(`^https://github\.com/[^/\s]+/[^/\s]+/pull/([0-9]+)$`)
+	commitSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	forgeIDPattern   = regexp.MustCompile(`^[0-9]{1,20}$`)
+	// A forge login: 1 to 64 ASCII letters, digits, '-', '[', and ']' (the
+	// brackets allow a bot login such as dependabot[bot]).
+	pullRequestAuthorPattern = regexp.MustCompile(`^[A-Za-z0-9\-\[\]]{1,64}$`)
+	candidateHeadPattern     = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 )
 
 // Validate is step 1 of PLAT-DATA-40: a request that breaks the request table
@@ -75,13 +108,82 @@ func (o *Observation) Validate() error {
 	if len(o.RegistrationFile) > MaxRegistrationFileBytes {
 		return status.Error(codes.InvalidArgument, "registration_file is larger than 64 KiB")
 	}
-	if o.PullRequestNumber != 0 || o.PullRequestURL != "" {
-		m := pullRequestPattern.FindStringSubmatch(o.PullRequestURL)
-		if o.PullRequestNumber <= 0 || m == nil || m[1] != strconv.FormatInt(o.PullRequestNumber, 10) {
-			return status.Error(codes.InvalidArgument, "pull_request must have a positive number and the url https://github.com/<owner>/<name>/pull/<number>")
+	switch o.PullRequestSearch {
+	case PullRequestSearchDone:
+	case PullRequestSearchSkipped:
+		if len(o.PullRequestCandidates) > 0 {
+			return status.Error(codes.InvalidArgument, "pull_request_candidates are allowed only when pull_request_search is DONE")
 		}
+	default:
+		return status.Error(codes.InvalidArgument, "pull_request_search must be DONE or SKIPPED")
+	}
+	if len(o.PullRequestCandidates) > MaxPullRequestCandidates {
+		return status.Errorf(codes.InvalidArgument, "pull_request_candidates must have at most %d items", MaxPullRequestCandidates)
 	}
 	return nil
+}
+
+// valid reports whether the candidate meets the request table (PLAT-DATA-40,
+// "Request"). A candidate that breaks it is ignored and the rest of the report
+// applies ("Pull request detection"), so one bad pull request cannot block a
+// verification.
+func (c *PullRequestCandidate) valid() bool {
+	if c.Number <= 0 || !candidateHeadPattern.MatchString(c.HeadCommitSha) {
+		return false
+	}
+	if len(c.RegistrationFile) > MaxRegistrationFileBytes {
+		return false
+	}
+	if !pullRequestAuthorPattern.MatchString(c.Author) {
+		return false
+	}
+	if !utf8.ValidString(c.Title) || utf8.RuneCountInString(c.Title) > maxPullRequestTitleChars {
+		return false
+	}
+	for _, r := range c.Title {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// qualifies reports whether the candidate shows on the registration
+// (PLAT-DATA-40, "Pull request detection"): its registration file is a valid
+// file with an entry for the recorded forge_repository_id and the challenge.
+// The instance and the owners are not checked for display.
+func (c *PullRequestCandidate) qualifies(forgeRepositoryID, challenge string) bool {
+	if forgeRepositoryID == "" || c.RegistrationFile == nil {
+		return false
+	}
+	file, err := repoverify.ParseRegistrationFile(c.RegistrationFile)
+	if err != nil {
+		return false
+	}
+	return file.HasEntryFor(forgeRepositoryID, challenge)
+}
+
+// shownPullRequest is the pull request that a report shows: the valid,
+// qualifying candidate with the lowest number, or nil.
+func shownPullRequest(o *Observation, forgeRepositoryID, challenge string) *PullRequestCandidate {
+	var shown *PullRequestCandidate
+	for i := range o.PullRequestCandidates {
+		c := &o.PullRequestCandidates[i]
+		if shown != nil && c.Number >= shown.Number {
+			continue
+		}
+		if c.valid() && c.qualifies(forgeRepositoryID, challenge) {
+			shown = c
+		}
+	}
+	return shown
+}
+
+// pullRequestURL is the link of a shown pull request. The API server builds it
+// from forge_full_name and the number; it takes no URL, host, or path from the
+// pull request.
+func pullRequestURL(forgeFullName string, number int64) string {
+	return "https://github.com/" + forgeFullName + "/pull/" + strconv.FormatInt(number, 10)
 }
 
 // ownerChecker decides which owners of a matching entry are valid
@@ -235,16 +337,38 @@ func applyDecision(current *Repository, others []*Repository, o *Observation, d 
 			next.VerifiedAt = &t
 		}
 	}
-	if to != repoverify.StateVerified && o.PullRequestNumber > 0 {
-		n, u := o.PullRequestNumber, o.PullRequestURL
-		next.PullRequestNumber, next.PullRequestUrl = &n, &u
-	} else {
-		next.PullRequestNumber, next.PullRequestUrl = nil, nil
-	}
+	setPullRequest(&next, o, to)
 	if sameVerification(current, &next) {
 		return nil, nil
 	}
 	return &next, nil
+}
+
+// setPullRequest sets the pull_request of next after the transition to the
+// state to (PLAT-DATA-40, "Pull request detection"). A pull request never
+// changes the state, the reason, the owners, or verified_commit_sha.
+func setPullRequest(next *Repository, o *Observation, to string) {
+	switch {
+	case to == repoverify.StateVerified || o.Result != ResultFound:
+		clearPullRequest(next)
+	case o.PullRequestSearch == PullRequestSearchSkipped:
+		// Keep the stored pull_request.
+	default:
+		// The recorded identity after this report: a report with another
+		// forge_repository_id is refused before this point.
+		shown := shownPullRequest(o, next.ForgeRepositoryID, next.Challenge)
+		if shown == nil {
+			clearPullRequest(next)
+			return
+		}
+		number, title, author := shown.Number, shown.Title, shown.Author
+		url := pullRequestURL(o.ForgeFullName, number)
+		next.PullRequestNumber, next.PullRequestTitle, next.PullRequestAuthor, next.PullRequestUrl = &number, &title, &author, &url
+	}
+}
+
+func clearPullRequest(r *Repository) {
+	r.PullRequestNumber, r.PullRequestTitle, r.PullRequestAuthor, r.PullRequestUrl = nil, nil, nil, nil
 }
 
 // sameVerification reports whether a and b have the same verification fields.
@@ -259,6 +383,8 @@ func sameVerification(a, b *Repository) bool {
 		timeEqual(a.VerifiedAt, b.VerifiedAt) &&
 		a.VerifiedCommitSha == b.VerifiedCommitSha &&
 		int64Equal(a.PullRequestNumber, b.PullRequestNumber) &&
+		stringEqual(a.PullRequestTitle, b.PullRequestTitle) &&
+		stringEqual(a.PullRequestAuthor, b.PullRequestAuthor) &&
 		stringEqual(a.PullRequestUrl, b.PullRequestUrl)
 }
 

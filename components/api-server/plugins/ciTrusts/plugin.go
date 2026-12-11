@@ -89,4 +89,5 @@ func init() {
 	db.RegisterMigration(migrationAddRepositoryOwnership())
 	db.RegisterMigration(migrationAddSubjectWorkflowRef())
 	db.RegisterMigration(migrationAddRegisteredRepository())
+	db.RegisterMigration(migrationAddSourceCommit())
 }

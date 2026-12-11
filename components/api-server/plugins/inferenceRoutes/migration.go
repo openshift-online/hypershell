@@ -78,3 +78,26 @@ func migrationAddName() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSourceCommit adds the nullable source_commit_sha column (PLAT-DATA-11,
+// "Source commit"): the 40-hex commit from which the declarative .hypershell import
+// last created or changed the resource. It is NULL for a resource created directly
+// through the REST API or hsctl apply, and for a legacy import that carried no
+// commit. Raw ALTER TABLE is used instead of AutoMigrate, as for repository_id.
+func migrationAddSourceCommit() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121112000004",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE inference_routes
+					ADD COLUMN IF NOT EXISTS source_commit_sha text
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE inference_routes
+					DROP COLUMN IF EXISTS source_commit_sha
+			`).Error
+		},
+	}
+}

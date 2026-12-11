@@ -694,12 +694,12 @@ func (w *grpcImportWriter) ListCIProviders(ctx context.Context) ([]*pb.CIProvide
 }
 
 func (w *grpcImportWriter) CreatePlatformServiceAccount(ctx context.Context, repoID string, req *pb.CreatePlatformServiceAccountRequest) error {
-	_, err := w.psas.CreatePlatformServiceAccount(withOwnership(ctx, repoID), req)
+	_, err := w.psas.CreatePlatformServiceAccount(withImportWrite(ctx, repoID), req)
 	return err
 }
 
 func (w *grpcImportWriter) UpdatePlatformServiceAccount(ctx context.Context, repoID string, req *pb.UpdatePlatformServiceAccountRequest) error {
-	_, err := w.psas.UpdatePlatformServiceAccount(withOwnership(ctx, repoID), req)
+	_, err := w.psas.UpdatePlatformServiceAccount(withImportWrite(ctx, repoID), req)
 	return err
 }
 

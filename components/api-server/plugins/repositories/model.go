@@ -32,6 +32,8 @@ type Repository struct {
 	VerifiedCommitSha       string     `json:"verified_commit_sha"`
 	PullRequestNumber       *int64     `json:"-"`
 	PullRequestUrl          *string    `json:"-"`
+	PullRequestTitle        *string    `json:"-"`
+	PullRequestAuthor       *string    `json:"-"`
 	VerificationRequestedAt *time.Time `json:"verification_requested_at"`
 }
 
