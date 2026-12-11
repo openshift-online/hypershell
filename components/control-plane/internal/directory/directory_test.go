@@ -272,3 +272,141 @@ func TestSearch_ReturnsEachUserAtMostOnce(t *testing.T) {
 		t.Fatalf("Search(dana) = %v, want one candidate", got)
 	}
 }
+
+// GTW-ACC-09.06: a refresh of a stable realm, or of one that only gained
+// users, reads the realm once.
+func TestRefresh_StableRealmReadsOncePerRefresh(t *testing.T) {
+	withNew := append(append([]keycloak.RealmUser(nil), danaAndDale...), keycloak.RealmUser{Username: "dina", Subject: "sub-dina"})
+	lister := &scriptedLister{results: []listResult{{users: danaAndDale}, {users: danaAndDale}, {users: withNew}}}
+	p := NewProjection(lister, 0)
+	for range 3 {
+		p.refreshOnce(context.Background())
+	}
+	if got := lister.callCount(); got != 3 {
+		t.Fatalf("ListRealmUsers calls = %d, want 3 (one per refresh)", got)
+	}
+	if _, ok := p.Resolve("dina"); !ok {
+		t.Fatal("the new user was not published")
+	}
+}
+
+// GTW-ACC-09.03: a listing that lacks a user of the previous snapshot is read
+// again; a user missing from both reads was deleted and leaves the directory.
+func TestRefresh_DeletedUserIsConfirmedByASecondRead(t *testing.T) {
+	lister := &scriptedLister{results: []listResult{{users: danaAndDale}, {users: danaAndDale[:1]}, {users: danaAndDale[:1]}}}
+	p := NewProjection(lister, 0)
+	p.refreshOnce(context.Background())
+	p.refreshOnce(context.Background())
+	if got := lister.callCount(); got != 3 {
+		t.Fatalf("ListRealmUsers calls = %d, want 3 (one read, then a listing without dale read again)", got)
+	}
+	if _, ok := p.Resolve("dale"); ok {
+		t.Fatal("dale, missing from both reads, is still in the directory")
+	}
+	if _, ok := p.Resolve("dana"); !ok {
+		t.Fatal("dana dropped out of the directory")
+	}
+}
+
+// GTW-ACC-09.03: a listing that a realm change made skip an existing user is
+// not published. Its re-read holds the user, the reads disagree, and the
+// cycle reads the realm again; dale never leaves the directory.
+func TestRefresh_HiddenUserDoesNotLeaveTheDirectory(t *testing.T) {
+	noRetryDelay(t)
+	lister := &scriptedLister{results: []listResult{
+		{users: danaAndDale},
+		{users: danaAndDale[:1]}, // a realm change hid dale from this read
+		{users: danaAndDale},     // the re-read holds dale: the reads disagree
+		{users: danaAndDale},     // the next read of the cycle
+	}}
+	p := NewProjection(lister, 0)
+	p.refreshOnce(context.Background())
+	p.refreshOnce(context.Background())
+	if got := lister.callCount(); got != 4 {
+		t.Fatalf("ListRealmUsers calls = %d, want 4", got)
+	}
+	if got := searchUsernames(p, "dale"); len(got) != 1 {
+		t.Fatalf("Search(dale) = %v, want exactly [dale]", got)
+	}
+}
+
+// timedLister records when each ListRealmUsers call starts and ends.
+type timedLister struct {
+	mu     sync.Mutex
+	result func(call int) listResult
+	sleep  time.Duration
+	starts []time.Time
+	ends   []time.Time
+}
+
+func (l *timedLister) ListRealmUsers(context.Context) ([]keycloak.RealmUser, error) {
+	l.mu.Lock()
+	call := len(l.starts)
+	l.starts = append(l.starts, time.Now())
+	l.mu.Unlock()
+	time.Sleep(l.sleep)
+	r := l.result(call)
+	l.mu.Lock()
+	l.ends = append(l.ends, time.Now())
+	l.mu.Unlock()
+	return r.users, r.err
+}
+
+func (l *timedLister) times() ([]time.Time, []time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]time.Time(nil), l.starts...), append([]time.Time(nil), l.ends...)
+}
+
+// GTW-ACC-09.06: the reads of one cycle back off, each delay longer than the
+// one before.
+func TestRefresh_InconsistentReadsBackOff(t *testing.T) {
+	old := inconsistentRetryDelay
+	inconsistentRetryDelay = 20 * time.Millisecond
+	t.Cleanup(func() { inconsistentRetryDelay = old })
+	lister := &timedLister{result: func(int) listResult { return listResult{err: errChanged} }}
+	p := NewProjection(lister, 0)
+	p.refreshOnce(context.Background())
+
+	starts, ends := lister.times()
+	if len(starts) != refreshAttempts {
+		t.Fatalf("ListRealmUsers calls = %d, want %d", len(starts), refreshAttempts)
+	}
+	for i := 1; i < len(starts); i++ {
+		want := inconsistentRetryDelay << (i - 1)
+		if gap := starts[i].Sub(ends[i-1]); gap < want {
+			t.Fatalf("delay before read %d = %v, want at least %v", i+1, gap, want)
+		}
+	}
+}
+
+// GTW-ACC-09.06: a refresh cycle starts no sooner than the configured interval
+// after the previous cycle ended, even when a cycle is slow.
+func TestRun_CyclesNeverStartSoonerThanTheInterval(t *testing.T) {
+	const interval = 40 * time.Millisecond
+	lister := &timedLister{sleep: 60 * time.Millisecond, result: func(int) listResult { return listResult{users: danaAndDale} }}
+	p := NewProjection(lister, interval)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = p.Run(ctx); close(done) }()
+	deadline := time.After(5 * time.Second)
+	for {
+		if starts, _ := lister.times(); len(starts) >= 4 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("Run did not refresh 4 times")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	cancel()
+	<-done
+
+	starts, ends := lister.times()
+	for i := 1; i < len(ends); i++ {
+		if gap := starts[i].Sub(ends[i-1]); gap < interval {
+			t.Fatalf("cycle %d started %v after the previous one ended, want at least %v", i+1, gap, interval)
+		}
+	}
+}

@@ -1124,6 +1124,9 @@ type changingRealm struct {
 	users     []keycloakUser
 	requests  int
 	onRequest func(n int, users []keycloakUser) []keycloakUser
+	// extraCount adds users the count includes but the listing leaves out
+	// (Keycloak service-account users).
+	extraCount int
 }
 
 func (r *changingRealm) server(t *testing.T) *httptest.Server {
@@ -1134,7 +1137,7 @@ func (r *changingRealm) server(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users/count", testRealm), func(w http.ResponseWriter, _ *http.Request) {
 		users := r.next()
-		_, _ = fmt.Fprintf(w, "%d", len(users))
+		_, _ = fmt.Fprintf(w, "%d", len(users)+r.extraCount)
 	})
 	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users", testRealm), func(w http.ResponseWriter, req *http.Request) {
 		users := r.next()
@@ -1220,15 +1223,20 @@ func TestListRealmUsers_CreateAndDeleteWithSameCountIsInconsistent(t *testing.T)
 }
 
 // TestListRealmUsers_DuplicateUserIsInconsistent covers a listing that would
-// hold a user twice: a user created before the read offset between page reads
-// pushes the last user of page 1 onto page 2.
+// hold a user twice although the anchor and the count still match: between the
+// page reads user050 (already read on page 1) is renamed so it sorts last, a
+// new user sorted first keeps the anchor in place, and user149 is deleted.
+// Page 2 then lists user050 again.
 func TestListRealmUsers_DuplicateUserIsInconsistent(t *testing.T) {
 	realm := &changingRealm{
 		users: numberedRealmUsers(150),
 		onRequest: func(n int, users []keycloakUser) []keycloakUser {
-			switch n {
-			case 3: // a user sorted first appears, and an unrelated one later goes away
-				return append([]keycloakUser{{ID: "sub-aa", Username: "aa-new"}}, users[:len(users)-1]...)
+			if n == 3 { // after count (1) and page 1 (2), before page 2
+				renamed := users[50]
+				renamed.Username = "zzz-renamed"
+				next := append([]keycloakUser{{ID: "sub-aa", Username: "aa-new"}}, users[:50]...)
+				next = append(next, users[51:149]...)
+				return append(next, renamed)
 			}
 			return users
 		},
@@ -1268,30 +1276,190 @@ func TestListRealmUsers_StableShortListingIsAccepted(t *testing.T) {
 	}
 }
 
-// TestListRealmUsers_ChangeDuringSecondListingIsInconsistent covers a first
-// listing that is complete and a second listing that skips an existing user:
-// one user is deleted before the read offset and another created after it
-// between the two pages of the second listing, so the count is unchanged. The
-// listings differ and the listing is reported inconsistent.
-func TestListRealmUsers_ChangeDuringSecondListingIsInconsistent(t *testing.T) {
+// TestListRealmUsers_GrowthAfterTheCountIsInconsistent covers a realm that
+// grows between the count and the page reads. A user created after the anchor
+// pushes an existing user past the count, so the listing reaches the count
+// without that user. The count read after the listing has changed, and the
+// listing is rejected instead of published without the pushed-out user. This
+// holds for a single-page realm and for the last page of a multi-page realm.
+func TestListRealmUsers_GrowthAfterTheCountIsInconsistent(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		users  int
+		before int // the request before which the user is created
+	}{
+		{name: "single page", users: 3, before: 2},
+		{name: "last of several pages", users: 150, before: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			realm := &changingRealm{
+				users: numberedRealmUsers(tc.users),
+				onRequest: func(n int, users []keycloakUser) []keycloakUser {
+					if n == tc.before {
+						return append(append([]keycloakUser(nil), users[:len(users)-1]...), keycloakUser{ID: "sub-new", Username: "user000a"}, users[len(users)-1])
+					}
+					return users
+				},
+			}
+			_, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+			if !errors.Is(err, ErrInconsistentListing) {
+				t.Fatalf("ListRealmUsers error = %v, want ErrInconsistentListing", err)
+			}
+			if !strings.Contains(err.Error(), "count went from") {
+				t.Fatalf("ListRealmUsers error = %v, want the count change named", err)
+			}
+		})
+	}
+}
+
+// TestListRealmUsers_DeleteAfterTheAnchorIsConsistent covers a realm change
+// that cannot hide an existing user: a user that sorts after page 1 is deleted
+// between the page reads. The anchor still matches, the last page comes back
+// short (the end of the realm), every other user is listed exactly once, and
+// the listing is published on the first read without a second count.
+func TestListRealmUsers_DeleteAfterTheAnchorIsConsistent(t *testing.T) {
 	realm := &changingRealm{
 		users: numberedRealmUsers(150),
 		onRequest: func(n int, users []keycloakUser) []keycloakUser {
-			// 1 count, 2-3 first listing, 4 count, 5 second listing page 1,
-			// 6 second listing page 2.
-			if n == 6 {
-				next := append([]keycloakUser(nil), users[1:]...)
-				return append(next, keycloakUser{ID: "sub-zz", Username: "zz-new"})
+			if n == 3 {
+				return append(append([]keycloakUser(nil), users[:120]...), users[121:]...)
 			}
 			return users
 		},
 	}
-	_, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
-	if !errors.Is(err, ErrInconsistentListing) {
-		t.Fatalf("ListRealmUsers error = %v, want ErrInconsistentListing", err)
+	got, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if err != nil {
+		t.Fatalf("ListRealmUsers: %v", err)
 	}
-	if realm.requests < 6 {
-		t.Fatalf("served %d requests, want the change inside the second listing", realm.requests)
+	if len(got) != 149 {
+		t.Fatalf("got %d users, want 149", len(got))
+	}
+	for _, u := range got {
+		if u.Username == "user120" {
+			t.Fatal("the deleted user was listed")
+		}
+	}
+}
+
+// requestLog records the admin requests a fake Keycloak served, without the
+// token request.
+type requestLog struct {
+	mu       sync.Mutex
+	requests []string
+}
+
+func (l *requestLog) add(r *http.Request) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.requests = append(l.requests, r.URL.RequestURI())
+}
+
+func (l *requestLog) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.requests...)
+}
+
+// TestListRealmUsers_ReadsTheCountAndTheListingOnce measures the Keycloak
+// admin requests of one refresh of a stable realm (GTW-ACC-09.06): one count,
+// one request per page, and a second count only when the listing reached the
+// count. Pages never reach past the count (the anchor is the one extra user a
+// page after the first reads) and ask for the brief representation.
+func TestListRealmUsers_ReadsTheCountAndTheListingOnce(t *testing.T) {
+	path := fmt.Sprintf("/admin/realms/%s/users", testRealm)
+	for _, tc := range []struct {
+		name  string
+		users int
+		count int // the realm user count, when it differs from users
+		want  []string
+	}{
+		{name: "single page", users: 3, want: []string{
+			path + "/count",
+			path + "?briefRepresentation=true&first=0&max=3",
+			path + "/count",
+		}},
+		{name: "count includes users the listing leaves out", users: 3, count: 5, want: []string{
+			path + "/count",
+			path + "?briefRepresentation=true&first=0&max=5",
+		}},
+		{name: "several pages", users: 250, want: []string{
+			path + "/count",
+			path + "?briefRepresentation=true&first=0&max=100",
+			path + "?briefRepresentation=true&first=99&max=101",
+			path + "?briefRepresentation=true&first=199&max=51",
+			path + "/count",
+		}},
+		{name: "exact pages", users: 200, want: []string{
+			path + "/count",
+			path + "?briefRepresentation=true&first=0&max=100",
+			path + "?briefRepresentation=true&first=99&max=101",
+			path + "/count",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := &requestLog{}
+			realm := &changingRealm{users: numberedRealmUsers(tc.users), extraCount: max(tc.count-tc.users, 0)}
+			srv := realm.server(t)
+			logged := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/admin/") {
+					log.add(r)
+				}
+				proxy, err := http.NewRequestWithContext(r.Context(), r.Method, srv.URL+r.URL.RequestURI(), r.Body)
+				if err != nil {
+					t.Errorf("proxy request: %v", err)
+					return
+				}
+				resp, err := srv.Client().Do(proxy)
+				if err != nil {
+					t.Errorf("proxy: %v", err)
+					return
+				}
+				defer resp.Body.Close()
+				_, _ = io.Copy(w, resp.Body)
+			}))
+			t.Cleanup(logged.Close)
+
+			got, err := NewClient(logged.URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+			if err != nil {
+				t.Fatalf("ListRealmUsers: %v", err)
+			}
+			if len(got) != tc.users {
+				t.Fatalf("got %d users, want %d", len(got), tc.users)
+			}
+			if requests := log.all(); strings.Join(requests, "\n") != strings.Join(tc.want, "\n") {
+				t.Fatalf("admin requests = %q, want %q", requests, tc.want)
+			}
+		})
+	}
+}
+
+// TestListRealmUsers_ShortListingAcrossPagesIsAccepted covers a multi-page
+// realm whose count includes users the listing leaves out (Keycloak
+// service-account users): the listing ends with a short page before the count
+// and is published.
+func TestListRealmUsers_ShortListingAcrossPagesIsAccepted(t *testing.T) {
+	users := numberedRealmUsers(150)
+	mux := http.NewServeMux()
+	mux.HandleFunc(fmt.Sprintf("/realms/%s/protocol/openid-connect/token", testRealm), func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "t", "expires_in": 300})
+	})
+	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users/count", testRealm), func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("160"))
+	})
+	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users", testRealm), func(w http.ResponseWriter, req *http.Request) {
+		first, _ := strconv.Atoi(req.URL.Query().Get("first"))
+		pageMax, _ := strconv.Atoi(req.URL.Query().Get("max"))
+		end := min(first+pageMax, len(users))
+		_ = json.NewEncoder(w).Encode(users[min(first, len(users)):end])
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	got, err := NewClient(srv.URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if err != nil {
+		t.Fatalf("ListRealmUsers: %v", err)
+	}
+	if len(got) != 150 {
+		t.Fatalf("got %d users, want 150", len(got))
 	}
 }
 

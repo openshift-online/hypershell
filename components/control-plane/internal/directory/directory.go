@@ -7,6 +7,7 @@ package directory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -28,11 +29,13 @@ const (
 // plane comes up). It is a var so tests can shrink it.
 var startupRetryInterval = 10 * time.Second
 
-// refreshAttempts bounds the realm reads of one refresh cycle. A listing that
-// the realm changed under (keycloak.ErrInconsistentListing) is read again
-// after inconsistentRetryDelay, so a short burst of realm changes does not
-// delay a new user by a whole refresh interval (GTW-ACC-09 snapshot
-// consistency). inconsistentRetryDelay is a var so tests can shrink it.
+// refreshAttempts bounds the realm reads of one refresh cycle. Only a listing
+// that the realm changed under (keycloak.ErrInconsistentListing) is read again,
+// so a short burst of realm changes does not delay a new user by a whole
+// refresh interval (GTW-ACC-09 snapshot consistency). The reads back off: the
+// delay before the second read is inconsistentRetryDelay and doubles for each
+// later read, so a realm that keeps changing is not read in a tight loop.
+// inconsistentRetryDelay is a var so tests can shrink it.
 const refreshAttempts = 3
 
 var inconsistentRetryDelay = 2 * time.Second
@@ -66,6 +69,9 @@ func NewProjection(l lister, interval time.Duration) *Projection {
 // While the snapshot is still empty it retries on the shorter startupRetryInterval
 // so the console "Add users" picker is not blank for a full refresh interval after
 // a fresh deploy, when Keycloak may not have finished importing the realm yet.
+// After that, each refresh cycle starts one full interval after the previous
+// cycle ended, so a cycle that reads the realm again (or waits on a slow
+// Keycloak) never brings the next cycle closer than the configured interval.
 func (p *Projection) Run(ctx context.Context) error {
 	slog.InfoContext(ctx, "Keycloak directory projection started", "interval", p.interval)
 	p.refreshOnce(ctx)
@@ -81,20 +87,23 @@ func (p *Projection) Run(ctx context.Context) error {
 			p.refreshOnce(ctx)
 		}
 	}
-	ticker := time.NewTicker(p.interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(p.interval)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-ticker.C:
+		case <-timer.C:
 			p.refreshOnce(ctx)
+			timer.Reset(p.interval)
 		}
 	}
 }
 
 // refreshOnce replaces the snapshot with a consistent realm listing. A listing
-// the realm changed under is read again, up to refreshAttempts times. When no
+// the realm changed under is read again, up to refreshAttempts times with a
+// growing delay; any other error (Keycloak unavailable or slow) is not read
+// again in the cycle, so a struggling Keycloak gets no extra load. When no
 // read succeeds it keeps the previous snapshot so search stays available
 // across transient Keycloak unavailability and realm changes; Run reads the
 // realm again on the next cycle. With no previous snapshot it publishes
@@ -104,7 +113,7 @@ func (p *Projection) refreshOnce(ctx context.Context) {
 	var err error
 	for attempt := 1; attempt <= refreshAttempts; attempt++ {
 		var users []keycloak.RealmUser
-		users, err = p.lister.ListRealmUsers(ctx)
+		users, err = p.readRealm(ctx)
 		if err == nil {
 			p.mu.Lock()
 			p.users = users
@@ -117,11 +126,13 @@ func (p *Projection) refreshOnce(ctx context.Context) {
 		if !errors.Is(err, keycloak.ErrInconsistentListing) || attempt == refreshAttempts {
 			break
 		}
-		slog.InfoContext(ctx, "Keycloak realm changed during the directory refresh, reading it again", "attempt", attempt, "error", err)
+		delay := inconsistentRetryDelay << (attempt - 1)
+		slog.InfoContext(ctx, "Keycloak realm changed during the directory refresh, reading it again",
+			"attempt", attempt, "retry_in", delay, "error", err)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(inconsistentRetryDelay):
+		case <-time.After(delay):
 		}
 	}
 	p.mu.Lock()
@@ -135,6 +146,46 @@ func (p *Projection) refreshOnce(ctx context.Context) {
 	}
 	slog.WarnContext(ctx, "Keycloak directory refresh failed, keeping previous snapshot",
 		"error", err, "failed_cycles", failedCycles, "snapshot_age", time.Since(refreshedAt).Round(time.Second))
+}
+
+// readRealm reads the realm users once. Only a listing that lacks a user of
+// the previous snapshot is read again: a deleted user is missing from both
+// reads, while a user that a realm change hid from one read is not. The second
+// read is published only when both reads hold the same users, so an existing
+// user does not drop out of the directory (GTW-ACC-09.03). A stable realm, or
+// one that only gained users, costs one read per refresh.
+func (p *Projection) readRealm(ctx context.Context) ([]keycloak.RealmUser, error) {
+	users, err := p.lister.ListRealmUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !lacksAny(users, p.snapshot()) {
+		return users, nil
+	}
+	again, err := p.lister.ListRealmUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if lacksAny(users, again) || lacksAny(again, users) {
+		return nil, fmt.Errorf("%w: a listing that lacks a previous directory user and its re-read hold different users",
+			keycloak.ErrInconsistentListing)
+	}
+	return again, nil
+}
+
+// lacksAny reports whether listing lacks a user (by Keycloak subject) that
+// others holds.
+func lacksAny(listing, others []keycloak.RealmUser) bool {
+	held := make(map[string]struct{}, len(listing))
+	for _, u := range listing {
+		held[keycloak.RealmUserKey(u)] = struct{}{}
+	}
+	for _, u := range others {
+		if _, ok := held[keycloak.RealmUserKey(u)]; !ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Projection) snapshot() []keycloak.RealmUser {
