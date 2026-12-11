@@ -97,7 +97,7 @@ func TestTransitionalDuplicatesFromBeforeUniqueURL(t *testing.T) {
 			if s2.ImportAllowed() && s2.ImportHolder {
 				t.Fatal("r2 may import PlatformServiceAccounts")
 			}
-			if !(s1.ImportAllowed() && s1.ImportHolder) {
+			if !s1.ImportAllowed() || !s1.ImportHolder {
 				t.Fatal("r1 may not import PlatformServiceAccounts")
 			}
 		})
