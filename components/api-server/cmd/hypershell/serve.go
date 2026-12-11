@@ -19,6 +19,11 @@ import (
 // runServe mirrors the framework's serve command (rh-trex-ai pkg/cmd
 // runServe) with the HyperShell API server, which serves the CI token broker
 // outside the JWT handler. The framework offers no hook for that.
+//
+// Drift: this function and pkg/apiserver copy framework code at the
+// rh-trex-ai commit pinned in go.mod. When that pin changes, compare both with
+// the framework's pkg/cmd runServe and pkg/server NewDefaultAPIServer and port
+// any change, until the framework offers a hook outside its JWT handler.
 func runServe(getSpecData func() ([]byte, error)) {
 	env := environments.Environment()
 	if err := env.Initialize(); err != nil {

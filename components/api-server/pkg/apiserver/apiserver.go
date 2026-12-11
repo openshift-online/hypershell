@@ -3,6 +3,11 @@
 // with one addition: exact routes that are served outside the JWT handler.
 // The framework has no hook outside its JWT handler, and its public paths are
 // fixed, so HyperShell owns the outermost handler (SEC-RBAC-11).
+//
+// Drift: the copy follows the rh-trex-ai commit pinned in go.mod. When that
+// pin changes, compare it with the framework's NewDefaultAPIServer (and
+// cmd/hypershell/serve.go with the framework's serve command) and port any
+// change.
 package apiserver
 
 import (
