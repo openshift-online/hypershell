@@ -49,6 +49,10 @@ type Projection struct {
 
 	mu    sync.RWMutex
 	users []keycloak.RealmUser
+	// refreshedAt and failedCycles describe a projection that stops refreshing
+	// (for example under steady realm changes) in its warning logs.
+	refreshedAt  time.Time
+	failedCycles int
 }
 
 func NewProjection(l lister, interval time.Duration) *Projection {
@@ -104,6 +108,8 @@ func (p *Projection) refreshOnce(ctx context.Context) {
 		if err == nil {
 			p.mu.Lock()
 			p.users = users
+			p.refreshedAt = time.Now()
+			p.failedCycles = 0
 			p.mu.Unlock()
 			slog.InfoContext(ctx, "Keycloak directory refreshed", "count", len(users), "attempt", attempt)
 			return
@@ -118,11 +124,17 @@ func (p *Projection) refreshOnce(ctx context.Context) {
 		case <-time.After(inconsistentRetryDelay):
 		}
 	}
-	if p.snapshot() == nil {
-		slog.WarnContext(ctx, "Keycloak directory refresh failed, no snapshot published yet", "error", err)
+	p.mu.Lock()
+	p.failedCycles++
+	failedCycles, refreshedAt, published := p.failedCycles, p.refreshedAt, p.users != nil
+	p.mu.Unlock()
+	if !published {
+		slog.WarnContext(ctx, "Keycloak directory refresh failed, no snapshot published yet",
+			"error", err, "failed_cycles", failedCycles)
 		return
 	}
-	slog.WarnContext(ctx, "Keycloak directory refresh failed, keeping previous snapshot", "error", err)
+	slog.WarnContext(ctx, "Keycloak directory refresh failed, keeping previous snapshot",
+		"error", err, "failed_cycles", failedCycles, "snapshot_age", time.Since(refreshedAt).Round(time.Second))
 }
 
 func (p *Projection) snapshot() []keycloak.RealmUser {

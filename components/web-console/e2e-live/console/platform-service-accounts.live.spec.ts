@@ -108,27 +108,36 @@ async function chooseServiceAccountAction(page: Page, action: string) {
 }
 
 // The owner picker reads the same realm directory snapshot as the gateway
-// access picker, which refreshes on a timer.
+// access picker, which refreshes on a timer. The search must list the user
+// exactly once (GTW-ACC-09): a duplicate would give the picker two options.
 async function waitForOwnerDirectoryUser(
   api: APIRequestContext,
   id: string,
   user: string,
 ) {
+  let listed = 0;
   await expect
     .poll(
       async () => {
         const response = await api.get(
           `${serviceAccountsPath}/${id}/owners/directory?search=${encodeURIComponent(user)}`,
         );
-        if (!response.ok()) return [];
+        if (!response.ok()) return false;
         const body = (await response.json()) as {
           items?: { username: string }[];
         };
-        return (body.items ?? []).map((item) => item.username);
+        const items = body.items ?? [];
+        listed = items.filter((item) => item.username === user).length;
+        return listed > 0;
       },
-      { timeout: directoryTimeout, intervals: [2_000, 5_000, 10_000] },
+      {
+        message: `Owner directory search did not list ${user}`,
+        timeout: directoryTimeout,
+        intervals: [2_000, 5_000, 10_000],
+      },
     )
-    .toContain(user);
+    .toBe(true);
+  expect(listed, `Owner directory listed ${user} more than once`).toBe(1);
 }
 
 async function openServiceAccountGrant(page: Page) {

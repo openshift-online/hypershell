@@ -23,8 +23,9 @@
 #
 #   make kind-psa-identity-it
 #
-# `make e2e` runs this target first when E2E_INFRA_DRIVER=kind, which is how the
-# Kind E2E job runs it.
+# The test changes the platform's Keycloak realm. The Kind E2E job runs it
+# through `make kind-realm-it`, as its own step that finishes before the Go and
+# console suites start (E2E-CORE-25.20).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

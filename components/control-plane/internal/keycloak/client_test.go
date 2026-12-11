@@ -1242,9 +1242,11 @@ func TestListRealmUsers_DuplicateUserIsInconsistent(t *testing.T) {
 	}
 }
 
-// TestListRealmUsers_ShortListingIsInconsistent covers a listing that holds
-// fewer users than the count: a page ends early.
-func TestListRealmUsers_ShortListingIsInconsistent(t *testing.T) {
+// TestListRealmUsers_StableShortListingIsAccepted covers a realm whose count
+// includes users the listing leaves out (Keycloak service-account users): the
+// listings are shorter than the count by the same amount while the realm is
+// stable, and the listing is published rather than rejected on every refresh.
+func TestListRealmUsers_StableShortListingIsAccepted(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc(fmt.Sprintf("/realms/%s/protocol/openid-connect/token", testRealm), func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "t", "expires_in": 300})
@@ -1257,9 +1259,39 @@ func TestListRealmUsers_ShortListingIsInconsistent(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	_, err := NewClient(srv.URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	got, err := NewClient(srv.URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if err != nil {
+		t.Fatalf("ListRealmUsers: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d users, want 2", len(got))
+	}
+}
+
+// TestListRealmUsers_ChangeDuringSecondListingIsInconsistent covers a first
+// listing that is complete and a second listing that skips an existing user:
+// one user is deleted before the read offset and another created after it
+// between the two pages of the second listing, so the count is unchanged. The
+// listings differ and the listing is reported inconsistent.
+func TestListRealmUsers_ChangeDuringSecondListingIsInconsistent(t *testing.T) {
+	realm := &changingRealm{
+		users: numberedRealmUsers(150),
+		onRequest: func(n int, users []keycloakUser) []keycloakUser {
+			// 1 count, 2-3 first listing, 4 count, 5 second listing page 1,
+			// 6 second listing page 2.
+			if n == 6 {
+				next := append([]keycloakUser(nil), users[1:]...)
+				return append(next, keycloakUser{ID: "sub-zz", Username: "zz-new"})
+			}
+			return users
+		},
+	}
+	_, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
 	if !errors.Is(err, ErrInconsistentListing) {
 		t.Fatalf("ListRealmUsers error = %v, want ErrInconsistentListing", err)
+	}
+	if realm.requests < 6 {
+		t.Fatalf("served %d requests, want the change inside the second listing", realm.requests)
 	}
 }
 

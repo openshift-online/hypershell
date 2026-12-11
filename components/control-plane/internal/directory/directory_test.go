@@ -219,9 +219,15 @@ func TestRefresh_UnavailableIsNotRetriedInCycle(t *testing.T) {
 
 // GTW-ACC-09.05: a first refresh that cannot publish a consistent listing
 // publishes nothing, and Run reads the realm again on the startup retry cycle.
+// Run's own first refresh fails too, so only the startup retry (not the
+// one-hour steady interval) can publish the snapshot.
 func TestRun_FirstRefreshInconsistentPublishesNothing(t *testing.T) {
 	noRetryDelay(t)
-	lister := &scriptedLister{results: []listResult{{err: errChanged}, {err: errChanged}, {err: errChanged}, {users: danaAndDale}}}
+	results := make([]listResult, 0, 2*refreshAttempts+1)
+	for range 2 * refreshAttempts {
+		results = append(results, listResult{err: errChanged})
+	}
+	lister := &scriptedLister{results: append(results, listResult{users: danaAndDale})}
 	p := NewProjection(lister, time.Hour)
 	p.refreshOnce(context.Background())
 	if p.snapshot() != nil {
@@ -240,13 +246,16 @@ func TestRun_FirstRefreshInconsistentPublishesNothing(t *testing.T) {
 	deadline := time.After(2 * time.Second)
 	for {
 		if _, ok := p.Resolve("dana"); ok {
-			return
+			break
 		}
 		select {
 		case <-deadline:
 			t.Fatal("Run did not read the realm again after a first refresh that published nothing")
 		case <-time.After(time.Millisecond):
 		}
+	}
+	if got := lister.callCount(); got <= 2*refreshAttempts {
+		t.Fatalf("ListRealmUsers calls = %d, want more than %d (published by the startup retry)", got, 2*refreshAttempts)
 	}
 }
 
