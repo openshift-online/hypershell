@@ -93,7 +93,7 @@ env:
     ISSUE_NUMBER: ${ISSUE_NUMBER}
     GITHUB_PR_URL: ${PR_URL}
     PR_NUMBER: ${PR_NUMBER}
-timeout_minutes: 30
+timeout_minutes: 60
 trigger: |
   event.transition.kind == "label_changed"
     && event.transition.label.action == "added"
