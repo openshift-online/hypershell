@@ -10,7 +10,7 @@ export const meta = createPageMeta(
 
 export default function MetricsRoute() {
   return (
-    <RequireDashboardAdmin>
+    <RequireDashboardAdmin dashboard="metrics">
       <GatewayMetricsDashboard />
     </RequireDashboardAdmin>
   );

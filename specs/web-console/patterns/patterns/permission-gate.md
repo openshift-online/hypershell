@@ -1,9 +1,12 @@
 ---
 id: permission-gate
 title: Route Permission Gate
-status: candidate
+status: approved
+story: Production/Shell/Permission gate
 tags: [permissions, access, gate, empty-state]
 components:
+  - PermissionGate
+  - SessionPermissionGate
   - PatternFly EmptyState
   - PatternFly Spinner
   - PatternFly PageSection
@@ -65,6 +68,15 @@ Use `Log in`, not `Sign in` (`foundations/voice-and-tone.md`).
 ## Canonical example
 
 `Production/Shell/Permission gate`, with one story for each required state.
+
+The shared gate is `PermissionGate` in
+`components/web-console/app/features/shell/permission-gate.tsx`. It renders a
+resolved access decision. Routes whose access rule the session's realm roles
+answer use `SessionPermissionGate` in
+`components/web-console/app/features/shell/session-permission-gate.tsx`, which
+decides the state from the browser session. A route with its own access check,
+such as the platform policy routes, combines the session decision with that
+check and passes the result to `PermissionGate`.
 
 ## Required states
 

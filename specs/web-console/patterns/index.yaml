@@ -199,7 +199,8 @@ patterns:
         use: destructive-action
   - id: permission-gate
     path: patterns/permission-gate.md
-    status: candidate
+    status: approved
+    story: Production/Shell/Permission gate
     tags: [permissions, access, gate, empty-state]
     intent: Learn that a whole route needs sign-in or an administrative role.
     use_when: An entire route requires authentication or an administrative role before any content loads.

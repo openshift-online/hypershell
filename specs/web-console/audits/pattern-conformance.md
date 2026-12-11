@@ -139,9 +139,16 @@ rows and only that group's foundation and pattern IDs as columns.
     without the dashboard-operator role, to `/dashboard` instead of showing the
     gate's Signed out or No role state. They still use the shared gate's
     Checking and Access check failed states, and they request no metrics before
-    the user is authorized. Evidence: `components/web-console/app/routes/dashboard-provisioning.tsx`,
-    `components/web-console/app/routes/dashboard-inventory.tsx`; story
-    `Production/Shell/Permission gate`. Rule: `permission-gate` HyperShell
+    the user is authorized. Evidence:
+    `components/web-console/app/features/dashboard/require-dashboard-admin.tsx:112`
+    (`RedirectUnlessDashboardOperator`, redirect at line 122),
+    `components/web-console/app/routes/dashboard-provisioning.tsx:40` and
+    `components/web-console/app/routes/dashboard-inventory.tsx:39` (the gate),
+    with the metrics query at line 19 of each file inside the content that
+    mounts only when the user is allowed; story
+    `Production/Shell/Permission gate`. The other dashboard routes use the
+    shared gate without an exception
+    (`require-dashboard-admin.tsx:43` and `:70`). Rule: `permission-gate` HyperShell
     decision (replace the route with the Signed out or No role state).
     Exception recorded in
     [`provisioning-dashboard.spec.md` FR-002a](../provisioning-dashboard.spec.md)

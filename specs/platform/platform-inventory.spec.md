@@ -214,7 +214,7 @@ When the managed cluster metric exposes non-zero failure or warning `inventorySt
 
 When a metric is absent from the adapter response, the corresponding inventory summary rows SHALL render the localized **Metric unavailable** empty-state message for that row group (not a silent zero).
 
-The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHALL use the existing operational metrics query, refresh policy, and 7/30-day time-range selector. The route SHALL be visible only to callers holding `platform:admin`; an authenticated non-admin SHALL be redirected to `/dashboard` by the SPA and away from the protected dashboard surface by the BFF, matching the provisioning dashboard rule. When authentication is enabled and the caller is not signed in, the SPA SHALL also redirect to `/dashboard`, whose route permission gate offers the login (`web-console/architecture.spec.md` WEB-AUTH-05).
+The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHALL use the existing operational metrics query, refresh policy, and 7/30-day time-range selector. The route SHALL be visible only to dashboard operators, callers holding `dashboard:viewer` or `platform:admin` (`web-console/operational-dashboard.spec.md` WEB-OPS-04); an authenticated caller who is not a dashboard operator SHALL be redirected to `/dashboard` by the SPA and away from the protected dashboard surface by the BFF, matching the provisioning dashboard rule. When authentication is enabled and the caller is not signed in, the SPA SHALL also redirect to `/dashboard`, whose route permission gate offers the login (`web-console/architecture.spec.md` WEB-AUTH-05).
 
 This redirect is an approved exception to the `permission-gate` pattern, which otherwise replaces the route with a Signed out or No role state. The operational dashboard is the shared entry to every dashboard and is open to every signed-in user, so the redirect lands the caller on a dashboard they can use. The same exception is recorded for the provisioning dashboard (`web-console/provisioning-dashboard.spec.md` FR-002a) and in the audit file `specs/web-console/audits/pattern-conformance.md` (`permission-gate` column, dashboard row).
 
@@ -228,9 +228,9 @@ For its other states the route SHALL use the shared route permission gate: while
 - WHEN the time range changes to 30 days and metrics reload
 - THEN `Recently added (30d)` SHALL use `createdLast30Days`
 
-#### Scenario: PLAT-INV-06.02 -- Non-admin cannot open the inventory route
+#### Scenario: PLAT-INV-06.02 -- Non-operator cannot open the inventory route
 
-- GIVEN an authenticated caller without `platform:admin`
+- GIVEN an authenticated caller who is not a dashboard operator (without `dashboard:viewer` or `platform:admin`)
 - WHEN the caller navigates to `/dashboard/inventory`
 - THEN the SPA SHALL redirect the caller to `/dashboard`
 - AND the console SHALL NOT request operational metrics for the inventory route

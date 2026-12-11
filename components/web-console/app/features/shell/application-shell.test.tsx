@@ -389,7 +389,7 @@ describe("ApplicationShell", () => {
     ).toBeTruthy();
     expect(checkAccessMock).toHaveBeenCalled();
     expect(
-      screen.queryByText("You do not have access to platform policies"),
+      screen.queryByText("You don't have access to platform policies"),
     ).toBeNull();
   });
 
