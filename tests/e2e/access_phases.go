@@ -77,6 +77,9 @@ func (s *E2ESuite) p2_5GatewayAccessManagement(t *testing.T) {
 	s.Require().NoError(err, "gateway user access grant request")
 	s.Assert().Equalf(http.StatusForbidden, status, "gateway user cannot grant access (body: %s)", string(body))
 
+	// A user grant answers before the gateway adds the member; the developer
+	// uses the default workspace only once its membership is ready.
+	s.waitDefaultWorkspaceReady(t, gatewayID, devGrant.UserID)
 	s.exerciseDeveloperSandbox(t)
 
 	updated, err := access.Update(ctx, gatewayID, devGrant.UserID,
@@ -387,6 +390,43 @@ func directoryContains(items []sdktypes.GatewayDirectoryUser, username string) b
 		}
 	}
 	return false
+}
+
+// waitDefaultWorkspaceReady waits until the access list shows the reserved
+// default workspace membership of userID on gatewayID as ready. A grant
+// answers with the membership pending, and a background worker adds the
+// member; a failed attempt is retried, so the wait reports the last state when
+// it times out.
+//
+// Verifies: GTW-ACC-19.03
+func (s *E2ESuite) waitDefaultWorkspaceReady(t *testing.T, gatewayID, userID string) {
+	t.Helper()
+	ctx := t.Context()
+	last := "not listed"
+	err := harness.Poll(ctx, 2*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
+		list, err := s.admin.GatewayAccesses().List(ctx, gatewayID, nil)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		for _, item := range list.Items {
+			if item.UserID != userID {
+				continue
+			}
+			if item.DefaultWorkspace == nil {
+				last = "no default_workspace state"
+				return false, nil
+			}
+			last = item.DefaultWorkspace.Status
+			if item.DefaultWorkspace.Reason != "" {
+				last += " (" + item.DefaultWorkspace.Reason + ": " + item.DefaultWorkspace.Message + ")"
+			}
+			return item.DefaultWorkspace.Status == "ready", nil
+		}
+		last = "not listed"
+		return false, nil
+	})
+	s.Require().NoErrorf(err, "default_workspace of user %s on gateway %s becomes ready (last: %s)", userID, gatewayID, last)
 }
 
 func accessListContains(items []sdktypes.GatewayAccessListItem, username string) bool {

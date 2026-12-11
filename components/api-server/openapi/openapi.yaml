@@ -298,6 +298,8 @@ components:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessList'
     GatewayAccessWorkspaceVisibility:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessWorkspaceVisibility'
+    GatewayAccessDefaultWorkspace:
+      $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessDefaultWorkspace'
     GatewayAccessServiceAccountLookup:
       $ref: 'openapi.gatewayAccess.yaml#/components/schemas/GatewayAccessServiceAccountLookup'
     GatewaySandboxEvent:

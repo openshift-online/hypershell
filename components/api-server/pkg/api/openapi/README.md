@@ -222,6 +222,7 @@ Class | Method | HTTP request | Description
  - [Gateway](docs/Gateway.md)
  - [GatewayAccessCapabilities](docs/GatewayAccessCapabilities.md)
  - [GatewayAccessChangeRoleRequest](docs/GatewayAccessChangeRoleRequest.md)
+ - [GatewayAccessDefaultWorkspace](docs/GatewayAccessDefaultWorkspace.md)
  - [GatewayAccessGrantRequest](docs/GatewayAccessGrantRequest.md)
  - [GatewayAccessGrantResponse](docs/GatewayAccessGrantResponse.md)
  - [GatewayAccessList](docs/GatewayAccessList.md)

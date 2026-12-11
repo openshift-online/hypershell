@@ -694,7 +694,7 @@ func (s *E2ESuite) assertPSACostCenterChange(t *testing.T, p *psaSession, oldCC,
 // assertPSAUserTierDefaultWorkspace grants the user tier on the primary gateway
 // and checks the default-workspace bootstrap.
 //
-// Verifies: PLAT-PSA-10.01
+// Verifies: PLAT-PSA-10.01, GTW-ACC-19.01, GTW-ACC-19.03
 func (s *E2ESuite) assertPSAUserTierDefaultWorkspace(t *testing.T, p *psaSession) *sdktypes.GatewayAccessGrantResponse {
 	ctx := t.Context()
 	grant, err := s.admin.GatewayAccesses().Create(ctx, s.primary.ID, &sdktypes.GatewayAccessGrantRequest{
@@ -703,6 +703,9 @@ func (s *E2ESuite) assertPSAUserTierDefaultWorkspace(t *testing.T, p *psaSession
 	})
 	s.Require().NoError(err, "owner grants the account the user tier by service_account_id")
 	s.Require().Equal(*p.account.UserID, grant.UserID, "grant subject is the account user")
+	s.Require().NotNil(grant.DefaultWorkspace, "the user grant reports its default-workspace membership")
+	s.Assert().Contains([]string{"pending", "ready"}, grant.DefaultWorkspace.Status, "the grant answers before or after the member is added")
+	s.waitDefaultWorkspaceReady(t, s.primary.ID, grant.UserID)
 
 	err = harness.Poll(ctx, 3*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
 		list, err := s.admin.GatewayAccesses().List(ctx, s.primary.ID, nil)
