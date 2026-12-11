@@ -77,8 +77,9 @@ type RepositoryDao interface {
 	// failed event leaves the row Pending for the next sweep.
 	ExpirePending(ctx context.Context, c repoverify.Context, emit func(context.Context, string) error) ([]string, error)
 	// BackfillChallenges gives each live registration with no challenge its
-	// own challenge and, when it has no state, the state Pending.
-	BackfillChallenges(ctx context.Context) ([]string, error)
+	// own challenge and, when it has no state, the state Pending. Each row
+	// commits in its own transaction together with emit for it.
+	BackfillChallenges(ctx context.Context, emit func(context.Context, string) error) ([]string, error)
 }
 
 // ErrURLConflict reports that a live Verified Repository already names the
@@ -436,11 +437,12 @@ func (d *sqlRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Conte
 // from any request transaction in the caller's context.
 const detachedTimeout = 10 * time.Second
 
-// expireOne stores Expired for the Pending registration id and emits its
-// update event in one transaction of its own. A failed event rolls the state
-// back, so the next sweep tries the row again; a request transaction in ctx
-// that rolls back (a refused report) does not discard the stored state.
-func (d *sqlRepositoryDao) expireOne(ctx context.Context, id string, emit func(context.Context, string) error) (changed bool, err error) {
+// writeWithEvent runs write for the registration id and, when it changed a
+// row, emits the update event of id, in one transaction of its own. A failed
+// event rolls the write back, so the next pass tries the row again; a request
+// transaction in ctx that rolls back (a refused report) does not discard the
+// stored write. what names the write in errors.
+func (d *sqlRepositoryDao) writeWithEvent(ctx context.Context, id, what string, write func(*gorm.DB) *gorm.DB, emit func(context.Context, string) error) (changed bool, err error) {
 	// A fresh context carries no request transaction and no request TxResult;
 	// ctx still bounds the wait.
 	detached, cancel := context.WithTimeout(context.Background(), detachedTimeout)
@@ -449,64 +451,78 @@ func (d *sqlRepositoryDao) expireOne(ctx context.Context, id string, emit func(c
 	defer stop()
 	txCtx, err := db.NewContext(detached, *d.sessionFactory)
 	if err != nil {
-		return false, fmt.Errorf("open the expiry transaction of repository %s: %w", id, err)
+		return false, fmt.Errorf("open the %s transaction of repository %s: %w", what, id, err)
 	}
 	defer func() {
 		if err != nil {
 			db.MarkForRollback(txCtx, err)
 		}
 		if resolveErr := db.ResolveErr(txCtx); resolveErr != nil && err == nil {
-			changed, err = false, fmt.Errorf("commit the expiry of repository %s: %w", id, resolveErr)
+			changed, err = false, fmt.Errorf("commit the %s of repository %s: %w", what, id, resolveErr)
 		}
 	}()
-	result := (*d.sessionFactory).New(txCtx).Model(&Repository{}).
-		Where("id = ? AND verification_state = ? AND deleted_at IS NULL", id, repoverify.StatePending).
-		Updates(map[string]interface{}{
-			"verification_state": repoverify.StateExpired, "verification_reason": repoverify.ReasonExpired,
-			"pull_request_number": nil, "pull_request_url": nil,
-		})
+	result := write((*d.sessionFactory).New(txCtx))
 	if result.Error != nil {
-		return false, fmt.Errorf("expire repository %s: %w", id, result.Error)
+		return false, fmt.Errorf("%s of repository %s: %w", what, id, result.Error)
 	}
 	if result.RowsAffected == 0 {
 		return false, nil
 	}
 	if err := emit(txCtx, id); err != nil {
-		return false, fmt.Errorf("emit the expiry event of repository %s: %w", id, err)
+		return false, fmt.Errorf("emit the %s event of repository %s: %w", what, id, err)
 	}
 	return true, nil
 }
 
+// expireOne stores Expired for the Pending registration id and emits its
+// update event in one transaction of its own (PLAT-DATA-38.09).
+func (d *sqlRepositoryDao) expireOne(ctx context.Context, id string, emit func(context.Context, string) error) (bool, error) {
+	return d.writeWithEvent(ctx, id, "expiry", func(g2 *gorm.DB) *gorm.DB {
+		return g2.Model(&Repository{}).
+			Where("id = ? AND verification_state = ? AND deleted_at IS NULL", id, repoverify.StatePending).
+			Updates(map[string]interface{}{
+				"verification_state": repoverify.StateExpired, "verification_reason": repoverify.ReasonExpired,
+				"pull_request_number": nil, "pull_request_url": nil,
+			})
+	}, emit)
+}
+
 // BackfillChallenges gives every live registration with no challenge its own
-// challenge, and the state Pending when it has none. Such a row is written by
-// an API server from before the verification migration during a rolling
-// upgrade (PLAT-DATT-01.04). It returns the ids that it changed.
-func (d *sqlRepositoryDao) BackfillChallenges(ctx context.Context) ([]string, error) {
-	g2 := (*d.sessionFactory).New(ctx)
+// challenge, and the state Pending when it has none, and emits its update
+// event in the same transaction. Such a row is written by an API server from
+// before the verification migration during a rolling upgrade (PLAT-DATT-01.04).
+// It returns the ids that it changed; a failure of one row does not stop the
+// others.
+func (d *sqlRepositoryDao) BackfillChallenges(ctx context.Context, emit func(context.Context, string) error) ([]string, error) {
 	var ids []string
-	if err := g2.Raw("SELECT id FROM repositories WHERE challenge = '' AND deleted_at IS NULL ORDER BY created_at, id").
+	if err := (*d.sessionFactory).New(ctx).
+		Raw("SELECT id FROM repositories WHERE challenge = '' AND deleted_at IS NULL ORDER BY created_at, id").
 		Scan(&ids).Error; err != nil {
 		return nil, fmt.Errorf("list repositories with no challenge: %w", err)
 	}
 	var changed []string
+	var errs []error
 	for _, id := range ids {
 		challenge, err := repoverify.NewChallenge()
 		if err != nil {
-			return changed, err
+			return changed, errors.Join(append(errs, err)...)
 		}
-		result := g2.Exec(`UPDATE repositories SET challenge = ?,
-			verification_state = CASE WHEN verification_state = '' THEN ? ELSE verification_state END,
-			verification_reason = CASE WHEN verification_state = '' THEN ? ELSE verification_reason END
-			WHERE id = ? AND challenge = ''`,
-			challenge, repoverify.StatePending, repoverify.ReasonAwaitingProof, id)
-		if result.Error != nil {
-			return changed, fmt.Errorf("backfill the challenge of repository %s: %w", id, result.Error)
+		ok, err := d.writeWithEvent(ctx, id, "challenge backfill", func(g2 *gorm.DB) *gorm.DB {
+			return g2.Exec(`UPDATE repositories SET challenge = ?,
+				verification_state = CASE WHEN verification_state = '' THEN ? ELSE verification_state END,
+				verification_reason = CASE WHEN verification_state = '' THEN ? ELSE verification_reason END
+				WHERE id = ? AND challenge = '' AND deleted_at IS NULL`,
+				challenge, repoverify.StatePending, repoverify.ReasonAwaitingProof, id)
+		}, emit)
+		if err != nil {
+			errs = append(errs, err)
+			continue
 		}
-		if result.RowsAffected > 0 {
+		if ok {
 			changed = append(changed, id)
 		}
 	}
-	return changed, nil
+	return changed, errors.Join(errs...)
 }
 
 // registrationOf is the repoverify view of a stored Repository.

@@ -8,6 +8,7 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -381,10 +382,13 @@ func (d *vfDao) ExpirePending(ctx context.Context, c repoverify.Context, emit fu
 	}
 	d.mu.Unlock()
 	var expired []string
+	var errs []error
 	for _, id := range candidates {
-		// The event commits with the state: a failed event leaves the row Pending.
+		// The event commits with the state: a failed event leaves the row
+		// Pending, and the other rows are still expired, as in the real DAO.
 		if err := emit(ctx, id); err != nil {
-			return expired, err
+			errs = append(errs, err)
+			continue
 		}
 		d.mu.Lock()
 		r := d.repos[id]
@@ -394,10 +398,12 @@ func (d *vfDao) ExpirePending(ctx context.Context, c repoverify.Context, emit fu
 		d.mu.Unlock()
 		expired = append(expired, id)
 	}
-	return expired, nil
+	return expired, stderrors.Join(errs...)
 }
 
-func (d *vfDao) BackfillChallenges(context.Context) ([]string, error) { return nil, nil }
+func (d *vfDao) BackfillChallenges(context.Context, func(context.Context, string) error) ([]string, error) {
+	return nil, nil
+}
 
 // vfEvents records the events of the service.
 type vfEvents struct {

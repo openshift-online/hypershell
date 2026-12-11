@@ -539,7 +539,12 @@ func (s *sqlRepositoryService) ExpirePending(ctx context.Context) error {
 // an API server from before the verification migration, during a rolling
 // upgrade) its own challenge and the state Pending (PLAT-DATT-01.04).
 func (s *sqlRepositoryService) BackfillChallenges(ctx context.Context) error {
-	ids, err := s.dao.BackfillChallenges(ctx)
+	ids, err := s.dao.BackfillChallenges(ctx, func(txCtx context.Context, id string) error {
+		if svcErr := s.emitUpdate(txCtx, id); svcErr != nil {
+			return svcErr.AsError()
+		}
+		return nil
+	})
 	if len(ids) > 0 {
 		slog.InfoContext(ctx, "repository challenges backfilled", "count", len(ids))
 	}

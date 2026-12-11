@@ -446,7 +446,8 @@ func TestVerificationIntegrationRollingUpgradeRowGetsChallenge(t *testing.T) {
 			stored.VerificationState, stored.VerificationReason, stored.Challenge)
 	}
 
-	svc := repositories.NewRepositoryServiceWithOwners(ivDao(), &ivEvents{}, ivOwners{})
+	events := &ivEvents{}
+	svc := repositories.NewRepositoryServiceWithOwners(ivDao(), events, ivOwners{})
 	if err := svc.BackfillChallenges(ctx); err != nil {
 		t.Fatalf("backfill: %v", err)
 	}
@@ -454,12 +455,19 @@ func TestVerificationIntegrationRollingUpgradeRowGetsChallenge(t *testing.T) {
 	if stored.Challenge == "" || stored.VerificationState != repoverify.StatePending {
 		t.Fatalf("after the backfill: state %s, challenge set %t", stored.VerificationState, stored.Challenge != "")
 	}
-	// A second pass changes nothing.
+	// The backfill emits the update event of the row, so watchers see it.
+	if n := events.of(id, api.UpdateEventType); n != 1 {
+		t.Fatalf("backfill events for the row = %d, want 1", n)
+	}
+	// A second pass changes nothing and emits nothing.
 	if err := svc.BackfillChallenges(ctx); err != nil {
 		t.Fatalf("second backfill: %v", err)
 	}
 	if again := ivGet(t, ctx, id); again.Challenge != stored.Challenge {
 		t.Fatal("a second backfill changed the challenge")
+	}
+	if n := events.of(id, api.UpdateEventType); n != 1 {
+		t.Fatalf("events for the row after the second backfill = %d, want 1", n)
 	}
 	st, found, err := repoverify.StatusOf(ctx, ivDB(ctx), ivSessions(), id)
 	if err != nil || !found {

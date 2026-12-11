@@ -138,7 +138,7 @@ func (f *fakeRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Cont
 	return nil, nil
 }
 
-func (f *fakeRepositoryDao) BackfillChallenges(ctx context.Context) ([]string, error) {
+func (f *fakeRepositoryDao) BackfillChallenges(ctx context.Context, emit func(context.Context, string) error) ([]string, error) {
 	return nil, nil
 }
 

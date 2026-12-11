@@ -76,7 +76,12 @@ SHALL give the new columns `verification_state` `Pending` and `verification_reas
 `AwaitingProof` as defaults, so such a registration is `Pending` at once. The API server
 SHALL give each non-deleted `Repository` with no `challenge` its own new `challenge`, as
 the migration does, within 10 minutes, in both verification modes. Such a registration
-then follows the rules of a registration from before the migration.
+then follows the rules of a registration from before the migration. A control plane
+that reads a `Repository` from an API server from before the migration gets no
+`import_source`; the `RepositoryReconciler` SHALL then import that `Repository` as it
+did before the migration. When `import_source` is set and `import_allowed` is `false`,
+the `RepositoryReconciler` SHALL create, change, and prune nothing for that
+`Repository` (`data-model.spec.md`, PLAT-DATA-38, "Import gating").
 
 **Duplicates from before the unique-URL rule.** Records with the same normalized `url`
 can exist from before the unique-URL rule of PLAT-DATA-10. Before verification each of
@@ -125,3 +130,11 @@ is not the rollout path.
 - WHEN the API server runs its next background pass
 - THEN R1 SHALL be `Pending` with `verification_reason` `AwaitingProof` and its own `challenge`
 - AND R1 SHALL be the import holder of its repository with `import_source` `legacy`
+
+#### Scenario: PLAT-DATT-01.05 -- The control plane follows the import gate of the API server
+
+- GIVEN the `Repository` R1 that owns the imported `PlatformServiceAccount` `old-bot`, and whose `.hypershell` root declares only `fullsend-hosted`
+- WHEN the `RepositoryReconciler` reads R1 with `import_source` `none` and `import_allowed` `false`
+- THEN it SHALL create, change, prune, and disable no resource of R1, and SHALL report `fullsend-hosted` with `repository_not_verified`
+- AND when it reads R1 with `import_source` `legacy` and `import_allowed` `true`, it SHALL create `fullsend-hosted`, prune `old-bot`, and remove the report
+- AND when it reads R1 from an API server from before the migration, with no `import_source`, it SHALL import R1 as before the migration

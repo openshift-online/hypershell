@@ -30,10 +30,11 @@ const (
 	// identical to api-server plugins/platformServiceAccounts ImportErrorDomain.
 	psaErrorDomain = "hypershell.platform-service-accounts"
 
-	psaReasonInvalidManifest      = "invalid_manifest"
-	psaReasonInvalidContent       = "invalid_content"
-	psaReasonNotDefaultBranchRoot = "not_default_branch_root"
-	psaReasonPruneRefused         = "prune_refused"
+	psaReasonInvalidManifest       = "invalid_manifest"
+	psaReasonInvalidContent        = "invalid_content"
+	psaReasonNotDefaultBranchRoot  = "not_default_branch_root"
+	psaReasonPruneRefused          = "prune_refused"
+	psaReasonRepositoryNotVerified = "repository_not_verified"
 
 	psaMaxOwners      = 20
 	psaMaxCredentials = 20

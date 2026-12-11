@@ -71,6 +71,13 @@ func verificationMigration() *gormigrate.Migration {
 				" (id text PRIMARY KEY, enforcement_start timestamptz NOT NULL)").Error; err != nil {
 				return fmt.Errorf("create %s: %w", repoverify.SettingsTable, err)
 			}
+			// The background pass looks for registrations with no challenge on
+			// every run (PLAT-DATT-01.04); the partial index keeps that lookup
+			// cheap once none is left.
+			if err := tx.Exec("CREATE INDEX IF NOT EXISTS idx_repositories_no_challenge ON repositories (created_at, id) " +
+				"WHERE challenge = '' AND deleted_at IS NULL").Error; err != nil {
+				return fmt.Errorf("create idx_repositories_no_challenge: %w", err)
+			}
 			var ids []string
 			if err := tx.Raw("SELECT id FROM repositories WHERE challenge = ''").Scan(&ids).Error; err != nil {
 				return fmt.Errorf("list repositories for the verification backfill: %w", err)
@@ -90,6 +97,9 @@ func verificationMigration() *gormigrate.Migration {
 			return nil
 		},
 		Rollback: func(tx *gorm.DB) error {
+			if err := tx.Exec("DROP INDEX IF EXISTS idx_repositories_no_challenge").Error; err != nil {
+				return fmt.Errorf("drop idx_repositories_no_challenge: %w", err)
+			}
 			for _, c := range columns {
 				name := strings.Fields(c)[0]
 				if err := tx.Exec("ALTER TABLE repositories DROP COLUMN IF EXISTS " + name).Error; err != nil {

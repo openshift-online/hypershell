@@ -563,6 +563,60 @@ func TestPSAImport_DuplicateRepositoryDoesNotStopHolder(t *testing.T) {
 	}
 }
 
+// A registration that may not import (it is not the import holder, or in
+// enforce it is not Verified) creates, changes, prunes, and disables nothing,
+// also for an account and a resource it imported earlier that its root no
+// longer declares; each declared account is reported. Once the API server
+// allows its import, the next pass imports and prunes as usual.
+// Verifies: PLAT-DATA-44.10, PLAT-PSA-27, PLAT-DATT-01.05
+func TestPSAImport_RefusedRepositoryImportsAndPrunesNothing(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
+	h.repo.ImportSource = "none"
+	h.repo.ImportAllowed = false
+	h.repo.VerificationState = "Superseded"
+	h.writer.seed("r1", "old-bot", "ready")
+	oldTrust := ResourceRef{Kind: "CITrust", Name: "old-trust", ID: "ct-1"}
+	h.writer.owned["r1"] = map[ResourceRef]RenderedResource{oldTrust: {Kind: "CITrust", Name: "old-trust"}}
+	h.pass()
+
+	if len(h.writer.creates)+len(h.writer.updates)+len(h.writer.deletes)+len(h.writer.disables) != 0 {
+		t.Fatalf("PSA writes = creates %v updates %v deletes %v disables %v, want none",
+			h.writer.creates, h.writer.updates, h.writer.deletes, h.writer.disables)
+	}
+	if len(h.writer.upserts) != 0 || len(h.writer.fakeImportWriter.deletes) != 0 {
+		t.Fatalf("ext writes = upserts %v deletes %v, want none", h.writer.upserts, h.writer.fakeImportWriter.deletes)
+	}
+	lines := h.statusLines()
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "PlatformServiceAccount/fullsend-hosted: repository_not_verified: ") {
+		t.Fatalf("status = %q, want one repository_not_verified report for fullsend-hosted", h.repo.GetStatus())
+	}
+
+	h.repo.ImportSource = "legacy"
+	h.repo.ImportAllowed = true
+	h.repo.VerificationState = "Pending"
+	h.pass()
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("the account was not imported once the import was allowed")
+	}
+	if !slices.Contains(h.writer.deletes, "old-bot") {
+		t.Errorf("deletes = %v, want the undeclared old-bot pruned once the import was allowed", h.writer.deletes)
+	}
+	if h.repo.GetStatus() != "" {
+		t.Errorf("status = %q, want the report removed", h.repo.GetStatus())
+	}
+}
+
+// An API server that predates Repository verification sends no import_source;
+// the import keeps its earlier behavior during the rolling upgrade.
+// Verifies: PLAT-PSA-27, PLAT-DATT-01.05
+func TestPSAImport_NoImportSourceKeepsImporting(t *testing.T) {
+	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
+	h.pass()
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("the account was not imported from a Repository with no import_source")
+	}
+}
+
 // An empty optional field is unset, as the API server stores it, so a re-run
 // makes no update.
 // Verifies: PLAT-PSA-27.01
