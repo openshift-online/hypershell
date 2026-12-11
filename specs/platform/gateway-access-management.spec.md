@@ -665,9 +665,9 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 
 ### Requirement: GTW-ACC-17 -- Bounded Response Time and Dependency Calls
 
-The access facade endpoints (GTW-ACC-03, GTW-ACC-04, GTW-ACC-05, GTW-ACC-06, GTW-ACC-09, and GTW-ACC-16) SHALL answer each request within 10 seconds after the API server receives it, while the API server database answers. This bound SHALL hold for every caller type (a person, a PlatformServiceAccount, or a `platform:admin`) and for every state of the control plane, Keycloak, and the gateway. The bound stays inside the route timeouts in front of the API server that this repository deploys: 15 seconds, the default route timeout of the Envoy proxy that serves the Kind Gateway API routes (`deploy/kind/httproutes.yaml`), and 30 seconds, the default timeout of the OpenShift router.
+The access facade endpoints (GTW-ACC-03, GTW-ACC-04, GTW-ACC-05, GTW-ACC-06, GTW-ACC-09, and GTW-ACC-16) SHALL answer each request no later than 1 second after the dependency deadline of that request, while the API server database answers. With the default deadline, this response bound is 13 seconds after the access facade starts to handle the request. This bound SHALL hold for every caller type (a person, a PlatformServiceAccount, or a `platform:admin`) and for every state of the control plane, Keycloak, and the gateway. The bound stays inside the route timeouts in front of the API server that this repository deploys, so that a slow dependency gives the answer for an unavailable dependency and not a route timeout (`504`): 15 seconds, the default route timeout of the Envoy proxy that serves the Kind Gateway API routes (`deploy/kind/httproutes.yaml`), and 30 seconds, the default timeout of the OpenShift router.
 
-**Dependency deadline.** The API server SHALL set one dependency deadline for each access facade request, 8 seconds after the access facade starts to handle the request. Every call that the request makes to the control plane SHALL end at this deadline at the latest. These calls are the directory projection read (GTW-ACC-09), the realm validation of a grant target (GTW-ACC-04), the directory subject resolution of `user` rows (GTW-BOOT-08), `AddMember` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03), and the workspace-visibility lookup (GTW-BOOT-08). A longer timeout of a client SHALL NOT extend the deadline. When the deadline ends a call, the request SHALL give the answer for an unavailable dependency:
+**Dependency deadline.** The API server SHALL set one dependency deadline for each access facade request. The deadline is 12 seconds after the access facade starts to handle the request by default. The setting `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` of the API server replaces the default with a Go duration (for example `10s`) from 1 second to 29 seconds. A set but invalid value (not a duration, or outside that range) SHALL stop the start of the API server with an error that names the setting. A deployment SHALL keep the deadline plus 1 second inside the route timeout in front of its API server. Every call that the request makes to the control plane SHALL end at this deadline at the latest. These calls are the directory projection read (GTW-ACC-09), the realm validation of a grant target (GTW-ACC-04), the directory subject resolution of `user` rows (GTW-BOOT-08), `AddMember` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03), and the workspace-visibility lookup (GTW-BOOT-08). A longer timeout of a client SHALL NOT extend the deadline. When the deadline ends a call, the request SHALL give the answer for an unavailable dependency:
 
 | Request | Call that the deadline ends | Answer |
 | --- | --- | --- |
@@ -684,6 +684,8 @@ When the deadline ends an `AddMember` call, the gateway MAY still have added the
 
 **Independent requests.** A request SHALL NOT make another request wait for its control-plane calls. While a request waits for a control-plane call, it SHALL NOT hold the gateway's access-management lock or any database lock that another access facade request, or another request of the same caller, needs. A grant SHALL still run `AddMember` before it writes the RoleBinding (GTW-BOOT-10). It SHALL apply the owner-tier rule (GTW-ACC-08) and last-owner protection (GTW-ACC-07) to the target's tier as it reads that tier under the lock. Before its control-plane calls, a grant SHALL apply the same rules to the target's tier as it reads that tier without the lock, so that a member is added without a RoleBinding only when a concurrent change happens. A role change to the `user` tier (GTW-ACC-05) SHALL follow the same rules: it SHALL make its control-plane calls without the lock, then take the lock, read the target's tier again, and apply GTW-ACC-08 and GTW-ACC-07 before it changes the role of the RoleBinding in place. When the tier that a grant or role change reads under the lock needs an `AddMember` call that the request did not make, the request SHALL answer `409` and write nothing, and the caller can retry it.
 
+**Call timing.** The API server SHALL log each control-plane call of an access facade request at `INFO` in one record when the call ends. The record SHALL carry the call (`realm_validation`, `subject_resolution`, `add_member`, `workspace_visibility`, or `directory_search`), the gateway ID, the duration of the call in milliseconds (`duration_ms`), the part of the dependency deadline that was left when the call started (`budget_left_ms`), and the outcome (`ok`, `deadline_exceeded`, `canceled`, or `error`). The record SHALL NOT carry a username, subject, token, or other identity data. With the control-plane records of GTW-ACC-18, these records show which hop of a slow request used its deadline.
+
 **Dependency calls.** The number of dependency calls of a request SHALL NOT grow with the number of grants on the gateway, and SHALL NOT depend on the caller type:
 
 - A list SHALL make one directory subject resolution for each 100 `user` rows of people, because the control plane resolves at most 100 usernames in one call, and at most one workspace-visibility lookup. A list with up to 100 such rows SHALL make at most one directory subject resolution. It SHALL read the subjects of all PlatformServiceAccount rows in one database query.
@@ -691,14 +693,14 @@ When the deadline ends an `AddMember` call, the gateway MAY still have added the
 - A role change SHALL make at most one directory subject resolution and at most one `AddMember` call.
 - The number of database statements of a list SHALL NOT grow with the number of grants on the gateway.
 
-**Verification:** Test. API server integration tests SHALL use a control-plane fake that blocks each call until the call's context ends, a recording fake that counts control-plane calls, and a counter of database statements per request. They SHALL run each scenario below with a PlatformServiceAccount caller and with a person.
+**Verification:** Test. API server integration tests SHALL use a control-plane fake that blocks each call until the call's context ends, a recording fake that counts control-plane calls, and a counter of database statements per request. They SHALL run each scenario below that has a caller with a PlatformServiceAccount caller and with a person. Tests MAY shorten the dependency deadline; the response bound is then the shortened deadline plus 1 second.
 
 #### Scenario: GTW-ACC-17.01 -- List answers when the workspace lookup does not
 
 - GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
 - AND the control plane does not answer the workspace-visibility lookup for gw-1
 - WHEN the PlatformServiceAccount that owns gw-1 lists access on gw-1 without a `workspace` filter
-- THEN the API SHALL answer `200` within 10 seconds with every row
+- THEN the API SHALL answer `200` within 13 seconds with every row
 - AND `workspace_visibility` SHALL have `status` `unavailable` and `code` `workspace_visibility_unavailable`
 
 #### Scenario: GTW-ACC-17.02 -- Grant answers when AddMember does not
@@ -706,7 +708,7 @@ When the deadline ends an `AddMember` call, the gateway MAY still have added the
 - GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
 - AND the control plane does not answer `AddMember` for gw-1
 - WHEN an owner of gw-1 grants user B the `user` tier
-- THEN the API SHALL answer `503` with `code` `default_workspace_bootstrap_failed` within 10 seconds
+- THEN the API SHALL answer `503` with `code` `default_workspace_bootstrap_failed` within 13 seconds
 - AND no RoleBinding SHALL exist for user B on gw-1
 - WHEN the control plane answers again and the owner repeats the grant
 - THEN the grant SHALL succeed
@@ -715,7 +717,7 @@ When the deadline ends an `AddMember` call, the gateway MAY still have added the
 
 - GIVEN the control plane does not answer the workspace-visibility lookup for gw-1
 - WHEN a caller lists access on gw-1 with a `workspace` filter
-- THEN the API SHALL answer with a retryable `503` within 10 seconds
+- THEN the API SHALL answer with a retryable `503` within 13 seconds
 
 #### Scenario: GTW-ACC-17.04 -- A waiting grant does not delay other requests
 
@@ -738,11 +740,28 @@ When the deadline ends an `AddMember` call, the gateway MAY still have added the
 - AND user B has the `admin` tier on gw-1
 - AND the control plane does not answer `AddMember` for gw-1
 - WHEN an owner of gw-1 changes the role of user B to `user`
-- THEN the API SHALL answer `503` with `code` `default_workspace_bootstrap_failed` within 10 seconds
+- THEN the API SHALL answer `503` with `code` `default_workspace_bootstrap_failed` within 13 seconds
 - AND user B SHALL still have the `admin` tier on gw-1
 - AND another caller who lists access on gw-1 while the role change waits SHALL get an answer without waiting for that `AddMember` call
 
 Source: GTW-BOOT-10 (the bootstrap runs before the role binding is written), the grant rows and the ordering rule of this requirement, and the role change of GTW-ACC-05. The spec review of #1381 resolved this gap.
+
+#### Scenario: GTW-ACC-17.07 -- The dependency deadline is configurable
+
+- GIVEN `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` is not set
+- WHEN the API server starts
+- THEN the dependency deadline SHALL be 12 seconds
+- WHEN `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` is `10s`
+- THEN the dependency deadline SHALL be 10 seconds
+- WHEN `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` is `twelve`, `0s`, or `30s`
+- THEN the API server SHALL NOT start, and its error SHALL name `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE`
+
+#### Scenario: GTW-ACC-17.08 -- Each control-plane call is logged with its duration
+
+- GIVEN the control plane does not answer `AddMember` for gw-1
+- WHEN an owner of gw-1 grants user B the `user` tier
+- THEN the API server SHALL log one `INFO` record with call `add_member`, the ID of gw-1, `duration_ms`, `budget_left_ms`, and outcome `deadline_exceeded`
+- AND the record SHALL NOT contain the username or the subject of user B
 
 ---
 
@@ -751,6 +770,8 @@ Source: GTW-BOOT-10 (the bootstrap runs before the role binding is written), the
 The control plane SHALL serve the calls of the access facade on every replica, concurrently with its reconcilers and with each other. These calls are the directory projection read, the realm validation of a grant target, `AddMember`, and the workspace-visibility lookup. Such a call SHALL NOT wait for a reconcile pass, for a leader-election Lease (`platform-service-accounts.spec.md`, PLAT-PSA-29), or for a lock that a reconciler or another call holds while it calls Keycloak or a gateway. Calls MAY wait for a refresh of the shared Keycloak administrator token. That refresh SHALL end within 5 seconds, so that it cannot use up the dependency deadline of GTW-ACC-17.
 
 Every Keycloak call and gateway call that the control plane makes to serve such a call SHALL end no later than the deadline of the incoming call.
+
+**Hop timing.** The control plane SHALL log each `AddMember` call and each workspace-visibility lookup at `INFO` in one record when the call ends. The record SHALL carry the call (`add_member` or `workspace_visibility`), the gateway ID, the total duration (`total_ms`), the part of the incoming deadline that was left when the call started (`budget_left_ms`), the duration of each hop in milliseconds, and the outcome (`ok`, `deadline_exceeded`, `canceled`, or `error`) with the failure reason of GTW-BOOT-09 when there is one. The hops are: finding the gateway bootstrap admin (`admin_ms`, a Kubernetes Secret read and a Keycloak client lookup), getting the bootstrap admin's access token (`token_ms`, with `token_cached` when the call reused a cached token), and the gateway call (`gateway_ms`). A hop that the call did not reach has the value `-1`. Each refresh of the shared Keycloak administrator token SHALL be logged at `INFO` with the time that the caller waited for the token lock (`wait_ms`) and the duration of the refresh (`refresh_ms`). These records SHALL NOT carry a token, secret, subject, or other identity data.
 
 **Verification:** Test. Control-plane tests SHALL use a Keycloak fake and a gateway fake that block until the request context ends.
 
@@ -766,6 +787,16 @@ Every Keycloak call and gateway call that the control plane makes to serve such 
 - GIVEN gw-1 does not answer
 - WHEN the API server sends `AddMember` for gw-1 with a deadline
 - THEN the control plane SHALL end its call to gw-1 no later than that deadline
+
+#### Scenario: GTW-ACC-18.03 -- Each gateway call is logged with its hops
+
+- GIVEN gw-1 has a bootstrap admin
+- WHEN the API server sends `AddMember` and then a workspace-visibility lookup for gw-1
+- THEN the control plane SHALL log one `INFO` record for each call with `admin_ms`, `token_ms`, and `gateway_ms`
+- AND the second record SHALL have `token_cached` true
+- WHEN gw-1 does not answer and the deadline of an `AddMember` call ends
+- THEN the record SHALL have outcome `deadline_exceeded`, and `gateway_ms` SHALL show the wait
+- AND no record SHALL contain the subject, the bootstrap admin's credential, or an access token
 
 ---
 

@@ -1274,14 +1274,31 @@ var adminTokenRefreshTimeout = 5 * time.Second
 // ensureAdminToken returns a valid administrator token and refreshes it when
 // it expired. The refresh ends after adminTokenRefreshTimeout or at the
 // caller's deadline, whichever comes first.
-func (c *Client) ensureAdminToken(ctx context.Context) (string, error) {
+//
+// A refresh is logged at INFO with how long the caller waited for the token
+// lock and how long the refresh took, so the logs show a slow refresh or lock
+// contention (GTW-ACC-18). The log carries no token or secret.
+func (c *Client) ensureAdminToken(ctx context.Context) (_ string, err error) {
+	waitStarted := time.Now()
 	if err := c.mu.Lock(ctx); err != nil {
+		slog.InfoContext(ctx, "Keycloak administrator token wait ended",
+			"wait_ms", time.Since(waitStarted).Milliseconds(), "outcome", "deadline")
 		return "", fmt.Errorf("wait for the Keycloak administrator token: %w", err)
 	}
 	defer c.mu.Unlock()
 	if c.token != "" && time.Now().Before(c.tokenExpiry) {
 		return c.token, nil
 	}
+	refreshStarted := time.Now()
+	defer func() {
+		outcome := "ok"
+		if err != nil {
+			outcome = "error"
+		}
+		slog.InfoContext(ctx, "Keycloak administrator token refresh",
+			"wait_ms", refreshStarted.Sub(waitStarted).Milliseconds(),
+			"refresh_ms", time.Since(refreshStarted).Milliseconds(), "outcome", outcome)
+	}()
 	refreshCtx, cancel := context.WithTimeout(ctx, adminTokenRefreshTimeout)
 	defer cancel()
 	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {c.clientID}, "client_secret": {c.clientSecret}}

@@ -1,7 +1,10 @@
 package serviceaccountkeycloak
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -81,5 +84,58 @@ func TestAdminTokenRefreshEndsAtTheIncomingDeadline(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("GetManagedClient() returned after %s, want it to end at the 200ms deadline", elapsed)
+	}
+}
+
+// Verifies: GTW-ACC-18.03
+func TestAdminTokenRefreshIsLoggedWithoutTheToken(t *testing.T) {
+	var logs bytes.Buffer
+	prior := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	defer slog.SetDefault(prior)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasSuffix(request.URL.Path, "/protocol/openid-connect/token") {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(`{"access_token":"admin-access-token","expires_in":300}`))
+			return
+		}
+		writer.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "realm", "provisioner", "admin-secret")
+
+	for range 2 {
+		token, err := client.ensureAdminToken(context.Background())
+		if err != nil || token != "admin-access-token" {
+			t.Fatalf("ensureAdminToken() = %q, %v", token, err)
+		}
+	}
+
+	var refreshes []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("log line %q is not JSON: %v", line, err)
+		}
+		if record["msg"] == "Keycloak administrator token refresh" {
+			refreshes = append(refreshes, record)
+		}
+	}
+	if len(refreshes) != 1 {
+		t.Fatalf("refresh records = %d, want 1: the second call reuses the token:\n%s", len(refreshes), logs.String())
+	}
+	record := refreshes[0]
+	if record["level"] != "INFO" || record["outcome"] != "ok" {
+		t.Fatalf("refresh record = %v, want an INFO record with outcome ok", record)
+	}
+	for _, key := range []string{"wait_ms", "refresh_ms"} {
+		if value, ok := record[key].(float64); !ok || value < 0 {
+			t.Fatalf("refresh record %s = %v, want a duration", key, record[key])
+		}
+	}
+	for _, secret := range []string{"admin-access-token", "admin-secret"} {
+		if strings.Contains(logs.String(), secret) {
+			t.Fatalf("the logs contain %q:\n%s", secret, logs.String())
+		}
 	}
 }

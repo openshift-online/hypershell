@@ -135,17 +135,21 @@ func (m *Manager) Configured() bool {
 	return m != nil && m.provider != nil && m.provider.Configured() && m.kube != nil && m.openShell != nil
 }
 
-func (m *Manager) AddMember(ctx context.Context, request MemberRequest) error {
+func (m *Manager) AddMember(ctx context.Context, request MemberRequest) (err error) {
 	if !m.Configured() {
 		return errors.New("default-workspace bootstrap manager is not configured")
 	}
 	if err := validateMemberRequest(request); err != nil {
 		return err
 	}
-	target, accessToken, err := m.gatewayAccess(ctx, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
+	timing := startCallTiming(ctx, "add_member", request.GatewayID)
+	defer func() { timing.log(ctx, err) }()
+	target, accessToken, err := m.gatewayAccess(ctx, timing, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
 	if err != nil {
 		return err
 	}
+	gatewayStarted := time.Now()
+	defer timing.recordGateway(gatewayStarted)
 	if err := m.openShell.AddMember(ctx, target, accessToken, request.Subject, request.Role); err != nil {
 		if status.Code(err) == codes.AlreadyExists {
 			return nil
@@ -191,18 +195,22 @@ func (m *Manager) ListWorkspaceMemberships(ctx context.Context, request Visibili
 	return visibility.Memberships, nil
 }
 
-func (m *Manager) ListWorkspaceVisibility(ctx context.Context, request VisibilityRequest) (WorkspaceVisibility, error) {
+func (m *Manager) ListWorkspaceVisibility(ctx context.Context, request VisibilityRequest) (_ WorkspaceVisibility, err error) {
 	if !m.Configured() {
 		return WorkspaceVisibility{}, errors.New("default-workspace bootstrap manager is not configured")
 	}
 	if err := validateVisibilityRequest(request); err != nil {
 		return WorkspaceVisibility{}, err
 	}
-	target, accessToken, err := m.gatewayAccess(ctx, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
+	timing := startCallTiming(ctx, "workspace_visibility", request.GatewayID)
+	defer func() { timing.log(ctx, err) }()
+	target, accessToken, err := m.gatewayAccess(ctx, timing, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
 	if err != nil {
 		return WorkspaceVisibility{}, err
 	}
+	gatewayStarted := time.Now()
 	visibility, err := m.openShell.ListWorkspaceVisibility(ctx, target, accessToken)
+	timing.recordGateway(gatewayStarted)
 	if err != nil {
 		return WorkspaceVisibility{}, gatewayCallError(fmt.Errorf("list gateway workspace memberships: %w", err))
 	}

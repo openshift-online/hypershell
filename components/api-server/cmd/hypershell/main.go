@@ -11,6 +11,7 @@ import (
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/logging"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	pkgcmd "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/cmd"
@@ -21,7 +22,6 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentWorkspaces"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
-	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/inferenceRoutes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/otel"
@@ -65,6 +65,12 @@ func main() {
 		// (PLAT-DATA-37, PLAT-DATA-44).
 		if err := repoverify.Configure(os.Getenv); err != nil {
 			return fmt.Errorf("configure repository verification: %w", err)
+		}
+		// Read the dependency deadline of the gateway access facade. A set but
+		// invalid value stops the start with an error that names the setting
+		// (GTW-ACC-17).
+		if err := gatewayAccess.ConfigureDependencyDeadline(os.Getenv); err != nil {
+			return fmt.Errorf("configure gateway access: %w", err)
 		}
 		repositories.StartVerificationSweeper(context.Background(), pkgenv.Environment())
 		// Launch the change-convergence deadline sweep so a stalled change is

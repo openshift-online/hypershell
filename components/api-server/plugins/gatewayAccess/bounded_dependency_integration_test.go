@@ -1,8 +1,11 @@
 package gatewayAccess_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -27,10 +30,15 @@ import (
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 )
 
-// responseBound is the response time bound of GTW-ACC-17.
-const responseBound = 10 * time.Second
+// responseBound is the response time bound of GTW-ACC-17 with the default
+// dependency deadline: the deadline plus one second.
+const responseBound = 13 * time.Second
 
-// testDependencyDeadline replaces the 8-second dependency deadline in these
+// kindRouteTimeout is the default route timeout of the Envoy proxy that serves
+// the Kind Gateway API routes (deploy/kind/httproutes.yaml).
+const kindRouteTimeout = 15 * time.Second
+
+// testDependencyDeadline replaces the 12-second dependency deadline in these
 // tests, so a blocked control-plane call ends quickly.
 const testDependencyDeadline = 300 * time.Millisecond
 
@@ -708,8 +716,9 @@ func TestBoundedAccess_AccountCallerCostsTheSameAsAPerson(t *testing.T) {
 // Verifies: GTW-ACC-17
 func TestBoundedAccess_DependencyDeadlineFitsTheResponseBound(t *testing.T) {
 	RegisterTestingT(t)
-	Expect(gatewayAccess.DependencyDeadline).To(Equal(8 * time.Second))
-	Expect(gatewayAccess.DependencyDeadline).To(BeNumerically("<", responseBound))
+	Expect(gatewayAccess.DefaultDependencyDeadline).To(Equal(12 * time.Second))
+	Expect(gatewayAccess.DefaultDependencyDeadline + time.Second).To(BeNumerically("<=", responseBound))
+	Expect(responseBound).To(BeNumerically("<", kindRouteTimeout), "a slow call answers 503 before the Kind route answers 504")
 }
 
 // holdAccessLock takes the gateway access lock in its own request transaction,
@@ -804,4 +813,84 @@ func TestBoundedAccess_ListResolvesSubjectsInBatchesOfAHundred(t *testing.T) {
 	Expect(dir.resolveMany.Load()).To(Equal(int32(2)), "150 people need two resolutions")
 	Expect(dir.largestBatch.Load()).To(BeNumerically("<=", 100))
 	Expect(fake.lookups.Load()).To(Equal(int32(1)))
+}
+
+// syncBuffer is a bytes.Buffer that the logger and the test can share.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// dependencyCallRecords returns the "Access dependency call" log records.
+func dependencyCallRecords(logs string) []map[string]any {
+	var records []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		var record map[string]any
+		if json.Unmarshal([]byte(line), &record) != nil {
+			continue
+		}
+		if record["msg"] == "Access dependency call" {
+			records = append(records, record)
+		}
+	}
+	return records
+}
+
+// Verifies: GTW-ACC-17.08
+func TestBoundedAccess_EachDependencyCallIsLogged(t *testing.T) {
+	for _, caller := range accessCallers() {
+		t.Run(caller.name, func(t *testing.T) {
+			test.RegisterIntegration(t)
+			defer gatewayAccess.SetDirectoryResolver(nil)
+			fake := newControlPlaneFake()
+			defer withControlPlane(fake)()
+			fake.blocking.Store(true)
+
+			gw := "gw-bound-logged"
+			callerID := caller.setup(t, gw)
+			svc := accessSvc(realm(gatewayAccess.DirectoryUser{Username: "bound-logged-b", Subject: "logged-b-subject"}))
+
+			logs := &syncBuffer{}
+			prior := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
+			var aerr *gatewayAccess.APIError
+			inRequest(func(ctx context.Context) {
+				_, aerr = svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-logged-b", Role: gatewayAccess.TierUser})
+			})
+			slog.SetDefault(prior)
+			Expect(aerr).NotTo(BeNil())
+			Expect(aerr.Code).To(Equal("default_workspace_bootstrap_failed"))
+
+			records := dependencyCallRecords(logs.String())
+			Expect(records).To(HaveLen(2), logs.String())
+			validation, addMember := records[0], records[1]
+			Expect(validation).To(HaveKeyWithValue("call", "realm_validation"))
+			Expect(validation).To(HaveKeyWithValue("outcome", "ok"))
+			Expect(addMember).To(HaveKeyWithValue("level", "INFO"))
+			Expect(addMember).To(HaveKeyWithValue("call", "add_member"))
+			Expect(addMember).To(HaveKeyWithValue("gateway_id", gw))
+			Expect(addMember).To(HaveKeyWithValue("outcome", "deadline_exceeded"))
+			Expect(addMember["duration_ms"]).To(BeNumerically(">", 0))
+			Expect(addMember["budget_left_ms"]).To(BeNumerically(">", 0))
+			Expect(addMember["budget_left_ms"]).To(BeNumerically("<=", testDependencyDeadline.Milliseconds()))
+			for _, record := range records {
+				line, err := json.Marshal(record)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(string(line)).NotTo(ContainSubstring("bound-logged-b"), "no username in the record")
+				Expect(string(line)).NotTo(ContainSubstring("logged-b-subject"), "no subject in the record")
+			}
+		})
+	}
 }

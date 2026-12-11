@@ -176,20 +176,63 @@ type Service interface {
 	LookupServiceAccount(ctx context.Context, gatewayID, callerUserID, clientID string) (ServiceAccountLookup, *APIError)
 }
 
-// DependencyDeadline is how long after an access facade request starts every
-// control-plane call of that request must end (GTW-ACC-17). It stays inside the
-// 10-second response bound, which stays inside the 15-second Envoy route
-// timeout of Kind and the 30-second OpenShift router timeout.
-const DependencyDeadline = 8 * time.Second
+// DefaultDependencyDeadline is how long after an access facade request starts
+// every control-plane call of that request must end, when
+// EnvDependencyDeadline is not set (GTW-ACC-17). With the one second the
+// request needs after the deadline, the 13-second response bound stays inside
+// the 15-second Envoy route timeout of Kind and the 30-second OpenShift router
+// timeout.
+const DefaultDependencyDeadline = 12 * time.Second
+
+// EnvDependencyDeadline names the setting that replaces the default
+// dependency deadline. Its value is a Go duration, for example "10s".
+const EnvDependencyDeadline = "HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE"
+
+// Bounds of a configured dependency deadline. The response bound is the
+// deadline plus one second and must stay inside the longest route timeout
+// that this repository deploys, the 30-second OpenShift router timeout.
+const (
+	minDependencyDeadline = time.Second
+	maxDependencyDeadline = 29 * time.Second
+)
 
 var (
 	defaultWorkspaceBootstrapOverride defaultWorkspaceBootstrap.Service
 	gatewayLookupOverride             gatewayLookup
-	dependencyDeadline                = DependencyDeadline
+	dependencyDeadline                = DefaultDependencyDeadline
 )
 
+// ConfigureDependencyDeadline reads EnvDependencyDeadline through getenv and
+// sets the dependency deadline of every access facade request. An unset value
+// keeps DefaultDependencyDeadline. A set but invalid value is an error that
+// names the setting, so the server does not start with a deadline it did not
+// ask for (GTW-ACC-17).
+func ConfigureDependencyDeadline(getenv func(string) string) error {
+	raw := strings.TrimSpace(getenv(EnvDependencyDeadline))
+	if raw == "" {
+		dependencyDeadline = DefaultDependencyDeadline
+		return nil
+	}
+	deadline, err := time.ParseDuration(raw)
+	if err != nil {
+		return fmt.Errorf("%s must be a duration such as 12s, got %q", EnvDependencyDeadline, raw)
+	}
+	if deadline < minDependencyDeadline || deadline > maxDependencyDeadline {
+		return fmt.Errorf("%s must be between %s and %s, got %s", EnvDependencyDeadline, minDependencyDeadline, maxDependencyDeadline, deadline)
+	}
+	dependencyDeadline = deadline
+	return nil
+}
+
+// DependencyDeadline returns the dependency deadline that access facade
+// requests use.
+func DependencyDeadline() time.Duration {
+	return dependencyDeadline
+}
+
 // SetDependencyDeadlineForTest shortens the dependency deadline so tests of
-// GTW-ACC-17 do not wait 8 seconds. It returns a function that restores it.
+// GTW-ACC-17 do not wait for the full deadline. It returns a function that
+// restores it.
 func SetDependencyDeadlineForTest(deadline time.Duration) func() {
 	previous := dependencyDeadline
 	dependencyDeadline = deadline
@@ -205,6 +248,35 @@ func SetDependencyDeadlineForTest(deadline time.Duration) func() {
 // transaction.
 func dependencyContext(ctx context.Context, started time.Time) (context.Context, context.CancelFunc) {
 	return context.WithDeadline(ctx, started.Add(dependencyDeadline))
+}
+
+// dependencyCall times one control-plane call of an access facade request.
+// The returned function logs the call at INFO with its duration, the part of
+// the dependency deadline that was left when it started, and its outcome, so
+// the logs show which hop is slow (GTW-ACC-17). It logs no subject, username,
+// token, or other identity data.
+func dependencyCall(deps context.Context, call, gatewayID string) func(failed bool) {
+	callStarted := time.Now()
+	budgetLeft := int64(-1)
+	if deadline, ok := deps.Deadline(); ok {
+		budgetLeft = deadline.Sub(callStarted).Milliseconds()
+	}
+	return func(failed bool) {
+		outcome := "ok"
+		switch {
+		case !failed:
+		case errors.Is(deps.Err(), context.DeadlineExceeded):
+			outcome = "deadline_exceeded"
+		case errors.Is(deps.Err(), context.Canceled):
+			outcome = "canceled"
+		default:
+			outcome = "error"
+		}
+		slog.InfoContext(deps, "Access dependency call",
+			"call", call, "gateway_id", gatewayID,
+			"duration_ms", time.Since(callStarted).Milliseconds(),
+			"budget_left_ms", budgetLeft, "outcome", outcome)
+	}
 }
 
 // resolveManyBatch is the most usernames that one directory subject
@@ -418,7 +490,7 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	deps, cancel := dependencyContext(ctx, started)
 	defer cancel()
 
-	target, aerr := s.resolveGrantTarget(ctx, deps, serviceAccountID, input.Username)
+	target, aerr := s.resolveGrantTarget(ctx, deps, gatewayID, serviceAccountID, input.Username)
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
@@ -493,7 +565,7 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 // resolveGrantTarget finds the user or PlatformServiceAccount that a grant
 // names, without a database write. The realm validation of a person is a
 // control-plane call and uses deps (GTW-ACC-04, GTW-ACC-17).
-func (s *service) resolveGrantTarget(ctx, deps context.Context, serviceAccountID, username string) (grantTarget, *APIError) {
+func (s *service) resolveGrantTarget(ctx, deps context.Context, gatewayID, serviceAccountID, username string) (grantTarget, *APIError) {
 	if serviceAccountID != "" {
 		// The account user already exists, and Keycloak holds its identity, so
 		// the realm directory is not asked (PLAT-PSA-09).
@@ -508,7 +580,9 @@ func (s *service) resolveGrantTarget(ctx, deps context.Context, serviceAccountID
 	}
 	// Resolve the identity against the Keycloak realm before any write (GTW-ACC-04).
 	// Unknown -> 404, no pre-provision and no binding.
+	done := dependencyCall(deps, "realm_validation", gatewayID)
 	dirUser, found, derr := s.directory.Resolve(deps, username)
+	done(derr != nil)
 	if derr != nil {
 		if errors.Is(derr, ErrDirectoryUnavailable) {
 			return grantTarget{}, serviceUnavailable("the identity directory is not available")
@@ -571,7 +645,7 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 	if needsDefaultWorkspaceBootstrap(tier, current, false) {
 		deps, cancel := dependencyContext(ctx, started)
 		defer cancel()
-		subject, subjectType, aerr := s.subjectForUser(ctx, deps, targetUserID)
+		subject, subjectType, aerr := s.subjectForUser(ctx, deps, gatewayID, targetUserID)
 		if aerr != nil {
 			return GrantItem{}, aerr
 		}
@@ -649,7 +723,9 @@ func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, 
 	}
 	deps, cancel := dependencyContext(ctx, started)
 	defer cancel()
+	done := dependencyCall(deps, "directory_search", gatewayID)
 	candidates, err := directory.Search(deps, s.directory, query)
+	done(err != nil)
 	if err != nil {
 		if errors.Is(err, directory.ErrUnavailable) {
 			return nil, serviceUnavailable("the identity directory is not available")
@@ -724,7 +800,7 @@ func resolvePlatformAccount(ctx context.Context, serviceAccountID string) (rbac.
 // a user or a service account. The realm directory holds no service accounts,
 // so an account user is resolved from its PlatformServiceAccount.
 // The directory resolution is a control-plane call and uses deps (GTW-ACC-17).
-func (s *service) subjectForUser(ctx, deps context.Context, userID string) (string, string, *APIError) {
+func (s *service) subjectForUser(ctx, deps context.Context, gatewayID, userID string) (string, string, *APIError) {
 	user, svcErr := s.users.Get(ctx, userID)
 	if svcErr != nil {
 		return "", "", serverError("unable to resolve target user")
@@ -740,7 +816,9 @@ func (s *service) subjectForUser(ctx, deps context.Context, userID string) (stri
 		}
 		return identity.Subject, defaultWorkspaceBootstrap.SubjectTypeServiceAccount, nil
 	}
+	done := dependencyCall(deps, "subject_resolution", gatewayID)
 	dirUser, found, err := s.directory.Resolve(deps, user.Username)
+	done(err != nil)
 	if err != nil || !found || dirUser.Subject == "" {
 		return "", "", serviceUnavailable("unable to resolve the target user's OIDC subject")
 	}
@@ -776,11 +854,13 @@ func (s *service) bootstrapDefaultWorkspace(ctx, deps context.Context, gatewayID
 	if gateway.RouteAddress != nil {
 		endpoint = gatewayEndpoint(*gateway.RouteAddress)
 	}
+	done := dependencyCall(deps, "add_member", gatewayID)
 	problem := s.bootstrap.Bootstrap(deps, defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
 		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
 		SubjectType: subjectType, Role: "user",
 	})
+	done(problem != nil)
 	return fromBootstrapProblem(problem)
 }
 
@@ -840,7 +920,9 @@ func (s *service) enrichWorkspaceVisibility(ctx, deps context.Context, gatewayID
 		// call, so a list makes one resolution per batch (GTW-ACC-17).
 		for start := 0; start < len(usernames); start += resolveManyBatch {
 			end := min(start+resolveManyBatch, len(usernames))
+			done := dependencyCall(deps, "subject_resolution", gatewayID)
 			users, err := s.directory.ResolveMany(deps, usernames[start:end])
+			done(err != nil)
 			if err != nil {
 				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
 			}
@@ -857,10 +939,12 @@ func (s *service) enrichWorkspaceVisibility(ctx, deps context.Context, gatewayID
 		}
 	}
 
+	done := dependencyCall(deps, "workspace_visibility", gatewayID)
 	visibility, problem := s.bootstrap.ListWorkspaceVisibility(deps, defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
 		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
 	})
+	done(problem != nil)
 	if problem != nil {
 		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, fromBootstrapProblem(problem)
 	}
