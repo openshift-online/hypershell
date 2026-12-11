@@ -60,9 +60,10 @@ the API server it would swap. Two local Kind clusters share every
 `*.hypershell.localhost` name, so this mix-up is easy to make. After `build`,
 every phase stops if the kube context changes.
 
-A `make kind-up` run without sudo (`KIND_NO_SUDO=true`, or no sudo available)
-serves the cluster on a high host port instead of 443, so the Kind defaults are
-wrong. Set `UPGRADE_TEST_API_URL` and `UPGRADE_TEST_OIDC_ISSUER` with that port
+A `make kind-up` run without the port-443 redirect (`KIND_NO_SUDO=true`, or a
+host where `sudo` is not available) serves the cluster on a high host port
+instead of 443, so the Kind defaults are wrong. Set `UPGRADE_TEST_API_URL` and
+`UPGRADE_TEST_OIDC_ISSUER` with that port
 (`https://api.hypershell.localhost:<port>`; the port is in the `kind-up` log
 line "Port forwarding not active - overriding OIDC URLs with port suffix").
 
