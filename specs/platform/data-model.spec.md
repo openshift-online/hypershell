@@ -103,6 +103,7 @@ erDiagram
         string gateway_id FK
         string sandbox_template_id FK
         string repository_id FK
+        string source_commit_sha "nullable; the commit of the last import write (PLAT-DATA-11)"
         string[] selector
         string description
         string cron
@@ -2745,8 +2746,11 @@ SHALL be idempotent. The pruning of imported resources SHALL be scoped to the
 owning `Repository`, so one Repository's import SHALL NOT delete resources owned
 by another Repository or created directly through the REST API or `hsctl apply`.
 
-**Source commit.** Every importable Kind SHALL carry a nullable, read-only
-`source_commit_sha` in its REST and gRPC representations: the 40-hex commit from which
+**Source commit.** Every importable Kind (`AgentRuntime`, `SandboxTemplate`,
+`ProviderSpec`, `ProviderBinding`, `InferenceRoute`, `SecretSource`, `Gateway`,
+`CITrust`, and `PlatformServiceAccount`) SHALL carry a nullable, read-only
+`source_commit_sha` in its stored row and in its REST (OpenAPI) and gRPC (proto)
+representations, also where this spec gives no field table for the Kind: the 40-hex commit from which
 the import last created or changed the resource. It is empty for a resource created
 directly through the REST API or `hsctl apply`, and for an imported resource that no
 import has written since the field was added. The import SHALL send the commit that it

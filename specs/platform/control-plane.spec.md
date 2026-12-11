@@ -611,7 +611,8 @@ entry and report them ("Pull request search" below); for a `Verified` `Repositor
 SHALL make no pull request search. The forge reads are anonymous, or send the credential of
 step 1 below only to raise the rate limit; the result rules of PLAT-DATA-40 are the
 same with and without it. When the forge cannot be read (a rate limit, a `5xx`, or a
-timeout), the control plane SHALL send no report for that pass and SHALL import
+timeout) for the repository, its default-branch commit, or the registration file at
+that commit, the control plane SHALL send no report for that pass and SHALL import
 nothing in it at a new verified commit, so a forge outage changes no verification
 state; the next event, drift re-check, or the end of a rate-limit backoff ("Forge
 rate limits" below) tries again. When the API server refuses a
@@ -664,7 +665,11 @@ The search SHALL use a bounded part of the forge rate limit:
 - When a search read is rate limited or fails, the pass SHALL send
   `pull_request_search` `SKIPPED` and SHALL still report the default-branch commit,
   so a search outage neither delays a verification nor changes the shown pull
-  request.
+  request. This also holds when a read of steps 2 to 4, which is in the `core` class
+  on GitHub, is rate limited after the pass read the default-branch commit: the pass
+  SHALL send the report of that commit with `pull_request_search` `SKIPPED`, and the
+  `core` backoff ("Forge rate limits" below) SHALL apply to the later forge reads,
+  including the import read of the same pass.
 
 **Forge rate limits.** The control plane SHALL keep a backoff for each rate-limit class
 of the forge that a response names (for GitHub, the `X-RateLimit-Resource` header, for
@@ -675,7 +680,10 @@ request of that class until the time that `Retry-After` gives, or else
 seconds, doubled for each further rate-limited response of that class, at most 1
 hour, and reset by the first response that is not rate limited. During a `core`
 backoff the control plane SHALL make no verification read and no import read, SHALL
-send no report, and SHALL keep each pass that it postpones; when the backoff ends it
+send no report for a pass that starts in the backoff, and SHALL keep at most one
+postponed pass for each `Repository`: a later pass of the same `Repository`
+coalesces into it, and a verification request makes it a pass with the rules of
+"Verification requests" below. When the backoff ends it
 SHALL run the postponed passes, with the `legacy` import first as "Verification reads"
 above requires. During a `search` backoff the control plane SHALL make no pull
 request search: the pass sends the cached candidates of the last 10 minutes with
