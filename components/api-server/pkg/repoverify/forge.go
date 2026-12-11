@@ -1,0 +1,181 @@
+package repoverify
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ForgeOutcome is the row of the "Result by mode" table of PLAT-DATA-37 that a
+// forge response selects.
+type ForgeOutcome int
+
+const (
+	// ForgeUnavailable is any other response: a rate limit, a 5xx, a timeout,
+	// or a body without the required fields.
+	ForgeUnavailable ForgeOutcome = iota
+	// ForgeNotPublic is a 404 or 451, or a 200 that is not a public repository.
+	ForgeNotPublic
+	// ForgeNotCanonical is a public 200 whose full_name is not the requested path.
+	ForgeNotCanonical
+	// ForgePublic is a public 200 at the requested path with every field.
+	ForgePublic
+)
+
+// ForgeIdentity is the recorded forge identity and metadata (PLAT-DATA-37).
+type ForgeIdentity struct {
+	RepositoryID  string
+	OwnerID       string
+	FullName      string
+	DefaultBranch string
+}
+
+// ForgeResult is the outcome of the public check, with the identity when the
+// response was public and had every field (also for ForgeNotCanonical).
+type ForgeResult struct {
+	Outcome  ForgeOutcome
+	Identity *ForgeIdentity
+}
+
+// ForgeClient reads the public metadata of a repository.
+type ForgeClient interface {
+	// PublicCheck reads the repository at path ("owner/name") and classifies
+	// the response.
+	PublicCheck(ctx context.Context, path string) ForgeResult
+}
+
+// forgeTimeout is the longest wait for a forge response (PLAT-DATA-37).
+const forgeTimeout = 10 * time.Second
+
+// GitHubClient is the GitHub ForgeClient. It reads the API base and the token
+// file from Current at each request, and the token file at each request, so a
+// rotated token takes effect.
+type GitHubClient struct {
+	HTTP *http.Client
+}
+
+// NewGitHubClient returns a client that follows redirects and waits at most
+// 10 seconds for a response.
+func NewGitHubClient() *GitHubClient {
+	return &GitHubClient{HTTP: &http.Client{Timeout: forgeTimeout}}
+}
+
+type githubRepository struct {
+	ID            *int64  `json:"id"`
+	FullName      *string `json:"full_name"`
+	Private       *bool   `json:"private"`
+	Visibility    *string `json:"visibility"`
+	DefaultBranch *string `json:"default_branch"`
+	Owner         *struct {
+		ID *int64 `json:"id"`
+	} `json:"owner"`
+}
+
+// PublicCheck implements ForgeClient for GitHub: GET <api base>/repos/<path>.
+func (c *GitHubClient) PublicCheck(ctx context.Context, path string) ForgeResult {
+	settings := Current()
+	ctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, settings.GitHubAPIBase+"/repos/"+path, nil)
+	if err != nil {
+		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if token := readToken(settings.GitHubTokenFile); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		slog.WarnContext(ctx, "forge public check failed", "error", err)
+		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusNotFound, http.StatusUnavailableForLegalReasons:
+		return ForgeResult{Outcome: ForgeNotPublic}
+	case http.StatusOK:
+	default:
+		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	var repo githubRepository
+	if err := json.Unmarshal(body, &repo); err != nil {
+		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	return classifyGitHubRepository(path, repo)
+}
+
+// classifyGitHubRepository applies the rows of "Result by mode" (PLAT-DATA-37)
+// to a 200 response body.
+func classifyGitHubRepository(path string, repo githubRepository) ForgeResult {
+	// The first row that holds applies: a 200 whose private is not false or
+	// whose visibility is not public is not public, also when a field is absent.
+	if repo.Private == nil || *repo.Private || repo.Visibility == nil || *repo.Visibility != "public" {
+		return ForgeResult{Outcome: ForgeNotPublic}
+	}
+	if repo.ID == nil || repo.Owner == nil || repo.Owner.ID == nil || repo.FullName == nil || *repo.FullName == "" ||
+		repo.DefaultBranch == nil || *repo.DefaultBranch == "" {
+		return ForgeResult{Outcome: ForgeUnavailable}
+	}
+	identity := &ForgeIdentity{
+		RepositoryID:  strconv.FormatInt(*repo.ID, 10),
+		OwnerID:       strconv.FormatInt(*repo.Owner.ID, 10),
+		FullName:      *repo.FullName,
+		DefaultBranch: *repo.DefaultBranch,
+	}
+	if !strings.EqualFold(identity.FullName, path) {
+		return ForgeResult{Outcome: ForgeNotCanonical, Identity: identity}
+	}
+	return ForgeResult{Outcome: ForgePublic, Identity: identity}
+}
+
+// readToken reads the token file for one request. An unreadable file sends the
+// request anonymously and records a warning that names the setting and holds
+// no token (PLAT-DATA-37.10).
+func readToken(path string) string {
+	if path == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		slog.Warn("the GitHub token file cannot be read; the forge request is sent anonymously", "setting", EnvGitHubToken)
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+var (
+	forgeMu     sync.RWMutex
+	forgeClient ForgeClient = NewGitHubClient()
+)
+
+// Forge returns the forge client of the API server.
+func Forge() ForgeClient {
+	forgeMu.RLock()
+	defer forgeMu.RUnlock()
+	return forgeClient
+}
+
+// SetForgeForTest replaces the forge client and returns a function that
+// restores the previous one.
+func SetForgeForTest(c ForgeClient) func() {
+	forgeMu.Lock()
+	prev := forgeClient
+	forgeClient = c
+	forgeMu.Unlock()
+	return func() {
+		forgeMu.Lock()
+		forgeClient = prev
+		forgeMu.Unlock()
+	}
+}
