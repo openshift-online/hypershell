@@ -11,7 +11,7 @@ module github.com/openshift-online/hypershell/components/agents/tools/gitleaks
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.27.5
 
 tool github.com/zricethezav/gitleaks/v8
 
