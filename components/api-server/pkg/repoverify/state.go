@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
@@ -89,7 +88,7 @@ func HostSupported(provider, normalizedURL string) bool {
 		return false
 	}
 	if provider == "github" {
-		return strings.EqualFold(u.Host, SupportedGitHubHost)
+		return EqualFoldASCII(u.Host, SupportedGitHubHost)
 	}
 	return false
 }
@@ -378,7 +377,7 @@ func wouldBlock(r Registration, state string, overLimit bool) []string {
 		out = append(out, BlockNotPublic)
 	}
 	if state != StateVerified && (r.Reason == ReasonRepositoryURLNotCanonical ||
-		(r.ForgeFullName != "" && !strings.EqualFold(RepositoryPath(r.URL), r.ForgeFullName))) {
+		(r.ForgeFullName != "" && !EqualFoldASCII(RepositoryPath(r.URL), r.ForgeFullName))) {
 		out = append(out, BlockURLNotCanonical)
 	}
 	if state == StatePending && overLimit {
@@ -388,4 +387,26 @@ func wouldBlock(r Registration, state string, overLimit bool) []string {
 		out = append(out, BlockNotVerified)
 	}
 	return out
+}
+
+// EqualFoldASCII reports whether a and b are equal when only the ASCII letters
+// A-Z are folded to lower case, as the repository path comparisons of
+// PLAT-DATA-37 and PLAT-DATA-40 are ASCII case-insensitive.
+func EqualFoldASCII(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ca, cb := a[i], b[i]
+		if 'A' <= ca && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if 'A' <= cb && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
 }

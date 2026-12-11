@@ -154,7 +154,7 @@ func decide(ctx context.Context, r *Repository, o *Observation, mode repoverify.
 	d := decision{}
 	forgeRepositoryID, forgeOwnerID := r.ForgeRepositoryID, r.ForgeOwnerID
 	if forgeRepositoryID == "" {
-		if mode == repoverify.ModeEnforce && !strings.EqualFold(o.ForgeFullName, repoverify.RepositoryPath(r.Url)) {
+		if mode == repoverify.ModeEnforce && !repoverify.EqualFoldASCII(o.ForgeFullName, repoverify.RepositoryPath(r.Url)) {
 			return decision{reason: repoverify.ReasonRepositoryURLNotCanonical}, nil
 		}
 		d.capture = true

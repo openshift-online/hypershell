@@ -39,9 +39,11 @@ type ForgeIdentity struct {
 
 // ForgeResult is the outcome of the public check, with the identity when the
 // response was public and had every field (also for ForgeNotCanonical).
+// FullName is the full_name of a public response, also when Identity is nil.
 type ForgeResult struct {
 	Outcome  ForgeOutcome
 	Identity *ForgeIdentity
+	FullName string
 }
 
 // ForgeClient reads the public metadata of a repository.
@@ -123,20 +125,26 @@ func classifyGitHubRepository(path string, repo githubRepository) ForgeResult {
 	if repo.Private == nil || *repo.Private || repo.Visibility == nil || *repo.Visibility != "public" {
 		return ForgeResult{Outcome: ForgeNotPublic}
 	}
-	if repo.ID == nil || repo.Owner == nil || repo.Owner.ID == nil || repo.FullName == nil || *repo.FullName == "" ||
-		repo.DefaultBranch == nil || *repo.DefaultBranch == "" {
+	var identity *ForgeIdentity
+	if repo.ID != nil && repo.Owner != nil && repo.Owner.ID != nil && repo.FullName != nil && *repo.FullName != "" &&
+		repo.DefaultBranch != nil && *repo.DefaultBranch != "" {
+		identity = &ForgeIdentity{
+			RepositoryID:  strconv.FormatInt(*repo.ID, 10),
+			OwnerID:       strconv.FormatInt(*repo.Owner.ID, 10),
+			FullName:      *repo.FullName,
+			DefaultBranch: *repo.DefaultBranch,
+		}
+	}
+	// The not-canonical row comes before the missing-fields row: a public 200
+	// for another full_name is not canonical, and it carries the identity only
+	// when the response has every field.
+	if repo.FullName != nil && *repo.FullName != "" && !EqualFoldASCII(*repo.FullName, path) {
+		return ForgeResult{Outcome: ForgeNotCanonical, Identity: identity, FullName: *repo.FullName}
+	}
+	if identity == nil {
 		return ForgeResult{Outcome: ForgeUnavailable}
 	}
-	identity := &ForgeIdentity{
-		RepositoryID:  strconv.FormatInt(*repo.ID, 10),
-		OwnerID:       strconv.FormatInt(*repo.Owner.ID, 10),
-		FullName:      *repo.FullName,
-		DefaultBranch: *repo.DefaultBranch,
-	}
-	if !strings.EqualFold(identity.FullName, path) {
-		return ForgeResult{Outcome: ForgeNotCanonical, Identity: identity}
-	}
-	return ForgeResult{Outcome: ForgePublic, Identity: identity}
+	return ForgeResult{Outcome: ForgePublic, Identity: identity, FullName: identity.FullName}
 }
 
 // readToken reads the token file for one request. An unreadable file sends the

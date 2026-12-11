@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -87,7 +88,7 @@ func ParseRegistrationFile(raw []byte) (*RegistrationFile, error) {
 		if err != nil {
 			return nil, fmt.Errorf("spec.registrations[%d].repository_id %s", i, err)
 		}
-		if e.Challenge == "" || len(e.Challenge) > maxRegistrationChallenge {
+		if e.Challenge == "" || utf8.RuneCountInString(e.Challenge) > maxRegistrationChallenge {
 			return nil, fmt.Errorf("spec.registrations[%d].challenge must be 1 to 128 characters", i)
 		}
 		if len(e.Owners) < 1 || len(e.Owners) > maxRegistrationOwners {
@@ -95,7 +96,7 @@ func ParseRegistrationFile(raw []byte) (*RegistrationFile, error) {
 		}
 		seen := map[string]bool{}
 		for _, owner := range e.Owners {
-			if owner == "" || len(owner) > maxRegistrationOwnerLength {
+			if owner == "" || utf8.RuneCountInString(owner) > maxRegistrationOwnerLength {
 				return nil, fmt.Errorf("spec.registrations[%d].owners must be non-empty usernames of at most 255 characters", i)
 			}
 			if seen[owner] {

@@ -279,10 +279,7 @@ func applyForgeCheck(ctx context.Context, repository *Repository, enforce bool) 
 		}
 		repository.VerificationReason = repoverify.ReasonRepositoryNotPublic
 	case repoverify.ForgeNotCanonical:
-		canonical := "https://" + repoverify.SupportedGitHubHost + "/"
-		if result.Identity != nil {
-			canonical += result.Identity.FullName
-		}
+		canonical := "https://" + repoverify.SupportedGitHubHost + "/" + result.FullName
 		if enforce {
 			return errors.Validation("%sregister the canonical url %s", urlNotCanonicalReasonPrefix, canonical)
 		}
