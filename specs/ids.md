@@ -133,6 +133,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `OSG-CORE` | `platform/openshell-gateway.spec.md` | 17 |
 | `OSG-CRED` | `platform/openshell-gateway-credentials.spec.md` | 12 |
 | `OSG-DBS` | `platform/openshell-gateway-database.spec.md` | 12 |
+| `OSG-DISC` | `platform/openshell-service-discovery-client.spec.md` | 6 |
 | `OSG-HELM` | `platform/openshell-gateway-helm-adoption.spec.md` | 4 |
 | `OSG-HLTH` | `platform/openshell-gateway-health.spec.md` | 7 |
 | `OSG-KCLK` | `platform/openshell-gateway-keycloak.spec.md` | 11 |

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient"
 	datamodelv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/datamodelv1"
 	openshellv1 "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/openshellv1"
 	"google.golang.org/grpc"
@@ -229,13 +230,11 @@ func (c *GRPCOpenShellClient) clientTLS(ctx context.Context, namespace string) (
 	if err != nil {
 		return tls.Certificate{}, nil, "", fmt.Errorf("read gateway client TLS secret: %w", err)
 	}
-	clientCertificate, err := tls.X509KeyPair(secret.Data[corev1.TLSCertKey], secret.Data[corev1.TLSPrivateKeyKey])
+	clientCertificate, err := openshellclient.NewClientCertificate(
+		secret.Data[corev1.TLSCertKey], secret.Data[corev1.TLSPrivateKeyKey], secret.Data[corev1.ServiceAccountRootCAKey],
+	)
 	if err != nil {
-		return tls.Certificate{}, nil, "", fmt.Errorf("load gateway client TLS certificate: %w", err)
-	}
-	rootCAs := x509.NewCertPool()
-	if !rootCAs.AppendCertsFromPEM(secret.Data[corev1.ServiceAccountRootCAKey]) {
-		return tls.Certificate{}, nil, "", fmt.Errorf("gateway client TLS secret %s/%s contains no valid CA certificates", namespace, clientTLSSecretName)
+		return tls.Certificate{}, nil, "", fmt.Errorf("gateway client TLS secret %s/%s: %w", namespace, clientTLSSecretName, err)
 	}
 	digest := sha256.New()
 	for _, key := range []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey, corev1.ServiceAccountRootCAKey} {
@@ -243,7 +242,7 @@ func (c *GRPCOpenShellClient) clientTLS(ctx context.Context, namespace string) (
 		_, _ = fmt.Fprintf(digest, "%s:%d:", key, len(value))
 		_, _ = digest.Write(value)
 	}
-	return clientCertificate, rootCAs, fmt.Sprintf("%x", digest.Sum(nil)), nil
+	return clientCertificate.Certificate, clientCertificate.RootCAs, fmt.Sprintf("%x", digest.Sum(nil)), nil
 }
 
 // publicGRPCTarget dials a gateway's public route. The route serves a publicly
