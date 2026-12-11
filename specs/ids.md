@@ -194,7 +194,7 @@ listed in `specs/id-rename-map.md`, not here.
 
 | Prefix | File | Requirements |
 |--------|------|--------------|
-| `STD-API` | `standards/platform/api-conventions.spec.md` | 3 |
+| `STD-API` | `standards/platform/api-conventions.spec.md` | 4 |
 | `STD-IDS` | `standards/platform/spec-identifiers.spec.md` | 9 |
 | `STD-RCON` | `standards/control-plane/reconciliation-contract.spec.md` | 13 |
 
