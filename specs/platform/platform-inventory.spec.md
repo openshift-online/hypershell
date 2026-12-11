@@ -214,7 +214,11 @@ When the managed cluster metric exposes non-zero failure or warning `inventorySt
 
 When a metric is absent from the adapter response, the corresponding inventory summary rows SHALL render the localized **Metric unavailable** empty-state message for that row group (not a silent zero).
 
-The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHALL use the existing operational metrics query, refresh policy, and 7/30-day time-range selector. The route SHALL be visible only to callers holding `platform:admin`; an authenticated non-admin SHALL be redirected to `/dashboard` by the SPA and away from the protected dashboard surface by the BFF, matching the provisioning dashboard rule.
+The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHALL use the existing operational metrics query, refresh policy, and 7/30-day time-range selector. The route SHALL be visible only to callers holding `platform:admin`; an authenticated non-admin SHALL be redirected to `/dashboard` by the SPA and away from the protected dashboard surface by the BFF, matching the provisioning dashboard rule. When authentication is enabled and the caller is not signed in, the SPA SHALL also redirect to `/dashboard`, whose route permission gate offers the login (`web-console/architecture.spec.md` WEB-AUTH-05).
+
+This redirect is an approved exception to the `permission-gate` pattern, which otherwise replaces the route with a Signed out or No role state. The operational dashboard is the shared entry to every dashboard and is open to every signed-in user, so the redirect lands the caller on a dashboard they can use. The same exception is recorded for the provisioning dashboard (`web-console/provisioning-dashboard.spec.md` FR-002a) and in the audit file `specs/web-console/audits/pattern-conformance.md` (`permission-gate` column, dashboard row).
+
+For its other states the route SHALL use the shared route permission gate: while the session is loading, it SHALL show the gate's Checking state for the Platform inventory dashboard, and when the session request fails, it SHALL show the gate's Access check failed state. It SHALL NOT render the dashboard page or request metrics until the caller is authorized; the metrics query SHALL start only after the access decision resolves to allowed.
 
 #### Scenario: PLAT-INV-06.01 -- Inventory summary shows totals
 
@@ -229,6 +233,16 @@ The web console SHALL expose the dedicated route `/dashboard/inventory`. It SHAL
 - GIVEN an authenticated caller without `platform:admin`
 - WHEN the caller navigates to `/dashboard/inventory`
 - THEN the SPA SHALL redirect the caller to `/dashboard`
+- AND the console SHALL NOT request operational metrics for the inventory route
+
+#### Scenario: PLAT-INV-06.03 -- No metrics request before the session resolves
+
+- GIVEN the session request for a caller has not returned
+- WHEN the caller navigates to `/dashboard/inventory`
+- THEN the SPA SHALL show the gate's Checking state
+- AND the console SHALL NOT request operational metrics
+- WHEN the session resolves for a dashboard operator
+- THEN the Platform inventory dashboard SHALL render and request its metrics
 
 ---
 
