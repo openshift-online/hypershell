@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // CIProviderReconciler reconciles CIProvider resources into Keycloak as
@@ -40,7 +43,18 @@ type CIProviderReconciler struct {
 	// probe publishes the broker-only exchange fact and gauge (PLAT-CITR-21).
 	// It is nil only in unit tests that do not observe it.
 	probe BrokerOnlyExchangeProbe
+
+	// gaugeNames maps a CIProvider ID to the provider name its gauge series
+	// carries. A delete watch event has only the ID (the API server sends no
+	// payload for a delete), so the reconciler must remember the name to
+	// remove the series of a deleted provider (PLAT-CITR-21).
+	gaugeMu    sync.Mutex
+	gaugeNames map[string]string
 }
+
+// The reconciler prunes the gauge series of providers that a resync shows are
+// gone (PLAT-CITR-21).
+var _ watcher.CIProviderPruner = (*CIProviderReconciler)(nil)
 
 // SetBrokerOnlyExchangeProbe sets the domain probe that receives the result of
 // each broker-only exchange check.
@@ -79,16 +93,96 @@ func deriveIdpAlias(forge, issuer string) string {
 
 func (r *CIProviderReconciler) Handle(ctx context.Context, event watcher.Event[*pb.CIProvider]) error {
 	provider := event.Resource
+	id := event.ResourceID
+
+	// A delete event carries only the resource ID: WatchCIProviders sends no
+	// payload for a delete, and the reconcile queue keeps that nil payload.
+	// The delete must still run so the gauge series is removed.
+	if event.Type == watcher.EventDeleted {
+		return r.handleDelete(ctx, id, provider)
+	}
 	if provider == nil {
 		return nil
 	}
-	id := event.ResourceID
+	return r.handleUpsert(ctx, id, provider)
+}
 
-	switch event.Type {
-	case watcher.EventDeleted:
-		return r.handleDelete(ctx, id, provider)
-	default:
-		return r.handleUpsert(ctx, id, provider)
+// trackGaugeName records the gauge series name of a provider and returns the
+// name of a series the provider no longer uses (a renamed provider), or "".
+// The old series is returned only when no other tracked provider uses it.
+func (r *CIProviderReconciler) trackGaugeName(id, name string) string {
+	r.gaugeMu.Lock()
+	defer r.gaugeMu.Unlock()
+	if r.gaugeNames == nil {
+		r.gaugeNames = map[string]string{}
+	}
+	prev, had := r.gaugeNames[id]
+	r.gaugeNames[id] = name
+	if !had || prev == name || r.gaugeNameInUseLocked(prev) {
+		return ""
+	}
+	return prev
+}
+
+// untrackGaugeName forgets a deleted provider and returns the gauge series
+// name to remove, or "" when another tracked provider still uses that name.
+// fallback is the name from a delete payload, used when the provider was
+// never tracked (a payload is not sent in production, but is accepted).
+func (r *CIProviderReconciler) untrackGaugeName(id, fallback string) string {
+	r.gaugeMu.Lock()
+	defer r.gaugeMu.Unlock()
+	name, had := r.gaugeNames[id]
+	delete(r.gaugeNames, id)
+	if !had {
+		name = fallback
+	}
+	if name == "" || r.gaugeNameInUseLocked(name) {
+		return ""
+	}
+	return name
+}
+
+func (r *CIProviderReconciler) gaugeNameInUseLocked(name string) bool {
+	for _, n := range r.gaugeNames {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// PruneCIProviders removes the gauge series of tracked providers that a
+// complete ListCIProviders seed did not return and that a point read confirms
+// are gone (PLAT-CITR-21). It closes the gap left by a delete event that the
+// watch missed while it was disconnected. The point read guards against a
+// provider created after the LIST started: absence from the list alone is
+// not proof of deletion. A read error other than NotFound keeps the series;
+// a later resync checks again.
+func (r *CIProviderReconciler) PruneCIProviders(ctx context.Context, present map[string]struct{}) {
+	if r.probe == nil {
+		return
+	}
+	r.gaugeMu.Lock()
+	var absent []string
+	for id := range r.gaugeNames {
+		if _, ok := present[id]; !ok {
+			absent = append(absent, id)
+		}
+	}
+	r.gaugeMu.Unlock()
+
+	for _, id := range absent {
+		_, err := r.ciProviderSvc.GetCIProvider(ctx, &pb.GetCIProviderRequest{Id: id})
+		if err == nil {
+			continue
+		}
+		if status.Code(err) != codes.NotFound {
+			slog.WarnContext(ctx, "Could not confirm CI provider absence, keeping its gauge series", "ci_provider_id", id, "error", err)
+			continue
+		}
+		if name := r.untrackGaugeName(id, ""); name != "" {
+			r.probe.BrokerOnlyExchangeRemoved(ctx, name)
+		}
 	}
 }
 
@@ -138,6 +232,9 @@ func (r *CIProviderReconciler) handleUpsert(ctx context.Context, id string, prov
 	if r.exchangeReader != nil {
 		cond, extra := brokerOnlyExchangeCondition(ctx, r.exchangeReader, r.tokenExchangeMode, r.federationClientID, alias)
 		if r.probe != nil {
+			if stale := r.trackGaugeName(id, provider.GetName()); stale != "" {
+				r.probe.BrokerOnlyExchangeRemoved(ctx, stale)
+			}
 			r.probe.BrokerOnlyExchange(ctx, BrokerOnlyExchangeFact{
 				Provider:       provider.GetName(),
 				Status:         cond.GetStatus(),
@@ -164,15 +261,24 @@ func (r *CIProviderReconciler) handleUpsert(ctx context.Context, id string, prov
 	return nil
 }
 
+// handleDelete runs for every delete event. provider is nil in production:
+// the delete event carries only the ID.
 func (r *CIProviderReconciler) handleDelete(ctx context.Context, id string, provider *pb.CIProvider) error {
+	// The gauge series of a deleted provider is removed (PLAT-CITR-21). The
+	// series name comes from the last upsert of this ID.
+	if r.probe != nil {
+		if name := r.untrackGaugeName(id, provider.GetName()); name != "" {
+			r.probe.BrokerOnlyExchangeRemoved(ctx, name)
+		}
+	}
+
+	if provider == nil {
+		slog.InfoContext(ctx, "CIProvider deleted", "ci_provider_id", id)
+		return nil
+	}
 	alias := provider.GetStatusIdpAlias()
 	if alias == "" {
 		alias = resolveIdpAlias(provider)
-	}
-
-	// The gauge series of a deleted provider is removed (PLAT-CITR-21).
-	if r.probe != nil {
-		r.probe.BrokerOnlyExchangeRemoved(ctx, provider.GetName())
 	}
 
 	// TODO(PLAT-DATA-24): delete the Keycloak IdP by alias

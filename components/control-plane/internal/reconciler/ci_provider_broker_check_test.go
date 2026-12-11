@@ -348,7 +348,9 @@ func TestBrokerOnlyExchange_PublishesFact(t *testing.T) {
 		t.Fatalf("facts = %+v, want %+v", probe.facts, want)
 	}
 
-	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventDeleted, ResourceID: "prov-1", Resource: provider}); err != nil {
+	// Production delete events carry only the ID (the API server sends no
+	// payload for a delete), so the series is removed by ID.
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventDeleted, ResourceID: "prov-1"}); err != nil {
 		t.Fatalf("Handle delete: %v", err)
 	}
 	if !reflect.DeepEqual(probe.removed, []string{"github-actions"}) {
