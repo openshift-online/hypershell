@@ -1,6 +1,7 @@
 package sandboxTemplates
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -69,6 +70,15 @@ func init() {
 	presenters.RegisterPath(&SandboxTemplate{}, "sandbox_templates")
 	presenters.RegisterKind(SandboxTemplate{}, "SandboxTemplate")
 	presenters.RegisterKind(&SandboxTemplate{}, "SandboxTemplate")
+
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *SandboxTemplate) (interface{}, error) { return PresentSandboxTemplate(m), nil },
+		"id", "created_at", "updated_at", "name", "image", "name_prefix", "policy",
+		"repository_id", "status",
+	); err != nil {
+		slog.Error("Could not register SandboxTemplate searchable fields; every search and orderBy field will be refused", "error", err)
+	}
 
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositoryOwnership())
