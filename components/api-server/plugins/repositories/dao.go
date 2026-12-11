@@ -3,13 +3,12 @@ package repositories
 import (
 	"context"
 	"errors"
-	"strings"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -80,6 +79,10 @@ type RepositoryDao interface {
 // ErrURLConflict reports that a live Verified Repository already names the
 // same repository (PLAT-DATA-10, "Unique among Verified registrations").
 var ErrURLConflict = errors.New("repository url conflict")
+
+// ErrPendingLimit reports that the registrant already holds PendingLimit
+// Pending registrations in the mode enforce (PLAT-DATA-38, "Pending limit").
+var ErrPendingLimit = errors.New("repository pending limit")
 
 // repositoryURLLockKey is the fixed transaction-scoped advisory lock key that
 // serializes every Repository uniqueness check with its write, so two
@@ -238,10 +241,32 @@ func (d *sqlRepositoryDao) CreateWithUniqueURL(ctx context.Context, repository *
 		if verifiedConflict(repository, verified) {
 			return ErrURLConflict
 		}
+		// The service checks the pending limit first; this check under the
+		// lock keeps parallel creates of one registrant within the limit.
+		if repository.Registrant != "" && repoverify.Current().Enforce() {
+			vc, err := repoverify.LoadContext(ctx, tx)
+			if err != nil {
+				return fmt.Errorf("load the verification context: %w", err)
+			}
+			var held []*Repository
+			if err := tx.Where("registrant = ? AND verification_state = ?", repository.Registrant, repoverify.StatePending).
+				Find(&held).Error; err != nil {
+				return fmt.Errorf("count pending registrations: %w", err)
+			}
+			n := 0
+			for _, r := range held {
+				if repoverify.EffectiveState(registrationOf(r), vc) == repoverify.StatePending {
+					n++
+				}
+			}
+			if n >= repoverify.PendingLimit {
+				return ErrPendingLimit
+			}
+		}
 		return tx.Omit(clause.Associations).Create(repository).Error
 	})
 	if err != nil {
-		if !errors.Is(err, ErrURLConflict) {
+		if !errors.Is(err, ErrURLConflict) && !errors.Is(err, ErrPendingLimit) {
 			db.MarkForRollback(ctx, err)
 		}
 		return nil, err
@@ -302,8 +327,16 @@ func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, appl
 		out.Changed = true
 		if next.VerificationState == repoverify.StateVerified && current.VerificationState != repoverify.StateVerified {
 			reg := registrationOf(next)
+			// A Pending registration past its pending_expires_at is Expired, a
+			// closed state, also before the sweep stores it: it is not
+			// superseded (PLAT-DATA-38, "Expiry").
+			vc, err := repoverify.LoadContext(ctx, tx)
+			if err != nil {
+				return fmt.Errorf("load the verification context: %w", err)
+			}
 			for _, o := range others {
-				if o.VerificationState != repoverify.StatePending || !repoverify.SameRepository(reg, registrationOf(o)) {
+				if repoverify.EffectiveState(registrationOf(o), vc) != repoverify.StatePending ||
+					!repoverify.SameRepository(reg, registrationOf(o)) {
 					continue
 				}
 				if err := tx.Model(&Repository{}).Where("id = ?", o.ID).Updates(map[string]interface{}{
@@ -335,7 +368,7 @@ func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, appl
 // with an empty registered_repository_id that the CITrust repository lookup
 // would find for repo (PLAT-DATA-42, "Link on verification").
 func linkCITrusts(tx *gorm.DB, repo *Repository) error {
-	path := strings.ToLower(repourl.Path(repo.Url))
+	path := repoverify.LowerASCII(repoverify.RepositoryPath(repo.Url))
 	if path == "" {
 		return nil
 	}
@@ -355,7 +388,7 @@ func (d *sqlRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Conte
 	g2 := (*d.sessionFactory).New(ctx)
 	var pending []*Repository
 	if err := g2.Where("verification_state = ?", repoverify.StatePending).Find(&pending).Error; err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list pending repositories: %w", err)
 	}
 	var expired []string
 	for _, r := range pending {
@@ -369,7 +402,7 @@ func (d *sqlRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Conte
 				"pull_request_number": nil, "pull_request_url": nil,
 			})
 		if result.Error != nil {
-			return expired, result.Error
+			return expired, fmt.Errorf("expire repository %s: %w", r.ID, result.Error)
 		}
 		if result.RowsAffected > 0 {
 			expired = append(expired, r.ID)

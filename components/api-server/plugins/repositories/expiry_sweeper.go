@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -37,19 +38,46 @@ func runVerificationSweeper(ctx context.Context, env *environments.Env) {
 			return
 		case <-timer.C:
 		}
-		if !logged && repoverify.Current().Enforce() {
-			start, err := repoverify.EnsureEnforcementStart(ctx, env.Database.SessionFactory.New(ctx))
-			if err != nil {
-				slog.ErrorContext(ctx, "repository verification enforcement start could not be stored", "error", err)
-				timer.Reset(expiryFirstSweepDelay)
-				continue
-			}
-			slog.InfoContext(ctx, "repository verification enforcement start", "enforcement_start", start.Format(time.RFC3339))
-			logged = true
+		next, done := verificationSweep(ctx, env, &logged)
+		if done {
+			return
 		}
-		if err := Service(&env.Services).ExpirePending(ctx); err != nil {
-			slog.ErrorContext(ctx, "repository registration expiry sweep failed", "error", err)
-		}
-		timer.Reset(expirySweepInterval)
+		timer.Reset(next)
 	}
+}
+
+// verificationSweep runs one pass and returns the delay to the next pass. It
+// waits, and retries soon, while the framework has not yet opened the database
+// or built the services; a failure in one pass is logged and never stops the
+// API server.
+func verificationSweep(ctx context.Context, env *environments.Env, logged *bool) (next time.Duration, done bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.ErrorContext(ctx, "repository verification sweep failed unexpectedly", "error", fmt.Sprint(r))
+			next, done = expirySweepInterval, false
+		}
+	}()
+	if ctx.Err() != nil {
+		return 0, true
+	}
+	if env == nil || env.Database.SessionFactory == nil {
+		return expiryFirstSweepDelay, false
+	}
+	svc := Service(&env.Services)
+	if svc == nil {
+		return expiryFirstSweepDelay, false
+	}
+	if !*logged && repoverify.Current().Enforce() {
+		start, err := repoverify.EnsureEnforcementStart(ctx, env.Database.SessionFactory.New(ctx))
+		if err != nil {
+			slog.ErrorContext(ctx, "repository verification enforcement start could not be stored", "error", err)
+			return expiryFirstSweepDelay, false
+		}
+		slog.InfoContext(ctx, "repository verification enforcement start", "enforcement_start", start.Format(time.RFC3339))
+		*logged = true
+	}
+	if err := svc.ExpirePending(ctx); err != nil {
+		slog.ErrorContext(ctx, "repository registration expiry sweep failed", "error", err)
+	}
+	return expirySweepInterval, false
 }

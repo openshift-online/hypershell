@@ -202,3 +202,20 @@ func TestRepositoryURLNormalizedAndUnique(t *testing.T) {
 	Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
 	Expect(test.APIErrorReason(err)).To(HavePrefix("repository_field_read_only:"))
 }
+
+// A list may not search or sort by the challenge: either would reveal it one
+// character at a time to a caller who may not read it (PLAT-DATA-41,
+// "Challenge visibility").
+// Verifies: PLAT-DATA-41.01
+func TestRepositoryListRefusesChallengeSearchAndSort(t *testing.T) {
+	h, client := test.RegisterIntegration(t)
+	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
+	for _, search := range []string{"challenge like 'hsrc_a%'", "repositories.challenge = 'x'"} {
+		_, resp, err := client.DefaultAPI.ListRepositories(ctx).Search(search).Execute()
+		Expect(err).To(HaveOccurred(), "search %q", search)
+		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "search %q", search)
+	}
+	_, resp, err := client.DefaultAPI.ListRepositories(ctx).OrderBy("challenge").Execute()
+	Expect(err).To(HaveOccurred())
+	Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
+}

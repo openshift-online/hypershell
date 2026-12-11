@@ -17,6 +17,7 @@ import (
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/registry"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
+	trexservices "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/plugins/events"
 )
 
@@ -75,6 +76,11 @@ func Service(s *environments.Services) RepositoryService {
 }
 
 func init() {
+	// A list search or sort by the challenge would reveal it one character at
+	// a time to a caller who may not read it (PLAT-DATA-41, "Challenge
+	// visibility").
+	trexservices.SearchDisallowedFields["Repository"] = map[string]string{"challenge": "challenge"}
+
 	registry.RegisterService("Repositories", func(env interface{}) interface{} {
 		return NewServiceLocator(env.(*environments.Env))
 	})

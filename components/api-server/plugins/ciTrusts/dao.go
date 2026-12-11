@@ -3,12 +3,10 @@ package ciTrusts
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -168,9 +166,9 @@ func (d *sqlCITrustDao) VerifiedRepositoryID(ctx context.Context, provider, path
 		Scan(&rows).Error; err != nil {
 		return "", err
 	}
-	want := strings.ToLower(path)
+	want := repoverify.LowerASCII(path)
 	for _, row := range rows {
-		if want != "" && strings.ToLower(repourl.Path(row.URL)) == want {
+		if want != "" && repoverify.LowerASCII(repoverify.RepositoryPath(row.URL)) == want {
 			return row.ID, nil
 		}
 	}

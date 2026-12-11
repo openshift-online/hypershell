@@ -82,6 +82,12 @@ type githubRepository struct {
 
 // PublicCheck implements ForgeClient for GitHub: GET <api base>/repos/<path>.
 func (c *GitHubClient) PublicCheck(ctx context.Context, path string) ForgeResult {
+	// A GitHub repository path is exactly <owner>/<name>. Any other path names
+	// no repository, and the request is not sent, so it can reach no other API
+	// endpoint: the forge has no such public repository.
+	if !githubRepositoryPath(path) {
+		return ForgeResult{Outcome: ForgeNotPublic}
+	}
 	settings := Current()
 	ctx, cancel := context.WithTimeout(ctx, forgeTimeout)
 	defer cancel()
@@ -186,4 +192,19 @@ func SetForgeForTest(c ForgeClient) func() {
 		forgeClient = prev
 		forgeMu.Unlock()
 	}
+}
+
+// githubRepositoryPath reports whether path is <owner>/<name> with two
+// non-empty segments that are not "." or "..".
+func githubRepositoryPath(path string) bool {
+	parts := strings.Split(path, "/")
+	if len(parts) != 2 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." {
+			return false
+		}
+	}
+	return true
 }

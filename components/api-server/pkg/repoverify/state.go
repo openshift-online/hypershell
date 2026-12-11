@@ -410,3 +410,14 @@ func EqualFoldASCII(a, b string) bool {
 	}
 	return true
 }
+
+// LowerASCII lowercases only the ASCII letters A-Z.
+func LowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}

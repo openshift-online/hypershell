@@ -460,3 +460,16 @@ func TestSetForgeForTestRestores(t *testing.T) {
 		t.Fatalf("restore did not reinstall the previous client")
 	}
 }
+
+// A path that is not <owner>/<name> sends no request (PLAT-DATA-37).
+func TestGitHubPublicCheckRefusesOtherPaths(t *testing.T) {
+	fake := startFakeGitHub(t, "", jsonBody(`{}`))
+	for _, path := range []string{"acme/app/pulls/1", "acme", "acme/..", "/app"} {
+		if got := NewGitHubClient().PublicCheck(context.Background(), path); got.Outcome != ForgeNotPublic {
+			t.Errorf("PublicCheck(%q) = %d, want ForgeNotPublic", path, got.Outcome)
+		}
+	}
+	if n := len(fake.recorded()); n != 0 {
+		t.Fatalf("requests = %d, want 0", n)
+	}
+}

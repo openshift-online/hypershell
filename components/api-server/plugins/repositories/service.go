@@ -157,6 +157,10 @@ func uniqueWriteError(op, normalizedURL string, err error) *errors.ServiceError 
 	if stderrors.Is(err, ErrURLConflict) {
 		return errors.Conflict("%s%s", urlConflictReasonPrefix, normalizedURL)
 	}
+	if stderrors.Is(err, ErrPendingLimit) {
+		return httpError(http.StatusTooManyRequests, "%syou hold %d pending registrations; delete one or verify it first",
+			pendingLimitReasonPrefix, repoverify.PendingLimit)
+	}
 	return errors.GeneralError("Unable to %s repository: %s", op, err)
 }
 
@@ -478,15 +482,19 @@ func (s *sqlRepositoryService) ReportObservation(ctx context.Context, id string,
 		return nil, status.Error(codes.FailedPrecondition, reasonVerificationUnavailable)
 	}
 	// The decision reads the directory, so it runs before the write
-	// transaction; the transaction refuses the report when the stored
-	// registration changed in between, and the control plane reports again.
+	// transaction. The transaction refuses the report only when an input of
+	// the decision changed in between, and the control plane reports again.
+	// url, provider, and challenge never change after create; the forge
+	// identity changes only through a report. Other writes, such as a status
+	// write of the import or a verification request, do not refuse it.
 	d, err := decide(ctx, current, o, vc.Mode, settings.InstanceURL, s.owners)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
 	result, err := s.dao.ApplyObservation(ctx, id, func(stored *Repository, others []*Repository) (*Repository, error) {
-		if !stored.UpdatedAt.Equal(current.UpdatedAt) {
+		if stored.ForgeRepositoryID != current.ForgeRepositoryID || stored.ForgeOwnerID != current.ForgeOwnerID ||
+			stored.Challenge != current.Challenge || stored.Url != current.Url || stored.Provider != current.Provider {
 			return nil, status.Error(codes.Aborted, "the registration changed during the report; report again")
 		}
 		return applyDecision(stored, others, o, d, now)
