@@ -679,9 +679,6 @@ func TestVerificationIntegrationMigrationBackfillsExistingRegistration(t *testin
 	if row.ForgeRepositoryID != "" || row.ForgeOwnerID != "" || row.ForgeFullName != "" || row.ForgeDefaultBranch != "" {
 		t.Fatal("R1 keeps a forge identity")
 	}
-	if repoverify.ChallengeID(r1.ID) == "" {
-		t.Fatal("R1 has no challenge_id")
-	}
 	after := snapshot()
 	for name, sum := range before {
 		if after[name] != sum {

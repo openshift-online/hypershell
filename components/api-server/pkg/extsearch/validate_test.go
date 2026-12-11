@@ -157,6 +157,11 @@ func TestDisallowedColumnRefusedInAnyCase(t *testing.T) {
 		"secret_models.Challenge = 'x'",
 		"SECRET_MODELS.CHALLENGE = 'x'",
 		"name = 'x' or ChAlLeNgE like 'a%'",
+		`"challenge" like 'a%'`,
+		`secret_models."CHALLENGE" = 'x'`,
+		"secret_models.`challenge` = 'x'",
+		"[challenge] like 'a%'",
+		"[secret_models].[Challenge] = 'x'",
 	} {
 		if serr := ValidateSearchColumns(search, &secretModel{}); serr == nil {
 			t.Errorf("search %q was accepted, want a 400", search)

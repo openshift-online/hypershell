@@ -205,6 +205,19 @@ func (d *sqlRepositoryDao) Registrations(ctx context.Context) ([]repoverify.Regi
 	return repoverify.LoadRegistrations(ctx, (*d.sessionFactory).New(ctx))
 }
 
+// ensureEnforcementStart stores the enforcement start before a transaction
+// takes the url lock, so the detached store of repoverify.LoadContext never
+// needs a second connection while the lock is held.
+func (d *sqlRepositoryDao) ensureEnforcementStart(ctx context.Context) error {
+	if !repoverify.Current().Enforce() {
+		return nil
+	}
+	if _, err := repoverify.EnsureEnforcementStart(ctx, *d.sessionFactory); err != nil {
+		return fmt.Errorf("store the enforcement start: %w", err)
+	}
+	return nil
+}
+
 func (d *sqlRepositoryDao) VerificationContext(ctx context.Context) (repoverify.Context, error) {
 	return repoverify.LoadContext(ctx, (*d.sessionFactory).New(ctx), *d.sessionFactory)
 }
@@ -230,6 +243,9 @@ func verifiedConflict(candidate *Repository, others []*Repository) bool {
 // normalization also counts.
 func (d *sqlRepositoryDao) CreateWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error) {
 	g2 := (*d.sessionFactory).New(ctx)
+	if err := d.ensureEnforcementStart(ctx); err != nil {
+		return nil, err
+	}
 	err := g2.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", repositoryURLLockKey).Error; err != nil {
 			return err
@@ -300,6 +316,9 @@ var verificationColumns = []string{
 func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, apply ObservationApply) (ObservationResult, error) {
 	var out ObservationResult
 	g2 := (*d.sessionFactory).New(ctx)
+	if err := d.ensureEnforcementStart(ctx); err != nil {
+		return out, err
+	}
 	err := g2.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", repositoryURLLockKey).Error; err != nil {
 			return err

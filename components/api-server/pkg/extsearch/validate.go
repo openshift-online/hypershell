@@ -144,7 +144,7 @@ func identifierColumn(field string) string {
 	if i := strings.LastIndex(name, "."); i >= 0 {
 		name = name[i+1:]
 	}
-	return strings.ToLower(strings.Trim(name, "\" \t"))
+	return strings.ToLower(strings.Trim(name, "\"`[] \t"))
 }
 
 // disallowedFields is the lower-case set of the columns that a list of the

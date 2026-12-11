@@ -213,12 +213,15 @@ func TestRepositoryListRefusesChallengeSearchAndSort(t *testing.T) {
 	for _, search := range []string{
 		"challenge like 'hsrc_a%'", "repositories.challenge = 'x'",
 		"CHALLENGE like 'hsrc_a%'", "Challenge like 'hsrc_a%'", "repositories.Challenge = 'x'",
-		"REPOSITORIES.CHALLENGE = 'x'",
+		"REPOSITORIES.CHALLENGE = 'x'", "repositories.`challenge` = 'x'", "[challenge] = 'x'",
+		`"challenge" = 'x'`,
 	} {
 		_, resp, err := client.DefaultAPI.ListRepositories(ctx).Search(search).Execute()
 		Expect(err).To(HaveOccurred(), "search %q", search)
 		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "search %q", search)
 	}
+	// The upstream orderBy parser lowercases and refuses the challenge too;
+	// extsearch.ValidateOrderBy is a second check (unit test in pkg/extsearch).
 	for _, orderBy := range []string{"challenge", "CHALLENGE desc", "repositories.Challenge"} {
 		_, resp, err := client.DefaultAPI.ListRepositories(ctx).OrderBy(orderBy).Execute()
 		Expect(err).To(HaveOccurred(), "orderBy %q", orderBy)

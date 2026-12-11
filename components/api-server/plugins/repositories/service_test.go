@@ -454,7 +454,7 @@ func TestUpdateStatus_ChangesOnlyStatus(t *testing.T) {
 	stored.ImportPath = &empty
 	dao := &fakeRepositoryDao{stored: stored, otherURLs: []string{"https://github.com/acme/app"}}
 	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
-	line := "PlatformServiceAccount/ci-bot: repository_url_not_unique: shared url"
+	line := "PlatformServiceAccount/ci-bot: prune_refused: the account is the only owner of a gateway"
 	got, err := svc.UpdateStatus(context.Background(), "repo-1", &line)
 	if err != nil {
 		t.Fatalf("UpdateStatus error = %v", err)
