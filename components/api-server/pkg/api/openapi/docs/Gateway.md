@@ -25,7 +25,7 @@ Name | Type | Description | Notes
 **GatewayVersion** | Pointer to **string** | Runtime version from the last successful gateway health response | [optional] [readonly]
 **DeployedBundle** | Pointer to **string** | Control-plane build (release bundle name, or controller image) that ran the last successful provisioning pass (PLAT-DATA-34) | [optional] [readonly]
 **TargetBundle** | Pointer to **string** | Release bundle a platform administrator wants this gateway to run, \&quot;&lt;bundle&gt;[#&lt;token&gt;]\&quot;; the token only forces a reapply, and \&quot;current\&quot; means the controller&#39;s own bundle (PLAT-DATA-33). Set through GatewayPatchRequest by platform:admin only. | [optional] [readonly]
-**AllowedPodLabels** | Pointer to **[]string** | Sandbox Pod label allowlist for this gateway: the label keys or \&quot;&lt;prefix&gt;/_*\&quot; patterns a gateway client may set on the sandbox Pods it creates here (PLAT-DATA-37, OSG-CORE-21). Absent means \&quot;inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS\&quot;; an operator gateway&#39;s GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top. Set through GatewayPatchRequest by platform:admin only. | [optional] [readonly]
+**AllowedPodLabels** | Pointer to **[]string** | Sandbox Pod label allowlist for this gateway: the label keys or \&quot;&lt;prefix&gt;/_*\&quot; patterns a gateway client may set on the sandbox Pods it creates here (PLAT-DATA-45, OSG-CORE-21). Absent means \&quot;inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS\&quot;; an operator gateway&#39;s GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top. Set through GatewayPatchRequest by platform:admin only. | [optional] [readonly]
 **Oidc** | Pointer to **string** | JSON-encoded OIDC authentication configuration (auto-populated by Keycloak provisioning) | [optional] [readonly]
 **Route** | Pointer to **string** | JSON-encoded route configuration; platform-managed, control-plane-only (PLAT-DATA-23). The optional certificate sub-key (an empty object) marks a gateway opted in to dedicated per-gateway certificate provisioning; it is provision-time only and cannot be added, removed, or changed after creation. | [optional] [readonly]
 **DedicatedRoute** | Pointer to **bool** | Whether the gateway requested the dedicated per-gateway route and wildcard certificate path at creation. | [optional] [readonly]
@@ -38,6 +38,7 @@ Name | Type | Description | Notes
 **Generation** | Pointer to **int64** | Monotonic desired-state revision, incremented by the API server on any desired-spec change | [optional] [readonly]
 **ObservedGeneration** | Pointer to **int64** | Generation the control plane last successfully applied; converged when equal to generation | [optional] [readonly]
 **RepositoryId** | Pointer to **string** | Repository that owns this gateway through the control-plane .hypershell import. Null for gateways created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract. | [optional] [readonly]
+**SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. | [optional] [readonly]
 **CanDelete** | Pointer to **bool** | Whether the authenticated caller is authorized to delete this gateway (gateway owner or platform admin). Advertised so clients can disable a delete affordance the API would reject; the server remains authoritative. | [optional] [readonly]
 **CanEdit** | Pointer to **bool** | Whether the authenticated caller is authorized to modify this gateway (PATCH, e.g. rename) -- gateway owner or admin. Advertised so clients can disable an edit affordance the API would reject; the server remains authoritative. | [optional] [readonly]
 
@@ -895,6 +896,41 @@ SetRepositoryId sets RepositoryId field to given value.
 
 HasRepositoryId returns a boolean if a field has been set.
 
+### GetSourceCommitSha
+
+`func (o *Gateway) GetSourceCommitSha() string`
+
+GetSourceCommitSha returns the SourceCommitSha field if non-nil, zero value otherwise.
+
+### GetSourceCommitShaOk
+
+`func (o *Gateway) GetSourceCommitShaOk() (*string, bool)`
+
+GetSourceCommitShaOk returns a tuple with the SourceCommitSha field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourceCommitSha
+
+`func (o *Gateway) SetSourceCommitSha(v string)`
+
+SetSourceCommitSha sets SourceCommitSha field to given value.
+
+### HasSourceCommitSha
+
+`func (o *Gateway) HasSourceCommitSha() bool`
+
+HasSourceCommitSha returns a boolean if a field has been set.
+
+### SetSourceCommitShaNil
+
+`func (o *Gateway) SetSourceCommitShaNil(b bool)`
+
+ SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+
+### UnsetSourceCommitSha
+`func (o *Gateway) UnsetSourceCommitSha()`
+
+UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
 ### GetCanDelete
 
 `func (o *Gateway) GetCanDelete() bool`

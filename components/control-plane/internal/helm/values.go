@@ -139,7 +139,7 @@ type ValuesBuilder struct {
 	// default: no client-settable Pod labels (OSG-CORE-21).
 	AllowedPodLabels []string
 	// GatewayAllowedPodLabels is this gateway's own sandbox Pod label allowlist,
-	// from the Gateway's allowed_pod_labels field (PLAT-DATA-37). When set it
+	// from the Gateway's allowed_pod_labels field (PLAT-DATA-45). When set it
 	// replaces the deployment-wide AllowedPodLabels for this gateway; an operator
 	// gateway's trust-configuration patterns are still unioned on top
 	// (OSG-CORE-21, OSG-OPWS-08). Empty means "inherit the deployment-wide
@@ -315,7 +315,7 @@ func (b *ValuesBuilder) buildCoreValues(values map[string]interface{}) error {
 	if err := validateAllowedPodLabels(b.GatewayAllowedPodLabels); err != nil {
 		// A value that reaches the controller without passing the API server's
 		// write-time validation fails the pass closed rather than rendering a
-		// label the driver would refuse or silently drop (PLAT-DATA-37).
+		// label the driver would refuse or silently drop (PLAT-DATA-45).
 		return fmt.Errorf("gateway allowed_pod_labels: %w", err)
 	}
 	if allowedPodLabels := b.allowedPodLabels(); len(allowedPodLabels) > 0 {

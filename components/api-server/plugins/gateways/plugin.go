@@ -580,6 +580,7 @@ func init() {
 	db.RegisterMigration(migrationAddConvergenceTracking())
 	db.RegisterMigration(migrationReplaceRetiredPlacementLabels())
 	db.RegisterMigration(migrationAddTargetAndDeployedBundle())
+	db.RegisterMigration(migrationAddSourceCommit())
 	db.RegisterMigration(migrationAddAllowedPodLabels())
 }
 

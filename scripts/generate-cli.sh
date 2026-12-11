@@ -30,7 +30,7 @@ HAND_MAINTAINED=(
   cmd/hsctl/create/gateway/cmd.go
   # The generator emits an array-valued PATCH field as one string flag. The
   # Gateway's allowed_pod_labels is a list in the REST contract
-  # (PLAT-DATA-37), so this command repeats --allowed-pod-labels and sends a
+  # (PLAT-DATA-45), so this command repeats --allowed-pod-labels and sends a
   # JSON array; a single string flag would be rejected by the API server.
   cmd/hsctl/update/gateway/cmd.go
   # The generator's default list columns are id + the first four

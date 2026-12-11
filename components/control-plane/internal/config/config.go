@@ -1,12 +1,16 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/openshift-online/hypershell/components/control-plane/internal/helm"
 	corev1 "k8s.io/api/core/v1"
@@ -249,7 +253,7 @@ type Config struct {
 	// OpenShell driver default. It is the default for every gateway that sets no
 	// allowed_pod_labels of its own, and it applies to every workspace mode, so an
 	// integration that labels its own sandbox Pods works on a `managed` gateway
-	// too (OSG-CORE-21, PLAT-DATA-37). An invalid pattern fails controller startup.
+	// too (OSG-CORE-21, PLAT-DATA-45). An invalid pattern fails controller startup.
 	AllowedPodLabels  []string
 	OperatorWorkspace *helm.OperatorWorkspaceConfig
 
@@ -332,7 +336,32 @@ type Config struct {
 	// subtree; a per-Repository secret_source_id credential takes precedence when
 	// set. Sourced from HYPERSHELL_GITHUB_TOKEN_FILE.
 	GitHubTokenFile string
+
+	// PlatformServiceAccountNamespace is the hub namespace of the account
+	// ServiceAccounts of imported PlatformServiceAccounts. Empty disables the
+	// per-account identity reconciler and its leader election. Sourced from
+	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE
+	// (specs/platform/platform-service-accounts.spec.md, PLAT-PSA-29).
+	PlatformServiceAccountNamespace string
+	// PlatformServiceAccountResyncInterval is the full-pass interval of the
+	// per-account identity reconciler, from 1m to 1h inclusive. Sourced from
+	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL.
+	PlatformServiceAccountResyncInterval time.Duration
+	// PlatformServiceAccountAPIServerUser is the Kubernetes user of the API
+	// server, the token minter whose rights in the account namespace the
+	// namespace self-check verifies (#1294 Decision 24 amendment). Sourced from
+	// HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER; the default is
+	// system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server.
+	PlatformServiceAccountAPIServerUser string
 }
+
+// DefaultAPIServerServiceAccountName is the API server ServiceAccount of the
+// base manifests (deploy/base/applications/api-server.yaml).
+const DefaultAPIServerServiceAccountName = "hypershell-api-server"
+
+// DefaultPlatformServiceAccountResyncInterval is the default full-pass interval
+// of the per-account identity reconciler (PLAT-PSA-29).
+const DefaultPlatformServiceAccountResyncInterval = 10 * time.Minute
 
 func Load() (*Config, error) {
 	cfg := &Config{
@@ -387,8 +416,8 @@ func Load() (*Config, error) {
 		GatewayInsecureTLS:             getEnvBool("HYPERSHELL_GATEWAY_INSECURE", true),
 		RepositoryImportEnabled:        getEnvBool("HYPERSHELL_REPOSITORY_IMPORT_ENABLED", false),
 		RepositoryImportInterval:       getEnvDuration("HYPERSHELL_REPOSITORY_IMPORT_INTERVAL", time.Hour),
-		GitHubAPIBase:                  getEnv("HYPERSHELL_GITHUB_API_BASE", ""),
-		GitHubTokenFile:                getEnv("HYPERSHELL_GITHUB_TOKEN_FILE", ""),
+		GitHubAPIBase:                  strings.TrimSpace(os.Getenv(GitHubAPIBaseSetting)),
+		GitHubTokenFile:                strings.TrimSpace(os.Getenv(GitHubTokenFileSetting)),
 	}
 
 	if cfg.GRPCServerAddr == "" {
@@ -493,7 +522,106 @@ func Load() (*Config, error) {
 			cfg.ClusterPlatform, ClusterPlatformOpenShift, ClusterPlatformKubernetes)
 	}
 
+	if err := loadPlatformServiceAccountIdentity(cfg); err != nil {
+		return nil, err
+	}
+
+	if err := validateGitHubAPIBase(cfg.GitHubAPIBase); err != nil {
+		return nil, err
+	}
+
 	return cfg, nil
+}
+
+// The forge settings of control-plane.spec.md CTRL-CORE-06 ("Forge settings").
+// Each one is optional, and an empty value counts as unset.
+const (
+	GitHubAPIBaseSetting   = "HYPERSHELL_GITHUB_API_BASE"
+	GitHubTokenFileSetting = "HYPERSHELL_GITHUB_TOKEN_FILE"
+	// DefaultGitHubAPIBase is the forge API base used when GitHubAPIBaseSetting
+	// is unset.
+	DefaultGitHubAPIBase = "https://api.github.com"
+)
+
+// validateGitHubAPIBase checks a set HYPERSHELL_GITHUB_API_BASE: it SHALL be an
+// absolute https or http URL, or the control plane stops at start with an error
+// that names the setting (CTRL-CORE-06.23). An empty value is unset and valid.
+func validateGitHubAPIBase(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("invalid %s %q: want an absolute https or http URL, for example %q",
+			GitHubAPIBaseSetting, raw, DefaultGitHubAPIBase)
+	}
+	return nil
+}
+
+// LogUnsetForgeSettings logs one line for each unset forge setting, naming the
+// setting and the behavior the control plane uses instead (CTRL-CORE-06,
+// "Forge settings"; CTRL-CORE-06.23).
+func (c *Config) LogUnsetForgeSettings(ctx context.Context) {
+	if c.GitHubAPIBase == "" {
+		slog.InfoContext(ctx, "Forge setting unset, reading the forge at the default API base",
+			"setting", GitHubAPIBaseSetting,
+			"default", DefaultGitHubAPIBase)
+	}
+	if c.GitHubTokenFile == "" {
+		slog.InfoContext(ctx, "Forge setting unset, reading the forge anonymously or with the secret_source_id credential of a Repository",
+			"setting", GitHubTokenFileSetting)
+	}
+}
+
+// loadPlatformServiceAccountIdentity reads and validates the settings of the
+// per-account identity reconciler (PLAT-PSA-29). A value that breaks its rule
+// fails startup and names the setting.
+func loadPlatformServiceAccountIdentity(cfg *Config) error {
+	cfg.PlatformServiceAccountNamespace = strings.TrimSpace(os.Getenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE"))
+	if ns := cfg.PlatformServiceAccountNamespace; ns != "" {
+		if problems := validation.IsDNS1123Label(ns); len(problems) > 0 {
+			return fmt.Errorf("invalid HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE %q: must be a DNS-1123 label: %s",
+				ns, strings.Join(problems, "; "))
+		}
+		if strings.TrimSpace(cfg.ServiceAccountProvisionerAddress) == "" {
+			return fmt.Errorf("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE is set but HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_BIND_ADDRESS is not: only the control plane that serves the provisioner holds the Keycloak administrator credential (specs/platform/platform-service-accounts.spec.md, PLAT-PSA-29)")
+		}
+	}
+	cfg.PlatformServiceAccountResyncInterval = DefaultPlatformServiceAccountResyncInterval
+	if raw := strings.TrimSpace(os.Getenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return fmt.Errorf("invalid HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL %q: %w", raw, err)
+		}
+		if parsed < time.Minute || parsed > time.Hour {
+			return fmt.Errorf("invalid HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL %q: must be from 1m to 1h inclusive", raw)
+		}
+		cfg.PlatformServiceAccountResyncInterval = parsed
+	}
+	cfg.PlatformServiceAccountAPIServerUser = "system:serviceaccount:" + cfg.Namespace + ":" + DefaultAPIServerServiceAccountName
+	if raw := strings.TrimSpace(os.Getenv("HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER")); raw != "" {
+		if err := validateServiceAccountUser(raw); err != nil {
+			return fmt.Errorf("invalid HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER %q: %w", raw, err)
+		}
+		cfg.PlatformServiceAccountAPIServerUser = raw
+	}
+	return nil
+}
+
+// validateServiceAccountUser requires system:serviceaccount:<namespace>:<name>,
+// with a DNS-1123 label namespace and a DNS-1123 subdomain name.
+func validateServiceAccountUser(user string) error {
+	parts := strings.Split(user, ":")
+	if len(parts) != 4 || parts[0] != "system" || parts[1] != "serviceaccount" {
+		return fmt.Errorf("must be system:serviceaccount:<namespace>:<name>")
+	}
+	if problems := validation.IsDNS1123Label(parts[2]); len(problems) > 0 {
+		return fmt.Errorf("namespace must be a DNS-1123 label: %s", strings.Join(problems, "; "))
+	}
+	if problems := validation.IsDNS1123Subdomain(parts[3]); len(problems) > 0 {
+		return fmt.Errorf("name must be a DNS-1123 subdomain: %s", strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 // parseCapabilities converts the comma-separated deployment setting into the

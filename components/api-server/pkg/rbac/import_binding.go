@@ -36,11 +36,46 @@ import (
 // any repository_id field on a request body, which the server ignores.
 const ImportRepositoryMetadataKey = "x-hypershell-import-repository-id"
 
+// ImportCommitMetadataKey is the gRPC metadata header that carries the commit from
+// which the import reads the resource it creates or updates (data-model.spec.md
+// PLAT-DATA-11, "Source commit"). The API server sets source_commit_sha only from
+// it and ignores a source_commit_sha in a request body.
+const ImportCommitMetadataKey = "x-hypershell-import-commit-sha"
+
 // ImportRepositoryResolver reports whether a Repository id names a real, registered
 // Repository. It is implemented by the repositories plugin and is nil when that
 // plugin is not registered, in which case import writes cannot be authorized.
 type ImportRepositoryResolver interface {
 	RepositoryExists(ctx context.Context, repositoryID string) (bool, error)
+	// RepositoryImport reports the computed import_source and the
+	// verified_commit_sha of a Repository (data-model.spec.md PLAT-DATA-38,
+	// PLAT-DATA-44, "Import source"). A Repository with no computed status has
+	// the import_source none.
+	RepositoryImport(ctx context.Context, repositoryID string) (RepositoryImportState, error)
+}
+
+// Values of a Repository's import_source (data-model.spec.md PLAT-DATA-44,
+// "Import source"). They equal the repoverify constants of the same meaning.
+const (
+	ImportSourceVerifiedCommit = "verified_commit"
+	ImportSourceLegacy         = "legacy"
+	ImportSourceNone           = "none"
+)
+
+// RepositoryImportState is the import state of a Repository that the import
+// gate reads.
+type RepositoryImportState struct {
+	// Source is the computed import_source.
+	Source string
+	// VerifiedCommitSHA is the Repository's verified_commit_sha; empty before
+	// the first matching observation.
+	VerifiedCommitSHA string
+}
+
+// ImportAllowed is the import_allowed of the Repository: true when
+// import_source is not none.
+func (s RepositoryImportState) ImportAllowed() bool {
+	return s.Source != "" && s.Source != ImportSourceNone
 }
 
 // importExtKindServices are the ext-kind gRPC services whose writes the declarative
@@ -82,6 +117,15 @@ func IsImportOnlyMethod(fullMethod string) bool {
 	return only
 }
 
+// IsRepositoryWrite reports whether fullMethod is a write (non-read) method of
+// RepositoryService. Repositories are registered and managed over HTTP; over gRPC
+// only the registered control plane's status-only UpdateRepository is authorized
+// (SEC-RBAC-38), so the interceptor keeps the bootstrap allowlist off these writes.
+func IsRepositoryWrite(fullMethod string) bool {
+	service, method, ok := splitHypershellMethod(fullMethod)
+	return ok && service == "RepositoryService" && !isReadMethodName(method)
+}
+
 // IsImportExtKindWrite reports whether fullMethod is a write (non-read) method on an
 // owned import ext kind. The gRPC interceptor uses it to keep the bootstrap-service-
 // account allowlist exemption from reaching these writes: an allowlisted account that
@@ -105,6 +149,55 @@ func ImportRepositoryIDFromContext(ctx context.Context) string {
 	return strings.TrimSpace(values[0])
 }
 
+// ImportCommitSHAFromContext returns the import commit carried in the trusted gRPC
+// metadata, trimmed and lowercased, or "" when absent. It does not validate the
+// value: the authorizer refuses a value that is not 40 hexadecimal characters
+// (ValidImportCommitSHA).
+func ImportCommitSHAFromContext(ctx context.Context) string {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return ""
+	}
+	values := md.Get(ImportCommitMetadataKey)
+	if len(values) == 0 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(values[0]))
+}
+
+// ValidImportCommitSHA reports whether sha is a commit of 40 hexadecimal
+// characters, the form of x-hypershell-import-commit-sha.
+func ValidImportCommitSHA(sha string) bool {
+	if len(sha) != 40 {
+		return false
+	}
+	for i := 0; i < len(sha); i++ {
+		c := sha[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// ImportSourceCommit returns the source_commit_sha that a create or update handler
+// of an importable Kind SHALL store (PLAT-DATA-11, "Source commit"). current is the
+// stored value (nil on create). Outside an import context (no reconciled-Repository
+// metadata, for example a control-plane status write-back) the stored value is
+// kept. An import write stores the commit of its metadata, or nil when it carries
+// none (a legacy import) or a value that is not a 40-hex commit, which the
+// authorizer refuses first. A client value in a request body is never used.
+func ImportSourceCommit(ctx context.Context, current *string) *string {
+	if ImportRepositoryIDFromContext(ctx) == "" {
+		return current
+	}
+	sha := ImportCommitSHAFromContext(ctx)
+	if !ValidImportCommitSHA(sha) {
+		return nil
+	}
+	return &sha
+}
+
 // authorizeImportWrite decides a control-plane write to an owned import ext kind. It
 // requires the reconciled-Repository metadata to be present and to name a real
 // Repository; a missing resolver or a lookup failure is Unavailable (retryable),
@@ -124,6 +217,95 @@ func authorizeImportWrite(ctx context.Context, imports ImportRepositoryResolver)
 	}
 	if !exists {
 		return denied()
+	}
+	return nil
+}
+
+// ImportNotVerifiedReason starts the message of an import create or update that
+// the import gate refuses (SEC-RBAC-09, "Declarative-import writes").
+const ImportNotVerifiedReason = "repository_not_verified"
+
+// ImportCommitNotVerifiedReason starts the message of an import create or
+// update whose commit metadata is not the verified commit of a Repository that
+// imports at its verified commit (SEC-RBAC-09, PLAT-DATA-11 "Source commit").
+const ImportCommitNotVerifiedReason = "repository_commit_not_verified"
+
+// authorizeImportSpecWrite is authorizeImportWrite for an import write of an
+// importable Kind. A create or update is also refused with FailedPrecondition
+// when the reconciled Repository's import_allowed is false (SEC-RBAC-09.11),
+// and is held to the commit gate (authorizeImportCommit, SEC-RBAC-09.12). A
+// delete is gated by neither rule.
+func authorizeImportSpecWrite(ctx context.Context, imports ImportRepositoryResolver, method string) error {
+	if err := authorizeImportWrite(ctx, imports); err != nil {
+		return err
+	}
+	if strings.HasPrefix(method, "Delete") {
+		return nil
+	}
+	if err := validateImportCommitMetadata(ctx); err != nil {
+		return err
+	}
+	state, err := lookupRepositoryImport(ctx, imports)
+	if err != nil {
+		return err
+	}
+	if !state.ImportAllowed() {
+		return status.Error(codes.FailedPrecondition, ImportNotVerifiedReason+": the reconciled repository's import is not allowed")
+	}
+	return checkImportCommit(ctx, state)
+}
+
+// authorizeImportCommit is the commit gate of an import create or update
+// (SEC-RBAC-09.12, PLAT-DATA-11 "Source commit") for a Kind whose import_allowed
+// gate runs in its handler (PlatformServiceAccount, PLAT-PSA-28): a commit
+// metadata value that is not 40 hexadecimal characters is InvalidArgument, and
+// for a Repository whose import_source is verified_commit a write whose commit
+// metadata is absent or is not the verified_commit_sha is FailedPrecondition
+// repository_commit_not_verified. A legacy import needs no commit metadata. The
+// caller runs authorizeImportWrite first and does not call it for a delete.
+func authorizeImportCommit(ctx context.Context, imports ImportRepositoryResolver) error {
+	if err := validateImportCommitMetadata(ctx); err != nil {
+		return err
+	}
+	state, err := lookupRepositoryImport(ctx, imports)
+	if err != nil {
+		return err
+	}
+	return checkImportCommit(ctx, state)
+}
+
+// validateImportCommitMetadata refuses a commit metadata value that is present
+// but not 40 hexadecimal characters.
+func validateImportCommitMetadata(ctx context.Context) error {
+	if sha := ImportCommitSHAFromContext(ctx); sha != "" && !ValidImportCommitSHA(sha) {
+		return status.Errorf(codes.InvalidArgument, "%s must be a commit of 40 hexadecimal characters", ImportCommitMetadataKey)
+	}
+	return nil
+}
+
+// lookupRepositoryImport reads the import state of the reconciled Repository.
+// A failed lookup is Unavailable, never a grant.
+func lookupRepositoryImport(ctx context.Context, imports ImportRepositoryResolver) (RepositoryImportState, error) {
+	if imports == nil {
+		return RepositoryImportState{}, status.Error(codes.Unavailable, "repository registry unavailable; cannot verify the reconciled repository")
+	}
+	state, err := imports.RepositoryImport(ctx, ImportRepositoryIDFromContext(ctx))
+	if err != nil {
+		return RepositoryImportState{}, status.Error(codes.Unavailable, "repository import status lookup failed; cannot verify the reconciled repository")
+	}
+	return state, nil
+}
+
+// checkImportCommit refuses a write of a Repository that imports at its
+// verified commit when the commit metadata is absent or is not that commit.
+func checkImportCommit(ctx context.Context, state RepositoryImportState) error {
+	if state.Source != ImportSourceVerifiedCommit {
+		return nil
+	}
+	sha := ImportCommitSHAFromContext(ctx)
+	if sha == "" || state.VerifiedCommitSHA == "" || sha != strings.ToLower(state.VerifiedCommitSHA) {
+		return status.Error(codes.FailedPrecondition, ImportCommitNotVerifiedReason+
+			": the import commit is not the verified commit of the reconciled repository")
 	}
 	return nil
 }

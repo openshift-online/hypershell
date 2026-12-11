@@ -364,7 +364,7 @@ func (s *sqlGatewayService) SetGatewayVersion(ctx context.Context, id, version s
 
 // desiredStateChanged reports whether any workload-altering (desired-spec) field
 // differs between the persisted Gateway and the incoming update. A changed
-// target_bundle (PLAT-DATA-33) or allowed_pod_labels (PLAT-DATA-37) also counts -
+// target_bundle (PLAT-DATA-33) or allowed_pod_labels (PLAT-DATA-45) also counts -
 // the latter is what re-renders and rolls one gateway after a platform:admin sets
 // its own sandbox Pod label allowlist; deployed_bundle (PLAT-DATA-34) never does.
 // Observed fields

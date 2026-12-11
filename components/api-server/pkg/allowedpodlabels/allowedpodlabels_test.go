@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Verifies: OSG-CORE-21.03, PLAT-DATA-37.02
+// Verifies: OSG-CORE-21.03, PLAT-DATA-45.02
 func TestParse(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -53,7 +53,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// Verifies: PLAT-DATA-37.02, PLAT-DATA-37.03
+// Verifies: PLAT-DATA-45.02, PLAT-DATA-45.03
 func TestNormalizeAndValidateList(t *testing.T) {
 	got, err := Normalize([]string{" openclaw.dev/* ", "", "app.kubernetes.io/name", "openclaw.dev/*"})
 	if err != nil {

@@ -1,6 +1,7 @@
 package providerSpecs
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -70,6 +71,16 @@ func init() {
 	presenters.RegisterKind(ProviderSpec{}, "ProviderSpec")
 	presenters.RegisterKind(&ProviderSpec{}, "ProviderSpec")
 
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *ProviderSpec) (interface{}, error) { return PresentProviderSpec(m), nil },
+		"id", "created_at", "updated_at", "name", "category", "capability",
+		"profile", "repository_id", "status", "source_commit_sha",
+	); err != nil {
+		slog.Error("Could not register ProviderSpec searchable fields; every search and orderBy field will be refused", "error", err)
+	}
+
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositoryOwnership())
+	db.RegisterMigration(migrationAddSourceCommit())
 }

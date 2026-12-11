@@ -650,7 +650,7 @@ func migrationAddTargetAndDeployedBundle() *gormigrate.Migration {
 }
 
 // migrationAddAllowedPodLabels adds the platform-admin desired
-// allowed_pod_labels JSONB column (PLAT-DATA-37): a JSON array of the Pod label
+// allowed_pod_labels JSONB column (PLAT-DATA-45): a JSON array of the Pod label
 // keys, or `<prefix>/*` patterns, a gateway client may set on the sandbox Pods it
 // creates on this gateway. NULL means "inherit the deployment-wide
 // GATEWAY_ALLOWED_POD_LABELS" (OSG-CORE-21), which every existing gateway keeps,
@@ -665,6 +665,24 @@ func migrationAddAllowedPodLabels() *gormigrate.Migration {
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Exec(`ALTER TABLE gateways
   DROP COLUMN IF EXISTS allowed_pod_labels`).Error
+		},
+	}
+}
+
+// migrationAddSourceCommit adds the nullable source_commit_sha column (PLAT-DATA-11,
+// "Source commit"): the 40-hex commit from which the declarative .hypershell import
+// last created or changed the gateway. It is NULL for a gateway created directly
+// through the REST API or hsctl apply, and for a legacy import that carried no
+// commit. It is server-owned and never advances generation. Raw idempotent ALTER
+// TABLE is used instead of AutoMigrate (see migrationAddRepositoryOwnership).
+func migrationAddSourceCommit() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121112000005",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways ADD COLUMN IF NOT EXISTS source_commit_sha text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE gateways DROP COLUMN IF EXISTS source_commit_sha").Error
 		},
 	}
 }

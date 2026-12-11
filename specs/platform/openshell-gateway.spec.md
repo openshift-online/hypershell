@@ -244,6 +244,7 @@ The kustomize rendering engine SHALL live in a single shared library package, `p
 - THEN it SHALL return every rendered document, including `Gateway` documents, without filtering by kind
 - AND `hsctl apply` SHALL apply only the HyperShell kinds it recognizes, including `Gateway`
 - AND `hsctl apply` SHALL skip documents with unrecognized `kind` values with a warning
+- AND `hsctl apply` SHALL refuse the whole input when a document has the `kind` `PlatformServiceAccount`, before any request (`platform-service-accounts.spec.md`, PLAT-PSA-26)
 
 #### Scenario: OSG-CORE-02.03 -- Unit testability
 
@@ -953,7 +954,7 @@ Which Pod labels a gateway client may set on its own sandbox Pods is a
 trust decision in every workspace mode: it is never a tenant caller's input,
 and it is not gated on `workspace_mode`. The allowlist has two administrator-owned sources: a
 per-Gateway `allowed_pod_labels` field, writable by `platform:admin` only
-([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-37), and the
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-45), and the
 deployment-wide `GATEWAY_ALLOWED_POD_LABELS` setting - a comma-separated list of
 Kubernetes label keys or `<prefix>/*` patterns - which is the default for
 Gateways that do not set the field. The control plane SHALL resolve the effective
@@ -990,7 +991,7 @@ Pod labels. The setting SHALL NOT grant any other driver permission, and it
 does not change which Pods the gateway discovers or where it places them.
 
 A change of a Gateway's own `allowed_pod_labels` is desired state: it advances
-that Gateway's `generation` (PLAT-DATA-06, PLAT-DATA-37), so the next pass
+that Gateway's `generation` (PLAT-DATA-06, PLAT-DATA-45), so the next pass
 re-renders only that Gateway and rolls only that Gateway's pod. A change of the
 deployment-wide setting is deployment configuration and is not persisted per
 Gateway: an already-converged Gateway picks it up when it is next re-rendered by
@@ -1005,7 +1006,7 @@ another change of its own.
 - AND only a `platform:admin` REST `PATCH` of that Gateway's `allowed_pod_labels`
   SHALL change the list for that Gateway; no gRPC user write, `.hypershell`
   import, or deployment setting SHALL let any other caller set or widen it
-  (PLAT-DATA-37, SEC-RBAC-36)
+  (PLAT-DATA-45, SEC-RBAC-36)
 
 #### Scenario: OSG-CORE-21.02 -- Unset allows nothing
 
@@ -1149,7 +1150,7 @@ upgrade: a new gateway, or an existing one redeployed through its target bundle
 | `GATEWAY_IMAGE` | *(required)* | Gateway container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `image`. |
 | `GATEWAY_SUPERVISOR_IMAGE` | *(required)* | Supervisor sidecar container image reference with digest (e.g., `quay.io/opendatahub/odh-openshell-supervisor:v0.1.11-rhaiv.1@sha256:...`). Sets the default when a Gateway resource does not specify `supervisor_image`. |
 | `GATEWAY_SANDBOX_RUNTIME_CLASS` | *(unset - cluster default RuntimeClass)* | Kubernetes `RuntimeClass` name applied to every sandbox pod on the cluster (e.g. `kata`, `kata-remote`). Passed to the chart as `server.defaultRuntimeClassName`. Omitted from chart values when unset, so sandbox pods carry no `runtimeClassName` field and the cluster default (runc) is used. Requires the named `RuntimeClass` to exist on the cluster. |
-| `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. The default for every Gateway that does not set its own `allowed_pod_labels` field (PLAT-DATA-37); a Gateway that sets the field replaces it. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, and those are unioned with the resolved value. Omitted from chart values when no source supplies a pattern, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |
+| `GATEWAY_ALLOWED_POD_LABELS` | *(unset - no client-settable Pod labels)* | Comma-separated Pod label keys or `<prefix>/*` patterns a gateway client may set on its sandbox Pods, e.g. `openclaw.dev/*,app.kubernetes.io/name`. The default for every Gateway that does not set its own `allowed_pod_labels` field (PLAT-DATA-45); a Gateway that sets the field replaces it. Passed to the chart as `gatewayConfig."openshell.drivers.kubernetes".allowed_pod_labels` for every workspace mode, so an integration that labels its own sandbox Pods (OCE's Harness labels) works on a `managed` gateway; an operator gateway also renders `GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels`, and those are unioned with the resolved value. Omitted from chart values when no source supplies a pattern, leaving the OpenShell driver default. An invalid entry fails controller startup. Resolved on each provisioning pass: an already-converged gateway picks up a change when it is next re-rendered (OSG-CORE-21). |
 | `GATEWAY_RESOURCES` | *(unset - requests `cpu: 100m`, `memory: 512Mi`; limits `cpu: 500m`, `memory: 1Gi`)* | Gateway container requests and limits as a JSON Kubernetes `ResourceRequirements` object, e.g. `{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"1Gi"}}`. Replaces the defaults entirely (not merged). MUST set `limits.memory`; no request may exceed its limit; `claims` is not supported. An invalid value fails controller startup. Applied to every gateway on the cluster on its next reconcile (Helm upgrade, which restarts the gateway pod). The Kind overlay (`deploy/kind`) sets lower requests (`cpu: 50m`, `memory: 128Mi`) with the default limits, so more gateways fit on the single Kind node. |
 | `GATEWAY_MUTATION_ADMISSION_LIMIT_PER_CALLER` | `50000` | Durable mutation admission records one caller can hold on each gateway, 1 through 1000000. Passed to the chart as `gatewayConfig."openshell.gateway".mutation_admission_limit_per_caller` on every gateway; `1000` restores OpenShell's default. An invalid value fails controller startup. Reaches a gateway at its next Helm install or upgrade (OSG-CORE-20). |
 | `GATEWAY_ADDITIONAL_CA_CONFIGMAP_NAME` | *(unset)* | Operator-owned public destination CA ConfigMap in the controller namespace, with `ca.crt` or `ca-bundle.crt`. Passed to sandbox supervisor trust independently of gateway mTLS, OIDC, and Vault (OSG-TLS-07). |

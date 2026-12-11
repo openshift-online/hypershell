@@ -171,7 +171,7 @@ type GatewayReconciler struct {
 	// allowed_pod_labels of its own, and it applies to every workspace mode, so an
 	// integration labeling its own sandbox Pods works on a managed gateway; empty
 	// allows none (the OpenShell driver default). A gateway's own
-	// allowed_pod_labels (PLAT-DATA-37) is read from the watched Gateway, not from
+	// allowed_pod_labels (PLAT-DATA-45) is read from the watched Gateway, not from
 	// this deployment setting.
 	allowedPodLabels []string
 	// operatorNamespaceLabelKey is the administrator-approved label KEY used to

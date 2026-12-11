@@ -1,6 +1,9 @@
 package gateways
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func strPtr(s string) *string { return &s }
 
@@ -68,7 +71,7 @@ func TestDesiredStateChangedTargetAndDeployedBundle(t *testing.T) {
 // A gateway that never sets the field is left alone (no generation bump, no
 // re-render), which is what keeps the deployment-wide setting's gateways
 // unchanged when the field is added.
-// Verifies: PLAT-DATA-37.01, PLAT-DATA-37.04
+// Verifies: PLAT-DATA-45.01, PLAT-DATA-45.04
 func TestDesiredStateChangedAllowedPodLabels(t *testing.T) {
 	if !desiredStateChanged(&Gateway{}, &Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}) {
 		t.Fatal("first allowed_pod_labels not reported as a desired-state change")
@@ -91,5 +94,18 @@ func TestDesiredStateChangedAllowedPodLabels(t *testing.T) {
 	stored := &Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}
 	if desiredStateChanged(stored, &Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}) {
 		t.Fatal("unchanged allowed_pod_labels reported as a change")
+	}
+}
+
+// source_commit_sha is server-owned import metadata, not desired state: a change
+// of it alone never advances generation.
+// Verifies: PLAT-DATA-11.08, PLAT-DATA-23
+func TestDesiredStateChangedIgnoresSourceCommit(t *testing.T) {
+	c1, c2 := strings.Repeat("c1", 20), strings.Repeat("c2", 20)
+	if desiredStateChanged(&Gateway{}, &Gateway{SourceCommitSha: &c1}) {
+		t.Fatal("first source_commit_sha reported as a desired-state change")
+	}
+	if desiredStateChanged(&Gateway{SourceCommitSha: &c1}, &Gateway{SourceCommitSha: &c2}) {
+		t.Fatal("changed source_commit_sha reported as a desired-state change")
 	}
 }

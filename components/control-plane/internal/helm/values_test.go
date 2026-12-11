@@ -991,7 +991,7 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 // A gateway's own list that reaches the controller without the API server's
 // write-time validation fails the pass closed rather than rendering a label the
 // OpenShell driver would refuse.
-// Verifies: PLAT-DATA-37.02
+// Verifies: PLAT-DATA-45.02
 func TestBuild_RejectsInvalidGatewayAllowedPodLabels(t *testing.T) {
 	builder := ValuesBuilder{
 		Gateway:                 GatewayConfig{WorkspaceMode: "managed"},

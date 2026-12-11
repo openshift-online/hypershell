@@ -555,7 +555,15 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   These kinds are platform-wide, so a user caller never writes them over gRPC. For the
   import-write kinds among them (all except `RepositoryService`), declarative-import writes
   are authorized only for the control-plane identity (see below); `RepositoryService` is NOT
-  on the import-write path because the import never upserts `Repository` resources.
+  on the import-write path because the import never upserts `Repository` resources. The
+  only `RepositoryService` writes that are authorized are the control-plane identity's
+  status-only `UpdateRepository` and its `ReportRepositoryObservation`
+  (`platform/data-model.spec.md`, PLAT-DATA-40), each for the `Repository` it reconciles
+  (SEC-RBAC-38, "Repository status write"). Every other `CreateRepository`,
+  `UpdateRepository`, `DeleteRepository`, and `ReportRepositoryObservation` SHALL return
+  `PermissionDenied` for every caller. No `RepositoryService` message carries the
+  registration challenge, except the raw registration file that the control plane
+  reports (PLAT-DATA-40, PLAT-DATA-41).
 - `CIProviderService`: authored over HTTP (`hsctl` and the SDKs), like
   `AgentWorkspaceService`. A registered control-plane identity MAY READ it
   (list/watch/get) to drive `CIProvider` reconciliation; `platform:admin` MAY also
@@ -590,6 +598,14 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   It is the only write path that sets federated credentials. Users manage
   REST-created PlatformServiceAccounts over HTTP
   (`platform/platform-service-accounts.spec.md`).
+- `PlatformServiceAccountIdentityService` (the identity reconciler of imported
+  PlatformServiceAccounts, `platform/platform-service-accounts.spec.md` PLAT-PSA-29):
+  `ListImportedPlatformServiceAccounts`, `WatchImportedPlatformServiceAccounts`, and
+  the status-only `ReportPlatformServiceAccountIdentity` SHALL be authorized only for a
+  registered control-plane identity. Every user caller, including a `platform:admin`,
+  SHALL get `PermissionDenied`. The report writes only the `IdentityReady` condition
+  and, after a recreate, the client UUID and the subject. It SHALL NOT change a
+  declared field, `status`, `disabled_at`, or a federated credential.
 - With authentication on -- every deployment, because enforcement follows
   authentication (SEC-RBAC-14) -- an unauthenticated call reaches no `hypershell.v1`
   method.
@@ -636,7 +652,9 @@ SHALL NEVER upsert `Repository` resources discovered in an import (it is exclude
 the canonical importable set in
 [`platform/data-model.spec.md`](../platform/data-model.spec.md) to prevent recursive
 import), so the import write path SHALL NOT create, update, or delete `Repository`
-resources. These writes
+resources. The only `Repository` write of the import reconciler is the status-only write
+of SEC-RBAC-38 ("Repository status write"), which changes no field that the registrant
+sets. These writes
 are `Repository`-scoped through the `repository_id` ownership mark, not an open
 bootstrap bypass:
 
@@ -647,6 +665,20 @@ bootstrap bypass:
   `Repository`; a write that would affect a resource owned by a different
   `Repository`, or a resource created directly through the REST API or `hsctl apply`
   (no ownership mark), SHALL be refused.
+- A create or update SHALL be refused with `FailedPrecondition`, whose message starts
+  with `repository_not_verified`, when the reconciled `Repository`'s `import_allowed`
+  is `false` (`platform/data-model.spec.md`, PLAT-DATA-38). The API server computes
+  `import_allowed` from the verification mode of the instance (PLAT-DATA-44, "Import
+  source"). This applies to every importable Kind, including `Gateway` and
+  `AgentRuntime`. A delete is not gated by
+  this rule. The import itself prunes nothing from such a `Repository` (PLAT-DATA-38).
+- A create or update for a `Repository` whose `import_source` is `verified_commit`
+  SHALL be refused with `FailedPrecondition`, whose message starts with
+  `repository_commit_not_verified`, when its metadata `x-hypershell-import-commit-sha`
+  is absent or is not the `verified_commit_sha` of the `Repository`
+  (`platform/data-model.spec.md`, PLAT-DATA-11, "Source commit"). The API server SHALL
+  set the `source_commit_sha` of the written resource only from that metadata. This
+  applies to every importable Kind. A delete is not gated by this rule.
 - The bootstrap-service-account allowlist exemption remains a distinct, pre-existing
   mechanism for fully-trusted internal identities; the import write authority derives
   from the control-plane identity and `Repository` ownership, not from that allowlist.
@@ -767,6 +799,21 @@ so these rules are the only boundary between tenants, and between clusters, on t
 - THEN the request SHALL still return `PERMISSION_DENIED`
 - AND a user caller (without a control-plane identity) calling `FinalizeGatewayDeletion` SHALL be denied whatever its bindings
 
+#### Scenario: SEC-RBAC-09.11 -- Import writes need a Repository whose import is allowed
+
+- GIVEN the import reconciler reconciling the `Pending` `Repository` R1, whose `import_allowed` is `false`, and R1 owns the `SandboxTemplate` `st-1`
+- WHEN it calls `CreateSandboxTemplate`, `UpdateSandboxTemplate`, or `CreateGateway` with R1's import metadata
+- THEN each call SHALL return `FailedPrecondition` whose message starts with `repository_not_verified`, and SHALL change nothing
+- AND `DeleteSandboxTemplate` for `st-1` with R1's import metadata SHALL be authorized
+
+#### Scenario: SEC-RBAC-09.12 -- Import writes need the verified commit
+
+- GIVEN the import reconciler reconciling the `Verified` `Repository` R1 with `import_source` `verified_commit` and `verified_commit_sha` C1, and R1 owns the `SandboxTemplate` `st-1`
+- WHEN it calls `UpdateSandboxTemplate` or `CreateGateway` with R1's import metadata and `x-hypershell-import-commit-sha` C2, or with no commit metadata
+- THEN each call SHALL return `FailedPrecondition` whose message starts with `repository_commit_not_verified`, and SHALL change nothing
+- AND the same calls with `x-hypershell-import-commit-sha` C1 SHALL be authorized and SHALL store `source_commit_sha` C1
+- AND `DeleteSandboxTemplate` for `st-1` with R1's import metadata and no commit metadata SHALL be authorized
+
 ### Requirement: SEC-RBAC-18 -- Gateway Field Write Policy
 
 The gateway write surface SHALL enforce a single, default-deny, field-level write
@@ -860,7 +907,7 @@ SHALL be in the allow-list; without an entry every request to them returns
 At the middleware gate, every ext method (read and write) SHALL require
 `gateway:creator` or `platform:admin` by default: these kinds are authored over HTTP
 (`hsctl` and the generated SDKs), which is the authoring posture the gRPC
-rules defer to ("these kinds are authored over HTTP", gRPC Authorization). Two
+rules defer to ("these kinds are authored over HTTP", gRPC Authorization). Three
 kinds use a different gate instead of the `gateway:creator` default:
 
 - `ci_providers` SHALL require the narrow `ci-federation:admin` role (or
@@ -870,6 +917,14 @@ kinds use a different gate instead of the `gateway:creator` default:
 - `ci_trusts` is a gateway-scoped tenancy kind authorized per referenced
   gateway (SEC-RBAC-22); a bare `gateway:creator` with no binding on the
   referenced gateway SHALL NOT author one.
+- `repositories` keeps the `gateway:creator` default for every method except
+  `DELETE /repositories/{id}`, which SHALL pass the middleware gate for every
+  authenticated caller and be authorized in the handler: an owner of the
+  registration, a `platform:admin`, or the registrant of a registration that never
+  verified (`platform/data-model.spec.md`, PLAT-DATA-41). The owners of a registration
+  come from its repository's registration file, not from HyperShell roles. The
+  verification request `POST /repositories/{id}/verify` (PLAT-DATA-43) is a method of
+  the `repositories` kind and keeps the `gateway:creator` default.
 
 The gateway-scoped ext kinds SHALL additionally enforce per-resource tenancy
 in their handlers, because the creator gate alone cannot confine a creator to
@@ -886,6 +941,16 @@ their own gateways:
 - The `SecretSource` secret-store write SHALL happen only after the tenancy
   check passes; a rejected submission SHALL leave the store and the database
   unchanged.
+- `Repository` create SHALL be allowed for every caller that passes the gate, and the
+  caller becomes the registrant. `Repository` `PATCH` SHALL require an owner of the
+  registration (a username in its `owners`, which come from the repository's
+  registration file) or `platform:admin`, and SHALL change only `secret_source_id`.
+  A `Repository` verification request SHALL require an owner, the registrant, or
+  `platform:admin`. `Repository` delete SHALL require an owner or `platform:admin`,
+  or the registrant for a registration that has no owners, and SHALL NOT require
+  `gateway:creator` (see the gate above). The registration challenge SHALL be shown
+  only to the registrant and the owners. The full contract is in
+  `platform/data-model.spec.md` (PLAT-DATA-41, PLAT-DATA-43).
 - `CITrust` create, update, and delete SHALL require `gateway:owner` or
   `gateway:admin` on the referenced gateway, or `platform:admin`, through the
   same `CanManageGatewayResources` check the other gateway-scoped kinds use.
@@ -939,6 +1004,14 @@ writes its own paths over gRPC and is unaffected by this rule.
 - GIVEN a request to `/api/hypershell/ext/<unknown-kind>`
 - WHEN the RBAC middleware evaluates it
 - THEN the request SHALL be denied even for a `gateway:creator` caller
+
+#### Scenario: SEC-RBAC-19.06 -- A Repository owner deletes without gateway:creator
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, and maint-1 is authenticated and holds neither `gateway:creator` nor `platform:admin`
+- WHEN maint-1 sends `DELETE /api/hypershell/ext/repositories/{R1}`
+- THEN the middleware gate SHALL pass the request and the handler SHALL authorize it
+- AND `GET`, `PATCH`, and `POST .../verify` for R1 by maint-1 SHALL return `403 Forbidden` at the gate
+- AND `DELETE` of R1 by an authenticated user who is not an owner, not the registrant, and not a `platform:admin` SHALL return `403 Forbidden` from the handler
 
 ### Requirement: SEC-RBAC-20 -- Gateway Dedicated Route Creator Role
 
@@ -2363,7 +2436,7 @@ places by capability selector only.
 
 Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 ([`platform/data-model.spec.md`](../platform/data-model.spec.md), PLAT-DATA-33) or
-its `allowed_pod_labels` (PLAT-DATA-37).
+its `allowed_pod_labels` (PLAT-DATA-45).
 
 - The authorization layer SHALL let a `platform:admin` caller send a REST
   `PATCH` to any gateway. The gateway handler then limits a `platform:admin`
@@ -2533,8 +2606,10 @@ forge:
    case-insensitively, and the referenced `CIProvider`'s `forge` equals the
    `Repository`'s `provider`. A repository can never create an identity that another
    repository's CI can use.
-3. **Unique repository.** An import-marked create or update SHALL be refused when
-   another `Repository` record has the same normalized `url` (PLAT-DATA-10).
+3. **Import allowed.** An import-marked create or update SHALL be refused when
+   the reconciled `Repository`'s `import_allowed` is `false` (PLAT-DATA-38), or when
+   it is not the import holder of its repository (PLAT-DATA-44, "Import source"). Each
+   repository has at most one import holder.
 4. **No client secret.** HyperShell SHALL NOT generate or deliver a client secret for
    an imported account (PLAT-PSA-23).
 5. **Owners from the manifest.** The owners of an imported account SHALL be the human
@@ -2568,6 +2643,30 @@ The import identity SHALL NOT gain any other PlatformServiceAccount authority: i
 NOT regenerate a secret, manage owners over REST, or write an account that is not
 import-marked. The only disabled-state change it MAY make is the disable after a
 refused prune (PLAT-PSA-27).
+
+**Repository status write.** The import reports each refusal on the `Repository`
+`status` (PLAT-PSA-27, "Reporting" and "Status format"), and reports what it reads of
+the repository and its registration file with `ReportRepositoryObservation`
+(`platform/data-model.spec.md`, PLAT-DATA-40). The API server SHALL authorize
+`ReportRepositoryObservation` for a registered control-plane identity only when the
+call carries the import metadata `x-hypershell-import-repository-id`, the metadata
+names an existing `Repository` (a failed lookup gives `Unavailable`), and the request
+`id` is that same `Repository`. The API server SHALL authorize
+a gRPC `UpdateRepository` for a registered control-plane identity only when all of these
+hold:
+
+- the call carries the import metadata `x-hypershell-import-repository-id`, and the
+  metadata names an existing `Repository` (a failed lookup gives `Unavailable`);
+- the request `id` is that same `Repository`;
+- the request sets `status` and sets no other field (`secret_source_id`,
+  `default_branch`, `import_path`).
+
+Any other `UpdateRepository` SHALL return `PermissionDenied`. A user caller, including
+a `platform:admin`, SHALL get `PermissionDenied` from every `RepositoryService` write,
+whatever fields it sets. The REST API keeps `status` read-only: no REST request can set
+it. The status-only write SHALL change only `status`. It SHALL NOT re-validate or
+normalize `url`, and it SHALL NOT fail because of a uniqueness conflict of `url`
+(PLAT-DATA-10). It SHALL NOT change a verification field (PLAT-DATA-38).
 
 #### Scenario: SEC-RBAC-38.01 -- Import writes a self-trusting account
 
@@ -2611,10 +2710,20 @@ refused prune (PLAT-PSA-27).
 
 #### Scenario: SEC-RBAC-38.07 -- The registrant cannot choose the declaring branch
 
-- GIVEN user-x registered `Repository` R1 for `https://github.com/openshift-online/hypershell`, whose forge default branch is `main`
-- WHEN user-x sets `default_branch` to a branch or `import_path` to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
+- GIVEN user-x registered `Repository` R1 for `https://github.com/openshift-online/hypershell`, whose forge default branch is `main`, before verification, with `default_branch` set to a branch or `import_path` set to a directory whose content declares an account that trusts `repository: openshift-online/hypershell`
+- AND R1 is in the legacy import (`platform/data-model.spec.md`, PLAT-DATA-44)
+- WHEN the import runs
 - THEN the import SHALL refuse that account and write no PlatformServiceAccount for it
 - AND the `status` of R1 SHALL report `not_default_branch_root`
+- AND a REST `PATCH` that changes `default_branch` or `import_path` of R1 SHALL return `403 Forbidden` for user-x, who is not an owner, and `400 Bad Request` for a `platform:admin` (`platform/data-model.spec.md`, PLAT-DATA-10, "Writable after create")
+
+#### Scenario: SEC-RBAC-38.08 -- Import writes only the status of the Repository it reconciles
+
+- GIVEN the import reconciler reconciling `Repository` R1, and another `Repository` R2
+- WHEN it calls `UpdateRepository` with R1's import metadata, `id` R1, and only `status` set
+- THEN the write SHALL be authorized and only the `status` of R1 SHALL change
+- AND a call with R1's import metadata and `id` R2, a call that also sets `default_branch` or `import_path`, and a call without import metadata SHALL each return `PermissionDenied` and change nothing
+- AND a `platform:admin` user calling `UpdateRepository` with only `status` set SHALL get `PermissionDenied`
 
 ### Requirement: SEC-RBAC-39 -- CI Identities and Platform Roles
 

@@ -156,7 +156,7 @@ mode selection itself. The namespace label key used to scope tenant namespaces, 
 allowed custom pod-label patterns, the external driver permissions, and the
 approved sandbox `RuntimeClass` SHALL be administrator-owned: deployment
 configuration, or the platform:admin-set `allowed_pod_labels` field
-([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-37) for that one
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-45) for that one
 Gateway's patterns, never caller input to the HyperShell Gateway create API.
 An administrator MAY explicitly permit OpenShell driver requests under the
 cluster admission controls specified in OSG-OPWS-08; the mode selection alone
@@ -364,7 +364,7 @@ the gateway's resolved allowlist
 effective `allowed_pod_labels` is their union, so neither source narrows or
 replaces the other. The resolved allowlist is the gateway's own
 `allowed_pod_labels` field when it sets one
-([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-37), else the
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-45), else the
 deployment-wide `GATEWAY_ALLOWED_POD_LABELS` set, so an operator gateway's
 configuration keeps working when either of those is unset.
 

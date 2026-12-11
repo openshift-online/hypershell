@@ -3,7 +3,7 @@
 **ID prefix:** PLAT-PSA
 
 **Status:** Draft
-**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md` (SEC-RBAC-38 imported accounts, SEC-RBAC-39 CI identities), `data-model.spec.md` (PLAT-DATA-10 unique `Repository` URL, PLAT-DATA-11 importable Kinds, PLAT-DATA-25 subject matcher), `ci-trust-ext-api.spec.md` (PLAT-CITR-17 CI token broker), `../web-console/platform-service-accounts.spec.md` (web console area)
+**Related:** `openshell-gateway-service-accounts.spec.md` (gateway-scoped automation identities), `gateway-access-management.spec.md`, `default-workspace-membership-bootstrap.spec.md`, `openshell-gateway-keycloak.spec.md`, `openshell-gateway-oidc.spec.md`, `oidc-integration.spec.md`, `security/rbac-enforcement.spec.md` (SEC-RBAC-38 imported accounts, SEC-RBAC-39 CI identities), `data-model.spec.md` (PLAT-DATA-10 `Repository` URL unique among `Verified` registrations, PLAT-DATA-38 verification states, PLAT-DATA-11 importable Kinds, PLAT-DATA-25 subject matcher), `ci-trust-ext-api.spec.md` (PLAT-CITR-17 CI token broker), `outside-prober.spec.md` (federated client authentication with a Kubernetes service-account token), `standards/control-plane/reconciliation-contract.spec.md` (STD-RCON-11 and STD-RCON-12, the leader-election exception of PLAT-PSA-29), `../web-console/platform-service-accounts.spec.md` (web console area)
 **Upstream:** [Keycloak service accounts](https://www.keycloak.org/docs/latest/server_admin/#_service_accounts), [Keycloak client scopes](https://www.keycloak.org/docs/latest/server_admin/#_client_scopes)
 
 ---
@@ -15,7 +15,7 @@ This specification defines PlatformServiceAccounts: automation identities that b
 A PlatformServiceAccount gets short-lived access tokens. Each access token is valid for exactly one resource server: the management API, one named gateway, or the SDLC telemetry ingest (PLAT-PSA-25). The origin of the account sets how it authenticates (PLAT-PSA-23):
 
 - **REST-created account.** A person creates it over REST or with `hsctl create`. It holds one client ID and one client secret, and exchanges them for access tokens with OAuth 2.0 Client Credentials. It never has federated credentials.
-- **Imported account.** A registered `Repository` declares it in its `.hypershell` root, and only the declarative import writes it (PLAT-PSA-27). It never has a client secret. It lists federated credentials that trust only CI of that same repository. A CI run (GitHub Actions, GitLab CI/CD, Forgejo Actions) whose native OIDC token matches one of them gets access tokens for the account from the HyperShell CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17). CI holds no stored secret.
+- **Imported account.** A registered `Repository` whose import is allowed (`data-model.spec.md`, PLAT-DATA-38 and PLAT-DATA-44; in the verification mode `enforce`, a `Verified` `Repository`) declares it in its `.hypershell` root, and only the declarative import writes it (PLAT-PSA-27). It never has a client secret. It lists federated credentials that trust only CI of that same repository. A CI run (GitHub Actions, GitLab CI/CD, Forgejo Actions) whose native OIDC token matches one of them gets access tokens for the account from the HyperShell CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17). CI holds no stored secret.
 
 Only the repository itself can consent that its CI acts as an account. A CI token's signature proves which repository the token came from. It does not prove that the repository agreed to act as an account that some HyperShell user created. A declaration in the `.hypershell` root of the repository's default branch, as the forge reports that branch, gives that consent. The user who registers the `Repository` cannot select another branch or directory for it (PLAT-PSA-27). For this reason federated credentials are import-only (PLAT-PSA-24).
 
@@ -26,7 +26,7 @@ Version 1 covers the API and `hsctl`. The web console area is specified in `../w
 | Question | Decision |
 | --- | --- |
 | Is the account tied to a gateway? | No. It is a top-level resource. |
-| Who may create one? | Over REST: a caller with `gateway:creator`, or a `platform:admin`. An imported account: only the `.hypershell` import of a registered `Repository`. |
+| Who may create one? | Over REST: a caller with `gateway:creator`, or a `platform:admin`. An imported account: only the `.hypershell` import of a registered `Repository` whose import is allowed (in the verification mode `enforce`, a `Verified` `Repository`). |
 | Who owns it? | A list of human owners, at least one and at most 20. For a REST-created account the creator is the first owner. For an imported account the manifest's `spec.owners` lists them; the user who registered the `Repository` gets no right on the account. |
 | What can a new account do? | Create gateways (`gateway:creator`). It sees no existing gateway until it is granted access. |
 | Can it hold `platform:admin`? | No. |
@@ -62,6 +62,7 @@ Version 1 covers the API and `hsctl`. The web console area is specified in `../w
 - **Gateway scope** is the optional Keycloak client scope of one gateway. It adds that gateway's audience and that gateway's OpenShell roles to an access token.
 - **Management token** is an access token requested with the management scope.
 - **Gateway token** is an access token requested with one gateway scope.
+- **Telemetry scope** is the optional Keycloak client scope `hypershell-sdlc-telemetry`. It adds only the `hypershell-sdlc-telemetry` audience and the subject to an access token, and no role. Only the service-account client of an imported account has it (PLAT-PSA-29).
 - **REST-created account** is a PlatformServiceAccount that a person created over REST or with `hsctl create`. Its `repository_id` is `null`. It holds a client secret and never has federated credentials.
 - **Imported account** is a PlatformServiceAccount that the `RepositoryReconciler` wrote from a `.hypershell` declaration. Its `repository_id` names the importing `Repository`. It has federated credentials and never has a client secret.
 - **Federated credential** is one entry of an imported account's `federated_credentials` list. It names a `CIProvider` and a forge-specific subject claim matcher. A CI token that matches it can act as the account.
@@ -114,15 +115,18 @@ PlatformServiceAccount {
     string description nullable
     string cost_center nullable  "groups the costs of this account"
     string status                "provisioning | ready | degraded | disabled | deleting | error"
+    int    generation            "increments on each change that the control plane converges (PLAT-PSA-29)"
     string user_id FK            "the account user"
     string created_by_user_id FK nullable  "NULL for an imported account"
     string repository_id FK nullable       "the importing Repository; NULL for a REST-created account; fixed at create"
+    string source_commit_sha nullable      "the commit of the import that last created or changed the account (PLAT-DATA-11); NULL for a REST-created account"
     string keycloak_client_id
     string keycloak_client_uuid
     string subject               "Keycloak service-account user ID / JWT sub"
     time   secret_generated_at nullable  "NULL for an imported account"
     time   disabled_at nullable
     string last_error nullable
+    jsonb  conditions             "read-only; the control plane writes IdentityReady for an imported account (PLAT-PSA-25)"
     time   created_at
     time   updated_at
     time   deleted_at nullable
@@ -148,6 +152,8 @@ PlatformServiceAccountFederatedCredential {
 `name` SHALL be unique platform-wide among PlatformServiceAccounts that are not deleted, whatever their origin. `repository_id` SHALL be set only by the import at create and SHALL NOT change afterwards; it is the only record of the account's origin. The table SHALL contain no client secret, no access token, and no value that Keycloak accepts as a client secret.
 
 `cost_center` SHALL be optional. When set, it SHALL have 1 to 64 characters and SHALL contain only ASCII letters, digits, `.`, `_`, and `-`. Several PlatformServiceAccounts MAY share one cost center. HyperShell SHALL NOT check the value against an external list.
+
+`generation` SHALL start at `1`. The API server SHALL increment it by one in each transaction that changes a declared field (PLAT-PSA-28), `disabled_at`, or the status to `deleting` (`standards/control-plane/reconciliation-contract.spec.md`, STD-RCON-06). `conditions` SHALL be a read-only list with at most one condition of each `type`. Only the control plane writes it, through `ReportPlatformServiceAccountIdentity` (PLAT-PSA-29). For an imported account it holds the `IdentityReady` condition. For a REST-created account it is empty.
 
 The federated credential table SHALL contain no CI token and no secret. It SHALL hold rows only for imported accounts, and only the import SHALL write it (PLAT-PSA-24). Its rows SHALL be deleted with the account.
 
@@ -181,6 +187,8 @@ Every account representation (create response, get, list item) SHALL carry these
 | `federated_credentials` | array | The federated credentials of an imported account, ordered by `name`, 1 to 20 items. Empty for a REST-created account. |
 | `repository_id` | string, nullable | The importing `Repository` of an imported account; `null` for a REST-created account |
 | `repository_url` | string, nullable | The `url` of that `Repository`, read at response time; `null` when `repository_id` is `null` or the `Repository` no longer exists |
+| `source_commit_sha` | string, nullable | The commit of the import that last created or changed an imported account (`data-model.spec.md`, PLAT-DATA-11, "Source commit"); `null` for a REST-created account. A change of this field alone does not increment `generation`. |
+| `conditions` | array | The `IdentityReady` condition of an imported account, with `type`, `status`, `reason`, `message`, `last_transition_time`, and `observed_generation` (PLAT-PSA-29). Empty for a REST-created account and before the control plane writes the condition. |
 
 A federated credential object SHALL have this form. `provider` is the `name` of a `CIProvider`. `subject` uses the claim matcher of the referenced provider's forge (PLAT-DATA-25):
 
@@ -531,7 +539,7 @@ The `reason` text SHALL name no gateway that the caller cannot access. A client 
 
 A REST delete of an imported account SHALL return `409 Conflict` with `service_account_managed_by_repository`; the import prunes it when its declaration is removed (PLAT-PSA-27). The prune SHALL apply the sole-ownership refusal above: an imported account that is the only owner of a gateway SHALL stay in place, disabled, and the import SHALL report the refusal for that account.
 
-An accepted deletion SHALL disable the service-account client, remove every RoleBinding of the account user, delete the service-account client and its service-account user, and soft-delete the PlatformServiceAccount record. HyperShell SHALL keep the account user record so that audit records and historical billing attribution stay resolvable. The API SHALL return `204` after it observes that the client is absent, or `202 Accepted` with status `deleting` while removal is pending.
+An accepted deletion SHALL disable the service-account client, remove every RoleBinding of the account user, delete the service-account client and its service-account user, and soft-delete the PlatformServiceAccount record. For an imported account, it SHALL delete the account ServiceAccount only after the client is absent (PLAT-PSA-29). HyperShell SHALL keep the account user record so that audit records and historical billing attribution stay resolvable. The API SHALL return `204` after it observes that the client is absent, or `202 Accepted` with status `deleting` while removal is pending.
 
 #### Scenario: PLAT-PSA-13.01 -- Sole owner cannot be deleted
 
@@ -922,8 +930,9 @@ The CI token broker (`ci-trust-ext-api.spec.md`, PLAT-CITR-17) SHALL issue a fed
 2. The account is an imported account (`repository_id` is set). The broker SHALL treat a REST-created account as if it did not match, so that a REST-created account can never be the target of a federated exchange.
 3. The account's status is `ready` or `degraded`, and no disable is recorded for it (`disabled_at` is `null`). A disable therefore stops federated tokens as soon as the API accepts it, before Keycloak converges (PLAT-PSA-12).
 4. The CI token passes verification against the request's `CIProvider` (PLAT-CITR-17).
-5. The CI token matches at least one federated credential of the account whose `provider` is the request's `CIProvider`.
-6. The requested `audience` is one of:
+5. The CI token matches at least one federated credential of the account whose `provider` is the request's `CIProvider`, under the claim matching rule and the forge identity binding of `data-model.spec.md` PLAT-DATA-25: the token's forge identity equals the recorded forge identity of the account's importing `Repository` (PLAT-DATA-37).
+6. In the verification mode `enforce` (`data-model.spec.md`, PLAT-DATA-44), the account's importing `Repository` is `Verified` (PLAT-DATA-38). The broker SHALL refuse an account of a `Repository` in any other state, and of a deleted `Repository`. In the mode `observe` the broker SHALL NOT make this check, and applies the forge identity binding of check 5 as PLAT-DATA-25 defines for that mode.
+7. The requested `audience` is one of:
    - `hypershell-api`;
    - the ID of a gateway on which the account user holds a live role; or
    - `hypershell-sdlc-telemetry`, the audience of the SDLC telemetry ingest (`sdlc-agent-runtime-telemetry.spec.md`, SDLC-AGT-18), and the account's `Repository` is on the telemetry allowlist below.
@@ -932,11 +941,11 @@ When any condition fails, the broker SHALL refuse the request as PLAT-CITR-17 de
 
 A federated token SHALL have the same subject, the same account user, and the same lifetime limit as a Client Credentials token of the same account (PLAT-PSA-01). Its audience and roles SHALL follow the requested `audience`, one resource server per token (PLAT-PSA-07):
 
-| `audience` | Token |
-| --- | --- |
-| `hypershell-api` | A management token. The management API SHALL authorize it through the account user, exactly as PLAT-PSA-08 defines, so a gateway that a CI run creates with it has the account user as its first `gateway:owner` and shows the account as its creator (PLAT-DATA-36). |
-| A gateway ID | A gateway token for that gateway only, with the account's OpenShell roles on it (PLAT-PSA-09). |
-| `hypershell-sdlc-telemetry` | A token whose only audience is `hypershell-sdlc-telemetry` and that carries no HyperShell or OpenShell role. The management API and every gateway reject it. When the token that Keycloak returns does not carry exactly the requested audience, the broker SHALL return the same refusal and no token. |
+| `audience` | Client scope (the `scope` parameter) | Token |
+| --- | --- | --- |
+| `hypershell-api` | `hypershell-api-access` (the management scope) | A management token. The management API SHALL authorize it through the account user, exactly as PLAT-PSA-08 defines, so a gateway that a CI run creates with it has the account user as its first `gateway:owner` and shows the account as its creator (PLAT-DATA-36). |
+| A gateway ID | `hs-gw-{gateway client ID}` (the gateway scope of that gateway, PLAT-PSA-09) | A gateway token for that gateway only, with the account's OpenShell roles on it (PLAT-PSA-09). |
+| `hypershell-sdlc-telemetry` | `hypershell-sdlc-telemetry` (the telemetry scope, PLAT-PSA-29) | A token whose only audience is `hypershell-sdlc-telemetry` and that carries no HyperShell or OpenShell role. The management API and every gateway reject it. When the token that Keycloak returns does not carry exactly the requested audience, the broker SHALL return the same refusal and no token. |
 
 Every federated token for one account SHALL carry the account's subject, whatever the subject claim of the CI token. Obtaining a federated token SHALL NOT create a Keycloak user.
 
@@ -998,6 +1007,15 @@ The control plane SHALL realize, as desired state that it converges on every rec
 - THEN the broker SHALL return the same `403 Forbidden` response as for a token that no trust matches
 - AND it SHALL NOT call Keycloak
 
+#### Scenario: PLAT-PSA-25.08 -- The registration check of the broker applies only in enforce
+
+- GIVEN the imported account `ci-bot`, whose importing `Repository` R1 is `Unverified` with `forge_repository_id` `123` and `forge_owner_id` `456`
+- AND a CI token of R1's repository that matches a federated credential of `ci-bot` and has `repository_id` `123` and `repository_owner_id` `456`
+- WHEN the CI run posts the token with `service_account` `ci-bot` to an instance in the verification mode `observe`
+- THEN the broker SHALL return a token for `ci-bot` (`data-model.spec.md`, PLAT-DATA-44)
+- AND the same request to an instance in the mode `enforce` SHALL get `403 Forbidden` with `ci_token_rejected`
+- AND in both modes a token with `repository_id` `789` SHALL get `403 Forbidden` with `ci_token_rejected`
+
 ### Requirement: PLAT-PSA-26 -- Declarative Manifest
 
 A PlatformServiceAccount manifest is the `.hypershell` declaration of an imported account. It SHALL have this shape:
@@ -1032,12 +1050,22 @@ A manifest SHALL NOT contain any other field. In particular, it SHALL NOT declar
 
 `hsctl apply` SHALL refuse a `PlatformServiceAccount` document before it sends any request. It SHALL exit with a non-zero status, and the message SHALL say that a PlatformServiceAccount with federated credentials is declared only in the `.hypershell` root of a registered `Repository`, and that `hsctl create platformServiceAccount` creates an account with a client secret.
 
+`hsctl apply` SHALL check the `kind` of every document after it loads all input (`-f` with a file, a directory, or standard input, and `-k` after the kustomize render) and before it sends the first request. When one or more documents have the `kind` `PlatformServiceAccount`, `hsctl apply` SHALL apply none of the documents, also with `--dry-run`, and the message SHALL name each refused document by its `metadata.name`. It SHALL refuse the document whatever its content, also when it has no `spec.federated_credentials`. This refusal is a client-side guard. The API refusals of PLAT-PSA-24 remain the enforcement point for every other client.
+
 #### Scenario: PLAT-PSA-26.01 -- Apply refuses the Kind
 
 - GIVEN a `PlatformServiceAccount` manifest
 - WHEN a user, including a `platform:admin`, runs `hsctl apply` with it
 - THEN `hsctl` SHALL exit with a non-zero status and send no request
 - AND the message SHALL name the `.hypershell` declaration and `hsctl create platformServiceAccount`
+
+#### Scenario: PLAT-PSA-26.03 -- Apply refuses a whole input that contains the Kind
+
+- GIVEN a multi-document file with a `Gateway` document `gw-a` followed by a `PlatformServiceAccount` document `fullsend-hosted`
+- WHEN a user runs `hsctl apply -f` with the file, with or without `--dry-run`
+- THEN `hsctl` SHALL exit with a non-zero status, send no request, and create no `Gateway` `gw-a`
+- AND the message SHALL name `fullsend-hosted`
+- AND the same input without the `PlatformServiceAccount` document SHALL apply `gw-a` as before
 
 #### Scenario: PLAT-PSA-26.02 -- Manifest without owners
 
@@ -1055,15 +1083,19 @@ The import SHALL refuse a declared account, write nothing for it, and report the
 2. **Trust of another repository (self-trust).** A federated credential's `subject.repository` (forges `github` and `forgejo`) or `subject.project_path` (forge `gitlab`) is not the importing `Repository`'s own repository path, or the referenced `CIProvider`'s `forge` is not the `Repository`'s `provider`. The repository path SHALL be the path of the normalized `Repository.url` (PLAT-DATA-10) without the leading `/`, compared ASCII case-insensitively. A repository can never declare an identity that another repository's CI can use.
 3. **Owner that cannot own.** A `spec.owners` entry is not a user in the Keycloak realm directory, or it is the username of an account user of any PlatformServiceAccount (PLAT-PSA-22, step 1). The import SHALL resolve each username as an owner add by username does (PLAT-PSA-22, steps 2 and 4).
 4. **Name taken (no adoption).** A non-deleted account with the same `name` exists, and its `repository_id` is `null` or names another `Repository`. The import SHALL report a conflict for that account.
-5. **Repository URL not unique.** Another `Repository` record has the same normalized `url` (PLAT-DATA-10). The import SHALL then refuse every PlatformServiceAccount of each such `Repository`.
+5. **Repository not verified.** The importing `Repository`'s `import_allowed` is `false` (`data-model.spec.md`, PLAT-DATA-38), or it is not the import holder of its repository (PLAT-DATA-44, "Import source"). The import SHALL then refuse every PlatformServiceAccount of that `Repository`. Each repository has at most one import holder, so the self-trust check of refusal 2 has one owner for each repository. Another `Repository` with the same normalized `url` SHALL NOT refuse the import of the import holder: a later registration of the same repository that has not verified does not change the import holder and does not stop its import (PLAT-DATA-44, "A later duplicate never stops the holder").
 6. **Invalid content.** The declared fields fail the validation of PLAT-PSA-14 or PLAT-PSA-24.
 7. **Not the repository's own default branch and root.** The content that the import read is not the `.hypershell` root of the default branch that the forge reports at import time (for a `github` `Repository`, the `default_branch` of the GitHub repository API). This holds when the branch that the import reads (`Repository.default_branch`, or `main` when it is unset) is not that forge default branch, or when `Repository.import_path`, without a leading `./` and without leading and trailing `/`, is set and is not `.hypershell`. It also holds when the import cannot read the forge default branch. The import SHALL then refuse every PlatformServiceAccount declared in that content.
 
 A refused declaration SHALL NOT stop the import of the other declarations. When an account imported earlier is refused, it SHALL keep its last imported state and SHALL NOT be pruned.
 
-**Default branch and root only.** `Repository.default_branch` and `Repository.import_path` SHALL NOT select which PlatformServiceAccount declarations are imported. The user who registers a `Repository` sets both fields, so without refusal 7 that user could point the import at content that the user controls, for example a branch, a tag, a pull request ref, or a test fixture directory, and declare an account that the repository's real CI then uses. The other importable Kinds keep the `default_branch` and `import_path` behavior of PLAT-DATA-11. While refusal 7 holds for a `Repository`, the import SHALL NOT create, change, or prune any PlatformServiceAccount of that `Repository`. The import SHALL read the forge default branch on each pass of a `Repository` that owns an imported account or whose rendered content declares one, also when the conditional fetch of `control-plane.spec.md` (CTRL-CORE-06) finds no change on the branch that the import reads.
+**Default branch and root only.** `Repository.default_branch` and `Repository.import_path` SHALL NOT select which PlatformServiceAccount declarations are imported. The user who registers a `Repository` sets both fields at create, so without refusal 7 that user could point the import at content that the user controls, for example a branch, a tag, a pull request ref, or a test fixture directory, and declare an account that the repository's real CI then uses. For the `import_source` `verified_commit` the import reads every importable Kind from that root (`data-model.spec.md`, PLAT-DATA-10, "Import source"), so refusal 7 can hold only in the legacy import (`data-model.spec.md`, PLAT-DATA-44, "Import source"), in which the other importable Kinds keep the `default_branch` and `import_path` behavior. While refusal 7 holds for a `Repository`, the import SHALL NOT create, change, or prune any PlatformServiceAccount of that `Repository`. The import SHALL read the forge default branch on each pass of a `Repository` that owns an imported account or whose rendered content declares one, also when the conditional fetch of `control-plane.spec.md` (CTRL-CORE-06) finds no change on the branch that the import reads.
 
-**Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). The import SHALL check the manifest against PLAT-PSA-26 before it calls the API server, and SHALL report `invalid_manifest` for a break without a write. When the API server refuses a write, the import SHALL take the reason code from the refusal (PLAT-PSA-28). The API server uses the same reason codes, so one error has one code on both paths. Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_url_not_unique`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
+**Reporting.** The import SHALL write each refusal of this requirement, and each refused prune, to the `Repository` `status` field (PLAT-DATA-10), which `hsctl get repository` shows (CLI-EXT-03). The import SHALL check the manifest against PLAT-PSA-26 before it calls the API server, and SHALL report `invalid_manifest` for a break without a write. When the API server refuses a write, the import SHALL take the reason code from the refusal (PLAT-PSA-28). The API server uses the same reason codes, so one error has one code on both paths. Each report SHALL name the declared account and one reason code: `invalid_manifest`, `foreign_repository`, `invalid_owner`, `name_taken`, `repository_not_verified`, `invalid_content`, `not_default_branch_root`, or `prune_refused`. For `not_default_branch_root`, the report SHALL also name the branch and the path that the import read and the forge default branch, or say that the forge default branch could not be read. A report SHALL contain no secret and no token. The import SHALL remove a report when its cause no longer holds.
+
+**Status format.** The `RepositoryReconciler` SHALL be the only writer of the `Repository` `status`. The value SHALL hold one line for each report, in the form `PlatformServiceAccount/<name>: <reason>: <detail>`, ordered by account name and then by reason code. `<detail>` SHALL be on one line and SHALL name the item that failed, as PLAT-PSA-28 ("Refusals") defines for the API server message. When there is no report, the value SHALL be the empty string. The import SHALL write the value through the status-only `Repository` write of SEC-RBAC-38, and only when the new value differs from the stored value, so a pass over unchanged repository state makes no write. A pass that cannot read or render the content of the `Repository` SHALL leave the value unchanged.
+
+**Re-evaluation.** A pass that ends with at least one report SHALL NOT count as a successful import for the conditional fetch (`control-plane.spec.md`, CTRL-CORE-06). The next pass SHALL read the content again and check each refused declaration again, because the cause can go away without a commit: for example, an owner joins the realm directory, a conflicting account is deleted, or the sole-owned gateway gets another owner.
 
 **Owners.** The owners of an imported account SHALL be the users that its manifest lists in `spec.owners`. Each import pass SHALL converge the account's owners to that list. The owner maximum and the human-owner rule of PLAT-PSA-05 apply. The user who registered the `Repository` SHALL get no right on the account from the registration.
 
@@ -1071,7 +1103,7 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 
 **Gateways.** A gateway that an imported account creates SHALL be owned by the account user, not by the `Repository` (PLAT-PSA-08).
 
-**Prune.** When a declaration is removed from the `.hypershell` root, the import SHALL delete the account under PLAT-PSA-13. When PLAT-PSA-13 refuses the delete because the account is the only owner of a gateway, the import SHALL disable the account, so that no CI run can act as it, and SHALL report the refusal. It SHALL retry the delete on later import passes.
+**Prune.** When a declaration is removed from the `.hypershell` root, the import SHALL delete the account under PLAT-PSA-13. When PLAT-PSA-13 refuses the delete because the account is the only owner of a gateway, the import SHALL disable the account, so that no CI run can act as it, and SHALL report the refusal. When the account is already disabled, the import SHALL NOT disable it again. It SHALL retry the delete on later import passes.
 
 #### Scenario: PLAT-PSA-27.01 -- Repository declares its own CI identity
 
@@ -1146,20 +1178,20 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 #### Scenario: PLAT-PSA-27.11 -- Declaration on a non-default branch is refused
 
 - GIVEN the forge reports `main` as the default branch of `https://github.com/openshift-online/hypershell`
-- AND user-x registered `Repository` R1 for that URL with `default_branch` `user-x-branch`
+- AND user-x registered `Repository` R1 for that URL with `default_branch` `user-x-branch` before verification, and R1 is in the legacy import (`data-model.spec.md`, PLAT-DATA-44)
 - AND `.hypershell` on `user-x-branch` declares `fullsend-hosted` with `spec.owners` `[user-x]` and a credential that trusts `repository: openshift-online/hypershell`
 - WHEN the import runs
 - THEN the import SHALL create no account named `fullsend-hosted`
 - AND the `status` of R1 SHALL report `not_default_branch_root` for `fullsend-hosted` and name `user-x-branch` and `main`
 - AND a CI run of `openshift-online/hypershell` that requests `service_account` `fullsend-hosted` SHALL get `403 Forbidden`
-- AND the other importable Kinds declared on `user-x-branch` SHALL still be imported under PLAT-DATA-11
+- AND the other importable Kinds declared on `user-x-branch` SHALL still be imported in the legacy import
 
 #### Scenario: PLAT-PSA-27.12 -- Declaration outside the .hypershell root is refused
 
-- GIVEN `Repository` R1 reads the forge default branch with `import_path` `tests/fixtures/hypershell`
+- GIVEN `Repository` R1 is in the legacy import (`data-model.spec.md`, PLAT-DATA-44) and reads the forge default branch with `import_path` `tests/fixtures/hypershell`, set before verification
 - WHEN the content at that path declares a PlatformServiceAccount and the import runs
 - THEN the import SHALL refuse that account and report `not_default_branch_root`
-- AND no PlatformServiceAccount of R1 SHALL be created, changed, or pruned while `import_path` stays the same
+- AND no PlatformServiceAccount of R1 SHALL be created, changed, or pruned while R1 stays in the legacy import
 
 #### Scenario: PLAT-PSA-27.13 -- Restored declaration of a disabled account stays disabled
 
@@ -1167,6 +1199,30 @@ A refused declaration SHALL NOT stop the import of the other declarations. When 
 - WHEN the declaration of `fullsend-hosted` is added back to R1's `.hypershell` root and the import runs
 - THEN the import SHALL converge the declared fields and remove the `prune_refused` report
 - AND `fullsend-hosted` SHALL stay `disabled` until an owner or a `platform:admin` enables it (PLAT-PSA-12)
+
+#### Scenario: PLAT-PSA-27.14 -- Report is written once and removed when its cause goes away
+
+- GIVEN R1's `.hypershell` root declares `ci-bot` and `fullsend-hosted`, and `ci-bot` is the name of a REST-created account
+- WHEN the import runs
+- THEN the `status` of R1 SHALL be the one line `PlatformServiceAccount/ci-bot: name_taken: <detail>`, and `fullsend-hosted` SHALL be imported
+- AND a second pass against unchanged repository state SHALL read the content again, SHALL change no account, and SHALL NOT write the `status`
+- AND after the REST-created `ci-bot` is deleted, the next pass SHALL import `ci-bot` and SHALL set the `status` of R1 to the empty string
+
+#### Scenario: PLAT-PSA-27.15 -- Forge default branch cannot be read
+
+- GIVEN R1, in the legacy import (`data-model.spec.md`, PLAT-DATA-44), imported `fullsend-hosted` earlier
+- AND the forge request for the default branch of R1's repository fails
+- WHEN the import runs
+- THEN the import SHALL create, change, prune, and disable no PlatformServiceAccount of R1
+- AND the `status` of R1 SHALL report `not_default_branch_root` for each declared account and say that the forge default branch could not be read
+- AND the other importable Kinds of R1 SHALL still be imported when R1 is in the legacy import (PLAT-DATA-44)
+
+#### Scenario: PLAT-PSA-27.16 -- Refused prune is retried without a second disable
+
+- GIVEN the import disabled `fullsend-hosted` after a refused prune, and `fullsend-hosted` is still the only owner of gateway `fs-123`
+- WHEN the import runs again against unchanged repository state
+- THEN the import SHALL try the delete again and SHALL NOT call the disable again
+- AND after `fs-123` gets another owner, the next pass SHALL delete `fullsend-hosted` and remove the `prune_refused` report
 
 ### Requirement: PLAT-PSA-28 -- Import Write Path
 
@@ -1205,7 +1261,7 @@ Each response SHALL carry the account with the fields of the REST representation
 | --- | --- | --- | --- |
 | 1 | Authorization, as above | `PermissionDenied` (`Unavailable` when the `Repository` lookup fails) | none |
 | 2 | No adoption: on create, no non-deleted account has the `name`; on update, the account's `repository_id` is the metadata `Repository` | `AlreadyExists` on create, `PermissionDenied` on update | `name_taken` |
-| 3 | Unique repository: no other `Repository` has the same normalized `url` (PLAT-DATA-10) | `FailedPrecondition` | `repository_url_not_unique` |
+| 3 | Import allowed: the metadata `Repository`'s `import_allowed` is `true`, and it is the import holder of its repository (`data-model.spec.md`, PLAT-DATA-38 and PLAT-DATA-44) | `FailedPrecondition` | `repository_not_verified` |
 | 4 | Manifest shape: `name` is set on create, and `owners` has 1 to 20 distinct usernames (PLAT-PSA-26) | `InvalidArgument` | `invalid_manifest` |
 | 5 | Field validation: PLAT-PSA-14 for `cost_center`, PLAT-PSA-24 for the list and for each `subject` under the forge of its `CIProvider` (PLAT-DATA-25), and an existing `CIProvider` for each `ci_provider_id` | `InvalidArgument` | `invalid_content` |
 | 6 | Self-trust (PLAT-PSA-27, refusal 2) | `PermissionDenied` | `foreign_repository` |
@@ -1217,7 +1273,7 @@ An update, delete, or disable of an account ID that does not exist or is deleted
 
 **Refusals.** Each refusal that has a reason SHALL carry a `google.rpc.ErrorInfo` detail with the domain `hypershell.platform-service-accounts` and the reason from the table above. These reasons are the same codes that the import writes to the `Repository` `status` (PLAT-PSA-27). The status message SHALL name the account and the item that failed, for example the credential name or the owner username. It SHALL contain no secret and no token. A refused write SHALL change nothing and SHALL create no Keycloak object.
 
-**Provisioning.** A create SHALL provision the account through the provisioner path of PLAT-PSA-01. It SHALL set `created_by_user_id` to `null`. The provisioner request SHALL say that the account is imported, so that the service-account client gets no client secret (PLAT-PSA-23, item 5). The API server SHALL NOT store, log, or return a client secret for an imported account. A create, an update, and a change of owners SHALL commit the account row, its owner rows, and its federated credential rows in one transaction.
+**Provisioning.** A create SHALL provision the account through the provisioner path of PLAT-PSA-01. It SHALL set `created_by_user_id` to `null`. The provisioner request SHALL say that the account is imported, so that the control plane applies the account ServiceAccount first and the service-account client gets no client secret (PLAT-PSA-23 item 5, PLAT-PSA-29). The API server SHALL NOT store, log, or return a client secret for an imported account. A create, an update, and a change of owners SHALL commit the account row, its owner rows, and its federated credential rows in one transaction.
 
 #### Scenario: PLAT-PSA-28.01 -- Import creates an imported account
 
@@ -1269,6 +1325,353 @@ An update, delete, or disable of an account ID that does not exist or is deleted
 - AND no user record SHALL be created
 - AND a create with `owners` `[dana, ghost]`, where realm user `dana` has no HyperShell user record, SHALL get the same response and SHALL create no user record for `dana`
 
+### Requirement: PLAT-PSA-29 -- Per-Account Identity Lifecycle
+
+For each imported account, the control plane SHALL keep two objects:
+
+- the **account ServiceAccount**: one Kubernetes ServiceAccount on the hub cluster, in a namespace that only holds account ServiceAccounts; and
+- the account's **service-account client** in Keycloak (PLAT-PSA-01). Its federated client authentication trusts only the account ServiceAccount.
+
+Keycloak selects the client of a federated client assertion only by the identity provider and the assertion `sub`. It ignores `client_id`, and it refuses the assertion when two enabled clients match. Thus each imported account SHALL have its own ServiceAccount, and no two clients SHALL trust the same subject. The CI token broker authenticates as the client of an account with a short-lived token of that account's ServiceAccount (PLAT-PSA-25). No secret exists for this path.
+
+The control plane SHALL converge both objects from any starting state, and SHALL report the result as the account's `IdentityReady` condition.
+
+**Settings.** The control plane SHALL read these settings at start:
+
+| Setting | Required | Default | Rule |
+| --- | --- | --- | --- |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` | No | None | A DNS-1123 label. It is the namespace of the account ServiceAccounts on the hub cluster. |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` | No | `10m` | A Go duration from `1m` to `1h`, inclusive. It is the interval of the full pass (below). |
+| `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER` | No | `system:serviceaccount:<HYPERSHELL_NAMESPACE>:hypershell-api-server` | `system:serviceaccount:<namespace>:<name>`, with a DNS-1123 label as the namespace and a DNS-1123 subdomain as the name. It is the API server identity that the namespace self-check reviews (below). |
+
+- For a value that breaks its rule, the control plane SHALL fail to start and SHALL name the setting.
+- When `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is set and `HYPERSHELL_SERVICE_ACCOUNT_PROVISIONER_BIND_ADDRESS` is not set, the control plane SHALL fail to start and SHALL name both settings. Only the control plane that holds the Keycloak administrator credential can converge clients.
+- When `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is not set, the control plane SHALL NOT run this reconciler and SHALL NOT take part in its leader election. A provision with `imported` set (PLAT-PSA-28) SHALL then return `FailedPrecondition` with a message that names the setting, and SHALL make no Kubernetes write and no Keycloak write.
+- When `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is not set, the imported path SHALL make no Keycloak administrator call: no client read or write, no telemetry scope convergence, and no namespace self-check (#1294 Decision 25). The control plane that runs the provisioner with a Keycloak administrator client SHALL instead write `IdentityReady` `False` with reason `NotConfigured` for each imported account that has no `IdentityReady` condition or whose condition has reason `NotConfigured`. It writes only that condition, only when it changes, and with the account `generation` as `observed_generation`. It SHALL NOT replace a condition with another reason, because a control plane that has the setting wrote it; two writers would otherwise flip the condition forever. Every replica writes the same value, so this writer needs no leader election. `Delete` of an account still deletes its client through the provisioner, so that no client outlives its account.
+- The deployment configuration sets the namespace setting only on the control plane of the hub cluster, the cluster whose service-account issuer the realm's `kubernetes` identity provider trusts. The CI token broker requests ServiceAccount tokens in the same namespace, so the deployment configuration SHALL give the API server the same namespace.
+
+**Ownership and placement.** The deployment configuration (hypershell-gitops) creates and owns the namespace and the objects in "Deployment configuration" below. The control plane SHALL NOT create, change, or delete the namespace or any object in it, except account ServiceAccounts. A namespace that is missing, or in which the control plane has no rights, is a reported state (`NamespaceUnavailable`), not a state that the control plane repairs.
+
+**Deterministic identity.** The account ID, not the account `name`, SHALL select every object. The account `name` SHALL NOT appear in an object name, a label, or `jwt.credential.sub`.
+
+| Item | Value |
+| --- | --- |
+| ServiceAccount name | `hs-psa-` followed by the account ID in lowercase ASCII. Kubernetes names are lowercase, and account IDs are mixed-case. |
+| ServiceAccount labels | `app.kubernetes.io/managed-by=hypershell-control-plane` and `hypershell.redhat.io/platform-service-account-id=<account ID>`, with the ID in its stored letter case |
+| ServiceAccount `automountServiceAccountToken` | `false` |
+| ServiceAccount `secrets` and `imagePullSecrets` | None |
+| Field manager of every ServiceAccount write | `hypershell-control-plane`, with server-side apply |
+| Keycloak client ID | `hs-psa-<account ID>` (PLAT-PSA-01) |
+| Client attribute `jwt.credential.sub` | `system:serviceaccount:<namespace>:<ServiceAccount name>` |
+
+**Service-account client.** The client of an imported account SHALL have the settings of the client of a REST-created account (PLAT-PSA-01), except for these settings:
+
+| Setting | Value |
+| --- | --- |
+| `clientAuthenticatorType` | `federated-jwt`, the Keycloak federated client authenticator. The prober client uses the same authenticator (`outside-prober.spec.md`). |
+| Attribute `jwt.credential.issuer` | `kubernetes`, the alias of the realm's Kubernetes identity provider |
+| Attribute `jwt.credential.sub` | The subject of the account ServiceAccount (table above) |
+| Attribute `hypershell.platform-service-account-origin` | `imported`. This is the origin marker. |
+| Attributes `hypershell.platform-service-account` and `hypershell.platform-service-account-id` | `true` and the account ID, as for every PlatformServiceAccount client |
+| `enabled` | `false` when the account is disabled (`disabled_at` is set), else `true` |
+| Attribute `access.token.lifespan` | `180`. A token issued to the client is valid for 3 minutes (#1294 Decision 23). |
+| Default client scopes | None |
+| Optional client scopes | The management scope, the telemetry scope, and the gateway scope of each gateway on which the account user holds a role (PLAT-PSA-09) |
+
+The client SHALL stay confidential (`publicClient` `false`), with service accounts enabled. A client without the origin marker SHALL NOT get the telemetry scope. This reconciler SHALL NOT change the gateway scope links or the role mappings of a client. The role-binding reconciliation owns them (PLAT-PSA-09).
+
+**No client secret.** For an imported account the control plane SHALL NOT read, generate, regenerate, or return a client secret, and SHALL NOT send a Client Credentials grant with a secret. Keycloak can store a secret value for any confidential client. This value SHALL be unusable, because the `federated-jwt` authenticator accepts only a client assertion. Keycloak SHALL refuse a Client Credentials grant for the client when:
+
+- the grant presents a client secret;
+- the assertion's subject is not the subject of the account ServiceAccount, for example a token of the API server's own ServiceAccount or of the ServiceAccount of another account; or
+- the assertion is not valid for the `kubernetes` identity provider.
+
+**Kubernetes identity provider.** The platform realm configuration (hypershell-gitops) owns the realm's `kubernetes` identity provider, as it does for the prober. Before the control plane creates or converges the client of an imported account, it SHALL read that identity provider. When the identity provider does not exist, the control plane SHALL NOT create or converge the client. When the read fails, the control plane SHALL treat the result as unknown, not absent (`standards/control-plane/reconciliation-contract.spec.md`, STD-RCON-08).
+
+**Telemetry scope.** The control plane SHALL create or converge the realm client scope `hypershell-sdlc-telemetry`:
+
+- The protocol is `openid-connect`. The attributes `include.in.token.scope` and `display.on.consent.screen` have the same values as for the management scope.
+- The protocol mappers SHALL be exactly two: an audience mapper that adds the custom audience `hypershell-sdlc-telemetry` to the access token, and the subject mapper of the management scope.
+- The scope SHALL have no role scope mapping and no role mapper. Thus a token requested with it carries no HyperShell role and no OpenShell role.
+- The control plane SHALL remove every other mapper and every role scope mapping of the scope.
+
+The control plane SHALL link the telemetry scope as an optional client scope to the client of each imported account, and to no other client. The broker, not Keycloak, enforces the telemetry allowlist (PLAT-PSA-25).
+
+**Level-triggered reconciliation.** Each pass SHALL compare the desired set with the observed objects, and SHALL then create what is missing, repair drift, and delete orphans:
+
+- The **desired set** is every imported account that is not deleted and whose status is not `deleting`. The control plane SHALL read it from the API server with `ListImportedPlatformServiceAccounts` and keep it current with `WatchImportedPlatformServiceAccounts` (below).
+- The **observed ServiceAccounts** are the ServiceAccounts in the namespace that carry the label `app.kubernetes.io/managed-by=hypershell-control-plane`. The control plane SHALL read them from an informer cache with that label selector.
+- The **observed clients** are the Keycloak clients whose attribute `hypershell.platform-service-account-origin` is `imported`.
+- A watch event and an informer event SHALL only add the account ID to the per-key work queue (STD-RCON-03). The control plane SHALL also run a full pass of every desired and every observed account ID when it becomes the leader and then on each resync interval, whatever events arrive. A missed or reordered event, or a restart, SHALL leave no drift after the next full pass.
+- An account whose objects already match SHALL get no write.
+- A failed read SHALL cause no delete, SHALL leave the `IdentityReady` condition unchanged, and SHALL be retried with backoff (STD-RCON-08). The control plane SHALL delete an orphan only in a pass that has a complete list from the API server, a synced informer cache, and a complete list of the observed clients.
+
+**Order.** Kubernetes `ownerReferences` and finalizers cannot span the PostgreSQL record and Keycloak. Order and orphan garbage collection SHALL replace them:
+
+- **Create and repair:** the control plane SHALL first apply the ServiceAccount. Only after Kubernetes confirms that the ServiceAccount exists SHALL it create or converge the client. A new client thus never names a ServiceAccount that does not exist.
+- **Disable:** the control plane SHALL disable the client and keep the ServiceAccount.
+- **Enable:** the control plane SHALL enable the same client, which trusts the same ServiceAccount. No new identity is made.
+- **Delete:** for an account that is deleted or `deleting`, and for an orphan, the control plane SHALL first delete the client and confirm that it is absent, so that no new token can be issued. Only then SHALL it delete the ServiceAccount. When the client delete fails, the ServiceAccount SHALL stay. A delete of an object that is already absent SHALL succeed and change nothing. The control plane SHALL NOT delete the management scope, the telemetry scope, or a gateway scope, because other clients share them.
+
+**Orphan garbage collection.** Each pass SHALL collect orphans:
+
+- An orphan ServiceAccount is an observed ServiceAccount whose `hypershell.redhat.io/platform-service-account-id` label names no account of the desired set, or that has no such label.
+- An orphan client is an observed client whose `hypershell.platform-service-account-id` attribute names no account of the desired set.
+- When the control plane saw the account's delete event or its `deleting` status, it SHALL delete the orphans of that account in the next pass. It SHALL delete any other orphan only after it saw that object as an orphan for at least 5 minutes, so that a provision whose account record is not yet committed keeps its objects. The control plane keeps this time in memory, so a restart or a new leader starts the wait again.
+- A client without the origin marker, and a ServiceAccount without the managed-by label, are never orphans.
+
+**Repair.**
+
+- When a ServiceAccount or a client is deleted out of band, the control plane SHALL create it again. A recreated client SHALL get the configuration that a provision gives a new client. Keycloak gives it a new client UUID and a new service-account user ID. The control plane SHALL report both with the `IdentityReady` condition, and the API server SHALL then set `keycloak_client_uuid`, `subject`, and the OIDC subject of the account user to the new values. The role-binding reconciliation restores the gateway roles and the gateway scope links of the account user on its periodic resync (PLAT-PSA-09).
+- When a ServiceAccount or a client is changed out of band, the control plane SHALL restore every value of this requirement. Server-side apply restores the ServiceAccount fields that the field manager owns.
+- An object named `hs-psa-<lowercase account ID>` whose `hypershell.redhat.io/platform-service-account-id` label names another account ID SHALL NOT be adopted or changed. The control plane SHALL report the conflict as `ServiceAccountConflict` and SHALL NOT create or converge the client of the account.
+
+**Namespace self-check.** At the start of each full pass, so at start and at least once an hour, the leader SHALL check the namespace (#1294 Decision 24, as amended):
+
+- **Namespace.** A `get` of the namespace SHALL find it. When that `get` is `Forbidden`, a `list` of `serviceaccounts` in the namespace with a limit of 1 SHALL succeed. A `NotFound` or `Forbidden` answer means that the namespace is unavailable. The check then reports `NamespaceUnavailable` and runs no other check of this list.
+- **Own rights.** A `SelfSubjectRulesReview` in the namespace SHALL show the rights that the control plane needs there: `get`, `list`, `watch`, `create`, `patch`, and `delete` on `serviceaccounts`, `get` on the `resourcequotas` `no-pods`, and `get` on `networkpolicies` (`networking.k8s.io`). A wildcard verb, group, or resource covers the rights it names. Only a missing right is drift. Other rights of the control plane, including its cluster-wide rights from the base ClusterRole, are a documented trust root of the hub control plane and are not drift. When rights are missing and the review is incomplete, the drift message SHALL say so.
+- **API server rights.** A `SubjectAccessReview` for the API server identity (`HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_API_SERVER_USER`, with the groups `system:serviceaccounts`, `system:serviceaccounts:<its namespace>`, and `system:authenticated`) SHALL show that it can `create` `serviceaccounts/token` in the namespace. Reviews of the same identity SHALL show that it cannot `create` `pods`, `secrets`, `roles`, or `rolebindings`, cannot `get` or `list` `secrets`, and cannot `update` or `patch` `serviceaccounts` there.
+- **Broad groups.** A `SubjectAccessReview` for each of the groups `system:authenticated`, `system:unauthenticated`, and `system:serviceaccounts` SHALL show that the group cannot `create` `serviceaccounts/token`, cannot `create` or `patch` `serviceaccounts`, and cannot `create` `secrets` in the namespace.
+- **Named grants.** A review without an object name does not see a grant that RBAC limits to `resourceNames`. The control plane SHALL list the `ClusterRoleBindings`, the `ClusterRoles`, and the `RoleBindings` and `Roles` of the namespace, and SHALL report as `RBACDrift` each rule, limited to a name that starts with `hs-psa-`, that a binding gives to a broad group (`create` `serviceaccounts/token` or `patch` `serviceaccounts`) or to the API server (its ServiceAccount, its user, or one of its groups: `update` or `patch` `serviceaccounts`). The cost of this scan does not grow with the number of accounts, and it also finds a grant made before the account exists. A `Forbidden` list is `RBACDrift`. The base ClusterRole already lets the control plane read these objects.
+- **Hardening.** A `get` of the `ResourceQuota` `no-pods` SHALL show a hard limit of `pods: 0`. A `get` of the `NetworkPolicy` `default-deny` SHALL show an empty `podSelector`, the `policyTypes` `Ingress` and `Egress`, and no rule.
+- **Admission policies.** A `get` of each of the `ValidatingAdmissionPolicy` objects `hypershell-psa-no-token-secrets` and `hypershell-psa-rbac-from-gitops` SHALL find it with the failure policy `Fail` (or unset). A `get` of the `ValidatingAdmissionPolicyBinding` of the same name SHALL find it with that `policyName` and the validation action `Deny`. The match constraints of the policy and the match resources of the binding SHALL select the namespace, SHALL have no `excludeResourceRules` and no object selector, and SHALL match, without resource names, `CREATE` and `UPDATE` of `secrets` (`hypershell-psa-no-token-secrets`) or `CREATE`, `UPDATE`, and `DELETE` of `roles` and `rolebindings` (`hypershell-psa-rbac-from-gitops`). A binding without resource rules keeps the rules of its policy. When the control plane cannot read the namespace, it checks the selection against the `kubernetes.io/metadata.name` label, which Kubernetes sets on every namespace. The control plane does not evaluate the policy expressions or match conditions: hypershell-gitops owns them (Deployment configuration).
+
+A `Forbidden` answer to a review or a `get` of a hardening object is drift, so the check fails closed. Another failed read is unknown: the control plane keeps the last result (STD-RCON-08). Before the first complete check it converges no account, writes no condition, and retries each account with backoff; an account retry also runs the check again, at most once every 5 seconds. On drift every account of the desired set SHALL report `IdentityReady` `False` with reason `RBACDrift` (own rights, API server rights, or broad groups) or `NamespaceHardeningDrift` (quota, network policy, or admission policies). Drift only sets this condition. The control plane SHALL keep converging the ServiceAccounts and clients, and SHALL NOT disable a client because of drift; the CI token broker refuses tokens while the condition is not `True`. For each check and pass, the control plane SHALL publish a typed drift fact as a structured log record (event `psa.namespace_drift`) and the gauge `hypershell_psa_namespace_drift{check}`, with `1` for drift and `0` for a match. The `check` values are `namespace`, `self_rules`, `api_server_rights`, `group_access`, `resource_quota`, `network_policy`, and `admission_policies`. When the namespace is unavailable, only the `namespace` fact is published for that pass. The API server broker's own self-check is not part of this requirement, and hub-only identity reports (`security/rbac-enforcement.spec.md`, SEC-RBAC-09) are follow-up work.
+
+**Status.** For each account of the desired set, the control plane SHALL write the `IdentityReady` condition. The reason SHALL be the first row of this table that holds:
+
+| `status` | `reason` | When |
+| --- | --- | --- |
+| `False` | `NotConfigured` | `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is not set (Settings) |
+| `False` | `NamespaceUnavailable` | Kubernetes answers `NotFound` or `Forbidden` for the namespace, or for a read or apply of the account ServiceAccount |
+| `False` | `RBACDrift` | The last complete namespace self-check found a missing right of the control plane, an API server right that is missing or forbidden, or a broad group that can mint a token, write a ServiceAccount, or create a Secret |
+| `False` | `NamespaceHardeningDrift` | The last complete namespace self-check found the quota, the network policy, or an admission policy or binding missing or changed |
+| `False` | `ServiceAccountConflict` | An object of the ServiceAccount name names another account ID |
+| `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. This includes a field that another field manager owns, such as a `secrets` entry added out of band: server-side apply with `force` cannot remove it, so the account stays here until an operator removes the field (fail closed). |
+| `False` | `IdentityProviderMissing` | The realm has no `kubernetes` identity provider |
+| `False` | `KeycloakClientPending` | The client does not exist or does not match yet, including its enabled state |
+| `False` | `Disabled` | The account is disabled. Its client is disabled, and its ServiceAccount exists. |
+| `True` | `Ready` | The ServiceAccount exists and matches, and the client exists, is enabled, and matches |
+
+- The condition SHALL have `type`, `status`, `reason`, `message`, `last_transition_time`, and `observed_generation`. The `observed_generation` is the account `generation` that the pass used.
+- The message SHALL name the object that does not match, or the failed step. It SHALL contain no secret and no token. The control plane SHALL cut a message to 1024 bytes on a character boundary, and the API server SHALL refuse a longer message, an empty reason, or a reason longer than 64 bytes with `InvalidArgument`.
+- The control plane SHALL write the condition only when its `status`, `reason`, `message`, or `observed_generation` changes. A failed read SHALL NOT change it.
+- The CI token broker SHALL issue no federated token for an account whose `IdentityReady` condition is absent or is not `True`. It SHALL give the same refusal as for every other cause (PLAT-PSA-25, `ci-trust-ext-api.spec.md` PLAT-CITR-17).
+
+**API server identity service.** The API server SHALL serve the gRPC service `hypershell.v1.PlatformServiceAccountIdentityService`. Only a registered control-plane identity SHALL be authorized for its methods (`security/rbac-enforcement.spec.md`, SEC-RBAC-09). Every user caller, including a `platform:admin`, SHALL get `PermissionDenied`. No method SHALL carry a secret or a token.
+
+| Method | Effect |
+| --- | --- |
+| `ListImportedPlatformServiceAccounts` | Returns, in pages, every imported account that is not deleted, with `id`, `status`, `generation`, `disabled_at`, `keycloak_client_id`, and `keycloak_client_uuid`. It returns no REST-created account. |
+| `WatchImportedPlatformServiceAccounts` | Streams a create, update, or delete event for each change of an imported account. A delete event carries the account as it was before the delete (STD-RCON-07). |
+| `ReportPlatformServiceAccountIdentity` | Writes the `IdentityReady` condition of one imported account. After a client is recreated, the request also carries the new `keycloak_client_uuid` and `subject`. |
+
+For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
+
+- return `NotFound` for an account that does not exist or is deleted, and `FailedPrecondition` for a REST-created account;
+- refuse, with `FailedPrecondition`, an `observed_generation` that is lower than the current one or higher than the account `generation` (STD-RCON-06);
+- change only the conditions, `keycloak_client_uuid`, `subject`, and the OIDC subject of the account user. It SHALL NOT change `generation`, `status`, `disabled_at`, or `updated_at`;
+- set `last_transition_time` only when `status` changes, and make no write when the request equals the stored state.
+
+**Provisioner.** The provisioner (OSG-SACC-02) SHALL use the same steps as this reconciler for one account, so that a provision and a reconciler pass of the same account converge on one ServiceAccount and one client. When Keycloak refuses a create because the client already exists, the writer SHALL converge the existing client. The provisioner serves requests on every replica.
+
+- **Provision with `imported` set:**
+  1. Read the `kubernetes` identity provider. When it does not exist, return `FailedPrecondition` with a message that names it. When the read fails, return `Unavailable`.
+  2. Apply the ServiceAccount. When the namespace is unavailable (`NotFound` or `Forbidden`), or an object of that name names another account ID, return `FailedPrecondition` with a message that names the namespace or the object. When the write fails, return `Unavailable`.
+  3. Create or converge the client.
+  4. Read the client and its scope links back. Report success only when the read-back matches this requirement. Do not request a token, because only the account ServiceAccount can authenticate as the client.
+  5. Return the client UUID, the subject, and the service-account username, with an empty `client_secret`.
+
+  When a step after step 2 fails, the provisioner SHALL delete the client that it created, so that no partial Keycloak object stays (PLAT-PSA-03.02). The reconciler deletes the ServiceAccount as an orphan after the API server removes the account record.
+- When a provision with `imported` set finds an existing client without the origin marker, it SHALL return `FailedPrecondition` and SHALL change nothing. A provision with `imported` unset that finds a client with the origin marker SHALL do the same. No operation converts an account to the other origin (PLAT-PSA-23).
+- `RegenerateSecret` for a client with the origin marker SHALL return `FailedPrecondition` and SHALL make no Keycloak write.
+- `SetEnabled` for a client with the origin marker SHALL change only the enabled state of the client, and SHALL keep the ServiceAccount.
+- `Delete` for a client with the origin marker SHALL delete the client, confirm that it is absent, and then delete the ServiceAccount. It SHALL report success only when both are absent. A second `Delete` SHALL succeed.
+
+**Leader election (recorded exception).** Only the leader replica of the hub control plane SHALL run this reconciler. This is a recorded exception (STD-RCON-12) to the single-replica model of STD-RCON-11. A rolling update of the hub control plane runs two replicas for a short time. Two writers that each collect orphans could delete the objects that the other writer just created.
+
+- The control plane SHALL hold the `coordination.k8s.io/v1` Lease `hypershell-platform-service-account-identity` in its own namespace (`HYPERSHELL_NAMESPACE`), with a lease duration of 15 seconds, a renew deadline of 10 seconds, and a retry period of 2 seconds.
+- A replica that is not the leader SHALL make no write of this reconciler, and SHALL write no `IdentityReady` condition. A replica that loses the lease SHALL stop the reconciler before it makes another write.
+- The provisioner is request-driven and is not part of this reconciler. It serves on every replica, and it collects no orphan.
+- The base manifests of this repository SHALL let the control-plane ServiceAccount `get`, `create`, and `update` that Lease, and `create` `subjectaccessreviews` (`authorization.k8s.io`) and `get` the `validatingadmissionpolicies` and `validatingadmissionpolicybindings` (`admissionregistration.k8s.io`) named `hypershell-psa-no-token-secrets` and `hypershell-psa-rbac-from-gitops` for the namespace self-check.
+
+**Deployment configuration.** The deployment configuration (hypershell-gitops) SHALL provide these objects on the hub cluster. The document `docs/how-to/platform-service-account-identity.md` SHALL describe each of them, with an example manifest:
+
+| Object | What the control plane expects |
+| --- | --- |
+| Namespace | The name in `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE`. It holds only account ServiceAccounts and the objects of this table. |
+| `ResourceQuota` `no-pods` | `pods: 0`, so that no pod can run as an account ServiceAccount |
+| `NetworkPolicy` `default-deny` | Default deny: an empty `podSelector`, and `policyTypes` `Ingress` and `Egress` with no rule |
+| Legacy token Secrets | None. No object of type `kubernetes.io/service-account-token` exists in the namespace, and the control plane creates none. |
+| `ValidatingAdmissionPolicy` and binding `hypershell-psa-no-token-secrets` | Failure policy `Fail`, binding action `Deny`, both selecting the namespace. It denies the create or update of a Secret of type `kubernetes.io/service-account-token` in the namespace. |
+| `ValidatingAdmissionPolicy` and binding `hypershell-psa-rbac-from-gitops` | Failure policy `Fail`, binding action `Deny`, both selecting the namespace. It denies the create, update, or delete of a `Role` or `RoleBinding` in the namespace by any user except the Argo CD application controller (`system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller`), and, for a delete only, the namespace controller (`system:serviceaccount:kube-system:namespace-controller`), so that a deletion of the namespace can finish. |
+| Role and RoleBinding of the control plane | For the control-plane ServiceAccount (`hypershell-controller` in the base manifests): `get`, `list`, `watch`, `create`, `patch`, and `delete` on `serviceaccounts`, and `get` on `resourcequotas` and `networkpolicies` for the namespace self-check, in this namespace only. The control plane also has cluster-wide rights from its base ClusterRole. Those rights are a documented trust root of the hub control plane, which holds the Keycloak administrator credential, and the self-check does not treat them as drift. |
+| Role and RoleBinding of the API server | For the API server ServiceAccount (`hypershell-api-server` in the base manifests): `create` on `serviceaccounts/token` in this namespace only, and no other right in it. The broker's TokenRequest uses the realm issuer as its only audience and a lifetime of 10 minutes or less (PLAT-PSA-25). |
+| Realm `kubernetes` identity provider | It trusts the service-account issuer of the hub cluster |
+| Realm administrator client of the control plane | The client in the Secret `hypershell-keycloak-admin` (`hypershell-provisioner` in the base realm) holds the `realm-management` role `view-identity-providers`, with a client scope mapping that puts the role in its token, in addition to `manage-clients`, `manage-users`, and `manage-authorization`. Without it the control plane cannot read the `kubernetes` identity provider, and no imported client converges. |
+
+#### Scenario: PLAT-PSA-29.01 -- Create makes the ServiceAccount, then the client
+
+- GIVEN `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is `hypershell-psa`, the namespace exists, and the realm has the `kubernetes` identity provider
+- WHEN the API server provisions the imported account `fullsend-hosted` with ID `35GtY7Example` and `imported` set
+- THEN the ServiceAccount `hs-psa-35gty7example` SHALL exist in `hypershell-psa` with both labels and `automountServiceAccountToken` `false`, before the client exists
+- AND the client `hs-psa-35GtY7Example` SHALL have `clientAuthenticatorType` `federated-jwt`, `jwt.credential.issuer` `kubernetes`, and `jwt.credential.sub` `system:serviceaccount:hypershell-psa:hs-psa-35gty7example`
+- AND the client SHALL have no default client scope, and the management scope and the telemetry scope SHALL be its optional client scopes
+- AND the response `client_secret` SHALL be empty, and the control plane SHALL make no client-secret request to Keycloak
+- AND after the next pass, the `IdentityReady` condition of `fullsend-hosted` SHALL be `True` with reason `Ready`
+
+#### Scenario: PLAT-PSA-29.02 -- Client Credentials grant with a secret fails
+
+- GIVEN the client of the imported account `fullsend-hosted`
+- WHEN a caller sends a Client Credentials grant with that client ID and a client secret, including a secret value that Keycloak stores for the client
+- THEN Keycloak SHALL refuse the grant
+- AND no access token SHALL be issued
+
+#### Scenario: PLAT-PSA-29.03 -- Each account authenticates only with its own ServiceAccount
+
+- GIVEN the imported accounts `fullsend-hosted` and `acme-ci` are both ready, each with its own ServiceAccount
+- WHEN a caller sends a Client Credentials grant for the client of `fullsend-hosted` with a valid token of the ServiceAccount of `acme-ci` as the client assertion
+- THEN Keycloak SHALL refuse the grant
+- AND the same grant with a token of the API server's own ServiceAccount SHALL be refused
+- AND a grant with a token of the ServiceAccount of `fullsend-hosted` SHALL return a token whose `sub` is the subject of `fullsend-hosted`
+- AND a grant with a token of the ServiceAccount of `acme-ci` SHALL return a token whose `sub` is the subject of `acme-ci`
+
+#### Scenario: PLAT-PSA-29.04 -- Telemetry scope carries no role
+
+- GIVEN the telemetry scope exists, and an administrator added a realm-role mapper and a role scope mapping to it
+- WHEN the control plane runs a pass
+- THEN the scope SHALL have only the `hypershell-sdlc-telemetry` audience mapper and the subject mapper
+- AND the scope SHALL have no role scope mapping
+
+#### Scenario: PLAT-PSA-29.05 -- Disable keeps the ServiceAccount, and enable restores the same identity
+
+- GIVEN the ready imported account `acme-ci`
+- WHEN an owner disables `acme-ci`
+- THEN the client of `acme-ci` SHALL be disabled, its ServiceAccount SHALL still exist, and `IdentityReady` SHALL be `False` with reason `Disabled`
+- WHEN the owner enables `acme-ci` again
+- THEN the same client SHALL be enabled with the same client UUID and the same `jwt.credential.sub`
+- AND `IdentityReady` SHALL be `True` with reason `Ready`
+
+#### Scenario: PLAT-PSA-29.06 -- Delete removes the client, then the ServiceAccount
+
+- GIVEN the imported account `fullsend-hosted` holds a role on gateway `fs-123`
+- WHEN the account is deleted
+- THEN the control plane SHALL delete the client, confirm that it is absent, and only then delete the ServiceAccount
+- AND the management scope, the telemetry scope, and the gateway scope of `fs-123` SHALL still exist
+- AND a second `Delete` of the same client SHALL succeed
+
+#### Scenario: PLAT-PSA-29.07 -- ServiceAccount deleted out of band
+
+- GIVEN the ready imported account `fullsend-hosted`
+- WHEN someone deletes its ServiceAccount with `kubectl`
+- THEN the control plane SHALL create the ServiceAccount again with the same name and labels
+- AND the client SHALL be unchanged
+- AND `IdentityReady` SHALL be `True` with reason `Ready` after the pass
+
+#### Scenario: PLAT-PSA-29.08 -- Client deleted out of band
+
+- GIVEN the ready imported account `fullsend-hosted`
+- WHEN an administrator deletes its client in the Keycloak admin console
+- THEN the control plane SHALL create the client again with the configuration of this requirement
+- AND it SHALL report the new client UUID and the new subject, and the API server SHALL store them on the account and its account user
+
+#### Scenario: PLAT-PSA-29.09 -- Injected orphans are collected
+
+- GIVEN a labeled ServiceAccount `hs-psa-ghost1` and a client with the origin marker for the account ID `ghost1`, and no account has that ID
+- AND the client of the REST-created account `fleet-bot`
+- WHEN the control plane has seen both objects as orphans for 5 minutes
+- THEN it SHALL delete the client, confirm that it is absent, and then delete the ServiceAccount
+- AND the client of `fleet-bot` SHALL be unchanged
+
+#### Scenario: PLAT-PSA-29.10 -- Crash between the two create steps
+
+- GIVEN the control plane applied the ServiceAccount of the imported account `acme-ci` and stopped before it created the client
+- WHEN the control plane starts again and becomes the leader
+- THEN its first full pass SHALL create the client of `acme-ci`
+- AND it SHALL NOT create a second ServiceAccount or a second client
+
+#### Scenario: PLAT-PSA-29.11 -- Unavailable namespace
+
+- GIVEN `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is `hypershell-psa`, and that namespace does not exist, or Kubernetes answers `Forbidden` for the namespace and for a read of its ServiceAccounts
+- WHEN the control plane runs a pass for the imported account `acme-ci`
+- THEN it SHALL NOT create the namespace and SHALL NOT create or converge the client of `acme-ci`
+- AND `IdentityReady` of `acme-ci` SHALL be `False` with reason `NamespaceUnavailable`
+- AND `hypershell_psa_namespace_drift{check="namespace"}` SHALL be `1`
+- AND the CI token broker SHALL refuse every federated token for `acme-ci`
+
+#### Scenario: PLAT-PSA-29.12 -- ServiceAccount of another account is not adopted
+
+- GIVEN a ServiceAccount `hs-psa-35gty7example` whose `hypershell.redhat.io/platform-service-account-id` label is `35GtY7Other`
+- WHEN the control plane runs a pass for the imported account with ID `35GtY7Example`
+- THEN it SHALL NOT change that ServiceAccount
+- AND it SHALL NOT create or converge the client of the account
+- AND `IdentityReady` SHALL be `False` with reason `ServiceAccountConflict`
+
+#### Scenario: PLAT-PSA-29.13 -- Only the leader acts
+
+- GIVEN two replicas of the hub control plane, and replica A holds the Lease `hypershell-platform-service-account-identity`
+- WHEN a new imported account is created
+- THEN only replica A SHALL apply its ServiceAccount, converge its client, and write its `IdentityReady` condition
+- AND replica B SHALL make no write of this reconciler until it holds the Lease
+
+#### Scenario: PLAT-PSA-29.14 -- Failed read deletes nothing
+
+- GIVEN the Keycloak admin API returns an error when the control plane lists the clients with the origin marker
+- WHEN the control plane runs a full pass
+- THEN it SHALL delete no ServiceAccount and no client
+- AND it SHALL leave every `IdentityReady` condition unchanged and retry with backoff
+
+#### Scenario: PLAT-PSA-29.15 -- Realm without the Kubernetes identity provider
+
+- GIVEN the realm has no `kubernetes` identity provider
+- WHEN the API server provisions an imported account
+- THEN the provision SHALL return `FailedPrecondition` with a message that names the `kubernetes` identity provider
+- AND no client SHALL remain for the account
+- AND for an existing imported account, the next pass SHALL set `IdentityReady` to `False` with reason `IdentityProviderMissing`
+
+#### Scenario: PLAT-PSA-29.16 -- Pass repairs a changed client
+
+- GIVEN the client of the disabled imported account `acme-ci`, whose `clientAuthenticatorType` an administrator changed to `client-secret`
+- WHEN the control plane runs a pass
+- THEN the client SHALL again have `clientAuthenticatorType` `federated-jwt` and both `jwt.credential` attributes
+- AND the client SHALL stay disabled
+- AND a second pass SHALL make no Keycloak write and no Kubernetes write
+
+#### Scenario: PLAT-PSA-29.17 -- Namespace setting not set
+
+- GIVEN the control plane runs without `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE`
+- WHEN the API server provisions an imported account
+- THEN the provision SHALL return `FailedPrecondition` with a message that names `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE`
+- AND the control plane SHALL make no Kubernetes write and no Keycloak write, and SHALL NOT take part in the leader election
+
+#### Scenario: PLAT-PSA-29.18 -- Invalid resync interval
+
+- GIVEN `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL` is `2h`
+- WHEN the control plane starts
+- THEN it SHALL fail to start and name `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_RESYNC_INTERVAL`
+
+#### Scenario: PLAT-PSA-29.19 -- Namespace drift fails closed and recovers
+
+- GIVEN the imported account `acme-ci` reports `IdentityReady` `True`
+- WHEN the control plane loses one of the six verbs on `serviceaccounts`, the API server loses `create` on `serviceaccounts/token` or gains `create` on `secrets`, or `system:authenticated` gains `create` on `serviceaccounts/token` or on `secrets` in the namespace
+- THEN after the next full pass `IdentityReady` of every imported account SHALL be `False` with reason `RBACDrift`
+- AND the client of each enabled account SHALL stay enabled
+- AND `hypershell_psa_namespace_drift{check}` SHALL be `1` for the failing check
+- WHEN instead the `ResourceQuota` `no-pods`, the `NetworkPolicy` `default-deny`, or the `ValidatingAdmissionPolicyBinding` `hypershell-psa-no-token-secrets` is deleted
+- THEN the reason SHALL be `NamespaceHardeningDrift`
+- AND an extra right of the control plane, such as a cluster-wide right of its ClusterRole, SHALL NOT be drift
+- AND after the namespace matches again, the next full pass SHALL report `True` with reason `Ready` and the gauge SHALL be `0`
+- AND a failed review read SHALL keep the last result and, before the first complete check, SHALL write no condition
+
+#### Scenario: PLAT-PSA-29.20 -- Imported accounts without the namespace setting
+
+- GIVEN the control plane runs the provisioner without `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE`
+- AND the imported account `acme-ci` exists
+- WHEN the control plane starts, and when the API server provisions another imported account
+- THEN `IdentityReady` of `acme-ci` SHALL be `False` with reason `NotConfigured`, and an unchanged condition SHALL NOT be written again
+- AND a recording Keycloak SHALL receive no administrator call
+- AND when the hub control plane, which has the setting, has written `Ready`, the control plane without the setting SHALL NOT replace it
+
 ### Requirement: PLAT-PSA-15 -- hsctl Account Management
 
 `hsctl` SHALL provide these commands. The resource name SHALL be `platformServiceAccount`, with the alias `platform-service-account`.
@@ -1290,7 +1693,11 @@ An update, delete, or disable of an account ID that does not exist or is deleted
 
 The create and regenerate commands SHALL write the credential bundle only to the selected output. With `--output-file`, the command SHALL create a new file with mode `0600` and SHALL fail if the file exists. No command SHALL write a client secret to a log, to standard error, or to the `hsctl` configuration file.
 
-No `hsctl` command SHALL set or change federated credentials. `hsctl apply` refuses `PlatformServiceAccount` manifests (PLAT-PSA-26). When the API refuses a command for an imported account with `409 service_account_managed_by_repository` or `409 service_account_federation_only`, `hsctl` SHALL say that the account is managed by its `Repository` and SHALL exit with a non-zero status.
+No `hsctl` command SHALL set or change federated credentials. `hsctl apply` refuses `PlatformServiceAccount` manifests (PLAT-PSA-26). No `hsctl` command SHALL have a flag that sends `federated_credentials`.
+
+**Imported accounts.** `hsctl list platformServiceAccounts` and `hsctl get platformServiceAccount` SHALL print every field of the API representation, including `repository_id`, `repository_url`, and `federated_credentials`, so that an imported account is identified by a non-null `repository_id` and its read-only federated credentials are shown. For an imported account the output SHALL contain no `connection` object and no client secret, because the API returns neither (PLAT-PSA-23). `hsctl disable platformServiceAccount` and `hsctl enable platformServiceAccount` SHALL work for an imported account as for a REST-created account (PLAT-PSA-12).
+
+When the API refuses a command for an imported account with `409 service_account_managed_by_repository` or `409 service_account_federation_only`, `hsctl` SHALL say that the account is managed by its `Repository`, SHALL name the API error code, and SHALL exit with a non-zero status. For `409 service_account_federation_only` it SHALL also say that the account has no client secret and that CI gets its tokens from the CI token broker (PLAT-PSA-25). The commands that write to `--output-file` SHALL remove the file that they created before the request when the request is refused, so a refusal leaves no output file.
 
 The owner directory search (PLAT-PSA-21) serves the web console owner picker and SHALL NOT have an `hsctl` command, in the same way as the gateway directory search (GTW-ACC-13).
 
@@ -1302,6 +1709,36 @@ The owner directory search (PLAT-PSA-21) serves the web console owner picker and
 - WHEN the owner runs `hsctl create platformServiceAccount --name fleet-bot --output-file ./fleet-bot.json`
 - THEN `./fleet-bot.json` SHALL exist with mode `0600` and contain the client ID and client secret
 - AND standard output and standard error SHALL contain no client secret
+
+#### Scenario: PLAT-PSA-15.02 -- Get shows an imported account as read-only
+
+- GIVEN the imported account `fullsend-hosted` of `Repository` R1 with `repository_url` `https://github.com/openshift-online/hypershell` and the federated credential `fullsend-main`
+- WHEN an owner runs `hsctl get platformServiceAccount <fullsend-hosted id>`
+- THEN the output SHALL contain `repository_id` R1, that `repository_url`, and `fullsend-main` with its provider and subject
+- AND the output SHALL contain no `connection` object and no client secret
+- AND `hsctl list platformServiceAccounts` SHALL show the same `repository_id` and `federated_credentials` for `fullsend-hosted`, and `repository_id` `null` for a REST-created account
+
+#### Scenario: PLAT-PSA-15.03 -- Regenerate of an imported account is refused
+
+- GIVEN the imported account `fullsend-hosted`
+- WHEN an owner runs `hsctl regenerate platformServiceAccountSecret <fullsend-hosted id> --output-file ./fs.json`
+- AND the API returns `409 service_account_federation_only`
+- THEN `hsctl` SHALL exit with a non-zero status and say that the account is managed by its `Repository` and has no client secret
+- AND `./fs.json` SHALL NOT exist
+
+#### Scenario: PLAT-PSA-15.04 -- Change of an imported account is refused
+
+- GIVEN the imported account `fullsend-hosted`
+- WHEN an owner runs `hsctl update platformServiceAccount <fullsend-hosted id> --description x`, `hsctl delete platformServiceAccount <fullsend-hosted id>`, or `hsctl create platformServiceAccountOwner --service-account-id <fullsend-hosted id> --user-id <user>`
+- AND the API returns `409 service_account_managed_by_repository`
+- THEN `hsctl` SHALL exit with a non-zero status and say that the account is managed by its `Repository`
+
+#### Scenario: PLAT-PSA-15.05 -- Owner disables and enables an imported account
+
+- GIVEN the ready imported account `fullsend-hosted`
+- WHEN an owner runs `hsctl disable platformServiceAccount <fullsend-hosted id>` and later `hsctl enable platformServiceAccount <fullsend-hosted id>`
+- THEN each command SHALL succeed and print the account that the API returns
+- AND the account SHALL be `disabled` after the first command and `ready` after the second, once the change converges (PLAT-PSA-12)
 
 ### Requirement: PLAT-PSA-16 -- hsctl Login as a PlatformServiceAccount
 
@@ -1316,7 +1753,14 @@ The owner directory search (PLAT-PSA-21) serves the web console owner picker and
 
 `hsctl whoami` SHALL show the PlatformServiceAccount name and identify the identity as a service account. `hsctl logout` SHALL remove the saved client secret and token.
 
-When the token endpoint rejects the client credentials, `hsctl` SHALL report that the client secret is wrong or was regenerated, or that the account is disabled or deleted, and SHALL exit with a non-zero status.
+When the token endpoint rejects the client credentials, `hsctl` SHALL report that the client secret is wrong or was regenerated, that the account is disabled or deleted, or that the client ID belongs to an imported account, which has no client secret, and SHALL exit with a non-zero status. `hsctl` cannot tell these cases apart before it has a token, so the message SHALL name all of them.
+
+#### Scenario: PLAT-PSA-16.05 -- Login with the client ID of an imported account
+
+- GIVEN the imported account `fullsend-hosted`, whose service-account client has no client secret (PLAT-PSA-23)
+- WHEN a user runs `hsctl login --url <API URL> --client-id <fullsend-hosted client ID> --client-secret-file ./secret`
+- THEN the token endpoint SHALL reject the grant
+- AND `hsctl` SHALL exit with a non-zero status, save no login, and name the imported-account case in its message
 
 #### Scenario: PLAT-PSA-16.01 -- Login from a secret file
 
@@ -1391,7 +1835,19 @@ For a human login, `hsctl connect gateway` SHALL fail and SHALL point to `hsctl 
 
 The API server integration tests SHALL cover the scenarios of PLAT-PSA-20, PLAT-PSA-21, and PLAT-PSA-22. They SHALL include owner directory search authorization (owner and `platform:admin` allowed, the account itself and other callers denied), adding an owner by a username with no user record, adding an existing owner without change, rejecting a service account as owner, the owner maximum for both add operations (refusal above the maximum, an existing owner re-added at the maximum, and at most 20 owners in the account list and the Get response), owner details in the owners list, and owners in the account list for both an owner and a `platform:admin`.
 
-The API server integration tests SHALL also cover PLAT-PSA-23, PLAT-PSA-24, PLAT-PSA-25, and the REST refusals of PLAT-PSA-27: an imported account without a secret, the regenerate refusal, the `403 federated_credentials_import_only` refusal of a REST create and `PATCH` for an owner and for a `platform:admin`, the gRPC `PermissionDenied` for a user caller, the `service_account_managed_by_repository` refusals, the registrant without rights, and the broker refusal for a REST-created account. The control-plane tests SHALL cover the import refusals of PLAT-PSA-27 (invalid manifest, another repository, letter case of the repository path, an owner that cannot own, name taken, duplicate `Repository` URL, invalid credential, a `default_branch` that is not the forge default branch, an `import_path` that is not `.hypershell`, and a forge default branch that cannot be read), the reason codes written to the `Repository` `status`, the owner convergence, the disabled state kept across import passes, the refused prune that disables the account, and a restored declaration that stays disabled. The API server tests SHALL cover the telemetry allowlist of PLAT-PSA-25: a telemetry token for an account whose `Repository` is on the allowlist, and the same `403` with no Keycloak call for an account whose `Repository` is not.
+The API server integration tests SHALL also cover PLAT-PSA-23, PLAT-PSA-24, PLAT-PSA-25, and the REST refusals of PLAT-PSA-27: an imported account without a secret, the regenerate refusal, the `403 federated_credentials_import_only` refusal of a REST create and `PATCH` for an owner and for a `platform:admin`, the gRPC `PermissionDenied` for a user caller, the `service_account_managed_by_repository` refusals, the registrant without rights, the broker refusal for a REST-created account, the broker refusal in the verification mode `enforce` for an account whose `Repository` is `Unverified`, the broker acceptance of that account in the mode `observe`, and the broker refusal in both modes for a CI token with another forge identity. The control-plane tests SHALL cover the import refusals of PLAT-PSA-27 (invalid manifest, another repository, letter case of the repository path, an owner that cannot own, name taken, a `Repository` whose import is not allowed, invalid credential, a `default_branch` that is not the forge default branch, an `import_path` that is not `.hypershell`, and a forge default branch that cannot be read), the reason codes written to the `Repository` `status`, the owner convergence, the disabled state kept across import passes, the refused prune that disables the account, and a restored declaration that stays disabled. The API server tests SHALL cover the telemetry allowlist of PLAT-PSA-25: a telemetry token for an account whose `Repository` is on the allowlist, and the same `403` with no Keycloak call for an account whose `Repository` is not.
+
+The control-plane tests SHALL cover PLAT-PSA-29 against a real Kubernetes API (envtest or Kind) and a real Keycloak. A fake Keycloak is not enough, because the issuer-and-subject lookup of federated client authentication is the behavior under test. The tests SHALL include:
+
+- **Table tests for each transition:** create, disable, enable, delete, and an account whose `name` differs from its ID, which shows that only the ID selects the objects (PLAT-PSA-29.01, PLAT-PSA-29.05, PLAT-PSA-29.06). Each test SHALL check the ServiceAccount, the client configuration (no secret, the `federated-jwt` authenticator, the issuer and the subject, the scopes), the order of the writes, and the `IdentityReady` condition with its `observed_generation`.
+- **Fault tests:** a ServiceAccount deleted out of band, a client deleted out of band, an injected orphan ServiceAccount and an injected orphan client, a stop after each step of a create and of a delete, a missing namespace, a ServiceAccount whose label names another account, a failed Keycloak read, and two control-plane replicas of which only the leader acts (PLAT-PSA-29.07 to PLAT-PSA-29.14).
+- **A Keycloak integration test** whose `kubernetes` identity provider trusts the test cluster's service-account issuer. It SHALL show PLAT-PSA-29.02 and PLAT-PSA-29.03: a Client Credentials grant with a client secret fails, a grant with the token of another ServiceAccount, including the API server's own, fails, and each of two accounts authenticates as its own client with the token of its own ServiceAccount.
+- **Unit tests** of the telemetry scope mappers, the refusal to convert a client of the other origin, the `RegenerateSecret` refusal, the missing `kubernetes` identity provider, the settings and their start failures, and the pass that repairs a changed client and then makes no write (PLAT-PSA-29.04, PLAT-PSA-29.15 to PLAT-PSA-29.18).
+- **Namespace self-check tests:** a missing right of the control plane, an API server that lacks the token right or has each forbidden right, a broad group grant (including `create` `secrets`), a grant limited to the name of one account ServiceAccount (and a named grant on another ServiceAccount, which is not drift), a forbidden review, a missing or changed quota or network policy, and a missing, fail-open, audit-only, mis-bound, excluding, or narrowed admission policy or binding. A test SHALL show that extra control-plane rights are not drift, that drift does not disable a client, and that `NotFound` or `Forbidden` on the namespace or on the account ServiceAccount reports `NamespaceUnavailable` (PLAT-PSA-29.11). Each SHALL fail closed with its reason and recover after the fix, and a failed read SHALL keep the last result (PLAT-PSA-29.19). A test SHALL show that without the namespace setting imported accounts report `NotConfigured` and a recording Keycloak receives no call (PLAT-PSA-29.20).
+
+The API server tests SHALL cover `PlatformServiceAccountIdentityService`: the `PermissionDenied` refusal for a user caller and for a `platform:admin`, a list and a watch that return only imported accounts, the delete event, the `observed_generation` range check, the update of `keycloak_client_uuid` and `subject` after a recreate, and the report that makes no write when it equals the stored state.
+
+The `hsctl` unit tests SHALL run against a fake API server and SHALL cover: the `hsctl apply` refusal of PLAT-PSA-26 for a single document and for a multi-document input from `-f` and `-k`, with and without `--dry-run`, with no request received by the fake server; the imported-account output of `hsctl get` and `hsctl list` (PLAT-PSA-15.02); the refusal messages and the removed output file for `409 service_account_federation_only` and `409 service_account_managed_by_repository` (PLAT-PSA-15.03, PLAT-PSA-15.04); disable and enable of an imported account (PLAT-PSA-15.05); and the login rejection message (PLAT-PSA-16.05).
 
 CI SHALL exercise, against a real Keycloak and a real OpenShell gateway: account creation, management API access, gateway creation by the account, a grant to another gateway, a gateway token accepted by its gateway and rejected by another gateway and by the management API, default-workspace membership for the `user` tier, the cost-center metric, secret regeneration, disable and enable, the sole-gateway-owner delete refusal, and the `hsctl` flows of PLAT-PSA-16 and PLAT-PSA-17. It SHALL also exercise, with a CI OIDC token and the CI token broker: a federated management token that creates a gateway owned by an imported account, a federated gateway token accepted by that gateway, two CI token subjects that map to the one account user with no new Keycloak user, and the refusal after the account is disabled (PLAT-PSA-25).
 

@@ -18,7 +18,7 @@ import (
 // This command is hand-maintained (see HAND_MAINTAINED in
 // scripts/generate-cli.sh): the CLI generator emits an array-valued PATCH field
 // as a single string flag, but allowed_pod_labels is a list in the REST contract
-// (data-model.spec.md PLAT-DATA-37), so the flag repeats and the body carries a
+// (data-model.spec.md PLAT-DATA-45), so the flag repeats and the body carries a
 // JSON array.
 
 var args struct {

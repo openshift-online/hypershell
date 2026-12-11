@@ -1306,6 +1306,9 @@ func (c *Client) adminRaw(ctx context.Context, method, path string, body []byte)
 	if err := c.ensureAdminToken(ctx); err != nil {
 		return nil, 0, nil, err
 	}
+	if method != http.MethodGet {
+		recordAdminWrite(ctx)
+	}
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)

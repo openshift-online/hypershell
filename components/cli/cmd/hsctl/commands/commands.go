@@ -39,6 +39,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update"
 	updategatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gatewayAccess"
 	updateserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/serviceAccount"
+	psa "github.com/openshift-online/hypershell/components/cli/pkg/platformserviceaccount"
 )
 
 // NewRoot builds the native hsctl command tree: the shared commands plus the
@@ -94,6 +95,9 @@ func wireSubcommands() {
 			for _, c := range parent.Commands() {
 				if c.Name() == "platformServiceAccount" {
 					c.Aliases = append(c.Aliases, "platform-service-account")
+					// They also report the API refusal of an imported account
+					// as raw JSON; say that its Repository manages it.
+					c.RunE = explainRefusal(c.RunE)
 				}
 			}
 		}
@@ -105,6 +109,15 @@ func wireSubcommands() {
 		// command, generated or hand-written, must be registered before this.
 		extgroup.Apply(create.Cmd, delete.Cmd, get.Cmd, list.Cmd, update.Cmd)
 	})
+}
+
+// explainRefusal wraps a generated PlatformServiceAccount command so a 409
+// refusal for an imported account says that its Repository manages it
+// (PLAT-PSA-15).
+func explainRefusal(run func(*cobra.Command, []string) error) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, argv []string) error {
+		return psa.Explain(run(cmd, argv))
+	}
 }
 
 // addSharedCommands registers every command the native binary and the browser

@@ -39,7 +39,7 @@ const (
 	fieldServerOwned
 	// fieldPlatformAdmin is desired state that only a platform:admin REST
 	// caller may change (target_bundle, allowed_pod_labels; PLAT-DATA-33,
-	// PLAT-DATA-37, SEC-RBAC-36); every other writer class, the control plane
+	// PLAT-DATA-45, SEC-RBAC-36); every other writer class, the control plane
 	// included, is rejected.
 	fieldPlatformAdmin
 )
@@ -56,7 +56,7 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 
 	// Platform-admin desired state.
 	"target_bundle":      fieldPlatformAdmin, // create-only, operator value only, gated by gateway:operator-workspace-creator (OSG-OPWS-01); otherwise server-defaulted to managed and immutable
-	"allowed_pod_labels": fieldPlatformAdmin, // platform:admin REST PATCH only (PLAT-DATA-37); absent inherits GATEWAY_ALLOWED_POD_LABELS
+	"allowed_pod_labels": fieldPlatformAdmin, // platform:admin REST PATCH only (PLAT-DATA-45); absent inherits GATEWAY_ALLOWED_POD_LABELS
 
 	// Platform-managed (control-plane-only desired workload spec).
 	"external_dns":      fieldPlatformManaged,
@@ -84,6 +84,10 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"namespace":     fieldServerOwned,
 	"generation":    fieldServerOwned,
 	"repository_id": fieldServerOwned,
+	// source_commit_sha (PLAT-DATA-11) is set by the import handler from the import
+	// metadata, like repository_id; it is not in gatewayUpdateViolation, so an
+	// import write that records a new commit is not rejected.
+	"source_commit_sha": fieldServerOwned,
 }
 
 // createWorkloadFields are the platform-managed workload fields that are never set by
@@ -294,7 +298,7 @@ type platformAdminWriteKey struct{}
 
 // withPlatformAdminWriter marks a request whose caller holds platform:admin, so
 // the update funnel accepts a change of the platform-admin desired fields -
-// target_bundle (PLAT-DATA-33) and allowed_pod_labels (PLAT-DATA-37) - under
+// target_bundle (PLAT-DATA-33) and allowed_pod_labels (PLAT-DATA-45) - under
 // SEC-RBAC-36. Only the REST PATCH handler sets it, after its role check.
 func withPlatformAdminWriter(ctx context.Context) context.Context {
 	return context.WithValue(ctx, platformAdminWriteKey{}, true)

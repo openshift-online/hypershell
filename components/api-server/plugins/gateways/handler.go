@@ -320,7 +320,7 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 type gatewayPatchRequest struct {
 	Name *string `json:"name,omitempty"`
 	// TargetBundle and AllowedPodLabels are writable by platform:admin only
-	// (PLAT-DATA-33, PLAT-DATA-37, SEC-RBAC-36). A nil pointer means "not
+	// (PLAT-DATA-33, PLAT-DATA-45, SEC-RBAC-36). A nil pointer means "not
 	// mentioned, leave it alone"; an empty TargetBundle string or an empty
 	// AllowedPodLabels array clears the field.
 	TargetBundle     *string   `json:"target_bundle,omitempty"`

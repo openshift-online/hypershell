@@ -1,6 +1,7 @@
 package agentRuntimes
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -133,7 +134,20 @@ func init() {
 	presenters.RegisterKind(AgentRuntime{}, "AgentRuntime")
 	presenters.RegisterKind(&AgentRuntime{}, "AgentRuntime")
 
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	// status_message is not searchable: the REST representation does not return it.
+	if err := extsearch.RegisterKind(func(m *AgentRuntime) (interface{}, error) { return PresentAgentRuntime(m), nil },
+		"id", "created_at", "updated_at", "name", "cluster_id", "gateway_id",
+		"sandbox_template_id", "repository_id", "selector", "description", "cron",
+		"coordinator_image", "concurrency_policy", "login_refresh_seconds",
+		"parameters", "status", "source_commit_sha",
+	); err != nil {
+		slog.Error("Could not register AgentRuntime searchable fields; every search and orderBy field will be refused", "error", err)
+	}
+
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositorySelector())
 	db.RegisterMigration(migrationAddStatusMessage())
+	db.RegisterMigration(migrationAddSourceCommit())
 }

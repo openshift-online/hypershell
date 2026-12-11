@@ -7,10 +7,10 @@ import (
 )
 
 // The PATCH body's list is trimmed, de-duplicated, and validated against the
-// shared grammar before it is stored (PLAT-DATA-37.02, PLAT-DATA-37.03), and an
+// shared grammar before it is stored (PLAT-DATA-45.02, PLAT-DATA-45.03), and an
 // empty list stores as the absent field so the gateway inherits the
-// deployment-wide setting (PLAT-DATA-37.04).
-// Verifies: PLAT-DATA-37.02, PLAT-DATA-37.03, PLAT-DATA-37.04
+// deployment-wide setting (PLAT-DATA-45.04).
+// Verifies: PLAT-DATA-45.02, PLAT-DATA-45.03, PLAT-DATA-45.04
 func TestGatewayAllowedPodLabelsPatch(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -55,8 +55,8 @@ func TestGatewayAllowedPodLabelsPatch(t *testing.T) {
 
 // A caller that may not write the field is not validated: its value is carried
 // to the write funnel unchanged so the field policy rejects the change with 403
-// naming the field (PLAT-DATA-37.05).
-// Verifies: PLAT-DATA-37.05
+// naming the field (PLAT-DATA-45.05).
+// Verifies: PLAT-DATA-45.05
 func TestGatewayAllowedPodLabelsPatchSkipsValidationForNonAdmins(t *testing.T) {
 	stored, svcErr := gatewayAllowedPodLabelsPatch([]string{"*"}, false)
 	if svcErr != nil {

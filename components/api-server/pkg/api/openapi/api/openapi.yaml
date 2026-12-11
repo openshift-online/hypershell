@@ -3966,18 +3966,37 @@ paths:
           description: Access token is missing or invalid
         "403":
           description: Access token does not have sufficient privileges
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: A Verified registration names the same repository
         "422":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Unprocessable entity
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The caller holds the maximum number of Pending registrations
+            (mode enforce)
         "500":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Unexpected error occurred
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The forge did not answer the public check (mode enforce)
       security:
       - Bearer: []
       summary: Register a new repository
@@ -4114,6 +4133,82 @@ paths:
       security:
       - Bearer: []
       summary: Update a repository
+  /api/hypershell/ext/repositories/{id}/verify:
+    post:
+      description: Asks the control plane to read the repository now (PLAT-DATA-43).
+        The request body is empty or an empty object.
+      operationId: verifyRepository
+      parameters:
+      - description: The id of record
+        explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        style: simple
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              type: object
+        required: false
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+          description: The verification request was accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The request body is not empty
+        "401":
+          description: Access token is missing or invalid
+        "403":
+          description: Access token does not have sufficient privileges
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: No repository with specified ID exists
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: The registration is Superseded or Expired
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: A verification was requested less than 60 seconds ago
+          headers:
+            Retry-After:
+              description: Seconds until a new request is accepted
+              schema:
+                type: integer
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unexpected error occurred
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Repository verification is not configured on this instance
+      security:
+      - Bearer: []
+      summary: Request a verification of a repository registration
   /api/hypershell/ext/agent_workspaces:
     get:
       operationId: listAgentWorkspaces
@@ -6318,7 +6413,7 @@ components:
           allowed_pod_labels:
             description: "Sandbox Pod label allowlist for this gateway: the label\
               \ keys or \"<prefix>/*\" patterns a gateway client may set on the sandbox\
-              \ Pods it creates here (PLAT-DATA-37, OSG-CORE-21). Absent means \"\
+              \ Pods it creates here (PLAT-DATA-45, OSG-CORE-21). Absent means \"\
               inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS\"; an operator\
               \ gateway's GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned\
               \ on top. Set through GatewayPatchRequest by platform:admin only."
@@ -6410,6 +6505,15 @@ components:
               API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           can_delete:
             description: Whether the authenticated caller is authorized to delete
               this gateway (gateway owner or platform admin). Advertised so clients
@@ -6475,6 +6579,7 @@ components:
         name: name
         namespace: namespace
         created_by_service_account_id: created_by_service_account_id
+        source_commit_sha: source_commit_sha
         status: status
     GatewayList:
       allOf:
@@ -6551,6 +6656,7 @@ components:
           name: name
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
+          source_commit_sha: source_commit_sha
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -6597,6 +6703,7 @@ components:
           name: name
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
+          source_commit_sha: source_commit_sha
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:
@@ -6605,7 +6712,7 @@ components:
         \ is not part of the update contract and is rejected if a user or import caller\
         \ changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and\
         \ Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle\
-        \ (PLAT-DATA-33, SEC-RBAC-36) and allowed_pod_labels (PLAT-DATA-37); an empty\
+        \ (PLAT-DATA-33, SEC-RBAC-36) and allowed_pod_labels (PLAT-DATA-45); an empty\
         \ string clears target_bundle and an empty array clears allowed_pod_labels."
       example:
         name: name
@@ -7263,10 +7370,42 @@ components:
         cost_center: cost_center
         user_id: user_id
         name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
         repository_url: repository_url
         last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
         status: provisioning
       properties:
         id:
@@ -7302,6 +7441,15 @@ components:
         repository_id:
           description: The importing Repository of an imported account (PLAT-PSA-23);
             null for a REST-created account
+          nullable: true
+          readOnly: true
+          type: string
+        source_commit_sha:
+          description: "The 40-hex commit from which the declarative .hypershell import\
+            \ last created or changed this resource (PLAT-DATA-11, \"Source commit\"\
+            ). Null for a resource created directly through the REST API or hsctl\
+            \ apply. Set server-side from the import metadata only; read-only in the\
+            \ client contract. A change of it alone does not increment generation."
           nullable: true
           readOnly: true
           type: string
@@ -7349,8 +7497,18 @@ components:
             $ref: "#/components/schemas/PlatformServiceAccountOwner"
           maxItems: 20
           type: array
+        conditions:
+          description: "The observed state the control plane reports for an imported\
+            \ account, at most one condition of each type (PLAT-PSA-29); empty for\
+            \ a REST-created account."
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountCondition"
+          maxItems: 8
+          readOnly: true
+          type: array
       required:
       - client_id
+      - conditions
       - created_at
       - created_by_user_id
       - federated_credentials
@@ -7531,6 +7689,7 @@ components:
         cost_center: cost_center
         user_id: user_id
         name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         connection:
           grant_type: client_credentials
@@ -7542,6 +7701,37 @@ components:
         id: id
         repository_url: repository_url
         last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
         status: provisioning
     PlatformServiceAccountSecretResponse:
       allOf:
@@ -7644,10 +7834,42 @@ components:
         cost_center: cost_center
         user_id: user_id
         name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
         repository_url: repository_url
         last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
         status: provisioning
     PlatformServiceAccountList:
       example:
@@ -7738,10 +7960,42 @@ components:
           cost_center: cost_center
           user_id: user_id
           name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           repository_url: repository_url
           last_error: last_error
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
           status: provisioning
         - subject: subject
           disabled_at: 2000-01-23T04:56:07.000+00:00
@@ -7826,10 +8080,42 @@ components:
           cost_center: cost_center
           user_id: user_id
           name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           repository_url: repository_url
           last_error: last_error
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
           status: provisioning
       properties:
         page:
@@ -8647,6 +8933,15 @@ components:
           repository_id:
             description: Optional reference to a Repository the runtime scans
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           selector:
             description: Labels selecting repository work items to scan (match-any);
               requires repository_id
@@ -8690,6 +8985,7 @@ components:
         cluster_id: cluster_id
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
+        source_commit_sha: source_commit_sha
         login_refresh_seconds: 5
         repository_id: repository_id
         selector:
@@ -8729,6 +9025,7 @@ components:
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           login_refresh_seconds: 5
           repository_id: repository_id
           selector:
@@ -8749,6 +9046,7 @@ components:
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           login_refresh_seconds: 5
           repository_id: repository_id
           selector:
@@ -8819,6 +9117,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -8832,6 +9139,7 @@ components:
         updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
@@ -8862,6 +9170,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -8873,6 +9182,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -8920,6 +9230,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -8933,6 +9252,7 @@ components:
         kind: kind
         profile: profile
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
@@ -8963,6 +9283,7 @@ components:
           kind: kind
           profile: profile
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -8974,6 +9295,7 @@ components:
           kind: kind
           profile: profile
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -9014,6 +9336,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -9023,17 +9354,18 @@ components:
         - workspace_id
         type: object
       example:
-        workspace_id: workspace_id
         secret_source_id: secret_source_id
-        updated_at: 2000-01-23T04:56:07.000+00:00
         provider_spec_id: provider_spec_id
         kind: kind
-        name: name
         created_at: 2000-01-23T04:56:07.000+00:00
+        refresh_strategy: refresh_strategy
+        workspace_id: workspace_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
         href: href
-        refresh_strategy: refresh_strategy
         status: status
     ProviderBindingList:
       allOf:
@@ -9054,29 +9386,31 @@ components:
         id: id
         href: href
         items:
-        - workspace_id: workspace_id
-          secret_source_id: secret_source_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
+        - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
           kind: kind
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          refresh_strategy: refresh_strategy
+          workspace_id: workspace_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           href: href
-          refresh_strategy: refresh_strategy
           status: status
-        - workspace_id: workspace_id
-          secret_source_id: secret_source_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
+        - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
           kind: kind
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          refresh_strategy: refresh_strategy
+          workspace_id: workspace_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           href: href
-          refresh_strategy: refresh_strategy
           status: status
     ProviderBindingPatchRequest:
       example:
@@ -9113,6 +9447,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - model
         - provider_binding_id
@@ -9123,6 +9466,7 @@ components:
         updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         model: model
         repository_id: repository_id
@@ -9152,6 +9496,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           model: model
           repository_id: repository_id
@@ -9162,6 +9507,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           model: model
           repository_id: repository_id
@@ -9209,6 +9555,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - agent_runtime_id
         - backend
@@ -9223,6 +9578,7 @@ components:
         path: path
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
+        source_commit_sha: source_commit_sha
         backend: backend
         repository_id: repository_id
         id: id
@@ -9255,6 +9611,7 @@ components:
           path: path
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           backend: backend
           repository_id: repository_id
           id: id
@@ -9268,6 +9625,7 @@ components:
           path: path
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           backend: backend
           repository_id: repository_id
           id: id
@@ -9639,6 +9997,44 @@ components:
           type: string
         ref_protected:
           type: boolean
+      type: object
+    PlatformServiceAccountCondition:
+      example:
+        reason: reason
+        last_transition_time: 2000-01-23T04:56:07.000+00:00
+        type: type
+        message: message
+        observed_generation: 5
+        status: "True"
+      properties:
+        type:
+          description: The condition type; the control plane reports IdentityReady
+          type: string
+        status:
+          enum:
+          - "True"
+          - "False"
+          - Unknown
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+        last_transition_time:
+          description: The time the status last changed
+          format: date-time
+          type: string
+        observed_generation:
+          description: The account generation the control plane acted on
+          format: int64
+          type: integer
+      required:
+      - last_transition_time
+      - message
+      - observed_generation
+      - reason
+      - status
+      - type
       type: object
     GatewayEffectivePolicies:
       example:
@@ -10131,28 +10527,84 @@ components:
         href: href
         items:
         - secret_source_id: secret_source_id
-          import_path: import_path
+          challenge_id: challenge_id
+          forge_default_branch: forge_default_branch
+          instance_url: instance_url
+          created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - owners
+          - owners
+          forge_full_name: forge_full_name
+          verification_state: verification_state
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
-          kind: kind
-          name: name
-          created_at: 2000-01-23T04:56:07.000+00:00
-          default_branch: default_branch
+          verified_at: 2000-01-23T04:56:07.000+00:00
+          import_allowed: true
+          forge_repository_id: forge_repository_id
           id: id
           href: href
+          pull_request:
+            number: 5
+            author: author
+            title: title
+            url: url
+          verified_commit_sha: verified_commit_sha
+          pending_expires_at: 2000-01-23T04:56:07.000+00:00
+          kind: kind
+          verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          forge_owner_id: forge_owner_id
+          import_path: import_path
+          verification_mode: verification_mode
+          name: name
+          challenge: challenge
+          default_branch: default_branch
+          verification_reason: verification_reason
+          registrant: registrant
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
+          import_source: import_source
           status: status
         - secret_source_id: secret_source_id
-          import_path: import_path
+          challenge_id: challenge_id
+          forge_default_branch: forge_default_branch
+          instance_url: instance_url
+          created_at: 2000-01-23T04:56:07.000+00:00
+          owners:
+          - owners
+          - owners
+          forge_full_name: forge_full_name
+          verification_state: verification_state
           updated_at: 2000-01-23T04:56:07.000+00:00
           provider: provider
-          kind: kind
-          name: name
-          created_at: 2000-01-23T04:56:07.000+00:00
-          default_branch: default_branch
+          verified_at: 2000-01-23T04:56:07.000+00:00
+          import_allowed: true
+          forge_repository_id: forge_repository_id
           id: id
           href: href
+          pull_request:
+            number: 5
+            author: author
+            title: title
+            url: url
+          verified_commit_sha: verified_commit_sha
+          pending_expires_at: 2000-01-23T04:56:07.000+00:00
+          kind: kind
+          verification_requested_at: 2000-01-23T04:56:07.000+00:00
           url: url
+          forge_owner_id: forge_owner_id
+          import_path: import_path
+          verification_mode: verification_mode
+          name: name
+          challenge: challenge
+          default_branch: default_branch
+          verification_reason: verification_reason
+          registrant: registrant
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
+          import_source: import_source
           status: status
     Repository:
       allOf:
@@ -10181,6 +10633,97 @@ components:
             description: Registration/import health
             readOnly: true
             type: string
+          forge_repository_id:
+            description: "Immutable forge repository id, recorded once from the forge"
+            readOnly: true
+            type: string
+          forge_owner_id:
+            description: "Immutable forge owner id, recorded once from the forge"
+            readOnly: true
+            type: string
+          forge_full_name:
+            description: Current owner/name that the forge reports
+            readOnly: true
+            type: string
+          forge_default_branch:
+            description: Current default branch that the forge reports
+            readOnly: true
+            type: string
+          registrant:
+            description: Username of the user who created the registration
+            readOnly: true
+            type: string
+          owners:
+            description: Valid owners of the last matching registration file entry
+            items:
+              type: string
+            readOnly: true
+            type: array
+          verification_state:
+            description: "Pending, Verified, Unverified, Superseded, or Expired"
+            readOnly: true
+            type: string
+          verification_reason:
+            description: Reason of the last state change or observation
+            readOnly: true
+            type: string
+          challenge_id:
+            description: Public id of the registration challenge (hsreg-<id>)
+            readOnly: true
+            type: string
+          challenge:
+            description: Secret challenge; present only for the registrant and the
+              owners
+            readOnly: true
+            type: string
+          instance_url:
+            description: Normalized instance URL that a matching registration entry
+              names; empty when unset
+            readOnly: true
+            type: string
+          pending_expires_at:
+            description: Expiry of a Pending registration in mode enforce; null in
+              mode observe
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          verified_at:
+            description: Time of the last move to Verified
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          verified_commit_sha:
+            description: Commit of the last matching observation
+            readOnly: true
+            type: string
+          pull_request:
+            $ref: "#/components/schemas/RepositoryPullRequest"
+          import_source:
+            description: "verified_commit, legacy, or none"
+            readOnly: true
+            type: string
+          import_allowed:
+            description: True when import_source is not none
+            readOnly: true
+            type: boolean
+          verification_requested_at:
+            description: Time of the last accepted verification request
+            format: date-time
+            nullable: true
+            readOnly: true
+            type: string
+          verification_mode:
+            description: "Verification mode of the instance, observe or enforce"
+            readOnly: true
+            type: string
+          enforce_would_block:
+            description: What the mode enforce blocks for this registration
+            items:
+              type: string
+            readOnly: true
+            type: array
         required:
         - name
         - provider
@@ -10188,24 +10731,95 @@ components:
         type: object
       example:
         secret_source_id: secret_source_id
-        import_path: import_path
+        challenge_id: challenge_id
+        forge_default_branch: forge_default_branch
+        instance_url: instance_url
+        created_at: 2000-01-23T04:56:07.000+00:00
+        owners:
+        - owners
+        - owners
+        forge_full_name: forge_full_name
+        verification_state: verification_state
         updated_at: 2000-01-23T04:56:07.000+00:00
         provider: provider
-        kind: kind
-        name: name
-        created_at: 2000-01-23T04:56:07.000+00:00
-        default_branch: default_branch
+        verified_at: 2000-01-23T04:56:07.000+00:00
+        import_allowed: true
+        forge_repository_id: forge_repository_id
         id: id
         href: href
+        pull_request:
+          number: 5
+          author: author
+          title: title
+          url: url
+        verified_commit_sha: verified_commit_sha
+        pending_expires_at: 2000-01-23T04:56:07.000+00:00
+        kind: kind
+        verification_requested_at: 2000-01-23T04:56:07.000+00:00
         url: url
+        forge_owner_id: forge_owner_id
+        import_path: import_path
+        verification_mode: verification_mode
+        name: name
+        challenge: challenge
+        default_branch: default_branch
+        verification_reason: verification_reason
+        registrant: registrant
+        enforce_would_block:
+        - enforce_would_block
+        - enforce_would_block
+        import_source: import_source
         status: status
+    RepositoryPullRequest:
+      description: "Open pull request that adds or changes the registration file with\
+        \ an entry for this registration (PLAT-DATA-40, \"Pull request detection\"\
+        ). For display only; it never changes the state. Null when Verified."
+      example:
+        number: 5
+        author: author
+        title: title
+        url: url
+      nullable: true
+      properties:
+        number:
+          format: int64
+          type: integer
+        title:
+          description: "Title of the pull request as the forge reports it. Untrusted\
+            \ plain text from the forge; clients show it as text, never as HTML, Markdown,\
+            \ or other markup."
+          readOnly: true
+          type: string
+        author:
+          description: "Forge login of the pull request author. Untrusted plain text\
+            \ from the forge; clients show it as text, never as HTML, Markdown, or\
+            \ other markup."
+          readOnly: true
+          type: string
+        url:
+          description: "https://github.com/<forge_full_name>/pull/<number>, built\
+            \ by the API server. Clients take the link only from this field."
+          type: string
+      readOnly: true
+      type: object
     RepositoryPatchRequest:
+      description: Only secret_source_id changes after create; the other fields are
+        accepted only with the stored value.
       example:
         secret_source_id: secret_source_id
         import_path: import_path
+        provider: provider
+        name: name
         default_branch: default_branch
+        url: url
       properties:
         secret_source_id:
+          type: string
+        name:
+          type: string
+        url:
+          type: string
+        provider:
           type: string
         default_branch:
           type: string
@@ -10244,6 +10858,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
         - idp_alias: idp_alias
           audience: audience
           updated_at: 2000-01-23T04:56:07.000+00:00
@@ -10257,6 +10882,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
     CIProvider:
       allOf:
       - $ref: "#/components/schemas/ObjectReference"
@@ -10312,6 +10948,53 @@ components:
         jwks_url: jwks_url
         status:
           idp_alias: idp_alias
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+    CIProviderCondition:
+      example:
+        reason: reason
+        last_transition_time: 2000-01-23T04:56:07.000+00:00
+        type: type
+        message: message
+        status: "True"
+      properties:
+        type:
+          description: "The condition type, for example BrokerOnlyExchange"
+          type: string
+        status:
+          description: Whether the condition holds
+          enum:
+          - "True"
+          - "False"
+          - Unknown
+          type: string
+        reason:
+          description: "A machine-readable reason, for example Restricted or PublicRequester"
+          type: string
+        message:
+          description: A human-readable description of the condition
+          type: string
+        last_transition_time:
+          description: When the status last changed
+          format: date-time
+          type: string
+      readOnly: true
+      required:
+      - last_transition_time
+      - message
+      - reason
+      - status
+      - type
+      type: object
     CIProviderPatchRequest:
       example:
         idp_alias: idp_alias
@@ -10356,7 +11039,6 @@ components:
         href: href
         items:
         - role: role
-          updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           subject:
             ref: ref
@@ -10365,19 +11047,25 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
-          repository_id: repository_id
-          id: id
-          href: href
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
+          registered_repository_id: registered_repository_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
+          repository_id: repository_id
+          repository_registration: repository_registration
+          id: id
+          href: href
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
           status:
             workspace: workspace
             workflow_hint: workflow_hint
             exchange_endpoint: exchange_endpoint
         - role: role
-          updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           subject:
             ref: ref
@@ -10386,13 +11074,20 @@ components:
             ref_protected: true
             workflow_ref: workflow_ref
             repository: repository
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
-          repository_id: repository_id
-          id: id
-          href: href
           gateway_id: gateway_id
           ci_provider_id: ci_provider_id
+          registered_repository_id: registered_repository_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
+          repository_id: repository_id
+          repository_registration: repository_registration
+          id: id
+          href: href
+          enforce_would_block:
+          - enforce_would_block
+          - enforce_would_block
           status:
             workspace: workspace
             workflow_hint: workflow_hint
@@ -10423,6 +11118,33 @@ components:
               API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
+          registered_repository_id:
+            description: "The Repository registration of the repository that the subject\
+              \ names, recorded at create and at a subject or ci_provider_id change\
+              \ (PLAT-DATA-42). Empty when no registration was found."
+            readOnly: true
+            type: string
+          repository_registration:
+            description: "verified, repository_not_verified, or repository_not_registered;\
+              \ computed at read time"
+            readOnly: true
+            type: string
+          enforce_would_block:
+            description: What the verification mode enforce blocks for this CITrust;
+              computed at read time
+            items:
+              type: string
+            readOnly: true
+            type: array
           status:
             $ref: "#/components/schemas/CITrust_allOf_status"
         required:
@@ -10433,7 +11155,6 @@ components:
         type: object
       example:
         role: role
-        updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         subject:
           ref: ref
@@ -10442,13 +11163,20 @@ components:
           ref_protected: true
           workflow_ref: workflow_ref
           repository: repository
-        name: name
         created_at: 2000-01-23T04:56:07.000+00:00
-        repository_id: repository_id
-        id: id
-        href: href
         gateway_id: gateway_id
         ci_provider_id: ci_provider_id
+        registered_repository_id: registered_repository_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        name: name
+        source_commit_sha: source_commit_sha
+        repository_id: repository_id
+        repository_registration: repository_registration
+        id: id
+        href: href
+        enforce_would_block:
+        - enforce_would_block
+        - enforce_would_block
         status:
           workspace: workspace
           workflow_hint: workflow_hint
@@ -11388,10 +12116,28 @@ components:
     CIProvider_allOf_status:
       example:
         idp_alias: idp_alias
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
       properties:
         idp_alias:
           description: The Keycloak IdP alias the control plane created or adopted
           type: string
+        conditions:
+          description: "Status conditions that the control plane writes, at most one\
+            \ of each type, for example BrokerOnlyExchange (PLAT-DATA-24, PLAT-CITR-21).\
+            \ Read-only; a condition holds no secret or token."
+          items:
+            $ref: "#/components/schemas/CIProviderCondition"
+          type: array
       readOnly: true
       type: object
     CITrust_allOf_subject:

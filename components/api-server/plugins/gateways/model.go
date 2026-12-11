@@ -63,6 +63,13 @@ type Gateway struct {
 	// created directly through the REST API or hsctl apply. Read-only in the client
 	// contract; set server-side from the import binding, never from a client body.
 	RepositoryId *string `json:"repository_id"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this resource (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// resource created directly through the REST API or hsctl apply. Server-owned in
+	// the field policy; a change of it alone never advances generation.
+	SourceCommitSha *string `json:"source_commit_sha"`
 	// TargetBundle is the release bundle a platform administrator wants this
 	// gateway to run, "<bundle>[#<token>]" (data-model.spec.md PLAT-DATA-33).
 	// Desired state, writable by platform:admin only; the control plane applies
@@ -74,7 +81,7 @@ type Gateway struct {
 	DeployedBundle *string `json:"deployed_bundle"`
 	// AllowedPodLabels is this Gateway's own sandbox Pod label allowlist, stored
 	// as a JSON array of label keys or `<prefix>/*` patterns (data-model.spec.md
-	// PLAT-DATA-37). Desired state writable by platform:admin only, through REST
+	// PLAT-DATA-45). Desired state writable by platform:admin only, through REST
 	// PATCH; a change advances generation so only this Gateway re-renders. NULL
 	// means "inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS" (OSG-CORE-21).
 	AllowedPodLabels *string `json:"allowed_pod_labels" gorm:"type:jsonb"`

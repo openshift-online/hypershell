@@ -7,10 +7,10 @@ import (
 )
 
 // --allowed-pod-labels is a repeatable list flag because allowed_pod_labels is an
-// array in the REST contract (data-model.spec.md PLAT-DATA-37). A single string
+// array in the REST contract (data-model.spec.md PLAT-DATA-45). A single string
 // flag, which is what the CLI generator emits for an array-valued PATCH field,
 // would be rejected by the API server.
-// Verifies: PLAT-DATA-37.01
+// Verifies: PLAT-DATA-45.01
 func TestAllowedPodLabelsFlagRepeats(t *testing.T) {
 	flag := Cmd.Flags().Lookup("allowed-pod-labels")
 	if flag == nil {
@@ -26,7 +26,7 @@ func TestAllowedPodLabelsFlagRepeats(t *testing.T) {
 
 // The request body carries a JSON array, and an explicit empty value is sent as
 // an empty array (the documented clear), not as a missing field.
-// Verifies: PLAT-DATA-37.01, PLAT-DATA-37.04
+// Verifies: PLAT-DATA-45.01, PLAT-DATA-45.04
 func TestAllowedPodLabelsBodyIsAnArray(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

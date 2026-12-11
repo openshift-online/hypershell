@@ -208,6 +208,7 @@ export {
 } from "./shared/resource-table";
 export { ResourceRefreshButton } from "./shared/resource-refresh-button";
 export { AlertModalHeader } from "./shared/alert-modal-header";
+export { modalMenuAppendTo } from "./shared/modal-menu";
 export { useDebouncedValue } from "./shared/use-debounced-value";
 export { SecretValueField } from "./shared/secret-value-field";
 

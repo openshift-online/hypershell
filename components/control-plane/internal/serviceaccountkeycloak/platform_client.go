@@ -237,8 +237,14 @@ func (c *Client) RegeneratePlatformServiceAccountSecret(ctx context.Context, cli
 	if !c.Configured() {
 		return "", errors.New("keycloak service-account provisioner is not configured")
 	}
-	if _, err := c.requirePlatformClient(ctx, clientUUID, serviceAccountID); err != nil {
+	client, err := c.requirePlatformClient(ctx, clientUUID, serviceAccountID)
+	if err != nil {
 		return "", err
+	}
+	if isImportedOrigin(client) {
+		// The federated-jwt client of an imported account has no usable
+		// secret, and no secret operation may run on it (PLAT-PSA-29).
+		return "", ErrImportedNoSecret
 	}
 	secret, err := c.regenerateClientSecret(ctx, clientUUID)
 	if err != nil {
@@ -383,8 +389,13 @@ func (c *Client) createOrAdoptPlatformClient(ctx context.Context, spec PlatformS
 	if existingUUID == "" {
 		return "", false, errors.New("keycloak reported a client conflict but the client was not found")
 	}
-	if _, err := c.requirePlatformClient(ctx, existingUUID, spec.ServiceAccountID); err != nil {
+	existing, err := c.requirePlatformClient(ctx, existingUUID, spec.ServiceAccountID)
+	if err != nil {
 		return "", false, fmt.Errorf("existing client %s cannot be adopted: %w", spec.ClientID, err)
+	}
+	if isImportedOrigin(existing) {
+		// No operation converts an account to the other origin (PLAT-PSA-23).
+		return "", false, fmt.Errorf("existing client %s cannot be adopted: %w", spec.ClientID, ErrOriginMismatch)
 	}
 	// The scope lists are left out: Keycloak keeps the current links, and the
 	// caller links the management scope next.
@@ -571,13 +582,19 @@ func (c *Client) findClientScope(ctx context.Context, name string) (*kcClientSco
 }
 
 func (c *Client) ensureManagementScopeObject(ctx context.Context) (string, error) {
-	desired := kcClientScope{
+	return c.ensureClientScopeObject(ctx, kcClientScope{
 		Name:        ManagementScopeName,
 		Description: "HyperShell management API access for platform service accounts",
 		Protocol:    "openid-connect",
 		Attributes:  map[string]string{scopeInTokenAttribute: "true", scopeOnConsentAttribute: "false"},
-	}
-	existing, err := c.findClientScope(ctx, ManagementScopeName)
+	}, "management")
+}
+
+// ensureClientScopeObject creates the realm client scope or converges its
+// protocol and attributes. A converged scope gets no write. label names the
+// scope in errors.
+func (c *Client) ensureClientScopeObject(ctx context.Context, desired kcClientScope, label string) (string, error) {
+	existing, err := c.findClientScope(ctx, desired.Name)
 	if err != nil {
 		return "", err
 	}
@@ -593,14 +610,14 @@ func (c *Client) ensureManagementScopeObject(ctx context.Context) (string, error
 		// 409: another controller replica created it between the list and the
 		// create. Read it back and converge it like any existing scope.
 		if status != http.StatusCreated && status != http.StatusConflict {
-			return "", statusError("create management client scope", status)
+			return "", statusError("create "+label+" client scope", status)
 		}
-		existing, err = c.findClientScope(ctx, ManagementScopeName)
+		existing, err = c.findClientScope(ctx, desired.Name)
 		if err != nil {
 			return "", err
 		}
 		if existing == nil || existing.ID == "" {
-			return "", errors.New("management client scope is missing after it was created")
+			return "", errors.New(label + " client scope is missing after it was created")
 		}
 		if status == http.StatusCreated {
 			return existing.ID, nil
@@ -628,25 +645,30 @@ func (c *Client) ensureManagementScopeObject(ctx context.Context) (string, error
 		return "", err
 	}
 	if status >= 300 {
-		return "", statusError("update management client scope", status)
+		return "", statusError("update "+label+" client scope", status)
 	}
 	return existing.ID, nil
 }
 
 func (c *Client) ensureManagementScopeMappers(ctx context.Context, scopeID string) error {
+	return c.ensureScopeMappers(ctx, scopeID, managementScopeMappers(), "management")
+}
+
+// ensureScopeMappers leaves exactly the desired protocol mappers on the client
+// scope. It deletes every other mapper and writes nothing when converged.
+func (c *Client) ensureScopeMappers(ctx context.Context, scopeID string, desired []managedProtocolMapper, label string) error {
 	path := fmt.Sprintf("/admin/realms/%s/client-scopes/%s/protocol-mappers/models", c.realm, url.PathEscape(scopeID))
 	body, status, err := c.admin(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK {
-		return statusError("list management scope protocol mappers", status)
+		return statusError("list "+label+" scope protocol mappers", status)
 	}
 	var current []kcScopeMapper
 	if err := json.Unmarshal(body, &current); err != nil {
-		return errors.New("parse management scope protocol mappers")
+		return errors.New("parse " + label + " scope protocol mappers")
 	}
-	desired := managementScopeMappers()
 	wanted := make(map[string]managedProtocolMapper, len(desired))
 	for _, mapper := range desired {
 		wanted[mapper.name] = mapper
@@ -660,7 +682,7 @@ func (c *Client) ensureManagementScopeMappers(ctx context.Context, scopeID strin
 				return deleteErr
 			}
 			if deleteStatus >= 300 && deleteStatus != http.StatusNotFound {
-				return statusError("remove unexpected management scope protocol mapper", deleteStatus)
+				return statusError("remove unexpected "+label+" scope protocol mapper", deleteStatus)
 			}
 			continue
 		}
@@ -672,10 +694,10 @@ func (c *Client) ensureManagementScopeMappers(ctx context.Context, scopeID strin
 		if exists && scopeMapperConverged(found, want) {
 			continue
 		}
-		method, target, operation := http.MethodPost, path, "create management scope protocol mapper"
+		method, target, operation := http.MethodPost, path, "create "+label+" scope protocol mapper"
 		if exists {
 			representation.ID = found.ID
-			method, target, operation = http.MethodPut, path+"/"+url.PathEscape(found.ID), "update management scope protocol mapper"
+			method, target, operation = http.MethodPut, path+"/"+url.PathEscape(found.ID), "update "+label+" scope protocol mapper"
 		}
 		payload, err := json.Marshal(representation)
 		if err != nil {

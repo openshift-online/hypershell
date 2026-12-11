@@ -17,7 +17,7 @@ import (
 // checks if the GatewayPatchRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &GatewayPatchRequest{}
 
-// GatewayPatchRequest The only user-writable gateway field on update is name (rename). Every other gateway field is platform-managed and control-plane-only; it is not part of the update contract and is rejected if a user or import caller changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle (PLAT-DATA-33, SEC-RBAC-36) and allowed_pod_labels (PLAT-DATA-37); an empty string clears target_bundle and an empty array clears allowed_pod_labels.
+// GatewayPatchRequest The only user-writable gateway field on update is name (rename). Every other gateway field is platform-managed and control-plane-only; it is not part of the update contract and is rejected if a user or import caller changes it (data-model.spec.md \"Requirement: Gateway Field Ownership and Write Policy\", PLAT-DATA-23). A platform:admin caller may also set target_bundle (PLAT-DATA-33, SEC-RBAC-36) and allowed_pod_labels (PLAT-DATA-45); an empty string clears target_bundle and an empty array clears allowed_pod_labels.
 type GatewayPatchRequest struct {
 	Name *string `json:"name,omitempty"`
 	// Release bundle to run, \"<bundle>[#<token>]\". platform:admin only. The token is ignored for matching and only forces a reapply; \"current\" means the bundle the gateway's controller runs.

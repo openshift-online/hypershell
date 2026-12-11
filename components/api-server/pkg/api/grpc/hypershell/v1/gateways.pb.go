@@ -299,15 +299,21 @@ type Gateway struct {
 	// gateway to run, "<bundle>[#<token>]" (PLAT-DATA-33). Set through REST PATCH
 	// by platform:admin only; not writable through UpdateGateway.
 	TargetBundle *string `protobuf:"bytes,34,opt,name=target_bundle,json=targetBundle,proto3,oneof" json:"target_bundle,omitempty"`
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,35,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
 	// allowed_pod_labels is this gateway's own sandbox Pod label allowlist: the
 	// label keys or "<prefix>/*" patterns a gateway client may set on the sandbox
-	// Pods it creates on THIS gateway (data-model.spec.md PLAT-DATA-37,
+	// Pods it creates on THIS gateway (data-model.spec.md PLAT-DATA-45,
 	// OSG-CORE-21). Platform-admin desired state: accepted only from a
 	// platform:admin REST PATCH, never from UpdateGateway, a user gRPC write, or
 	// the declarative import. Absent (or empty) means "inherit the deployment-wide
 	// GATEWAY_ALLOWED_POD_LABELS"; an operator gateway's
 	// GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top.
-	AllowedPodLabels []string `protobuf:"bytes,35,rep,name=allowed_pod_labels,json=allowedPodLabels,proto3" json:"allowed_pod_labels,omitempty"`
+	AllowedPodLabels []string `protobuf:"bytes,36,rep,name=allowed_pod_labels,json=allowedPodLabels,proto3" json:"allowed_pod_labels,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -527,6 +533,13 @@ func (x *Gateway) GetDeployedBundle() string {
 func (x *Gateway) GetTargetBundle() string {
 	if x != nil && x.TargetBundle != nil {
 		return *x.TargetBundle
+	}
+	return ""
+}
+
+func (x *Gateway) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
 	}
 	return ""
 }
@@ -2014,7 +2027,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xeb\v\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xb2\f\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2047,8 +2060,9 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x0eworkspace_mode\x18\x1f \x01(\tH\x10R\rworkspaceMode\x88\x01\x01\x12,\n" +
 	"\x0fdedicated_route\x18  \x01(\bH\x11R\x0ededicatedRoute\x88\x01\x01\x12,\n" +
 	"\x0fdeployed_bundle\x18! \x01(\tH\x12R\x0edeployedBundle\x88\x01\x01\x12(\n" +
-	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01\x12,\n" +
-	"\x12allowed_pod_labels\x18# \x03(\tR\x10allowedPodLabelsB\x0f\n" +
+	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01\x12/\n" +
+	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01\x12,\n" +
+	"\x12allowed_pod_labels\x18$ \x03(\tR\x10allowedPodLabelsB\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2068,7 +2082,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x0f_workspace_modeB\x12\n" +
 	"\x10_dedicated_routeB\x12\n" +
 	"\x10_deployed_bundleB\x10\n" +
-	"\x0e_target_bundle\"\x9e\x06\n" +
+	"\x0e_target_bundleB\x14\n" +
+	"\x12_source_commit_sha\"\x9e\x06\n" +
 	"\x14CreateGatewayRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

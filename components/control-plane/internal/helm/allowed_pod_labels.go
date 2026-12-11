@@ -13,7 +13,7 @@ import (
 //
 // The grammar lives in components/api-server/pkg/allowedpodlabels so the API
 // server, which validates a Gateway's own allowed_pod_labels field, accepts
-// exactly what this control-plane setting accepts (PLAT-DATA-37, OSG-CORE-21).
+// exactly what this control-plane setting accepts (PLAT-DATA-45, OSG-CORE-21).
 func ParseAllowedPodLabels(raw string) ([]string, error) {
 	return allowedpodlabels.Parse(raw)
 }

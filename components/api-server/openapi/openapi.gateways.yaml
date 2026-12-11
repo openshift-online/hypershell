@@ -348,7 +348,7 @@ components:
               description: >-
                 Sandbox Pod label allowlist for this gateway: the label keys or
                 "<prefix>/*" patterns a gateway client may set on the sandbox Pods it
-                creates here (PLAT-DATA-37, OSG-CORE-21). Absent means "inherit the
+                creates here (PLAT-DATA-45, OSG-CORE-21). Absent means "inherit the
                 deployment-wide GATEWAY_ALLOWED_POD_LABELS"; an operator gateway's
                 GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels is still unioned on top.
                 Set through GatewayPatchRequest by platform:admin only.
@@ -435,6 +435,11 @@ components:
               type: string
               readOnly: true
               description: Repository that owns this gateway through the control-plane .hypershell import. Null for gateways created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
+            source_commit_sha:
+              type: string
+              nullable: true
+              readOnly: true
+              description: The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, "Source commit"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
             can_delete:
               type: boolean
               readOnly: true
@@ -569,7 +574,7 @@ components:
         update contract and is rejected if a user or import caller changes it
         (data-model.spec.md "Requirement: Gateway Field Ownership and Write Policy",
         PLAT-DATA-23). A platform:admin caller may also set target_bundle
-        (PLAT-DATA-33, SEC-RBAC-36) and allowed_pod_labels (PLAT-DATA-37); an empty
+        (PLAT-DATA-33, SEC-RBAC-36) and allowed_pod_labels (PLAT-DATA-45); an empty
         string clears target_bundle and an empty array clears allowed_pod_labels.
       properties:
         name:

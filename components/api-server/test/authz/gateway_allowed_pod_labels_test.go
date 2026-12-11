@@ -27,7 +27,7 @@ func allowedPodLabels(gw *openapi.Gateway) []string {
 // generation so the gateway re-renders. A caller that holds a gateway binding
 // but not platform:admin is refused, and an invalid list is rejected at the
 // boundary.
-// Verifies: PLAT-DATA-37.01, PLAT-DATA-37.02, PLAT-DATA-37.04, PLAT-DATA-37.05, SEC-RBAC-36.04, SEC-RBAC-36.05
+// Verifies: PLAT-DATA-45.01, PLAT-DATA-45.02, PLAT-DATA-45.04, PLAT-DATA-45.05, SEC-RBAC-36.04, SEC-RBAC-36.05
 func TestRESTGatewayAllowedPodLabelsIsPlatformAdminOnly(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	f := newReadFixture(t, h, client)

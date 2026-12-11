@@ -12,7 +12,7 @@ import (
 const allowedPodLabelsField = "allowed_pod_labels"
 
 // gatewayAllowedPodLabelsPatch applies a REST PATCH body's allowed_pod_labels
-// list to the stored Gateway (data-model.spec.md, PLAT-DATA-37).
+// list to the stored Gateway (data-model.spec.md, PLAT-DATA-45).
 //
 // The list is trimmed and de-duplicated (first wins) exactly as the
 // deployment-wide GATEWAY_ALLOWED_POD_LABELS setting resolves, then validated

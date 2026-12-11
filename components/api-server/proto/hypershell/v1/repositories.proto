@@ -4,6 +4,7 @@ package hypershell.v1;
 
 option go_package = "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1";
 
+import "google/protobuf/timestamp.proto";
 import "hypershell/v1/common.proto";
 
 // Repository is a git repository registered for declarative .hypershell import.
@@ -18,6 +19,41 @@ message Repository {
   optional string default_branch = 6;
   optional string import_path = 7;
   optional string status = 8;
+  // Verification fields (data-model.spec.md PLAT-DATA-37, PLAT-DATA-38,
+  // PLAT-DATA-43, PLAT-DATA-44). Read-only: only the API server writes them.
+  // No message carries the registration challenge (PLAT-DATA-41).
+  string forge_repository_id = 9;
+  string forge_owner_id = 10;
+  string forge_full_name = 11;
+  string forge_default_branch = 12;
+  string registrant = 13;
+  repeated string owners = 14;
+  string verification_state = 15;
+  string verification_reason = 16;
+  string challenge_id = 17;
+  string instance_url = 18;
+  google.protobuf.Timestamp pending_expires_at = 19;
+  google.protobuf.Timestamp verified_at = 20;
+  string verified_commit_sha = 21;
+  RepositoryPullRequest pull_request = 22;
+  string import_source = 23;
+  bool import_allowed = 24;
+  google.protobuf.Timestamp verification_requested_at = 25;
+  string verification_mode = 26;
+  repeated string enforce_would_block = 27;
+}
+
+// RepositoryPullRequest is an open pull request that adds or changes the
+// registration file with an entry for this registration (PLAT-DATA-40, "Pull
+// request detection"). It is for display only and never changes the state.
+// title and author are untrusted text from the forge: clients SHALL show them as
+// plain text, never as markup, and SHALL take the link only from url, which the
+// API server builds from forge_full_name and number.
+message RepositoryPullRequest {
+  int64 number = 1;
+  string url = 2;
+  string title = 3;
+  string author = 4;
 }
 
 message GetRepositoryRequest {
@@ -77,6 +113,68 @@ message WatchRepositoriesResponse {
   string resource_id = 3;
 }
 
+// RepositoryObservationResult is what the control plane read from the forge
+// (PLAT-DATA-40, "Request").
+enum RepositoryObservationResult {
+  REPOSITORY_OBSERVATION_RESULT_UNSPECIFIED = 0;
+  REPOSITORY_OBSERVATION_RESULT_FOUND = 1;
+  REPOSITORY_OBSERVATION_RESULT_NOT_FOUND = 2;
+  REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC = 3;
+}
+
+// ReportRepositoryObservationRequest is the observation report of the
+// control plane (PLAT-DATA-40). Only a registered control-plane identity that
+// sends the import metadata for the same Repository may send it.
+message ReportRepositoryObservationRequest {
+  string id = 1;
+  RepositoryObservationResult result = 2;
+  string forge_repository_id = 3;
+  string forge_owner_id = 4;
+  string forge_full_name = 5;
+  string forge_default_branch = 6;
+  string commit_sha = 7;
+  // The raw .hypershell/registration.yaml at commit_sha, at most 64 KiB.
+  // Absent when the file does not exist at that commit.
+  optional bytes registration_file = 8;
+  // Field 9 was the single pull_request; pull_request_search and
+  // pull_request_candidates replace it (PLAT-DATA-40).
+  reserved 9;
+  reserved "pull_request";
+  RepositoryPullRequestSearch pull_request_search = 10;
+  // At most 5 open pull requests whose changed files add or change
+  // .hypershell/registration.yaml. Only when pull_request_search is DONE.
+  repeated RepositoryPullRequestCandidate pull_request_candidates = 11;
+}
+
+// RepositoryPullRequestSearch says whether the control plane searched the pull
+// requests in this pass (PLAT-DATA-40, "Request").
+enum RepositoryPullRequestSearch {
+  REPOSITORY_PULL_REQUEST_SEARCH_UNSPECIFIED = 0;
+  // The control plane searched in this pass, or reused its cached search result.
+  REPOSITORY_PULL_REQUEST_SEARCH_DONE = 1;
+  // The control plane made no search: the Repository is Verified, has no forge
+  // identity, or the forge search is rate limited or failed.
+  REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED = 2;
+}
+
+// RepositoryPullRequestCandidate is one open pull request that the control-plane
+// search found (CTRL-CORE-06, "Pull request search"). The control plane does not
+// match its entries; the API server decides which candidate, if any, to show.
+message RepositoryPullRequestCandidate {
+  int64 number = 1;
+  string title = 2;
+  // The forge login of the pull request author.
+  string author = 3;
+  // The 40-hex head commit of the pull request.
+  string head_commit_sha = 4;
+  // The raw .hypershell/registration.yaml at head_commit_sha, at most 64 KiB.
+  bytes registration_file = 5;
+}
+
+message ReportRepositoryObservationResponse {
+  Repository repository = 1;
+}
+
 service RepositoryService {
   rpc GetRepository(GetRepositoryRequest) returns (GetRepositoryResponse);
   rpc CreateRepository(CreateRepositoryRequest) returns (CreateRepositoryResponse);
@@ -84,4 +182,5 @@ service RepositoryService {
   rpc DeleteRepository(DeleteRepositoryRequest) returns (DeleteRepositoryResponse);
   rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse);
   rpc WatchRepositories(WatchRepositoriesRequest) returns (stream WatchRepositoriesResponse);
+  rpc ReportRepositoryObservation(ReportRepositoryObservationRequest) returns (ReportRepositoryObservationResponse);
 }

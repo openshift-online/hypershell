@@ -131,6 +131,13 @@ export const platformServiceAccountDetailMessages = defineMessages({
       "It cannot get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
     description: "Body of the info alert of a disabled account.",
   },
+  alertDisabledRepositoryBody: {
+    id: "app.platformServiceAccounts.detail.alertDisabledRepositoryBody",
+    defaultMessage:
+      "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    description:
+      "Body of the info alert of a disabled repository-managed account.",
+  },
   alertProvisioningTitle: {
     id: "app.platformServiceAccounts.detail.alertProvisioningTitle",
     defaultMessage: "Setting up {accountName}",
@@ -141,6 +148,38 @@ export const platformServiceAccountDetailMessages = defineMessages({
     defaultMessage:
       "HyperShell is setting up the account's identity. Connection details appear when it is ready.",
     description: "Body of the info alert of a provisioning account.",
+  },
+  alertProvisioningRepositoryBody: {
+    id: "app.platformServiceAccounts.detail.alertProvisioningRepositoryBody",
+    defaultMessage:
+      "HyperShell is setting up the account's identity. When it is ready, CI runs that match its federated credentials can get tokens.",
+    description:
+      "Body of the info alert of a provisioning repository-managed account.",
+  },
+  repositoryAlertTitle: {
+    id: "app.platformServiceAccounts.detail.repositoryAlertTitle",
+    defaultMessage: "{accountName} is managed by a repository",
+    description: "Title of the info alert of a repository-managed account.",
+  },
+  repositoryAlertBody: {
+    id: "app.platformServiceAccounts.detail.repositoryAlertBody",
+    defaultMessage:
+      "The account is declared in the repository {repository} and is changed there. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    description:
+      "Body of the repository alert. {repository} is a link to the repository.",
+  },
+  repositoryAlertUnknownBody: {
+    id: "app.platformServiceAccounts.detail.repositoryAlertUnknownBody",
+    defaultMessage:
+      "The account is declared in a repository and is changed there, but the repository is unknown. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    description:
+      "Body of the repository alert when the repository URL is unknown.",
+  },
+  repositoryLinkLabel: {
+    id: "app.platformServiceAccounts.detail.repositoryLinkLabel",
+    defaultMessage: "Repository {repository} (opens in a new tab)",
+    description:
+      "Accessible name of the external link to the declaring repository.",
   },
   alertDisablePendingTitle: {
     id: "app.platformServiceAccounts.detail.alertDisablePendingTitle",
@@ -249,6 +288,108 @@ export const platformServiceAccountDetailMessages = defineMessages({
     id: "app.platformServiceAccounts.detail.availableWhenProvisioned",
     defaultMessage: "Available when provisioning finishes",
     description: "Value shown while the account is provisioning.",
+  },
+  noClientSecret: {
+    id: "app.platformServiceAccounts.detail.noClientSecret",
+    defaultMessage: "This account has no client secret",
+    description:
+      "Secret generated value for a repository-managed account, which has no client secret.",
+  },
+  federatedTitle: {
+    id: "app.platformServiceAccounts.detail.federatedTitle",
+    defaultMessage: "Federated credentials",
+    description: "Heading of the Federated credentials section.",
+  },
+  federatedIntro: {
+    id: "app.platformServiceAccounts.detail.federatedIntro",
+    defaultMessage:
+      "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists.",
+    description: "Introduction of the Federated credentials section.",
+  },
+  federatedTableLabel: {
+    id: "app.platformServiceAccounts.detail.federatedTableLabel",
+    defaultMessage: "Federated credentials of {accountName}",
+    description: "Accessible name of the federated credentials table.",
+  },
+  federatedColumnName: {
+    id: "app.platformServiceAccounts.detail.federatedColumnName",
+    defaultMessage: "Name",
+    description: "Column header: federated credential name.",
+  },
+  federatedColumnProvider: {
+    id: "app.platformServiceAccounts.detail.federatedColumnProvider",
+    defaultMessage: "Provider",
+    description: "Column header: federated credential provider.",
+  },
+  federatedColumnSubject: {
+    id: "app.platformServiceAccounts.detail.federatedColumnSubject",
+    defaultMessage: "Subject",
+    description:
+      "Column header: the claims a CI token must match for the credential.",
+  },
+  federatedEmptyTitle: {
+    id: "app.platformServiceAccounts.detail.federatedEmptyTitle",
+    defaultMessage: "No federated credentials",
+    description: "Title of the empty Federated credentials section.",
+  },
+  federatedEmptyBody: {
+    id: "app.platformServiceAccounts.detail.federatedEmptyBody",
+    defaultMessage:
+      "No CI run can act as this account until the repository declaration lists a federated credential.",
+    description: "Body of the empty Federated credentials section.",
+  },
+  subjectRepository: {
+    id: "app.platformServiceAccounts.detail.subjectRepository",
+    defaultMessage: "Repository",
+    description:
+      "Claim label of the federated credential subject key repository.",
+  },
+  subjectProjectPath: {
+    id: "app.platformServiceAccounts.detail.subjectProjectPath",
+    defaultMessage: "Project path",
+    description:
+      "Claim label of the federated credential subject key project_path.",
+  },
+  subjectRef: {
+    id: "app.platformServiceAccounts.detail.subjectRef",
+    defaultMessage: "Ref",
+    description: "Claim label of the federated credential subject key ref.",
+  },
+  subjectEnvironment: {
+    id: "app.platformServiceAccounts.detail.subjectEnvironment",
+    defaultMessage: "Environment",
+    description:
+      "Claim label of the federated credential subject key environment.",
+  },
+  subjectWorkflowRef: {
+    id: "app.platformServiceAccounts.detail.subjectWorkflowRef",
+    defaultMessage: "Workflow ref",
+    description:
+      "Claim label of the federated credential subject key workflow_ref.",
+  },
+  subjectRefProtected: {
+    id: "app.platformServiceAccounts.detail.subjectRefProtected",
+    defaultMessage: "Protected ref",
+    description:
+      "Claim label of the federated credential subject key ref_protected.",
+  },
+  subjectYes: {
+    id: "app.platformServiceAccounts.detail.subjectYes",
+    defaultMessage: "Yes",
+    description:
+      "Value of a true boolean subject claim, such as Protected ref.",
+  },
+  subjectNo: {
+    id: "app.platformServiceAccounts.detail.subjectNo",
+    defaultMessage: "No",
+    description:
+      "Value of a false boolean subject claim, such as Protected ref.",
+  },
+  subjectEntry: {
+    id: "app.platformServiceAccounts.detail.subjectEntry",
+    defaultMessage: "{label}: {value}",
+    description:
+      "One line of the Subject cell: a claim label and the value it must match.",
   },
   connectionTitle: {
     id: "app.platformServiceAccounts.detail.connectionTitle",

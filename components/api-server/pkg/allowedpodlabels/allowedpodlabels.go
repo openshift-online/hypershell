@@ -2,7 +2,7 @@
 // allowlists, shared by the two components that enforce it:
 //
 //   - the API server, which validates a Gateway's own allowed_pod_labels field
-//     when a platform:admin caller sets it (data-model.spec.md, PLAT-DATA-37);
+//     when a platform:admin caller sets it (data-model.spec.md, PLAT-DATA-45);
 //   - the control plane, which parses the deployment-wide
 //     GATEWAY_ALLOWED_POD_LABELS setting and validates the operator trust
 //     configuration (openshell-gateway.spec.md, OSG-CORE-21; OSG-OPWS-08).
@@ -27,7 +27,7 @@ import (
 )
 
 // MaxEntries is the most entries a Gateway's own allowed_pod_labels list may
-// carry (PLAT-DATA-37). It bounds a per-Gateway chart value so a single field
+// carry (PLAT-DATA-45). It bounds a per-Gateway chart value so a single field
 // change cannot turn into an unbounded rendered configuration. The
 // deployment-wide setting is operator-authored deployment configuration and is
 // deliberately not capped by the API server.
