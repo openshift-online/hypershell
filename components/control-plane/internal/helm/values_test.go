@@ -853,7 +853,7 @@ func TestBuild_OperatorWorkspaceMode(t *testing.T) {
 // GATEWAY_OPERATOR_WORKSPACE.allowedPodLabels (OSG-OPWS-08), and unset everywhere
 // renders nothing so the driver default (no client-settable Pod labels) applies.
 //
-// Verifies: OSG-CORE-21.01, OSG-CORE-21.02, OSG-CORE-21.04
+// Verifies: OSG-CORE-21.01, OSG-CORE-21.02, OSG-CORE-21.04, OSG-CORE-21.05, OSG-CORE-21.06, OSG-CORE-21.08
 func TestBuild_AllowedPodLabels(t *testing.T) {
 	allowed := func(t *testing.T, builder ValuesBuilder) interface{} {
 		t.Helper()
@@ -924,6 +924,49 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 			},
 			want: []string{"app.kubernetes.io/name", "openclaw.dev/*"},
 		},
+		{
+			// The gateway's own field replaces the deployment-wide setting: it is
+			// not a union, so one gateway cannot inherit labels it did not ask for.
+			// Verifies: OSG-CORE-21.05
+			name: "gateway field replaces the deployment-wide setting",
+			builder: ValuesBuilder{
+				Gateway:                 GatewayConfig{WorkspaceMode: "managed"},
+				AllowedPodLabels:        []string{"app.kubernetes.io/name"},
+				GatewayAllowedPodLabels: []string{"openclaw.dev/*"},
+			},
+			want: []string{"openclaw.dev/*"},
+		},
+		{
+			// Verifies: OSG-CORE-21.06
+			name: "gateway field renders without a deployment-wide setting",
+			builder: ValuesBuilder{
+				Gateway:                 GatewayConfig{WorkspaceMode: "managed"},
+				GatewayAllowedPodLabels: []string{"openclaw.dev/*"},
+			},
+			want: []string{"openclaw.dev/*"},
+		},
+		{
+			// Verifies: OSG-CORE-21.08
+			name: "operator gateway unions its own field with its trust configuration",
+			builder: ValuesBuilder{
+				Gateway:                 GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace:       operatorWorkspace,
+				GatewayAllowedPodLabels: []string{"app.kubernetes.io/name"},
+			},
+			want: []string{"app.kubernetes.io/name", "openclaw.dev/*"},
+		},
+		{
+			// The field belongs to one workspace mode's gateway, not to operator
+			// trust configuration: a non-operator gateway still gets no operator
+			// patterns, and a gateway with no field keeps the deployment default.
+			name: "a gateway with no field keeps the deployment-wide setting",
+			builder: ValuesBuilder{
+				Gateway:           GatewayConfig{WorkspaceMode: "operator"},
+				OperatorWorkspace: operatorWorkspace,
+				AllowedPodLabels:  []string{"openclaw.dev/*"},
+			},
+			want: []string{"openclaw.dev/*"},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -942,6 +985,21 @@ func TestBuild_AllowedPodLabels(t *testing.T) {
 				t.Errorf("allowed_pod_labels = %v, want %v", labels, tc.want)
 			}
 		})
+	}
+}
+
+// A gateway's own list that reaches the controller without the API server's
+// write-time validation fails the pass closed rather than rendering a label the
+// OpenShell driver would refuse.
+// Verifies: PLAT-DATA-45.02
+func TestBuild_RejectsInvalidGatewayAllowedPodLabels(t *testing.T) {
+	builder := ValuesBuilder{
+		Gateway:                 GatewayConfig{WorkspaceMode: "managed"},
+		GatewayAllowedPodLabels: []string{"*"},
+		Namespace:               "openshell-deadbeefdeadbeef",
+	}
+	if _, err := builder.Build(); err == nil || !strings.Contains(err.Error(), "allowed_pod_labels") {
+		t.Fatalf("Build() error = %v, want a gateway allowed_pod_labels error", err)
 	}
 }
 

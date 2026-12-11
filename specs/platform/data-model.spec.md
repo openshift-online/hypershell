@@ -563,6 +563,7 @@ selected per sandbox through OpenShell; they are not Gateway resource fields.
 | `gateway_version` | string | Read-only runtime version from the last successful gateway health response |
 | `deployed_bundle` | string | Read-only identity of the control-plane build that ran the last successful provisioning pass. See PLAT-DATA-34 |
 | `target_bundle` | string | Release bundle a platform administrator wants this Gateway to run, optionally with a `#token` that forces a reapply; `current` means the controller's own bundle. Writable by `platform:admin` only. See PLAT-DATA-33 |
+| `allowed_pod_labels` | string[] (JSONB) | Sandbox Pod label allowlist for this Gateway: label keys or `<prefix>/*` patterns a gateway client may set on the sandbox Pods it creates here. Absent inherits the deployment-wide setting. Writable by `platform:admin` only. See PLAT-DATA-45 |
 | `credential_driver` | JSONB | Credential storage driver config: `{type, kubernetes_secrets, vault}`. `type` is one of `vault`, `kubernetes-secrets`, `kek-db`. When omitted/null it resolves to `vault` (the default; convention-addressed per-cluster Vault, no sub-fields required). See [`openshell-gateway-credentials.spec.md`](./openshell-gateway-credentials.spec.md) |
 | `workspace_mode` | text | How the OpenShell Kubernetes driver maps workspaces to namespaces: `shared`, `managed`, or `operator`. Platform-managed with a create-only exception: the API server defaults it to `managed` at create, and the only caller-settable value is `operator`, accepted only from a `gateway:operator-workspace-creator` caller while the `HYPERSHELL_ENABLE_OPERATOR_WORKSPACE_MODE` API server feature flag is enabled (the per-gateway operator-managed workspace opt-in). Immutable after create; the service funnel enforces the vocabulary and immutability for every writer class. Required: every stored Gateway carries a value. See [`openshell-gateway.spec.md`](./openshell-gateway.spec.md), "OSG-CORE-18 -- Gateway Workspace Mode", and [`gateway-operator-workspaces.spec.md`](./gateway-operator-workspaces.spec.md), "OSG-OPWS-01" |
 | `dev_build` | boolean | Marks this Gateway as a dev/branch build (default: false). Control plane passes `hypershell.redhat.io/openshell-dev-build` via Helm `podLabels`. See [`openshell-branch-build.spec.md`](./openshell-branch-build.spec.md) |
@@ -598,8 +599,9 @@ desired spec changes: the platform-managed workload fields `image`,
 `cluster_id` (including the first time the API server assigns a `cluster_id` to a
 late-bound Gateway). Only the control plane may write the platform-managed fields
 (PLAT-DATA-23), so after creation only a control-plane write advances
-`generation`. `target_bundle` (PLAT-DATA-33) is also desired state: a
-`platform:admin` change of it advances `generation`. It SHALL NOT increment `generation` for changes to the identity
+`generation`. `target_bundle` (PLAT-DATA-33) and `allowed_pod_labels`
+(PLAT-DATA-45) are also desired state: a `platform:admin` change of either
+advances `generation`. It SHALL NOT increment `generation` for changes to the identity
 fields `name` and `namespace`, which do not alter the deployed workload, or to
 control-plane-owned observed fields (`status`, `phase`, `route_address`,
 `observed_generation`). The same holds for `deployed_bundle` (PLAT-DATA-34):
@@ -774,7 +776,8 @@ control-plane gRPC write WITHOUT import metadata) retains full write access.
 **Allowlist (the ONLY non-privileged-writable fields).**
 
 - UPDATE (REST `PATCH`, gRPC `UpdateGateway`): `name`. A `platform:admin`
-  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33).
+  REST `PATCH` may also change `target_bundle` (PLAT-DATA-33) and
+  `allowed_pod_labels` (PLAT-DATA-45).
 - CREATE (REST create, gRPC `CreateGateway`): `name`, exactly one of `placement`
   or `cluster_id` (per "Requirement: Gateway Placement and Late Binding"), the
   create-only `dedicated_route` request flag (PLAT-DATA-26), and the create-only
@@ -807,9 +810,11 @@ pattern.
   see PLAT-DATA-26); `workspace_mode` (create only, and only the `operator` value,
   only for a `gateway:operator-workspace-creator` caller; otherwise server-defaulted
   to `managed` and immutable after create - see OSG-CORE-18 and OSG-OPWS-01).
-- **Platform-admin desired field:** `target_bundle` (update only, and only for a
+- **Platform-admin desired fields:** `target_bundle` (update only, and only for a
   `platform:admin` caller; rejected for every other writer class, the control
-  plane included - see PLAT-DATA-33 and SEC-RBAC-36).
+  plane included - see PLAT-DATA-33 and SEC-RBAC-36) and `allowed_pod_labels`
+  (same write path and the same rejection for every other writer class - see
+  PLAT-DATA-45 and SEC-RBAC-36).
 - **Platform-managed (control-plane-only desired workload spec):** `image`,
   `supervisor_image`, `server_dns_names`, `oidc`, `route`, `tls_mode`,
   `service_type`, `external_dns`, `credential_driver`, `dev_build`,
@@ -1039,6 +1044,91 @@ SHALL NOT advance `generation`. It is a control-plane-observed field
 - GIVEN a Gateway whose `deployed_bundle` is B1
 - WHEN a provisioning pass by a controller with bundle B2 fails
 - THEN `deployed_bundle` SHALL remain B1
+
+### Requirement: PLAT-DATA-45 -- Gateway Allowed Pod Labels
+
+A Gateway SHALL carry an optional `allowed_pod_labels` list: the Pod label keys,
+or `<prefix>/*` patterns, a gateway client may set on the sandbox Pods it creates
+through *this* Gateway
+([`openshell-gateway.spec.md`](./openshell-gateway.spec.md), OSG-CORE-21). It lets
+one Gateway carry an integration's trust decision without granting every Gateway
+on the control plane the same labels. The deployment-wide
+`GATEWAY_ALLOWED_POD_LABELS` setting stays that integration setting's default.
+
+**Format.** A list of at most 32 entries. Each entry SHALL be a Kubernetes
+qualified label name (for example `app.kubernetes.io/name`) or a
+`<DNS-1123 subdomain>/*` prefix pattern (for example `openclaw.dev/*`); a bare
+`*` SHALL be rejected, so a caller cannot express "any label". Duplicates SHALL be
+collapsed and the caller's order SHALL be preserved. The list is stored as a JSONB
+array, exposed as a string array on the Gateway REST response, and carried as a
+repeated string on the gRPC `Gateway` message.
+
+**Absent means inherit.** An absent field (NULL, or an empty list) SHALL mean
+"inherit the deployment-wide setting". It SHALL NOT mean "allow nothing": a
+Gateway whose administrator clears the field returns to the deployment-wide
+setting (OSG-CORE-21), so a clear is never a silent lockout and never a silent
+grant.
+
+**Writing.** Only a `platform:admin` caller SHALL set or change it, through REST
+`PATCH` - the write path `target_bundle` already uses (PLAT-DATA-33). A caller that
+sends it through REST `PATCH` without `platform:admin` SHALL be rejected with `403
+Forbidden` naming the field: a `gateway:owner`, `gateway:admin`, or `gateway:viewer`
+caller, and a `hsctl apply` of a `.hypershell` manifest that declares it. The gRPC
+`UpdateGateway` request SHALL NOT carry the field, so neither the control plane's
+whole-row write-back nor the `Repository` reconciler's import write can set or clear
+it; a `.hypershell` manifest imported through a Repository leaves the stored list
+unchanged rather than failing the import, exactly as it leaves every other
+platform-managed field alone (PLAT-DATA-23).
+Sending an empty array clears the field. Re-sending the stored value is a no-op
+(PLAT-DATA-23). An entry that fails the format rule above, or a list longer than
+32 entries, SHALL be rejected with `400 Bad Request` naming the field and the
+offending entry.
+
+**Generation.** `allowed_pod_labels` is desired state (PLAT-DATA-06). A change
+SHALL advance the Gateway's `generation`, so the next provisioning pass re-renders
+that Gateway's `gateway.toml` and rolls exactly that Gateway's pod. A Gateway whose
+field is unchanged, including one that never sets it, SHALL NOT advance
+`generation` because of this field.
+
+#### Scenario: PLAT-DATA-45.01 -- An administrator sets this Gateway's list
+- GIVEN a converged Gateway with `generation` N and no `allowed_pod_labels`
+- WHEN a `platform:admin` caller PATCHes `allowed_pod_labels` to `["openclaw.dev/*"]`
+- THEN the API server SHALL store the list and advance `generation` to N+1
+- AND `observed_generation` SHALL remain N
+
+#### Scenario: PLAT-DATA-45.02 -- An invalid entry is rejected
+- GIVEN an existing Gateway
+- WHEN a `platform:admin` caller PATCHes `allowed_pod_labels` to `["*"]` or to an
+  entry that is neither a label name nor a `<prefix>/*` pattern
+- THEN the API server SHALL return `400 Bad Request` naming the field and the entry
+- AND the stored list SHALL be unchanged
+
+#### Scenario: PLAT-DATA-45.03 -- A list longer than 32 entries is rejected
+- GIVEN an existing Gateway
+- WHEN a `platform:admin` caller PATCHes 33 valid entries
+- THEN the API server SHALL return `400 Bad Request` naming the field
+- AND the stored list SHALL be unchanged
+
+#### Scenario: PLAT-DATA-45.04 -- Clearing returns the Gateway to the deployment setting
+- GIVEN a Gateway whose `allowed_pod_labels` is `["openclaw.dev/*"]`
+- WHEN a `platform:admin` caller PATCHes it to an empty array
+- THEN the stored list SHALL be absent
+- AND `generation` SHALL advance, so the Gateway re-renders from the
+  deployment-wide setting
+
+#### Scenario: PLAT-DATA-45.05 -- Only platform:admin may change the list
+- GIVEN an existing Gateway
+- WHEN a caller holding `gateway:owner` or `gateway:admin` but not `platform:admin`
+  PATCHes `allowed_pod_labels`
+- THEN the API server SHALL return `403 Forbidden` naming the field
+- AND the Gateway's `generation` SHALL be unchanged
+
+#### Scenario: PLAT-DATA-45.06 -- Control-plane and import writes cannot change the list
+- GIVEN a Gateway whose `allowed_pod_labels` is `["openclaw.dev/*"]`
+- WHEN a control-plane internal gRPC `UpdateGateway` or a `.hypershell` import
+  write re-sends or changes the Gateway
+- THEN the stored list SHALL be unchanged
+- AND a control-plane write-back that omits the field SHALL NOT clear it
 
 ### Requirement: PLAT-DATA-26 -- Gateway Dedicated Route Request Field
 
@@ -3908,6 +3998,7 @@ The `hsctl` CLI mirrors the REST API 1-for-1 except where a feature explicitly d
 | `PATCH /api/hypershell/v1/gateways/{id}` | `hsctl update gateway <id> --name <n>` (rename only, per PLAT-DATA-23) | 🔲 planned |
 | `DELETE /api/hypershell/v1/gateways/{id}` | `hsctl delete gateway <id>` | ✅ implemented |
 | `PATCH /api/hypershell/v1/gateways/{id}` with `target_bundle` | `hsctl update gateway <id> --target-bundle <bundle>[#<token>]` (`platform:admin` only; `current` on clusters without a bundle name; PLAT-DATA-33) | ✅ implemented |
+| `PATCH /api/hypershell/v1/gateways/{id}` with `allowed_pod_labels` | `hsctl update gateway <id> --allowed-pod-labels <pattern>` (repeatable, `platform:admin` only; PLAT-DATA-45) | ✅ implemented |
 | `GET /api/hypershell/v1/gateways/{gateway_id}/sandbox_events` | -- | planned (REST only; see [`gateway-sandbox-events.spec.md`](gateway-sandbox-events.spec.md)) |
 
 #### OpenShellGatewayServiceAccounts

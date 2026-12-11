@@ -476,9 +476,9 @@ Future iterations may expand platform:admin permissions to include these resourc
 
 - GIVEN user A has `platform:admin` only
 - AND user A has no `gateway:owner` binding for gw-1
-- WHEN user A calls `PATCH /api/hypershell/v1/gateways/gw-1` to change any field other than `target_bundle`
+- WHEN user A calls `PATCH /api/hypershell/v1/gateways/gw-1` to change any field other than `target_bundle` or `allowed_pod_labels`
 - THEN the response is 403 Forbidden
-- AND a PATCH that changes only `target_bundle` is allowed (SEC-RBAC-36)
+- AND a PATCH that changes only `target_bundle` or `allowed_pod_labels` is allowed (SEC-RBAC-36)
 
 #### Scenario: SEC-RBAC-07.06 -- Platform admin cannot create gateways without creator role
 
@@ -2432,17 +2432,18 @@ places by capability selector only.
 - THEN exactly one built-in `gateway:cluster-targeting` role SHALL exist
 - AND it SHALL be JWT-synced, global-scope, and not assignable through the RoleBinding API
 
-### Requirement: SEC-RBAC-36 -- Gateway Target Bundle Is Platform-Admin Only
+### Requirement: SEC-RBAC-36 -- Gateway Admin-Set Fields Are Platform-Admin Only
 
 Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
-([`platform/data-model.spec.md`](../platform/data-model.spec.md), PLAT-DATA-33).
+([`platform/data-model.spec.md`](../platform/data-model.spec.md), PLAT-DATA-33) or
+its `allowed_pod_labels` (PLAT-DATA-45).
 
 - The authorization layer SHALL let a `platform:admin` caller send a REST
   `PATCH` to any gateway. The gateway handler then limits a `platform:admin`
   caller without a `gateway:owner` or `gateway:admin` binding on that gateway
-  to changing `target_bundle` only; any other changed field is rejected with
-  `403 Forbidden` (SEC-RBAC-07.05).
-- Every other caller that changes `target_bundle` SHALL get `403 Forbidden`
+  to changing `target_bundle` and `allowed_pod_labels` only; any other changed
+  field is rejected with `403 Forbidden` (SEC-RBAC-07.05).
+- Every other caller that changes either field SHALL get `403 Forbidden`
   naming the field: a `gateway:owner`, `gateway:admin`, or `gateway:viewer`,
   a declarative import, and the control plane.
 - Re-sending the stored value is a no-op for every caller (SEC-RBAC-18).
@@ -2462,6 +2463,18 @@ Only a caller holding `platform:admin` SHALL change a gateway's `target_bundle`
 - GIVEN a caller holding `platform:admin` with no binding on a gateway
 - WHEN it PATCHes `name`
 - THEN the API server SHALL return `403 Forbidden`
+
+#### Scenario: SEC-RBAC-36.04 -- Platform admin may set the allowed Pod labels
+- GIVEN a caller holding `platform:admin` with no binding on a gateway
+- WHEN it PATCHes only `allowed_pod_labels` to a valid list
+- THEN the request SHALL succeed
+- AND the gateway's `generation` SHALL advance
+
+#### Scenario: SEC-RBAC-36.05 -- Gateway roles may not set the allowed Pod labels
+- GIVEN a caller holding `gateway:owner` or `gateway:admin` on a gateway, but not `platform:admin`
+- WHEN it PATCHes `allowed_pod_labels`
+- THEN the API server SHALL return `403 Forbidden` naming the field
+- AND the gateway's `generation` SHALL be unchanged
 
 ### Requirement: SEC-RBAC-35 -- Purpose Label Gate
 

@@ -319,9 +319,12 @@ func (h gatewayHandler) Create(w http.ResponseWriter, r *http.Request) {
 // gRPC and import paths.
 type gatewayPatchRequest struct {
 	Name *string `json:"name,omitempty"`
-	// TargetBundle is writable by platform:admin only (PLAT-DATA-33,
-	// SEC-RBAC-36).
-	TargetBundle *string `json:"target_bundle,omitempty"`
+	// TargetBundle and AllowedPodLabels are writable by platform:admin only
+	// (PLAT-DATA-33, PLAT-DATA-45, SEC-RBAC-36). A nil pointer means "not
+	// mentioned, leave it alone"; an empty TargetBundle string or an empty
+	// AllowedPodLabels array clears the field.
+	TargetBundle     *string   `json:"target_bundle,omitempty"`
+	AllowedPodLabels *[]string `json:"allowed_pod_labels,omitempty"`
 }
 
 // UnmarshalJSON decodes the PATCH body and rejects any field outside the update
@@ -370,7 +373,7 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 			}
 			if patch.TargetBundle != nil {
 				if h.callerIsPlatformAdmin(ctx) {
-					ctx = withTargetBundleWriter(ctx)
+					ctx = withPlatformAdminWriter(ctx)
 				}
 				if *patch.TargetBundle == "" {
 					found.TargetBundle = nil
@@ -378,6 +381,17 @@ func (h gatewayHandler) Patch(w http.ResponseWriter, r *http.Request) {
 					target := strings.TrimSpace(*patch.TargetBundle)
 					found.TargetBundle = &target
 				}
+			}
+			if patch.AllowedPodLabels != nil {
+				mayWrite := h.callerIsPlatformAdmin(ctx)
+				if mayWrite {
+					ctx = withPlatformAdminWriter(ctx)
+				}
+				allowlist, svcErr := gatewayAllowedPodLabelsPatch(*patch.AllowedPodLabels, mayWrite)
+				if svcErr != nil {
+					return nil, svcErr
+				}
+				found.AllowedPodLabels = allowlist
 			}
 
 			gatewayModel, err := h.gateway.Replace(ctx, found)

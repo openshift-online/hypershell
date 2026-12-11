@@ -79,6 +79,12 @@ type Gateway struct {
 	// provisioning pass (PLAT-DATA-34). Control-plane-observed; never advances
 	// generation.
 	DeployedBundle *string `json:"deployed_bundle"`
+	// AllowedPodLabels is this Gateway's own sandbox Pod label allowlist, stored
+	// as a JSON array of label keys or `<prefix>/*` patterns (data-model.spec.md
+	// PLAT-DATA-45). Desired state writable by platform:admin only, through REST
+	// PATCH; a change advances generation so only this Gateway re-renders. NULL
+	// means "inherit the deployment-wide GATEWAY_ALLOWED_POD_LABELS" (OSG-CORE-21).
+	AllowedPodLabels *string `json:"allowed_pod_labels" gorm:"type:jsonb"`
 }
 
 type GatewayList []*Gateway

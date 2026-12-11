@@ -250,9 +250,10 @@ type Config struct {
 	// AllowedPodLabels is the deployment-wide set of Pod label keys, or
 	// `<prefix>/*` patterns, gateway clients may set on their sandbox Pods.
 	// Sourced from GATEWAY_ALLOWED_POD_LABELS; empty allows none, which is the
-	// OpenShell driver default. It applies to every workspace mode, so an
+	// OpenShell driver default. It is the default for every gateway that sets no
+	// allowed_pod_labels of its own, and it applies to every workspace mode, so an
 	// integration that labels its own sandbox Pods works on a `managed` gateway
-	// too (OSG-CORE-21). An invalid pattern fails controller startup.
+	// too (OSG-CORE-21, PLAT-DATA-45). An invalid pattern fails controller startup.
 	AllowedPodLabels  []string
 	OperatorWorkspace *helm.OperatorWorkspaceConfig
 

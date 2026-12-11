@@ -66,6 +66,37 @@ func TestDesiredStateChangedTargetAndDeployedBundle(t *testing.T) {
 	}
 }
 
+// A change of a gateway's own allowed_pod_labels is desired state: it re-renders
+// that gateway's gateway.toml at its next pass, so it must advance generation.
+// A gateway that never sets the field is left alone (no generation bump, no
+// re-render), which is what keeps the deployment-wide setting's gateways
+// unchanged when the field is added.
+// Verifies: PLAT-DATA-45.01, PLAT-DATA-45.04
+func TestDesiredStateChangedAllowedPodLabels(t *testing.T) {
+	if !desiredStateChanged(&Gateway{}, &Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}) {
+		t.Fatal("first allowed_pod_labels not reported as a desired-state change")
+	}
+	if !desiredStateChanged(
+		&Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})},
+		&Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*", "app.kubernetes.io/name"})},
+	) {
+		t.Fatal("added allowed_pod_labels entry not reported as a desired-state change")
+	}
+	if !desiredStateChanged(
+		&Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})},
+		&Gateway{},
+	) {
+		t.Fatal("cleared allowed_pod_labels not reported as a desired-state change")
+	}
+	if desiredStateChanged(&Gateway{}, &Gateway{}) {
+		t.Fatal("a gateway with no allowed_pod_labels reported as changed")
+	}
+	stored := &Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}
+	if desiredStateChanged(stored, &Gateway{AllowedPodLabels: encodeAllowedPodLabels([]string{"openclaw.dev/*"})}) {
+		t.Fatal("unchanged allowed_pod_labels reported as a change")
+	}
+}
+
 // source_commit_sha is server-owned import metadata, not desired state: a change
 // of it alone never advances generation.
 // Verifies: PLAT-DATA-11.08, PLAT-DATA-23

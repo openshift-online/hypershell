@@ -13624,6 +13624,12 @@
         "contentType": "application/json",
         "fields": [
           {
+            "name": "allowed_pod_labels",
+            "type": "array",
+            "required": false,
+            "description": "This gateway's sandbox Pod label allowlist: label keys or \"\u003cprefix\u003e/*\" patterns (at most 32). platform:admin only. Replaces the deployment-wide GATEWAY_ALLOWED_POD_LABELS for this gateway; an operator gateway's trust configuration is still unioned in; an empty array clears it."
+          },
+          {
             "name": "name",
             "type": "string",
             "required": false

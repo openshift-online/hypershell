@@ -6,6 +6,7 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Name** | Pointer to **string** |  | [optional]
 **TargetBundle** | Pointer to **string** | Release bundle to run, \&quot;&lt;bundle&gt;[#&lt;token&gt;]\&quot;. platform:admin only. The token is ignored for matching and only forces a reapply; \&quot;current\&quot; means the bundle the gateway&#39;s controller runs. | [optional]
+**AllowedPodLabels** | Pointer to **[]string** | This gateway&#39;s sandbox Pod label allowlist: label keys or \&quot;&lt;prefix&gt;/_*\&quot; patterns (at most 32). platform:admin only. Replaces the deployment-wide GATEWAY_ALLOWED_POD_LABELS for this gateway; an operator gateway&#39;s trust configuration is still unioned in; an empty array clears it. | [optional]
 
 ## Methods
 
@@ -75,6 +76,31 @@ SetTargetBundle sets TargetBundle field to given value.
 `func (o *GatewayPatchRequest) HasTargetBundle() bool`
 
 HasTargetBundle returns a boolean if a field has been set.
+
+### GetAllowedPodLabels
+
+`func (o *GatewayPatchRequest) GetAllowedPodLabels() []string`
+
+GetAllowedPodLabels returns the AllowedPodLabels field if non-nil, zero value otherwise.
+
+### GetAllowedPodLabelsOk
+
+`func (o *GatewayPatchRequest) GetAllowedPodLabelsOk() (*[]string, bool)`
+
+GetAllowedPodLabelsOk returns a tuple with the AllowedPodLabels field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetAllowedPodLabels
+
+`func (o *GatewayPatchRequest) SetAllowedPodLabels(v []string)`
+
+SetAllowedPodLabels sets AllowedPodLabels field to given value.
+
+### HasAllowedPodLabels
+
+`func (o *GatewayPatchRequest) HasAllowedPodLabels() bool`
+
+HasAllowedPodLabels returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

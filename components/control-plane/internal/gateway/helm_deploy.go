@@ -53,6 +53,7 @@ func deployGatewayViaHelm(
 		Resources:                   opts.GatewayResources,
 		SandboxRuntimeClass:         opts.SandboxRuntimeClass,
 		AllowedPodLabels:            opts.AllowedPodLabels,
+		GatewayAllowedPodLabels:     opts.GatewayAllowedPodLabels,
 		OperatorWorkspace:           opts.OperatorWorkspace,
 		OperatorNamespaceLabelKey:   opts.OperatorNamespaceLabelKey,
 		OperatorSandboxRuntimeClass: opts.OperatorSandboxRuntimeClass,

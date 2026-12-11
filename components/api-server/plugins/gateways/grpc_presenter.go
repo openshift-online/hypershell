@@ -34,6 +34,7 @@ func gatewayToProto(d *Gateway) *pb.Gateway {
 		GatewayVersion:     d.GatewayVersion,
 		DeployedBundle:     d.DeployedBundle,
 		TargetBundle:       d.TargetBundle,
+		AllowedPodLabels:   decodeAllowedPodLabels(d.AllowedPodLabels),
 		Oidc:               d.Oidc,
 		Route:              d.Route,
 		DedicatedRoute:     d.DedicatedRoute,

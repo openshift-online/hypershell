@@ -154,8 +154,10 @@ performs within its own namespace scope (OSG-CORE-18).
 Selecting operator mode SHALL therefore grant a gateway owner nothing beyond the
 mode selection itself. The namespace label key used to scope tenant namespaces, the
 allowed custom pod-label patterns, the external driver permissions, and the
-approved sandbox `RuntimeClass` SHALL be administrator-owned control-plane
-configuration, never caller input to the HyperShell Gateway create API.
+approved sandbox `RuntimeClass` SHALL be administrator-owned: deployment
+configuration, or the platform:admin-set `allowed_pod_labels` field
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-45) for that one
+Gateway's patterns, never caller input to the HyperShell Gateway create API.
 An administrator MAY explicitly permit OpenShell driver requests under the
 cluster admission controls specified in OSG-OPWS-08; the mode selection alone
 SHALL NOT grant that permission. An operator gateway's owner SHALL NOT gain
@@ -357,11 +359,14 @@ JSON containing a valid Kubernetes `namespaceLabelKey` and nonempty, valid
 startup and SHALL refuse operator provisioning when the configuration is absent.
 
 An operator gateway's `allowedPodLabels` patterns SHALL be rendered together with
-the deployment-wide `GATEWAY_ALLOWED_POD_LABELS` set
+the gateway's resolved allowlist
 ([`openshell-gateway.spec.md`](./openshell-gateway.spec.md), OSG-CORE-21): the
-effective `allowed_pod_labels` is their union, so the deployment-wide setting
-never narrows or replaces an operator's approved list, and an operator gateway's
-configuration keeps working when the deployment-wide setting is unset.
+effective `allowed_pod_labels` is their union, so neither source narrows or
+replaces the other. The resolved allowlist is the gateway's own
+`allowed_pod_labels` field when it sets one
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-45), else the
+deployment-wide `GATEWAY_ALLOWED_POD_LABELS` set, so an operator gateway's
+configuration keeps working when either of those is unset.
 
 The optional booleans `allowDriverConfig`, `disableResourceAdmission`, and
 `mtlsAuth` SHALL default to `false`. Thus selecting operator mode alone SHALL NOT

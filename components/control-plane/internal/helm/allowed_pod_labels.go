@@ -1,11 +1,7 @@
 package helm
 
 import (
-	"fmt"
-	"slices"
-	"strings"
-
-	"k8s.io/apimachinery/pkg/util/validation"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/allowedpodlabels"
 )
 
 // ParseAllowedPodLabels parses GATEWAY_ALLOWED_POD_LABELS: a comma-separated
@@ -14,35 +10,19 @@ import (
 // ignored, matching the deployment's other comma-separated settings. An empty
 // result means the setting allows nothing, which is also the unset behavior, so
 // the rendered gateway configuration carries no allowed Pod labels at all.
+//
+// The grammar lives in components/api-server/pkg/allowedpodlabels so the API
+// server, which validates a Gateway's own allowed_pod_labels field, accepts
+// exactly what this control-plane setting accepts (PLAT-DATA-45, OSG-CORE-21).
 func ParseAllowedPodLabels(raw string) ([]string, error) {
-	var labels []string
-	for _, entry := range strings.Split(raw, ",") {
-		label := strings.TrimSpace(entry)
-		if label == "" || slices.Contains(labels, label) {
-			continue
-		}
-		labels = append(labels, label)
-	}
-	if err := validateAllowedPodLabels(labels); err != nil {
-		return nil, err
-	}
-	return labels, nil
+	return allowedpodlabels.Parse(raw)
 }
 
 // validateAllowedPodLabels rejects a pattern that is neither a Kubernetes
 // qualified label name nor a `<DNS-1123 subdomain>/*` prefix. The same rule
-// validates the operator trust configuration (OSG-OPWS-08) and the
-// deployment-wide setting, so an administrator sees one vocabulary.
+// validates the operator trust configuration (OSG-OPWS-08), the deployment-wide
+// setting, and a Gateway's own allowed_pod_labels list, so an administrator sees
+// one vocabulary.
 func validateAllowedPodLabels(labels []string) error {
-	for _, label := range labels {
-		name := strings.TrimSuffix(label, "/*")
-		if strings.HasSuffix(label, "/*") {
-			if len(validation.IsDNS1123Subdomain(name)) != 0 {
-				return fmt.Errorf("invalid Pod label prefix %q", label)
-			}
-		} else if len(validation.IsQualifiedName(label)) != 0 {
-			return fmt.Errorf("invalid Pod label %q", label)
-		}
-	}
-	return nil
+	return allowedpodlabels.Validate(labels)
 }
