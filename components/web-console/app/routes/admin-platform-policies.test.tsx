@@ -96,23 +96,65 @@ beforeEach(() => {
 });
 
 describe("platform policy admin routes", () => {
-  // Verifies: WEB-PADM-01
-  it("renders the not-authorized state, not policy data, without the role", async () => {
+  // Verifies: WEB-PADM-01, WEB-AUTH-05.05
+  it("renders the No role state, not policy data, without the role", async () => {
     operations.checkAccess.mockResolvedValue("denied");
     renderRoute("/admin/platform-policies");
 
     expect(
-      await screen.findByText("You do not have access to platform policies"),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "You don't have access to platform policies",
+      }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Ask a platform administrator for the platform-policy:admin role.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Go to gateways" }).getAttribute("href"),
+    ).toBe("/gateways");
     expect(operations.listPolicies).not.toHaveBeenCalled();
     expect(screen.queryByText("sandbox-resource-baseline")).toBeNull();
   });
 
-  it("offers a retry when the access check fails", async () => {
+  // Verifies: WEB-PADM-01, WEB-AUTH-05.04
+  it("renders the Signed out state without checking access when signed out", async () => {
+    getSession.mockResolvedValue({
+      authEnabled: true,
+      authenticated: false,
+      roles: [],
+    });
+    renderRoute("/admin/platform-policies");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Log in to view platform policies",
+      }),
+    ).toBeTruthy();
+    const returnTo = encodeURIComponent("/admin/platform-policies");
+    expect(
+      screen.getByRole("link", { name: "Log in" }).getAttribute("href"),
+    ).toBe(`/auth/login?return_to=${returnTo}`);
+    expect(operations.checkAccess).not.toHaveBeenCalled();
+    expect(operations.listPolicies).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-AUTH-05.03
+  it("offers Try again when the access check fails", async () => {
     operations.checkAccess.mockRejectedValueOnce(
       new PlatformPolicyOperationError("unavailable"),
     );
     renderRoute("/admin/platform-policies");
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Couldn't check your access",
+      }),
+    ).toBeTruthy();
+    expect(operations.listPolicies).not.toHaveBeenCalled();
     await userEvent.click(
       await screen.findByRole("button", { name: "Try again" }),
     );
