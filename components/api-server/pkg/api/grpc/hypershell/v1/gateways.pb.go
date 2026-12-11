@@ -305,8 +305,12 @@ type Gateway struct {
 	// x-hypershell-import-commit-sha metadata of an import write, never from a
 	// request body. Empty for a resource created through the REST API.
 	SourceCommitSha *string `protobuf:"bytes,35,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// User-supplied PEM bundle of additional destination CA certificates for
+	// sandbox egress to private-PKI destinations; empty means default trust roots.
+	// User-writable (create and update) per PLAT-DATA-23's allowlist.
+	AdditionalCaBundle *string `protobuf:"bytes,36,opt,name=additional_ca_bundle,json=additionalCaBundle,proto3,oneof" json:"additional_ca_bundle,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Gateway) Reset() {
@@ -535,6 +539,13 @@ func (x *Gateway) GetSourceCommitSha() string {
 	return ""
 }
 
+func (x *Gateway) GetAdditionalCaBundle() string {
+	if x != nil && x.AdditionalCaBundle != nil {
+		return *x.AdditionalCaBundle
+	}
+	return ""
+}
+
 type CreateGatewayRequest struct {
 	state            protoimpl.MessageState  `protogen:"open.v1"`
 	Name             string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -555,8 +566,12 @@ type CreateGatewayRequest struct {
 	WorkspaceMode *string `protobuf:"bytes,19,opt,name=workspace_mode,json=workspaceMode,proto3,oneof" json:"workspace_mode,omitempty"`
 	// dedicated_route requests the dedicated route and per-gateway wildcard certificate path.
 	DedicatedRoute *bool `protobuf:"varint,20,opt,name=dedicated_route,json=dedicatedRoute,proto3,oneof" json:"dedicated_route,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// User-supplied PEM bundle of additional destination CA certificates for
+	// sandbox egress to private-PKI destinations; empty means default trust roots.
+	// User-writable (create and update) per PLAT-DATA-23's allowlist.
+	AdditionalCaBundle *string `protobuf:"bytes,21,opt,name=additional_ca_bundle,json=additionalCaBundle,proto3,oneof" json:"additional_ca_bundle,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateGatewayRequest) Reset() {
@@ -699,6 +714,13 @@ func (x *CreateGatewayRequest) GetDedicatedRoute() bool {
 		return *x.DedicatedRoute
 	}
 	return false
+}
+
+func (x *CreateGatewayRequest) GetAdditionalCaBundle() string {
+	if x != nil && x.AdditionalCaBundle != nil {
+		return *x.AdditionalCaBundle
+	}
+	return ""
 }
 
 type CreateGatewayResponse struct {
@@ -876,8 +898,12 @@ type UpdateGatewayRequest struct {
 	// deployed_bundle is written by the control plane together with
 	// observed_generation after a successful pass (PLAT-DATA-34).
 	DeployedBundle *string `protobuf:"bytes,25,opt,name=deployed_bundle,json=deployedBundle,proto3,oneof" json:"deployed_bundle,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// User-supplied PEM bundle of additional destination CA certificates for
+	// sandbox egress to private-PKI destinations; empty means default trust roots.
+	// User-writable (create and update) per PLAT-DATA-23's allowlist.
+	AdditionalCaBundle *string `protobuf:"bytes,26,opt,name=additional_ca_bundle,json=additionalCaBundle,proto3,oneof" json:"additional_ca_bundle,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *UpdateGatewayRequest) Reset() {
@@ -1046,6 +1072,13 @@ func (x *UpdateGatewayRequest) GetWorkspaceMode() string {
 func (x *UpdateGatewayRequest) GetDeployedBundle() string {
 	if x != nil && x.DeployedBundle != nil {
 		return *x.DeployedBundle
+	}
+	return ""
+}
+
+func (x *UpdateGatewayRequest) GetAdditionalCaBundle() string {
+	if x != nil && x.AdditionalCaBundle != nil {
+		return *x.AdditionalCaBundle
 	}
 	return ""
 }
@@ -2011,7 +2044,7 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\"f\n" +
 	"\x1bCapabilitySelectorPlacement\x12\x1a\n" +
 	"\bselector\x18\x01 \x03(\tR\bselector\x12+\n" +
-	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\x84\f\n" +
+	"\x11excluded_selector\x18\x02 \x03(\tR\x10excludedSelector\"\xd4\f\n" +
 	"\aGateway\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -2045,7 +2078,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x0fdedicated_route\x18  \x01(\bH\x11R\x0ededicatedRoute\x88\x01\x01\x12,\n" +
 	"\x0fdeployed_bundle\x18! \x01(\tH\x12R\x0edeployedBundle\x88\x01\x01\x12(\n" +
 	"\rtarget_bundle\x18\" \x01(\tH\x13R\ftargetBundle\x88\x01\x01\x12/\n" +
-	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01B\x0f\n" +
+	"\x11source_commit_sha\x18# \x01(\tH\x14R\x0fsourceCommitSha\x88\x01\x01\x125\n" +
+	"\x14additional_ca_bundle\x18$ \x01(\tH\x15R\x12additionalCaBundle\x88\x01\x01B\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2066,7 +2100,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x10_dedicated_routeB\x12\n" +
 	"\x10_deployed_bundleB\x10\n" +
 	"\x0e_target_bundleB\x14\n" +
-	"\x12_source_commit_sha\"\x9e\x06\n" +
+	"\x12_source_commit_shaB\x17\n" +
+	"\x15_additional_ca_bundle\"\xee\x06\n" +
 	"\x14CreateGatewayRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -2086,7 +2121,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\tplacement\x18\x12 \x01(\v2%.hypershell.v1.GatewayPlacementIntentR\tplacement\x12*\n" +
 	"\x0eworkspace_mode\x18\x13 \x01(\tH\n" +
 	"R\rworkspaceMode\x88\x01\x01\x12,\n" +
-	"\x0fdedicated_route\x18\x14 \x01(\bH\vR\x0ededicatedRoute\x88\x01\x01B\x0f\n" +
+	"\x0fdedicated_route\x18\x14 \x01(\bH\vR\x0ededicatedRoute\x88\x01\x01\x125\n" +
+	"\x14additional_ca_bundle\x18\x15 \x01(\tH\fR\x12additionalCaBundle\x88\x01\x01B\x0f\n" +
 	"\r_external_dnsB\v\n" +
 	"\t_tls_modeB\x0f\n" +
 	"\r_service_typeB\t\n" +
@@ -2098,14 +2134,15 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x06_routeB\x14\n" +
 	"\x12_credential_driverB\x11\n" +
 	"\x0f_workspace_modeB\x12\n" +
-	"\x10_dedicated_route\"I\n" +
+	"\x10_dedicated_routeB\x17\n" +
+	"\x15_additional_ca_bundle\"I\n" +
 	"\x15CreateGatewayResponse\x120\n" +
 	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"L\n" +
 	"\x11GetGatewayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12'\n" +
 	"\x0finclude_deleted\x18\x02 \x01(\bR\x0eincludeDeleted\"F\n" +
 	"\x12GetGatewayResponse\x120\n" +
-	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"\xb6\b\n" +
+	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"\x86\t\n" +
 	"\x14UpdateGatewayRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\"\n" +
@@ -2129,7 +2166,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x17provisioning_conditions\x18\x15 \x03(\v2$.hypershell.v1.ProvisioningConditionR\x16provisioningConditions\x124\n" +
 	"\x13observed_generation\x18\x17 \x01(\x03H\x0eR\x12observedGeneration\x88\x01\x01\x12*\n" +
 	"\x0eworkspace_mode\x18\x18 \x01(\tH\x0fR\rworkspaceMode\x88\x01\x01\x12,\n" +
-	"\x0fdeployed_bundle\x18\x19 \x01(\tH\x10R\x0edeployedBundle\x88\x01\x01B\a\n" +
+	"\x0fdeployed_bundle\x18\x19 \x01(\tH\x10R\x0edeployedBundle\x88\x01\x01\x125\n" +
+	"\x14additional_ca_bundle\x18\x1a \x01(\tH\x11R\x12additionalCaBundle\x88\x01\x01B\a\n" +
 	"\x05_nameB\r\n" +
 	"\v_cluster_idB\x0f\n" +
 	"\r_external_dnsB\v\n" +
@@ -2146,7 +2184,8 @@ const file_hypershell_v1_gateways_proto_rawDesc = "" +
 	"\x10_console_addressB\x16\n" +
 	"\x14_observed_generationB\x11\n" +
 	"\x0f_workspace_modeB\x12\n" +
-	"\x10_deployed_bundle\"I\n" +
+	"\x10_deployed_bundleB\x17\n" +
+	"\x15_additional_ca_bundle\"I\n" +
 	"\x15UpdateGatewayResponse\x120\n" +
 	"\agateway\x18\x01 \x01(\v2\x16.hypershell.v1.GatewayR\agateway\"U\n" +
 	"\x1fAdjustActiveSandboxCountRequest\x12\x1c\n" +

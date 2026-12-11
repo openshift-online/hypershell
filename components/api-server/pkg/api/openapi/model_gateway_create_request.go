@@ -29,6 +29,8 @@ type GatewayCreateRequest struct {
 	// Create-only per-gateway operator-managed workspace opt-in. The only accepted value is \"operator\", which requires the gateway:operator-workspace-creator role (platform:admin also qualifies) and provisions the gateway with operator-owned workspace namespaces (OSG-OPWS-01). Omit for the default managed mode; shared and managed are platform-managed and not caller-settable. Immutable after creation.
 	WorkspaceMode *string                 `json:"workspace_mode,omitempty"`
 	Placement     *GatewayPlacementIntent `json:"placement,omitempty"`
+	// User-supplied PEM bundle of additional destination CA certificates for sandbox egress to private-PKI destinations; empty means default trust roots. User-writable on create (PLAT-DATA-23 allowlist exception)
+	AdditionalCaBundle NullableString `json:"additional_ca_bundle,omitempty"`
 }
 
 type _GatewayCreateRequest GatewayCreateRequest
@@ -203,6 +205,49 @@ func (o *GatewayCreateRequest) SetPlacement(v GatewayPlacementIntent) {
 	o.Placement = &v
 }
 
+// GetAdditionalCaBundle returns the AdditionalCaBundle field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *GatewayCreateRequest) GetAdditionalCaBundle() string {
+	if o == nil || IsNil(o.AdditionalCaBundle.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.AdditionalCaBundle.Get()
+}
+
+// GetAdditionalCaBundleOk returns a tuple with the AdditionalCaBundle field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *GatewayCreateRequest) GetAdditionalCaBundleOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.AdditionalCaBundle.Get(), o.AdditionalCaBundle.IsSet()
+}
+
+// HasAdditionalCaBundle returns a boolean if a field has been set.
+func (o *GatewayCreateRequest) HasAdditionalCaBundle() bool {
+	if o != nil && o.AdditionalCaBundle.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetAdditionalCaBundle gets a reference to the given NullableString and assigns it to the AdditionalCaBundle field.
+func (o *GatewayCreateRequest) SetAdditionalCaBundle(v string) {
+	o.AdditionalCaBundle.Set(&v)
+}
+
+// SetAdditionalCaBundleNil sets the value for AdditionalCaBundle to be an explicit nil
+func (o *GatewayCreateRequest) SetAdditionalCaBundleNil() {
+	o.AdditionalCaBundle.Set(nil)
+}
+
+// UnsetAdditionalCaBundle ensures that no value is present for AdditionalCaBundle, not even an explicit nil
+func (o *GatewayCreateRequest) UnsetAdditionalCaBundle() {
+	o.AdditionalCaBundle.Unset()
+}
+
 func (o GatewayCreateRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -225,6 +270,9 @@ func (o GatewayCreateRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Placement) {
 		toSerialize["placement"] = o.Placement
+	}
+	if o.AdditionalCaBundle.IsSet() {
+		toSerialize["additional_ca_bundle"] = o.AdditionalCaBundle.Get()
 	}
 	return toSerialize, nil
 }

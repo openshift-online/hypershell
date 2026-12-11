@@ -65,10 +65,10 @@ message Gateway {
   // always present and immutable once stored. See openshell-gateway.spec.md,
   // "Gateway Workspace Mode".
   optional string workspace_mode = 31;
-  // dedicated_route records that the gateway requested the dedicated route and
+ // dedicated_route records that the gateway requested the dedicated route and
   // per-gateway wildcard certificate path at creation. Read-only after creation.
   optional bool dedicated_route = 32;
-  // deployed_bundle names the control-plane build that ran the last successful
+ // deployed_bundle names the control-plane build that ran the last successful
   // provisioning pass (data-model.spec.md PLAT-DATA-34). Control-plane-observed.
   optional string deployed_bundle = 33;
   // target_bundle is the release bundle a platform administrator wants this
@@ -81,6 +81,10 @@ message Gateway {
   // x-hypershell-import-commit-sha metadata of an import write, never from a
   // request body. Empty for a resource created through the REST API.
   optional string source_commit_sha = 35;
+  // User-supplied PEM bundle of additional destination CA certificates for
+  // sandbox egress to private-PKI destinations; empty means default trust roots.
+  // User-writable (create and update) per PLAT-DATA-23's allowlist.
+  optional string additional_ca_bundle = 36;
 }
 
 message CreateGatewayRequest {
@@ -100,8 +104,12 @@ message CreateGatewayRequest {
   GatewayPlacementIntent placement = 18;
   // workspace_mode: shared, managed, or operator. Omitted defaults to managed.
   optional string workspace_mode = 19;
-  // dedicated_route requests the dedicated route and per-gateway wildcard certificate path.
+ // dedicated_route requests the dedicated route and per-gateway wildcard certificate path.
   optional bool dedicated_route = 20;
+ // User-supplied PEM bundle of additional destination CA certificates for
+  // sandbox egress to private-PKI destinations; empty means default trust roots.
+  // User-writable (create and update) per PLAT-DATA-23's allowlist.
+  optional string additional_ca_bundle = 21;
 }
 
 message CreateGatewayResponse {
@@ -148,9 +156,13 @@ message UpdateGatewayRequest {
   // workspace_mode may only re-send the stored value; changing it is rejected
   // and omitting it keeps the stored value.
   optional string workspace_mode = 24;
-  // deployed_bundle is written by the control plane together with
+ // deployed_bundle is written by the control plane together with
   // observed_generation after a successful pass (PLAT-DATA-34).
   optional string deployed_bundle = 25;
+ // User-supplied PEM bundle of additional destination CA certificates for
+  // sandbox egress to private-PKI destinations; empty means default trust roots.
+  // User-writable (create and update) per PLAT-DATA-23's allowlist.
+  optional string additional_ca_bundle = 26;
 }
 
 message UpdateGatewayResponse {
