@@ -233,6 +233,16 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// Repository lookup is Unavailable. The handler scopes every read and write
 		// to that Repository.
 		return authorizeImportWrite(ctx, imports)
+	case "PlatformServiceAccountIdentityService":
+		// The identity reconciler of imported platform service accounts lists,
+		// watches, and reports their Keycloak identity (PLAT-PSA-29, SEC-RBAC-09).
+		// It carries no Repository metadata: the handler reads only imported
+		// accounts and writes only conditions, keycloak_client_uuid, and subject.
+		switch method {
+		case "ListImportedPlatformServiceAccounts", "WatchImportedPlatformServiceAccounts", "ReportPlatformServiceAccountIdentity":
+			return nil
+		}
+		return denied()
 	case "RepositoryService":
 		// A Repository is the owner (no ownership mark) and is registered and managed
 		// by an admin over HTTP, not created, updated, or pruned by the import
@@ -585,6 +595,11 @@ func authorizeUserGRPC(fullMethod string, req interface{}, bindings []BindingSum
 		// The import write path of imported platform service accounts is
 		// control-plane only (PLAT-PSA-28, SEC-RBAC-38): every method is denied to
 		// every user caller, a platform:admin included.
+		return denied()
+	case "PlatformServiceAccountIdentityService":
+		// The identity reconciler service is control-plane only (PLAT-PSA-29,
+		// SEC-RBAC-09): every method is denied to every user caller, a
+		// platform:admin included.
 		return denied()
 	}
 	return denied()
