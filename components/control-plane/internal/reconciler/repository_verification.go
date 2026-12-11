@@ -33,6 +33,8 @@ const (
 	verificationStateExpired    = "Expired"
 
 	verificationReasonHostNotSupported = "RepositoryHostNotSupported"
+	verificationReasonNotFound         = "RepositoryNotFound"
+	verificationReasonNotPublic        = "RepositoryNotPublic"
 
 	importSourceVerifiedCommit = "verified_commit"
 	importSourceLegacy         = "legacy"
@@ -173,13 +175,29 @@ func (r *RepositoryReconciler) runPostponed(ctx context.Context) {
 		return passes[i].repo.GetMetadata().GetId() < passes[j].repo.GetMetadata().GetId()
 	})
 	for _, p := range passes {
-		if err := r.reconcileRepository(ctx, p.repo, p.opts); err != nil && !errors.Is(err, errPassPostponed) {
+		if err := r.runPostponedPass(ctx, p); err != nil && !errors.Is(err, errPassPostponed) {
 			slog.WarnContext(ctx, "Repository import: postponed pass failed",
 				"name", p.repo.GetName(),
 				"repository_id", p.repo.GetMetadata().GetId(),
 				"error", err)
 		}
 	}
+}
+
+// runPostponedPass runs one postponed pass unless the Repository was deleted
+// after the pass was taken from the postponed list: a deleted Repository gets
+// no forge read and no report, and its state is not added back.
+func (r *RepositoryReconciler) runPostponedPass(ctx context.Context, p postponedPass) error {
+	repoID := p.repo.GetMetadata().GetId()
+	if repoID == "" {
+		return fmt.Errorf("repository %q has no id", p.repo.GetName())
+	}
+	unlock := r.lockRepository(repoID)
+	defer unlock()
+	if !r.known(repoID) {
+		return nil
+	}
+	return r.reconcileLocked(ctx, repoID, p.repo, p.opts)
 }
 
 // verificationResult is the outcome of the verification read and report of

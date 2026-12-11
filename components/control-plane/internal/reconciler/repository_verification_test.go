@@ -1228,3 +1228,79 @@ func TestVerificationPass_StatusEventIsConditional(t *testing.T) {
 		t.Errorf("tree reads %v imports %d, want the unchanged commit skipped", h.treeReads(), len(h.writer.commits))
 	}
 }
+
+// A Verified repository that the forge no longer finds by its ID becomes
+// Unverified with RepositoryNotFound and keeps its verified_commit_sha. The
+// refused import reads no content by the deleted ID, on the pass of the report
+// and on later passes, so a drift check does not fail on each run, and nothing
+// is written or pruned.
+func TestVerificationPass_DeletedRepositoryReadsNoContent(t *testing.T) {
+	for _, reason := range []string{verificationReasonNotFound, verificationReasonNotPublic} {
+		t.Run(reason, func(t *testing.T) {
+			h := newVerifyHarness(t)
+			h.forge.trees[forgeID123+"@"+commitC1] = gatewayFS(t, "verified-gw")
+			rp := h.registration("r1", verificationStateVerified, importSourceVerifiedCommit, true)
+			h.writer.owned["r1"] = map[ResourceRef]RenderedResource{{Kind: "SandboxTemplate", Name: "kept"}: {Kind: "SandboxTemplate", Name: "kept"}}
+			h.api.outcomes["r1"] = func(held *pb.Repository, _ *pb.ReportRepositoryObservationRequest) (*pb.Repository, error) {
+				out := proto.Clone(held).(*pb.Repository)
+				out.VerificationState = verificationStateUnverified
+				out.VerificationReason = reason
+				out.ImportAllowed = false
+				return out, nil
+			}
+			h.pass(rp, passOptions{verify: true})
+			if reports := h.api.reportsFor("r1"); len(reports) != 1 ||
+				reports[0].GetResult() != pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_FOUND {
+				t.Fatalf("reports = %v, want one NOT_FOUND", reports)
+			}
+
+			held := proto.Clone(rp).(*pb.Repository)
+			held.VerificationState = verificationStateUnverified
+			held.VerificationReason = reason
+			held.ImportAllowed = false
+			h.pass(held, passOptions{force: true})
+
+			if trees := h.treeReads(); len(trees) != 0 {
+				t.Errorf("tree reads = %v, want no content read for an unreadable repository", trees)
+			}
+			if len(h.writer.upserts) != 0 || len(h.writer.deletes) != 0 {
+				t.Errorf("upserts %v deletes %v, want no write and no prune", h.upserted(), h.writer.deletes)
+			}
+		})
+	}
+}
+
+// A postponed pass of a Repository deleted after the pass was taken from the
+// postponed list makes no forge read and no report, and adds no state back.
+func TestVerificationPass_PostponedPassAfterDelete(t *testing.T) {
+	h := newVerifyHarness(t)
+	h.publicRepo(commitC1)
+	r1 := h.registration("r1", verificationStatePending, "none", false)
+	h.forge.rateLimit["commit"] = true
+	h.pass(r1, passOptions{verify: true})
+	h.forge.rateLimit["commit"] = false
+
+	h.r.mu.Lock()
+	p, ok := h.r.postponed["r1"]
+	h.r.mu.Unlock()
+	if !ok {
+		t.Fatal("the rate-limited pass was not postponed")
+	}
+	if err := h.r.Handle(context.Background(), watcher.Event[*pb.Repository]{Type: watcher.EventDeleted, Resource: r1}); err != nil {
+		t.Fatalf("Handle delete: %v", err)
+	}
+	h.now = h.forge.resetAt.Add(time.Second)
+	readsBefore := len(h.forge.callLog())
+	if err := h.r.runPostponedPass(context.Background(), p); err != nil {
+		t.Fatalf("runPostponedPass: %v", err)
+	}
+	if n := len(h.forge.callLog()); n != readsBefore || len(h.api.reports) != 0 {
+		t.Fatalf("reads %d (was %d), reports %d, want no read and no report after the delete", n, readsBefore, len(h.api.reports))
+	}
+	h.r.mu.Lock()
+	_, seen := h.r.lastSeen["r1"]
+	h.r.mu.Unlock()
+	if seen {
+		t.Error("the postponed pass added the deleted Repository back")
+	}
+}

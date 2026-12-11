@@ -2002,7 +2002,7 @@ other caller, including a `platform:admin`, SHALL get `PermissionDenied`.
 | --- | --- | --- |
 | `id` | Yes | The `Repository` ID |
 | `result` | Yes | `FOUND`, `NOT_FOUND` (the forge does not find the repository by its ID), or `NOT_PUBLIC` (the forge reports that the repository is not public) |
-| `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | When `result` is `FOUND` | The values that the forge reports |
+| `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | When `result` is `FOUND` | The values that the forge reports. `forge_full_name` SHALL be `<owner>/<name>`, each part 1 to 100 ASCII letters, digits, `-`, `_`, and `.`, and neither part `.` nor `..`, because the API server builds the pull request link from it |
 | `commit_sha` | When `result` is `FOUND` | The 40-hex commit that the default branch resolved to |
 | `registration_file` | No | The raw bytes of `.hypershell/registration.yaml` at `commit_sha`, at most 64 KiB. Absent when the file does not exist at that commit. A file larger than 64 KiB is sent present and empty, never truncated, so the API server finds it invalid (`InvalidRegistrationFile`). |
 | `pull_request_search` | Yes | `DONE` (the control plane searched the pull requests in this pass, or reused the search result that it caches) or `SKIPPED` (it made no search: the `Repository` is `Verified`, or the forge search is rate limited or failed) |
@@ -2090,7 +2090,8 @@ message mentions `challenge_id`, but whose changes do not add such an entry, SHA
 be shown. Thus a decoy pull request cannot put a link on the registration. A
 candidate that breaks the request table (for example a `title` longer than 256
 characters, an `author` that is not 1 to 64 characters of ASCII letters, digits, `-`,
-`[`, and `]`, or a `title` with a control character) SHALL be ignored, and the rest of
+`[`, and `]`, or a `title` with a control character or a Unicode bidirectional
+control: U+061C, U+200E, U+200F, U+202A to U+202E, or U+2066 to U+2069) SHALL be ignored, and the rest of
 the report SHALL apply, so that one bad pull request cannot block a verification.
 
 The stored `pull_request` SHALL have:
@@ -2167,9 +2168,11 @@ SHALL take the link only from `url`.
 - AND the open pull request #50 has `hsreg-r1` in its title and body and adds `.hypershell/registration.yaml` whose only entry has the challenge `hsrc_other`
 - AND the open pull request #51 adds a registration file whose entry has the challenge of R1 and `repository_id` `777`
 - AND the open pull request #60 adds a registration file whose entry has the challenge of R1 and `repository_id` `123`, but a title of 300 characters
-- WHEN the control plane reports a non-matching observation with `pull_request_search` `DONE` and #50, #51, and #60 as candidates
+- AND the open pull request #61 adds the same registration file as #60, but its title has the bidirectional control U+202E
+- WHEN the control plane reports a non-matching observation with `pull_request_search` `DONE` and #50, #51, #60, and #61 as candidates
 - THEN R1 SHALL have no `pull_request`
 - AND R1 SHALL have the state and the `verification_reason` of the observation, as with no candidate
+- AND a report whose `forge_full_name` is `../app` or `acme/app/pull` SHALL get `InvalidArgument` and SHALL change nothing, so that no pull request link leaves the path of the repository
 
 #### Scenario: PLAT-DATA-40.10 -- The lowest qualifying pull request is shown as plain text
 

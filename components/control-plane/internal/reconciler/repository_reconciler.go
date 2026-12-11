@@ -416,6 +416,12 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 
 	unlock := r.lockRepository(repoID)
 	defer unlock()
+	return r.reconcileLocked(ctx, repoID, repo, opts)
+}
+
+// reconcileLocked is one pass of reconcileRepository; the caller holds the
+// per-Repository lock.
+func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID string, repo *pb.Repository, opts passOptions) error {
 	r.markSeen(repoID, repo)
 
 	if closedRegistration(repo) {
@@ -505,8 +511,15 @@ type contentSource struct {
 // (PLAT-PSA-27, refusal 5), and never a commit that no report verified
 // (CTRL-CORE-06, step 2): the verified_commit_sha by forge repository ID when
 // there is one, else the legacy subtree unless the import_source is
-// verified_commit. A refused import writes nothing in any case.
+// verified_commit. A refused import writes nothing in any case. A refused
+// import of a Repository that the forge does not find by its ID, or reports as
+// not public, reads nothing: its content cannot be read anonymously, so the
+// pass keeps the PlatformServiceAccount reports of the last pass instead of
+// failing on each drift check (CTRL-CORE-06, step 2).
 func (r *RepositoryReconciler) heldSource(repo *pb.Repository) contentSource {
+	if importRefused(repo) && forgeUnreadable(repo) {
+		return contentSource{none: true}
+	}
 	verifiedAt := contentSource{atCommit: true, forgeID: repo.GetForgeRepositoryId(),
 		commit: repo.GetVerifiedCommitSha(), forgeBranch: repo.GetForgeDefaultBranch()}
 	hasVerified := r.forge != nil && verifiedAt.forgeID != "" && commitSHAPattern.MatchString(verifiedAt.commit)
@@ -517,6 +530,16 @@ func (r *RepositoryReconciler) heldSource(repo *pb.Repository) contentSource {
 		return contentSource{none: true}
 	}
 	return contentSource{}
+}
+
+// forgeUnreadable reports whether the last report found that the forge does not
+// serve the repository anonymously: RepositoryNotFound or RepositoryNotPublic.
+func forgeUnreadable(repo *pb.Repository) bool {
+	switch repo.GetVerificationReason() {
+	case verificationReasonNotFound, verificationReasonNotPublic:
+		return true
+	}
+	return false
 }
 
 // reportedSource selects the content of a pass whose report the API server
@@ -717,6 +740,16 @@ func (r *RepositoryReconciler) importExtResources(ctx context.Context, repoID st
 		}
 	}
 	return errs
+}
+
+// known reports whether a pass has seen repoID since it was last forgotten.
+// The caller holds the per-Repository lock, so a delete cannot run between the
+// check and the pass.
+func (r *RepositoryReconciler) known(repoID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.lastSeen[repoID]
+	return ok
 }
 
 // markSeen records the content fields and verification_requested_at of repo as

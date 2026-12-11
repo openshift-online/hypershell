@@ -85,7 +85,38 @@ var (
 	// brackets allow a bot login such as dependabot[bot]).
 	pullRequestAuthorPattern = regexp.MustCompile(`^[A-Za-z0-9\-\[\]]{1,64}$`)
 	candidateHeadPattern     = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+	// A GitHub owner/name: the API server builds the pull request link from it.
+	forgeFullNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 )
+
+// validForgeFullName reports whether name is owner/name of ASCII letters,
+// digits, '-', '_', and '.', with no "." or ".." part, so the pull request link
+// built from it stays a path under the repository (PLAT-DATA-40, "Request").
+func validForgeFullName(name string) bool {
+	if !forgeFullNamePattern.MatchString(name) {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// bidiControl reports whether r is a Unicode bidirectional control, which can
+// make a pull request title show its text in a different order.
+func bidiControl(r rune) bool {
+	switch {
+	case r == '\u061C', r == '\u200E', r == '\u200F':
+		return true
+	case r >= '\u202A' && r <= '\u202E':
+		return true
+	case r >= '\u2066' && r <= '\u2069':
+		return true
+	}
+	return false
+}
 
 // Validate is step 1 of PLAT-DATA-40: a request that breaks the request table
 // gets InvalidArgument. The error never echoes registration_file.
@@ -95,8 +126,11 @@ func (o *Observation) Validate() error {
 		if !forgeIDPattern.MatchString(o.ForgeRepositoryID) || !forgeIDPattern.MatchString(o.ForgeOwnerID) {
 			return status.Error(codes.InvalidArgument, "forge_repository_id and forge_owner_id must be decimal ids when result is FOUND")
 		}
-		if !strings.Contains(o.ForgeFullName, "/") || o.ForgeDefaultBranch == "" {
+		if o.ForgeFullName == "" || o.ForgeDefaultBranch == "" {
 			return status.Error(codes.InvalidArgument, "forge_full_name and forge_default_branch are required when result is FOUND")
+		}
+		if !validForgeFullName(o.ForgeFullName) {
+			return status.Error(codes.InvalidArgument, "forge_full_name must be owner/name of ASCII letters, digits, '-', '_', and '.'")
 		}
 		if !commitSHAPattern.MatchString(o.CommitSha) {
 			return status.Error(codes.InvalidArgument, "commit_sha must be a 40-hex commit when result is FOUND")
@@ -141,7 +175,7 @@ func (c *PullRequestCandidate) valid() bool {
 		return false
 	}
 	for _, r := range c.Title {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || bidiControl(r) {
 			return false
 		}
 	}

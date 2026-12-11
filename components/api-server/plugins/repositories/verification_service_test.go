@@ -775,7 +775,13 @@ func TestVerificationPullRequestCandidateRules(t *testing.T) {
 	good := vfCandidate(42, "Register", "contrib-1", entry)
 
 	refused := map[string]func(o *Observation){
-		"no search": func(o *Observation) { o.PullRequestSearch = "" },
+		"no search":                     func(o *Observation) { o.PullRequestSearch = "" },
+		"forge_full_name with no owner": func(o *Observation) { o.ForgeFullName = "/app" },
+		"forge_full_name with a third part": func(o *Observation) {
+			o.ForgeFullName = "acme/app/pull"
+		},
+		"forge_full_name with a dot-dot part": func(o *Observation) { o.ForgeFullName = "../app" },
+		"forge_full_name with a query":        func(o *Observation) { o.ForgeFullName = "acme/app?x=1" },
 		"candidates when SKIPPED": func(o *Observation) {
 			o.PullRequestSearch = PullRequestSearchSkipped
 			o.PullRequestCandidates = []PullRequestCandidate{good}
@@ -804,16 +810,18 @@ func TestVerificationPullRequestCandidateRules(t *testing.T) {
 	}
 
 	ignored := map[string]func(c *PullRequestCandidate){
-		"number not positive":     func(c *PullRequestCandidate) { c.Number = 0 },
-		"title of 257 characters": func(c *PullRequestCandidate) { c.Title = strings.Repeat("t", 257) },
-		"title with a control":    func(c *PullRequestCandidate) { c.Title = "Register\x07now" },
-		"empty author":            func(c *PullRequestCandidate) { c.Author = "" },
-		"author of 65 characters": func(c *PullRequestCandidate) { c.Author = strings.Repeat("a", 65) },
-		"author not ASCII":        func(c *PullRequestCandidate) { c.Author = "contrib_1" },
-		"head not 40 hex":         func(c *PullRequestCandidate) { c.HeadCommitSha = "abc" },
-		"file over 64 KiB":        func(c *PullRequestCandidate) { c.RegistrationFile = make([]byte, MaxRegistrationFileBytes+1) },
-		"file not valid":          func(c *PullRequestCandidate) { c.RegistrationFile = []byte("kind: Other") },
-		"no file":                 func(c *PullRequestCandidate) { c.RegistrationFile = nil },
+		"number not positive":       func(c *PullRequestCandidate) { c.Number = 0 },
+		"title of 257 characters":   func(c *PullRequestCandidate) { c.Title = strings.Repeat("t", 257) },
+		"title with a control":      func(c *PullRequestCandidate) { c.Title = "Register\x07now" },
+		"title with a bidi control": func(c *PullRequestCandidate) { c.Title = "Register \u202Ewon" },
+		"title with a bidi isolate": func(c *PullRequestCandidate) { c.Title = "Register \u2067now\u2069" },
+		"empty author":              func(c *PullRequestCandidate) { c.Author = "" },
+		"author of 65 characters":   func(c *PullRequestCandidate) { c.Author = strings.Repeat("a", 65) },
+		"author not ASCII":          func(c *PullRequestCandidate) { c.Author = "contrib_1" },
+		"head not 40 hex":           func(c *PullRequestCandidate) { c.HeadCommitSha = "abc" },
+		"file over 64 KiB":          func(c *PullRequestCandidate) { c.RegistrationFile = make([]byte, MaxRegistrationFileBytes+1) },
+		"file not valid":            func(c *PullRequestCandidate) { c.RegistrationFile = []byte("kind: Other") },
+		"no file":                   func(c *PullRequestCandidate) { c.RegistrationFile = nil },
 	}
 	for name, mutate := range ignored {
 		t.Run(name, func(t *testing.T) {

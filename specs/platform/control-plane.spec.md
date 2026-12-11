@@ -619,7 +619,12 @@ state; the next event, drift re-check, or the end of a rate-limit backoff ("Forg
 rate limits" below) tries again. When the API server refuses a
 report with `Unavailable`, the control plane SHALL import nothing at a new verified
 commit in that pass. For a `Repository` in the
-state `Superseded` or `Expired` the control plane SHALL make no forge read.
+state `Superseded` or `Expired` the control plane SHALL make no forge read. For a
+`Repository` whose import is refused and whose `verification_reason` is
+`RepositoryNotFound` or `RepositoryNotPublic`, the control plane SHALL make no import
+read: the forge does not serve its content anonymously, so the pass writes nothing,
+prunes nothing, keeps the `PlatformServiceAccount` reports of the last pass, and does
+not fail on each drift check.
 
 **Pull request search.** The search shows the user an open pull request that would
 verify the registration once it is merged. It is for display only: the API server
@@ -689,7 +694,8 @@ postponed pass for each `Repository`: a later pass of the same `Repository`
 coalesces into it, and a verification request makes it a pass with the rules of
 "Verification requests" below. When the backoff ends it
 SHALL run the postponed passes, with the `legacy` import first as "Verification reads"
-above requires. During a `search` backoff the control plane SHALL make no pull
+above requires. A postponed pass of a `Repository` that was deleted SHALL NOT run: it
+makes no forge read and sends no report. During a `search` backoff the control plane SHALL make no pull
 request search: the pass sends the cached candidates of the last 10 minutes with
 `DONE` when it has them, and otherwise `pull_request_search` `SKIPPED`. The control
 plane SHALL
