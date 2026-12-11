@@ -27,6 +27,10 @@ type accessRow struct {
 	ServiceAccountID *string `gorm:"column:service_account_id"`
 	// ClientID is the stored client ID of that PlatformServiceAccount.
 	ClientID *string `gorm:"column:client_id"`
+	// ServiceAccountSubject is the stored OIDC subject of that
+	// PlatformServiceAccount. The list reads it in the same query, so the
+	// subjects of all account rows cost one statement (GTW-ACC-17).
+	ServiceAccountSubject *string `gorm:"column:service_account_subject"`
 	// CanViewServiceAccount tells whether the caller may read that
 	// PlatformServiceAccount under PLAT-PSA-06. It is NULL for people.
 	CanViewServiceAccount *bool `gorm:"column:can_view_service_account"`
@@ -57,7 +61,8 @@ const shownName = "COALESCE(psa.name, u.name)"
 
 // accessColumns selects one enriched access row.
 const accessColumns = "rb.id AS role_binding_id, rb.user_id AS user_id, u.username AS username, " + shownName + " AS name, " +
-	"u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id, psa.keycloak_client_id AS client_id"
+	"u.email AS email, r.name AS role_name, rb.created_at AS granted_at, psa.id AS service_account_id, psa.keycloak_client_id AS client_id, " +
+	"psa.subject AS service_account_subject"
 
 // canViewServiceAccountColumn computes, in the list query itself, whether the
 // viewer may read the row's PlatformServiceAccount: a platform:admin, an owner

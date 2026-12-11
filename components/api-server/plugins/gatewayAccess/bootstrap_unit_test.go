@@ -398,6 +398,10 @@ func (f *fakeUserDirectory) Get(_ context.Context, userID string) (*users.User, 
 	return &users.User{Meta: api.Meta{ID: userID}, Username: "target"}, nil
 }
 
+func (f *fakeUserDirectory) GetByUsername(_ context.Context, username string) (*users.User, *trexerrors.ServiceError) {
+	return &users.User{Meta: api.Meta{ID: "target"}, Username: username}, nil
+}
+
 func (f *fakeUserDirectory) UpsertByUsername(_ context.Context, username string, _, _ *string) (string, error) {
 	_ = username
 	return "target", nil

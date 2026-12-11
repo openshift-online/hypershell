@@ -152,6 +152,7 @@ type bindingService interface {
 
 type userDirectory interface {
 	Get(context.Context, string) (*users.User, *trexerrors.ServiceError)
+	GetByUsername(context.Context, string) (*users.User, *trexerrors.ServiceError)
 	UpsertByUsername(context.Context, string, *string, *string) (string, error)
 }
 
@@ -175,10 +176,34 @@ type Service interface {
 	LookupServiceAccount(ctx context.Context, gatewayID, callerUserID, clientID string) (ServiceAccountLookup, *APIError)
 }
 
+// DependencyDeadline is how long after an access facade request starts every
+// control-plane call of that request must end (GTW-ACC-17). It stays inside the
+// 10-second response bound, which stays inside the 15-second Envoy route
+// timeout of Kind and the 30-second OpenShift router timeout.
+const DependencyDeadline = 8 * time.Second
+
 var (
 	defaultWorkspaceBootstrapOverride defaultWorkspaceBootstrap.Service
 	gatewayLookupOverride             gatewayLookup
+	dependencyDeadline                = DependencyDeadline
 )
+
+// SetDependencyDeadlineForTest shortens the dependency deadline so tests of
+// GTW-ACC-17 do not wait 8 seconds. It returns a function that restores it.
+func SetDependencyDeadlineForTest(deadline time.Duration) func() {
+	previous := dependencyDeadline
+	dependencyDeadline = deadline
+	return func() { dependencyDeadline = previous }
+}
+
+// dependencyContext returns the context for the control-plane calls of one
+// access facade request: it ends at the request's dependency deadline
+// (GTW-ACC-17). A longer timeout of a client cannot extend it, because every
+// client timeout is derived from this context. Database calls keep the request
+// context, so the deadline never interrupts the request transaction.
+func dependencyContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, dependencyDeadline)
+}
 
 func SetDefaultWorkspaceBootstrapForTest(service defaultWorkspaceBootstrap.Service) {
 	defaultWorkspaceBootstrapOverride = service
@@ -280,14 +305,22 @@ func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts
 		return nil, WorkspaceSummary{}, 0, Capabilities{}, serverError("unable to list gateway access")
 	}
 	items := make([]GrantItem, 0, len(rows))
+	// The list query reads the subjects of all PlatformServiceAccount rows, so
+	// the list needs no lookup per account row (GTW-ACC-17).
+	accountSubjects := make(map[string]string)
 	for _, r := range rows {
 		item := grantItemFromRow(r)
 		item.Workspaces = []string{}
 		items = append(items, item)
+		if r.ServiceAccountID != nil && r.ServiceAccountSubject != nil {
+			accountSubjects[r.UserID] = *r.ServiceAccountSubject
+		}
 	}
 	summary := WorkspaceSummary{Names: []string{}, Visibility: defaultWorkspaceBootstrap.AvailableVisibility()}
 	if len(items) > 0 || opts.Workspace != "" {
-		visibility, aerr := s.enrichWorkspaceVisibility(ctx, gatewayID, items)
+		deps, cancel := dependencyContext(ctx)
+		visibility, aerr := s.enrichWorkspaceVisibility(ctx, deps, gatewayID, items, accountSubjects)
+		cancel()
 		if aerr != nil {
 			// Without a workspace filter the access rows are still correct, so
 			// show them and mark workspace data unavailable (GTW-BOOT-08.03).
@@ -338,6 +371,24 @@ type WorkspaceSummary struct {
 	Visibility defaultWorkspaceBootstrap.VisibilityStatus
 }
 
+// grantTarget is the resolved target of a grant. userID is empty for a person
+// whom HyperShell has not provisioned yet.
+type grantTarget struct {
+	userID      string
+	username    string
+	email       string
+	name        string
+	subject     string
+	subjectType string
+	person      bool
+}
+
+// Grant gives a user or a PlatformServiceAccount a tier on the gateway
+// (GTW-ACC-04). Its control-plane calls (realm validation and AddMember) run
+// before it takes the gateway's access lock or writes anything, and end at the
+// dependency deadline, so a slow control plane never makes another request
+// wait (GTW-ACC-17). Under the lock it reads the target's tier again and
+// applies GTW-ACC-08 and GTW-ACC-07 before it writes the RoleBinding.
 func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError) {
 	if tierToRoleName(input.Role) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
@@ -349,44 +400,54 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	if serviceAccountID == "" && strings.TrimSpace(input.Username) == "" {
 		return GrantItem{}, validationProblem("username or service_account_id is required")
 	}
-	if _, aerr := s.authorizeManage(ctx, callerUserID, gatewayID, input.Role, ""); aerr != nil {
+	callerTier, _, aerr := s.callerAccess(ctx, callerUserID, gatewayID)
+	if aerr != nil {
 		return GrantItem{}, aerr
 	}
+	if aerr := checkManage(callerTier, input.Role, ""); aerr != nil {
+		return GrantItem{}, aerr
+	}
+	deps, cancel := dependencyContext(ctx)
+	defer cancel()
 
-	var targetUserID, subject string
-	subjectType := defaultWorkspaceBootstrap.SubjectTypeUser
-	if serviceAccountID != "" {
-		// The account user already exists, and Keycloak holds its identity, so
-		// the realm directory is not asked (PLAT-PSA-09).
-		identity, aerr := resolvePlatformAccount(ctx, serviceAccountID)
-		if aerr != nil {
+	target, aerr := s.resolveGrantTarget(ctx, deps, serviceAccountID, input.Username)
+	if aerr != nil {
+		return GrantItem{}, aerr
+	}
+	// Read the target's tier without the lock and apply the same rules as
+	// under the lock, so AddMember runs only for a grant that will be written
+	// unless a concurrent change happens (GTW-ACC-17).
+	current := ""
+	if target.userID != "" {
+		if current, aerr = s.userTier(ctx, target.userID, gatewayID); aerr != nil {
 			return GrantItem{}, aerr
 		}
-		targetUserID, subject = identity.UserID, identity.Subject
-		subjectType = defaultWorkspaceBootstrap.SubjectTypeServiceAccount
-	} else {
-		// Resolve the identity against the Keycloak realm before any write (GTW-ACC-04).
-		// Unknown -> 404, no pre-provision and no binding.
-		dirUser, found, derr := s.directory.Resolve(ctx, input.Username)
-		if derr != nil {
-			if errors.Is(derr, ErrDirectoryUnavailable) {
-				return GrantItem{}, serviceUnavailable("the identity directory is not available")
-			}
-			return GrantItem{}, serviceUnavailable("directory lookup failed")
+		if aerr := checkManage(callerTier, input.Role, current); aerr != nil {
+			return GrantItem{}, aerr
 		}
-		if !found {
-			return GrantItem{}, notFound(fmt.Sprintf("user %q was not found in the identity directory and cannot be granted access", input.Username))
+		if aerr := s.guardLastOwner(ctx, gatewayID, target.userID, input.Role); aerr != nil {
+			return GrantItem{}, aerr
 		}
+	}
+	bootstrapped := false
+	if needsDefaultWorkspaceBootstrap(input.Role, current, input.SkipDefaultWorkspaceBootstrap) {
+		if aerr := s.bootstrapDefaultWorkspace(ctx, deps, gatewayID, target.subject, target.subjectType); aerr != nil {
+			return GrantItem{}, aerr
+		}
+		bootstrapped = true
+	}
 
+	targetUserID := target.userID
+	if target.person {
 		// Pre-provision the HyperShell User from the directory record (upsert by
-		// username), so the binding references a real user_id and the control plane
-		// can resolve the Keycloak user by username.
+		// username) after the control-plane calls, so the binding references a
+		// real user_id and no row lock or profile lock waits on the control
+		// plane (GTW-ACC-04, GTW-ACC-17).
 		var uerr error
-		targetUserID, uerr = s.users.UpsertByUsername(ctx, strings.ToLower(dirUser.Username), optStr(dirUser.Email), optStr(dirUser.Name))
+		targetUserID, uerr = s.users.UpsertByUsername(ctx, target.username, optStr(target.email), optStr(target.name))
 		if uerr != nil {
 			return GrantItem{}, serverError("unable to provision user record")
 		}
-		subject = dirUser.Subject
 	}
 
 	release, aerr := s.lock(ctx, gatewayID)
@@ -398,7 +459,7 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	// A grant that converges an existing owner is a change, not a fresh grant
 	// (GTW-ACC-10): re-run owner-tier gating under the lock now that the target's
 	// current tier is known, so an admin cannot demote or alter an owner (GTW-ACC-08).
-	current, aerr := s.userTier(ctx, targetUserID, gatewayID)
+	current, aerr = s.userTier(ctx, targetUserID, gatewayID)
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
@@ -412,10 +473,8 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, input.Role); aerr != nil {
 		return GrantItem{}, aerr
 	}
-	if input.Role == TierUser && current != TierUser && !input.SkipDefaultWorkspaceBootstrap {
-		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, subject, subjectType); aerr != nil {
-			return GrantItem{}, aerr
-		}
+	if !bootstrapped && needsDefaultWorkspaceBootstrap(input.Role, current, input.SkipDefaultWorkspaceBootstrap) {
+		return GrantItem{}, accessChangedConcurrently()
 	}
 	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(input.Role)); serr != nil {
 		return GrantItem{}, fromServiceError(serr)
@@ -423,17 +482,103 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	return s.grantItem(ctx, gatewayID, targetUserID, viewer)
 }
 
+// resolveGrantTarget finds the user or PlatformServiceAccount that a grant
+// names, without a database write. The realm validation of a person is a
+// control-plane call and uses deps (GTW-ACC-04, GTW-ACC-17).
+func (s *service) resolveGrantTarget(ctx, deps context.Context, serviceAccountID, username string) (grantTarget, *APIError) {
+	if serviceAccountID != "" {
+		// The account user already exists, and Keycloak holds its identity, so
+		// the realm directory is not asked (PLAT-PSA-09).
+		identity, aerr := resolvePlatformAccount(ctx, serviceAccountID)
+		if aerr != nil {
+			return grantTarget{}, aerr
+		}
+		return grantTarget{
+			userID: identity.UserID, subject: identity.Subject,
+			subjectType: defaultWorkspaceBootstrap.SubjectTypeServiceAccount,
+		}, nil
+	}
+	// Resolve the identity against the Keycloak realm before any write (GTW-ACC-04).
+	// Unknown -> 404, no pre-provision and no binding.
+	dirUser, found, derr := s.directory.Resolve(deps, username)
+	if derr != nil {
+		if errors.Is(derr, ErrDirectoryUnavailable) {
+			return grantTarget{}, serviceUnavailable("the identity directory is not available")
+		}
+		return grantTarget{}, serviceUnavailable("directory lookup failed")
+	}
+	if !found {
+		return grantTarget{}, notFound(fmt.Sprintf("user %q was not found in the identity directory and cannot be granted access", username))
+	}
+	target := grantTarget{
+		username: strings.ToLower(dirUser.Username), email: dirUser.Email, name: dirUser.Name,
+		subject: dirUser.Subject, subjectType: defaultWorkspaceBootstrap.SubjectTypeUser, person: true,
+	}
+	existing, svcErr := s.users.GetByUsername(ctx, target.username)
+	switch {
+	case svcErr == nil:
+		target.userID = existing.ID
+	case svcErr.Is404():
+	default:
+		return grantTarget{}, serverError("unable to resolve target user")
+	}
+	return target, nil
+}
+
+// needsDefaultWorkspaceBootstrap reports whether a change to newTier from
+// current must add the target to the default workspace first (GTW-BOOT-03).
+func needsDefaultWorkspaceBootstrap(newTier, current string, skip bool) bool {
+	return newTier == TierUser && current != TierUser && !skip
+}
+
+// accessChangedConcurrently is the answer when the tier read under the lock
+// needs an AddMember call that the request did not make (GTW-ACC-17).
+func accessChangedConcurrently() *APIError {
+	return conflictErr("the access of this user changed during the request; retry the request")
+}
+
+// ChangeRole changes a user's tier in place (GTW-ACC-05). It follows the grant
+// rules of GTW-ACC-17: the subject resolution and AddMember of a change to the
+// user tier run before the lock and end at the dependency deadline; under the
+// lock the target's tier is read again and GTW-ACC-08 and GTW-ACC-07 apply.
 func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError) {
 	if tierToRoleName(tier) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
 	}
+	current, aerr := s.userTier(ctx, targetUserID, gatewayID)
+	if aerr != nil {
+		return GrantItem{}, aerr
+	}
+	if current == "" {
+		return GrantItem{}, notFound("user has no access to this gateway")
+	}
+	if _, aerr := s.authorizeManage(ctx, callerUserID, gatewayID, tier, current); aerr != nil {
+		return GrantItem{}, aerr
+	}
+	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, tier); aerr != nil {
+		return GrantItem{}, aerr
+	}
+	bootstrapped := false
+	if needsDefaultWorkspaceBootstrap(tier, current, false) {
+		deps, cancel := dependencyContext(ctx)
+		defer cancel()
+		subject, subjectType, aerr := s.subjectForUser(ctx, deps, targetUserID)
+		if aerr != nil {
+			return GrantItem{}, aerr
+		}
+		if aerr := s.bootstrapDefaultWorkspace(ctx, deps, gatewayID, subject, subjectType); aerr != nil {
+			return GrantItem{}, aerr
+		}
+		bootstrapped = true
+	}
+
 	release, aerr := s.lock(ctx, gatewayID)
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
 	defer release()
 
-	current, aerr := s.userTier(ctx, targetUserID, gatewayID)
+	current, aerr = s.userTier(ctx, targetUserID, gatewayID)
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
@@ -447,14 +592,8 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, tier); aerr != nil {
 		return GrantItem{}, aerr
 	}
-	if tier == TierUser && current != TierUser {
-		subject, subjectType, aerr := s.subjectForUser(ctx, targetUserID)
-		if aerr != nil {
-			return GrantItem{}, aerr
-		}
-		if aerr := s.bootstrapDefaultWorkspace(ctx, gatewayID, subject, subjectType); aerr != nil {
-			return GrantItem{}, aerr
-		}
+	if !bootstrapped && needsDefaultWorkspaceBootstrap(tier, current, false) {
+		return GrantItem{}, accessChangedConcurrently()
 	}
 	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(tier)); serr != nil {
 		return GrantItem{}, fromServiceError(serr)
@@ -498,7 +637,9 @@ func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, 
 	if tier != TierOwner && tier != TierAdmin {
 		return nil, forbidden("only gateway owners and admins can search the directory")
 	}
-	candidates, err := directory.Search(ctx, s.directory, query)
+	deps, cancel := dependencyContext(ctx)
+	defer cancel()
+	candidates, err := directory.Search(deps, s.directory, query)
 	if err != nil {
 		if errors.Is(err, directory.ErrUnavailable) {
 			return nil, serviceUnavailable("the identity directory is not available")
@@ -572,7 +713,8 @@ func resolvePlatformAccount(ctx context.Context, serviceAccountID string) (rbac.
 // subjectForUser returns the OIDC subject of a grant target and whether it is
 // a user or a service account. The realm directory holds no service accounts,
 // so an account user is resolved from its PlatformServiceAccount.
-func (s *service) subjectForUser(ctx context.Context, userID string) (string, string, *APIError) {
+// The directory resolution is a control-plane call and uses deps (GTW-ACC-17).
+func (s *service) subjectForUser(ctx, deps context.Context, userID string) (string, string, *APIError) {
 	user, svcErr := s.users.Get(ctx, userID)
 	if svcErr != nil {
 		return "", "", serverError("unable to resolve target user")
@@ -588,14 +730,17 @@ func (s *service) subjectForUser(ctx context.Context, userID string) (string, st
 		}
 		return identity.Subject, defaultWorkspaceBootstrap.SubjectTypeServiceAccount, nil
 	}
-	dirUser, found, err := s.directory.Resolve(ctx, user.Username)
+	dirUser, found, err := s.directory.Resolve(deps, user.Username)
 	if err != nil || !found || dirUser.Subject == "" {
 		return "", "", serviceUnavailable("unable to resolve the target user's OIDC subject")
 	}
 	return dirUser.Subject, defaultWorkspaceBootstrap.SubjectTypeUser, nil
 }
 
-func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subject, subjectType string) *APIError {
+// bootstrapDefaultWorkspace adds the subject to the gateway's default
+// workspace. The AddMember call uses deps, so it ends at the dependency
+// deadline (GTW-ACC-17, GTW-BOOT-10). Database reads use ctx.
+func (s *service) bootstrapDefaultWorkspace(ctx, deps context.Context, gatewayID, subject, subjectType string) *APIError {
 	if s.bootstrap == nil || s.gateways == nil {
 		return serviceUnavailable("default-workspace bootstrap is unavailable")
 	}
@@ -621,7 +766,7 @@ func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subj
 	if gateway.RouteAddress != nil {
 		endpoint = gatewayEndpoint(*gateway.RouteAddress)
 	}
-	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
+	problem := s.bootstrap.Bootstrap(deps, defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
 		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
 		SubjectType: subjectType, Role: "user",
@@ -629,7 +774,13 @@ func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gatewayID, subj
 	return fromBootstrapProblem(problem)
 }
 
-func (s *service) enrichWorkspaceVisibility(ctx context.Context, gatewayID string, items []GrantItem) (defaultWorkspaceBootstrap.WorkspaceVisibility, *APIError) {
+// enrichWorkspaceVisibility fills the workspaces of the user-tier rows. It
+// makes at most one directory subject resolution, for all people together, and
+// one workspace-visibility lookup, both ended by deps at the dependency
+// deadline. accountSubjects maps the user ID of each PlatformServiceAccount row
+// to its stored subject, read by the list query itself (GTW-ACC-17). Database
+// reads use ctx.
+func (s *service) enrichWorkspaceVisibility(ctx, deps context.Context, gatewayID string, items []GrantItem, accountSubjects map[string]string) (defaultWorkspaceBootstrap.WorkspaceVisibility, *APIError) {
 	if s.bootstrap == nil || s.gateways == nil {
 		return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("workspace visibility is unavailable")
 	}
@@ -663,23 +814,19 @@ func (s *service) enrichWorkspaceVisibility(ctx context.Context, gatewayID strin
 			continue
 		}
 		// A service account is not in the user directory; its subject is
-		// stored with the account (PLAT-PSA-10).
+		// stored with the account (PLAT-PSA-10) and read by the list query.
 		if items[index].ServiceAccountID != nil {
-			accounts := rbac.PlatformAccounts()
-			if accounts == nil {
+			subject := accountSubjects[items[index].UserID]
+			if subject == "" {
 				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
 			}
-			identity, found, err := accounts.ByAccountID(ctx, *items[index].ServiceAccountID)
-			if err != nil || !found || identity.Subject == "" {
-				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
-			}
-			subjectsByUsername[strings.ToLower(items[index].Username)] = identity.Subject
+			subjectsByUsername[strings.ToLower(items[index].Username)] = subject
 			continue
 		}
 		usernames = append(usernames, items[index].Username)
 	}
 	if len(usernames) > 0 {
-		users, err := s.directory.ResolveMany(ctx, usernames)
+		users, err := s.directory.ResolveMany(deps, usernames)
 		if err != nil {
 			return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
 		}
@@ -695,7 +842,7 @@ func (s *service) enrichWorkspaceVisibility(ctx context.Context, gatewayID strin
 		}
 	}
 
-	visibility, problem := s.bootstrap.ListWorkspaceVisibility(ctx, defaultWorkspaceBootstrap.Input{
+	visibility, problem := s.bootstrap.ListWorkspaceVisibility(deps, defaultWorkspaceBootstrap.Input{
 		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
 		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID,
 	})
@@ -780,13 +927,21 @@ func (s *service) authorizeManage(ctx context.Context, callerUserID, gatewayID, 
 	if aerr != nil {
 		return accessViewer{}, aerr
 	}
-	if caller != TierOwner && caller != TierAdmin {
-		return accessViewer{}, forbidden("only gateway owners and admins can manage access")
-	}
-	if (newTier == TierOwner || currentTier == TierOwner) && caller != TierOwner {
-		return accessViewer{}, forbidden("only gateway owners can assign, change, or revoke the owner role")
+	if aerr := checkManage(caller, newTier, currentTier); aerr != nil {
+		return accessViewer{}, aerr
 	}
 	return viewer, nil
+}
+
+// checkManage applies GTW-ACC-08 to a caller whose effective tier is known.
+func checkManage(caller, newTier, currentTier string) *APIError {
+	if caller != TierOwner && caller != TierAdmin {
+		return forbidden("only gateway owners and admins can manage access")
+	}
+	if (newTier == TierOwner || currentTier == TierOwner) && caller != TierOwner {
+		return forbidden("only gateway owners can assign, change, or revoke the owner role")
+	}
+	return nil
 }
 
 // guardLastOwner rejects an operation (demote or revoke) that would remove the

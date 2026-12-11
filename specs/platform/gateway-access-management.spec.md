@@ -676,16 +676,19 @@ The access facade endpoints (GTW-ACC-03, GTW-ACC-04, GTW-ACC-05, GTW-ACC-06, GTW
 | List with `workspace` | Either call | A retryable `503` (GTW-BOOT-08.04) |
 | Grant of the `user` tier | `AddMember` | `503` with `code` `default_workspace_bootstrap_failed` and the timeout message. No RoleBinding is written (GTW-BOOT-10) |
 | Grant to a directory identity | Realm validation of the target | `503` with `code` `service-unavailable`. No `User` record is pre-provisioned and no RoleBinding is written |
+| Role change to the `user` tier | Directory subject resolution of the target | `503` with `code` `service-unavailable`. The RoleBinding does not change |
+| Role change to the `user` tier | `AddMember` | `503` with `code` `default_workspace_bootstrap_failed` and the timeout message. The RoleBinding does not change (GTW-BOOT-10) |
 | Directory search | Directory projection read | `503` with `code` `service-unavailable` |
 
 When the deadline ends an `AddMember` call, the gateway MAY still have added the member. The grant still writes no RoleBinding. A retry of the grant is safe, because an existing member counts as a successful bootstrap (GTW-BOOT-03.03).
 
-**Independent requests.** A request SHALL NOT make another request wait for its control-plane calls. While a request waits for a control-plane call, it SHALL NOT hold the gateway's access-management lock or any database lock that another access facade request, or another request of the same caller, needs. A grant SHALL still run `AddMember` before it writes the RoleBinding (GTW-BOOT-10). It SHALL apply the owner-tier rule (GTW-ACC-08) and last-owner protection (GTW-ACC-07) to the target's tier as it reads that tier under the lock.
+**Independent requests.** A request SHALL NOT make another request wait for its control-plane calls. While a request waits for a control-plane call, it SHALL NOT hold the gateway's access-management lock or any database lock that another access facade request, or another request of the same caller, needs. A grant SHALL still run `AddMember` before it writes the RoleBinding (GTW-BOOT-10). It SHALL apply the owner-tier rule (GTW-ACC-08) and last-owner protection (GTW-ACC-07) to the target's tier as it reads that tier under the lock. Before its control-plane calls, a grant SHALL apply the same rules to the target's tier as it reads that tier without the lock, so that a member is added without a RoleBinding only when a concurrent change happens. A role change to the `user` tier (GTW-ACC-05) SHALL follow the same rules: it SHALL make its control-plane calls without the lock, then take the lock, read the target's tier again, and apply GTW-ACC-08 and GTW-ACC-07 before it changes the role of the RoleBinding in place. When the tier that a grant or role change reads under the lock needs an `AddMember` call that the request did not make, the request SHALL answer `409` and write nothing, and the caller can retry it.
 
 **Dependency calls.** The number of dependency calls of a request SHALL NOT grow with the number of grants on the gateway, and SHALL NOT depend on the caller type:
 
 - A list SHALL make at most one directory subject resolution, for all `user` rows of people together, and at most one workspace-visibility lookup. It SHALL read the subjects of all PlatformServiceAccount rows in one database query.
 - A grant SHALL make at most one realm validation and at most one `AddMember` call.
+- A role change SHALL make at most one directory subject resolution and at most one `AddMember` call.
 - The number of database statements of a list SHALL NOT grow with the number of grants on the gateway.
 
 **Verification:** Test. API server integration tests SHALL use a control-plane fake that blocks each call until the call's context ends, a recording fake that counts control-plane calls, and a counter of database statements per request. They SHALL run each scenario below with a PlatformServiceAccount caller and with a person.
@@ -728,6 +731,18 @@ When the deadline ends an `AddMember` call, the gateway MAY still have added the
 - WHEN a caller lists access on gw-1 and on gw-2
 - THEN each list SHALL make one directory subject resolution and one workspace-visibility lookup
 - AND both lists SHALL make the same number of database statements
+
+#### Scenario: GTW-ACC-17.06 -- Role change answers when AddMember does not
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND user B has the `admin` tier on gw-1
+- AND the control plane does not answer `AddMember` for gw-1
+- WHEN an owner of gw-1 changes the role of user B to `user`
+- THEN the API SHALL answer `503` with `code` `default_workspace_bootstrap_failed` within 10 seconds
+- AND user B SHALL still have the `admin` tier on gw-1
+- AND another caller who lists access on gw-1 while the role change waits SHALL get an answer without waiting for that `AddMember` call
+
+Source: GTW-BOOT-10 (the bootstrap runs before the role binding is written), the grant rows and the ordering rule of this requirement, and the role change of GTW-ACC-05. The spec review of #1381 resolved this gap.
 
 ---
 

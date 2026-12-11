@@ -96,13 +96,14 @@ func TestGrantByServiceAccountIDRefusals(t *testing.T) {
 }
 
 // The realm directory holds no service accounts, so the list takes the account
-// subject from the account record.
+// subject from the account record, which the list query reads (GTW-ACC-17).
 func TestListResolvesWorkspacesOfServiceAccountGrant(t *testing.T) {
 	registerAccounts(t, oneAccount(true))
 	deps := newBootstrapTestDeps()
 	accountID := "account-1"
+	accountSubject := "account-subject"
 	deps.dao.rows = []accessRow{
-		{UserID: "account-user", Username: "service-account-hs-psa-1", RoleName: roles.RoleGatewayViewer, ServiceAccountID: &accountID},
+		{UserID: "account-user", Username: "service-account-hs-psa-1", RoleName: roles.RoleGatewayViewer, ServiceAccountID: &accountID, ServiceAccountSubject: &accountSubject},
 		{UserID: "target", Username: "target", RoleName: roles.RoleGatewayViewer},
 	}
 	deps.bootstrap.memberships = []defaultWorkspaceBootstrap.WorkspaceMembership{
