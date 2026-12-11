@@ -308,6 +308,12 @@ func setPullRequest(current, next *Repository, o *Observation, d decision, insta
 	if !o.PullRequestsRead {
 		// The detection did not complete, for example because of a forge
 		// rate limit: keep the stored pull request and ignore the candidates.
+		// A title or author without a number (left by an older API server
+		// that cleared only the number) is not a pull request: clear it.
+		if current.PullRequestNumber == nil {
+			clearPullRequest()
+			return
+		}
 		next.PullRequestNumber = current.PullRequestNumber
 		next.PullRequestTitle = current.PullRequestTitle
 		next.PullRequestAuthor = current.PullRequestAuthor

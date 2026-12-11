@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -107,23 +107,28 @@ beforeEach(() => {
   });
 });
 
+function renderRoute(initialEntry: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const router = createMemoryRouter(
+    [{ element: <RepositoriesRoute />, path: "/repositories" }],
+    { initialEntries: [initialEntry] },
+  );
+  render(
+    <IntlProvider locale="en" messages={englishMessages}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </IntlProvider>,
+  );
+  return router;
+}
+
 describe("repository registrations with 500 registrations", () => {
   // Verifies: WEB-REPO-11.01, UIS-PERF-02.01
   it("cold-loads one bounded page", async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    const router = createMemoryRouter(
-      [{ element: <RepositoriesRoute />, path: "/repositories" }],
-      { initialEntries: ["/repositories"] },
-    );
-    render(
-      <IntlProvider locale="en" messages={englishMessages}>
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </IntlProvider>,
-    );
+    renderRoute("/repositories");
 
     expect(
       await screen.findByRole("link", { name: "service-500" }),
@@ -134,5 +139,24 @@ describe("repository registrations with 500 registrations", () => {
     expect(request?.rows).toBeLessThanOrEqual(20);
     expect(request?.path.length).toBeLessThan(2048);
     expect(request?.path).not.toContain("challenge");
+  });
+
+  // Verifies: WEB-REPO-02, WEB-REPO-02.01
+  it("replaces invalid URL state with the defaults", async () => {
+    const router = renderRoute(
+      "/repositories?state=Approved&size=7&sort=challenge",
+    );
+
+    expect(
+      await screen.findByRole("link", { name: "service-500" }),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(router.state.location.search).toBe("");
+    });
+    expect(requests).toHaveLength(1);
+    const url = new URL(requests[0]?.path ?? "", "https://console.example");
+    expect(url.searchParams.get("size")).toBe("20");
+    expect(url.searchParams.get("orderBy")).toBe("created_at desc");
+    expect(url.searchParams.get("search")).toBeNull();
   });
 });

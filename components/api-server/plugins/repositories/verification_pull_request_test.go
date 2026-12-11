@@ -269,6 +269,25 @@ func TestVerificationPullRequestNeedsForgeFullName(t *testing.T) {
 	if p, ok := pullRequestOf(r, view{}); !ok || p.url != "https://github.com/acme/app/pull/42" {
 		t.Fatalf("pull request = %+v, want the url https://github.com/acme/app/pull/42", p)
 	}
+	r.ForgeFullName = "Acme-Org/my_app.v2"
+	if p, ok := pullRequestOf(r, view{}); !ok || p.url != "https://github.com/Acme-Org/my_app.v2/pull/42" {
+		t.Fatalf("pull request = %+v, want the url https://github.com/Acme-Org/my_app.v2/pull/42", p)
+	}
+}
+
+// A forge_full_name that could leave the repository path is never put into
+// a pull request link.
+func TestVerificationPullRequestLinkNeedsOwnerAndName(t *testing.T) {
+	n := int64(42)
+	for _, name := range []string{
+		"acme/..", "acme/.", "acme/app/../../evil/repo", "acme/app?x=1", "acme/app#frag",
+		"acme/app%2F..", `acme\app`, "acme/app x", "/app", "acme/", "acme",
+	} {
+		r := &Repository{VerificationState: repoverify.StatePending, PullRequestNumber: &n, ForgeFullName: name}
+		if p, ok := pullRequestOf(r, view{}); ok {
+			t.Errorf("forge_full_name %q gives the pull request link %q, want none", name, p.url)
+		}
+	}
 }
 
 // A report that breaks the candidate limits is InvalidArgument, writes
@@ -448,5 +467,25 @@ func TestRegistrationGuidanceGoldenFileContentVerifies(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("no golden case has file guidance")
+	}
+}
+
+// A report whose detection did not complete keeps the stored pull request,
+// but a title or author without a number (left by an older API server that
+// cleared only the number during a rolling update) is cleared.
+func TestSetPullRequestKeepNeedsNumber(t *testing.T) {
+	title, author := "Register", "octo-dev"
+	current := &Repository{PullRequestTitle: &title, PullRequestAuthor: &author}
+	next := &Repository{PullRequestTitle: &title, PullRequestAuthor: &author}
+	setPullRequest(current, next, &Observation{Result: ResultFound}, decision{}, vfInstance)
+	if next.PullRequestNumber != nil || next.PullRequestTitle != nil || next.PullRequestAuthor != nil {
+		t.Fatal("kept a pull request title or author without a number")
+	}
+	number := int64(42)
+	current.PullRequestNumber = &number
+	next = &Repository{}
+	setPullRequest(current, next, &Observation{Result: ResultFound}, decision{}, vfInstance)
+	if next.PullRequestNumber == nil || *next.PullRequestNumber != 42 || next.PullRequestTitle == nil || *next.PullRequestTitle != title {
+		t.Fatal("did not keep the stored pull request when pull_requests_read is false")
 	}
 }

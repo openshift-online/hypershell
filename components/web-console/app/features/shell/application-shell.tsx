@@ -62,6 +62,7 @@ import {
 import { repositoryRegistrationMessages } from "../repository-registrations/repository-registration-messages";
 import { repositoryRegistrationQueryKeys } from "../repository-registrations/repository-registration-query-keys";
 import { useRepositoryRegistrationAccess } from "../repository-registrations/use-repository-registration-access";
+import { repositoryRegistrationDetailStaleMilliseconds } from "../repository-registrations/use-repository-registrations";
 import { TerminalProvider } from "../terminal/terminal-context";
 import { TerminalDrawer } from "../terminal/terminal-drawer";
 import { TerminalTrigger } from "../terminal/terminal-trigger";
@@ -187,6 +188,9 @@ export function ApplicationShell() {
       ),
     queryKey: repositoryRegistrationQueryKeys.detail(repositoryId ?? ""),
     retry: retryRepositoryRegistrationQuery,
+    // The detail page's stale time, so the shared query does not refetch
+    // more often than the page allows (WEB-REPO-08).
+    staleTime: repositoryRegistrationDetailStaleMilliseconds,
   });
 
   const skipToContent = (

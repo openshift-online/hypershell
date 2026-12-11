@@ -2079,7 +2079,10 @@ no URL from the pull request. When it presents the `Repository`, it SHALL build 
 as `https://github.com/<forge_full_name>/pull/<number>` from the stored
 `forge_full_name`, which the control plane read by `forge_repository_id`; after a
 rename, a kept pull request thus shows the current name. When `forge_full_name` is
-empty, the API server SHALL present `pull_request` as `null`. `title` and `author` are text that the author of the pull
+empty, or is not `<owner>/<name>` made of the characters that GitHub allows (ASCII
+letters, digits, and `-` in the owner; also `.` and `_` in the name, which is not `.` or
+`..`), the API server SHALL present `pull_request` as `null`, so that no value can
+lead the link out of the repository path. `title` and `author` are text that the author of the pull
 request chose: every client SHALL show them as plain text and never as markup, a link,
 or terminal control sequences (PLAT-DATA-45, "Pull request").
 

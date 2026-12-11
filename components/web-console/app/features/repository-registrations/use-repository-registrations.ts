@@ -191,7 +191,12 @@ export function useVerifyNow(
           setMessage("closed");
           break;
         case "unavailable":
-          setMessage(typed.statusCode === 503 ? "unavailable" : "failed");
+          if (typed.statusCode !== 503) {
+            // Any other failure: the button is available again for a retry.
+            setMessage("failed");
+            return;
+          }
+          setMessage("unavailable");
           break;
         case "denied":
           setMessage("denied");

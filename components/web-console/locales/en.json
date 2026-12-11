@@ -7359,10 +7359,6 @@
     "defaultMessage": "Copy the file content",
     "description": "Accessible name of the file content copy action."
   },
-  "app.repositories.guidance.currentUrlLink": {
-    "defaultMessage": "Current repository URL",
-    "description": "Label of the current URL link for RepositoryUrlNotCanonical."
-  },
   "app.repositories.guidance.disabledText": {
     "defaultMessage": "Verification is disabled on this instance.",
     "description": "Guidance text of the Disabled kind."
@@ -7783,20 +7779,16 @@
     "defaultMessage": "Without a request, verification can take up to one hour after the file is committed.",
     "description": "Note next to Verify now."
   },
-  "app.repositories.verify.messageTitle": {
-    "defaultMessage": "Verification request",
-    "description": "Title of the inline message after a verification request."
-  },
   "app.repositories.verify.unavailable": {
     "defaultMessage": "Verification is disabled on this instance.",
     "description": "Message after a 503 response."
   },
   "app.repositories.verify.wait": {
-    "defaultMessage": "Next check possible in {seconds} s",
+    "defaultMessage": "Next check possible in {seconds, plural, one {# second} other {# seconds}}",
     "description": "Countdown while Verify now is disabled."
   },
   "app.repositories.verify.waitStarted": {
-    "defaultMessage": "The next check is possible in {seconds} seconds.",
+    "defaultMessage": "The next check is possible in {seconds, plural, one {# second} other {# seconds}}.",
     "description": "Live announcement when the wait starts."
   },
   "app.session.loading.ariaLabel": {

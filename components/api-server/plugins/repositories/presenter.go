@@ -1,7 +1,9 @@
 package repositories
 
 import (
+	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
@@ -73,12 +75,30 @@ type shownPullRequest struct {
 	author string
 }
 
+// forgeFullNamePattern is a GitHub repository full name, <owner>/<name>: the
+// characters that GitHub allows in an owner and a repository name. The
+// pull request URL is built from it, so a value that could leave the
+// repository path (a "." or ".." segment, a third segment, "?", "#", "%",
+// a backslash, or white space) is never put into a link.
+var forgeFullNamePattern = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
+
+// linkableForgeFullName reports whether name is a GitHub full name that a
+// pull request URL can be built from.
+func linkableForgeFullName(name string) bool {
+	if !forgeFullNamePattern.MatchString(name) {
+		return false
+	}
+	repo := name[strings.IndexByte(name, '/')+1:]
+	return repo != "." && repo != ".."
+}
+
 // pullRequestOf returns the pull request that a representation of r shows
 // (PLAT-DATA-38, PLAT-DATA-40 "Pull request"): none in the state Verified,
-// none without a stored number, and none without forge_full_name, from which
-// the URL is built at read time so that a rename shows the current name.
+// none without a stored number, and none without a forge_full_name of the
+// form <owner>/<name>, from which the URL is built at read time so that a
+// rename shows the current name.
 func pullRequestOf(r *Repository, v view) (shownPullRequest, bool) {
-	if r.PullRequestNumber == nil || r.ForgeFullName == "" || v.stateOf(r) == repoverify.StateVerified {
+	if r.PullRequestNumber == nil || !linkableForgeFullName(r.ForgeFullName) || v.stateOf(r) == repoverify.StateVerified {
 		return shownPullRequest{}, false
 	}
 	out := shownPullRequest{

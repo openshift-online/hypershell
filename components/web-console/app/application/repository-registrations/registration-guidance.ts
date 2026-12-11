@@ -186,16 +186,16 @@ export function buildRegistrationGuidance(
   if (challenge === undefined || challenge === "") {
     return guidanceWithoutFile("hidden");
   }
-  const owners = registrationEntryOwners(repository, username);
-  if (owners.length === 0) {
-    return guidanceWithoutFile("hidden");
-  }
   if (
     repository.forgeRepositoryId === "" ||
     repository.forgeFullName === "" ||
     repository.forgeDefaultBranch === ""
   ) {
     return guidanceWithoutFile("not_read_yet");
+  }
+  const owners = registrationEntryOwners(repository, username);
+  if (owners.length === 0) {
+    return guidanceWithoutFile("hidden");
   }
 
   const entry =

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
+import { expect, within } from "storybook/test";
 
 import type { BrowserSession } from "../../adapters/session/session-adapter";
 import {
@@ -109,14 +110,25 @@ function ListPreview({
 const meta = {
   component: ListPreview,
   parameters: { layout: "fullscreen" },
-  title: "Production/Repositories/Repository registrations",
+  title: "Production/Repositories/List",
 } satisfies Meta<typeof ListPreview>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = { args: { list: "loaded" } };
+export const Default: Story = {
+  args: { list: "loaded" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = await canvas.findByRole("grid", {
+      name: "Repository registrations",
+    });
+    await expect(
+      within(table).getByRole("link", { name: "service-001" }),
+    ).toBeVisible();
+  },
+};
 
 export const Empty: Story = { args: { list: "empty" } };
 
@@ -129,6 +141,12 @@ export const FilteredEmpty: Story = {
     list: "loaded",
   },
   name: "Filtered empty",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", { name: "No registration matches" }),
+    ).toBeVisible();
+  },
 };
 
 export const Loading: Story = { args: { list: "loading" } };
@@ -141,4 +159,13 @@ export const LoadError: Story = {
 export const NoAccess: Story = {
   args: { list: "loaded", noAccess: true },
   name: "No access",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("heading", {
+        name: "You do not have access to repository registrations",
+      }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("grid")).toBeNull();
+  },
 };

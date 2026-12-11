@@ -91,7 +91,7 @@ function DetailPreview(scenario: Scenario) {
 const meta = {
   component: DetailPreview,
   parameters: { layout: "fullscreen" },
-  title: "Production/Repositories/Repository registration detail",
+  title: "Production/Repositories/Detail",
 } satisfies Meta<typeof DetailPreview>;
 
 export default meta;
@@ -140,6 +140,7 @@ export const InvalidFile: Story = {
       verificationState: "Unverified",
     },
   },
+  name: "Invalid file",
 };
 
 export const NoValidOwner: Story = {
@@ -150,6 +151,7 @@ export const NoValidOwner: Story = {
       verificationState: "Unverified",
     },
   },
+  name: "No valid owner",
 };
 
 export const PullRequestOpen: Story = {
@@ -164,6 +166,7 @@ export const PullRequestOpen: Story = {
       },
     },
   },
+  name: "Pull request open",
 };
 
 export const Hidden: Story = {
@@ -182,6 +185,7 @@ export const NotReadYet: Story = {
       forgeRepositoryId: "",
     },
   },
+  name: "Not read yet",
 };
 
 export const RepositoryProblem: Story = {
@@ -193,6 +197,7 @@ export const RepositoryProblem: Story = {
       verificationState: "Unverified",
     },
   },
+  name: "Repository problem",
 };
 
 export const Disabled: Story = {
@@ -215,6 +220,7 @@ export const Verified: Story = {
 
 export const VerificationRequested: Story = {
   args: { repository: base, verify: "accepted" },
+  name: "Verification requested",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -225,6 +231,7 @@ export const VerificationRequested: Story = {
 
 export const RateLimited: Story = {
   args: { repository: base, verify: "rate-limited" },
+  name: "Rate limited",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -239,4 +246,5 @@ export const Loading: Story = {
 
 export const NotFound: Story = {
   args: { notFound: true },
+  name: "Not found",
 };

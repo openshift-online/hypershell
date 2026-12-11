@@ -173,11 +173,13 @@ func Build(repo Repository, username string) Guidance {
 		return Guidance{Kind: KindHidden}
 	}
 	owners := entryOwners(repo, username)
-	if len(owners) == 0 {
-		return Guidance{Kind: KindHidden, NoUsername: true}
-	}
+	// Not read yet has no entry, so it does not need the username of the
+	// signed-in user; only the file guidance below does (CLI-RVER-01).
 	if repo.ForgeRepositoryID == "" || repo.ForgeFullName == "" || repo.ForgeDefaultBranch == "" {
 		return Guidance{Kind: KindNotReadYet, Owners: owners}
+	}
+	if len(owners) == 0 {
+		return Guidance{Kind: KindHidden, NoUsername: true}
 	}
 	kind := KindAddFile
 	switch repo.VerificationReason {

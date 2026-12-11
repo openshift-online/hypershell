@@ -40,7 +40,11 @@ import {
   RepositoryRegistrationGuidance,
 } from "./repository-registration-guidance";
 import { repositoryRegistrationMessages as messages } from "./repository-registration-messages";
-import { RepositoryVerificationState } from "./repository-registration-status";
+import {
+  repositoryVerificationReasonExplanation,
+  repositoryVerificationReasonLabel,
+  RepositoryVerificationState,
+} from "./repository-registration-status";
 import { RepositoryVerifyNow } from "./repository-registration-verify-now";
 import { RepositoryRegistrationAccessDenied } from "./require-repository-registration-access";
 import { useRepositoryRegistrationAccess } from "./use-repository-registration-access";
@@ -260,7 +264,7 @@ export function RepositoryRegistrationDetails({
           ) : (
             <List isPlain>
               {repository.owners.map((owner, index) => (
-                <ListItem key={`${owner}-${index}`}>{owner}</ListItem>
+                <ListItem key={`${owner}-${String(index)}`}>{owner}</ListItem>
               ))}
             </List>
           )}
@@ -332,6 +336,34 @@ export function RepositoryRegistrationDetails({
   );
 }
 
+/**
+ * The reason as a short label and a one-sentence explanation (WEB-REPO-05).
+ * Not shown for Closed, whose alert says everything, nor for Verified, whose
+ * guidance text says the same (WEB-REPO-06).
+ */
+export function RepositoryVerificationReason({
+  reason,
+}: Readonly<{ reason: string }>) {
+  const intl = useIntl();
+  return (
+    <DescriptionList isCompact isHorizontal>
+      <DescriptionListGroup>
+        <DescriptionListTerm>
+          {intl.formatMessage(messages.columnReason)}
+        </DescriptionListTerm>
+        <DescriptionListDescription>
+          <Content component="p">
+            {repositoryVerificationReasonLabel(intl, reason)}
+          </Content>
+          <Content component="small">
+            {repositoryVerificationReasonExplanation(intl, reason)}
+          </Content>
+        </DescriptionListDescription>
+      </DescriptionListGroup>
+    </DescriptionList>
+  );
+}
+
 function DetailHeader({
   isRefreshing,
   name,
@@ -360,9 +392,7 @@ function DetailHeader({
             gap={{ default: "gapMd" }}
           >
             <FlexItem>
-              <Title headingLevel="h1" size="2xl" tabIndex={-1}>
-                {name}
-              </Title>
+              <Title headingLevel="h1" size="2xl" tabIndex={-1}>{name}</Title>
             </FlexItem>
             <FlexItem>
               <RepositoryVerificationState state={state} />
@@ -403,6 +433,8 @@ function LoadedDetailPage({
     <RepositoryVerifyNow verify={verify} />
   ) : null;
   const pullRequest = repository.pullRequest;
+  const showsReason =
+    guidance.kind !== "closed" && guidance.kind !== "verified";
   return (
     <>
       <DetailHeader
@@ -422,6 +454,13 @@ function LoadedDetailPage({
               {intl.formatMessage(messages.verificationTitle)}
             </Title>
           </StackItem>
+          {showsReason ? (
+            <StackItem>
+              <RepositoryVerificationReason
+                reason={repository.verificationReason}
+              />
+            </StackItem>
+          ) : null}
           {pullRequest === undefined ? null : (
             <StackItem>
               <RepositoryPullRequestStatus pullRequest={pullRequest} />
@@ -508,7 +547,11 @@ export function RepositoryRegistrationDetailPage({
   const errorAlert = query.isError ? (
     <Alert
       actionLinks={
-        <AlertActionLink onClick={() => void query.refetch()}>
+        <AlertActionLink
+          onClick={() => {
+            void query.refetch();
+          }}
+        >
           {intl.formatMessage(messages.retry)}
         </AlertActionLink>
       }
@@ -536,9 +579,7 @@ export function RepositoryRegistrationDetailPage({
         onRefresh={() => query.refetch()}
         state=""
       />
-      <PageSection hasBodyWrapper={false} isFilled>
-        {errorAlert}
-      </PageSection>
+      <PageSection hasBodyWrapper={false} isFilled>{errorAlert}</PageSection>
     </>
   );
 }

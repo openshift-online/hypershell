@@ -63,7 +63,11 @@ const listRequest: RepositoryRegistrationListRequest = {
   sort: "created_at",
 };
 
-function json(status: number, body: unknown, headers = {}): Response {
+function json(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     headers: { "content-type": "application/json", ...headers },
     status,
@@ -216,6 +220,15 @@ describe("repository registration adapter", () => {
       state: "Superseded",
     });
     expect(`${base}?${query.toString()}`.length).toBeLessThan(2048);
+    // Each character of a three-byte UTF-8 search is nine URL characters.
+    const wide = repositoryListQuery({
+      ...listRequest,
+      page: 999999999,
+      search: "\u20ac".repeat(60),
+      size: 100,
+      state: "Superseded",
+    });
+    expect(`${base}?${wide.toString()}`.length).toBeLessThan(2048);
   });
 
   it("reads one registration and a page", async () => {
@@ -245,25 +258,58 @@ describe("repository registration adapter", () => {
     expect(request()).toEqual({ method: "POST", url: `${base}/r1/verify` });
   });
 
+  // Verifies: WEB-REPO-09.01
   it("maps 429 with Retry-After to a rate-limited failure", async () => {
+    const rateLimited = {
+      code: "HYPERSHELL-429",
+      kind: "Error",
+      operation_id: "op-1",
+      reason: "repository_verify_rate_limited: wait",
+    };
     const { adapter } = setup(
-      json(
-        429,
-        { code: "rate_limited", kind: "Error", operation_id: "op-1" },
-        { "Retry-After": "17" },
-      ),
-      json(429, { code: "rate_limited", kind: "Error" }),
+      json(429, rateLimited, { "Retry-After": "40" }),
+      json(429, rateLimited),
     );
     const first = await failure(adapter.requestVerification("r1", context));
     expect(first).toBeInstanceOf(RepositoryRegistrationOperationError);
     expect(first).toMatchObject({
+      code: "repository_verify_rate_limited",
       kind: "rate-limited",
-      retryAfterSeconds: 17,
+      operationId: "op-1",
+      retryAfterSeconds: 40,
       statusCode: 429,
     });
     const second = await failure(adapter.requestVerification("r1", context));
     expect(second).toMatchObject({ retryAfterSeconds: 60 });
   });
+
+  // Verifies: WEB-REPO-07, WEB-REPO-09
+  it.each([
+    [403, "HYPERSHELL-403", "denied", "HYPERSHELL-403"],
+    [404, "HYPERSHELL-404", "not-found", "HYPERSHELL-404"],
+    [
+      409,
+      "repository_registration_closed: the registration is Superseded",
+      "conflicted",
+      "repository_registration_closed",
+    ],
+    [
+      503,
+      "repository_verification_unavailable: verification is disabled",
+      "unavailable",
+      "repository_verification_unavailable",
+    ],
+  ] as const)(
+    "maps a %i verification failure with its API error code",
+    async (status, reason, kind, code) => {
+      const { adapter } = setup(
+        json(status, { code: `HYPERSHELL-${String(status)}`, reason }),
+      );
+      await expect(
+        failure(adapter.requestVerification("r1", context)),
+      ).resolves.toMatchObject({ code, kind, statusCode: status });
+    },
+  );
 
   it("maps a network failure to unavailable without a response", async () => {
     const { adapter } = setup(new TypeError("Failed to fetch"));

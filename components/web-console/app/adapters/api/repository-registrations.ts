@@ -31,7 +31,9 @@ import {
  * strings, so an older API server degrades to empty text), and maps transport
  * failures to typed operation errors: 403 to denied, 404 to not found, 409 to
  * conflicted with the API error code, 429 to rate limited with the
- * `Retry-After` seconds, and 503 to unavailable with the API error code.
+ * `Retry-After` seconds, and 503 to unavailable with the API error code. The
+ * API error code is the `reason` prefix (for example
+ * `repository_verify_rate_limited`).
  */
 
 export const repositoriesPath = "/api/hypershell/ext/repositories";
@@ -72,6 +74,17 @@ function isNoResponse(error: unknown): boolean {
   );
 }
 
+/**
+ * The API error code of a failure. The repository endpoints name it as the
+ * prefix of `reason` (for example `repository_registration_closed: ...`),
+ * because `code` holds the framework's generic code; any other failure keeps
+ * `code`.
+ */
+function apiErrorCode(error: SDKAPIError): string {
+  const match = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+): /u.exec(error.reason);
+  return match?.[1] ?? error.code;
+}
+
 async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
   try {
     return await task();
@@ -80,9 +93,10 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
       const kind = repositoryRegistrationFailureKindForStatus(
         error.statusCode,
       );
+      const code = apiErrorCode(error);
       throw new RepositoryRegistrationOperationError(kind, {
         cause: error,
-        ...(error.code ? { code: error.code } : {}),
+        ...(code ? { code } : {}),
         ...(error.operationId ? { operationId: error.operationId } : {}),
         ...(kind === "rate-limited"
           ? {

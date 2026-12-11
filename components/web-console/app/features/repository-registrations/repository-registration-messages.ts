@@ -772,11 +772,6 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage: "Verified commit: {sha}",
     description: "Verified commit of a Verified registration.",
   },
-  currentUrlLink: {
-    id: "app.repositories.guidance.currentUrlLink",
-    defaultMessage: "Current repository URL",
-    description: "Label of the current URL link for RepositoryUrlNotCanonical.",
-  },
   nextStepRepositoryHostNotSupported: {
     id: "app.repositories.guidance.nextStep.repositoryHostNotSupported",
     defaultMessage: "Only repositories on github.com can verify.",
@@ -864,12 +859,14 @@ export const repositoryRegistrationMessages = defineMessages({
   },
   verifyWait: {
     id: "app.repositories.verify.wait",
-    defaultMessage: "Next check possible in {seconds} s",
+    defaultMessage:
+      "Next check possible in {seconds, plural, one {# second} other {# seconds}}",
     description: "Countdown while Verify now is disabled.",
   },
   verifyWaitStarted: {
     id: "app.repositories.verify.waitStarted",
-    defaultMessage: "The next check is possible in {seconds} seconds.",
+    defaultMessage:
+      "The next check is possible in {seconds, plural, one {# second} other {# seconds}}.",
     description: "Live announcement when the wait starts.",
   },
   verifyAvailable: {
@@ -897,10 +894,5 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.verify.failed",
     defaultMessage: "The verification request failed. Try again.",
     description: "Message after another failure.",
-  },
-  verifyMessageTitle: {
-    id: "app.repositories.verify.messageTitle",
-    defaultMessage: "Verification request",
-    description: "Title of the inline message after a verification request.",
   },
 });

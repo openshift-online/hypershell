@@ -59,7 +59,7 @@ export interface RepositoryRegistrationListRequest {
   state?: RepositoryVerificationState;
 }
 
-export const defaultRepositoryRegistrationListRequest: RepositoryRegistrationListRequest =
+export const defaultRepositoryRegistrationListRequest: Readonly<RepositoryRegistrationListRequest> =
   Object.freeze({
     order: "desc",
     page: 1,

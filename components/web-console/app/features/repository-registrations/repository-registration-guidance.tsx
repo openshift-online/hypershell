@@ -165,7 +165,8 @@ const nextSteps: Readonly<Record<string, MessageDescriptor>> = {
 
 /**
  * The content of the Verification section by guidance kind (WEB-REPO-06).
- * `verifyNow` is the Verify now control, or null when it is not offered.
+ * `verifyNow` is the Verify now control, or null when it is not offered. The
+ * reason label and explanation are shown above it by the detail page.
  */
 export function RepositoryRegistrationGuidance({
   guidance,
@@ -190,21 +191,20 @@ export function RepositoryRegistrationGuidance({
     if (kind === "change_file") {
       return (
         <Flex direction={{ default: "column" }} gap={{ default: "gapMd" }}>
-          <FlexItem>
-            <Content component="p">
-              {repositoryVerificationReasonExplanation(intl, reason)}
-            </Content>
-            {reason === "InvalidRegistrationFile" ? (
+          {reason === "InvalidRegistrationFile" ? (
+            <FlexItem>
               <Content component="p">
                 {intl.formatMessage(messages.invalidFileText)}
               </Content>
-            ) : null}
-            {reason === "NoValidOwner" ? (
+            </FlexItem>
+          ) : null}
+          {reason === "NoValidOwner" ? (
+            <FlexItem>
               <Content component="p">
                 {intl.formatMessage(messages.noValidOwnerText)}
               </Content>
-            ) : null}
-          </FlexItem>
+            </FlexItem>
+          ) : null}
           <FlexItem>
             <EntryGuidance editLink={editLink} entry={entry} />
           </FlexItem>

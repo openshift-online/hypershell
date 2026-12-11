@@ -25,7 +25,7 @@ const messageText = {
  * The Verify now control (WEB-REPO-07). While a wait runs, the button stays
  * focusable (`isAriaDisabled`) and the countdown is its accessible
  * description; the live region announces only the start and the end of the
- * wait.
+ * wait. The message region stays mounted so that a new message is announced.
  */
 export function RepositoryVerifyNow({ verify }: { verify: VerifyNowState }) {
   const intl = useIntl();
@@ -41,17 +41,16 @@ export function RepositoryVerifyNow({ verify }: { verify: VerifyNowState }) {
   }
   return (
     <Flex direction={{ default: "column" }} gap={{ default: "gapSm" }}>
-      {verify.message === undefined ? null : (
-        <FlexItem>
+      <FlexItem aria-live="polite">
+        {verify.message === undefined ? null : (
           <Alert
-            aria-live="polite"
             isInline
             isPlain
             title={intl.formatMessage(messageText[verify.message])}
             variant={messageVariants[verify.message]}
           />
-        </FlexItem>
-      )}
+        )}
+      </FlexItem>
       <FlexItem>
         <Flex
           alignItems={{ default: "alignItemsCenter" }}

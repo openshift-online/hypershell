@@ -35,7 +35,9 @@ describe("repository registration URL state", () => {
     expect(written.get("state")).toBe("Pending");
   });
 
+  // Verifies: WEB-REPO-02.01
   it.each([
+    "state=Approved&size=7&sort=challenge",
     "state=Unknown",
     "sort=registrant",
     "order=up",

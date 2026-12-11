@@ -7,7 +7,11 @@ import {
   yamlDoubleQuoted,
 } from "./registration-guidance";
 import { createRepositoryRegistrationOperations } from "./repository-registration-operations";
-import type { RepositoryRegistrationProbe } from "./repository-registration-probes";
+import {
+  repositoryRegistrationActions,
+  repositoryRegistrationProbeCatalog,
+  type RepositoryRegistrationProbe,
+} from "./repository-registration-probes";
 import {
   RepositoryRegistrationOperationError,
   repositoryRegistrationTslSearch,
@@ -70,7 +74,10 @@ function setup(overrides: Partial<RepositoryRegistrationControlPlane> = {}) {
       now: () => "2026-12-11T00:00:00.000Z",
     },
   });
-  return { controlPlane, operations, published };
+  const spies = controlPlane as unknown as Readonly<
+    Record<keyof RepositoryRegistrationControlPlane, ReturnType<typeof vi.fn>>
+  >;
+  return { controlPlane: spies, operations, published };
 }
 
 describe("repository registration operations", () => {
@@ -145,6 +152,43 @@ describe("repository registration operations", () => {
     expect(published.at(-1)?.fields).toMatchObject({
       outcome: "conflicted",
       refusal: null,
+    });
+  });
+
+  // Verifies: WEB-REPO-09
+  it("keeps the action catalog and the probe catalog in agreement", async () => {
+    const { operations, published } = setup();
+    await operations.listRepositoryRegistrations({
+      order: "desc",
+      page: 1,
+      search: "",
+      size: 20,
+      sort: "created_at",
+    });
+    await operations.getRepositoryRegistration("r1");
+    await operations.requestRepositoryVerification("r1");
+    const names = new Set<string>(
+      repositoryRegistrationProbeCatalog.map(({ name }) => name),
+    );
+    for (const probe of published) {
+      expect(names.has(probe.name)).toBe(true);
+    }
+    expect(new Set(published.map((probe) => probe.fields.action))).toEqual(
+      new Set(repositoryRegistrationActions),
+    );
+  });
+
+  it("passes the invocation context to the control plane", async () => {
+    const controller = new AbortController();
+    const { controlPlane, operations } = setup();
+    await operations.getRepositoryRegistration("r1", controller.signal);
+    await operations.requestRepositoryVerification("r1");
+    expect(controlPlane.getRepository).toHaveBeenCalledWith("r1", {
+      correlationId: "correlation-1",
+      signal: controller.signal,
+    });
+    expect(controlPlane.requestVerification).toHaveBeenCalledWith("r1", {
+      correlationId: "correlation-1",
     });
   });
 });

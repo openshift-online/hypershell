@@ -1,9 +1,15 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   RepositoryRegistrationOperationError,
@@ -104,6 +110,10 @@ function renderPage() {
   return { queryClient };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   session.authEnabled = true;
@@ -113,28 +123,36 @@ beforeEach(() => {
   operations.requestRepositoryVerification.mockResolvedValue(undefined);
 });
 
+/** Enabled and focusable: neither `disabled` nor `aria-disabled`. */
+function isEnabled(button: HTMLElement): boolean {
+  return (
+    !button.hasAttribute("disabled") &&
+    button.getAttribute("aria-disabled") !== "true"
+  );
+}
+
 describe("RepositoryRegistrationDetailPage", () => {
   // Verifies: WEB-REPO-06, WEB-REPO-10
   it("shows the Add the file steps with new-tab links", async () => {
     renderPage();
     expect(
       await screen.findByRole("heading", { level: 1, name: "app" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Copy the file content" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     const link = screen.getByRole("link", {
       name: "Create the file on GitHub (opens in a new tab)",
     });
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.getAttribute("href")).toMatch(
       /^https:\/\/github\.com\/acme\/app\/new\/main\?filename=/u,
     );
-    expect(screen.getByRole("button", { name: "Verify now" })).toBeEnabled();
     expect(
-      screen.getByText("This registration is not Verified"),
-    ).toBeInTheDocument();
+      isEnabled(screen.getByRole("button", { name: "Verify now" })),
+    ).toBe(true);
+    expect(screen.getByText("This registration is not Verified")).toBeTruthy();
   });
 
   // Verifies: WEB-REPO-06
@@ -152,14 +170,15 @@ describe("RepositoryRegistrationDetailPage", () => {
     renderPage();
     expect(
       await screen.findByText("<b>Register</b> [link](https://evil.example)"),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(document.querySelector("b")).toBeNull();
-    expect(
-      screen.queryByRole("link", { name: /evil/u }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /Open pull request 7/u }),
-    ).toHaveAttribute("href", "https://github.com/acme/app/pull/7");
+    expect(screen.queryByRole("link", { name: /evil/u })).toBeNull();
+    const pullRequestLink = screen.getByRole("link", {
+      name: /Open pull request 7/u,
+    });
+    expect(pullRequestLink.getAttribute("href")).toBe(
+      "https://github.com/acme/app/pull/7",
+    );
   });
 
   // Verifies: WEB-REPO-06
@@ -170,12 +189,12 @@ describe("RepositoryRegistrationDetailPage", () => {
     renderPage();
     expect(
       await screen.findByText("Verification is not enforced on this instance."),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "the import of this registration and the CI trusts that use it, because it is not Verified",
       ),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-REPO-06
@@ -189,13 +208,11 @@ describe("RepositoryRegistrationDetailPage", () => {
     renderPage();
     expect(
       await screen.findByText("This registration was superseded"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Verify now" }),
-    ).not.toBeInTheDocument();
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Copy the file content" }),
-    ).not.toBeInTheDocument();
+    ).toBeNull();
   });
 
   // Verifies: WEB-REPO-06
@@ -209,8 +226,10 @@ describe("RepositoryRegistrationDetailPage", () => {
       await screen.findByText(
         "Only the registrant and the owners see the file content of this registration.",
       ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Verify now" })).toBeEnabled();
+    ).toBeTruthy();
+    expect(
+      isEnabled(screen.getByRole("button", { name: "Verify now" })),
+    ).toBe(true);
   });
 
   // Verifies: WEB-REPO-07, WEB-REPO-08
@@ -227,7 +246,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     );
     const button = await screen.findByRole("button", { name: "Verify now" });
     await waitFor(() => {
-      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button.getAttribute("aria-disabled")).toBe("true");
     });
     expect(
       screen.getAllByText(/Next check possible in 1[67] s/u).length,
@@ -241,13 +260,10 @@ describe("RepositoryRegistrationDetailPage", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Verify now" }),
     );
-    expect(
-      await screen.findByText(/Verification requested/u),
-    ).toBeInTheDocument();
-    expect(operations.requestRepositoryVerification).toHaveBeenCalledWith(
-      "r1",
-      expect.anything(),
-    );
+    expect(await screen.findByText(/Verification requested/u)).toBeTruthy();
+    expect(operations.requestRepositoryVerification).toHaveBeenCalledTimes(1);
+    const calls = operations.requestRepositoryVerification.mock.calls;
+    expect(calls[0]?.[0]).toBe("r1");
   });
 
   // Verifies: WEB-REPO-04
@@ -263,14 +279,12 @@ describe("RepositoryRegistrationDetailPage", () => {
     renderPage();
     const details = await screen.findByRole("heading", { name: "Details" });
     const list = details.closest("section") ?? document.body;
-    for (const value of within(list as HTMLElement).queryAllByRole(
-      "definition",
-    )) {
-      expect(value.textContent?.trim()).not.toBe("");
+    for (const value of within(list).queryAllByRole("definition")) {
+      expect(value.textContent.trim()).not.toBe("");
     }
     expect(
       screen.getByText("Unknown. HyperShell has not read the repository yet."),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   // Verifies: WEB-REPO-04
@@ -283,7 +297,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     renderPage();
     expect(
       await screen.findByRole("heading", { name: "Registration not found" }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
   });
 
   it("shows the access-denied state on 403", async () => {
@@ -295,6 +309,270 @@ describe("RepositoryRegistrationDetailPage", () => {
       await screen.findByRole("heading", {
         name: "You do not have access to repository registrations",
       }),
-    ).toBeInTheDocument();
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-04
+  it("shows the loading state with a named spinner", async () => {
+    operations.getRepositoryRegistration.mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    renderPage();
+    expect(
+      await screen.findByRole("progressbar", { name: "Loading registration" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-04, WEB-REPO-08
+  it("keeps the header on a load error and retries on request", async () => {
+    operations.getRepositoryRegistration.mockRejectedValue(
+      new RepositoryRegistrationOperationError("unavailable", {
+        statusCode: 502,
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "The registration could not be loaded",
+        {},
+        { timeout: 4_000 },
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "r1" })).toBeTruthy();
+    operations.getRepositoryRegistration.mockResolvedValue(registration());
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "app" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-05
+  it("shows an unknown state and reason as raw text", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        verificationReason: "SomethingNew",
+        verificationState: "Paused",
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "app" });
+    expect(screen.getAllByText("Paused").length).toBeGreaterThan(0);
+    expect(screen.getByText("SomethingNew")).toBeTruthy();
+    expect(
+      screen.getByText("The console does not know this reason."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-06
+  it("shows the Change the file entry and edit link", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        verificationReason: "InvalidRegistrationFile",
+        verificationState: "Unverified",
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("Invalid file")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the entry" })).toBeTruthy();
+    const editLink = screen.getByRole("link", {
+      name: "Edit the file on GitHub (opens in a new tab)",
+    });
+    expect(editLink.getAttribute("href")).toBe(
+      "https://github.com/acme/app/edit/main/.hypershell/registration.yaml",
+    );
+    const example = screen.getByRole("button", {
+      name: "Example of a valid file",
+    });
+    expect(example.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      isEnabled(screen.getByRole("button", { name: "Verify now" })),
+    ).toBe(true);
+  });
+
+  // Verifies: WEB-REPO-06, WEB-REPO-07
+  it("shows the next step of a repository problem with Verify now", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        verificationReason: "RepositoryNotPublic",
+        verificationState: "Unverified",
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Only a public repository can verify. Make the repository public, then request a verification.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
+    expect(screen.queryByRole("link", { name: /on GitHub/u })).toBeNull();
+    expect(
+      isEnabled(screen.getByRole("button", { name: "Verify now" })),
+    ).toBe(true);
+  });
+
+  // Verifies: WEB-REPO-06, WEB-REPO-07
+  it("offers no Verify now when verification is disabled", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ instanceUrl: "" }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText("Verification is disabled on this instance."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-06
+  it("shows the owners and the verified commit of a Verified registration", async () => {
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        enforceWouldBlock: [],
+        owners: ["user-a", "user-c"],
+        verificationReason: "Verified",
+        verificationState: "Verified",
+        verifiedAt: "2026-12-02T10:00:00Z",
+        verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText("The repository verified this registration."),
+    ).toBeTruthy();
+    expect(screen.getByText("Owners: user-a and user-c")).toBeTruthy();
+    expect(screen.getByText("Verified commit: 4f2c9e1b7a3d")).toBeTruthy();
+    expect(screen.queryByText("This registration is not Verified")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-06, WEB-REPO-07
+  it("shows no file and no Verify now to another user", async () => {
+    session.user = { preferredUsername: "user-b" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ challenge: undefined }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Only the registrant and the owners see the file content of this registration.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
+  });
+
+  // Verifies: WEB-REPO-07
+  it("offers Verify now to a platform admin", async () => {
+    session.roles = ["platform:admin"];
+    session.user = { preferredUsername: "admin-a" };
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({ challenge: undefined }),
+    );
+    renderPage();
+    const button = await screen.findByRole("button", { name: "Verify now" });
+    expect(isEnabled(button)).toBe(true);
+    expect(
+      screen.getByText(
+        "Only the registrant and the owners see the file content of this registration.",
+      ),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-07
+  it.each([
+    ["conflicted", 409, "This registration can no longer verify."],
+    ["unavailable", 503, "Verification is disabled on this instance."],
+    [
+      "denied",
+      403,
+      "Only the registrant, an owner, or a platform admin can request a verification.",
+    ],
+    ["unknown", 500, "The verification request failed. Try again."],
+  ] as const)(
+    "shows the %s message after a %i",
+    async (kind, statusCode, text) => {
+      operations.requestRepositoryVerification.mockRejectedValue(
+        new RepositoryRegistrationOperationError(kind, { statusCode }),
+      );
+      renderPage();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Verify now" }),
+      );
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(
+        isEnabled(screen.getByRole("button", { name: "Verify now" })),
+      ).toBe(true);
+      expect(operations.requestRepositoryVerification).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // Verifies: WEB-REPO-07
+  it("counts down and announces when Verify now is available again", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
+    operations.requestRepositoryVerification.mockRejectedValue(
+      new RepositoryRegistrationOperationError("rate-limited", {
+        retryAfterSeconds: 2,
+        statusCode: 429,
+      }),
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Verify now" }),
+    );
+    expect(
+      await screen.findByText(/^Next check possible in [12] s$/u),
+    ).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(
+      "The next check is possible in 2 seconds.",
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    await waitFor(() => {
+      expect(
+        isEnabled(screen.getByRole("button", { name: "Verify now" })),
+      ).toBe(true);
+    });
+    expect(screen.getByRole("status").textContent).toBe(
+      "You can request a verification again.",
+    );
+  });
+
+  // Verifies: WEB-REPO-07, WEB-REPO-08
+  it("refetches every 5 seconds after a request until the state changes", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["Date", "setInterval", "clearInterval"],
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Verify now" }),
+    );
+    expect(await screen.findByText(/Verification requested/u)).toBeTruthy();
+    await waitFor(() => {
+      expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(2);
+    });
+    operations.getRepositoryRegistration.mockResolvedValue(
+      registration({
+        verificationReason: "Verified",
+        verificationState: "Verified",
+        verifiedCommitSha: "4f2c9e1b7a3d5c6e8f9a0b1c2d3e4f5a6b7c8d9e",
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(
+      await screen.findByText("The repository verified this registration."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Verify now" })).toBeNull();
+    const calls = operations.getRepositoryRegistration.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(operations.getRepositoryRegistration).toHaveBeenCalledTimes(calls);
   });
 });
