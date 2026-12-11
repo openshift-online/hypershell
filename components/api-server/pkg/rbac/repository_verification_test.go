@@ -79,11 +79,14 @@ func TestReportRepositoryObservationOnlyByTheReconcilingControlPlane(t *testing.
 // The middleware gate of the ext repositories routes: a caller with no role
 // (an owner without gateway:creator) is refused a PATCH and a verification
 // request, while a delete passes the gate for the handler to decide.
-// Verifies: PLAT-DATA-41.04
+// Verifies: PLAT-DATA-41.04, SEC-RBAC-19.06
 func TestRepositoryGateOwnerWithoutRole(t *testing.T) {
 	resource, id := extractResourceInfoFromPath("/api/hypershell/ext/repositories/R1/verify")
 	if resource != "repositories" || id != "R1" {
 		t.Fatalf("verify path resolves to %q/%q, want repositories/R1", resource, id)
+	}
+	if isAuthorized(http.MethodGet, "repositories", "R1", "", nil, nil, true) {
+		t.Fatal("GET by a caller with no role passed the gate")
 	}
 	if isAuthorized(http.MethodPatch, "repositories", "R1", "", nil, nil, true) {
 		t.Fatal("PATCH by a caller with no role passed the gate")

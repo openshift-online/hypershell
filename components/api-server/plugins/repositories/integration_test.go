@@ -169,6 +169,13 @@ func TestRepositoryURLNormalizedAndUnique(t *testing.T) {
 	Expect(resp.StatusCode).To(Equal(http.StatusCreated))
 	Expect(second.GetVerificationState()).To(Equal("Pending"))
 	Expect(second.GetChallengeId()).NotTo(Equal(created.GetChallengeId()))
+	// R1 is unchanged by the second create.
+	r1After, _, err := client.DefaultAPI.GetRepository(ctx, *created.Id).Execute()
+	Expect(err).NotTo(HaveOccurred(), "get R1: %v", err)
+	Expect(r1After.GetVerificationState()).To(Equal(got.GetVerificationState()))
+	Expect(r1After.GetChallengeId()).To(Equal(got.GetChallengeId()))
+	Expect(r1After.Url).To(Equal(got.Url))
+	Expect(r1After.GetUpdatedAt()).To(BeTemporally("==", got.GetUpdatedAt()))
 
 	// PLAT-DATA-10.05: once a registration is Verified, a case/.git/trailing-slash
 	// variant, the scp-like form, and a repeated .git suffix of the same
@@ -201,6 +208,12 @@ func TestRepositoryURLNormalizedAndUnique(t *testing.T) {
 	Expect(err).To(HaveOccurred())
 	Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
 	Expect(test.APIErrorReason(err)).To(HavePrefix("repository_field_read_only:"))
+	// R1 is unchanged by the refused PATCH.
+	r1Refused, _, err := client.DefaultAPI.GetRepository(ctx, *created.Id).Execute()
+	Expect(err).NotTo(HaveOccurred(), "get R1: %v", err)
+	Expect(r1Refused.DefaultBranch).To(Equal(got.DefaultBranch))
+	Expect(r1Refused.Url).To(Equal(got.Url))
+	Expect(r1Refused.GetVerificationState()).To(Equal("Verified"))
 }
 
 // A list may not search or sort by the challenge: either would reveal it one

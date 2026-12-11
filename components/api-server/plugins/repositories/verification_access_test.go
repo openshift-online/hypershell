@@ -142,7 +142,7 @@ func TestVerificationRegistrantDeletesPending(t *testing.T) {
 // and the delete by maint-1 succeeds. (The 403 of the PATCH and the
 // verification request of maint-1 come from the middleware gate:
 // TestRepositoryGateOwnerWithoutRole in pkg/rbac.)
-// Verifies: PLAT-DATA-41.04
+// Verifies: PLAT-DATA-41.04, SEC-RBAC-19.06
 func TestVerificationOwnerWithoutRoleDeletes(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
 	vfUseForge(t, nil)
