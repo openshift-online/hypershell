@@ -1643,6 +1643,58 @@
     "defaultMessage": "Usage summary",
     "description": "Title for the operational dashboard usage summary widget."
   },
+  "app.dashboardAccess.area.adoption": {
+    "defaultMessage": "the Adoption dashboard",
+    "description": "Area name in the access gate sentences of the Adoption dashboard, as in 'You don't have access to the Adoption dashboard'."
+  },
+  "app.dashboardAccess.area.cost": {
+    "defaultMessage": "the Cost dashboard",
+    "description": "Area name in the access gate sentences of the Cost dashboard, as in 'Log in to view the Cost dashboard'."
+  },
+  "app.dashboardAccess.area.inventory": {
+    "defaultMessage": "the Platform inventory dashboard",
+    "description": "Area name in the access gate sentences of the Platform inventory dashboard, as in 'Checking access to the Platform inventory dashboard'."
+  },
+  "app.dashboardAccess.area.metrics": {
+    "defaultMessage": "gateway metrics",
+    "description": "Area name in the access gate sentences of the gateway metrics page, as in 'You don't have access to gateway metrics'."
+  },
+  "app.dashboardAccess.area.operational": {
+    "defaultMessage": "the operational dashboard",
+    "description": "Area name in the access gate sentences of the operational dashboard, as in 'Log in to view the operational dashboard'."
+  },
+  "app.dashboardAccess.area.provisioning": {
+    "defaultMessage": "the Provisioning dashboard",
+    "description": "Area name in the access gate sentences of the Provisioning dashboard, as in 'Checking access to the Provisioning dashboard'."
+  },
+  "app.dashboardAccess.area.reliability": {
+    "defaultMessage": "the Reliability dashboard",
+    "description": "Area name in the access gate sentences of the Reliability dashboard, as in 'You don't have access to the Reliability dashboard'."
+  },
+  "app.dashboardAccess.area.usage": {
+    "defaultMessage": "the Usage dashboard",
+    "description": "Area name in the access gate sentences of the Usage dashboard, as in 'Log in to view the Usage dashboard'."
+  },
+  "app.dashboardAccess.metrics.noRoleBody": {
+    "defaultMessage": "They're available to platform administrators and dashboard viewers. Ask a platform administrator for the dashboard:viewer role.",
+    "description": "Shown to a signed-in user without the dashboard:viewer or platform:admin role on the gateway metrics page."
+  },
+  "app.dashboardAccess.operator.goToOperationalDashboard": {
+    "defaultMessage": "Go to the operational dashboard",
+    "description": "Link from a dashboard the user can't open to the operational dashboard, which every signed-in user can open."
+  },
+  "app.dashboardAccess.operator.noRoleBody": {
+    "defaultMessage": "It's available to platform administrators and dashboard viewers. Ask a platform administrator for the dashboard:viewer role.",
+    "description": "Shown to a signed-in user without the dashboard:viewer or platform:admin role on a dashboard that needs one of them."
+  },
+  "app.dashboardAccess.operator.signedOutBody": {
+    "defaultMessage": "This dashboard is available to platform administrators and dashboard viewers.",
+    "description": "Shown to a signed-out user on a dashboard that needs the dashboard:viewer or platform:admin role."
+  },
+  "app.dashboardAccess.signedIn.signedOutBody": {
+    "defaultMessage": "You need a HyperShell account to view this dashboard.",
+    "description": "Shown to a signed-out user on a dashboard that every signed-in user can open."
+  },
   "app.docs.backToDocs": {
     "defaultMessage": "All documentation",
     "description": "Link from a docs page back to the docs home"
@@ -4111,14 +4163,6 @@
     "defaultMessage": "Notifications",
     "description": "Accessible label for transient application notifications."
   },
-  "app.page.dashboard.accessDenied.body": {
-    "defaultMessage": "The operational dashboard is available only to HyperShell administrators.",
-    "description": "Recovery guidance shown when a signed-in user lacks the admin role for the dashboard."
-  },
-  "app.page.dashboard.accessDenied.title": {
-    "defaultMessage": "Access denied",
-    "description": "Heading shown when a signed-in user lacks the admin role for the dashboard."
-  },
   "app.page.dashboard.description": {
     "defaultMessage": "Operational metrics dashboard for HyperShell adoption and provisioned resources.",
     "description": "Browser metadata description for the operational dashboard page."
@@ -4379,25 +4423,49 @@
     "defaultMessage": "Gateway phase metrics dashboard showing running, provisioning, degraded, and failed gateway counts.",
     "description": "Browser metadata description for the gateway metrics page."
   },
-  "app.platformPolicies.access.checking": {
-    "defaultMessage": "Checking access",
-    "description": "Accessible label while the console checks platform policy admin access."
+  "app.permissionGate.checking": {
+    "defaultMessage": "Checking access to {area}",
+    "description": "Accessible name of the spinner while the console checks whether the user can open a route. {area} is the protected area, for example 'the Reliability dashboard'."
   },
-  "app.platformPolicies.access.errorTitle": {
-    "defaultMessage": "Could not check your access",
-    "description": "Title when the access check failed for another reason."
+  "app.permissionGate.failed.body": {
+    "defaultMessage": "HyperShell couldn't confirm your access to {area}. Try again, or refresh the page if it keeps happening.",
+    "description": "Body shown when the access check failed. {area} is the protected area, for example 'platform policies'."
   },
-  "app.platformPolicies.access.notAuthorizedBody": {
-    "defaultMessage": "Platform policies are managed by platform policy administrators. Ask a platform administrator for the platform-policy:admin role.",
-    "description": "Body of the not-authorized state on a platform policy admin route."
+  "app.permissionGate.failed.title": {
+    "defaultMessage": "Couldn't check your access",
+    "description": "Heading shown when the session request or the route's access check failed."
   },
-  "app.platformPolicies.access.notAuthorizedTitle": {
-    "defaultMessage": "You do not have access to platform policies",
-    "description": "Title of the not-authorized state on a platform policy admin route."
-  },
-  "app.platformPolicies.access.retry": {
+  "app.permissionGate.failed.tryAgain": {
     "defaultMessage": "Try again",
-    "description": "Button that retries the access check."
+    "description": "Button that repeats the failed access check."
+  },
+  "app.permissionGate.noRole.title": {
+    "defaultMessage": "You don't have access to {area}",
+    "description": "Heading shown when a signed-in user does not have the role a route needs. {area} is the protected area, for example 'platform service accounts'."
+  },
+  "app.permissionGate.signedOut.logIn": {
+    "defaultMessage": "Log in",
+    "description": "Action that opens the HyperShell login and returns the user to the current page."
+  },
+  "app.permissionGate.signedOut.title": {
+    "defaultMessage": "Log in to view {area}",
+    "description": "Heading shown when authentication is enabled and the user is not signed in. {area} is the protected area, for example 'the Usage dashboard'."
+  },
+  "app.platformPolicies.access.area": {
+    "defaultMessage": "platform policies",
+    "description": "Area name in the access gate sentences of the platform policy routes, as in 'You don't have access to platform policies'."
+  },
+  "app.platformPolicies.access.goToGateways": {
+    "defaultMessage": "Go to gateways",
+    "description": "Link from the platform policy access gate to the gateway list."
+  },
+  "app.platformPolicies.access.noRoleBody": {
+    "defaultMessage": "Ask a platform administrator for the platform-policy:admin role.",
+    "description": "Shown to a signed-in user without platform policy access on a platform policy route."
+  },
+  "app.platformPolicies.access.signedOutBody": {
+    "defaultMessage": "Platform policies are available to platform administrators.",
+    "description": "Shown to a signed-out user on a platform policy route, before the Log in action."
   },
   "app.platformPolicies.action.builtInCannotDelete": {
     "defaultMessage": "Built-in policies cannot be deleted.",
@@ -5631,21 +5699,21 @@
     "defaultMessage": "The change was not saved",
     "description": "Alert title when a policy write fails for another reason."
   },
-  "app.platformServiceAccounts.access.deniedBody": {
-    "defaultMessage": "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
-    "description": "Body of the access-denied state."
-  },
-  "app.platformServiceAccounts.access.deniedTitle": {
-    "defaultMessage": "You cannot use platform service accounts",
-    "description": "Title of the access-denied state."
+  "app.platformServiceAccounts.access.area": {
+    "defaultMessage": "platform service accounts",
+    "description": "Area name in the access gate sentences of the platform service account routes, as in 'You don't have access to platform service accounts'."
   },
   "app.platformServiceAccounts.access.gatewaysLink": {
     "defaultMessage": "Go to gateways",
-    "description": "Link from the access-denied state to the gateway list."
+    "description": "Link from the access gate's No role state to the gateway list."
   },
-  "app.platformServiceAccounts.access.loading": {
-    "defaultMessage": "Checking access to platform service accounts",
-    "description": "Screen reader label of the spinner while the session loads."
+  "app.platformServiceAccounts.access.noRoleBody": {
+    "defaultMessage": "They're available to gateway creators and platform administrators. Ask a platform administrator for access. For automation on one gateway, use that gateway's service accounts.",
+    "description": "Shown to a signed-in user without gateway:creator or platform:admin on a platform service account route."
+  },
+  "app.platformServiceAccounts.access.signedOutBody": {
+    "defaultMessage": "Platform service accounts are available to gateway creators and platform administrators.",
+    "description": "Shown to a signed-out user on a platform service account route, before the Log in action."
   },
   "app.platformServiceAccounts.breadcrumb.loading": {
     "defaultMessage": "Loading platform service account",
@@ -7142,10 +7210,6 @@
   "app.productName": {
     "defaultMessage": "HyperShell",
     "description": "HyperShell product name."
-  },
-  "app.session.loading.ariaLabel": {
-    "defaultMessage": "Loading session",
-    "description": "Accessible label for the session loading spinner."
   },
   "app.session.unavailable.body": {
     "defaultMessage": "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",

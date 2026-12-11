@@ -11,7 +11,7 @@ export const meta = createPageMeta(
 // shows the platform view only to administrators; others see My cost.
 export default function DashboardCostRoute() {
   return (
-    <RequireAuthenticatedDashboard>
+    <RequireAuthenticatedDashboard dashboard="cost">
       <CostDashboardPage />
     </RequireAuthenticatedDashboard>
   );

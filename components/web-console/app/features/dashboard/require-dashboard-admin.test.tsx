@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { englishMessages } from "../../i18n/catalog";
@@ -18,19 +19,26 @@ import {
   RequireDashboardAdmin,
 } from "./require-dashboard-admin";
 
-function renderGuard(
-  Guard: typeof RequireDashboardAdmin | typeof RequireAuthenticatedDashboard,
-) {
+function renderGuard(guard: "admin" | "authenticated") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const content = <div data-testid="dashboard-content" />;
 
   return render(
     <IntlProvider locale="en" messages={englishMessages}>
       <QueryClientProvider client={queryClient}>
-        <Guard>
-          <div data-testid="dashboard-content" />
-        </Guard>
+        <MemoryRouter initialEntries={["/dashboard/reliability"]}>
+          {guard === "admin" ? (
+            <RequireDashboardAdmin dashboard="reliability">
+              {content}
+            </RequireDashboardAdmin>
+          ) : (
+            <RequireAuthenticatedDashboard dashboard="cost">
+              {content}
+            </RequireAuthenticatedDashboard>
+          )}
+        </MemoryRouter>
       </QueryClientProvider>
     </IntlProvider>,
   );
@@ -48,7 +56,7 @@ describe("RequireDashboardAdmin", () => {
       roles: [],
     });
 
-    renderGuard(RequireDashboardAdmin);
+    renderGuard("admin");
 
     expect(await screen.findByTestId("dashboard-content")).toBeTruthy();
   });
@@ -60,39 +68,54 @@ describe("RequireDashboardAdmin", () => {
       roles: ["hypershell-users"],
     });
 
-    renderGuard(RequireAuthenticatedDashboard);
+    renderGuard("authenticated");
 
     expect(await screen.findByTestId("dashboard-content")).toBeTruthy();
   });
 
-  // Verifies: WEB-OPS-04
-  it("shows access denied when auth is enabled but the session is unauthenticated", async () => {
+  // Verifies: WEB-OPS-04, WEB-AUTH-05.04
+  it("shows the Signed out state when auth is enabled but the session is unauthenticated", async () => {
     getSessionMock.mockResolvedValue({
       authenticated: false,
       authEnabled: true,
       roles: [],
     });
 
-    renderGuard(RequireDashboardAdmin);
+    renderGuard("admin");
 
     expect(
-      await screen.findByRole("heading", { name: "Access denied" }),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Log in to view the Reliability dashboard",
+      }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This dashboard is available to platform administrators and dashboard viewers.",
+      ),
+    ).toBeTruthy();
+    const returnTo = encodeURIComponent("/dashboard/reliability");
+    expect(
+      screen.getByRole("link", { name: "Log in" }).getAttribute("href"),
+    ).toBe(`/auth/login?return_to=${returnTo}`);
     expect(screen.queryByTestId("dashboard-content")).toBeNull();
   });
 
-  // Verifies: WEB-OPS-04
-  it("shows access denied for hypershell-admins without platform:admin", async () => {
+  // Verifies: WEB-OPS-04, WEB-AUTH-05.05
+  it("shows the No role state for hypershell-admins without platform:admin", async () => {
     getSessionMock.mockResolvedValue({
       authenticated: true,
       authEnabled: true,
       roles: ["hypershell-admins"],
     });
 
-    renderGuard(RequireDashboardAdmin);
+    renderGuard("admin");
 
     expect(
-      await screen.findByRole("heading", { name: "Access denied" }),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "You don't have access to the Reliability dashboard",
+      }),
     ).toBeTruthy();
     expect(screen.queryByTestId("dashboard-content")).toBeNull();
   });
@@ -104,7 +127,7 @@ describe("RequireDashboardAdmin", () => {
       roles: ["platform:admin"],
     });
 
-    renderGuard(RequireDashboardAdmin);
+    renderGuard("admin");
 
     expect(await screen.findByTestId("dashboard-content")).toBeTruthy();
   });
@@ -117,22 +140,51 @@ describe("RequireDashboardAdmin", () => {
       roles: ["dashboard:viewer"],
     });
 
-    renderGuard(RequireDashboardAdmin);
+    renderGuard("admin");
 
     expect(await screen.findByTestId("dashboard-content")).toBeTruthy();
   });
 
-  it("shows access denied for authenticated non-admin users", async () => {
+  // Verifies: WEB-AUTH-05.05
+  it("shows the No role state with guidance for authenticated non-admin users", async () => {
     getSessionMock.mockResolvedValue({
       authenticated: true,
       authEnabled: true,
       roles: ["hypershell-users"],
     });
 
-    renderGuard(RequireDashboardAdmin);
+    renderGuard("admin");
 
     expect(
-      await screen.findByRole("heading", { name: "Access denied" }),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "You don't have access to the Reliability dashboard",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "It's available to platform administrators and dashboard viewers. Ask a platform administrator for the dashboard:viewer role.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Go to the operational dashboard" })
+        .getAttribute("href"),
+    ).toBe("/dashboard");
+    expect(screen.queryByTestId("dashboard-content")).toBeNull();
+  });
+
+  // Verifies: WEB-AUTH-05.02
+  it("shows Access check failed and not the dashboard when the session request fails", async () => {
+    getSessionMock.mockRejectedValue(new Error("session unavailable"));
+
+    renderGuard("admin");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Couldn't check your access",
+      }),
     ).toBeTruthy();
     expect(screen.queryByTestId("dashboard-content")).toBeNull();
   });
