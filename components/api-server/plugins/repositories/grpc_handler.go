@@ -141,13 +141,19 @@ func (h *repositoryGRPCHandler) ReportRepositoryObservation(ctx context.Context,
 	case pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC:
 		o.Result = ResultNotPublic
 	}
-	o.PullRequestsRead = req.GetPullRequestsRead()
-	for _, pr := range req.GetPullRequests() {
-		o.PullRequests = append(o.PullRequests, PullRequestCandidate{
-			Number:           pr.GetNumber(),
-			Title:            pr.GetTitle(),
-			Author:           pr.GetAuthor(),
-			RegistrationFile: pr.GetRegistrationFile(),
+	switch req.GetPullRequestSearch() {
+	case pb.RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_DONE:
+		o.PullRequestSearch = PullRequestSearchDone
+	case pb.RepositoryPullRequestSearch_REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED:
+		o.PullRequestSearch = PullRequestSearchSkipped
+	}
+	for _, c := range req.GetPullRequestCandidates() {
+		o.PullRequestCandidates = append(o.PullRequestCandidates, PullRequestCandidate{
+			Number:           c.GetNumber(),
+			Title:            c.GetTitle(),
+			Author:           c.GetAuthor(),
+			HeadCommitSha:    c.GetHeadCommitSha(),
+			RegistrationFile: c.GetRegistrationFile(),
 		})
 	}
 	updated, err := h.service.ReportObservation(ctx, req.Id, o)

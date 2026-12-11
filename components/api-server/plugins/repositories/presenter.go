@@ -1,10 +1,6 @@
 package repositories
 
 import (
-	"regexp"
-	"strconv"
-	"strings"
-
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -67,53 +63,6 @@ func (v view) reasonOf(r *Repository) string {
 	return r.VerificationReason
 }
 
-// shownPullRequest is the pull_request of a representation.
-type shownPullRequest struct {
-	number int64
-	url    string
-	title  string
-	author string
-}
-
-// forgeFullNamePattern is a GitHub repository full name, <owner>/<name>: the
-// characters that GitHub allows in an owner and a repository name. The
-// pull request URL is built from it, so a value that could leave the
-// repository path (a "." or ".." segment, a third segment, "?", "#", "%",
-// a backslash, or white space) is never put into a link.
-var forgeFullNamePattern = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
-
-// linkableForgeFullName reports whether name is a GitHub full name that a
-// pull request URL can be built from.
-func linkableForgeFullName(name string) bool {
-	if !forgeFullNamePattern.MatchString(name) {
-		return false
-	}
-	repo := name[strings.IndexByte(name, '/')+1:]
-	return repo != "." && repo != ".."
-}
-
-// pullRequestOf returns the pull request that a representation of r shows
-// (PLAT-DATA-38, PLAT-DATA-40 "Pull request"): none in the state Verified,
-// none without a stored number, and none without a forge_full_name of the
-// form <owner>/<name>, from which the URL is built at read time so that a
-// rename shows the current name.
-func pullRequestOf(r *Repository, v view) (shownPullRequest, bool) {
-	if r.PullRequestNumber == nil || !linkableForgeFullName(r.ForgeFullName) || v.stateOf(r) == repoverify.StateVerified {
-		return shownPullRequest{}, false
-	}
-	out := shownPullRequest{
-		number: *r.PullRequestNumber,
-		url:    "https://github.com/" + r.ForgeFullName + "/pull/" + strconv.FormatInt(*r.PullRequestNumber, 10),
-	}
-	if r.PullRequestTitle != nil {
-		out.title = *r.PullRequestTitle
-	}
-	if r.PullRequestAuthor != nil {
-		out.author = *r.PullRequestAuthor
-	}
-	return out, true
-}
-
 // PresentRepository renders the REST representation. withChallenge is the
 // challenge visibility rule of PLAT-DATA-41.
 func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Repository {
@@ -173,16 +122,25 @@ func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Reposi
 	out.PendingExpiresAt = *expires
 	out.VerifiedAt = *openapi.NewNullableTime(r.VerifiedAt)
 	out.VerificationRequestedAt = *openapi.NewNullableTime(r.VerificationRequestedAt)
-	if p, ok := pullRequestOf(r, v); ok {
+	if r.PullRequestNumber != nil && r.PullRequestUrl != nil && v.stateOf(r) != repoverify.StateVerified {
+		// title and author are untrusted plain text from the forge
+		// (PLAT-DATA-40, "Pull request detection").
 		pr := openapi.RepositoryPullRequest{
-			Number: openapi.PtrInt64(p.number),
-			Url:    openapi.PtrString(p.url),
-			Title:  openapi.PtrString(p.title),
-			Author: openapi.PtrString(p.author),
+			Number: openapi.PtrInt64(*r.PullRequestNumber),
+			Url:    openapi.PtrString(*r.PullRequestUrl),
+			Title:  openapi.PtrString(derefString(r.PullRequestTitle)),
+			Author: openapi.PtrString(derefString(r.PullRequestAuthor)),
 		}
 		out.PullRequest = *openapi.NewNullableRepositoryPullRequest(&pr)
 	} else {
 		out.PullRequest = *openapi.NewNullableRepositoryPullRequest(nil)
 	}
 	return out
+}
+
+// ImportSourceOf returns the import_source that the representation of r shows
+// (PLAT-DATA-44, "Import source"), from the computed statuses. The import gate
+// of SEC-RBAC-09 reads it, so the gate and the representation agree.
+func ImportSourceOf(r *Repository, statuses map[string]repoverify.Status, c repoverify.Context) string {
+	return viewOf(r, statuses, c).importSource()
 }

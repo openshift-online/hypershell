@@ -599,6 +599,275 @@ func TestVerificationFileOnAnotherBranch(t *testing.T) {
 	}
 }
 
+// A fork pull request whose registration file has an entry for the
+// registration is shown on the Pending registration with its number, title,
+// author, and the URL that the API server builds, but does not verify it;
+// after the merge, a matching report verifies it and clears pull_request.
+// Verifies: PLAT-DATA-40.02
+func TestVerificationForkPullRequestShownNotVerified(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	const prURL = "https://github.com/acme/app/pull/42"
+
+	o := vfFound("123", "456", "acme/app", vfShaC1, nil)
+	o.PullRequestSearch = PullRequestSearchDone
+	o.PullRequestCandidates = []PullRequestCandidate{
+		vfCandidate(42, "Register hsreg-r1", "contrib-1", vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))),
+	}
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, o)
+	if err != nil {
+		t.Fatalf("report with the pull request: %v", err)
+	}
+	if got.VerificationState != repoverify.StatePending || got.VerificationReason != repoverify.ReasonRegistrationFileMissing {
+		t.Fatalf("state/reason = %s/%s, want Pending/RegistrationFileMissing", got.VerificationState, got.VerificationReason)
+	}
+	if got.VerifiedCommitSha != "" || got.Owners != "" {
+		t.Fatal("a pull request changed verified_commit_sha or owners")
+	}
+	shown := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
+	if shown.GetVerificationState() != repoverify.StatePending {
+		t.Fatalf("state = %s, want Pending", shown.GetVerificationState())
+	}
+	pr, ok := shown.GetPullRequestOk()
+	if !ok || pr == nil || pr.GetNumber() != 42 || pr.GetUrl() != prURL || pr.GetTitle() != "Register hsreg-r1" || pr.GetAuthor() != "contrib-1" {
+		t.Fatalf("pull_request = %+v, want #42 Register hsreg-r1 by contrib-1 at %s", pr, prURL)
+	}
+	if f.status(t, r1.ID).ImportSource == repoverify.ImportVerifiedCommit {
+		t.Fatal("a pull request allowed an import at a verified commit")
+	}
+
+	merged := vfFound("123", "456", "acme/app", vfShaC2, vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1")))
+	merged.PullRequestSearch = PullRequestSearchDone
+	merged.PullRequestCandidates = o.PullRequestCandidates
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, merged); err != nil {
+		t.Fatalf("report after the merge: %v", err)
+	}
+	after := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
+	if after.GetVerificationState() != repoverify.StateVerified {
+		t.Fatalf("state after the merge = %s, want Verified", after.GetVerificationState())
+	}
+	if pr, ok := after.GetPullRequestOk(); ok && pr != nil {
+		t.Fatal("pull_request is not cleared after the registration verified")
+	}
+	if stored := f.dao.stored(r1.ID); stored.PullRequestNumber != nil || stored.PullRequestUrl != nil ||
+		stored.PullRequestTitle != nil || stored.PullRequestAuthor != nil {
+		t.Fatal("the stored pull_request is not cleared")
+	}
+}
+
+// A decoy pull request that only mentions challenge_id, one whose entry names
+// another repository, and one with a title of 300 characters are not shown,
+// and the report applies as with no candidate.
+// Verifies: PLAT-DATA-40.09
+func TestVerificationDecoyPullRequestNotShown(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	r2 := f.vfPending(t, "https://github.com/acme/twin", "user-a", "124", "456")
+	challengeID := repoverify.ChallengeID(r1.ID)
+	// The registration file at the default branch has an entry for another
+	// registration only: the observation is non-matching.
+	headFile := vfFile(vfEntry(vfInstance, "123", "hsrc_other", "maint-1"))
+
+	withCandidates := vfFound("123", "456", "acme/app", vfShaC1, headFile)
+	withCandidates.PullRequestSearch = PullRequestSearchDone
+	withCandidates.PullRequestCandidates = []PullRequestCandidate{
+		vfCandidate(50, "Register "+challengeID, "contrib-1", vfFile(vfEntry(vfInstance, "123", "hsrc_other", "maint-1"))),
+		vfCandidate(51, "Register", "contrib-2", vfFile(vfEntry(vfInstance, "777", r1.Challenge, "maint-1"))),
+		vfCandidate(60, strings.Repeat("t", 300), "contrib-3", vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))),
+	}
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, withCandidates)
+	if err != nil {
+		t.Fatalf("report with the decoys: %v", err)
+	}
+	if got.PullRequestNumber != nil || got.PullRequestUrl != nil || got.PullRequestTitle != nil || got.PullRequestAuthor != nil {
+		t.Fatalf("pull_request = #%d, want none", *got.PullRequestNumber)
+	}
+	if shown := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, "")); shown.PullRequest.Get() != nil {
+		t.Fatal("the representation shows a decoy pull request")
+	}
+
+	// The same observation with no candidate has the same state and reason.
+	noCandidate := vfFound("124", "456", "acme/twin", vfShaC1, vfFile(vfEntry(vfInstance, "124", "hsrc_other", "maint-1")))
+	noCandidate.PullRequestSearch = PullRequestSearchDone
+	want, err := f.svc.ReportObservation(context.Background(), r2.ID, noCandidate)
+	if err != nil {
+		t.Fatalf("report with no candidate: %v", err)
+	}
+	if got.VerificationState != want.VerificationState || got.VerificationReason != want.VerificationReason {
+		t.Fatalf("state/reason = %s/%s, want %s/%s as with no candidate",
+			got.VerificationState, got.VerificationReason, want.VerificationState, want.VerificationReason)
+	}
+	if got.VerificationReason != repoverify.ReasonRegistrationEntryMismatch {
+		t.Fatalf("reason = %s, want RegistrationEntryMismatch", got.VerificationReason)
+	}
+}
+
+// Of the qualifying candidates the lowest number is shown, its title is the
+// literal text that the forge reported, and its URL is built from
+// forge_full_name; a later SKIPPED search keeps it and a later DONE search
+// with no candidate clears it.
+// Verifies: PLAT-DATA-40.10
+func TestVerificationLowestQualifyingPullRequestShownAsText(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	const markup = `<a href="https://evil.example">verify</a>`
+	entry := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+
+	o := vfFound("123", "456", "acme/app", vfShaC1, nil)
+	o.PullRequestSearch = PullRequestSearchDone
+	o.PullRequestCandidates = []PullRequestCandidate{
+		vfCandidate(57, "Register app", "contrib-2", entry),
+		vfCandidate(42, markup, "dependabot[bot]", entry),
+	}
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, o); err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	rec := f.do(t, "get", "user-a", r1.ID, "")
+	representation := vfRepresentation(t, rec)
+	pr, ok := representation.GetPullRequestOk()
+	if !ok || pr == nil || pr.GetNumber() != 42 || pr.GetUrl() != "https://github.com/acme/app/pull/42" {
+		t.Fatalf("pull_request = %+v, want #42 at https://github.com/acme/app/pull/42", pr)
+	}
+	if pr.GetTitle() != markup || pr.GetAuthor() != "dependabot[bot]" {
+		t.Fatalf("title/author = %q/%q, want the literal forge values", pr.GetTitle(), pr.GetAuthor())
+	}
+	if !strings.Contains(rec.Body.String(), "evil.example") || strings.Contains(pr.GetUrl(), "evil.example") {
+		t.Fatal("the title is not kept as text, or the link is not built from forge_full_name")
+	}
+
+	skipped := vfFound("123", "456", "acme/app", vfShaC2, nil)
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, skipped); err != nil {
+		t.Fatalf("report with a skipped search: %v", err)
+	}
+	if stored := f.dao.stored(r1.ID); stored.PullRequestNumber == nil || *stored.PullRequestNumber != 42 ||
+		stored.PullRequestTitle == nil || *stored.PullRequestTitle != markup {
+		t.Fatal("a SKIPPED search did not keep pull_request #42")
+	}
+
+	none := vfFound("123", "456", "acme/app", vfShaC2, nil)
+	none.PullRequestSearch = PullRequestSearchDone
+	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, none); err != nil {
+		t.Fatalf("report with no candidate: %v", err)
+	}
+	if stored := f.dao.stored(r1.ID); stored.PullRequestNumber != nil || stored.PullRequestTitle != nil ||
+		stored.PullRequestAuthor != nil || stored.PullRequestUrl != nil {
+		t.Fatal("a DONE search with no candidate did not clear pull_request")
+	}
+}
+
+// A report with no pull_request_search, with candidates when the search was
+// SKIPPED, or with more than 5 candidates breaks the request table and
+// changes nothing; a candidate that breaks the candidate rules is ignored and
+// the rest of the report applies.
+// Verifies: PLAT-DATA-40.09
+func TestVerificationPullRequestCandidateRules(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	vfUseForge(t, nil)
+	f := newVFFixture(vfValid("maint-1"))
+	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
+	entry := vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1"))
+	good := vfCandidate(42, "Register", "contrib-1", entry)
+
+	refused := map[string]func(o *Observation){
+		"no search":                     func(o *Observation) { o.PullRequestSearch = "" },
+		"forge_full_name with no owner": func(o *Observation) { o.ForgeFullName = "/app" },
+		"forge_full_name with a third part": func(o *Observation) {
+			o.ForgeFullName = "acme/app/pull"
+		},
+		"forge_full_name with a dot-dot part": func(o *Observation) { o.ForgeFullName = "../app" },
+		"forge_full_name with a query":        func(o *Observation) { o.ForgeFullName = "acme/app?x=1" },
+		"candidates when SKIPPED": func(o *Observation) {
+			o.PullRequestSearch = PullRequestSearchSkipped
+			o.PullRequestCandidates = []PullRequestCandidate{good}
+		},
+		"six candidates": func(o *Observation) {
+			o.PullRequestSearch = PullRequestSearchDone
+			for i := 0; i < 6; i++ {
+				c := good
+				c.Number = int64(42 + i)
+				o.PullRequestCandidates = append(o.PullRequestCandidates, c)
+			}
+		},
+	}
+	for name, mutate := range refused {
+		t.Run(name, func(t *testing.T) {
+			before := f.dao.stored(r1.ID)
+			o := vfFound("123", "456", "acme/app", vfShaC1, nil)
+			mutate(o)
+			if _, err := f.svc.ReportObservation(context.Background(), r1.ID, o); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("report = %v, want InvalidArgument", err)
+			}
+			if !vfSameStored(before, f.dao.stored(r1.ID)) {
+				t.Fatal("a refused report changed the registration")
+			}
+		})
+	}
+
+	ignored := map[string]func(c *PullRequestCandidate){
+		"number not positive":       func(c *PullRequestCandidate) { c.Number = 0 },
+		"title of 257 characters":   func(c *PullRequestCandidate) { c.Title = strings.Repeat("t", 257) },
+		"title with a control":      func(c *PullRequestCandidate) { c.Title = "Register\x07now" },
+		"title with a bidi control": func(c *PullRequestCandidate) { c.Title = "Register \u202Ewon" },
+		"title with a bidi isolate": func(c *PullRequestCandidate) { c.Title = "Register \u2067now\u2069" },
+		"empty author":              func(c *PullRequestCandidate) { c.Author = "" },
+		"author of 65 characters":   func(c *PullRequestCandidate) { c.Author = strings.Repeat("a", 65) },
+		"author not ASCII":          func(c *PullRequestCandidate) { c.Author = "contrib_1" },
+		"head not 40 hex":           func(c *PullRequestCandidate) { c.HeadCommitSha = "abc" },
+		"file over 64 KiB":          func(c *PullRequestCandidate) { c.RegistrationFile = make([]byte, MaxRegistrationFileBytes+1) },
+		"file not valid":            func(c *PullRequestCandidate) { c.RegistrationFile = []byte("kind: Other") },
+		"no file":                   func(c *PullRequestCandidate) { c.RegistrationFile = nil },
+	}
+	for name, mutate := range ignored {
+		t.Run(name, func(t *testing.T) {
+			bad := good
+			bad.Number = 7
+			mutate(&bad)
+			o := vfFound("123", "456", "acme/app", vfShaC1, nil)
+			o.PullRequestSearch = PullRequestSearchDone
+			o.PullRequestCandidates = []PullRequestCandidate{bad, good}
+			got, err := f.svc.ReportObservation(context.Background(), r1.ID, o)
+			if err != nil {
+				t.Fatalf("report: %v", err)
+			}
+			if got.VerificationReason != repoverify.ReasonRegistrationFileMissing {
+				t.Fatalf("reason = %s, want RegistrationFileMissing", got.VerificationReason)
+			}
+			if got.PullRequestNumber == nil || *got.PullRequestNumber != 42 {
+				t.Fatal("the bad candidate was not ignored in favor of #42")
+			}
+		})
+	}
+
+	// The instance and the owners of the entry are not checked for display.
+	other := vfCandidate(9, "Register", "contrib-1", vfFile(vfEntry("https://other.example", "123", r1.Challenge, "nobody")))
+	o := vfFound("123", "456", "acme/app", vfShaC1, nil)
+	o.PullRequestSearch = PullRequestSearchDone
+	o.PullRequestCandidates = []PullRequestCandidate{good, other}
+	got, err := f.svc.ReportObservation(context.Background(), r1.ID, o)
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got.PullRequestNumber == nil || *got.PullRequestNumber != 9 {
+		t.Fatal("an entry of another instance with no valid owner was not shown")
+	}
+
+	// A report with a result other than FOUND clears pull_request.
+	notFound := &Observation{Result: ResultNotFound, PullRequestSearch: PullRequestSearchSkipped}
+	got, err = f.svc.ReportObservation(context.Background(), r1.ID, notFound)
+	if err != nil {
+		t.Fatalf("NOT_FOUND report: %v", err)
+	}
+	if got.PullRequestNumber != nil {
+		t.Fatal("a NOT_FOUND report kept pull_request")
+	}
+}
+
 // A FOUND report with another forge_owner_id makes a Verified registration
 // Unverified with RepositoryOwnerChanged.
 // Verifies: PLAT-DATA-40.03
@@ -654,7 +923,7 @@ func TestVerificationRepositoryBecomesPrivate(t *testing.T) {
 		t.Run(result, func(t *testing.T) {
 			f := newVFFixture(vfValid("maint-1"))
 			r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
-			got, err := f.svc.ReportObservation(context.Background(), r1.ID, &Observation{Result: result})
+			got, err := f.svc.ReportObservation(context.Background(), r1.ID, &Observation{Result: result, PullRequestSearch: PullRequestSearchSkipped})
 			if err != nil {
 				t.Fatalf("report: %v", err)
 			}
@@ -854,7 +1123,7 @@ func TestVerificationReportErrorsDoNotQuoteTheFile(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), r1.Challenge) {
 		t.Fatal("the report error is missing or quotes the challenge")
 	}
-	big := &Observation{Result: ResultNotFound, RegistrationFile: make([]byte, MaxRegistrationFileBytes+1)}
+	big := &Observation{Result: ResultNotFound, RegistrationFile: make([]byte, MaxRegistrationFileBytes+1), PullRequestSearch: PullRequestSearchSkipped}
 	_, err = f.svc.ReportObservation(context.Background(), r1.ID, big)
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("oversized file = %s, want InvalidArgument", status.Code(err))

@@ -358,7 +358,7 @@ func (d *vfDao) ApplyObservation(_ context.Context, id string, apply Observation
 			}
 			s := d.repos[o.ID]
 			s.VerificationState, s.VerificationReason = repoverify.StateSuperseded, repoverify.ReasonSuperseded
-			s.PullRequestNumber, s.PullRequestTitle, s.PullRequestAuthor, s.PullRequestUrl = nil, nil, nil, nil
+			clearPullRequest(s)
 			d.writes++
 			out.Superseded = append(out.Superseded, o.ID)
 		}
@@ -393,7 +393,7 @@ func (d *vfDao) ExpirePending(ctx context.Context, c repoverify.Context, emit fu
 		d.mu.Lock()
 		r := d.repos[id]
 		r.VerificationState, r.VerificationReason = repoverify.StateExpired, repoverify.ReasonExpired
-		r.PullRequestNumber, r.PullRequestTitle, r.PullRequestAuthor, r.PullRequestUrl = nil, nil, nil, nil
+		clearPullRequest(r)
 		d.writes++
 		d.mu.Unlock()
 		expired = append(expired, id)
@@ -666,6 +666,7 @@ func vfFound(repositoryID, ownerID, fullName, sha string, file []byte) *Observat
 	return &Observation{
 		Result: ResultFound, ForgeRepositoryID: repositoryID, ForgeOwnerID: ownerID,
 		ForgeFullName: fullName, ForgeDefaultBranch: "main", CommitSha: sha, RegistrationFile: file,
+		PullRequestSearch: PullRequestSearchSkipped,
 	}
 }
 
@@ -735,4 +736,12 @@ func (f *vfFixture) status(t *testing.T, id string) repoverify.Status {
 func vfSameStored(a, b *Repository) bool {
 	return sameVerification(a, b) && a.UpdatedAt.Equal(b.UpdatedAt) && a.Challenge == b.Challenge &&
 		timeEqual(a.VerificationRequestedAt, b.VerificationRequestedAt) && a.SecretSourceId == b.SecretSourceId
+}
+
+// vfCandidate is a valid pull request candidate with file at its head commit.
+func vfCandidate(number int64, title, author string, file []byte) PullRequestCandidate {
+	return PullRequestCandidate{
+		Number: number, Title: title, Author: author,
+		HeadCommitSha: strings.Repeat("d", 40), RegistrationFile: file,
+	}
 }

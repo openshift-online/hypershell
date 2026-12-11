@@ -222,8 +222,7 @@ func (s *sqlRepositoryService) Create(ctx context.Context, repository *Repositor
 	repository.ForgeRepositoryID, repository.ForgeOwnerID = "", ""
 	repository.ForgeFullName, repository.ForgeDefaultBranch = "", ""
 	repository.VerifiedAt, repository.VerifiedCommitSha = nil, ""
-	repository.PullRequestNumber, repository.PullRequestTitle, repository.PullRequestAuthor = nil, nil, nil
-	repository.PullRequestUrl = nil
+	clearPullRequest(repository)
 	repository.VerificationRequestedAt = nil
 	repository.Status = nil
 
@@ -501,7 +500,7 @@ func (s *sqlRepositoryService) ReportObservation(ctx context.Context, id string,
 			stored.Challenge != current.Challenge || stored.Url != current.Url || stored.Provider != current.Provider {
 			return nil, status.Error(codes.Aborted, "the registration changed during the report; report again")
 		}
-		return applyDecision(stored, others, o, d, settings.InstanceURL, now)
+		return applyDecision(stored, others, o, d, now)
 	})
 	if err != nil {
 		if _, ok := status.FromError(err); ok {

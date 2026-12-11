@@ -17,15 +17,15 @@ import (
 // checks if the RepositoryPullRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &RepositoryPullRequest{}
 
-// RepositoryPullRequest Open pull request whose registration file has an entry that matches this registration (PLAT-DATA-40); null when Verified or when none was found
+// RepositoryPullRequest Open pull request that adds or changes the registration file with an entry for this registration (PLAT-DATA-40, \"Pull request detection\"). For display only; it never changes the state. Null when Verified.
 type RepositoryPullRequest struct {
 	Number *int64 `json:"number,omitempty"`
-	// Built by the API server from forge_full_name and number
-	Url *string `json:"url,omitempty"`
-	// Title of the pull request, at most 256 characters, as plain text from the forge
+	// Title of the pull request as the forge reports it. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
 	Title *string `json:"title,omitempty"`
-	// Forge login of the user who opened the pull request, as plain text from the forge
+	// Forge login of the pull request author. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
 	Author *string `json:"author,omitempty"`
+	// https://github.com/<forge_full_name>/pull/<number>, built by the API server. Clients take the link only from this field.
+	Url *string `json:"url,omitempty"`
 }
 
 // NewRepositoryPullRequest instantiates a new RepositoryPullRequest object
@@ -75,38 +75,6 @@ func (o *RepositoryPullRequest) HasNumber() bool {
 // SetNumber gets a reference to the given int64 and assigns it to the Number field.
 func (o *RepositoryPullRequest) SetNumber(v int64) {
 	o.Number = &v
-}
-
-// GetUrl returns the Url field value if set, zero value otherwise.
-func (o *RepositoryPullRequest) GetUrl() string {
-	if o == nil || IsNil(o.Url) {
-		var ret string
-		return ret
-	}
-	return *o.Url
-}
-
-// GetUrlOk returns a tuple with the Url field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *RepositoryPullRequest) GetUrlOk() (*string, bool) {
-	if o == nil || IsNil(o.Url) {
-		return nil, false
-	}
-	return o.Url, true
-}
-
-// HasUrl returns a boolean if a field has been set.
-func (o *RepositoryPullRequest) HasUrl() bool {
-	if o != nil && !IsNil(o.Url) {
-		return true
-	}
-
-	return false
-}
-
-// SetUrl gets a reference to the given string and assigns it to the Url field.
-func (o *RepositoryPullRequest) SetUrl(v string) {
-	o.Url = &v
 }
 
 // GetTitle returns the Title field value if set, zero value otherwise.
@@ -173,6 +141,38 @@ func (o *RepositoryPullRequest) SetAuthor(v string) {
 	o.Author = &v
 }
 
+// GetUrl returns the Url field value if set, zero value otherwise.
+func (o *RepositoryPullRequest) GetUrl() string {
+	if o == nil || IsNil(o.Url) {
+		var ret string
+		return ret
+	}
+	return *o.Url
+}
+
+// GetUrlOk returns a tuple with the Url field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *RepositoryPullRequest) GetUrlOk() (*string, bool) {
+	if o == nil || IsNil(o.Url) {
+		return nil, false
+	}
+	return o.Url, true
+}
+
+// HasUrl returns a boolean if a field has been set.
+func (o *RepositoryPullRequest) HasUrl() bool {
+	if o != nil && !IsNil(o.Url) {
+		return true
+	}
+
+	return false
+}
+
+// SetUrl gets a reference to the given string and assigns it to the Url field.
+func (o *RepositoryPullRequest) SetUrl(v string) {
+	o.Url = &v
+}
+
 func (o RepositoryPullRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -186,14 +186,14 @@ func (o RepositoryPullRequest) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Number) {
 		toSerialize["number"] = o.Number
 	}
-	if !IsNil(o.Url) {
-		toSerialize["url"] = o.Url
-	}
 	if !IsNil(o.Title) {
 		toSerialize["title"] = o.Title
 	}
 	if !IsNil(o.Author) {
 		toSerialize["author"] = o.Author
+	}
+	if !IsNil(o.Url) {
+		toSerialize["url"] = o.Url
 	}
 	return toSerialize, nil
 }

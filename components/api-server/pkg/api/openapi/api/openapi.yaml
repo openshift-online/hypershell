@@ -6491,6 +6491,15 @@ components:
               API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           can_delete:
             description: Whether the authenticated caller is authorized to delete
               this gateway (gateway owner or platform admin). Advertised so clients
@@ -6553,6 +6562,7 @@ components:
         name: name
         namespace: namespace
         created_by_service_account_id: created_by_service_account_id
+        source_commit_sha: source_commit_sha
         status: status
     GatewayList:
       allOf:
@@ -6626,6 +6636,7 @@ components:
           name: name
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
+          source_commit_sha: source_commit_sha
           status: status
         - deployed_bundle: deployed_bundle
           server_dns_names:
@@ -6669,6 +6680,7 @@ components:
           name: name
           namespace: namespace
           created_by_service_account_id: created_by_service_account_id
+          source_commit_sha: source_commit_sha
           status: status
         has_other_owned_gateways: true
     GatewayPatchRequest:
@@ -7319,6 +7331,7 @@ components:
         cost_center: cost_center
         user_id: user_id
         name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
         repository_url: repository_url
@@ -7389,6 +7402,15 @@ components:
         repository_id:
           description: The importing Repository of an imported account (PLAT-PSA-23);
             null for a REST-created account
+          nullable: true
+          readOnly: true
+          type: string
+        source_commit_sha:
+          description: "The 40-hex commit from which the declarative .hypershell import\
+            \ last created or changed this resource (PLAT-DATA-11, \"Source commit\"\
+            ). Null for a resource created directly through the REST API or hsctl\
+            \ apply. Set server-side from the import metadata only; read-only in the\
+            \ client contract. A change of it alone does not increment generation."
           nullable: true
           readOnly: true
           type: string
@@ -7628,6 +7650,7 @@ components:
         cost_center: cost_center
         user_id: user_id
         name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         connection:
           grant_type: client_credentials
@@ -7772,6 +7795,7 @@ components:
         cost_center: cost_center
         user_id: user_id
         name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
         repository_url: repository_url
@@ -7897,6 +7921,7 @@ components:
           cost_center: cost_center
           user_id: user_id
           name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           repository_url: repository_url
@@ -8016,6 +8041,7 @@ components:
           cost_center: cost_center
           user_id: user_id
           name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           repository_url: repository_url
@@ -8868,6 +8894,15 @@ components:
           repository_id:
             description: Optional reference to a Repository the runtime scans
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           selector:
             description: Labels selecting repository work items to scan (match-any);
               requires repository_id
@@ -8911,6 +8946,7 @@ components:
         cluster_id: cluster_id
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
+        source_commit_sha: source_commit_sha
         login_refresh_seconds: 5
         repository_id: repository_id
         selector:
@@ -8950,6 +8986,7 @@ components:
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           login_refresh_seconds: 5
           repository_id: repository_id
           selector:
@@ -8970,6 +9007,7 @@ components:
           cluster_id: cluster_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           login_refresh_seconds: 5
           repository_id: repository_id
           selector:
@@ -9040,6 +9078,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -9053,6 +9100,7 @@ components:
         updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
@@ -9083,6 +9131,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -9094,6 +9143,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -9141,6 +9191,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -9154,6 +9213,7 @@ components:
         kind: kind
         profile: profile
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         repository_id: repository_id
         id: id
@@ -9184,6 +9244,7 @@ components:
           kind: kind
           profile: profile
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -9195,6 +9256,7 @@ components:
           kind: kind
           profile: profile
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           repository_id: repository_id
           id: id
@@ -9235,6 +9297,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
           status:
             readOnly: true
             type: string
@@ -9244,17 +9315,18 @@ components:
         - workspace_id
         type: object
       example:
-        workspace_id: workspace_id
         secret_source_id: secret_source_id
-        updated_at: 2000-01-23T04:56:07.000+00:00
         provider_spec_id: provider_spec_id
         kind: kind
-        name: name
         created_at: 2000-01-23T04:56:07.000+00:00
+        refresh_strategy: refresh_strategy
+        workspace_id: workspace_id
+        updated_at: 2000-01-23T04:56:07.000+00:00
+        name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         id: id
         href: href
-        refresh_strategy: refresh_strategy
         status: status
     ProviderBindingList:
       allOf:
@@ -9275,29 +9347,31 @@ components:
         id: id
         href: href
         items:
-        - workspace_id: workspace_id
-          secret_source_id: secret_source_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
+        - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
           kind: kind
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          refresh_strategy: refresh_strategy
+          workspace_id: workspace_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           href: href
-          refresh_strategy: refresh_strategy
           status: status
-        - workspace_id: workspace_id
-          secret_source_id: secret_source_id
-          updated_at: 2000-01-23T04:56:07.000+00:00
+        - secret_source_id: secret_source_id
           provider_spec_id: provider_spec_id
           kind: kind
-          name: name
           created_at: 2000-01-23T04:56:07.000+00:00
+          refresh_strategy: refresh_strategy
+          workspace_id: workspace_id
+          updated_at: 2000-01-23T04:56:07.000+00:00
+          name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           id: id
           href: href
-          refresh_strategy: refresh_strategy
           status: status
     ProviderBindingPatchRequest:
       example:
@@ -9334,6 +9408,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - model
         - provider_binding_id
@@ -9344,6 +9427,7 @@ components:
         updated_at: 2000-01-23T04:56:07.000+00:00
         kind: kind
         name: name
+        source_commit_sha: source_commit_sha
         created_at: 2000-01-23T04:56:07.000+00:00
         model: model
         repository_id: repository_id
@@ -9373,6 +9457,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           model: model
           repository_id: repository_id
@@ -9383,6 +9468,7 @@ components:
           updated_at: 2000-01-23T04:56:07.000+00:00
           kind: kind
           name: name
+          source_commit_sha: source_commit_sha
           created_at: 2000-01-23T04:56:07.000+00:00
           model: model
           repository_id: repository_id
@@ -9430,6 +9516,15 @@ components:
               REST API or hsctl apply. Set server-side; read-only in the client contract.
             readOnly: true
             type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
+            readOnly: true
+            type: string
         required:
         - agent_runtime_id
         - backend
@@ -9444,6 +9539,7 @@ components:
         path: path
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
+        source_commit_sha: source_commit_sha
         backend: backend
         repository_id: repository_id
         id: id
@@ -9476,6 +9572,7 @@ components:
           path: path
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           backend: backend
           repository_id: repository_id
           id: id
@@ -9489,6 +9586,7 @@ components:
           path: path
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           backend: backend
           repository_id: repository_id
           id: id
@@ -10634,8 +10732,9 @@ components:
         import_source: import_source
         status: status
     RepositoryPullRequest:
-      description: Open pull request whose registration file has an entry that matches
-        this registration (PLAT-DATA-40); null when Verified or when none was found
+      description: "Open pull request that adds or changes the registration file with\
+        \ an entry for this registration (PLAT-DATA-40, \"Pull request detection\"\
+        ). For display only; it never changes the state. Null when Verified."
       example:
         number: 5
         author: author
@@ -10646,19 +10745,21 @@ components:
         number:
           format: int64
           type: integer
-        url:
-          description: Built by the API server from forge_full_name and number
-          readOnly: true
-          type: string
         title:
-          description: "Title of the pull request, at most 256 characters, as plain\
-            \ text from the forge"
+          description: "Title of the pull request as the forge reports it. Untrusted\
+            \ plain text from the forge; clients show it as text, never as HTML, Markdown,\
+            \ or other markup."
           readOnly: true
           type: string
         author:
-          description: "Forge login of the user who opened the pull request, as plain\
-            \ text from the forge"
+          description: "Forge login of the pull request author. Untrusted plain text\
+            \ from the forge; clients show it as text, never as HTML, Markdown, or\
+            \ other markup."
           readOnly: true
+          type: string
+        url:
+          description: "https://github.com/<forge_full_name>/pull/<number>, built\
+            \ by the API server. Clients take the link only from this field."
           type: string
       readOnly: true
       type: object
@@ -10913,6 +11014,7 @@ components:
           registered_repository_id: registered_repository_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           repository_registration: repository_registration
           id: id
@@ -10939,6 +11041,7 @@ components:
           registered_repository_id: registered_repository_id
           updated_at: 2000-01-23T04:56:07.000+00:00
           name: name
+          source_commit_sha: source_commit_sha
           repository_id: repository_id
           repository_registration: repository_registration
           id: id
@@ -10974,6 +11077,15 @@ components:
             description: Repository that owns this CITrust through the control-plane
               .hypershell import. Null for trusts created directly through the REST
               API or hsctl apply. Set server-side; read-only in the client contract.
+            readOnly: true
+            type: string
+          source_commit_sha:
+            description: "The 40-hex commit from which the declarative .hypershell\
+              \ import last created or changed this resource (PLAT-DATA-11, \"Source\
+              \ commit\"). Null for a resource created directly through the REST API\
+              \ or hsctl apply. Set server-side from the import metadata only; read-only\
+              \ in the client contract."
+            nullable: true
             readOnly: true
             type: string
           registered_repository_id:
@@ -11018,6 +11130,7 @@ components:
         registered_repository_id: registered_repository_id
         updated_at: 2000-01-23T04:56:07.000+00:00
         name: name
+        source_commit_sha: source_commit_sha
         repository_id: repository_id
         repository_registration: repository_registration
         id: id

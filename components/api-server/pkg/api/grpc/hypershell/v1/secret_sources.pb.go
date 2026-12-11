@@ -46,9 +46,15 @@ type SecretSource struct {
 	AgentRuntimeId string           `protobuf:"bytes,7,opt,name=agent_runtime_id,json=agentRuntimeId,proto3" json:"agent_runtime_id,omitempty"`
 	// repository_id is the control-plane import ownership mark; read-only, set
 	// server-side, never by a client.
-	RepositoryId  *string `protobuf:"bytes,8,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId *string `protobuf:"bytes,8,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,9,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SecretSource) Reset() {
@@ -133,6 +139,13 @@ func (x *SecretSource) GetAgentRuntimeId() string {
 func (x *SecretSource) GetRepositoryId() string {
 	if x != nil && x.RepositoryId != nil {
 		return *x.RepositoryId
+	}
+	return ""
+}
+
+func (x *SecretSource) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
 	}
 	return ""
 }
@@ -773,7 +786,7 @@ var File_hypershell_v1_secret_sources_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_secret_sources_proto_rawDesc = "" +
 	"\n" +
-	"\"hypershell/v1/secret_sources.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xc5\x02\n" +
+	"\"hypershell/v1/secret_sources.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x8c\x03\n" +
 	"\fSecretSource\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\apurpose\x18\x02 \x01(\tR\apurpose\x12\x18\n" +
@@ -782,9 +795,11 @@ const file_hypershell_v1_secret_sources_proto_rawDesc = "" +
 	"\fkey_mappings\x18\x05 \x01(\tH\x00R\vkeyMappings\x88\x01\x01\x12:\n" +
 	"\bmetadata\x18\x06 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12(\n" +
 	"\x10agent_runtime_id\x18\a \x01(\tR\x0eagentRuntimeId\x12(\n" +
-	"\rrepository_id\x18\b \x01(\tH\x01R\frepositoryId\x88\x01\x01B\x0f\n" +
+	"\rrepository_id\x18\b \x01(\tH\x01R\frepositoryId\x88\x01\x01\x12/\n" +
+	"\x11source_commit_sha\x18\t \x01(\tH\x02R\x0fsourceCommitSha\x88\x01\x01B\x0f\n" +
 	"\r_key_mappingsB\x10\n" +
-	"\x0e_repository_id\"(\n" +
+	"\x0e_repository_idB\x14\n" +
+	"\x12_source_commit_sha\"(\n" +
 	"\x16GetSecretSourceRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"[\n" +
 	"\x17GetSecretSourceResponse\x12@\n" +

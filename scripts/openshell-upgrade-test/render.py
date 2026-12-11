@@ -51,14 +51,19 @@ def load(d):
     facts = json.loads(read(d, "facts.json", "{}"))
     rows = [l.split("\t") for l in read(d, "results.tsv").splitlines() if l.strip()]
     rows = [(r + ["", "", "", ""])[:4] for r in rows]
-    probes = []
+    probes, offset, prev = [], 0, None
     for line in read(d, "probe.log").splitlines():
         t, _, rest = line.partition("  ")
         if not re.fullmatch(r"\d\d:\d\d:\d\d", t):
             continue
         h, m, s = map(int, t.split(":"))
+        sec = h * 3600 + m * 60 + s + offset
+        if prev is not None and sec < prev:  # the log crossed midnight
+            offset += 86400
+            sec += 86400
+        prev = sec
         ver = rest.split("Version: ")[1].strip() if "Version: " in rest else ""
-        probes.append((h * 3600 + m * 60 + s, t, "Connected" in rest, ver))
+        probes.append((sec, t, "Connected" in rest, ver))
     return facts, rows, probes
 
 
@@ -96,6 +101,10 @@ def review_points(facts, rows, config, db, sandboxes):
                and not any(t.split("=")[0].strip() == a.split("=")[0].strip() for a in settings)]
     if removed:
         pts.append(("warn", "**Gateway settings removed**: " + ", ".join(f"`{t}`" for t in removed) + "."))
+    k = re.match(r"(\d+)\.(\d+)", facts.get("kernel") or "")
+    if k and (int(k.group(1)), int(k.group(2))) >= (6, 4):
+        pts.append(("info", f"**Egress was tested on kernel {facts['kernel']} only.** It says nothing about "
+                    "RHEL 9 or RHCOS nodes (kernel 5.14), where OpenShell v0.1.10 broke egress."))
     # Each running sandbox has a supervisor pod next to it; count those.
     running = sum("supervisor" in img for _, img in sandboxes) or len(sandboxes)
     if running:
@@ -142,6 +151,8 @@ def markdown(facts, rows, config, db, sandboxes):
             f"| Environment | {facts.get('environment', '-')} |",
             f"| Old stack | `{old}`, bundle `{facts.get('old_bundle', '-')}` |",
             f"| New stack | `{new}`, bundle `{facts.get('new_bundle', '-')}` |"]
+    if facts.get("kernel"):
+        out.append(f"| Sandbox kernel | `{facts['kernel']}` |")
     if facts.get("report_url"):
         out.append(f"| HTML report | [open it, then select Preview]({facts['report_url']}) |")
     if facts.get("run_url"):
@@ -176,7 +187,8 @@ def markdown(facts, rows, config, db, sandboxes):
             "**Not covered:** the web console is not swapped; a gateway pinned to an old image cannot be "
             "created through the API.", "",
             "<sub>Updated in place by each run of the E2E job \"OpenShell upgrade (opt-in)\". To run it again, keep "
-            "`/pr-extend` and the `pr-environment/upgrade-test` label, then push or re-run E2E.</sub>", ""]
+            "`/pr-extend` and the `pr-environment/upgrade-test` label, then push a commit (re-running E2E "
+            "replays the old event and skips this job). `/pr-destroy` frees the environment when you are done.</sub>", ""]
     return "\n".join(out)
 
 
@@ -309,7 +321,7 @@ def page(facts, rows, probes, config, db, sandboxes):
 <h1>OpenShell upgrade test</h1>
 <p class="sub">Can gateways that already exist move from {esc(old)} to {esc(new)} without losing anything?</p>
 <div class="verdict {vcls}"><span class="big">{esc(vtext)}</span><span>{esc(vsub)}</span></div>
-<div class="facts">{fact("Environment", facts.get("environment", "-"))}{fact("Old stack", f"{old} · {facts.get('old_bundle', '-')}", "old")}{fact("New stack", f"{new} · {facts.get('new_bundle', '-')}", "new")}</div>
+<div class="facts">{fact("Environment", facts.get("environment", "-"))}{fact("Sandbox kernel", facts["kernel"]) if facts.get("kernel") else ""}{fact("Old stack", f"{old} · {facts.get('old_bundle', '-')}", "old")}{fact("New stack", f"{new} · {facts.get('new_bundle', '-')}", "new")}</div>
 <h2>The steps</h2><ol class="steps">{"".join(cards)}</ol>
 <h2>Review before you approve</h2>{pts_html}
 <h2>What a client saw during the rollout</h2>

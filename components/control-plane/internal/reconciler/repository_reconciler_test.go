@@ -334,7 +334,7 @@ func TestReconcileRepository_UpsertThenPrune(t *testing.T) {
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 
 	rp := repo("abc")
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("first reconcile error = %v", err)
 	}
 	if len(writer.upserts) != 2 {
@@ -360,7 +360,7 @@ spec:
 `,
 	})
 	writer.upserts = nil
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("second reconcile error = %v", err)
 	}
 	if len(writer.deletes) != 1 || writer.deletes[0].Name != "drop-me" {
@@ -395,7 +395,7 @@ spec:
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 
-	if err := r.reconcileRepository(context.Background(), repo("abc"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	ctIdx, gwIdx := -1, -1
@@ -434,7 +434,7 @@ spec:
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 
-	if err := r.reconcileRepository(context.Background(), repo("B"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("B"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	if len(writer.deletes) != 0 {
@@ -449,7 +449,7 @@ func TestReconcileRepository_CredentialPassedToFetcher(t *testing.T) {
 	writer := newFakeImportWriter()
 	fetcher := &fakeFetcher{fsys: twoResourceFS(t), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "secret-token"}, fetcher, writer)
-	if err := r.reconcileRepository(context.Background(), repo("abc"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	if len(fetcher.calls) != 1 || fetcher.calls[0] != "secret-token" {
@@ -488,7 +488,7 @@ func TestReconcileRepository_ConditionalSkipsUnchanged(t *testing.T) {
 	rp := repo("abc")
 
 	// First periodic pass: no recorded revision yet, so it reads in full and records sha-1.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("first reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 1 {
@@ -497,7 +497,7 @@ func TestReconcileRepository_ConditionalSkipsUnchanged(t *testing.T) {
 	writer.upserts = nil
 
 	// Second periodic pass at the same revision: skip the heavy read and make no write.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("second reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 1 {
@@ -515,12 +515,12 @@ func TestReconcileRepository_ConditionalReadsOnChange(t *testing.T) {
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 	rp := repo("abc")
 
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("first reconcile error = %v", err)
 	}
 	// Upstream advances; the periodic drift re-check must read and reconcile again.
 	fetcher.revision = "sha-2"
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("second reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 2 {
@@ -536,7 +536,7 @@ func TestHandle_WatchEventForcesImport(t *testing.T) {
 	rp := repo("abc")
 
 	// Seed the revision cache with a full pass.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("seed reconcile error = %v", err)
 	}
 	// A watch update at the SAME revision that changes the Repository's import_path
@@ -559,7 +559,7 @@ func TestHandle_DeleteForgetsRevision(t *testing.T) {
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
 	rp := repo("abc")
 
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("seed reconcile error = %v", err)
 	}
 	// A delete event drops the cached revision and performs no read.
@@ -570,7 +570,7 @@ func TestHandle_DeleteForgetsRevision(t *testing.T) {
 		t.Error("delete did not forget the cached revision")
 	}
 	// A later periodic pass at the same revision now reads in full again.
-	if err := r.reconcileRepository(context.Background(), rp, false); err != nil {
+	if err := r.reconcileRepository(context.Background(), rp, passOptions{}); err != nil {
 		t.Fatalf("post-delete reconcile error = %v", err)
 	}
 	if fetcher.fetchCount != 2 {
@@ -606,7 +606,7 @@ spec:
 `,
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
-	err := r.reconcileRepository(context.Background(), repo("abc"), false)
+	err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{})
 	if err == nil {
 		t.Fatal("expected a collected error for the failing upsert, got nil")
 	}
@@ -694,7 +694,7 @@ spec:
 `,
 	}), root: "/"}
 	r := newReconciler(&fakeRepoClient{}, &fakeResolver{token: "t"}, fetcher, writer)
-	if err := r.reconcileRepository(context.Background(), repo("abc"), false); err != nil {
+	if err := r.reconcileRepository(context.Background(), repo("abc"), passOptions{}); err != nil {
 		t.Fatalf("reconcile error = %v", err)
 	}
 	if len(writer.upserts) != 8 {

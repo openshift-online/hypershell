@@ -19,6 +19,12 @@ message SandboxTemplate {
   // server-side, never by a client.
   optional string repository_id = 6;
   optional string status = 7;
+  // source_commit_sha is the 40-hex commit from which the declarative import last
+  // created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+  // commit"). Read-only: the API server sets it only from the
+  // x-hypershell-import-commit-sha metadata of an import write, never from a
+  // request body. Empty for a resource created through the REST API.
+  optional string source_commit_sha = 8;
 }
 
 message GetSandboxTemplateRequest {

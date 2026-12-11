@@ -61,6 +61,7 @@ func PresentAgentRuntime(ar *AgentRuntime) openapi.AgentRuntime {
 		result.SandboxTemplateId = &ar.SandboxTemplateId
 	}
 	result.RepositoryId = ar.RepositoryId
+	result.SourceCommitSha = *openapi.NewNullableString(ar.SourceCommitSha)
 	result.Selector = ar.Selector
 	if ar.LoginRefreshSeconds != nil {
 		result.LoginRefreshSeconds = ar.LoginRefreshSeconds
