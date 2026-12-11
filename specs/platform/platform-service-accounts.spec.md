@@ -1677,7 +1677,7 @@ For `ReportPlatformServiceAccountIdentity`, the API server SHALL:
 The management API SHALL identify a PlatformServiceAccount caller and apply the account check of PLAT-PSA-12 at the same cost as for a person:
 
 - It SHALL make no call to Keycloak and no call to the control plane.
-- It SHALL use a fixed number of database statements. This number SHALL NOT grow with the number of PlatformServiceAccounts, owners, federated credentials, gateways, or RoleBindings.
+- It SHALL use a fixed number of database statements. This number SHALL NOT grow with the number of PlatformServiceAccounts, owners, federated credentials, gateways, or RoleBindings. The account check adds exactly one statement to the statements of a person's request: the read of the account state.
 - It SHALL NOT wait for work that the API server or the control plane does in the background: account reconciliation, the import write path (PLAT-PSA-28), and identity reports (PLAT-PSA-29). Background work SHALL NOT hold a lock that a request of the account needs while it waits for Keycloak or the control plane.
 
 The access facade gives a PlatformServiceAccount caller the same response time bound and the same dependency calls as a person (`gateway-access-management.spec.md`, GTW-ACC-17).
@@ -1689,7 +1689,8 @@ The access facade gives a PlatformServiceAccount caller the same response time b
 - GIVEN the PlatformServiceAccount `fleet-bot` owns gw-1
 - AND user A owns gw-2, which has the same grants as gw-1
 - WHEN `fleet-bot` lists access on gw-1 and user A lists access on gw-2
-- THEN both requests SHALL make the same number of database statements and the same control-plane calls
+- THEN both requests SHALL make the same control-plane calls
+- AND the request of `fleet-bot` SHALL make the database statements of the request of user A plus the one read of the account state
 - AND neither request SHALL call Keycloak or the control plane to identify or check its caller
 
 #### Scenario: PLAT-PSA-30.02 -- The cost does not grow with the account's gateways
