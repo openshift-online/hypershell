@@ -110,7 +110,7 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// routing it to the import-write path, which does not apply the tombstone or
 		// own-cluster check, so its authority cannot be widened beyond the spec.
 		if method != "FinalizeGatewayDeletion" && !isReadMethodName(method) && ImportRepositoryIDFromContext(ctx) != "" {
-			return authorizeImportWrite(ctx, imports)
+			return authorizeImportSpecWrite(ctx, imports, method)
 		}
 		switch method {
 		case "ListGateways", "WatchGateways":
@@ -198,7 +198,7 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// Repository id is authorized as an import write; the handler sets and enforces
 		// repository_id ownership server-side (see the GatewayService note above).
 		if !isReadMethodName(method) && ImportRepositoryIDFromContext(ctx) != "" {
-			return authorizeImportWrite(ctx, imports)
+			return authorizeImportSpecWrite(ctx, imports, method)
 		}
 		if method == "ListAgentRuntimes" || method == "WatchAgentRuntimes" {
 			// Scoped to the caller's cluster by the caller binding, which resolves
@@ -225,7 +225,7 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		if isReadMethodName(method) {
 			return nil
 		}
-		return authorizeImportWrite(ctx, imports)
+		return authorizeImportSpecWrite(ctx, imports, method)
 	case "PlatformServiceAccountService":
 		// Every method, reads included, is the import write path of imported
 		// platform service accounts (PLAT-PSA-28, SEC-RBAC-38): it requires the
@@ -249,6 +249,19 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 				return unexpectedRequest()
 			}
 			return authorizeRepositoryStatusWrite(ctx, r, imports)
+		}
+		if method == "ReportRepositoryObservation" {
+			// The observation report of PLAT-DATA-40 is bounded like the
+			// status write: the import metadata names the request's Repository.
+			r, ok := req.(*pb.ReportRepositoryObservationRequest)
+			if !ok {
+				return unexpectedRequest()
+			}
+			repositoryID := ImportRepositoryIDFromContext(ctx)
+			if repositoryID == "" || r.GetId() != repositoryID {
+				return denied()
+			}
+			return authorizeImportWrite(ctx, imports)
 		}
 		return denied()
 	case "AgentWorkspaceService", "WorkspaceMembershipService":
@@ -274,7 +287,7 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		}
 		// A declarative-import spec write carries the reconciled Repository id.
 		if ImportRepositoryIDFromContext(ctx) != "" {
-			return authorizeImportWrite(ctx, imports)
+			return authorizeImportSpecWrite(ctx, imports, method)
 		}
 		// Separately from the import path, a status-only reconcile write-back is
 		// authorized for the control-plane identity (SEC-RBAC-27), scoped to a CITrust

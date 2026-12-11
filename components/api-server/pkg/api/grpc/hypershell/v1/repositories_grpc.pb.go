@@ -19,12 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	RepositoryService_GetRepository_FullMethodName     = "/hypershell.v1.RepositoryService/GetRepository"
-	RepositoryService_CreateRepository_FullMethodName  = "/hypershell.v1.RepositoryService/CreateRepository"
-	RepositoryService_UpdateRepository_FullMethodName  = "/hypershell.v1.RepositoryService/UpdateRepository"
-	RepositoryService_DeleteRepository_FullMethodName  = "/hypershell.v1.RepositoryService/DeleteRepository"
-	RepositoryService_ListRepositories_FullMethodName  = "/hypershell.v1.RepositoryService/ListRepositories"
-	RepositoryService_WatchRepositories_FullMethodName = "/hypershell.v1.RepositoryService/WatchRepositories"
+	RepositoryService_GetRepository_FullMethodName               = "/hypershell.v1.RepositoryService/GetRepository"
+	RepositoryService_CreateRepository_FullMethodName            = "/hypershell.v1.RepositoryService/CreateRepository"
+	RepositoryService_UpdateRepository_FullMethodName            = "/hypershell.v1.RepositoryService/UpdateRepository"
+	RepositoryService_DeleteRepository_FullMethodName            = "/hypershell.v1.RepositoryService/DeleteRepository"
+	RepositoryService_ListRepositories_FullMethodName            = "/hypershell.v1.RepositoryService/ListRepositories"
+	RepositoryService_WatchRepositories_FullMethodName           = "/hypershell.v1.RepositoryService/WatchRepositories"
+	RepositoryService_ReportRepositoryObservation_FullMethodName = "/hypershell.v1.RepositoryService/ReportRepositoryObservation"
 )
 
 // RepositoryServiceClient is the client API for RepositoryService service.
@@ -37,6 +38,7 @@ type RepositoryServiceClient interface {
 	DeleteRepository(ctx context.Context, in *DeleteRepositoryRequest, opts ...grpc.CallOption) (*DeleteRepositoryResponse, error)
 	ListRepositories(ctx context.Context, in *ListRepositoriesRequest, opts ...grpc.CallOption) (*ListRepositoriesResponse, error)
 	WatchRepositories(ctx context.Context, in *WatchRepositoriesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WatchRepositoriesResponse], error)
+	ReportRepositoryObservation(ctx context.Context, in *ReportRepositoryObservationRequest, opts ...grpc.CallOption) (*ReportRepositoryObservationResponse, error)
 }
 
 type repositoryServiceClient struct {
@@ -116,6 +118,16 @@ func (c *repositoryServiceClient) WatchRepositories(ctx context.Context, in *Wat
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RepositoryService_WatchRepositoriesClient = grpc.ServerStreamingClient[WatchRepositoriesResponse]
 
+func (c *repositoryServiceClient) ReportRepositoryObservation(ctx context.Context, in *ReportRepositoryObservationRequest, opts ...grpc.CallOption) (*ReportRepositoryObservationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportRepositoryObservationResponse)
+	err := c.cc.Invoke(ctx, RepositoryService_ReportRepositoryObservation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RepositoryServiceServer is the server API for RepositoryService service.
 // All implementations must embed UnimplementedRepositoryServiceServer
 // for forward compatibility.
@@ -126,6 +138,7 @@ type RepositoryServiceServer interface {
 	DeleteRepository(context.Context, *DeleteRepositoryRequest) (*DeleteRepositoryResponse, error)
 	ListRepositories(context.Context, *ListRepositoriesRequest) (*ListRepositoriesResponse, error)
 	WatchRepositories(*WatchRepositoriesRequest, grpc.ServerStreamingServer[WatchRepositoriesResponse]) error
+	ReportRepositoryObservation(context.Context, *ReportRepositoryObservationRequest) (*ReportRepositoryObservationResponse, error)
 	mustEmbedUnimplementedRepositoryServiceServer()
 }
 
@@ -153,6 +166,9 @@ func (UnimplementedRepositoryServiceServer) ListRepositories(context.Context, *L
 }
 func (UnimplementedRepositoryServiceServer) WatchRepositories(*WatchRepositoriesRequest, grpc.ServerStreamingServer[WatchRepositoriesResponse]) error {
 	return status.Error(codes.Unimplemented, "method WatchRepositories not implemented")
+}
+func (UnimplementedRepositoryServiceServer) ReportRepositoryObservation(context.Context, *ReportRepositoryObservationRequest) (*ReportRepositoryObservationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportRepositoryObservation not implemented")
 }
 func (UnimplementedRepositoryServiceServer) mustEmbedUnimplementedRepositoryServiceServer() {}
 func (UnimplementedRepositoryServiceServer) testEmbeddedByValue()                           {}
@@ -276,6 +292,24 @@ func _RepositoryService_WatchRepositories_Handler(srv interface{}, stream grpc.S
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RepositoryService_WatchRepositoriesServer = grpc.ServerStreamingServer[WatchRepositoriesResponse]
 
+func _RepositoryService_ReportRepositoryObservation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportRepositoryObservationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RepositoryServiceServer).ReportRepositoryObservation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RepositoryService_ReportRepositoryObservation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RepositoryServiceServer).ReportRepositoryObservation(ctx, req.(*ReportRepositoryObservationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RepositoryService_ServiceDesc is the grpc.ServiceDesc for RepositoryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -302,6 +336,10 @@ var RepositoryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListRepositories",
 			Handler:    _RepositoryService_ListRepositories_Handler,
+		},
+		{
+			MethodName: "ReportRepositoryObservation",
+			Handler:    _RepositoryService_ReportRepositoryObservation_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

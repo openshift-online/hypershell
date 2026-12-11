@@ -1,10 +1,14 @@
 package repositories
 
 import (
+	"fmt"
+	"strings"
+
 	"gorm.io/gorm"
 
 	"github.com/go-gormigrate/gormigrate/v2"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dbmigrate"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 )
 
@@ -27,6 +31,69 @@ func migration() *gormigrate.Migration {
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Migrator().DropTable(&Repository{})
+		},
+	}
+}
+
+// verificationMigration adds the verification fields of PLAT-DATA-38 and the
+// enforcement start table of PLAT-DATA-44, and sets every existing
+// registration to Pending with its own challenge (data-model.transitional.spec.md,
+// PLAT-DATT-01). It changes no other field.
+func verificationMigration() *gormigrate.Migration {
+	columns := []string{
+		"registrant text NOT NULL DEFAULT ''",
+		"owners text NOT NULL DEFAULT ''",
+		"verification_state text NOT NULL DEFAULT ''",
+		"verification_reason text NOT NULL DEFAULT ''",
+		"challenge text NOT NULL DEFAULT ''",
+		"forge_repository_id text NOT NULL DEFAULT ''",
+		"forge_owner_id text NOT NULL DEFAULT ''",
+		"forge_full_name text NOT NULL DEFAULT ''",
+		"forge_default_branch text NOT NULL DEFAULT ''",
+		"verified_at timestamptz",
+		"verified_commit_sha text NOT NULL DEFAULT ''",
+		"pull_request_number bigint",
+		"pull_request_url text",
+		"verification_requested_at timestamptz",
+	}
+	return &gormigrate.Migration{
+		ID: "2026121100000001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				if err := tx.Exec("ALTER TABLE repositories ADD COLUMN IF NOT EXISTS " + c).Error; err != nil {
+					return fmt.Errorf("add repositories column %q: %w", c, err)
+				}
+			}
+			if err := tx.Exec("CREATE TABLE IF NOT EXISTS " + repoverify.SettingsTable +
+				" (id text PRIMARY KEY, enforcement_start timestamptz NOT NULL)").Error; err != nil {
+				return fmt.Errorf("create %s: %w", repoverify.SettingsTable, err)
+			}
+			var ids []string
+			if err := tx.Raw("SELECT id FROM repositories WHERE challenge = ''").Scan(&ids).Error; err != nil {
+				return fmt.Errorf("list repositories for the verification backfill: %w", err)
+			}
+			for _, id := range ids {
+				challenge, err := repoverify.NewChallenge()
+				if err != nil {
+					return err
+				}
+				if err := tx.Exec(`UPDATE repositories SET challenge = ?, verification_state = ?, verification_reason = ?,
+					registrant = '', owners = '', forge_repository_id = '', forge_owner_id = '',
+					forge_full_name = '', forge_default_branch = '' WHERE id = ?`,
+					challenge, repoverify.StatePending, repoverify.ReasonAwaitingProof, id).Error; err != nil {
+					return fmt.Errorf("backfill the verification fields of repository %s: %w", id, err)
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				name := strings.Fields(c)[0]
+				if err := tx.Exec("ALTER TABLE repositories DROP COLUMN IF EXISTS " + name).Error; err != nil {
+					return fmt.Errorf("drop repositories column %s: %w", name, err)
+				}
+			}
+			return tx.Exec("DROP TABLE IF EXISTS " + repoverify.SettingsTable).Error
 		},
 	}
 }

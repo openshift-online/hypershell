@@ -164,6 +164,22 @@ func (r repositoryImportResolver) RepositoryExists(ctx context.Context, reposito
 	return true, nil
 }
 
+// RepositoryImportAllowed reports the computed import_allowed of a Repository
+// (PLAT-DATA-38, PLAT-DATA-44). A Repository with no computed status (deleted)
+// is not allowed.
+func (r repositoryImportResolver) RepositoryImportAllowed(ctx context.Context, repositoryID string) (bool, error) {
+	svc := repositories.Service(r.envServices)
+	if svc == nil {
+		return false, fmt.Errorf("repository service is not available")
+	}
+	statuses, _, svcErr := svc.Statuses(ctx)
+	if svcErr != nil {
+		return false, svcErr
+	}
+	st, ok := statuses[repositoryID]
+	return ok && st.ImportAllowed(), nil
+}
+
 // dependencies resolves the authorizer's services from the environment. A
 // service whose plugin is not registered stays nil (see rbac.Dependencies).
 func dependencies(env *environments.Env) pkgrbac.Dependencies {

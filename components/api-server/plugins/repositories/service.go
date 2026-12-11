@@ -3,15 +3,23 @@ package repositories
 import (
 	"context"
 	stderrors "errors"
+	"log/slog"
+	"math"
+	"net/http"
 	"strings"
+	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/auth"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 )
 
 // repositoryEventSource is the event broker Source string for Repository
@@ -27,22 +35,59 @@ var supportedProviders = map[string]bool{
 // defaultImportPath is applied when a Repository is registered without an explicit import_path.
 const defaultImportPath = ".hypershell"
 
+// VerifyRequestInterval is the shortest time between two accepted
+// verification requests of one Repository (PLAT-DATA-43).
+const VerifyRequestInterval = 60 * time.Second
+
+// Reason prefixes of the REST errors of PLAT-DATA-10, PLAT-DATA-37,
+// PLAT-DATA-38, and PLAT-DATA-43.
+const (
+	urlConflictReasonPrefix             = "repository_url_conflict: "
+	fieldReadOnlyReasonPrefix           = "repository_field_read_only: "
+	hostNotSupportedReasonPrefix        = "repository_host_not_supported: "
+	notPublicReasonPrefix               = "repository_not_public: "
+	urlNotCanonicalReasonPrefix         = "repository_url_not_canonical: "
+	forgeUnavailableReasonPrefix        = "forge_unavailable: "
+	pendingLimitReasonPrefix            = "repository_pending_limit: "
+	registrationClosedReasonPrefix      = "repository_registration_closed: "
+	verificationUnavailableReasonPrefix = "repository_verification_unavailable: "
+	verifyRateLimitedReasonPrefix       = "repository_verify_rate_limited: "
+)
+
 type RepositoryService interface {
 	Get(ctx context.Context, id string) (*Repository, *errors.ServiceError)
 	Create(ctx context.Context, repository *Repository) (*Repository, *errors.ServiceError)
-	Replace(ctx context.Context, repository *Repository) (*Repository, *errors.ServiceError)
+	// Patch applies a REST PATCH or a gRPC update of a user: only
+	// secret_source_id changes (PLAT-DATA-10, "Writable after create").
+	Patch(ctx context.Context, id string, patch RepositoryPatchRequest) (*Repository, *errors.ServiceError)
 	// UpdateStatus sets only the derived status of Repository id (SEC-RBAC-38,
-	// "Repository status write"). It does not normalize import_path, re-validate
-	// or normalize url, or check url uniqueness, so the import can report
-	// repository_url_not_unique (PLAT-PSA-27).
+	// "Repository status write"). It changes no verification field.
 	UpdateStatus(ctx context.Context, id string, status *string) (*Repository, *errors.ServiceError)
 	Delete(ctx context.Context, id string) *errors.ServiceError
 	All(ctx context.Context) (RepositoryList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (RepositoryList, *errors.ServiceError)
+	// Statuses returns the computed status of every live Repository and the
+	// context of the computation (PLAT-DATA-44).
+	Statuses(ctx context.Context) (map[string]repoverify.Status, repoverify.Context, *errors.ServiceError)
+	// RequestVerification is the verification request of PLAT-DATA-43, for a
+	// caller that the handler authorized. retryAfter is set on a 429.
+	RequestVerification(ctx context.Context, id string) (repo *Repository, retryAfter int, svcErr *errors.ServiceError)
+	// ReportObservation applies an observation report of the control plane
+	// (PLAT-DATA-40). It returns a gRPC status error.
+	ReportObservation(ctx context.Context, id string, o *Observation) (*Repository, error)
+	// ExpirePending stores Expired for each expired Pending registration and
+	// emits its update event (PLAT-DATA-38, "Expiry").
+	ExpirePending(ctx context.Context) error
 }
 
 func NewRepositoryService(dao RepositoryDao, events services.EventService) RepositoryService {
-	return &sqlRepositoryService{dao: dao, events: events}
+	return NewRepositoryServiceWithOwners(dao, events, directoryOwnerChecker{})
+}
+
+// NewRepositoryServiceWithOwners is NewRepositoryService with the owner
+// validation of PLAT-DATA-39.
+func NewRepositoryServiceWithOwners(dao RepositoryDao, events services.EventService, owners ownerChecker) RepositoryService {
+	return &sqlRepositoryService{dao: dao, events: events, owners: owners}
 }
 
 var _ RepositoryService = &sqlRepositoryService{}
@@ -50,6 +95,16 @@ var _ RepositoryService = &sqlRepositoryService{}
 type sqlRepositoryService struct {
 	dao    RepositoryDao
 	events services.EventService
+	owners ownerChecker
+}
+
+// httpError is a ServiceError with an HTTP status that the error code table
+// has no entry for (429, 503). Its reason is safe to send: the repository
+// handlers write it as is (see writeServiceError).
+func httpError(httpCode int, reason string, values ...interface{}) *errors.ServiceError {
+	e := errors.BadRequest(reason, values...)
+	e.HttpCode = httpCode
+	return e
 }
 
 func (s *sqlRepositoryService) Get(ctx context.Context, id string) (*Repository, *errors.ServiceError) {
@@ -65,25 +120,24 @@ func (s *sqlRepositoryService) validate(ctx context.Context, repository *Reposit
 	if !supportedProviders[repository.Provider] {
 		return errors.Validation("unsupported provider %q; supported providers: github", repository.Provider)
 	}
-	// secret_source_id is optional: a public repository is registered with no
-	// credential and read anonymously. Only FK-validate a non-empty value; an empty
-	// value must not trigger the "does not reference an existing SecretSource" error.
-	if repository.SecretSourceId == "" {
+	return s.validateSecretSource(ctx, repository.SecretSourceId)
+}
+
+// validateSecretSource FK-validates a non-empty secret_source_id. An empty
+// value is a public repository with no credential.
+func (s *sqlRepositoryService) validateSecretSource(ctx context.Context, secretSourceID string) *errors.ServiceError {
+	if secretSourceID == "" {
 		return nil
 	}
-	exists, err := s.dao.SecretSourceExists(ctx, repository.SecretSourceId)
+	exists, err := s.dao.SecretSourceExists(ctx, secretSourceID)
 	if err != nil {
 		return errors.GeneralError("Unable to validate secret_source_id: %s", err)
 	}
 	if !exists {
-		return errors.Validation("secret_source_id %q does not reference an existing SecretSource", repository.SecretSourceId)
+		return errors.Validation("secret_source_id %q does not reference an existing SecretSource", secretSourceID)
 	}
 	return nil
 }
-
-// urlConflictReasonPrefix starts the reason of the 409 returned when a
-// Repository url is already registered (PLAT-DATA-10, "Unique URL").
-const urlConflictReasonPrefix = "repository_url_conflict: "
 
 // normalizeURL returns the normalized form of an accepted Repository url, or a
 // 400 validation error for any other value (PLAT-DATA-10, "Accepted URL forms").
@@ -106,6 +160,29 @@ func uniqueWriteError(op, normalizedURL string, err error) *errors.ServiceError 
 	return errors.GeneralError("Unable to %s repository: %s", op, err)
 }
 
+// callerUsername is the username of the authenticated caller, or "".
+func callerUsername(ctx context.Context) string {
+	payload, err := auth.GetAuthPayloadFromContext(ctx)
+	if err != nil || payload == nil {
+		return ""
+	}
+	return payload.Username
+}
+
+// pendingCount is the number of Pending registrations of registrant.
+func pendingCount(all []repoverify.Registration, c repoverify.Context, registrant string) int {
+	n := 0
+	for _, r := range all {
+		if r.Registrant == registrant && repoverify.EffectiveState(r, c) == repoverify.StatePending {
+			n++
+		}
+	}
+	return n
+}
+
+// Create runs the create checks of PLAT-DATA-37 in order: the field checks
+// and the host rule, the pending limit, the public check, and the uniqueness
+// check with the write.
 func (s *sqlRepositoryService) Create(ctx context.Context, repository *Repository) (*Repository, *errors.ServiceError) {
 	if repository.ImportPath == nil || *repository.ImportPath == "" {
 		p := defaultImportPath
@@ -119,6 +196,54 @@ func (s *sqlRepositoryService) Create(ctx context.Context, repository *Repositor
 	if svcErr := s.validate(ctx, repository); svcErr != nil {
 		return nil, svcErr
 	}
+	settings := repoverify.Current()
+	vc, err := s.dao.VerificationContext(ctx)
+	if err != nil {
+		return nil, errors.GeneralError("Unable to read the repository verification state: %s", err)
+	}
+	enforce := vc.Mode == repoverify.ModeEnforce
+
+	challenge, err := repoverify.NewChallenge()
+	if err != nil {
+		return nil, errors.GeneralError("Unable to create the registration challenge: %s", err)
+	}
+	repository.Registrant = callerUsername(ctx)
+	repository.Owners = ""
+	repository.Challenge = challenge
+	repository.VerificationState = repoverify.StatePending
+	repository.VerificationReason = repoverify.ReasonAwaitingProof
+	repository.ForgeRepositoryID, repository.ForgeOwnerID = "", ""
+	repository.ForgeFullName, repository.ForgeDefaultBranch = "", ""
+	repository.VerifiedAt, repository.VerifiedCommitSha = nil, ""
+	repository.PullRequestNumber, repository.PullRequestUrl = nil, nil
+	repository.VerificationRequestedAt = nil
+	repository.Status = nil
+
+	if !repoverify.HostSupported(repository.Provider, repository.Url) {
+		if enforce {
+			return nil, errors.Validation("%sonly github.com repositories are accepted", hostNotSupportedReasonPrefix)
+		}
+		repository.VerificationReason = repoverify.ReasonRepositoryHostNotSupported
+	} else {
+		if enforce && repository.Registrant != "" {
+			all, err := s.dao.Registrations(ctx)
+			if err != nil {
+				return nil, errors.GeneralError("Unable to read repositories: %s", err)
+			}
+			if pendingCount(all, vc, repository.Registrant) >= repoverify.PendingLimit {
+				return nil, httpError(http.StatusTooManyRequests, "%syou hold %d pending registrations; delete one or verify it first",
+					pendingLimitReasonPrefix, repoverify.PendingLimit)
+			}
+		}
+		// With no instance URL, verification is disabled (PLAT-DATA-37.08):
+		// the create makes no forge request and records no identity.
+		if !settings.Disabled() {
+			if svcErr := applyForgeCheck(ctx, repository, enforce); svcErr != nil {
+				return nil, svcErr
+			}
+		}
+	}
+
 	item, err := s.dao.CreateWithUniqueURL(ctx, repository)
 	if err != nil {
 		return nil, uniqueWriteError("create", repository.Url, err)
@@ -133,45 +258,94 @@ func (s *sqlRepositoryService) Create(ctx context.Context, repository *Repositor
 	return item, nil
 }
 
-func (s *sqlRepositoryService) Replace(ctx context.Context, repository *Repository) (*Repository, *errors.ServiceError) {
-	if repository.ImportPath == nil || *repository.ImportPath == "" {
-		p := defaultImportPath
-		repository.ImportPath = &p
-	}
-	// Only an update that changes url is validated and uniqueness-checked: an
-	// update of other fields keeps a legacy stored url as it is (PLAT-DATA-10).
-	current, err := s.dao.Get(ctx, repository.ID)
-	if err != nil {
-		return nil, services.HandleGetError("Repository", "id", repository.ID, err)
-	}
-	urlChanged := repository.Url != current.Url
-	if urlChanged {
-		normalized, svcErr := normalizeURL(repository.Url)
-		if svcErr != nil {
-			return nil, svcErr
+// applyForgeCheck is the public check of PLAT-DATA-37, "Result by mode".
+func applyForgeCheck(ctx context.Context, repository *Repository, enforce bool) *errors.ServiceError {
+	result := repoverify.Forge().PublicCheck(ctx, repourl.Path(repository.Url))
+	setIdentity := func() {
+		if result.Identity == nil {
+			return
 		}
-		repository.Url = normalized
+		repository.ForgeRepositoryID = result.Identity.RepositoryID
+		repository.ForgeOwnerID = result.Identity.OwnerID
+		repository.ForgeFullName = result.Identity.FullName
+		repository.ForgeDefaultBranch = result.Identity.DefaultBranch
 	}
-	if svcErr := s.validate(ctx, repository); svcErr != nil {
+	switch result.Outcome {
+	case repoverify.ForgePublic:
+		setIdentity()
+	case repoverify.ForgeNotPublic:
+		if enforce {
+			return errors.Validation("%sthe repository is not public on the forge", notPublicReasonPrefix)
+		}
+		repository.VerificationReason = repoverify.ReasonRepositoryNotPublic
+	case repoverify.ForgeNotCanonical:
+		canonical := "https://" + repoverify.SupportedGitHubHost + "/"
+		if result.Identity != nil {
+			canonical += result.Identity.FullName
+		}
+		if enforce {
+			return errors.Validation("%sregister the canonical url %s", urlNotCanonicalReasonPrefix, canonical)
+		}
+		repository.VerificationReason = repoverify.ReasonRepositoryURLNotCanonical
+		setIdentity()
+	default:
+		if enforce {
+			return httpError(http.StatusServiceUnavailable, "%sthe forge did not answer the public check; try again later", forgeUnavailableReasonPrefix)
+		}
+		slog.WarnContext(ctx, "forge public check unavailable; the registration waits for proof")
+	}
+	return nil
+}
+
+func (s *sqlRepositoryService) Patch(ctx context.Context, id string, patch RepositoryPatchRequest) (*Repository, *errors.ServiceError) {
+	current, err := s.dao.Get(ctx, id)
+	if err != nil {
+		return nil, services.HandleGetError("Repository", "id", id, err)
+	}
+	readOnly := []struct {
+		name  string
+		value *string
+		equal bool
+	}{
+		{"name", patch.Name, patch.Name != nil && *patch.Name == current.Name},
+		{"url", patch.Url, patch.Url != nil && *patch.Url == current.Url},
+		{"provider", patch.Provider, patch.Provider != nil && *patch.Provider == current.Provider},
+		{"default_branch", patch.DefaultBranch, patch.DefaultBranch != nil && stringEqual(patch.DefaultBranch, current.DefaultBranch)},
+		{"import_path", patch.ImportPath, patch.ImportPath != nil && stringEqual(patch.ImportPath, current.ImportPath)},
+	}
+	for _, f := range readOnly {
+		if f.value != nil && !f.equal {
+			return nil, errors.Validation("%s%s is set at create only", fieldReadOnlyReasonPrefix, f.name)
+		}
+	}
+	if patch.SecretSourceId == nil || *patch.SecretSourceId == current.SecretSourceId {
+		return current, nil
+	}
+	if svcErr := s.validateSecretSource(ctx, *patch.SecretSourceId); svcErr != nil {
 		return nil, svcErr
 	}
-	var item *Repository
-	if urlChanged {
-		item, err = s.dao.ReplaceWithUniqueURL(ctx, repository)
-	} else {
-		item, err = s.dao.Replace(ctx, repository)
-	}
+	item, err := s.dao.UpdateSecretSource(ctx, id, *patch.SecretSourceId)
 	if err != nil {
-		return nil, uniqueWriteError("update", repository.Url, err)
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, services.HandleGetError("Repository", "id", id, err)
+		}
+		return nil, services.HandleUpdateError("Repository", err)
 	}
-	if _, evErr := s.events.Create(ctx, &api.Event{
-		Source:    repositoryEventSource,
-		SourceID:  item.ID,
-		EventType: api.UpdateEventType,
-	}); evErr != nil {
-		return nil, services.HandleUpdateError("Repository", evErr)
+	if svcErr := s.emitUpdate(ctx, item.ID); svcErr != nil {
+		return nil, svcErr
 	}
 	return item, nil
+}
+
+func (s *sqlRepositoryService) emitUpdate(ctx context.Context, id string) *errors.ServiceError {
+	if _, evErr := s.events.Create(ctx, &api.Event{
+		Source:    repositoryEventSource,
+		SourceID:  id,
+		EventType: api.UpdateEventType,
+	}); evErr != nil {
+		return services.HandleUpdateError("Repository", evErr)
+	}
+	return nil
 }
 
 func (s *sqlRepositoryService) UpdateStatus(ctx context.Context, id string, status *string) (*Repository, *errors.ServiceError) {
@@ -182,12 +356,8 @@ func (s *sqlRepositoryService) UpdateStatus(ctx context.Context, id string, stat
 		}
 		return nil, services.HandleUpdateError("Repository", err)
 	}
-	if _, evErr := s.events.Create(ctx, &api.Event{
-		Source:    repositoryEventSource,
-		SourceID:  item.ID,
-		EventType: api.UpdateEventType,
-	}); evErr != nil {
-		return nil, services.HandleUpdateError("Repository", evErr)
+	if svcErr := s.emitUpdate(ctx, item.ID); svcErr != nil {
+		return nil, svcErr
 	}
 	return item, nil
 }
@@ -227,4 +397,133 @@ func (s *sqlRepositoryService) FindByIDs(ctx context.Context, ids []string) (Rep
 		return nil, errors.GeneralError("Unable to get repositories: %s", err)
 	}
 	return items, nil
+}
+
+func (s *sqlRepositoryService) Statuses(ctx context.Context) (map[string]repoverify.Status, repoverify.Context, *errors.ServiceError) {
+	vc, err := s.dao.VerificationContext(ctx)
+	if err != nil {
+		return nil, repoverify.Context{}, errors.GeneralError("Unable to read the repository verification state: %s", err)
+	}
+	all, err := s.dao.Registrations(ctx)
+	if err != nil {
+		return nil, repoverify.Context{}, errors.GeneralError("Unable to read repositories: %s", err)
+	}
+	return repoverify.Compute(all, vc), vc, nil
+}
+
+func (s *sqlRepositoryService) RequestVerification(ctx context.Context, id string) (*Repository, int, *errors.ServiceError) {
+	current, err := s.dao.Get(ctx, id)
+	if err != nil {
+		return nil, 0, services.HandleGetError("Repository", "id", id, err)
+	}
+	vc, err := s.dao.VerificationContext(ctx)
+	if err != nil {
+		return nil, 0, errors.GeneralError("Unable to read the repository verification state: %s", err)
+	}
+	if repoverify.Closed(repoverify.EffectiveState(registrationOf(current), vc)) {
+		return nil, 0, errors.Conflict("%sthe registration is %s; create a new registration",
+			registrationClosedReasonPrefix, repoverify.EffectiveState(registrationOf(current), vc))
+	}
+	if repoverify.Current().Disabled() {
+		return nil, 0, httpError(http.StatusServiceUnavailable, "%sthe instance URL is not configured", verificationUnavailableReasonPrefix)
+	}
+	now := time.Now().UTC()
+	item, accepted, err := s.dao.RequestVerification(ctx, id, now, VerifyRequestInterval)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, services.HandleGetError("Repository", "id", id, err)
+		}
+		return nil, 0, services.HandleUpdateError("Repository", err)
+	}
+	if !accepted {
+		retry := 1
+		if item.VerificationRequestedAt != nil {
+			wait := item.VerificationRequestedAt.Add(VerifyRequestInterval).Sub(now)
+			retry = int(math.Ceil(wait.Seconds()))
+			if retry < 1 {
+				retry = 1
+			}
+		}
+		return nil, retry, httpError(http.StatusTooManyRequests, "%sa verification was requested less than 60 seconds ago", verifyRateLimitedReasonPrefix)
+	}
+	if svcErr := s.emitUpdate(ctx, item.ID); svcErr != nil {
+		return nil, 0, svcErr
+	}
+	return item, 0, nil
+}
+
+func (s *sqlRepositoryService) ReportObservation(ctx context.Context, id string, o *Observation) (*Repository, error) {
+	if err := o.Validate(); err != nil {
+		return nil, err
+	}
+	current, err := s.dao.Get(ctx, id)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, status.Errorf(codes.NotFound, "repository %s not found", id)
+		}
+		return nil, status.Errorf(codes.Internal, "read repository: %v", err)
+	}
+	vc, err := s.dao.VerificationContext(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "read the repository verification state: %v", err)
+	}
+	effective := repoverify.EffectiveState(registrationOf(current), vc)
+	if repoverify.Closed(effective) {
+		if effective == repoverify.StateExpired && current.VerificationState == repoverify.StatePending {
+			if expErr := s.ExpirePending(ctx); expErr != nil {
+				slog.WarnContext(ctx, "storing an expired registration failed", "repository_id", id, "error", expErr)
+			}
+		}
+		return nil, status.Error(codes.FailedPrecondition, reasonRegistrationClosed)
+	}
+	settings := repoverify.Current()
+	if settings.Disabled() {
+		return nil, status.Error(codes.FailedPrecondition, reasonVerificationUnavailable)
+	}
+	// The decision reads the directory, so it runs before the write
+	// transaction; the transaction refuses the report when the stored
+	// registration changed in between, and the control plane reports again.
+	d, err := decide(ctx, current, o, vc.Mode, settings.InstanceURL, s.owners)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	result, err := s.dao.ApplyObservation(ctx, id, func(stored *Repository, others []*Repository) (*Repository, error) {
+		if !stored.UpdatedAt.Equal(current.UpdatedAt) {
+			return nil, status.Error(codes.Aborted, "the registration changed during the report; report again")
+		}
+		return applyDecision(stored, others, o, d, now)
+	})
+	if err != nil {
+		if _, ok := status.FromError(err); ok {
+			return nil, err
+		}
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, status.Errorf(codes.NotFound, "repository %s not found", id)
+		}
+		return nil, status.Errorf(codes.Internal, "apply the observation: %v", err)
+	}
+	if result.Changed {
+		for _, changed := range append([]string{id}, result.Superseded...) {
+			if svcErr := s.emitUpdate(ctx, changed); svcErr != nil {
+				return nil, status.Errorf(codes.Internal, "emit the repository update event: %s", svcErr.Reason)
+			}
+		}
+	}
+	return result.Repository, nil
+}
+
+func (s *sqlRepositoryService) ExpirePending(ctx context.Context) error {
+	vc, err := s.dao.VerificationContext(ctx)
+	if err != nil {
+		return err
+	}
+	ids, err := s.dao.ExpirePending(ctx, vc)
+	var emitErrs []error
+	for _, id := range ids {
+		if svcErr := s.emitUpdate(ctx, id); svcErr != nil {
+			emitErrs = append(emitErrs, svcErr.AsError())
+		}
+	}
+	return stderrors.Join(append([]error{err}, emitErrs...)...)
 }

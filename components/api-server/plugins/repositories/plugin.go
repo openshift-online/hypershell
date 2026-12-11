@@ -1,11 +1,14 @@
 package repositories
 
 import (
+	"context"
 	"net/http"
+	"sync"
 
 	"google.golang.org/grpc"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/routes"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
@@ -20,9 +23,43 @@ import (
 type ServiceLocator func() RepositoryService
 
 func NewServiceLocator(env *environments.Env) ServiceLocator {
-	dao := NewRepositoryDao(&env.Database.SessionFactory)
+	sessionFactory := &env.Database.SessionFactory
+	dao := NewRepositoryDao(sessionFactory)
+	var once sync.Once
+	var owners ownerChecker
 	return func() RepositoryService {
-		return NewRepositoryService(dao, events.Service(&env.Services))
+		once.Do(func() {
+			resolver := ownerResolverOverride
+			if resolver == nil {
+				resolver = directory.FromEnvironment()
+			}
+			owners = directoryOwnerChecker{resolver: resolver, isAccount: accountUsernameLookupFrom(sessionFactory)}
+		})
+		return NewRepositoryServiceWithOwners(dao, events.Service(&env.Services), owners)
+	}
+}
+
+// ownerResolverOverride, when set before the service is first built, is the
+// directory that validates registration owners (PLAT-DATA-39). Tests install a
+// fake.
+var ownerResolverOverride directory.Resolver
+
+// SetOwnerResolverForTest installs the owner directory of the tests.
+func SetOwnerResolverForTest(r directory.Resolver) { ownerResolverOverride = r }
+
+// accountUsernameLookupFrom reports whether a username is the account user of
+// any PlatformServiceAccount, also a deleted one (PLAT-DATA-39, "Owner
+// validation").
+func accountUsernameLookupFrom(sessionFactory *db.SessionFactory) accountUsernameLookup {
+	return func(ctx context.Context, username string) (bool, error) {
+		var count int64
+		err := (*sessionFactory).New(ctx).Raw(
+			`SELECT count(*) FROM platform_service_accounts psa JOIN users u ON u.id = psa.user_id WHERE lower(u.username) = lower(?)`,
+			username).Scan(&count).Error
+		if err != nil {
+			return false, err
+		}
+		return count > 0, nil
 	}
 }
 
@@ -44,7 +81,7 @@ func init() {
 
 	pkgserver.RegisterPrefixedRoutes("repositories", "ext", func(apiRouter *pkgserver.APIRouter, services pkgserver.ServicesInterface) {
 		envServices := services.(*environments.Services)
-		h := NewRepositoryHandler(Service(envServices), extsearch.Service(envServices))
+		h := NewRepositoryHandler(Service(envServices), extsearch.Service(envServices), newAccessResolver(envServices))
 
 		router := routes.Resource(apiRouter, "repositories").PathPrefix("/repositories").Subrouter()
 		router.HandleFunc("", h.List).Methods(http.MethodGet)
@@ -52,6 +89,7 @@ func init() {
 		router.HandleFunc("", h.Create).Methods(http.MethodPost)
 		router.HandleFunc("/{id}", h.Patch).Methods(http.MethodPatch)
 		router.HandleFunc("/{id}", h.Delete).Methods(http.MethodDelete)
+		router.HandleFunc("/{id}/verify", h.Verify).Methods(http.MethodPost)
 	})
 
 	pkgserver.RegisterGRPCService("repositories", func(grpcServer *grpc.Server, services pkgserver.ServicesInterface) {
@@ -63,7 +101,7 @@ func init() {
 			return nil
 		}
 		pb.RegisterRepositoryServiceServer(grpcServer, NewRepositoryGRPCHandler(Service(envServices), extsearch.Service(envServices), brokerFunc))
-	}, authz.CRUDResources(pb.RepositoryService_ServiceDesc.ServiceName, "repositories", "Repository", "Repositories"))
+	}, repositoryGRPCResources())
 
 	presenters.RegisterPath(Repository{}, "repositories")
 	presenters.RegisterPath(&Repository{}, "repositories")
@@ -71,4 +109,15 @@ func init() {
 	presenters.RegisterKind(&Repository{}, "Repository")
 
 	db.RegisterMigration(migration())
+	db.RegisterMigration(verificationMigration())
+}
+
+// repositoryGRPCResources declares every RepositoryService method: the
+// interceptor denies a method with no declared resource before the HyperShell
+// authorizer runs. ReportRepositoryObservation is the control plane's
+// observation report (PLAT-DATA-40).
+func repositoryGRPCResources() authz.GRPCResources {
+	resources := authz.CRUDResources(pb.RepositoryService_ServiceDesc.ServiceName, "repositories", "Repository", "Repositories")
+	resources[pb.RepositoryService_ReportRepositoryObservation_FullMethodName] = authz.GRPCResource{Kind: "repositories", Action: authz.ActionUpdate}
+	return resources
 }

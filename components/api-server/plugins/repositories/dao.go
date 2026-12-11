@@ -3,15 +3,35 @@ package repositories
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 )
+
+// ObservationApply decides the outcome of an observation report for the
+// current stored registration (PLAT-DATA-40). others holds every other
+// non-deleted registration, read in the same transaction. It returns the
+// registration to store, or nil to write nothing, and an error to refuse the
+// report with no change.
+type ObservationApply func(current *Repository, others []*Repository) (*Repository, error)
+
+// ObservationResult is what an applied observation report changed.
+type ObservationResult struct {
+	Repository *Repository
+	// Changed is true when the report wrote the registration.
+	Changed bool
+	// Superseded holds the ids of the Pending registrations of the same
+	// repository that the move to Verified made Superseded (PLAT-DATA-38).
+	Superseded []string
+}
 
 type RepositoryDao interface {
 	Get(ctx context.Context, id string) (*Repository, error)
@@ -25,29 +45,46 @@ type RepositoryDao interface {
 	// ReferencingAgentRuntimeIDs returns the ids of live AgentRuntimes that
 	// reference the given repository via repository_id.
 	ReferencingAgentRuntimeIDs(ctx context.Context, repositoryID string) ([]string, error)
-	// CreateWithUniqueURL inserts repository unless another live Repository has
-	// the same normalized url; on a match it returns ErrURLConflict and writes
-	// nothing. repository.Url must already be normalized (repourl.Normalize).
+	// CreateWithUniqueURL inserts repository unless a live Verified Repository
+	// names the same repository (PLAT-DATA-10, "Unique among Verified
+	// registrations"); on a match it returns ErrURLConflict and writes nothing.
+	// repository.Url must already be normalized (repourl.Normalize).
 	CreateWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error)
-	// ReplaceWithUniqueURL saves repository unless another live Repository has
-	// the same normalized url; on a match it returns ErrURLConflict and writes
-	// nothing. repository.Url must already be normalized (repourl.Normalize).
-	ReplaceWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error)
+	// UpdateSecretSource sets only secret_source_id of the live Repository id
+	// (PLAT-DATA-10, "Writable after create"). A missing Repository returns
+	// gorm.ErrRecordNotFound.
+	UpdateSecretSource(ctx context.Context, id, secretSourceID string) (*Repository, error)
 	// UpdateStatus sets only the status column of the live Repository id and
 	// returns the stored record. It writes no other column and runs no url
 	// uniqueness check (SEC-RBAC-38, "Repository status write"). A missing
 	// Repository returns gorm.ErrRecordNotFound.
 	UpdateStatus(ctx context.Context, id string, status *string) (*Repository, error)
+	// Registrations returns every live Repository as a repoverify.Registration.
+	Registrations(ctx context.Context) ([]repoverify.Registration, error)
+	// VerificationContext returns the mode, the enforcement start, and the time.
+	VerificationContext(ctx context.Context) (repoverify.Context, error)
+	// RequestVerification sets verification_requested_at to now unless it is
+	// less than interval before now, in one statement (PLAT-DATA-43). accepted
+	// is false, and nothing changes, when the last request is too recent.
+	RequestVerification(ctx context.Context, id string, now time.Time, interval time.Duration) (repo *Repository, accepted bool, err error)
+	// ApplyObservation runs apply and its write in one transaction under the
+	// repository url lock, so a move to Verified, the uniqueness check, the
+	// moves of the other Pending registrations to Superseded, and the CITrust
+	// link of PLAT-DATA-42 are one atomic step (PLAT-DATA-38).
+	ApplyObservation(ctx context.Context, id string, apply ObservationApply) (ObservationResult, error)
+	// ExpirePending stores Expired for each Pending registration whose expiry
+	// passed (PLAT-DATA-38, "Expiry") and returns the ids that it changed.
+	ExpirePending(ctx context.Context, c repoverify.Context) ([]string, error)
 }
 
-// ErrURLConflict reports that another live Repository already has the same
-// normalized url (PLAT-DATA-10, "Unique URL").
+// ErrURLConflict reports that a live Verified Repository already names the
+// same repository (PLAT-DATA-10, "Unique among Verified registrations").
 var ErrURLConflict = errors.New("repository url conflict")
 
 // repositoryURLLockKey is the fixed transaction-scoped advisory lock key that
-// serializes every Repository url uniqueness check with its write, so two
-// concurrent creates cannot both store the same normalized url. The value is
-// the ASCII bytes of "repourl".
+// serializes every Repository uniqueness check with its write, so two
+// concurrent creates or verifications cannot give two Verified registrations
+// of one repository. The value is the ASCII bytes of "repourl".
 const repositoryURLLockKey int64 = 0x7265706f75726c
 
 var _ RepositoryDao = &sqlRepositoryDao{}
@@ -87,9 +124,9 @@ func (d *sqlRepositoryDao) Replace(ctx context.Context, repository *Repository) 
 	return repository, nil
 }
 
-func (d *sqlRepositoryDao) UpdateStatus(ctx context.Context, id string, status *string) (*Repository, error) {
+func (d *sqlRepositoryDao) updateColumn(ctx context.Context, id, column string, value interface{}) (*Repository, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	result := g2.Model(&Repository{}).Where("id = ?", id).Update("status", status)
+	result := g2.Model(&Repository{}).Where("id = ?", id).Update(column, value)
 	if result.Error != nil {
 		db.MarkForRollback(ctx, result.Error)
 		return nil, result.Error
@@ -102,6 +139,14 @@ func (d *sqlRepositoryDao) UpdateStatus(ctx context.Context, id string, status *
 		return nil, err
 	}
 	return &item, nil
+}
+
+func (d *sqlRepositoryDao) UpdateStatus(ctx context.Context, id string, status *string) (*Repository, error) {
+	return d.updateColumn(ctx, id, "status", status)
+}
+
+func (d *sqlRepositoryDao) UpdateSecretSource(ctx context.Context, id, secretSourceID string) (*Repository, error) {
+	return d.updateColumn(ctx, id, "secret_source_id", secretSourceID)
 }
 
 func (d *sqlRepositoryDao) Delete(ctx context.Context, id string) error {
@@ -153,43 +198,47 @@ func (d *sqlRepositoryDao) ReferencingAgentRuntimeIDs(ctx context.Context, repos
 	return ids, nil
 }
 
+func (d *sqlRepositoryDao) Registrations(ctx context.Context) ([]repoverify.Registration, error) {
+	return repoverify.LoadRegistrations(ctx, (*d.sessionFactory).New(ctx))
+}
+
+func (d *sqlRepositoryDao) VerificationContext(ctx context.Context) (repoverify.Context, error) {
+	return repoverify.LoadContext(ctx, (*d.sessionFactory).New(ctx))
+}
+
+// verifiedConflict reports whether a live Verified Repository other than
+// candidate names the same repository as candidate (PLAT-DATA-10).
+func verifiedConflict(candidate *Repository, others []*Repository) bool {
+	reg := registrationOf(candidate)
+	for _, o := range others {
+		if o.ID == candidate.ID || o.VerificationState != repoverify.StateVerified {
+			continue
+		}
+		if repoverify.SameRepository(reg, registrationOf(o)) {
+			return true
+		}
+	}
+	return false
+}
+
+// CreateWithUniqueURL runs the uniqueness check and the write in one
+// transaction under the repository url advisory lock (PLAT-DATA-10). Stored and
+// new values are compared through repourl.Key, so a record stored before
+// normalization also counts.
 func (d *sqlRepositoryDao) CreateWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error) {
-	return d.writeWithUniqueURL(ctx, repository, func(tx *gorm.DB) error {
-		return tx.Omit(clause.Associations).Create(repository).Error
-	})
-}
-
-func (d *sqlRepositoryDao) ReplaceWithUniqueURL(ctx context.Context, repository *Repository) (*Repository, error) {
-	return d.writeWithUniqueURL(ctx, repository, func(tx *gorm.DB) error {
-		return tx.Omit(clause.Associations).Save(repository).Error
-	})
-}
-
-// writeWithUniqueURL runs the url uniqueness check and write in one
-// transaction under the repository url advisory lock (PLAT-DATA-10). Stored
-// and new values are compared through the one function repourl.Key, so a
-// record stored before normalization also counts and a value such as
-// "app.git.git" cannot slip past a stored "app".
-func (d *sqlRepositoryDao) writeWithUniqueURL(ctx context.Context, repository *Repository, write func(tx *gorm.DB) error) (*Repository, error) {
-	key := repourl.Key(repository.Url)
-	// Stored values use the same key function as the new value.
 	g2 := (*d.sessionFactory).New(ctx)
 	err := g2.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", repositoryURLLockKey).Error; err != nil {
 			return err
 		}
-		var urls []string
-		if err := tx.Model(&Repository{}).
-			Where("id <> ?", repository.ID).
-			Pluck("url", &urls).Error; err != nil {
+		var verified []*Repository
+		if err := tx.Where("verification_state = ?", repoverify.StateVerified).Find(&verified).Error; err != nil {
 			return err
 		}
-		for _, stored := range urls {
-			if repourl.Key(stored) == key {
-				return ErrURLConflict
-			}
+		if verifiedConflict(repository, verified) {
+			return ErrURLConflict
 		}
-		return write(tx)
+		return tx.Omit(clause.Associations).Create(repository).Error
 	})
 	if err != nil {
 		if !errors.Is(err, ErrURLConflict) {
@@ -198,4 +247,143 @@ func (d *sqlRepositoryDao) writeWithUniqueURL(ctx context.Context, repository *R
 		return nil, err
 	}
 	return repository, nil
+}
+
+func (d *sqlRepositoryDao) RequestVerification(ctx context.Context, id string, now time.Time, interval time.Duration) (*Repository, bool, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	result := g2.Model(&Repository{}).
+		Where("id = ? AND (verification_requested_at IS NULL OR verification_requested_at <= ?)", id, now.Add(-interval)).
+		Update("verification_requested_at", now)
+	if result.Error != nil {
+		db.MarkForRollback(ctx, result.Error)
+		return nil, false, result.Error
+	}
+	var item Repository
+	if err := g2.Take(&item, "id = ?", id).Error; err != nil {
+		return nil, false, err
+	}
+	return &item, result.RowsAffected > 0, nil
+}
+
+// verificationColumns are the columns that an observation report writes.
+var verificationColumns = []string{
+	"verification_state", "verification_reason", "owners", "forge_repository_id",
+	"forge_owner_id", "forge_full_name", "forge_default_branch", "verified_at",
+	"verified_commit_sha", "pull_request_number", "pull_request_url", "updated_at",
+}
+
+func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, apply ObservationApply) (ObservationResult, error) {
+	var out ObservationResult
+	g2 := (*d.sessionFactory).New(ctx)
+	err := g2.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", repositoryURLLockKey).Error; err != nil {
+			return err
+		}
+		var current Repository
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, "id = ?", id).Error; err != nil {
+			return err
+		}
+		var others []*Repository
+		if err := tx.Where("id <> ?", id).Find(&others).Error; err != nil {
+			return err
+		}
+		next, err := apply(&current, others)
+		if err != nil {
+			return err
+		}
+		if next == nil {
+			out.Repository = &current
+			return nil
+		}
+		next.UpdatedAt = time.Now().UTC()
+		if err := tx.Model(&Repository{}).Where("id = ?", id).Select(verificationColumns).Updates(next).Error; err != nil {
+			return err
+		}
+		out.Changed = true
+		if next.VerificationState == repoverify.StateVerified && current.VerificationState != repoverify.StateVerified {
+			reg := registrationOf(next)
+			for _, o := range others {
+				if o.VerificationState != repoverify.StatePending || !repoverify.SameRepository(reg, registrationOf(o)) {
+					continue
+				}
+				if err := tx.Model(&Repository{}).Where("id = ?", o.ID).Updates(map[string]interface{}{
+					"verification_state": repoverify.StateSuperseded, "verification_reason": repoverify.ReasonSuperseded,
+					"pull_request_number": nil, "pull_request_url": nil,
+				}).Error; err != nil {
+					return err
+				}
+				out.Superseded = append(out.Superseded, o.ID)
+			}
+			if err := linkCITrusts(tx, next); err != nil {
+				return err
+			}
+		}
+		var stored Repository
+		if err := tx.Take(&stored, "id = ?", id).Error; err != nil {
+			return err
+		}
+		out.Repository = &stored
+		return nil
+	})
+	if err != nil {
+		return ObservationResult{}, err
+	}
+	return out, nil
+}
+
+// linkCITrusts sets registered_repository_id to repo for each live CITrust
+// with an empty registered_repository_id that the CITrust repository lookup
+// would find for repo (PLAT-DATA-42, "Link on verification").
+func linkCITrusts(tx *gorm.DB, repo *Repository) error {
+	path := strings.ToLower(repourl.Path(repo.Url))
+	if path == "" {
+		return nil
+	}
+	return tx.Exec(`UPDATE ci_trusts t SET registered_repository_id = ?, updated_at = now()
+		FROM ci_providers p
+		WHERE t.deleted_at IS NULL AND t.registered_repository_id = '' AND p.id = t.ci_provider_id
+		  AND lower(p.forge) = lower(?)
+		  AND ((lower(p.forge) IN ('github', 'forgejo') AND lower(COALESCE(t.subject_repository, '')) = ?)
+		    OR (lower(p.forge) = 'gitlab' AND lower(COALESCE(t.subject_project_path, '')) = ?))`,
+		repo.ID, repo.Provider, path, path).Error
+}
+
+func (d *sqlRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Context) ([]string, error) {
+	if c.Mode != repoverify.ModeEnforce {
+		return nil, nil
+	}
+	g2 := (*d.sessionFactory).New(ctx)
+	var pending []*Repository
+	if err := g2.Where("verification_state = ?", repoverify.StatePending).Find(&pending).Error; err != nil {
+		return nil, err
+	}
+	var expired []string
+	for _, r := range pending {
+		if repoverify.EffectiveState(registrationOf(r), c) != repoverify.StateExpired {
+			continue
+		}
+		result := g2.Model(&Repository{}).
+			Where("id = ? AND verification_state = ?", r.ID, repoverify.StatePending).
+			Updates(map[string]interface{}{
+				"verification_state": repoverify.StateExpired, "verification_reason": repoverify.ReasonExpired,
+				"pull_request_number": nil, "pull_request_url": nil,
+			})
+		if result.Error != nil {
+			return expired, result.Error
+		}
+		if result.RowsAffected > 0 {
+			expired = append(expired, r.ID)
+		}
+	}
+	return expired, nil
+}
+
+// registrationOf is the repoverify view of a stored Repository.
+func registrationOf(r *Repository) repoverify.Registration {
+	return repoverify.Registration{
+		ID: r.ID, CreatedAt: r.CreatedAt, URL: r.Url, Provider: r.Provider,
+		Registrant: r.Registrant, OwnerCount: len(repoverify.ParseOwners(r.Owners)),
+		State: r.VerificationState, Reason: r.VerificationReason,
+		ForgeRepositoryID: r.ForgeRepositoryID, ForgeFullName: r.ForgeFullName, VerifiedAt: r.VerifiedAt,
+	}
 }
