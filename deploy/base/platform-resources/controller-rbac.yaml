@@ -40,6 +40,14 @@ rules:
   - apiGroups: ["cert-manager.io"]
     resources: ["issuers", "certificates"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Read-only on cert-manager CertificateRequests: the dedicated-route
+  # issuance window is anchored on the newest CertificateRequest for
+  # openshell-gateway-external when the Certificate carries no in-flight
+  # Issuing anchor (OSG-ROUT-12). The controller never creates, updates or
+  # deletes CertificateRequests - cert-manager owns their lifecycle.
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificaterequests"]
+    verbs: ["get", "list"]
   - apiGroups: ["gateway.networking.k8s.io"]
     resources: ["gateways", "grpcroutes", "httproutes", "backendtlspolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

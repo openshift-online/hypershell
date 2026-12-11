@@ -180,9 +180,22 @@ is exhausted, or when the Certificate's own status records a failed issuance
 (cert-manager marks the attempt with an `Issuing` condition of `Status=False`
 and a failed reason, alongside a recorded last failure time), in which case the
 failure message SHALL name what the Certificate's status reports and the
-issuer configured by `GATEWAY_EXTERNAL_ISSUER`. In-flight issuance shows as
-`Ready=False` (e.g. `DoesNotExist` before the first Secret, `Issuing` while the
-order runs) and is not a failure.
+issuer configured by `GATEWAY_EXTERNAL_ISSUER`. In-flight issuance is not a
+failure: on a first issuance the `Ready` condition reads `False` with reason
+`DoesNotExist` (the Secret does not exist yet), and during a re-issuance the
+existing Secret keeps serving so `Ready` stays `True`; the `Issuing` condition
+carries the attempt state in both cases.
+
+A converged Gateway (observed generation equals its generation) that meets an
+in-flight issuance pass is not re-provisioned by the retry requeue (the
+convergence gate suppresses the body); it still recovers, because the phase
+stays `Provisioning` and the continuous health reconciler owns the outcome:
+it promotes the Gateway to `Running` once the certificate Secret appears and
+the route is observed ready, or to `Degraded` when its readiness grace window
+expires (see
+[`openshell-gateway-health.spec.md`](./openshell-gateway-health.spec.md),
+OSG-HLTH-01 "Phase Reflects Workload and Route Readiness", and the Gateway
+Exposure Port's readiness contract below).
 
 Readiness for an opted-in Gateway SHALL be observed from the per-tenant Gateway in the tenant namespace: the Gateway Exposure adapter SHALL prefer the per-tenant Gateway when present (see § Gateway Exposure Port).
 

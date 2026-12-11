@@ -19,6 +19,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 // labeledResource builds an unstructured namespaced object, optionally carrying
@@ -651,9 +652,10 @@ func TestGatewayDeployedConditionStatus(t *testing.T) {
 //     condition Status=False with a failed reason and message, the documented
 //     failed-issuance shape alongside status.lastFailureTime) maps to
 //     errExternalCertificateIssuerFailed carrying the message;
-//   - in-flight states are NOT failures: Ready=False (reason DoesNotExist
-//     before the first Secret, reason Issuing while the order runs) is
-//     issuing, as is an Issuing=False condition with a non-failed reason;
+//   - in-flight states are NOT failures: on a first issuance Ready=False
+//     with reason DoesNotExist (the Secret does not exist yet), a re-issuance
+//     still serving the existing Secret (Ready=True), and a non-failed
+//     Issuing condition are all issuing;
 //   - an issuance whose window start is missing, unparsable, or older than
 //     the window maps to ErrExternalCertificateNotIssued;
 //   - a wait error that is NOT a timeout is returned unchanged (a transient
@@ -708,9 +710,9 @@ func TestExternalCertificateWaitError(t *testing.T) {
 	t.Run("Ready False DoesNotExist before the first Secret", isIssuing(externalCertificateWaitError(context.Background(),
 		under(externalCertificate(map[string]interface{}{"conditions": []interface{}{condition("Ready", "False", "DoesNotExist", "Secret does not exist")}}, rfc3339(fresh))), ns, waitExpired)))
 
-	t.Run("Ready False Issuing while the order runs, Issuing True", isIssuing(externalCertificateWaitError(context.Background(),
+	t.Run("Ready True during re-issuance (existing Secret keeps serving), Issuing True", isIssuing(externalCertificateWaitError(context.Background(),
 		under(externalCertificate(map[string]interface{}{"conditions": []interface{}{
-			condition("Ready", "False", "Issuing", "issuing"),
+			condition("Ready", "True", "Ready", "Certificate is up to date"),
 			condition("Issuing", "True", "", "re-issuance"),
 		}}, rfc3339(fresh))), ns, waitExpired)))
 
@@ -772,6 +774,33 @@ func TestExternalCertificateWaitError(t *testing.T) {
 				"metadata":   map[string]interface{}{"name": externalCertificateName, "namespace": ns},
 			}}), ns, waitExpired); !errors.Is(err, ErrExternalCertificateNotIssued) {
 				t.Errorf("err = %v, want ErrExternalCertificateNotIssued", err)
+			}
+		})
+	})
+
+	t.Run("a Forbidden CertificateRequest list falls back to the Certificate creation time", func(t *testing.T) {
+		// Matches the pre-RBAC-fix production state (the controller's
+		// ClusterRole granted only issuers and certificates): the window falls
+		// back to the creation anchor, bounded by it, while the controller RBAC
+		// grants the list so the fresh-request anchor works.
+		listForbidden := func(t *testing.T, cert *unstructured.Unstructured) *dynamicfake.FakeDynamicClient {
+			t.Helper()
+			dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, cert)
+			dc.PrependReactor("list", "certificaterequests", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, k8serrors.NewForbidden(schema.GroupResource{Group: "cert-manager.io", Resource: "certificaterequests"}, "", errors.New("no RBAC match"))
+			})
+			return dc
+		}
+		t.Run("young Certificate still in flight", func(t *testing.T) {
+			dc := listForbidden(t, externalCertificate(nil, rfc3339(fresh)))
+			if err := externalCertificateWaitError(context.Background(), dc, ns, waitExpired); !errors.Is(err, ErrExternalCertificateIssuing) {
+				t.Errorf("err = %v, want ErrExternalCertificateIssuing (creation anchor still fresh)", err)
+			}
+		})
+		t.Run("old Certificate is bounded by the creation anchor", func(t *testing.T) {
+			dc := listForbidden(t, externalCertificate(nil, rfc3339(old)))
+			if err := externalCertificateWaitError(context.Background(), dc, ns, waitExpired); !errors.Is(err, ErrExternalCertificateNotIssued) {
+				t.Errorf("err = %v, want ErrExternalCertificateNotIssued (falls back to the stale creation anchor)", err)
 			}
 		})
 	})

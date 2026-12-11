@@ -539,9 +539,10 @@ var (
 	// contract, unchanged through the current 1.21 line that the clusters run).
 	// A genuine issuer fault IS reported as a GatewayDeployed failure
 	// (OSG-ROUT-12.09), carrying that cert-manager message. An in-flight
-	// issuance is NOT a failure: it shows as Ready=False (e.g. reason
-	// DoesNotExist before the first Secret exists, or reason Issuing while the
-	// order runs) with Issuing=True, or no conditions yet.
+	// issuance is NOT a failure: on a first issuance the Ready condition reads
+	// False with reason DoesNotExist (the Secret does not exist yet), a
+	// re-issuance keeps the existing Secret serving (Ready stays True), and
+	// either way the Issuing condition is not a failed one.
 	errExternalCertificateIssuerFailed = errors.New("the dedicated gateway certificate issuer reported a failed issuance")
 )
 
@@ -1768,13 +1769,14 @@ func externalCertificateWaitError(ctx context.Context, dynamicClient dynamic.Int
 // records a failed issuance attempt: cert-manager marks the attempt with the
 // Issuing condition Status=False, Reason=Failed and a message naming the
 // failure, alongside status.lastFailureTime (upstream troubleshooting
-// contract). An in-flight issuance is NOT a failure: cert-manager reports
-// Ready=False (reason DoesNotExist before the first Secret, or reason Issuing
-// while the order runs) with Issuing=True, or no conditions at all yet. A
-// bare status.lastFailureTime without the Issuing=False condition is also
-// not treated as a failure here: cert-manager re-enters backoff between
-// retry attempts (Issuing=True again), and that steady state must stay
-// InProgress rather than flap the condition set to Failed.
+// contract). An in-flight issuance is NOT a failure: on a first issuance the
+// Ready condition reads False with reason DoesNotExist (the Secret does not
+// exist yet) and Issuing=True while the attempt runs; during a re-issuance
+// the existing Secret keeps serving, so Ready stays True. A bare
+// status.lastFailureTime without the Issuing=False condition is also not
+// treated as a failure here: cert-manager re-enters backoff between retry
+// attempts (Issuing=True again), and that steady state must stay InProgress
+// rather than flap the condition set to Failed.
 func certificateIssuanceFailure(cert *unstructured.Unstructured) (detail string, failed bool) {
 	conditions, found, _ := unstructured.NestedSlice(cert.Object, "status", "conditions")
 	if !found {
@@ -1794,8 +1796,8 @@ func certificateIssuanceFailure(cert *unstructured.Unstructured) (detail string,
 		if status == "False" && strings.EqualFold(reason, "Failed") {
 			return fmt.Sprintf("cert-manager Issuing condition: %s: %s", reason, message), true
 		}
-		// Any other Issuing condition (True while issuing) is not a terminal
-		// issuer failure.
+		// Any other Issuing condition (True while the attempt runs) is not a
+		// terminal issuer failure.
 		return "", false
 	}
 	return "", false
@@ -1835,7 +1837,17 @@ func externalCertificateIssuanceStart(ctx context.Context, dynamicClient dynamic
 		}
 	}
 
-	if requests, err := dynamicClient.Resource(dedicatedCertificateRequestGVR).Namespace(namespace).List(ctx, metav1.ListOptions{}); err == nil {
+	if requests, err := dynamicClient.Resource(dedicatedCertificateRequestGVR).Namespace(namespace).List(ctx, metav1.ListOptions{}); err != nil {
+		// A NotFound List means the CertificateRequest CRD is not served (no
+		// requests to anchor on); every other error - notably a Forbidden from a
+		// controller RBAC gap - must be visible: swallowing it silently turned
+		// the fallback anchor into an expired window on old Certificates (the
+		// window read as Failed in the seconds before cert-manager set
+		// Issuing=True). Log and fall through to the creation-time fallback.
+		if !k8serrors.IsNotFound(err) {
+			slog.WarnContext(ctx, "Cannot list CertificateRequests to anchor the dedicated-certificate issuance window; falling back to the Certificate's creation time", "namespace", namespace, "error", err)
+		}
+	} else {
 		prefix := externalCertificateName + "-"
 		var newest time.Time
 		for i := range requests.Items {
