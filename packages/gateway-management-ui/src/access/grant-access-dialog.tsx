@@ -42,6 +42,10 @@ import {
 } from "../application/gateway-types";
 import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
+import {
+  useDialogTypeahead,
+  type DialogTypeaheadOption,
+} from "../shared/dialog-typeahead";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
   accessDirectoryQueryKey,
@@ -117,6 +121,23 @@ function DirectoryTypeahead({
     setIsOpen(false);
   };
 
+  const showLoading = isSearchPending || directory.isPending;
+  const showNoResults =
+    !showLoading && options.length === 0 && !directory.isError;
+  const typeaheadOptions: DialogTypeaheadOption[] = showLoading
+    ? [{ key: "loading", kind: "status" }]
+    : showNoResults
+      ? [{ key: "no-results", kind: "status" }]
+      : options.map((option) => ({ key: option.key }));
+  // Keyboard selection and menu placement in the dialog (WEB-UIEX-09).
+  const typeahead = useDialogTypeahead({
+    inputId,
+    isOpen,
+    onChoose: choose,
+    onOpenChange: setIsOpen,
+    options: typeaheadOptions,
+  });
+
   const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
     <MenuToggle
       aria-label={intl.formatMessage(messages.accessDirectorySearchLabel)}
@@ -134,6 +155,7 @@ function DirectoryTypeahead({
           aria-label={intl.formatMessage(messages.accessDirectorySearchLabel)}
           inputId={inputId}
           inputProps={{
+            ...typeahead.inputProps,
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || directory.isFetching,
             autoComplete: "off",
@@ -168,35 +190,31 @@ function DirectoryTypeahead({
     </MenuToggle>
   );
 
-  const showLoading = isSearchPending || directory.isPending;
-  const showNoResults =
-    !showLoading && options.length === 0 && !directory.isError;
-
   return (
     <Stack hasGutter>
       <StackItem>
         <Select
+          {...typeahead.selectProps}
           id="gateway-access-directory-select"
           isOpen={isOpen}
           maxMenuHeight="min(20rem, 40vh)"
-          onOpenChange={setIsOpen}
-          popperProps={{ preventOverflow: true }}
-          onSelect={(_event, value) => {
-            if (typeof value === "string") {
-              choose(value);
-            }
-          }}
           selected={selected?.username}
           toggle={toggle}
           variant="typeahead"
         >
-          <SelectList>
+          <SelectList id={typeahead.listId}>
             {showLoading ? (
-              <SelectOption isAriaDisabled key="loading" value={loadingValue}>
+              <SelectOption
+                {...typeahead.optionProps(0)}
+                isAriaDisabled
+                key="loading"
+                value={loadingValue}
+              >
                 {intl.formatMessage(messages.accessDirectoryLoading)}
               </SelectOption>
             ) : showNoResults ? (
               <SelectOption
+                {...typeahead.optionProps(0)}
                 isAriaDisabled
                 key="no-results"
                 value={noResultsValue}
@@ -204,8 +222,9 @@ function DirectoryTypeahead({
                 {intl.formatMessage(messages.accessDirectoryNoResults)}
               </SelectOption>
             ) : (
-              options.map((option) => (
+              options.map((option, index) => (
                 <SelectOption
+                  {...typeahead.optionProps(index)}
                   description={option.user.username}
                   key={option.key}
                   value={option.key}
@@ -491,7 +510,13 @@ export function GrantAccessDialog({
             subject={grantedForWorkspace.subject}
           />
         ) : (
-          <Form>
+          <Form
+            // The footer buttons grant access; Enter in a field never
+            // submits the dialog (WEB-UIEX-09).
+            onSubmit={(event) => {
+              event.preventDefault();
+            }}
+          >
             <ToggleGroup
               aria-label={intl.formatMessage(messages.accessSubjectChoiceLabel)}
             >

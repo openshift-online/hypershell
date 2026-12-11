@@ -460,6 +460,12 @@ describe("AccessPage", () => {
       }),
     );
     await user1.click(await screen.findByText(/Dana Scully/u));
+    // A pointer selection keeps focus in the input (WEB-UIEX-09).
+    expect(document.activeElement).toBe(
+      within(dialog).getByRole("combobox", {
+        name: "Search the identity directory",
+      }),
+    );
 
     // Owner is offered to owner callers.
     expect(within(dialog).getByRole("radio", { name: /Owner/u })).toBeTruthy();
@@ -474,6 +480,147 @@ describe("AccessPage", () => {
         username: "dana",
       });
     });
+  });
+
+  /** Types into the Person picker and waits for the people it lists. */
+  async function searchPeople(user1: ReturnType<typeof userEvent.setup>) {
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Search the identity directory",
+    });
+    await user1.type(picker, "da");
+    await waitFor(
+      () => {
+        expect(mocks.search).toHaveBeenCalledWith(
+          "gateway-1",
+          "da",
+          expect.any(AbortSignal),
+        );
+      },
+      { timeout: 2_000 },
+    );
+    // Found by role, so an option the modal hides from assistive
+    // technologies is not found (WEB-UIEX-09).
+    const dana = await screen.findByRole("option", { name: /Dana Scully/u });
+    return { dana, dialog, picker };
+  }
+
+  // Verifies: WEB-ACC-04.03, WEB-UIEX-09.02
+  it("selects a person with the keyboard without submitting the dialog", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([
+      { name: "Dana Scully", username: "dana" },
+      { name: "Dan Ortiz", username: "dortiz" },
+    ]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    const { dana, dialog, picker } = await searchPeople(user1);
+    const dan = screen.getByRole("option", { name: /Dan Ortiz/u });
+    expect(dana.closest('[aria-hidden="true"]')).toBeNull();
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dana.id);
+    expect(dana.textContent).toContain("dana");
+    // Focus wraps at each end.
+    await user1.keyboard("{ArrowUp}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dan.id);
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBe(dana.id);
+
+    await user1.keyboard("{Enter}");
+    expect(
+      await within(dialog).findByRole("radio", { name: /Owner/u }),
+    ).toBeTruthy();
+    expect((picker as HTMLInputElement).value).toBe("Dana Scully");
+    expect(document.activeElement).toBe(picker);
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UIEX-09.03
+  it("closes the person menu with the first Escape and the dialog with the second", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    const { dialog, picker } = await searchPeople(user1);
+
+    // Enter with no focused option selects nothing and submits nothing.
+    await user1.keyboard("{Enter}");
+    expect(screen.getByRole("option", { name: /Dana Scully/u })).toBeTruthy();
+    expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
+    expect(mocks.grant).not.toHaveBeenCalled();
+
+    await user1.keyboard("{Escape}");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect((picker as HTMLInputElement).value).toBe("da");
+    expect(document.activeElement).toBe(picker);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+
+    await user1.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Grant access" })).toBeNull();
+    });
+  });
+
+  // Verifies: WEB-UIEX-09.06
+  it("closes the person menu with Tab and moves to the next control", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([{ name: "Dana Scully", username: "dana" }]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    const { dialog, picker } = await searchPeople(user1);
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).not.toBeNull();
+
+    await user1.keyboard("{Tab}");
+    expect(picker.getAttribute("aria-expanded")).toBe("false");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    expect((picker as HTMLInputElement).value).toBe("da");
+    expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
+    // Focus moves on to a control in the dialog, not into the menu.
+    expect(document.activeElement).not.toBe(picker);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    expect(mocks.grant).not.toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-UIEX-09.05
+  it("skips the person loading option and does not submit on Enter", async () => {
+    const user1 = userEvent.setup();
+    renderPage();
+    await screen.findByText("Olivia Owner");
+    mocks.search.mockReturnValue(new Promise(() => undefined));
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Search the identity directory",
+    });
+    await user1.type(picker, "da");
+    await waitFor(
+      () => {
+        expect(mocks.search).toHaveBeenCalledWith(
+          "gateway-1",
+          "da",
+          expect.any(AbortSignal),
+        );
+      },
+      { timeout: 2_000 },
+    );
+    expect(picker.getAttribute("aria-expanded")).toBe("true");
+
+    await user1.keyboard("{ArrowDown}");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    await user1.keyboard("{ArrowUp}");
+    expect(picker.getAttribute("aria-activedescendant")).toBeNull();
+    await user1.keyboard("{Enter}");
+    expect(picker.getAttribute("aria-expanded")).toBe("true");
+    expect(within(dialog).queryByRole("radio", { name: /Owner/u })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    expect(mocks.grant).not.toHaveBeenCalled();
   });
 
   it("shows the workspace-access command after granting the user role", async () => {
@@ -966,6 +1113,140 @@ describe("AccessPage", () => {
           "More accounts match. Refine your search to see them.",
         ),
       ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-12.07, WEB-UIEX-09.01, WEB-UIEX-09.04
+    it("finds and selects an account with the keyboard", async () => {
+      mocks.findAccounts.mockResolvedValue({ ...ownedAccounts, total: 42 });
+      const { dialog, finder, user1 } = await openAccountChoice();
+
+      // Each typed character renders the dialog again while the menu is open.
+      await user1.type(finder, "rel");
+      await waitFor(
+        () => {
+          expect(mocks.findAccounts).toHaveBeenCalledWith(
+            "rel",
+            expect.any(AbortSignal),
+          );
+        },
+        { timeout: 2_000 },
+      );
+      const ready = await screen.findByRole("option", {
+        name: /release-pipeline/u,
+      });
+      const disabled = screen.getByRole("option", { name: /payments-ci/u });
+      const provisioning = screen.getByRole("option", {
+        name: /docs-preview-bot/u,
+      });
+      for (const option of [ready, disabled, provisioning]) {
+        expect(option.closest('[aria-hidden="true"]')).toBeNull();
+      }
+      expect(
+        screen.getByText(
+          "More accounts match. Refine your search to see them.",
+        ),
+      ).toBeTruthy();
+
+      // Enter with no focused option selects nothing.
+      await user1.keyboard("{Enter}");
+      expect(mocks.lookup).not.toHaveBeenCalled();
+
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(ready.id);
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(disabled.id);
+      expect(disabled.getAttribute("aria-disabled")).toBe("true");
+      expect(disabled.textContent).toContain(
+        "Disabled - enable it before granting access",
+      );
+      // An unavailable account is reached but Enter does not select it.
+      await user1.keyboard("{Enter}");
+      expect(screen.getByRole("option", { name: /payments-ci/u })).toBe(
+        disabled,
+      );
+      expect(mocks.lookup).not.toHaveBeenCalled();
+
+      // The "more accounts match" status option is skipped in both directions.
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(
+        provisioning.id,
+      );
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(ready.id);
+      await user1.keyboard("{ArrowUp}");
+      expect(finder.getAttribute("aria-activedescendant")).toBe(
+        provisioning.id,
+      );
+
+      // Enter selects as a pointer selection does: the client ID lookup runs.
+      await user1.keyboard("{ArrowDown}{Enter}");
+      await waitFor(() => {
+        expect(mocks.lookup).toHaveBeenCalledWith(
+          "gateway-1",
+          "hs-psa-Rp1",
+          expect.any(AbortSignal),
+        );
+      });
+      expect((finder as HTMLInputElement).value).toBe("release-pipeline");
+      expect(document.activeElement).toBe(finder);
+      expect(mocks.grant).not.toHaveBeenCalled();
+
+      // The first Escape closes the menu, the second closes the dialog.
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-expanded")).toBe("true");
+      await user1.keyboard("{Escape}");
+      expect(finder.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+      await user1.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "Grant access" }),
+        ).toBeNull();
+      });
+    });
+
+    // Verifies: WEB-UIEX-09.06
+    it("closes the account menu with Tab and moves to the next control", async () => {
+      mocks.findAccounts.mockResolvedValue(ownedAccounts);
+      const { dialog, finder, user1 } = await openAccountChoice();
+      await user1.type(finder, "rel");
+      await waitFor(
+        () => {
+          expect(mocks.findAccounts).toHaveBeenCalledWith(
+            "rel",
+            expect.any(AbortSignal),
+          );
+        },
+        { timeout: 2_000 },
+      );
+      await screen.findByRole("option", { name: /release-pipeline/u });
+      await user1.keyboard("{ArrowDown}");
+      expect(finder.getAttribute("aria-activedescendant")).not.toBeNull();
+
+      await user1.keyboard("{Tab}");
+      expect(finder.getAttribute("aria-expanded")).toBe("false");
+      expect(finder.getAttribute("aria-activedescendant")).toBeNull();
+      expect((finder as HTMLInputElement).value).toBe("rel");
+      expect(mocks.lookup).not.toHaveBeenCalled();
+      // Focus moves on to a control in the dialog, not into the menu.
+      expect(document.activeElement).not.toBe(finder);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(screen.getByRole("dialog", { name: "Grant access" })).toBe(dialog);
+    });
+
+    // Verifies: WEB-ACC-12.02
+    it("keeps the menu closed for a pasted client ID on ArrowDown", async () => {
+      const { finder, user1 } = await openAccountChoice();
+      await user1.click(finder);
+      await user1.paste("hs-psa-Ml9");
+      await user1.keyboard("{ArrowDown}");
+      await user1.keyboard("{ArrowUp}");
+      expect(finder.getAttribute("aria-expanded")).toBe("false");
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("option", { name: /release-pipeline/u }),
+        ).toBeNull();
+      });
     });
 
     // Verifies: WEB-ACC-12.02
