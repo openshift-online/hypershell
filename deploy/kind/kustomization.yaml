@@ -127,8 +127,18 @@ patches:
                   # log a periodic "Unimplemented" upload error.
                   - name: OTEL_LOGS_EXPORTER
                     value: "none"
+            # A strategic merge patch replaces the whole dnsConfig.options
+            # list, so this patch must repeat the base ndots=2
+            # (OSG-DBS-01.03). Without it the controller resolves every
+            # four-dot Service FQDN, such as
+            # openshell-gateway.<ns>.svc.cluster.local, through the node
+            # search domains first. On CI runners those upstream lookups can
+            # each add about 10s to a new gateway connection, and gateway
+            # access grants and access lists open one per call.
             dnsConfig:
               options:
+                - name: ndots
+                  value: "2"
                 - name: use-vc
   # --- Web console: OIDC ---
   - patch: |
