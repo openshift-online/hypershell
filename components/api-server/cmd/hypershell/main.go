@@ -78,6 +78,11 @@ func main() {
 		// arrives (OBS-SLI-02). It runs on one replica at a time via an advisory
 		// lock and is serve-only (migrate never reaches here).
 		gateways.StartConvergenceDeadlineSweeper(context.Background(), pkgenv.Environment())
+		// Launch the default-workspace membership worker: a grant commits its
+		// RoleBinding and answers at once, and this worker adds the OpenShell
+		// member afterwards, with retry and backoff (GTW-ACC-19). Replicas share
+		// the work through row leases (serve-only).
+		gatewayAccess.StartDefaultWorkspaceReconciler(context.Background(), pkgenv.Environment())
 		return nil
 	}
 	rootCmd.AddCommand(

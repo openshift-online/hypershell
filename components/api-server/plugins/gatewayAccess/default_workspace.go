@@ -44,11 +44,6 @@ const (
 	defaultWorkspaceInterval = 2 * time.Second
 	// defaultWorkspaceBatch is the most rows that one pass claims.
 	defaultWorkspaceBatch = 10
-	// defaultWorkspaceAttemptTimeout bounds one attempt: subject resolution
-	// and AddMember. A just-created gateway answered AddMember in about 11
-	// seconds in the Kind runs of #1381, so the attempt has more room than the
-	// request deadline of GTW-ACC-17.
-	defaultWorkspaceAttemptTimeout = 30 * time.Second
 	// defaultWorkspaceLease is how long a claimed row stays hidden from other
 	// passes and replicas. It is longer than one attempt, so a row is never
 	// worked on twice at once; a worker that stops mid-attempt leaves the row
@@ -59,6 +54,21 @@ const (
 	defaultWorkspaceFirstRetry = 2 * time.Second
 	defaultWorkspaceMaxRetry   = 5 * time.Minute
 )
+
+// defaultWorkspaceAttemptTimeout bounds one attempt: subject resolution and
+// AddMember. A just-created gateway answered AddMember in about 11 seconds in
+// the Kind runs of #1381, so the attempt has more room than the request
+// deadline of GTW-ACC-17.
+var defaultWorkspaceAttemptTimeout = 30 * time.Second
+
+// SetDefaultWorkspaceAttemptTimeoutForTest shortens the attempt timeout so a
+// test of a gateway that does not answer does not wait 30 seconds. It returns
+// a function that restores it.
+func SetDefaultWorkspaceAttemptTimeoutForTest(timeout time.Duration) func() {
+	previous := defaultWorkspaceAttemptTimeout
+	defaultWorkspaceAttemptTimeout = timeout
+	return func() { defaultWorkspaceAttemptTimeout = previous }
+}
 
 // DefaultWorkspaceState is the default-workspace membership state of one
 // user-tier grant (GTW-ACC-03, GTW-ACC-19). Reason and Message are set when

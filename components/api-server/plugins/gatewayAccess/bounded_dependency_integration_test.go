@@ -305,7 +305,7 @@ func TestBoundedAccess_ListAnswersWhenDirectoryDoesNot(t *testing.T) {
 	}
 }
 
-// Verifies: GTW-ACC-17.02, GTW-BOOT-10
+// Verifies: GTW-ACC-17.02, GTW-ACC-19.01, GTW-ACC-19.03, GTW-ACC-19.04, GTW-BOOT-10
 func TestBoundedAccess_GrantAnswersWhenAddMemberDoesNot(t *testing.T) {
 	for _, caller := range accessCallers() {
 		t.Run(caller.name, func(t *testing.T) {
@@ -313,36 +313,52 @@ func TestBoundedAccess_GrantAnswersWhenAddMemberDoesNot(t *testing.T) {
 			defer gatewayAccess.SetDirectoryResolver(nil)
 			fake := newControlPlaneFake()
 			defer withControlPlane(fake)()
+			defer gatewayAccess.SetDefaultWorkspaceAttemptTimeoutForTest(testDependencyDeadline)()
 			fake.blocking.Store(true)
 
 			gw := "gw-bound-grant"
 			callerID := caller.setup(t, gw)
 			svc := accessSvc(realm(gatewayAccess.DirectoryUser{Username: "bound-grant-b", Subject: "b-subject"}))
 
+			// The gateway does not answer AddMember, and the grant answers at
+			// once: it commits the RoleBinding and the pending membership.
 			started := time.Now()
-			var aerr *gatewayAccess.APIError
-			inRequest(func(ctx context.Context) {
-				_, aerr = svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-grant-b", Role: gatewayAccess.TierUser})
-			})
-			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
-			Expect(aerr).NotTo(BeNil())
-			Expect(aerr.Status).To(Equal(http.StatusServiceUnavailable))
-			Expect(aerr.Code).To(Equal("default_workspace_bootstrap_failed"))
-			Expect(aerr.Message).To(ContainSubstring("timed out"))
-			Expect(fake.addMembers.Load()).To(Equal(int32(1)), "a grant makes at most one AddMember call")
-			// No User record is pre-provisioned and no RoleBinding is written.
-			_, uerr := userService().GetByUsername(context.Background(), "bound-grant-b")
-			Expect(uerr).NotTo(BeNil())
-			Expect(uerr.Is404()).To(BeTrue())
-
-			// The control plane answers again: the repeated grant succeeds.
-			fake.blocking.Store(false)
 			var item gatewayAccess.GrantItem
+			var aerr *gatewayAccess.APIError
 			inRequest(func(ctx context.Context) {
 				item, aerr = svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-grant-b", Role: gatewayAccess.TierUser})
 			})
+			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
 			Expect(aerr).To(BeNil())
 			Expect(item.Role).To(Equal(gatewayAccess.TierUser))
+			Expect(item.DefaultWorkspace).To(Equal(&gatewayAccess.DefaultWorkspaceState{Status: gatewayAccess.DefaultWorkspacePending}))
+			Expect(fake.addMembers.Load()).To(BeZero(), "the grant does not call AddMember")
+			userID := item.UserID
+
+			// The worker's attempt ends at its timeout: failed, with the reason.
+			Expect(reconcileDefaultWorkspacesOnce()).To(Equal(1))
+			Expect(fake.addMembers.Load()).To(Equal(int32(1)))
+			row, found := membershipOf(gw, userID)
+			Expect(found).To(BeTrue())
+			Expect(row.Status).To(Equal(gatewayAccess.DefaultWorkspaceFailed))
+			Expect(row.ReasonCode).To(HaveValue(Equal("default_workspace_bootstrap_failed")))
+			Expect(row.ReasonMessage).To(HaveValue(ContainSubstring("timed out")))
+			Expect(row.Attempts).To(Equal(1))
+			Expect(reconcileDefaultWorkspacesOnce()).To(BeZero(), "a failed membership waits for its backoff")
+			fake.blocking.Store(false)
+			failed := grantOf(t, svc, gw, callerID, "bound-grant-b")
+			Expect(failed.DefaultWorkspace).NotTo(BeNil())
+			Expect(failed.DefaultWorkspace.Status).To(Equal(gatewayAccess.DefaultWorkspaceFailed))
+			Expect(failed.DefaultWorkspace.Reason).To(Equal("default_workspace_bootstrap_failed"))
+
+			// The gateway answers again: the retry adds the member.
+			makeDefaultWorkspacesDue()
+			Expect(reconcileDefaultWorkspacesOnce()).To(Equal(1))
+			row, _ = membershipOf(gw, userID)
+			Expect(row.Status).To(Equal(gatewayAccess.DefaultWorkspaceReady))
+			Expect(row.Attempts).To(Equal(2))
+			Expect(grantOf(t, svc, gw, callerID, "bound-grant-b").DefaultWorkspace).To(
+				Equal(&gatewayAccess.DefaultWorkspaceState{Status: gatewayAccess.DefaultWorkspaceReady}))
 		})
 	}
 }
@@ -376,17 +392,16 @@ func TestBoundedAccess_GrantAnswersWhenRealmValidationDoesNot(t *testing.T) {
 	Expect(fake.addMembers.Load()).To(BeZero())
 }
 
-// Verifies: GTW-ACC-17.04
-func TestBoundedAccess_WaitingGrantDoesNotDelayOtherRequests(t *testing.T) {
+// Verifies: GTW-ACC-17.04, GTW-ACC-19.01
+func TestBoundedAccess_WaitingAddMemberDoesNotDelayRequests(t *testing.T) {
 	for _, caller := range accessCallers() {
 		t.Run(caller.name, func(t *testing.T) {
 			test.RegisterIntegration(t)
 			defer gatewayAccess.SetDirectoryResolver(nil)
 			fake := newControlPlaneFake()
 			defer withControlPlane(fake)()
-			// The first grant's AddMember waits until the test releases it.
-			restore := gatewayAccess.SetDependencyDeadlineForTest(responseBound)
-			defer restore()
+			// The worker's AddMember waits until the test releases it.
+			defer gatewayAccess.SetDefaultWorkspaceAttemptTimeoutForTest(time.Minute)()
 
 			gw := "gw-bound-concurrent"
 			callerID := caller.setup(t, gw)
@@ -395,23 +410,27 @@ func TestBoundedAccess_WaitingGrantDoesNotDelayOtherRequests(t *testing.T) {
 				gatewayAccess.DirectoryUser{Username: "bound-concurrent-b", Subject: "b-subject"},
 				gatewayAccess.DirectoryUser{Username: "bound-concurrent-c", Subject: "c-subject"},
 			))
+			var b gatewayAccess.GrantItem
+			var aerr *gatewayAccess.APIError
+			inRequest(func(ctx context.Context) {
+				b, aerr = svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-concurrent-b", Role: gatewayAccess.TierUser})
+			})
+			Expect(aerr).To(BeNil())
 
 			fake.blocking.Store(true)
-			firstDone := make(chan *gatewayAccess.APIError, 1)
+			passDone := make(chan error, 1)
 			go func() {
-				inRequest(func(ctx context.Context) {
-					_, aerr := svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-concurrent-b", Role: gatewayAccess.TierUser})
-					firstDone <- aerr
-				})
+				_, err := gatewayAccess.RunDefaultWorkspaceReconcileForTest(context.Background())
+				passDone <- err
 			}()
-			Eventually(fake.entered).WithTimeout(5*time.Second).Should(Receive(), "the first grant waits for AddMember")
+			Eventually(fake.addMemberEntered).WithTimeout(5*time.Second).Should(Receive(), "the worker waits for AddMember")
 			fake.blocking.Store(false)
 
-			// While the first grant waits, an admin grant and a list answer.
+			// While the worker waits, a user grant and a list answer.
 			others := make(chan error, 2)
 			go func() {
 				inRequest(func(ctx context.Context) {
-					_, aerr := svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-concurrent-c", Role: gatewayAccess.TierAdmin})
+					_, aerr := svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-concurrent-c", Role: gatewayAccess.TierUser})
 					if aerr != nil {
 						others <- aerr
 						return
@@ -431,26 +450,24 @@ func TestBoundedAccess_WaitingGrantDoesNotDelayOtherRequests(t *testing.T) {
 			}()
 			for range 2 {
 				var err error
-				Eventually(others).WithTimeout(5*time.Second).Should(Receive(&err), "a request waited for the first grant's AddMember call")
+				Eventually(others).WithTimeout(5*time.Second).Should(Receive(&err), "a request waited for the worker's AddMember call")
 				Expect(err).NotTo(HaveOccurred())
 			}
-			select {
-			case <-firstDone:
-				t.Fatal("the first grant ended before it was released")
-			default:
-			}
+			Expect(passDone).NotTo(Receive(), "the worker still waits for AddMember")
 
 			close(fake.release)
-			var firstErr *gatewayAccess.APIError
-			Eventually(firstDone).WithTimeout(5 * time.Second).Should(Receive(&firstErr))
-			Expect(firstErr).To(BeNil())
+			var passErr error
+			Eventually(passDone).WithTimeout(5 * time.Second).Should(Receive(&passErr))
+			Expect(passErr).NotTo(HaveOccurred())
+			row, _ := membershipOf(gw, b.UserID)
+			Expect(row.Status).To(Equal(gatewayAccess.DefaultWorkspaceReady))
 			Expect(tierOf(t, svc, gw, callerID, "bound-concurrent-b")).To(Equal(gatewayAccess.TierUser))
-			Expect(tierOf(t, svc, gw, callerID, "bound-concurrent-c")).To(Equal(gatewayAccess.TierAdmin))
+			Expect(tierOf(t, svc, gw, callerID, "bound-concurrent-c")).To(Equal(gatewayAccess.TierUser))
 		})
 	}
 }
 
-// Verifies: GTW-ACC-17.06, GTW-BOOT-10
+// Verifies: GTW-ACC-17.06, GTW-ACC-19.02, GTW-ACC-19.04, GTW-ACC-19.05, GTW-BOOT-10
 func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 	for _, caller := range accessCallers() {
 		t.Run(caller.name, func(t *testing.T) {
@@ -458,81 +475,55 @@ func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 			defer gatewayAccess.SetDirectoryResolver(nil)
 			fake := newControlPlaneFake()
 			defer withControlPlane(fake)()
+			defer gatewayAccess.SetDefaultWorkspaceAttemptTimeoutForTest(testDependencyDeadline)()
 
 			gw := "gw-bound-change"
 			callerID := caller.setup(t, gw)
 			target := seed(t, gw, "bound-change-b", roles.RoleGatewayAdmin)
-			lister := seed(t, gw, "bound-change-lister", roles.RoleGatewayAdmin)
 			dir := &directoryFake{fakeDirectory: realm(gatewayAccess.DirectoryUser{Username: "bound-change-b", Subject: "b-subject"})}
 			svc := accessSvc(dir)
 
-			// The deadline ends AddMember: 503 and the RoleBinding is unchanged.
+			// Neither the directory nor the gateway answers, and the role
+			// change answers at once: it makes no control-plane call.
 			fake.blocking.Store(true)
+			dir.blocking.Store(true)
 			started := time.Now()
+			var item gatewayAccess.GrantItem
 			var aerr *gatewayAccess.APIError
 			inRequest(func(ctx context.Context) {
-				_, aerr = svc.ChangeRole(ctx, gw, callerID, target, gatewayAccess.TierUser)
+				item, aerr = svc.ChangeRole(ctx, gw, callerID, target, gatewayAccess.TierUser)
 			})
 			Expect(time.Since(started)).To(BeNumerically("<", shortBound))
-			Expect(aerr).NotTo(BeNil())
-			Expect(aerr.Status).To(Equal(http.StatusServiceUnavailable))
-			Expect(aerr.Code).To(Equal("default_workspace_bootstrap_failed"))
-			Expect(aerr.Message).To(ContainSubstring("timed out"))
-			Expect(fake.addMembers.Load()).To(Equal(int32(1)), "a role change makes at most one AddMember call")
-			Expect(dir.resolves.Load()).To(Equal(int32(1)), "a role change makes at most one subject resolution")
-			Expect(tierOf(t, svc, gw, callerID, "bound-change-b")).To(Equal(gatewayAccess.TierAdmin))
+			Expect(aerr).To(BeNil())
+			Expect(item.Role).To(Equal(gatewayAccess.TierUser))
+			Expect(item.DefaultWorkspace).To(Equal(&gatewayAccess.DefaultWorkspaceState{Status: gatewayAccess.DefaultWorkspacePending}))
+			Expect(fake.addMembers.Load()).To(BeZero(), "a role change does not call AddMember")
+			Expect(dir.resolves.Load()).To(BeZero(), "a role change does not resolve the subject")
 
-			// A list does not wait for a role change that waits for AddMember.
-			// The role change's AddMember waits until the test releases it: the
-			// deadline is far beyond the wait of this test, so the role change
-			// cannot answer before the release, whatever time the earlier calls
-			// of the request took.
-			restore := gatewayAccess.SetDependencyDeadlineForTest(time.Minute)
-			defer restore()
-			// The failed AddMember call above left its signal; drop it, so the
-			// wait below sees the signal of the new role change.
-			Expect(fake.addMemberEntered).To(Receive())
-			Expect(fake.addMemberEntered).NotTo(Receive())
-			changeDone := make(chan *gatewayAccess.APIError, 1)
-			go func() {
-				inRequest(func(ctx context.Context) {
-					_, aerr := svc.ChangeRole(ctx, gw, callerID, target, gatewayAccess.TierUser)
-					changeDone <- aerr
-				})
-			}()
-			Eventually(fake.addMemberEntered).WithTimeout(5*time.Second).Should(Receive(), "the role change waits for AddMember")
+			// The worker cannot resolve the subject: failed, with the reason.
+			Expect(reconcileDefaultWorkspacesOnce()).To(Equal(1))
+			row, _ := membershipOf(gw, target)
+			Expect(row.Status).To(Equal(gatewayAccess.DefaultWorkspaceFailed))
+			Expect(row.ReasonCode).To(HaveValue(Equal("subject_unresolved")))
+			Expect(fake.addMembers.Load()).To(BeZero())
+
+			// The directory and the gateway answer again: the retry adds the
+			// member.
+			dir.blocking.Store(false)
 			fake.blocking.Store(false)
-			listDone := make(chan *gatewayAccess.APIError, 1)
-			go func() {
-				inRequest(func(ctx context.Context) {
-					_, _, _, _, aerr := svc.List(ctx, gw, lister, gatewayAccess.ListOptions{})
-					listDone <- aerr
-				})
-			}()
-			var listErr *gatewayAccess.APIError
-			Eventually(listDone).WithTimeout(5 * time.Second).Should(Receive(&listErr))
-			Expect(listErr).To(BeNil())
-			Expect(changeDone).NotTo(Receive(), "the role change still waits for AddMember")
-			released := time.Now()
-			close(fake.release)
-			var changeErr *gatewayAccess.APIError
-			Eventually(changeDone).WithTimeout(responseBound).Should(Receive(&changeErr))
-			Expect(time.Since(released)).To(BeNumerically("<", responseBound), "the role change answers once AddMember answers")
-			Expect(changeErr).To(BeNil())
-			Expect(tierOf(t, svc, gw, callerID, "bound-change-b")).To(Equal(gatewayAccess.TierUser))
+			makeDefaultWorkspacesDue()
+			Expect(reconcileDefaultWorkspacesOnce()).To(Equal(1))
+			row, _ = membershipOf(gw, target)
+			Expect(row.Status).To(Equal(gatewayAccess.DefaultWorkspaceReady))
 
-			// The deadline ends the subject resolution: 503 service-unavailable.
-			_, serr := rbService().SetGatewayRole(context.Background(), target, gw, roles.RoleGatewayAdmin)
-			Expect(serr).To(BeNil())
-			dir.blocking.Store(true)
-			restore()
+			// A change away from the user tier stops tracking the membership.
 			inRequest(func(ctx context.Context) {
-				_, aerr = svc.ChangeRole(ctx, gw, callerID, target, gatewayAccess.TierUser)
+				item, aerr = svc.ChangeRole(ctx, gw, callerID, target, gatewayAccess.TierAdmin)
 			})
-			Expect(aerr).NotTo(BeNil())
-			Expect(aerr.Status).To(Equal(http.StatusServiceUnavailable))
-			Expect(aerr.Code).To(Equal("service-unavailable"))
-			Expect(tierOf(t, svc, gw, callerID, "bound-change-b")).To(Equal(gatewayAccess.TierAdmin))
+			Expect(aerr).To(BeNil())
+			Expect(item.DefaultWorkspace).To(BeNil())
+			_, found := membershipOf(gw, target)
+			Expect(found).To(BeFalse())
 		})
 	}
 }
@@ -596,6 +587,54 @@ func TestBoundedAccess_DependencyCallsDoNotGrowWithGrants(t *testing.T) {
 	// PLAT-PSA-30.01: an account caller costs the same as a person.
 	Expect(statementsByCaller).To(HaveLen(2))
 	Expect(statementsByCaller["platform service account"]).To(Equal(statementsByCaller["person"]))
+}
+
+// grantOf returns the access list row of username on gatewayID.
+func grantOf(t *testing.T, svc gatewayAccess.Service, gatewayID, callerID, username string) gatewayAccess.GrantItem {
+	t.Helper()
+	items, _, _, _, aerr := svc.List(context.Background(), gatewayID, callerID, gatewayAccess.ListOptions{Search: username})
+	Expect(aerr).To(BeNil())
+	for _, item := range items {
+		if strings.EqualFold(item.Username, username) {
+			return item
+		}
+	}
+	t.Fatalf("no access row for %s", username)
+	return gatewayAccess.GrantItem{}
+}
+
+// membershipRow is a tracked default-workspace membership as stored.
+type membershipRow struct {
+	Status        string  `gorm:"column:status"`
+	ReasonCode    *string `gorm:"column:reason_code"`
+	ReasonMessage *string `gorm:"column:reason_message"`
+	Attempts      int     `gorm:"column:attempts"`
+}
+
+// membershipOf reads the tracked default-workspace membership of a grant.
+func membershipOf(gatewayID, userID string) (membershipRow, bool) {
+	rows := []membershipRow{}
+	Expect(session().Raw(
+		"SELECT status, reason_code, reason_message, attempts FROM default_workspace_memberships WHERE gateway_id = ? AND user_id = ?",
+		gatewayID, userID,
+	).Scan(&rows).Error).NotTo(HaveOccurred())
+	if len(rows) == 0 {
+		return membershipRow{}, false
+	}
+	return rows[0], true
+}
+
+// makeDefaultWorkspacesDue ends the backoff of every tracked membership.
+func makeDefaultWorkspacesDue() {
+	Expect(session().Exec("UPDATE default_workspace_memberships SET next_attempt_at = now()").Error).NotTo(HaveOccurred())
+}
+
+// reconcileDefaultWorkspacesOnce runs one worker pass and returns the number
+// of memberships it attempted.
+func reconcileDefaultWorkspacesOnce() int {
+	claimed, err := gatewayAccess.RunDefaultWorkspaceReconcileForTest(context.Background())
+	Expect(err).NotTo(HaveOccurred())
+	return claimed
 }
 
 // tierOf returns the tier of username on gatewayID as the access list shows it.
@@ -745,16 +784,14 @@ func lockWaiters() int64 {
 	return waiting
 }
 
-// Verifies: GTW-ACC-17
-func TestBoundedAccess_ConcurrentAccessChangeAnswersConflict(t *testing.T) {
-	changes := map[string]func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) *gatewayAccess.APIError{
-		"grant": func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, _ string) *gatewayAccess.APIError {
-			_, aerr := svc.Grant(ctx, gatewayID, ownerID, gatewayAccess.GrantInput{Username: "conflict-b", Role: gatewayAccess.TierUser})
-			return aerr
+// Verifies: GTW-ACC-17, GTW-ACC-19.01
+func TestBoundedAccess_ConcurrentAccessChangeIsReadUnderTheLock(t *testing.T) {
+	changes := map[string]func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) (gatewayAccess.GrantItem, *gatewayAccess.APIError){
+		"grant": func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, _ string) (gatewayAccess.GrantItem, *gatewayAccess.APIError) {
+			return svc.Grant(ctx, gatewayID, ownerID, gatewayAccess.GrantInput{Username: "conflict-b", Role: gatewayAccess.TierUser})
 		},
-		"role change": func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) *gatewayAccess.APIError {
-			_, aerr := svc.ChangeRole(ctx, gatewayID, ownerID, targetID, gatewayAccess.TierUser)
-			return aerr
+		"role change": func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) (gatewayAccess.GrantItem, *gatewayAccess.APIError) {
+			return svc.ChangeRole(ctx, gatewayID, ownerID, targetID, gatewayAccess.TierUser)
 		},
 	}
 	for name, change := range changes {
@@ -766,15 +803,22 @@ func TestBoundedAccess_ConcurrentAccessChangeAnswersConflict(t *testing.T) {
 
 			gw := "gw-bound-conflict"
 			owner := seed(t, gw, "conflict-owner", roles.RoleGatewayOwner)
-			// B is at the user tier, so the request makes no AddMember call.
+			// B is at the user tier when the request starts.
 			target := seed(t, gw, "conflict-b", roles.RoleGatewayViewer)
 			svc := accessSvc(realm(gatewayAccess.DirectoryUser{Username: "conflict-b", Subject: "b-subject"}))
 
 			holder, release := holdAccessLock(gw)
 			defer release()
-			done := make(chan *gatewayAccess.APIError, 1)
+			type result struct {
+				item gatewayAccess.GrantItem
+				aerr *gatewayAccess.APIError
+			}
+			done := make(chan result, 1)
 			go func() {
-				inRequest(func(ctx context.Context) { done <- change(svc, ctx, gw, owner, target) })
+				inRequest(func(ctx context.Context) {
+					item, aerr := change(svc, ctx, gw, owner, target)
+					done <- result{item: item, aerr: aerr}
+				})
 			}()
 			Eventually(lockWaiters).WithTimeout(5*time.Second).Should(BeNumerically(">", 0), "the request waits for the access lock")
 
@@ -783,12 +827,15 @@ func TestBoundedAccess_ConcurrentAccessChangeAnswersConflict(t *testing.T) {
 			Expect(serr).To(BeNil())
 			release()
 
-			var aerr *gatewayAccess.APIError
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&aerr))
-			Expect(aerr).NotTo(BeNil())
-			Expect(aerr.Status).To(Equal(http.StatusConflict))
+			// The request reads B's tier under the lock: the move from admin to
+			// user records the membership as pending, with no AddMember call.
+			var got result
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&got))
+			Expect(got.aerr).To(BeNil())
+			Expect(got.item.Role).To(Equal(gatewayAccess.TierUser))
+			Expect(got.item.DefaultWorkspace).To(Equal(&gatewayAccess.DefaultWorkspaceState{Status: gatewayAccess.DefaultWorkspacePending}))
 			Expect(fake.addMembers.Load()).To(BeZero())
-			Expect(tierOf(t, svc, gw, owner, "conflict-b")).To(Equal(gatewayAccess.TierAdmin), "nothing is written")
+			Expect(tierOf(t, svc, gw, owner, "conflict-b")).To(Equal(gatewayAccess.TierUser))
 		})
 	}
 }
@@ -852,7 +899,7 @@ func dependencyCallRecords(logs string) []map[string]any {
 	return records
 }
 
-// Verifies: GTW-ACC-17.08
+// Verifies: GTW-ACC-17.08, GTW-ACC-19.04
 func TestBoundedAccess_EachDependencyCallIsLogged(t *testing.T) {
 	for _, caller := range accessCallers() {
 		t.Run(caller.name, func(t *testing.T) {
@@ -860,6 +907,7 @@ func TestBoundedAccess_EachDependencyCallIsLogged(t *testing.T) {
 			defer gatewayAccess.SetDirectoryResolver(nil)
 			fake := newControlPlaneFake()
 			defer withControlPlane(fake)()
+			defer gatewayAccess.SetDefaultWorkspaceAttemptTimeoutForTest(testDependencyDeadline)()
 			fake.blocking.Store(true)
 
 			gw := "gw-bound-logged"
@@ -874,14 +922,19 @@ func TestBoundedAccess_EachDependencyCallIsLogged(t *testing.T) {
 			inRequest(func(ctx context.Context) {
 				_, aerr = svc.Grant(ctx, gw, callerID, gatewayAccess.GrantInput{Username: "bound-logged-b", Role: gatewayAccess.TierUser})
 			})
-			Expect(aerr).NotTo(BeNil())
-			Expect(aerr.Code).To(Equal("default_workspace_bootstrap_failed"))
-
+			Expect(aerr).To(BeNil())
 			records := dependencyCallRecords(logs.String())
-			Expect(records).To(HaveLen(2), logs.String())
-			validation, addMember := records[0], records[1]
-			Expect(validation).To(HaveKeyWithValue("call", "realm_validation"))
-			Expect(validation).To(HaveKeyWithValue("outcome", "ok"))
+			Expect(records).To(HaveLen(1), "the grant makes one control-plane call: "+logs.String())
+			Expect(records[0]).To(HaveKeyWithValue("call", "realm_validation"))
+			Expect(records[0]).To(HaveKeyWithValue("outcome", "ok"))
+
+			// The worker's attempt logs its subject resolution and AddMember.
+			Expect(reconcileDefaultWorkspacesOnce()).To(Equal(1))
+			records = dependencyCallRecords(logs.String())
+			Expect(records).To(HaveLen(3), logs.String())
+			resolution, addMember := records[1], records[2]
+			Expect(resolution).To(HaveKeyWithValue("call", "subject_resolution"))
+			Expect(resolution).To(HaveKeyWithValue("outcome", "ok"))
 			Expect(addMember).To(HaveKeyWithValue("level", "INFO"))
 			Expect(addMember).To(HaveKeyWithValue("call", "add_member"))
 			Expect(addMember).To(HaveKeyWithValue("gateway_id", gw))
