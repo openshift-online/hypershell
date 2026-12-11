@@ -2318,6 +2318,15 @@ PLAT-PSA-27 has one `Repository` for each repository. In `observe` the import ho
 a repository keeps its import as before verification, and a new registration of the
 same repository imports nothing until it is the import holder.
 
+**A later duplicate never stops the holder.** A registration created later than the
+import holder, for example a `Pending` registration of the same repository by another
+user, SHALL NOT change which registration is the import holder while it has not
+verified, and SHALL NOT stop, refuse, or change any import of the import holder,
+including its `PlatformServiceAccount` import, in either verification mode. Neither the
+API server nor the control plane SHALL refuse an import of the import holder because
+another `Repository` has the same normalized `url`. The later registration itself
+imports nothing.
+
 **A change of import holder.** The import SHALL NOT prune the resources that a
 registration imported when its `import_source` becomes `none`; only the delete of the
 `Repository` prunes them (PLAT-DATA-38). The import never takes over a resource that
@@ -2427,6 +2436,14 @@ with none of the settings `HYPERSHELL_REPOSITORY_VERIFICATION`,
 - WHEN the control plane reports `result` `NOT_PUBLIC` for R1
 - THEN R1 SHALL have `verification_reason` `RepositoryNotPublic` and `import_source` `none`
 - AND on an instance in `observe`, the same report SHALL leave `import_source` `legacy` and add `repository_not_public` to `enforce_would_block`
+
+#### Scenario: PLAT-DATA-44.10 -- A later duplicate does not stop the holder's import
+
+- GIVEN the `Repository` R1 for `acme/app` that is the import holder of its repository and imports the `PlatformServiceAccount` `ci-bot`, once as a `Verified` registration and once as a `Pending` registration with `import_source` `legacy`
+- WHEN user-x, who is not an owner of R1, creates the `Pending` `Repository` R2 for `acme/app`, on an instance in `observe` and on an instance in `enforce`
+- THEN R1 SHALL stay the import holder with the same `import_source` and `import_allowed`, and R2 SHALL have `import_source` `none`
+- AND the import of R1 SHALL keep creating, changing, and pruning its `PlatformServiceAccount` declarations, and its `status` SHALL report no refusal for R2
+- AND an import write for R2 SHALL be refused with `FailedPrecondition` (`repository_not_verified`)
 
 #### Scenario: PLAT-DATA-44.09 -- Observe and enforce table test
 

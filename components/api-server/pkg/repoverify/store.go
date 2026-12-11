@@ -152,7 +152,7 @@ func LoadRegistrations(ctx context.Context, db *gorm.DB) ([]Registration, error)
 		COALESCE(verification_reason, '') AS verification_reason,
 		COALESCE(forge_repository_id, '') AS forge_repository_id,
 		COALESCE(forge_full_name, '') AS forge_full_name, verified_at
-		FROM repositories WHERE deleted_at IS NULL`).Scan(&rows).Error; err != nil {
+		FROM repositories WHERE deleted_at IS NULL ORDER BY created_at, id`).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read repositories: %w", err)
 	}
 	out := make([]Registration, 0, len(rows))

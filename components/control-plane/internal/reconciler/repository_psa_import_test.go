@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -538,27 +539,27 @@ func TestPSAImport_RefusedPruneRetriedWithoutSecondDisable(t *testing.T) {
 	}
 }
 
-// Refusal 5 is reported for an unchanged declaration too, and while it holds no
-// account of the Repository is written or pruned.
-// Verifies: PLAT-PSA-27
-func TestPSAImport_RepositoryURLNotUnique(t *testing.T) {
+// Another Repository with the same normalized url does not stop the PSA
+// import of the import holder: the holder's account is created, an undeclared
+// account is pruned, and the status reports nothing. The API server decides the
+// import holder (import_allowed and the import gate), so the control plane has
+// no url-shared refusal.
+// Verifies: PLAT-DATA-44.10
+func TestPSAImport_DuplicateRepositoryDoesNotStopHolder(t *testing.T) {
 	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
-	h.pass()
-	if h.writer.byName("fullsend-hosted") == nil {
-		t.Fatal("setup: fullsend-hosted was not imported")
-	}
+	duplicate := &pb.Repository{Metadata: &pb.ObjectReference{Id: "r2"}, Url: "https://GitHub.com/openshift-online/hypershell.git"}
+	h.repos.repos = []*pb.Repository{h.repo, duplicate}
 	h.writer.seed("r1", "old-bot", "ready")
-	h.repos.repos = []*pb.Repository{h.repo, {Metadata: &pb.ObjectReference{Id: "r2"}, Url: "https://GitHub.com/openshift-online/hypershell.git"}}
-	if err := h.r.reconcileRepository(context.Background(), h.repo, true); err != nil {
-		t.Fatalf("reconcile error = %v", err)
+	h.pass()
+
+	if h.writer.byName("fullsend-hosted") == nil {
+		t.Fatal("the holder's account was not imported while a duplicate exists")
 	}
-	h.repo.Status = h.repos.statusWrites[len(h.repos.statusWrites)-1].Status
-	want := `PlatformServiceAccount/fullsend-hosted: repository_url_not_unique: platform service account "fullsend-hosted": another repository has the same url as this repository`
-	if h.repo.GetStatus() != want {
-		t.Errorf("status = %q, want %q", h.repo.GetStatus(), want)
+	if !slices.Contains(h.writer.deletes, "old-bot") {
+		t.Errorf("deletes = %v, want the undeclared old-bot pruned while a duplicate exists", h.writer.deletes)
 	}
-	if len(h.writer.updates) != 0 || len(h.writer.deletes) != 0 || len(h.writer.disables) != 0 {
-		t.Errorf("updates = %v deletes = %v disables = %v, want no write while the url is shared", h.writer.updates, h.writer.deletes, h.writer.disables)
+	if h.repo.GetStatus() != "" {
+		t.Errorf("status = %q, want no report for the duplicate", h.repo.GetStatus())
 	}
 }
 

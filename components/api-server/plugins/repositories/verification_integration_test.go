@@ -610,3 +610,90 @@ func TestVerificationIntegrationEnforcementStartSurvivesRolledBackRequest(t *tes
 		t.Fatalf("stored start %s, the request used %s", stored, c.EnforcementStart)
 	}
 }
+
+// The migration sets a registration that existed before it to Pending with
+// AwaitingProof, its own challenge, no registrant, no owners, and no forge
+// identity, changes no other table (so an imported Gateway is unchanged), and
+// in observe the registration keeps importing with import_source legacy.
+// The test runs the migration in a transaction that it rolls back.
+// Verifies: PLAT-DATT-01.01
+func TestVerificationIntegrationMigrationBackfillsExistingRegistration(t *testing.T) {
+	ctx, _, _ := ivStart(t)
+	ivSettings(t, repoverify.ModeObserve, ivInstance)
+	owner := ivOwner()
+	r1 := ivPending(t, ctx, "https://github.com/"+owner+"/hypershell", "user-a", ivForgeID(), ivForgeID())
+
+	tx := ivDB(ctx).Begin()
+	if tx.Error != nil {
+		t.Fatalf("begin: %v", tx.Error)
+	}
+	defer tx.Rollback()
+
+	// The state before the migration: the verification columns do not exist.
+	m := repositories.VerificationMigrationForTest()
+	if err := m.Rollback(tx); err != nil {
+		t.Fatalf("remove the verification columns: %v", err)
+	}
+	snapshot := func() map[string]string {
+		t.Helper()
+		var tables []string
+		if err := tx.Raw(`SELECT table_name FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+			AND table_name NOT IN ('repositories', ?) ORDER BY table_name`, repoverify.SettingsTable).Scan(&tables).Error; err != nil {
+			t.Fatalf("list tables: %v", err)
+		}
+		out := make(map[string]string, len(tables))
+		for _, name := range tables {
+			var sum string
+			if err := tx.Raw(fmt.Sprintf(`SELECT md5(COALESCE(string_agg(t::text, ',' ORDER BY t::text), '')) FROM %q t`, name)).Scan(&sum).Error; err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			out[name] = sum
+		}
+		return out
+	}
+	before := snapshot()
+
+	if err := m.Migrate(tx); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	var row struct {
+		Registrant, Owners, VerificationState, VerificationReason, Challenge string
+		ForgeRepositoryID, ForgeOwnerID, ForgeFullName, ForgeDefaultBranch string
+	}
+	if err := tx.Raw(`SELECT registrant, owners, verification_state, verification_reason, challenge,
+		forge_repository_id, forge_owner_id, forge_full_name, forge_default_branch
+		FROM repositories WHERE id = ?`, r1.ID).Scan(&row).Error; err != nil {
+		t.Fatalf("read R1: %v", err)
+	}
+	if row.VerificationState != repoverify.StatePending || row.VerificationReason != repoverify.ReasonAwaitingProof {
+		t.Fatalf("state/reason = %q/%q, want Pending/AwaitingProof", row.VerificationState, row.VerificationReason)
+	}
+	if row.Challenge == "" || row.Challenge == r1.Challenge {
+		t.Fatal("R1 has no new challenge")
+	}
+	if row.Registrant != "" || row.Owners != "" {
+		t.Fatalf("registrant/owners = %q/%q, want empty", row.Registrant, row.Owners)
+	}
+	if row.ForgeRepositoryID != "" || row.ForgeOwnerID != "" || row.ForgeFullName != "" || row.ForgeDefaultBranch != "" {
+		t.Fatal("R1 keeps a forge identity")
+	}
+	if repoverify.ChallengeID(r1.ID) == "" {
+		t.Fatal("R1 has no challenge_id")
+	}
+	after := snapshot()
+	for name, sum := range before {
+		if after[name] != sum {
+			t.Fatalf("the migration changed the table %s", name)
+		}
+	}
+
+	st, found, err := repoverify.StatusOf(ctx, tx, ivSessions(), r1.ID)
+	if err != nil || !found {
+		t.Fatalf("status of R1: found %t, err %v", found, err)
+	}
+	if st.ImportSource != repoverify.ImportLegacy || !st.ImportHolder {
+		t.Fatalf("import_source = %q, holder %t, want legacy holder in observe", st.ImportSource, st.ImportHolder)
+	}
+}

@@ -795,6 +795,50 @@ func TestImportHolder(t *testing.T) {
 	}
 }
 
+// A later Pending registration of the same repository by another user does not
+// change the import holder or its import, in either mode: a Verified holder
+// and a Pending holder in its legacy (grace) import keep their import_source,
+// and the duplicate imports nothing.
+// Verifies: PLAT-DATA-44.10
+func TestLaterDuplicateDoesNotStopHolder(t *testing.T) {
+	start := t0.Add(-2 * day)
+	holders := map[string]Registration{
+		"verified": func() Registration {
+			r := newReg("r1", t0.Add(-30*day), StateVerified, ReasonVerified)
+			r.VerifiedAt = tp(t0.Add(-20 * day))
+			r.OwnerCount = 1
+			return r
+		}(),
+		"pending legacy": legacyReg("r1", t0.Add(-30*day)),
+	}
+	modes := map[string]Context{
+		"observe": observeAt(t0, &start),
+		"enforce": enforceAt(t0, start),
+	}
+	for holderName, holder := range holders {
+		for modeName, c := range modes {
+			t.Run(holderName+" in "+modeName, func(t *testing.T) {
+				before := statusOf(t, []Registration{holder}, c, "r1")
+				if !before.ImportHolder || !before.ImportAllowed() {
+					t.Fatalf("setup: r1 holder=%t import_source=%q, want the importing holder", before.ImportHolder, before.ImportSource)
+				}
+				dup := newReg("r2", t0.Add(-1*time.Hour), StatePending, ReasonAwaitingProof)
+				dup.Registrant = "user-x"
+				all := []Registration{holder, dup}
+				after := statusOf(t, all, c, "r1")
+				if !after.ImportHolder || after.ImportSource != before.ImportSource || after.ImportAllowed() != before.ImportAllowed() {
+					t.Fatalf("r1 after the duplicate: holder=%t import_source=%q, want holder with %q",
+						after.ImportHolder, after.ImportSource, before.ImportSource)
+				}
+				d := statusOf(t, all, c, "r2")
+				if d.ImportHolder || d.ImportSource != ImportNone {
+					t.Fatalf("r2: holder=%t import_source=%q, want no import", d.ImportHolder, d.ImportSource)
+				}
+			})
+		}
+	}
+}
+
 func TestSameRepository(t *testing.T) {
 	a := newReg("a", t0, StatePending, "")
 	cases := []struct {
