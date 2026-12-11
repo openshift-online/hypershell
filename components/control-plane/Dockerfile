@@ -19,7 +19,7 @@ WORKDIR /workspace
 
 # Build Helm from the pinned, Hermeto-prefetched tool module in
 # components/control-plane/tools/helm. That module carries a Go `tool` directive
-# on helm.sh/helm/v3/cmd/helm@v3.14.0 so Helm's full dependency tree is tracked
+# on helm.sh/helm/v3/cmd/helm (v3.20.2, pinned in its go.mod) so Helm's full dependency tree is tracked
 # in go.sum and resolved through Hermeto, letting this build run hermetically
 # (no network `go install`). CGO_ENABLED=0 produces a static binary for the
 # distroless runtime. Each Konflux build is native (BUILDARCH == TARGETARCH), so
