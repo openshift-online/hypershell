@@ -231,30 +231,49 @@ func (r *CIProviderReconciler) handleUpsert(ctx context.Context, id string, prov
 	// reports only: it never changes Ready or status.idp_alias, never fails the
 	// reconcile, and never removes a permission. The condition is written only
 	// when its status, reason, or message changed.
+	var fact *BrokerOnlyExchangeFact
 	if r.exchangeReader != nil {
 		cond, extra := brokerOnlyExchangeCondition(ctx, r.exchangeReader, r.tokenExchangeMode, r.federationClientID, alias)
-		if r.probe != nil {
-			r.recordGauge(ctx, id, BrokerOnlyExchangeFact{
-				Provider:       provider.GetName(),
-				Status:         cond.GetStatus(),
-				Reason:         cond.GetReason(),
-				ExtraClientIDs: extra,
-			})
+		fact = &BrokerOnlyExchangeFact{
+			Provider:       provider.GetName(),
+			Status:         cond.GetStatus(),
+			Reason:         cond.GetReason(),
+			ExtraClientIDs: extra,
 		}
 		if conditionChanged(provider.GetConditions(), cond) {
 			req.Conditions = []*pb.CIProviderCondition{cond}
 			write = true
 		}
 	}
+	// The gauge is published after the status write, so that a stale upsert
+	// of a deleted provider (the write answers NotFound) does not add its
+	// series again after the delete or PruneCIProviders removed it.
+	publish := func() {
+		if fact != nil && r.probe != nil {
+			r.recordGauge(ctx, id, *fact)
+		}
+	}
 
 	if !write {
+		publish()
 		slog.DebugContext(ctx, "CIProvider status already current", "ci_provider_id", id, "idp_alias", alias)
 		return nil
 	}
 
 	if _, err := r.ciProviderSvc.UpdateCIProvider(ctx, req); err != nil {
+		if status.Code(err) == codes.NotFound {
+			// The provider is gone: its delete runs, or ran, the cleanup.
+			// Remove any series this ID still has and do not retry.
+			if r.probe != nil {
+				r.removeGauge(ctx, id, "")
+			}
+			slog.InfoContext(ctx, "CIProvider deleted before its status write, skipping", "ci_provider_id", id)
+			return nil
+		}
+		publish()
 		return fmt.Errorf("updating CI provider %s status: %w", id, err)
 	}
+	publish()
 
 	slog.InfoContext(ctx, "CIProvider reconciled", "ci_provider_id", id, "idp_alias", alias)
 	return nil

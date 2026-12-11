@@ -15,6 +15,8 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -355,6 +357,61 @@ func TestBrokerOnlyExchange_PublishesFact(t *testing.T) {
 	}
 	if !reflect.DeepEqual(probe.removed, []string{"github-actions"}) {
 		t.Fatalf("removed = %v", probe.removed)
+	}
+}
+
+// A stale upsert of a deleted provider, whose status write answers NotFound,
+// publishes no fact, so the series removed by the delete is not added again;
+// a series the ID still has is removed. Any other write error keeps the fact
+// and fails the reconcile.
+// Verifies: PLAT-CITR-21.06, PLAT-CITR-21.07
+func TestBrokerOnlyExchange_StaleUpsertOfDeletedProvider(t *testing.T) {
+	server, _ := newFakeExchangeKeycloak(t)
+	svc := &recordingCIProviderSvc{}
+	r := brokerCheckReconciler(server, svc)
+	probe := &recordingBrokerProbe{}
+	r.SetBrokerOnlyExchangeProbe(probe)
+	provider := githubActionsProvider()
+	provider.Name = "github-actions"
+
+	reconcileBrokerCheck(t, r, provider)
+	if len(probe.facts) != 1 {
+		t.Fatalf("facts = %+v, want one", probe.facts)
+	}
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventDeleted, ResourceID: "prov-1"}); err != nil {
+		t.Fatalf("Handle delete: %v", err)
+	}
+
+	// The stale upsert after the delete: no fact, no second removal, no retry.
+	svc.err = status.Error(codes.NotFound, "not found")
+	reconcileBrokerCheck(t, r, provider)
+	if len(probe.facts) != 1 {
+		t.Fatalf("facts = %+v after a stale upsert, want the first only", probe.facts)
+	}
+	if !reflect.DeepEqual(probe.removed, []string{"github-actions"}) {
+		t.Fatalf("removed = %v, want one removal", probe.removed)
+	}
+
+	// A tracked series of an ID whose status write answers NotFound is removed.
+	r2 := brokerCheckReconciler(server, &recordingCIProviderSvc{})
+	probe2 := &recordingBrokerProbe{}
+	r2.SetBrokerOnlyExchangeProbe(probe2)
+	reconcileBrokerCheck(t, r2, provider)
+	r2.ciProviderSvc = &recordingCIProviderSvc{err: status.Error(codes.NotFound, "not found")}
+	reconcileBrokerCheck(t, r2, provider)
+	if len(probe2.facts) != 1 || !reflect.DeepEqual(probe2.removed, []string{"github-actions"}) {
+		t.Fatalf("facts = %+v, removed = %v, want one fact and its removal", probe2.facts, probe2.removed)
+	}
+
+	// Another write error: the fact is published and the reconcile fails.
+	r3 := brokerCheckReconciler(server, &recordingCIProviderSvc{err: status.Error(codes.Unavailable, "down")})
+	probe3 := &recordingBrokerProbe{}
+	r3.SetBrokerOnlyExchangeProbe(probe3)
+	if err := r3.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventUpdated, ResourceID: "prov-1", Resource: provider}); err == nil {
+		t.Fatal("Handle succeeded with an unavailable API server, want an error")
+	}
+	if len(probe3.facts) != 1 || len(probe3.removed) != 0 {
+		t.Fatalf("facts = %+v, removed = %v, want one fact and no removal", probe3.facts, probe3.removed)
 	}
 }
 

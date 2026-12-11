@@ -209,19 +209,25 @@ trap 'rm -rf "$work"; rm -f "$store"' EXIT
 
 # exchange: one attempt with a NEW CI token. Writes the access token to
 # $work/token. Returns 0 on success, 1 on a denial, 2 on a retryable failure.
+# Tokens go through files and shell builtins (printf, echo), never through a
+# command argument, so no other process can read them from the process list.
 exchange() {
-  local ci status
-  ci=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-    "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_AUD}" | jq -r '.value // empty')
-  test -n "$ci" || return 2
-  echo "::add-mask::${ci}"
-  jq -n --arg p "$PROVIDER" --arg t "$ci" --arg a "$AUDIENCE" \
+  local status
+  printf 'Authorization: bearer %s\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" > "$work/hdr"
+  curl -sS -H @"$work/hdr" -o "$work/ci.json" \
+    "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${FLEET_AUD}" || return 2
+  jq -j '.value // empty' "$work/ci.json" > "$work/ci" 2>/dev/null || return 2
+  test -s "$work/ci" || return 2
+  echo "::add-mask::$(cat "$work/ci")"
+  jq -n --arg p "$PROVIDER" --rawfile t "$work/ci" --arg a "$AUDIENCE" \
     '{provider: $p, subject_token: $t, audience: $a}' > "$work/req"
   status=$(curl -sS --max-time 30 -o "$work/body" -w '%{http_code}' -X POST \
     -H 'Content-Type: application/json' --data @"$work/req" \
     "${HYPERSHELL_URL}/api/hypershell/v1/ci/token")
   case "$status" in
-    200) jq -r '.access_token' "$work/body" > "$work/token"
+    200) jq -j '.access_token // empty' "$work/body" > "$work/token" 2>/dev/null
+         # A 200 without an access token is not a token: retry with a new CI token.
+         test -s "$work/token" || return 2
          echo "::add-mask::$(cat "$work/token")"
          return 0 ;;
     000|502|503) return 2 ;;  # 000: no answer (network error)
