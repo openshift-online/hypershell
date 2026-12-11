@@ -56,25 +56,25 @@ func newForgeServer(t *testing.T, handler func(w http.ResponseWriter, r *http.Re
 func TestGitHubForge_ReadsByRepositoryID(t *testing.T) {
 	big := strings.Repeat("x", maxRegistrationFileBytes+1)
 	s, base := newForgeServer(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/repositories/123":
-			fmt.Fprint(w, `{"id":123,"owner":{"id":77},"full_name":"acme/app","default_branch":"main","private":false,"visibility":"public"}`)
-		case r.URL.Path == "/repositories/124":
-			fmt.Fprint(w, `{"id":124,"owner":{"id":77},"full_name":"acme/secret","default_branch":"main","private":true,"visibility":"private"}`)
-		case r.URL.Path == "/repositories/123/commits/main":
+		switch r.URL.Path {
+		case "/repositories/123":
+			_, _ = fmt.Fprint(w, `{"id":123,"owner":{"id":77},"full_name":"acme/app","default_branch":"main","private":false,"visibility":"public"}`)
+		case "/repositories/124":
+			_, _ = fmt.Fprint(w, `{"id":124,"owner":{"id":77},"full_name":"acme/secret","default_branch":"main","private":true,"visibility":"private"}`)
+		case "/repositories/123/commits/main":
 			if r.Header.Get("Accept") != "application/vnd.github.sha" {
 				http.Error(w, "accept", http.StatusBadRequest)
 				return
 			}
-			fmt.Fprint(w, commitC1)
-		case r.URL.Path == "/repositories/123/contents/"+registrationFilePath:
+			_, _ = fmt.Fprint(w, commitC1)
+		case "/repositories/123/contents/" + registrationFilePath:
 			switch r.URL.Query().Get("ref") {
 			case commitC1:
-				fmt.Fprint(w, "entries: []\n")
+				_, _ = fmt.Fprint(w, "entries: []\n")
 			case commitC2:
 				w.WriteHeader(http.StatusOK)
 			case prHead42:
-				fmt.Fprint(w, big)
+				_, _ = fmt.Fprint(w, big)
 			default:
 				http.NotFound(w, r)
 			}
@@ -131,16 +131,16 @@ func TestGitHubForge_PullRequestSearchAndConditionalReads(t *testing.T) {
 	s, base := newForgeServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/search/issues":
-			fmt.Fprint(w, `{"items":[{"number":42,"pull_request":{}},{"number":43}]}`)
+			_, _ = fmt.Fprint(w, `{"items":[{"number":42,"pull_request":{}},{"number":43}]}`)
 		case "/repositories/123/pulls/42":
 			if r.Header.Get("If-None-Match") == etag {
 				w.WriteHeader(http.StatusNotModified)
 				return
 			}
 			w.Header().Set("ETag", etag)
-			fmt.Fprintf(w, `{"number":42,"state":"open","title":"Register","user":{"login":"forker"},"head":{"sha":%q},"base":{"repo":{"id":123}}}`, prHead42)
+			_, _ = fmt.Fprintf(w, `{"number":42,"state":"open","title":"Register","user":{"login":"forker"},"head":{"sha":%q},"base":{"repo":{"id":123}}}`, prHead42)
 		case "/repositories/123/pulls/42/files":
-			fmt.Fprint(w, `[{"filename":".hypershell/registration.yaml","status":"added"}]`)
+			_, _ = fmt.Fprint(w, `[{"filename":".hypershell/registration.yaml","status":"added"}]`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -187,7 +187,7 @@ func TestGitHubForge_RateLimitBackoff(t *testing.T) {
 	var mode string
 	_, base := newForgeServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/search/issues" {
-			fmt.Fprint(w, `{"items":[]}`)
+			_, _ = fmt.Fprint(w, `{"items":[]}`)
 			return
 		}
 		switch mode {
@@ -204,7 +204,7 @@ func TestGitHubForge_RateLimitBackoff(t *testing.T) {
 			w.Header().Set("X-RateLimit-Remaining", "0")
 			w.WriteHeader(http.StatusForbidden)
 		default:
-			fmt.Fprint(w, commitC1)
+			_, _ = fmt.Fprint(w, commitC1)
 		}
 	})
 	limits := NewForgeRateLimits(clock)
@@ -277,9 +277,9 @@ func TestGitHubForge_SubtreeAtReadsByID(t *testing.T) {
 	s, base := newForgeServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repositories/123/git/trees/" + commitC1:
-			fmt.Fprint(w, `{"tree":[{"path":".hypershell/kustomization.yaml","type":"blob","sha":"b1"},{"path":"other/x.yaml","type":"blob","sha":"b2"}],"truncated":false}`)
+			_, _ = fmt.Fprint(w, `{"tree":[{"path":".hypershell/kustomization.yaml","type":"blob","sha":"b1"},{"path":"other/x.yaml","type":"blob","sha":"b2"}],"truncated":false}`)
 		case "/repositories/123/git/blobs/b1":
-			fmt.Fprintf(w, `{"content":%q,"encoding":"base64"}`, blob)
+			_, _ = fmt.Fprintf(w, `{"content":%q,"encoding":"base64"}`, blob)
 		default:
 			http.NotFound(w, r)
 		}
