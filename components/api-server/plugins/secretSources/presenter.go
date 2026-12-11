@@ -29,17 +29,18 @@ func ConvertSecretSource(ss openapi.SecretSource) *SecretSource {
 func PresentSecretSource(ss *SecretSource) openapi.SecretSource {
 	reference := presenters.PresentReference(ss.ID, ss)
 	return openapi.SecretSource{
-		Id:             reference.Id,
-		Kind:           reference.Kind,
-		Href:           reference.Href,
-		CreatedAt:      openapi.PtrTime(ss.CreatedAt),
-		UpdatedAt:      openapi.PtrTime(ss.UpdatedAt),
-		Name:           ss.Name,
-		AgentRuntimeId: ss.AgentRuntimeId,
-		Purpose:        ss.Purpose,
-		Backend:        ss.Backend,
-		Path:           openapi.PtrString(ss.Path),
-		KeyMappings:    ss.KeyMappings,
-		RepositoryId:   ss.RepositoryId,
+		Id:              reference.Id,
+		Kind:            reference.Kind,
+		Href:            reference.Href,
+		CreatedAt:       openapi.PtrTime(ss.CreatedAt),
+		UpdatedAt:       openapi.PtrTime(ss.UpdatedAt),
+		Name:            ss.Name,
+		AgentRuntimeId:  ss.AgentRuntimeId,
+		Purpose:         ss.Purpose,
+		Backend:         ss.Backend,
+		Path:            openapi.PtrString(ss.Path),
+		KeyMappings:     ss.KeyMappings,
+		RepositoryId:    ss.RepositoryId,
+		SourceCommitSha: *openapi.NewNullableString(ss.SourceCommitSha),
 	}
 }

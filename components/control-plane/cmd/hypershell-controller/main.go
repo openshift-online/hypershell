@@ -783,6 +783,7 @@ func main() {
 	// platform GitHub App credential is provisioned, so an unconfigured control
 	// plane stays inert. See specs/platform/control-plane.spec.md.
 	if cfg.RepositoryImportEnabled {
+		cfg.LogUnsetForgeSettings(ctx)
 		platformToken := ""
 		if cfg.GitHubTokenFile != "" {
 			tokenBytes, tokenErr := os.ReadFile(cfg.GitHubTokenFile)
@@ -798,7 +799,11 @@ func main() {
 			slog.InfoContext(ctx, "Repository import: no HYPERSHELL_GITHUB_TOKEN_FILE set, only repositories with a per-Repository secret_source_id credential (or public repositories) can be read")
 		}
 		importResolver := reconciler.NewSecretStoreCredentialResolverWithGitHubApp(secretReader, pb.NewSecretSourceServiceClient(conn), platformToken, nil, cfg.GitHubAPIBase)
-		importFetcher := reconciler.NewGitHubSubtreeFetcher(nil, cfg.GitHubAPIBase)
+		// One rate-limit backoff per forge class, shared by the import reads, the
+		// verification reads, and the pull request search (CTRL-CORE-06, "Forge
+		// rate limits").
+		forgeLimits := reconciler.NewForgeRateLimits(nil)
+		importFetcher := reconciler.NewGitHubSubtreeFetcher(nil, cfg.GitHubAPIBase).WithRateLimits(forgeLimits)
 		importWriter := reconciler.NewGRPCImportWriter(conn)
 		repositoryReconciler := reconciler.NewRepositoryReconciler(
 			pb.NewRepositoryServiceClient(conn),
@@ -806,7 +811,7 @@ func main() {
 			importFetcher,
 			importWriter,
 			cfg.RepositoryImportInterval,
-		)
+		).WithVerification(reconciler.NewGitHubForge(nil, cfg.GitHubAPIBase, forgeLimits), forgeLimits)
 		supervise("repository import reconciler", repositoryReconciler.Run)
 		// Event-driven import: the Repository watch stream reconciles a created or
 		// changed Repository in real time, so the reconciler above only has to run a

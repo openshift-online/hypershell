@@ -17,10 +17,15 @@ import (
 // checks if the RepositoryPullRequest type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &RepositoryPullRequest{}
 
-// RepositoryPullRequest Open pull request that the last observation found for challenge_id; null when Verified
+// RepositoryPullRequest Open pull request that adds or changes the registration file with an entry for this registration (PLAT-DATA-40, \"Pull request detection\"). For display only; it never changes the state. Null when Verified.
 type RepositoryPullRequest struct {
-	Number *int64  `json:"number,omitempty"`
-	Url    *string `json:"url,omitempty"`
+	Number *int64 `json:"number,omitempty"`
+	// Title of the pull request as the forge reports it. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
+	Title *string `json:"title,omitempty"`
+	// Forge login of the pull request author. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
+	Author *string `json:"author,omitempty"`
+	// https://github.com/<forge_full_name>/pull/<number>, built by the API server. Clients take the link only from this field.
+	Url *string `json:"url,omitempty"`
 }
 
 // NewRepositoryPullRequest instantiates a new RepositoryPullRequest object
@@ -72,6 +77,70 @@ func (o *RepositoryPullRequest) SetNumber(v int64) {
 	o.Number = &v
 }
 
+// GetTitle returns the Title field value if set, zero value otherwise.
+func (o *RepositoryPullRequest) GetTitle() string {
+	if o == nil || IsNil(o.Title) {
+		var ret string
+		return ret
+	}
+	return *o.Title
+}
+
+// GetTitleOk returns a tuple with the Title field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *RepositoryPullRequest) GetTitleOk() (*string, bool) {
+	if o == nil || IsNil(o.Title) {
+		return nil, false
+	}
+	return o.Title, true
+}
+
+// HasTitle returns a boolean if a field has been set.
+func (o *RepositoryPullRequest) HasTitle() bool {
+	if o != nil && !IsNil(o.Title) {
+		return true
+	}
+
+	return false
+}
+
+// SetTitle gets a reference to the given string and assigns it to the Title field.
+func (o *RepositoryPullRequest) SetTitle(v string) {
+	o.Title = &v
+}
+
+// GetAuthor returns the Author field value if set, zero value otherwise.
+func (o *RepositoryPullRequest) GetAuthor() string {
+	if o == nil || IsNil(o.Author) {
+		var ret string
+		return ret
+	}
+	return *o.Author
+}
+
+// GetAuthorOk returns a tuple with the Author field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *RepositoryPullRequest) GetAuthorOk() (*string, bool) {
+	if o == nil || IsNil(o.Author) {
+		return nil, false
+	}
+	return o.Author, true
+}
+
+// HasAuthor returns a boolean if a field has been set.
+func (o *RepositoryPullRequest) HasAuthor() bool {
+	if o != nil && !IsNil(o.Author) {
+		return true
+	}
+
+	return false
+}
+
+// SetAuthor gets a reference to the given string and assigns it to the Author field.
+func (o *RepositoryPullRequest) SetAuthor(v string) {
+	o.Author = &v
+}
+
 // GetUrl returns the Url field value if set, zero value otherwise.
 func (o *RepositoryPullRequest) GetUrl() string {
 	if o == nil || IsNil(o.Url) {
@@ -116,6 +185,12 @@ func (o RepositoryPullRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.Number) {
 		toSerialize["number"] = o.Number
+	}
+	if !IsNil(o.Title) {
+		toSerialize["title"] = o.Title
+	}
+	if !IsNil(o.Author) {
+		toSerialize["author"] = o.Author
 	}
 	if !IsNil(o.Url) {
 		toSerialize["url"] = o.Url

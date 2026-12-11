@@ -124,6 +124,7 @@ PlatformServiceAccount {
     string user_id FK            "the account user"
     string created_by_user_id FK nullable  "NULL for an imported account"
     string repository_id FK nullable       "the importing Repository; NULL for a REST-created account; fixed at create"
+    string source_commit_sha nullable      "the commit of the import that last created or changed the account (PLAT-DATA-11); NULL for a REST-created account"
     string keycloak_client_id
     string keycloak_client_uuid
     string subject               "Keycloak service-account user ID / JWT sub"
@@ -191,6 +192,7 @@ Every account representation (create response, get, list item) SHALL carry these
 | `federated_credentials` | array | The federated credentials of an imported account, ordered by `name`, 1 to 20 items. Empty for a REST-created account. |
 | `repository_id` | string, nullable | The importing `Repository` of an imported account; `null` for a REST-created account |
 | `repository_url` | string, nullable | The `url` of that `Repository`, read at response time; `null` when `repository_id` is `null` or the `Repository` no longer exists |
+| `source_commit_sha` | string, nullable | The commit of the import that last created or changed an imported account (`data-model.spec.md`, PLAT-DATA-11, "Source commit"); `null` for a REST-created account. A change of this field alone does not increment `generation`. |
 | `conditions` | array | The `IdentityReady` condition of an imported account, with `type`, `status`, `reason`, `message`, `last_transition_time`, and `observed_generation` (PLAT-PSA-29). Empty for a REST-created account and before the control plane writes the condition. |
 
 A federated credential object SHALL have this form. `provider` is the `name` of a `CIProvider`. `subject` uses the claim matcher of the referenced provider's forge (PLAT-DATA-25):
