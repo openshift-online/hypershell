@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"sync"
 
@@ -113,6 +114,21 @@ func init() {
 	presenters.RegisterPath(&Repository{}, "repositories")
 	presenters.RegisterKind(Repository{}, "Repository")
 	presenters.RegisterKind(&Repository{}, "Repository")
+
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04). The challenge is never searchable, even for a caller
+	// who may read it (PLAT-DATA-41), so the representation used here omits it.
+	// owners is returned only as a parsed list, and the pull request columns
+	// only in some states, so none of them is searchable.
+	if err := extsearch.RegisterKind(func(m *Repository) (interface{}, error) { return PresentRepository(m, view{}, false), nil },
+		"id", "created_at", "updated_at", "name", "url", "provider",
+		"secret_source_id", "default_branch", "import_path", "status",
+		"registrant", "verification_state", "verification_reason",
+		"forge_repository_id", "forge_owner_id", "forge_full_name", "forge_default_branch",
+		"verified_at", "verified_commit_sha", "verification_requested_at",
+	); err != nil {
+		slog.Error("Could not register Repository searchable fields; every search and orderBy field will be refused", "error", err)
+	}
 
 	db.RegisterMigration(migration())
 	db.RegisterMigration(verificationMigration())
