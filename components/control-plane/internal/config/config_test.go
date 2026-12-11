@@ -476,6 +476,36 @@ func TestLoadSelfCheckInterval(t *testing.T) {
 	}
 }
 
+// TestLoadDiscoveryEnabled covers OSG-DISC-06: service discovery is off unless
+// deployment configuration turns it on, so an unset variable leaves every
+// existing gateway path unchanged.
+// Verifies: OSG-DISC-06.01, OSG-DISC-06.02
+func TestLoadDiscoveryEnabled(t *testing.T) {
+	t.Run("unset is off", func(t *testing.T) {
+		setRequiredEnv(t)
+		_ = os.Unsetenv("HYPERSHELL_DISCOVERY_ENABLED")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.DiscoveryEnabled {
+			t.Fatal("DiscoveryEnabled = true, want false when HYPERSHELL_DISCOVERY_ENABLED is unset")
+		}
+	})
+
+	t.Run("enabled by configuration", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("HYPERSHELL_DISCOVERY_ENABLED", "true")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if !cfg.DiscoveryEnabled {
+			t.Fatal("DiscoveryEnabled = false, want true when HYPERSHELL_DISCOVERY_ENABLED=true")
+		}
+	})
+}
+
 // TestForgeSettings covers the optional forge settings (CTRL-CORE-06, "Forge
 // settings"): with neither set the control plane starts and logs one line for
 // each; an empty value counts as unset; a base that is not an absolute https or

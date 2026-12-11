@@ -405,6 +405,73 @@ patch is present, not that it renders correctly; run
 `helm template` the changed templates with
 `--set agentSandbox.preflight.enabled=false`.
 
+## Vendored gRPC protos (`internal/openshellclient/`)
+
+`components/control-plane/internal/openshellclient/proto/` vendors the six
+upstream proto files the control plane's gateway client compiles
+(`openshell.proto`, `datamodel.proto`, `options.proto`, `sandbox.proto`,
+`extension.proto`, `gateway_interceptor.proto`) from the same tag as
+`OPENSHELL_TAG`, so the client always speaks the contract the pinned gateway
+serves. Nothing re-vendors them automatically and no check compares them to
+upstream: a bump that skips this step leaves the client silently behind the
+gateway. That is not hypothetical - the pin landed in v0.1.11-rhaiv.1 (#1278)
+while the vendored protos stayed at an older tag, so the client was missing the
+whole `openshell.v1.ServiceDiscovery` service the gateway served
+(specs/platform/openshell-service-discovery-client.spec.md, OSG-DISC-01).
+
+The vendored files are **not** byte-identical to upstream. Two mechanical
+transforms are applied to every file, and nothing else:
+
+1. Insert `option go_package = "github.com/openshift-online/hypershell/components/control-plane/internal/openshellclient/gen/<alias>v1;<alias>v1";`
+immediately after the `package ...;` line (no blank line between them). The
+module option in `buf.gen.yaml` then places the generated Go package under
+`gen/<alias>v1/`. Aliases: `openshellv1`, `datamodelv1`, `optionsv1`,
+`sandboxv1`, `extensionv1`, `gatewayinterceptorv1`.
+2. Replace every em dash (U+2014) with `-`, the same normalization the chart
+vendor step applies, because `make check`'s forbidden-terms check rejects U+2014
+anywhere in the tree.
+
+To re-vendor at a bump:
+
+```bash
+. ./OPENSHELL_VERSION
+mkdir -p /tmp/os-proto && cd /tmp/os-proto
+for f in openshell.proto datamodel.proto options.proto sandbox.proto \
+         extension.proto gateway_interceptor.proto; do
+  curl -sSfL "https://raw.githubusercontent.com/opendatahub-io/openshell/$OPENSHELL_TAG/proto/$f" -o "$f"
+done
+```
+
+apply the two transforms, copy the six files over `proto/`, and regenerate:
+
+```bash
+cd components/control-plane/internal/openshellclient
+export PATH="$(go env GOPATH)/bin:$PATH"   # buf, protoc-gen-go, protoc-gen-go-grpc
+buf generate
+```
+
+`buf generate` rewrites everything under `gen/`. Pin the plugin versions to the
+ones the committed generated code was produced with (read the `// versions:`
+headers in `gen/openshellv1/openshell.pb.go` and
+`gen/openshellv1/openshell_grpc.pb.go`) so the diff shows the proto change and
+not a plugin-version header bump; install a specific version into a scratch
+GOBIN instead of overwriting `$(go env GOPATH)/bin`:
+
+```bash
+GOBIN=/tmp/bintools go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.1
+PATH="/tmp/bintools:$PATH" buf generate
+```
+
+The raw descriptor blob in each `.pb.go` is regenerated wholesale, so a
+one-line proto change still produces a large diff; review the message and
+service declarations, not the byte literal.
+
+Then `go build ./...` and `go test ./internal/openshellclient/`. The wire
+contract itself is guarded by unit tests against an in-process fake gateway
+(`discovery_test.go` serves `openshell.v1.ServiceDiscovery` over a bufconn
+listener), so a missing or renamed RPC breaks the build or the test rather than
+failing at a live gateway.
+
 ## Workflow
 
 0. **Check for pending `needs-decision` issues.** Before resolving the target
@@ -820,6 +887,28 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.11-rhaiv.1 (2026-12-11, proto re-vendor at an unchanged pin, driven by
+  openshift-online/hypershell#1127 slice B):** the pin bump landed (#1278) but the
+  vendored protos did not, so this was a re-vendor with no version change.
+  - **The client had drifted a whole service behind the gateway.** The vendored
+    `proto/openshell.proto` and `gen/openshellv1/` predated the tag the gateway
+    runs: `openshell.v1.ServiceDiscovery`, the `audit` authorization option, the
+    Cedar policy fields and other additive changes were missing. Nothing checks
+    the two against each other, so only a consumer needs the RPC does the gap
+    surface. Re-vendored all six protos at `v0.1.11-rhaiv.1` and regenerated with
+    protoc-gen-go v1.36.11 and protoc-gen-go-grpc v1.6.1 (the versions in the
+    committed headers), so the diff is the contract and no version churn.
+  - **Transform is two mechanical edits.** `option go_package` insertion and
+    em-dash normalization, nothing else; documented in a new
+    "Vendored gRPC protos" section above so the next bump does not have to
+    rediscover it.
+  - **Added a client and tests, not just the contract.** The discovery snapshot
+    and watch client, the explicit workspace / all-workspaces scope, the
+    bounded-watch semantics (clean end of stream is relist; an error is never an
+    empty replacement), and a client-certificate dial mode, all covered by
+    bufconn and real-TLS unit tests. Candidate follow-up: wire `buf generate`
+    into CI so this drift fails a check instead of a consumer.
 
 - **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
   no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.

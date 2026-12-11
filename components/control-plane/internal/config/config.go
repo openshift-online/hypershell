@@ -307,6 +307,17 @@ type Config struct {
 	// Sourced from HYPERSHELL_GATEWAY_INSECURE.
 	GatewayInsecureTLS bool
 
+	// DiscoveryEnabled gates the OpenShell service-discovery sync loop that reads
+	// the routes supervisors advertise and reconciles them into ingress objects
+	// (specs/platform/openshell-service-discovery-client.spec.md). OFF by default:
+	// no gateway is dialed for discovery and existing gateway behaviour is
+	// unchanged until an operator enables it. Discovery authenticates with a
+	// per-gateway client certificate (openshellclient.DialWithClientCertificate),
+	// provisioned by the gateway reconciler rather than by controller-level
+	// configuration, so there is no credential path to set here. Sourced from
+	// HYPERSHELL_DISCOVERY_ENABLED.
+	DiscoveryEnabled bool
+
 	// RepositoryImportEnabled toggles the declarative `.hypershell` import
 	// reconciler (the RepositoryReconciler). It is OFF by default: the reconciler
 	// reads repository subtrees over the GitHub API with the platform GitHub App
@@ -413,6 +424,7 @@ func Load() (*Config, error) {
 		CITokenExchangeMode:            getEnv("HYPERSHELL_CI_TOKEN_EXCHANGE_MODE", CITokenExchangeModeFGAPv1),
 		CIWorkspaceProvisioningEnabled: getEnvBool("HYPERSHELL_CI_WORKSPACE_PROVISIONING_ENABLED", false),
 		GatewayInsecureTLS:             getEnvBool("HYPERSHELL_GATEWAY_INSECURE", true),
+		DiscoveryEnabled:               getEnvBool("HYPERSHELL_DISCOVERY_ENABLED", false),
 		RepositoryImportEnabled:        getEnvBool("HYPERSHELL_REPOSITORY_IMPORT_ENABLED", false),
 		RepositoryImportInterval:       getEnvDuration("HYPERSHELL_REPOSITORY_IMPORT_INTERVAL", time.Hour),
 		GitHubAPIBase:                  strings.TrimSpace(os.Getenv(GitHubAPIBaseSetting)),
