@@ -4,6 +4,7 @@ import {
   hasDashboardViewerRole,
   hasPlatformAdminRole,
   hasPlatformServiceAccountAccess,
+  hasRepositoryRegistrationAccess,
 } from "./session-roles";
 
 describe("hasDashboardViewerRole", () => {
@@ -54,6 +55,20 @@ describe("hasPlatformServiceAccountAccess", () => {
   it("gates a user with neither role (WEB-PSA-01.03)", () => {
     expect(
       hasPlatformServiceAccountAccess(["hypershell-users", "dashboard:viewer"]),
+    ).toBe(false);
+  });
+});
+
+describe("hasRepositoryRegistrationAccess", () => {
+  // Verifies: WEB-REPO-01
+  it("opens the area to gateway:creator and platform:admin", () => {
+    expect(hasRepositoryRegistrationAccess(["gateway:creator"])).toBe(true);
+    expect(hasRepositoryRegistrationAccess(["platform:admin"])).toBe(true);
+  });
+
+  it("gates a user with neither role", () => {
+    expect(
+      hasRepositoryRegistrationAccess(["hypershell-users", "dashboard:viewer"]),
     ).toBe(false);
   });
 });

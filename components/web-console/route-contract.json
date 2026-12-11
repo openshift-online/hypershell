@@ -23,6 +23,8 @@
   "metrics": "metrics",
   "platformServiceAccountDetail": "platform-service-accounts/:accountId",
   "platformServiceAccounts": "platform-service-accounts",
+  "repositories": "repositories",
+  "repositoryDetail": "repositories/:repositoryId",
   "directNavigationExamples": [
     "/",
     "/dashboard",
@@ -48,6 +50,8 @@
     "/docs/cli/install-hsctl",
     "/docs/refusals/resource-limits",
     "/platform-service-accounts",
-    "/platform-service-accounts/account-1"
+    "/platform-service-accounts/account-1",
+    "/repositories",
+    "/repositories/repository-1"
   ]
 }

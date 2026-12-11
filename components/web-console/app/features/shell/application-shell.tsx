@@ -40,6 +40,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { dashboardOperations } from "../../composition/dashboard-composition";
 import { gatewayOperations } from "../../composition/gateway-composition";
 import { platformServiceAccountOperations } from "../../composition/platform-service-account-composition";
+import { repositoryRegistrationOperations } from "../../composition/repository-registration-composition";
 import {
   hasDashboardViewerRole,
   hasPlatformAdminRole,
@@ -54,6 +55,13 @@ import {
 import { platformServiceAccountsMessages } from "../platform-service-accounts/platform-service-accounts-messages";
 import { platformServiceAccountQueryKeys } from "../platform-service-accounts/platform-service-account-query-keys";
 import { usePlatformServiceAccountAccess } from "../platform-service-accounts/use-platform-service-account-access";
+import {
+  repositoryRegistrationError,
+  retryRepositoryRegistrationQuery,
+} from "../repository-registrations/repository-registration-errors";
+import { repositoryRegistrationMessages } from "../repository-registrations/repository-registration-messages";
+import { repositoryRegistrationQueryKeys } from "../repository-registrations/repository-registration-query-keys";
+import { useRepositoryRegistrationAccess } from "../repository-registrations/use-repository-registration-access";
 import { TerminalProvider } from "../terminal/terminal-context";
 import { TerminalDrawer } from "../terminal/terminal-drawer";
 import { TerminalTrigger } from "../terminal/terminal-trigger";
@@ -163,6 +171,22 @@ export function ApplicationShell() {
       platformServiceAccountId ?? "",
     ),
     retry: retryPlatformServiceAccountQuery,
+  });
+  // Repository registrations are open to gateway creators and platform
+  // admins (WEB-REPO-01). The detail breadcrumb shares the detail page's query.
+  const repositoryAccess = useRepositoryRegistrationAccess();
+  const isRepositoryRoute = segments[0] === "repositories";
+  const repositoryId =
+    isRepositoryRoute && repositoryAccess.isAllowed ? segments[1] : undefined;
+  const repositoryQuery = useQuery({
+    enabled: repositoryId !== undefined,
+    queryFn: ({ signal }) =>
+      repositoryRegistrationOperations.getRepositoryRegistration(
+        repositoryId ?? "",
+        signal,
+      ),
+    queryKey: repositoryRegistrationQueryKeys.detail(repositoryId ?? ""),
+    retry: retryRepositoryRegistrationQuery,
   });
 
   const skipToContent = (
@@ -309,6 +333,35 @@ export function ApplicationShell() {
     );
   }
 
+  if (repositoryId !== undefined) {
+    let currentItem: string;
+    if (repositoryQuery.data) {
+      currentItem = repositoryQuery.data.name;
+    } else if (
+      repositoryRegistrationError(repositoryQuery.error)?.kind === "not-found"
+    ) {
+      currentItem = intl.formatMessage(
+        repositoryRegistrationMessages.breadcrumbNotFound,
+      );
+    } else if (repositoryQuery.isError) {
+      currentItem = intl.formatMessage(
+        repositoryRegistrationMessages.breadcrumbUnavailable,
+      );
+    } else {
+      currentItem = intl.formatMessage(
+        repositoryRegistrationMessages.breadcrumbLoading,
+      );
+    }
+    breadcrumb = (
+      <Breadcrumb aria-label={intl.formatMessage(messages.breadcrumbLabel)}>
+        <BreadcrumbItem to={routePaths.repositories}>
+          {intl.formatMessage(repositoryRegistrationMessages.navEntry)}
+        </BreadcrumbItem>
+        <BreadcrumbItem isActive>{currentItem}</BreadcrumbItem>
+      </Breadcrumb>
+    );
+  }
+
   // Determine active navigation item based on current route
   const isGatewayRoute =
     pathname.startsWith(routePaths.gatewayList) ||
@@ -341,6 +394,16 @@ export function ApplicationShell() {
                   to={routePaths.platformServiceAccounts}
                 >
                   {intl.formatMessage(platformServiceAccountsMessages.navEntry)}
+                </Link>
+              </NavItem>
+            ) : null}
+            {repositoryAccess.isAllowed ? (
+              <NavItem
+                isActive={isRepositoryRoute}
+                key={routePaths.repositories}
+              >
+                <Link className={styles.navLink} to={routePaths.repositories}>
+                  {intl.formatMessage(repositoryRegistrationMessages.navEntry)}
                 </Link>
               </NavItem>
             ) : null}

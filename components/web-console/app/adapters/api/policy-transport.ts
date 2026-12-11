@@ -53,13 +53,19 @@ function text(value: unknown, fallback: string): string {
  */
 export class PolicyTransportError extends SDKAPIError {
   readonly body: Readonly<Record<string, unknown>>;
+  /** The raw `Retry-After` header, for example of a `429` (WEB-REPO-07). */
+  readonly retryAfter?: string;
 
   constructor(
     error: ConstructorParameters<typeof SDKAPIError>[0],
     body: Readonly<Record<string, unknown>>,
+    retryAfter?: string,
   ) {
     super(error);
     this.body = body;
+    if (retryAfter !== undefined) {
+      this.retryAfter = retryAfter;
+    }
   }
 }
 
@@ -84,6 +90,7 @@ async function apiError(response: Response): Promise<PolicyTransportError> {
       status_code: response.status,
     },
     body,
+    response.headers.get("Retry-After") ?? undefined,
   );
 }
 
