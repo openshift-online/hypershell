@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 )
 
@@ -132,7 +133,8 @@ var (
 )
 
 // dedicatedCertificateListKinds registers a list kind for every GVR the
-// dedicated-certificate reconcile path touches through the dynamic client.
+// dedicated-certificate reconcile path touches through the dynamic client
+// (including the CertificateRequest list the issuance-window anchor reads).
 func dedicatedCertificateListKinds() map[schema.GroupVersionResource]string {
 	return map[schema.GroupVersionResource]string{
 		tenantGRPCRouteGVR:    "GRPCRouteList",
@@ -140,7 +142,8 @@ func dedicatedCertificateListKinds() map[schema.GroupVersionResource]string {
 		dedicatedGatewayGVR:   "GatewayList",
 		dedicatedHTTPRouteGVR: "HTTPRouteList",
 		dedicatedCertGVR:      "CertificateList",
-		{Group: "apps", Version: "v1", Resource: "deployments"}: "DeploymentList",
+		{Group: "cert-manager.io", Version: "v1", Resource: "certificaterequests"}: "CertificateRequestList",
+		{Group: "apps", Version: "v1", Resource: "deployments"}:                    "DeploymentList",
 	}
 }
 
@@ -578,7 +581,7 @@ func TestGatewayDeployedConditionMessage(t *testing.T) {
 		},
 		{
 			name: "certificate not issued points at the Certificate status",
-			err:  fmt.Errorf("wait for external TLS secret in ns: timed out: %w", errExternalCertificateNotIssued),
+			err:  fmt.Errorf("wait for external TLS secret in ns: timed out: %w", ErrExternalCertificateNotIssued),
 			want: "Gateway deployment failed - the dedicated gateway certificate was not issued in time; check the openshell-gateway-external Certificate's status conditions and the issuer named by GATEWAY_EXTERNAL_ISSUER",
 		},
 		{
@@ -588,13 +591,13 @@ func TestGatewayDeployedConditionMessage(t *testing.T) {
 		},
 		{
 			name: "issuance in flight reads as InProgress progress, not failure",
-			err:  fmt.Errorf("wait for external TLS secret in ns: timed out: %w", errExternalCertificateIssuing),
+			err:  fmt.Errorf("wait for external TLS secret in ns: timed out: %w", ErrExternalCertificateIssuing),
 			want: "The dedicated gateway certificate is being issued by cert-manager - this typically takes a few minutes (DNS-01)",
 		},
 		{
-			name: "issuer failure carries the cert-manager condition detail",
-			err:  &issuerFailureError{detail: "cert-manager Certificate condition: Failed: failed to change Route 53 record set: AccessDenied"},
-			want: "Gateway deployment failed - the dedicated gateway certificate issuer reported a failure: cert-manager Certificate condition: Failed: failed to change Route 53 record set: AccessDenied (see the openshell-gateway-external Certificate's status conditions and the issuer named by GATEWAY_EXTERNAL_ISSUER)",
+			name: "issuer failure carries the cert-manager status detail",
+			err:  &issuerFailureError{detail: "cert-manager Issuing condition: Failed: The certificate request has failed to complete and will be retried"},
+			want: "Gateway deployment failed - the dedicated gateway certificate issuer reported a failed issuance: cert-manager Issuing condition: Failed: The certificate request has failed to complete and will be retried (see the openshell-gateway-external Certificate's status conditions and the issuer named by GATEWAY_EXTERNAL_ISSUER)",
 		},
 		{
 			name: "nil error keeps the generic message",
@@ -617,11 +620,11 @@ func TestGatewayDeployedConditionMessage(t *testing.T) {
 // normal and must not read as a provisioning failure. Every other Gateway
 // API resource reconciliation failure stays Failed.
 func TestGatewayDeployedConditionStatus(t *testing.T) {
-	if got := gatewayDeployedConditionStatus(fmt.Errorf("wait: %w", errExternalCertificateIssuing)); got != StatusInProgress {
+	if got := gatewayDeployedConditionStatus(fmt.Errorf("wait: %w", ErrExternalCertificateIssuing)); got != StatusInProgress {
 		t.Errorf("gatewayDeployedConditionStatus(issuing) = %q, want %q", got, StatusInProgress)
 	}
 	for name, err := range map[string]error{
-		"window exhausted": fmt.Errorf("wait: %w", errExternalCertificateNotIssued),
+		"window exhausted": fmt.Errorf("wait: %w", ErrExternalCertificateNotIssued),
 		"issuer failed":    &issuerFailureError{detail: "boom"},
 		"issuer unset":     fmt.Errorf("wrap: %w", errExternalIssuerUnset),
 		"generic failure":  fmt.Errorf("reconcile GRPCRoute: refused"),
@@ -636,92 +639,228 @@ func TestGatewayDeployedConditionStatus(t *testing.T) {
 }
 
 // TestExternalCertificateWaitError guards the requeue-driven issuance outcome
-// classification (OSG-ROUT-12.08/.09): a Certificate within its ~10-minute
-// issuance window maps to the errExternalCertificateIssuing retryable sentinel
-// (InProgress, requeue); a Certificate reporting a failed issuance or older
-// than the window maps to the failure sentinels; a read failure is a plain
-// retryable error.
+// classification (OSG-ROUT-12.08/.09), using real cert-manager status shapes:
+//
+//   - an expired wait on a Certificate within its ~10-minute issuance window
+//     maps to the ErrExternalCertificateIssuing retryable sentinel
+//     (InProgress, requeue); the window is measured from the CURRENT attempt
+//     (Issuing=True lastTransitionTime, else the newest CertificateRequest,
+//     else creationTimestamp), so an old Certificate with a fresh issuance
+//     attempt is still in flight;
+//   - a Certificate recording a failed issuance (the cert-manager Issuing
+//     condition Status=False with a failed reason and message, the documented
+//     failed-issuance shape alongside status.lastFailureTime) maps to
+//     errExternalCertificateIssuerFailed carrying the message;
+//   - in-flight states are NOT failures: Ready=False (reason DoesNotExist
+//     before the first Secret, reason Issuing while the order runs) is
+//     issuing, as is an Issuing=False condition with a non-failed reason;
+//   - an issuance whose window start is missing, unparsable, or older than
+//     the window maps to ErrExternalCertificateNotIssued;
+//   - a wait error that is NOT a timeout is returned unchanged (a transient
+//     API error carries no provisioned-state verdict), as is a Certificate
+//     read failure.
 func TestExternalCertificateWaitError(t *testing.T) {
 	const ns = "openshell-a1b2c3"
-	waitErr := fmt.Errorf("timed out waiting for secret")
+	waitExpired := fmt.Errorf("timed out waiting for secret %s/%s: %w: %w", ns, externalCertificateSecretName, context.DeadlineExceeded, errSecretWaitTimeout)
 
-	externalCertificate := func(mutate func(map[string]interface{})) *unstructured.Unstructured {
+	fresh := time.Now()
+	old := fresh.Add(-externalCertificateIssuanceWindow - 5*time.Minute)
+	rfc3339 := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+	condition := func(t, status, reason, message string) map[string]interface{} {
+		return map[string]interface{}{"type": t, "status": status, "reason": reason, "message": message}
+	}
+	externalCertificate := func(status map[string]interface{}, creation string) *unstructured.Unstructured {
 		obj := map[string]interface{}{
 			"apiVersion": "cert-manager.io/v1",
 			"kind":       "Certificate",
-			"metadata": map[string]interface{}{
-				"name":      externalCertificateName,
-				"namespace": ns,
-				// Young Certificate: inside the issuance window.
-				"creationTimestamp": time.Now().UTC().Format(time.RFC3339),
-			},
+			"metadata":   map[string]interface{}{"name": externalCertificateName, "namespace": ns, "creationTimestamp": creation},
 		}
-		if mutate != nil {
-			mutate(obj)
+		if status != nil {
+			obj["status"] = status
 		}
 		return &unstructured.Unstructured{Object: obj}
 	}
-
-	t.Run("in flight without conditions classifies as issuing", func(t *testing.T) {
-		dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), dedicatedCertificateListKinds(), externalCertificate(nil))
-		err := externalCertificateWaitError(context.Background(), dc, ns, waitErr)
-		if !errors.Is(err, errExternalCertificateIssuing) {
-			t.Errorf("err = %v, want errExternalCertificateIssuing", err)
+	certificateRequest := func(name, ts string) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]interface{}{
+			"apiVersion": "cert-manager.io/v1",
+			"kind":       "CertificateRequest",
+			"metadata":   map[string]interface{}{"name": name, "namespace": ns, "creationTimestamp": ts},
+		}}
+	}
+	listKinds := map[schema.GroupVersionResource]string{
+		dedicatedCertGVR: "CertificateList",
+		{Group: "cert-manager.io", Version: "v1", Resource: "certificaterequests"}: "CertificateRequestList",
+	}
+	under := func(objs ...runtime.Object) *dynamicfake.FakeDynamicClient {
+		return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, objs...)
+	}
+	isIssuing := func(err error) func(*testing.T) {
+		return func(t *testing.T) {
+			if !errors.Is(err, ErrExternalCertificateIssuing) {
+				t.Errorf("err = %v, want ErrExternalCertificateIssuing", err)
+			}
 		}
-	})
+	}
 
-	t.Run("in flight with an Issuing Ready condition classifies as issuing", func(t *testing.T) {
-		cert := externalCertificate(func(obj map[string]interface{}) {
-			obj["status"] = map[string]interface{}{"conditions": []interface{}{
-				map[string]interface{}{"type": "Ready", "status": "False", "reason": "Issuing", "message": "issuing"},
-			}}
-		})
-		dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), dedicatedCertificateListKinds(), cert)
-		err := externalCertificateWaitError(context.Background(), dc, ns, waitErr)
-		if !errors.Is(err, errExternalCertificateIssuing) {
-			t.Errorf("err = %v, want errExternalCertificateIssuing", err)
-		}
-	})
+	t.Run("fresh Certificate, no conditions", isIssuing(externalCertificateWaitError(context.Background(), under(externalCertificate(nil, rfc3339(fresh))), ns, waitExpired)))
 
-	t.Run("Ready=False reason Failed classifies as an issuer failure carrying the message", func(t *testing.T) {
-		cert := externalCertificate(func(obj map[string]interface{}) {
-			obj["status"] = map[string]interface{}{"conditions": []interface{}{
-				map[string]interface{}{"type": "Ready", "status": "False", "reason": "Failed", "message": "dns-01 solver denied"},
-			}}
-		})
-		dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), dedicatedCertificateListKinds(), cert)
-		err := externalCertificateWaitError(context.Background(), dc, ns, waitErr)
+	t.Run("Ready False DoesNotExist before the first Secret", isIssuing(externalCertificateWaitError(context.Background(),
+		under(externalCertificate(map[string]interface{}{"conditions": []interface{}{condition("Ready", "False", "DoesNotExist", "Secret does not exist")}}, rfc3339(fresh))), ns, waitExpired)))
+
+	t.Run("Ready False Issuing while the order runs, Issuing True", isIssuing(externalCertificateWaitError(context.Background(),
+		under(externalCertificate(map[string]interface{}{"conditions": []interface{}{
+			condition("Ready", "False", "Issuing", "issuing"),
+			condition("Issuing", "True", "", "re-issuance"),
+		}}, rfc3339(fresh))), ns, waitExpired)))
+
+	t.Run("Issuing False with a non-failed reason is not terminal", isIssuing(externalCertificateWaitError(context.Background(),
+		under(externalCertificate(map[string]interface{}{"conditions": []interface{}{
+			condition("Issuing", "False", "", ""),
+		}}, rfc3339(fresh))), ns, waitExpired)))
+
+	t.Run("old Certificate with a fresh issuance attempt (Issuing True anchor)", isIssuing(externalCertificateWaitError(context.Background(),
+		under(externalCertificate(map[string]interface{}{"conditions": []interface{}{
+			map[string]interface{}{"type": "Issuing", "status": "True", "reason": "re-issuance", "message": "re-issuing", "lastTransitionTime": rfc3339(fresh)},
+		}}, rfc3339(old))), ns, waitExpired)))
+
+	t.Run("old Certificate anchored by a fresh CertificateRequest", isIssuing(externalCertificateWaitError(context.Background(),
+		under(externalCertificate(nil, rfc3339(old)),
+			certificateRequest("openshell-gateway-external-1", rfc3339(old)),
+			certificateRequest("openshell-gateway-external-2", rfc3339(fresh))), ns, waitExpired)))
+
+	t.Run("failed issuance (Issuing False reason Failed) carries the message", func(t *testing.T) {
+		failure := externalCertificate(map[string]interface{}{
+			"conditions":      []interface{}{condition("Issuing", "False", "Failed", "The certificate request has failed to complete and will be retried")},
+			"lastFailureTime": rfc3339(fresh),
+		}, rfc3339(fresh))
+		err := externalCertificateWaitError(context.Background(), under(failure), ns, waitExpired)
 		if !errors.Is(err, errExternalCertificateIssuerFailed) {
-			t.Errorf("err = %v, want errExternalCertificateIssuerFailed", err)
+			t.Fatalf("err = %v, want errExternalCertificateIssuerFailed", err)
 		}
-		var detail *issuerFailureError
-		if !errors.As(err, &detail) {
-			t.Errorf("err = %T, want *issuerFailureError", err)
-		} else if detail.detail != "cert-manager Certificate condition: Failed: dns-01 solver denied" {
-			t.Errorf("issuerFailureError.detail = %q, want the cert-manager condition detail", detail.detail)
+		var ife *issuerFailureError
+		if !errors.As(err, &ife) {
+			t.Fatalf("err = %T, want *issuerFailureError", err)
+		}
+		want := "cert-manager Issuing condition: Failed: The certificate request has failed to complete and will be retried"
+		if ife.detail != want {
+			t.Errorf("issuerFailureError.detail = %q, want %q", ife.detail, want)
 		}
 	})
 
-	t.Run("Certificate older than the issuance window classifies as not issued in time", func(t *testing.T) {
-		cert := externalCertificate(func(obj map[string]interface{}) {
-			old := time.Now().UTC().Add(-externalCertificateIssuanceWindow - time.Minute).Format(time.RFC3339)
-			obj["metadata"] = map[string]interface{}{"name": externalCertificateName, "namespace": ns, "creationTimestamp": old}
+	t.Run("anchors older than the window classify as not issued in time", func(t *testing.T) {
+		t.Run("old Certificate, no requests", func(t *testing.T) {
+			if err := externalCertificateWaitError(context.Background(), under(externalCertificate(nil, rfc3339(old))), ns, waitExpired); !errors.Is(err, ErrExternalCertificateNotIssued) {
+				t.Errorf("err = %v, want ErrExternalCertificateNotIssued", err)
+			}
 		})
-		dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), dedicatedCertificateListKinds(), cert)
-		err := externalCertificateWaitError(context.Background(), dc, ns, waitErr)
-		if !errors.Is(err, errExternalCertificateNotIssued) {
-			t.Errorf("err = %v, want errExternalCertificateNotIssued", err)
+		t.Run("old Certificate with equally old requests", func(t *testing.T) {
+			if err := externalCertificateWaitError(context.Background(),
+				under(externalCertificate(nil, rfc3339(old)), certificateRequest("openshell-gateway-external-1", rfc3339(old))), ns, waitExpired); !errors.Is(err, ErrExternalCertificateNotIssued) {
+				t.Errorf("err = %v, want ErrExternalCertificateNotIssued", err)
+			}
+		})
+		t.Run("unparsable creationTimestamp", func(t *testing.T) {
+			if err := externalCertificateWaitError(context.Background(), under(externalCertificate(nil, "yesterday, probably")), ns, waitExpired); !errors.Is(err, ErrExternalCertificateNotIssued) {
+				t.Errorf("err = %v, want ErrExternalCertificateNotIssued", err)
+			}
+		})
+		t.Run("missing creationTimestamp", func(t *testing.T) {
+			if err := externalCertificateWaitError(context.Background(), under(&unstructured.Unstructured{Object: map[string]interface{}{
+				"apiVersion": "cert-manager.io/v1",
+				"kind":       "Certificate",
+				"metadata":   map[string]interface{}{"name": externalCertificateName, "namespace": ns},
+			}}), ns, waitExpired); !errors.Is(err, ErrExternalCertificateNotIssued) {
+				t.Errorf("err = %v, want ErrExternalCertificateNotIssued", err)
+			}
+		})
+	})
+
+	t.Run("a non-timeout wait error is returned unchanged", func(t *testing.T) {
+		apiErr := fmt.Errorf("list secret %s/%s: connection refused", ns, externalCertificateSecretName)
+		if err := externalCertificateWaitError(context.Background(), under(externalCertificate(nil, rfc3339(fresh))), ns, apiErr); err != apiErr {
+			t.Errorf("err = %v, want the original error %v returned unchanged (no provisioned-state verdict on a transient API error)", err, apiErr)
 		}
 	})
 
 	t.Run("Certificate read failure is a plain retryable error", func(t *testing.T) {
-		dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), dedicatedCertificateListKinds())
-		err := externalCertificateWaitError(context.Background(), dc, ns, waitErr)
-		if errors.Is(err, errExternalCertificateIssuing) || errors.Is(err, errExternalCertificateNotIssued) || errors.Is(err, errExternalCertificateIssuerFailed) {
+		dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds)
+		err := externalCertificateWaitError(context.Background(), dc, ns, waitExpired)
+		if errors.Is(err, ErrExternalCertificateIssuing) || errors.Is(err, ErrExternalCertificateNotIssued) || errors.Is(err, errExternalCertificateIssuerFailed) {
 			t.Errorf("err = %v, want a plain retryable error (no sentinel)", err)
 		}
 		if !strings.Contains(err.Error(), "read Certificate") {
 			t.Errorf("err = %v, want it to name the failed Certificate read", err)
 		}
 	})
+}
+
+// TestDedicatedCertificateIssuanceDrivesThePassCondition drives the real
+// dedicated-path reconcile (reconcileGatewayAPIRouteResources) through an
+// expired Secret wait and asserts the user-visible outcome OSG-ROUT-12.08
+// requires: the pass requeues with the ErrExternalCertificateIssuing sentinel,
+// the reported GatewayDeployed condition (exactly what Step-4 reporting in
+// ReconcileGateway writes for the returned error) is InProgress with the
+// issuance message, and no route resources are created (the per-tenant
+// Gateway, the re-parented GRPCRoute, and the sandbox HTTPRoute all reference
+// the not-yet-issued Secret). The wait is exercised through the
+// waitForExternalCertificateSecret seam so the test does not block.
+func TestDedicatedCertificateIssuanceDrivesThePassCondition(t *testing.T) {
+	const ns = "openshell-a1b2c3"
+	const baseDomain = "hyp0-spoke0.infra.hypershell.app"
+	t.Setenv("GATEWAY_API_BASE_DOMAIN", baseDomain)
+	t.Setenv("GATEWAY_EXTERNAL_ISSUER", "letsencrypt-dns01")
+	t.Setenv("GATEWAY_API_GATEWAY_NAME", "")
+
+	nsConfig := NamespaceConfig{
+		Name: ns,
+		Gateway: GatewayConfig{Route: RouteConfig{
+			Host:        "gw-" + ns + "." + baseDomain,
+			Certificate: &RouteCertificateConfig{},
+		}},
+	}
+
+	waitExpired := fmt.Errorf("timed out waiting for secret %s/%s: %w: %w", ns, externalCertificateSecretName, context.DeadlineExceeded, errSecretWaitTimeout)
+	origWait := waitForExternalCertificateSecret
+	waitForExternalCertificateSecret = func(context.Context, kubernetes.Interface, string, string, time.Duration) error {
+		return waitExpired
+	}
+	t.Cleanup(func() { waitForExternalCertificateSecret = origWait })
+
+	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), dedicatedCertificateListKinds(),
+		&unstructured.Unstructured{Object: map[string]interface{}{
+			// cert-manager creates one CertificateRequest per issuance attempt; the
+			// fresh request anchors the issuance window (the fake dynamic client
+			// does not stamp creationTimestamp on the pass-created Certificate).
+			"apiVersion": "cert-manager.io/v1",
+			"kind":       "CertificateRequest",
+			"metadata": map[string]interface{}{
+				"name":              "openshell-gateway-external-1",
+				"namespace":         ns,
+				"creationTimestamp": time.Now().UTC().Format(time.RFC3339),
+			},
+		}})
+	cs := k8sfake.NewSimpleClientset() // no openshell-gateway-external-tls: issuance pending
+
+	err := reconcileGatewayAPIRouteResources(context.Background(), dc, cs, nsConfig, ReconcileOpts{})
+	if !errors.Is(err, ErrExternalCertificateIssuing) {
+		t.Fatalf("reconcileGatewayAPIRouteResources err = %v, want ErrExternalCertificateIssuing", err)
+	}
+
+	// The Step-4 reporting ReconcileGateway performs for this error: the
+	// user-visible condition stays InProgress with the issuance message.
+	if status := gatewayDeployedConditionStatus(err); status != StatusInProgress {
+		t.Errorf("GatewayDeployed status = %q, want %q", status, StatusInProgress)
+	}
+	wantMsg := "The dedicated gateway certificate is being issued by cert-manager - this typically takes a few minutes (DNS-01)"
+	if msg := gatewayDeployedConditionMessage(nsConfig, err); msg != wantMsg {
+		t.Errorf("GatewayDeployed message = %q, want %q", msg, wantMsg)
+	}
+
+	// No route resource may exist yet: they all reference the pending Secret.
+	mustNotExistDynamic(t, dc, dedicatedGatewayGVR, ns, perTenantGatewayName(ns))
+	mustNotExistDynamic(t, dc, tenantGRPCRouteGVR, ns, "openshell-gateway")
+	mustNotExistDynamic(t, dc, dedicatedHTTPRouteGVR, ns, sandboxHTTPRouteName)
+	// The Certificate exists (created by the pass) and carries the issued-in-pass spec.
+	mustGetDynamic(t, dc, dedicatedCertGVR, ns, externalCertificateName)
 }

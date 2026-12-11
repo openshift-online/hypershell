@@ -166,16 +166,23 @@ Teardown: un-routing (removing the `route` field) or deleting an opted-in Gatewa
 Provisioning while the certificate issues: a DNS-01 issuance legitimately takes
 minutes, longer than any single reconcile pass should block. The reconciler
 waits for the `openshell-gateway-external-tls` Secret within a pass through a
-short bounded wait and requeues on expiry (the existing reconcile retry loop,
-not an in-pass sleep), keeping the overall issuance window bounded at roughly
-ten minutes from the Certificate's creation. While the Secret is still absent
-within that window, the `GatewayDeployed` provisioning condition SHALL read
-`InProgress` with a message naming certificate issuance - in-flight issuance is
-NOT a failure and MUST NOT read as one. `GatewayDeployed` SHALL be `Failed`
-only when the window is exhausted, or when the Certificate's own status reports
-a failed issuance (cert-manager `Ready=False` with a failure condition), in
-which case the failure message SHALL name the Certificate's status and the
-issuer configured by `GATEWAY_EXTERNAL_ISSUER`.
+short bounded wait (seconds) and requeues on expiry (the existing reconcile
+retry loop, not an in-pass sleep), keeping the overall issuance window bounded
+at roughly ten minutes measured from the CURRENT issuance attempt: the
+`Issuing` condition's last transition while cert-manager is mid-attempt, else
+the newest `CertificateRequest`, else the Certificate's creation. A window
+start that cannot be resolved counts as expired. While the Secret is still
+absent within that window, the `GatewayDeployed` provisioning condition SHALL
+read `InProgress` with a message naming certificate issuance, and the Gateway
+SHALL stay at phase `Provisioning` - in-flight issuance is NOT a failure and
+MUST NOT read as one. `GatewayDeployed` SHALL be `Failed` only when the window
+is exhausted, or when the Certificate's own status records a failed issuance
+(cert-manager marks the attempt with an `Issuing` condition of `Status=False`
+and a failed reason, alongside a recorded last failure time), in which case the
+failure message SHALL name what the Certificate's status reports and the
+issuer configured by `GATEWAY_EXTERNAL_ISSUER`. In-flight issuance shows as
+`Ready=False` (e.g. `DoesNotExist` before the first Secret, `Issuing` while the
+order runs) and is not a failure.
 
 Readiness for an opted-in Gateway SHALL be observed from the per-tenant Gateway in the tenant namespace: the Gateway Exposure adapter SHALL prefer the per-tenant Gateway when present (see § Gateway Exposure Port).
 
@@ -224,10 +231,12 @@ Readiness for an opted-in Gateway SHALL be observed from the per-tenant Gateway 
 - GIVEN an opted-in Gateway whose `openshell-gateway-external` Certificate has
   been created, but whose `openshell-gateway-external-tls` Secret has not
   appeared yet (an ACME DNS-01 order in flight, within the roughly ten-minute
-  issuance window)
+  issuance window measured from the current issuance attempt)
 - WHEN the GatewayReconciler completes a reconcile pass
 - THEN the `GatewayDeployed` provisioning condition SHALL read `InProgress`
   with a message naming that the dedicated certificate is being issued
+- AND the Gateway SHALL remain at phase `Provisioning` (the pass is not a
+  failure)
 - AND the pass SHALL fail with a retryable error so the reconcile retry loop
   requeues it, rather than sleeping in-pass beyond the short bounded wait
 - AND no per-tenant `Gateway`, `GRPCRoute`-reparent, or `HTTPRoute` SHALL be
@@ -236,18 +245,19 @@ Readiness for an opted-in Gateway SHALL be observed from the per-tenant Gateway 
 #### Scenario: OSG-ROUT-12.09 -- Real issuance failures are reported as failures
 
 - GIVEN an opted-in Gateway whose external TLS Secret has not appeared and the
-  Certificate was created more than the roughly ten-minute issuance window ago
+  current issuance attempt started (or the Certificate was created, when no
+  attempt anchor exists) more than the roughly ten-minute issuance window ago
 - WHEN the GatewayReconciler completes a reconcile pass
 - THEN `GatewayDeployed` SHALL be `Failed` with the actionable message naming
   the Certificate's status conditions and the issuer configured by
   `GATEWAY_EXTERNAL_ISSUER`
 - GIVEN an opted-in Gateway whose `openshell-gateway-external` Certificate
-  reports a failed issuance itself (cert-manager `Ready=False` carrying a
-  failure condition and message, e.g. a DNS-01 solver denied by the issuer's
-  credentials)
+  records a failed issuance itself: cert-manager marks the attempt with an
+  `Issuing` condition of `Status=False` and a failed reason, with a message
+  naming what failed and a recorded last failure time
 - WHEN the GatewayReconciler completes a reconcile pass
-- THEN `GatewayDeployed` SHALL be `Failed` with a message naming the
-  Certificate's failure condition
+- THEN `GatewayDeployed` SHALL be `Failed` with a message carrying the
+  Certificate's reported failure detail
 
 #### Scenario: OSG-ROUT-12.07 -- dedicated_route create request is translated into the opt-in
 
