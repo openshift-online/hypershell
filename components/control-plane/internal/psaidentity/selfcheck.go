@@ -14,6 +14,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -134,17 +135,17 @@ var groupForbiddenRights = []right{
 	{verb: "create", resource: "secrets"},
 }
 
-// nameScopedRights are the forbidden rights that RBAC can limit to resource
-// names. A review without a name does not see a grant limited to names, so the
-// self-check also reviews these rights for each account ServiceAccount.
-// Kubernetes cannot limit create of a new object by name, so create on
-// serviceaccounts and secrets needs no named review.
+// A SubjectAccessReview without an object name does not see a grant that RBAC
+// limits to resourceNames. The self-check finds such grants with a scan of the
+// RBAC bindings instead of a review per account, so its cost does not grow
+// with the number of accounts. Kubernetes cannot limit create of a new object
+// by name, so only these rights need the scan.
 var (
-	apiServerNameScopedRights = []right{
+	apiServerNamedRights = []right{
 		{verb: "update", resource: "serviceaccounts"},
 		{verb: "patch", resource: "serviceaccounts"},
 	}
-	groupNameScopedRights = []right{
+	groupNamedRights = []right{
 		{verb: "create", resource: "serviceaccounts", subresource: "token"},
 		{verb: "patch", resource: "serviceaccounts"},
 	}
@@ -227,14 +228,14 @@ func (c *NamespaceChecker) Check(ctx context.Context) (DriftResult, error) {
 	var rbac, hardening []string
 	problems, err := c.checkSelfRules(ctx)
 	rbac = append(rbac, record(CheckSelfRules, problems, err)...)
-	if accounts, listProblems, listErr := c.accountNames(ctx); listErr != nil {
-		record(CheckAPIServerRights, nil, listErr)
-		record(CheckGroupAccess, nil, listErr)
+	if apiNamed, groupNamed, scanErr := c.namedGrants(ctx); scanErr != nil {
+		record(CheckAPIServerRights, nil, scanErr)
+		record(CheckGroupAccess, nil, scanErr)
 	} else {
-		problems, err = c.checkAPIServerRights(ctx, accounts)
-		rbac = append(rbac, record(CheckAPIServerRights, problems, err)...)
-		problems, err = c.checkGroups(ctx, accounts)
-		rbac = append(rbac, record(CheckGroupAccess, append(problems, listProblems...), err)...)
+		problems, err = c.checkAPIServerRights(ctx)
+		rbac = append(rbac, record(CheckAPIServerRights, append(problems, apiNamed...), err)...)
+		problems, err = c.checkGroups(ctx)
+		rbac = append(rbac, record(CheckGroupAccess, append(problems, groupNamed...), err)...)
 	}
 	problems, err = c.checkQuota(ctx)
 	hardening = append(hardening, record(CheckResourceQuota, problems, err)...)
@@ -352,7 +353,7 @@ func ruleGrants(rule authorizationv1.ResourceRule, need right) bool {
 
 // checkAPIServerRights runs one SubjectAccessReview per right of the API
 // server: it SHALL be able to mint tokens, and SHALL hold no forbidden right.
-func (c *NamespaceChecker) checkAPIServerRights(ctx context.Context, accounts []string) ([]string, error) {
+func (c *NamespaceChecker) checkAPIServerRights(ctx context.Context) ([]string, error) {
 	groups, err := serviceAccountGroups(c.APIServerUser)
 	if err != nil {
 		return []string{err.Error()}, nil
@@ -382,21 +383,6 @@ func (c *NamespaceChecker) checkAPIServerRights(ctx context.Context, accounts []
 			problems = append(problems, fmt.Sprintf("the API server %s can %s", c.APIServerUser, forbidden))
 		}
 	}
-	for _, name := range accounts {
-		for _, forbidden := range apiServerNameScopedRights {
-			forbidden.name = name
-			allowed, err := c.access(ctx, c.APIServerUser, groups, forbidden)
-			if err != nil {
-				return nil, err
-			}
-			if allowed == nil {
-				return []string{sarForbidden}, nil
-			}
-			if *allowed {
-				problems = append(problems, fmt.Sprintf("the API server %s can %s", c.APIServerUser, forbidden))
-			}
-		}
-	}
 	return problems, nil
 }
 
@@ -420,7 +406,7 @@ func (c *NamespaceChecker) access(ctx context.Context, user string, groups []str
 			User:   user,
 			Groups: groups,
 			ResourceAttributes: &authorizationv1.ResourceAttributes{
-				Namespace: c.Namespace, Verb: r.verb, Group: r.group, Resource: r.resource, Subresource: r.subresource, Name: r.name,
+				Namespace: c.Namespace, Verb: r.verb, Group: r.group, Resource: r.resource, Subresource: r.subresource,
 			},
 		},
 	}, metav1.CreateOptions{})
@@ -440,17 +426,10 @@ func (c *NamespaceChecker) access(ctx context.Context, user string, groups []str
 
 // checkGroups runs one SubjectAccessReview per broad group and right. Any
 // allowed right is drift.
-func (c *NamespaceChecker) checkGroups(ctx context.Context, accounts []string) ([]string, error) {
+func (c *NamespaceChecker) checkGroups(ctx context.Context) ([]string, error) {
 	var problems []string
 	for _, group := range broadGroups {
-		forbiddenRights := slices.Clone(groupForbiddenRights)
-		for _, name := range accounts {
-			for _, scoped := range groupNameScopedRights {
-				scoped.name = name
-				forbiddenRights = append(forbiddenRights, scoped)
-			}
-		}
-		for _, forbidden := range forbiddenRights {
+		for _, forbidden := range groupForbiddenRights {
 			allowed, err := c.access(ctx, "", []string{group}, forbidden)
 			if err != nil {
 				return nil, err
@@ -466,27 +445,149 @@ func (c *NamespaceChecker) checkGroups(ctx context.Context, accounts []string) (
 	return problems, nil
 }
 
-// accountNames lists the names of the account ServiceAccounts, for the named
-// reviews. A Forbidden list is drift; another failed list is unknown.
-func (c *NamespaceChecker) accountNames(ctx context.Context) ([]string, []string, error) {
-	var names []string
-	options := metav1.ListOptions{LabelSelector: ManagedBySelector, Limit: 500}
-	for {
-		list, err := c.Kube.CoreV1().ServiceAccounts(c.Namespace).List(ctx, options)
-		if apierrors.IsForbidden(err) {
-			return nil, []string{"list ServiceAccounts is forbidden: the named reviews cannot run"}, nil
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("list ServiceAccounts in %s: %w", c.Namespace, err)
-		}
-		for i := range list.Items {
-			names = append(names, list.Items[i].Name)
-		}
-		if list.Continue == "" {
-			return names, nil, nil
-		}
-		options.Continue = list.Continue
+// namedGrants scans the ClusterRoleBindings and the RoleBindings of the
+// namespace for a rule limited to account ServiceAccount names (NamePrefix)
+// that gives the API server or a broad group a forbidden right. It makes four
+// paged lists per pass, whatever the number of accounts. A Forbidden list is
+// drift of both checks; another failed list is unknown.
+func (c *NamespaceChecker) namedGrants(ctx context.Context) (apiServer, groups []string, err error) {
+	rbacClient := c.Kube.RbacV1()
+	var clusterRoleBindings []rbacv1.ClusterRoleBinding
+	var roleBindings []rbacv1.RoleBinding
+	clusterRoles := map[string][]rbacv1.PolicyRule{}
+	roles := map[string][]rbacv1.PolicyRule{}
+	lists := []struct {
+		what string
+		list func(metav1.ListOptions) (string, error)
+	}{
+		{"ClusterRoleBindings", func(o metav1.ListOptions) (string, error) {
+			l, err := rbacClient.ClusterRoleBindings().List(ctx, o)
+			if err != nil {
+				return "", err
+			}
+			clusterRoleBindings = append(clusterRoleBindings, l.Items...)
+			return l.Continue, nil
+		}},
+		{"ClusterRoles", func(o metav1.ListOptions) (string, error) {
+			l, err := rbacClient.ClusterRoles().List(ctx, o)
+			if err != nil {
+				return "", err
+			}
+			for i := range l.Items {
+				clusterRoles[l.Items[i].Name] = l.Items[i].Rules
+			}
+			return l.Continue, nil
+		}},
+		{"RoleBindings in " + c.Namespace, func(o metav1.ListOptions) (string, error) {
+			l, err := rbacClient.RoleBindings(c.Namespace).List(ctx, o)
+			if err != nil {
+				return "", err
+			}
+			roleBindings = append(roleBindings, l.Items...)
+			return l.Continue, nil
+		}},
+		{"Roles in " + c.Namespace, func(o metav1.ListOptions) (string, error) {
+			l, err := rbacClient.Roles(c.Namespace).List(ctx, o)
+			if err != nil {
+				return "", err
+			}
+			for i := range l.Items {
+				roles[l.Items[i].Name] = l.Items[i].Rules
+			}
+			return l.Continue, nil
+		}},
 	}
+	for _, l := range lists {
+		options := metav1.ListOptions{Limit: 500}
+		for {
+			next, err := l.list(options)
+			if apierrors.IsForbidden(err) {
+				problem := "list " + l.what + " is forbidden: named grants cannot be checked"
+				return []string{problem}, []string{problem}, nil
+			}
+			if err != nil {
+				return nil, nil, fmt.Errorf("list %s: %w", l.what, err)
+			}
+			if next == "" {
+				break
+			}
+			options.Continue = next
+		}
+	}
+	// An invalid API server user is reported by checkAPIServerRights; the
+	// scan then matches only its exact user and ServiceAccount subjects.
+	apiGroups, _ := serviceAccountGroups(c.APIServerUser)
+	check := func(binding string, subjects []rbacv1.Subject, rules []rbacv1.PolicyRule) {
+		for _, subject := range subjects {
+			if subject.Kind == rbacv1.GroupKind && slices.Contains(broadGroups, subject.Name) {
+				for _, need := range groupNamedRights {
+					if names := namedGrant(rules, need); len(names) > 0 {
+						groups = append(groups, fmt.Sprintf("group %s can %s %s (%s)", subject.Name, need, strings.Join(names, ","), binding))
+					}
+				}
+			}
+			if c.isAPIServer(subject, apiGroups) {
+				for _, need := range apiServerNamedRights {
+					if names := namedGrant(rules, need); len(names) > 0 {
+						apiServer = append(apiServer, fmt.Sprintf("the API server %s can %s %s (%s)", c.APIServerUser, need, strings.Join(names, ","), binding))
+					}
+				}
+			}
+		}
+	}
+	for i := range clusterRoleBindings {
+		b := &clusterRoleBindings[i]
+		if b.RoleRef.Kind == "ClusterRole" {
+			check("ClusterRoleBinding "+b.Name, b.Subjects, clusterRoles[b.RoleRef.Name])
+		}
+	}
+	for i := range roleBindings {
+		b := &roleBindings[i]
+		rules := roles[b.RoleRef.Name]
+		if b.RoleRef.Kind == "ClusterRole" {
+			rules = clusterRoles[b.RoleRef.Name]
+		}
+		check("RoleBinding "+c.Namespace+"/"+b.Name, b.Subjects, rules)
+	}
+	return apiServer, groups, nil
+}
+
+// isAPIServer reports whether subject names the API server: its
+// ServiceAccount, its user, or one of the groups Kubernetes gives it.
+func (c *NamespaceChecker) isAPIServer(subject rbacv1.Subject, groups []string) bool {
+	switch subject.Kind {
+	case rbacv1.ServiceAccountKind:
+		return "system:serviceaccount:"+subject.Namespace+":"+subject.Name == c.APIServerUser
+	case rbacv1.UserKind:
+		return subject.Name == c.APIServerUser
+	case rbacv1.GroupKind:
+		return slices.Contains(groups, subject.Name)
+	}
+	return false
+}
+
+// namedGrant returns the account ServiceAccount names (NamePrefix) for which
+// a rule limited to resource names grants need. Rules without resource names
+// are covered by the SubjectAccessReviews.
+func namedGrant(rules []rbacv1.PolicyRule, need right) []string {
+	var names []string
+	for _, rule := range rules {
+		if len(rule.ResourceNames) == 0 {
+			continue
+		}
+		grants := ruleGrants(authorizationv1.ResourceRule{
+			Verbs: rule.Verbs, APIGroups: rule.APIGroups, Resources: rule.Resources,
+		}, need)
+		if !grants {
+			continue
+		}
+		for _, name := range rule.ResourceNames {
+			if strings.HasPrefix(name, NamePrefix) && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }
 
 // checkQuota requires the ResourceQuota no-pods with a hard pods limit of 0.

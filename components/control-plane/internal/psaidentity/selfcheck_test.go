@@ -14,6 +14,7 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -31,7 +32,7 @@ type rbacState struct {
 	// rulesErr fails the SelfSubjectRulesReview.
 	rulesErr error
 	// allowed holds "user-or-group verb resource[/sub]" entries a
-	// SubjectAccessReview allows, with " <name>" appended for a named review.
+	// SubjectAccessReview allows, with " <name>" appended when a review names an object.
 	// A review with a user is keyed by the user.
 	allowed map[string]bool
 	// sarErr fails every SubjectAccessReview.
@@ -206,18 +207,56 @@ func allow(entry string) (func(*testing.T, *fake.Clientset, *rbacState), func(*t
 		func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = baseAllowed() }
 }
 
-// allowForAccount returns a drift step that creates the account ServiceAccount
-// name and allows one named SubjectAccessReview entry on it, and its restore
-// step.
-func allowForAccount(name, entry string) (func(*testing.T, *fake.Clientset, *rbacState), func(*testing.T, *fake.Clientset, *rbacState)) {
-	return func(t *testing.T, kube *fake.Clientset, s *rbacState) {
-			_, err := kube.CoreV1().ServiceAccounts(testNamespace).Create(context.Background(), &corev1.ServiceAccount{
-				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace, Labels: map[string]string{ManagedByLabel: ManagedByValue}},
-			}, metav1.CreateOptions{})
-			must(t, err)
-			s.allowed[entry+" "+name] = true
-		},
-		func(_ *testing.T, _ *fake.Clientset, s *rbacState) { s.allowed = baseAllowed() }
+// createRBAC returns a drift step that creates RBAC objects, and the restore
+// step that deletes them.
+func createRBAC(objects ...runtime.Object) (func(*testing.T, *fake.Clientset, *rbacState), func(*testing.T, *fake.Clientset, *rbacState)) {
+	apply := func(create bool) func(*testing.T, *fake.Clientset, *rbacState) {
+		return func(t *testing.T, kube *fake.Clientset, _ *rbacState) {
+			ctx := context.Background()
+			rbac := kube.RbacV1()
+			for _, obj := range objects {
+				var err error
+				switch o := obj.(type) {
+				case *rbacv1.ClusterRole:
+					if create {
+						_, err = rbac.ClusterRoles().Create(ctx, o, metav1.CreateOptions{})
+					} else {
+						err = rbac.ClusterRoles().Delete(ctx, o.Name, metav1.DeleteOptions{})
+					}
+				case *rbacv1.ClusterRoleBinding:
+					if create {
+						_, err = rbac.ClusterRoleBindings().Create(ctx, o, metav1.CreateOptions{})
+					} else {
+						err = rbac.ClusterRoleBindings().Delete(ctx, o.Name, metav1.DeleteOptions{})
+					}
+				case *rbacv1.Role:
+					if create {
+						_, err = rbac.Roles(o.Namespace).Create(ctx, o, metav1.CreateOptions{})
+					} else {
+						err = rbac.Roles(o.Namespace).Delete(ctx, o.Name, metav1.DeleteOptions{})
+					}
+				case *rbacv1.RoleBinding:
+					if create {
+						_, err = rbac.RoleBindings(o.Namespace).Create(ctx, o, metav1.CreateOptions{})
+					} else {
+						err = rbac.RoleBindings(o.Namespace).Delete(ctx, o.Name, metav1.DeleteOptions{})
+					}
+				}
+				must(t, err)
+			}
+		}
+	}
+	return apply(true), apply(false)
+}
+
+// namedClusterGrant is a ClusterRole limited to resourceNames and its
+// ClusterRoleBinding to subject.
+func namedClusterGrant(name string, subject rbacv1.Subject, rule rbacv1.PolicyRule) []runtime.Object {
+	return []runtime.Object{
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}, Rules: []rbacv1.PolicyRule{rule}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}, Subjects: []rbacv1.Subject{subject},
+			RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name}},
+	}
 }
 
 // replaceAdmission returns a drift step that replaces one cluster-scoped admission
@@ -257,10 +296,13 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 		d, r := allow(entry)
 		return driftCase{name: name, check: check, reason: ReasonRBACDrift, detail: detail, drift: d, restore: r}
 	}
-	withAccount := func(name, check, detail, entry string) driftCase {
-		d, r := allowForAccount("hs-psa-35gty7example", entry)
+	withRBAC := func(name, check, detail string, objects []runtime.Object) driftCase {
+		d, r := createRBAC(objects...)
 		return driftCase{name: name, check: check, reason: ReasonRBACDrift, detail: detail, drift: d, restore: r}
 	}
+	const account = "hs-psa-35gty7example"
+	authenticated := rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "system:authenticated"}
+	apiServerSA := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "hypershell-api-server", Namespace: "hypershell-system"}
 	withAdmission := func(name, detail string, drifted, matching runtime.Object) driftCase {
 		d, r := replaceAdmission(drifted, matching)
 		return driftCase{name: name, check: CheckAdmissionPolicies, reason: ReasonNamespaceHardeningDrift, detail: detail, drift: d, restore: r}
@@ -314,11 +356,22 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 		withAllow("API server can create rolebindings", CheckAPIServerRights, "can create rolebindings.rbac.authorization.k8s.io", testAPIServerUser+" create rolebindings"),
 		withAllow("API server can update accounts", CheckAPIServerRights, "can update serviceaccounts", testAPIServerUser+" update serviceaccounts"),
 		withAllow("API server can patch accounts", CheckAPIServerRights, "can patch serviceaccounts", testAPIServerUser+" patch serviceaccounts"),
-		withAccount("API server can patch one account", CheckAPIServerRights, "can patch serviceaccounts hs-psa-35gty7example", testAPIServerUser+" patch serviceaccounts"),
-		withAccount("broad group can mint a token for one account", CheckGroupAccess,
-			"group system:authenticated can create serviceaccounts/token hs-psa-35gty7example", "system:authenticated create serviceaccounts/token"),
-		withAccount("broad group can patch one account", CheckGroupAccess,
-			"group system:serviceaccounts can patch serviceaccounts hs-psa-35gty7example", "system:serviceaccounts patch serviceaccounts"),
+		withRBAC("broad group can mint a token for one account", CheckGroupAccess,
+			"group system:authenticated can create serviceaccounts/token "+account+" (ClusterRoleBinding named-token)",
+			namedClusterGrant("named-token", authenticated, rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"},
+				Verbs: []string{"create"}, ResourceNames: []string{account}})),
+		withRBAC("broad group can patch one account by wildcard", CheckGroupAccess,
+			"group system:unauthenticated can patch serviceaccounts "+account,
+			namedClusterGrant("named-patch", rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "system:unauthenticated"},
+				rbacv1.PolicyRule{APIGroups: []string{"*"}, Resources: []string{"*"}, Verbs: []string{"*"}, ResourceNames: []string{account}})),
+		withRBAC("API server can patch one account", CheckAPIServerRights,
+			"the API server "+testAPIServerUser+" can patch serviceaccounts "+account+" (RoleBinding "+testNamespace+"/named-patch)",
+			[]runtime.Object{
+				&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: "named-patch", Namespace: testNamespace}, Rules: []rbacv1.PolicyRule{{
+					APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"patch"}, ResourceNames: []string{account}}}},
+				&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "named-patch", Namespace: testNamespace}, Subjects: []rbacv1.Subject{apiServerSA},
+					RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "named-patch"}},
+			}),
 		withAllow("broad group can mint tokens", CheckGroupAccess, "group system:authenticated can create serviceaccounts/token", "system:authenticated create serviceaccounts/token"),
 		withAllow("broad group can create accounts", CheckGroupAccess, "group system:unauthenticated can create serviceaccounts", "system:unauthenticated create serviceaccounts"),
 		withAllow("broad group can patch accounts", CheckGroupAccess, "group system:serviceaccounts can patch serviceaccounts", "system:serviceaccounts patch serviceaccounts"),
@@ -427,14 +480,36 @@ func TestNamespaceCheckDetectsDriftAndRecovers(t *testing.T) {
 // base ClusterRole, are a documented trust root and not drift.
 // Verifies: PLAT-PSA-29.19
 func TestNamespaceCheckIgnoresExtraControlPlaneRights(t *testing.T) {
-	_, state, checker, _ := newCheckerFixture(t)
+	kube, state, checker, _ := newCheckerFixture(t)
 	state.rules = append(neededRules(),
 		authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"namespaces", "secrets", "serviceaccounts", "pods"}, Verbs: []string{"get", "list", "watch", "create", "update", "patch", "delete"}},
 		authorizationv1.ResourceRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"}, Verbs: []string{"create"}, ResourceNames: []string{"hypershell-controller"}},
 		authorizationv1.ResourceRule{APIGroups: []string{"rbac.authorization.k8s.io"}, Resources: []string{"roles", "rolebindings"}, Verbs: []string{"*"}})
+	// A grant limited to names that are not account ServiceAccounts, such as
+	// the base ClusterRole's token right for two named accounts, is not drift.
+	create, _ := createRBAC(namedClusterGrant("vault-tokens", rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "system:authenticated"},
+		rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"}, Verbs: []string{"create"},
+			ResourceNames: []string{"openshell-gateway", "hypershell-controller"}})...)
+	create(t, kube, state)
 	result, err := checker.Check(context.Background())
 	if err != nil || !result.OK() {
 		t.Fatalf("result = %+v %v, want no drift", result, err)
+	}
+}
+
+// A Forbidden list of the RBAC bindings fails closed for both rights checks.
+// Verifies: PLAT-PSA-29.19
+func TestNamedGrantScanForbiddenIsDrift(t *testing.T) {
+	kube, _, checker, observer := newCheckerFixture(t)
+	kube.PrependReactor("list", "clusterrolebindings", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "rbac.authorization.k8s.io", Resource: "clusterrolebindings"}, "", errors.New("denied"))
+	})
+	result, err := checker.Check(context.Background())
+	if err != nil || result.Reason != ReasonRBACDrift || !strings.Contains(result.Message, "list ClusterRoleBindings is forbidden") {
+		t.Fatalf("result = %+v %v, want RBACDrift", result, err)
+	}
+	if facts := observer.last(); !facts[CheckAPIServerRights] || !facts[CheckGroupAccess] {
+		t.Fatalf("facts = %v", facts)
 	}
 }
 

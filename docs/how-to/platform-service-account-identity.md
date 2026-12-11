@@ -361,11 +361,13 @@ checks the namespace:
   `serviceaccounts/token`, cannot `create` or `patch` `serviceaccounts`, and
   cannot `create` `secrets`. The base ClusterRole grants `create` on
   `subjectaccessreviews` for this check and the previous one.
-- **Named reviews** (part of `api_server_rights` and `group_access`): a review
-  without an object name does not see a grant limited to `resourceNames`. For
-  each managed account ServiceAccount, the control plane also reviews, by
-  name, that no broad group can mint its token or patch it, and that the API
-  server cannot update or patch it.
+- **Named grants** (part of `api_server_rights` and `group_access`): a review
+  without an object name does not see a grant limited to `resourceNames`. The
+  control plane lists the ClusterRoleBindings and ClusterRoles, and the
+  RoleBindings and Roles of the namespace. It reports any rule limited to an
+  `hs-psa-` name that lets a broad group mint a token or patch a
+  ServiceAccount, or lets the API server update or patch one. The base
+  ClusterRole already grants these reads.
 - **Hardening** (`resource_quota`, `network_policy`): the `ResourceQuota`
   `no-pods` must set `pods: 0`, and the `NetworkPolicy` `default-deny` must be
   default deny.
