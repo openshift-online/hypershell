@@ -1,6 +1,7 @@
 package ciProviders
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -69,6 +70,23 @@ func init() {
 	presenters.RegisterPath(&CIProvider{}, "ci_providers")
 	presenters.RegisterKind(CIProvider{}, "CIProvider")
 	presenters.RegisterKind(&CIProvider{}, "CIProvider")
+
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	// conditions is returned as status.conditions (PLAT-DATA-24).
+	presentSearchable := func(m *CIProvider) (interface{}, error) {
+		p, serr := PresentCIProvider(m)
+		if serr != nil {
+			return nil, serr
+		}
+		return p, nil
+	}
+	if err := extsearch.RegisterKind(presentSearchable,
+		"id", "created_at", "updated_at", "name", "forge", "issuer", "jwks_url",
+		"audience", "idp_alias", "status_idp_alias", "conditions",
+	); err != nil {
+		slog.Error("Could not register CIProvider searchable fields; every search and orderBy field will be refused", "error", err)
+	}
 
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationConverge())
