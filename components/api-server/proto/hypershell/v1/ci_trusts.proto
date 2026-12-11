@@ -32,6 +32,11 @@ message CITrust {
   optional string repository_id = 15;
   // subject_workflow_ref matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
   optional string subject_workflow_ref = 16;
+  // Read-only repository registration fields (data-model.spec.md
+  // PLAT-DATA-42, PLAT-DATA-44).
+  string registered_repository_id = 17;
+  string repository_registration = 18;
+  repeated string enforce_would_block = 19;
 }
 
 message GetCITrustRequest {

@@ -5,6 +5,9 @@
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **SecretSourceId** | Pointer to **string** |  | [optional]
+**Name** | Pointer to **string** |  | [optional]
+**Url** | Pointer to **string** |  | [optional]
+**Provider** | Pointer to **string** |  | [optional]
 **DefaultBranch** | Pointer to **string** |  | [optional]
 **ImportPath** | Pointer to **string** |  | [optional]
 
@@ -51,6 +54,81 @@ SetSecretSourceId sets SecretSourceId field to given value.
 `func (o *RepositoryPatchRequest) HasSecretSourceId() bool`
 
 HasSecretSourceId returns a boolean if a field has been set.
+
+### GetName
+
+`func (o *RepositoryPatchRequest) GetName() string`
+
+GetName returns the Name field if non-nil, zero value otherwise.
+
+### GetNameOk
+
+`func (o *RepositoryPatchRequest) GetNameOk() (*string, bool)`
+
+GetNameOk returns a tuple with the Name field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetName
+
+`func (o *RepositoryPatchRequest) SetName(v string)`
+
+SetName sets Name field to given value.
+
+### HasName
+
+`func (o *RepositoryPatchRequest) HasName() bool`
+
+HasName returns a boolean if a field has been set.
+
+### GetUrl
+
+`func (o *RepositoryPatchRequest) GetUrl() string`
+
+GetUrl returns the Url field if non-nil, zero value otherwise.
+
+### GetUrlOk
+
+`func (o *RepositoryPatchRequest) GetUrlOk() (*string, bool)`
+
+GetUrlOk returns a tuple with the Url field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetUrl
+
+`func (o *RepositoryPatchRequest) SetUrl(v string)`
+
+SetUrl sets Url field to given value.
+
+### HasUrl
+
+`func (o *RepositoryPatchRequest) HasUrl() bool`
+
+HasUrl returns a boolean if a field has been set.
+
+### GetProvider
+
+`func (o *RepositoryPatchRequest) GetProvider() string`
+
+GetProvider returns the Provider field if non-nil, zero value otherwise.
+
+### GetProviderOk
+
+`func (o *RepositoryPatchRequest) GetProviderOk() (*string, bool)`
+
+GetProviderOk returns a tuple with the Provider field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetProvider
+
+`func (o *RepositoryPatchRequest) SetProvider(v string)`
+
+SetProvider sets Provider field to given value.
+
+### HasProvider
+
+`func (o *RepositoryPatchRequest) HasProvider() bool`
+
+HasProvider returns a boolean if a field has been set.
 
 ### GetDefaultBranch
 

@@ -124,6 +124,7 @@ docs/ProviderSpecPatchRequest.md
 docs/Repository.md
 docs/RepositoryList.md
 docs/RepositoryPatchRequest.md
+docs/RepositoryPullRequest.md
 docs/Role.md
 docs/RoleBinding.md
 docs/RoleBindingList.md
@@ -260,6 +261,7 @@ model_provider_spec_patch_request.go
 model_repository.go
 model_repository_list.go
 model_repository_patch_request.go
+model_repository_pull_request.go
 model_role.go
 model_role_binding.go
 model_role_binding_list.go
