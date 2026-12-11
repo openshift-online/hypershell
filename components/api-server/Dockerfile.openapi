@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM registry.access.redhat.com/hi/go:1.26.7-builder@sha256:57229d393ce3671dc38bae0a78ae3eb59f39a9e71b2804a7f64fc368521c82cf AS go-toolchain
+FROM registry.access.redhat.com/hi/go:1.26.11-builder@sha256:36e6afe1671c1e94c6df8d49f528abdc0d8137c83fd4432cee00f5b769c4f912 AS go-toolchain
 
 FROM openapitools/openapi-generator-cli:v7.16.0@sha256:e56372add5e038753fb91aa1bbb470724ef58382fdfc35082bf1b3e079ce353c
 

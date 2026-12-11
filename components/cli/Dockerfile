@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1
-# HI pins are the per-arch manifests from hi/go:1.26.7 and hi/static:1787099997.
+# HI pins are the per-arch manifests from hi/go:1.26.11 and hi/static:1787099997.
 # BUILDARCH selects a native Go toolchain; TARGETARCH selects the runtime and GOARCH.
 # Bump amd64 and arm64 together when changing tags.
 ARG BUILDARCH=amd64
 ARG TARGETARCH=amd64
 
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:2a2215ce496fdd33fdc19739eaadde902f7719c8be222f22f92fd7da02c889cb AS go-amd64
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:ba850dda34c47052bb8db5561c80c43fb08d0f9a729c90fddd755a2d5b46f74b AS go-arm64
+FROM registry.access.redhat.com/hi/go:1.26.11@sha256:75c5e8cdcf343d2be2b08b5f3b6413478cd4eb15eb61e600297755de8de3b0e0 AS go-amd64
+FROM registry.access.redhat.com/hi/go:1.26.11@sha256:f99d123cb78c9d5f8d8298ab8e5c604c0659785ef30640b1c4b5e3f46330a1a0 AS go-arm64
 FROM go-${BUILDARCH} AS builder
 
 WORKDIR /workspace
