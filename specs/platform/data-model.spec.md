@@ -2120,6 +2120,13 @@ the caller is the `registrant` or an owner. For every other caller, including a
 `registration_file` of an observation report (PLAT-DATA-40), an event, a log, an error
 message, a metric label, or a trace attribute.
 
+**No search or sort by the challenge.** A list request on REST or gRPC whose `search`
+or `orderBy` names the `challenge` column SHALL return `400 Bad Request` (gRPC
+`InvalidArgument`) and SHALL read nothing. The check SHALL compare the identifier
+without letter case, bare (`challenge`) and qualified (`repositories.challenge`),
+because PostgreSQL folds an unquoted identifier to lower case: otherwise a search such
+as `CHALLENGE like 'hsrc_a%'` would reveal a challenge one character at a time.
+
 #### Scenario: PLAT-DATA-41.01 -- Only the registrant and the owners see the challenge
 
 - GIVEN the `Verified` `Repository` R1 with `registrant` `user-a` and `owners` `[maint-1]`
@@ -2155,6 +2162,13 @@ message, a metric label, or a trace attribute.
 - WHEN user-p sends a `PATCH` for R1 that sets `secret_source_id`, sends a verification request for R1, and then deletes R1
 - THEN each request SHALL succeed
 - AND no response to user-p SHALL carry `challenge`
+
+#### Scenario: PLAT-DATA-41.06 -- A list cannot search or sort by the challenge in any letter case
+
+- GIVEN the `Pending` `Repository` R1, and user-b, a `gateway:creator` who is not the `registrant` of R1
+- WHEN user-b lists repositories with `search` `challenge like 'hsrc_a%'`, `CHALLENGE like 'hsrc_a%'`, `Challenge like 'hsrc_a%'`, or `repositories.Challenge = 'x'`, or with `orderBy` `challenge`, `CHALLENGE desc`, or `repositories.Challenge`
+- THEN each request SHALL return `400 Bad Request`
+- AND no response SHALL carry or order by the `challenge` of R1
 
 ### Requirement: PLAT-DATA-43 -- Repository Verification Request
 

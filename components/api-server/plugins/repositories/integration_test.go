@@ -206,16 +206,22 @@ func TestRepositoryURLNormalizedAndUnique(t *testing.T) {
 // A list may not search or sort by the challenge: either would reveal it one
 // character at a time to a caller who may not read it (PLAT-DATA-41,
 // "Challenge visibility").
-// Verifies: PLAT-DATA-41.01
+// Verifies: PLAT-DATA-41.06
 func TestRepositoryListRefusesChallengeSearchAndSort(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	ctx := h.NewAuthenticatedContext(h.NewRandAccount())
-	for _, search := range []string{"challenge like 'hsrc_a%'", "repositories.challenge = 'x'"} {
+	for _, search := range []string{
+		"challenge like 'hsrc_a%'", "repositories.challenge = 'x'",
+		"CHALLENGE like 'hsrc_a%'", "Challenge like 'hsrc_a%'", "repositories.Challenge = 'x'",
+		"REPOSITORIES.CHALLENGE = 'x'",
+	} {
 		_, resp, err := client.DefaultAPI.ListRepositories(ctx).Search(search).Execute()
 		Expect(err).To(HaveOccurred(), "search %q", search)
 		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "search %q", search)
 	}
-	_, resp, err := client.DefaultAPI.ListRepositories(ctx).OrderBy("challenge").Execute()
-	Expect(err).To(HaveOccurred())
-	Expect(resp.StatusCode).To(Equal(http.StatusBadRequest))
+	for _, orderBy := range []string{"challenge", "CHALLENGE desc", "repositories.Challenge"} {
+		_, resp, err := client.DefaultAPI.ListRepositories(ctx).OrderBy(orderBy).Execute()
+		Expect(err).To(HaveOccurred(), "orderBy %q", orderBy)
+		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "orderBy %q", orderBy)
+	}
 }
