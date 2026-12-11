@@ -157,6 +157,7 @@ help:
 	@echo "    ci-test                  Run all *_test.sh shell unit tests (auto-discovered)"
 	@echo "    e2e                      Run E2E tests against target KUBECONFIG cluster"
 	@echo "    e2e-console              Run Playwright E2E of the web console and OpenShell console"
+	@echo "    e2e-console-video          Run recorded live hub console E2E"
 	@echo "    coverage                 Run unit + e2e tests and build a combined coverage report in coverage/"
 	@echo "                             (e2e part needs KIND_COVERAGE=true make kind-up; COVERAGE_E2E=false skips it)"
 	@echo "    coverage-report          Rebuild coverage/report from the data of the last coverage run"
@@ -861,6 +862,12 @@ e2e-console:
 	@E2E_PROVISION_TIMEOUT=300 \
 		E2E_SANDBOX_TIMEOUT=180 \
 		bash tests/e2e/e2e-console.sh
+
+# Interactive live-hub wrapper: validates the selected cluster, prepares local
+# Keycloak users, runs e2e-console, and cleans up users it creates.
+.PHONY: e2e-console-video
+e2e-console-video:
+	@python3 tests/e2e/run-live-hub-console.py
 
 # Combined unit + e2e coverage (specs/platform/local-development.spec.md
 # DEV-LOC-18). Runs the Go and frontend unit tests with coverage, then e2e and
