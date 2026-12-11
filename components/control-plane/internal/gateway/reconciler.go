@@ -273,7 +273,7 @@ func ReconcileGateway(
 	// the Helm chart. Reconcile them after the Helm release so the gateway
 	// workload is already deployed.
 	if err := reconcileGatewayAPIResources(ctx, dynamicClient, clientset, nsConfig, opts); err != nil {
-		report(ConditionGatewayDeployed, StatusFailed, gatewayDeployedConditionMessage(nsConfig, err))
+		report(ConditionGatewayDeployed, gatewayDeployedConditionStatus(err), gatewayDeployedConditionMessage(nsConfig, err))
 		return fmt.Errorf("reconcile Gateway API resources in %s: %w", nsConfig.Name, err)
 	}
 
@@ -526,7 +526,46 @@ var (
 	// errExternalCertificateNotIssued: cert-manager did not produce the
 	// external certificate Secret within the provisioning wait window.
 	errExternalCertificateNotIssued = errors.New("the dedicated gateway certificate was not issued in time; check the openshell-gateway-external Certificate's status conditions and the issuer named by GATEWAY_EXTERNAL_ISSUER")
+	// errExternalCertificateIssuing: the external certificate Secret has not
+	// appeared yet but the Certificate is within its issuance window. The pass
+	// requeues through the reconcile retry loop; GatewayDeployed stays
+	// InProgress (OSG-ROUT-12.08) - a DNS-01 issuance taking minutes is normal,
+	// not a failure, and must not read as one.
+	errExternalCertificateIssuing = errors.New("the dedicated gateway certificate is still being issued by cert-manager (DNS-01 issuance typically takes a few minutes)")
+	// errExternalCertificateIssuerFailed: the Certificate's own status reports a
+	// failed issuance (cert-manager Ready=False with a failure condition). A
+	// genuine issuer fault IS reported as a GatewayDeployed failure
+	// (OSG-ROUT-12.09), carrying the cert-manager condition message.
+	errExternalCertificateIssuerFailed = errors.New("the dedicated gateway certificate issuer reported a failure")
 )
+
+// The dedicated-certificate wait is requeue-driven, not an in-pass sleep: a
+// pass blocks at most externalCertificateSecretWait for the external TLS
+// Secret, then fails with a sentinel so the reconcile retry loop (capped
+// exponential backoff, watcher/requeue.go) re-enters the pass. The TOTAL
+// issuance window is bounded by externalCertificateIssuanceWindow, measured
+// from the Certificate's creation; only its expiry, or the Certificate
+// reporting a failed issuance, is a GatewayDeployed failure.
+const (
+	externalCertificateSecretWait     = 60 * time.Second
+	externalCertificateIssuanceWindow = 10 * time.Minute
+)
+
+// issuerFailureError carries a cert-manager Certificate failure condition's
+// detail under the errExternalCertificateIssuerFailed sentinel, so the
+// user-visible GatewayDeployed message can name the actual issuer fault
+// (e.g. a DNS-01 solver AccessDenied).
+type issuerFailureError struct {
+	detail string
+}
+
+func (e *issuerFailureError) Error() string {
+	return errExternalCertificateIssuerFailed.Error() + ": " + e.detail
+}
+
+func (e *issuerFailureError) Unwrap() error {
+	return errExternalCertificateIssuerFailed
+}
 
 // gatewayDeployedConditionMessage translates a Gateway API resource
 // reconciliation failure into the user-visible ConditionGatewayDeployed
@@ -538,9 +577,31 @@ func gatewayDeployedConditionMessage(nsConfig NamespaceConfig, err error) string
 		return "Gateway deployment failed - " + errExternalIssuerUnset.Error()
 	case errors.Is(err, errExternalCertificateNotIssued):
 		return "Gateway deployment failed - " + errExternalCertificateNotIssued.Error()
+	case errors.Is(err, errExternalCertificateIssuing):
+		// In-flight issuer issuance (OSG-ROUT-12.08): not a failure. The message
+		// must not read like one, or every new dedicated gateway invites an
+		// issuer-fault escalation during its first minutes.
+		return "The dedicated gateway certificate is being issued by cert-manager - this typically takes a few minutes (DNS-01)"
+	case errors.Is(err, errExternalCertificateIssuerFailed):
+		var ife *issuerFailureError
+		if errors.As(err, &ife) && ife.detail != "" {
+			return "Gateway deployment failed - " + errExternalCertificateIssuerFailed.Error() + ": " + ife.detail + " (see the openshell-gateway-external Certificate's status conditions and the issuer named by GATEWAY_EXTERNAL_ISSUER)"
+		}
+		return "Gateway deployment failed - " + errExternalCertificateIssuerFailed.Error() + " (see the openshell-gateway-external Certificate's status conditions and the issuer named by GATEWAY_EXTERNAL_ISSUER)"
 	default:
 		return "Gateway deployment failed - unable to configure network routing"
 	}
+}
+
+// gatewayDeployedConditionStatus keeps GatewayDeployed InProgress while the
+// dedicated certificate is still being issued within its window
+// (OSG-ROUT-12.08); every other Gateway API resource reconciliation failure is
+// Failed.
+func gatewayDeployedConditionStatus(err error) string {
+	if errors.Is(err, errExternalCertificateIssuing) {
+		return StatusInProgress
+	}
+	return StatusFailed
 }
 
 // readServerTLSCA returns the PEM-encoded ca.crt from the per-namespace
@@ -1595,9 +1656,15 @@ func buildExternalCertificate(namespace, hostname string) *unstructured.Unstruct
 		"spec": map[string]interface{}{
 			"secretName": externalCertificateSecretName,
 			"dnsNames":   []interface{}{hostname, "*." + hostname},
-			// Always replace the Secret on renewal so the Gateway listeners
-			// serving it never present a stale certificate.
-			"rotationPolicy": "Always",
+			// Always rotate the private key on re-issuance so the Secret is
+			// replaced and the Gateway listeners serving it never present a
+			// stale certificate. cert-manager defines the field at
+			// spec.privateKey.rotationPolicy; a top-level spec.rotationPolicy is
+			// pruned by the API server as an unknown field, silently dropping
+			// the policy.
+			"privateKey": map[string]interface{}{
+				"rotationPolicy": "Always",
+			},
 			"issuerRef": map[string]interface{}{
 				"name":  gatewayExternalIssuerName(),
 				"kind":  gatewayExternalIssuerKind(),
@@ -1605,6 +1672,80 @@ func buildExternalCertificate(namespace, hostname string) *unstructured.Unstruct
 			},
 		},
 	}}
+}
+
+// dedicatedCertificateGVR is the GVR of the cert-manager Certificate created by
+// the dedicated-certificate provisioning path (reconcileResource resolves it
+// from the object's GVK; externalCertificateWaitError reads the applied
+// object directly).
+var dedicatedCertificateGVR = schema.GroupVersionResource{
+	Group: "cert-manager.io", Version: "v1", Resource: "certificates",
+}
+
+// externalCertificateWaitError translates an expired wait for the external
+// certificate Secret into the right provisioning outcome (OSG-ROUT-12.08 and
+// OSG-ROUT-12.09). Every branch fails the pass, so the reconcile retry loop
+// requeues it; the pass itself never sleeps beyond
+// externalCertificateSecretWait.
+//
+//   - a Certificate whose status reports a failed issuance (cert-manager
+//     Ready=False with a failure condition) is a real issuer fault:
+//     errExternalCertificateIssuerFailed carrying the cert-manager message;
+//   - a Certificate older than externalCertificateIssuanceWindow with still
+//     no Secret is the bounded-window failure (errExternalCertificateNotIssued,
+//     unchanged actionable message);
+//   - anything else is issuance still in flight (errExternalCertificateIssuing):
+//     GatewayDeployed stays InProgress and the pass retries.
+func externalCertificateWaitError(ctx context.Context, dynamicClient dynamic.Interface, namespace string, waitErr error) error {
+	cert, err := dynamicClient.Resource(dedicatedCertificateGVR).Namespace(namespace).Get(ctx, externalCertificateName, metav1.GetOptions{})
+	if err != nil {
+		// The Certificate is created by this pass just before the wait, so a read
+		// failure here is a transient API error: a generic retryable error, not a
+		// provisioned-state verdict.
+		return fmt.Errorf("wait for external TLS secret in %s: %w (read Certificate %s: %v)", namespace, waitErr, externalCertificateName, err)
+	}
+	if reason, message, failed := certificateIssuerFailure(cert); failed {
+		return &issuerFailureError{detail: fmt.Sprintf("cert-manager Certificate condition: %s: %s", reason, message)}
+	}
+	created, found, _ := unstructured.NestedString(cert.Object, "metadata", "creationTimestamp")
+	if found {
+		if createdAt, err := time.Parse(time.RFC3339, created); err == nil && time.Since(createdAt) > externalCertificateIssuanceWindow {
+			return fmt.Errorf("wait for external TLS secret in %s: %w: %w", namespace, waitErr, errExternalCertificateNotIssued)
+		}
+	}
+	return fmt.Errorf("wait for external TLS secret in %s: %w: %w", namespace, waitErr, errExternalCertificateIssuing)
+}
+
+// certificateIssuerFailure reports whether the Certificate's Ready condition
+// carries a failed issuance: cert-manager reports a real failure as
+// Ready=False with reason "Failed" and a message naming the cause (e.g. a
+// DNS-01 solver denied by the issuer's credentials). In-flight states are NOT
+// failures: a running ACME order reports reason "Issuing" or
+// "WaitingForCertificateRequest", or has no Ready condition yet.
+func certificateIssuerFailure(cert *unstructured.Unstructured) (reason, message string, failed bool) {
+	conditions, found, _ := unstructured.NestedSlice(cert.Object, "status", "conditions")
+	if !found {
+		return "", "", false
+	}
+	for _, raw := range conditions {
+		cond, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if t, _, _ := unstructured.NestedString(cond, "type"); t != "Ready" {
+			continue
+		}
+		status, _, _ := unstructured.NestedString(cond, "status")
+		reason, _, _ := unstructured.NestedString(cond, "reason")
+		message, _, _ := unstructured.NestedString(cond, "message")
+		if status == "False" && strings.EqualFold(reason, "Failed") {
+			return reason, message, true
+		}
+		// Any other Ready condition (True, or False while issuing) is not a
+		// terminal issuer failure.
+		return "", "", false
+	}
+	return "", "", false
 }
 
 // buildPerTenantGateway returns the per-tenant Gateway API Gateway a
@@ -1817,9 +1958,14 @@ func reconcileGatewayAPIRouteResources(ctx context.Context, dynamicClient dynami
 
 		// The Gateway's listeners reference the issued Secret, so wait for
 		// cert-manager to mint it before creating them (mirroring the
-		// openshell-server-tls wait below).
-		if err := waitForSecret(ctx, clientset, namespace, externalCertificateSecretName, 60*time.Second); err != nil {
-			return fmt.Errorf("wait for external TLS secret in %s: %w: %w", namespace, err, errExternalCertificateNotIssued)
+		// openshell-server-tls wait below). The wait is bounded per pass and the
+		// pass requeues on expiry: DNS-01 issuance legitimately takes minutes, so
+		// an in-flight issuance is reported as InProgress (not a failure) until
+		// the overall window is exhausted or the Certificate itself fails
+		// (OSG-ROUT-12.08/.09; waitForSecret never sleeps beyond
+		// externalCertificateSecretWait).
+		if err := waitForSecret(ctx, clientset, namespace, externalCertificateSecretName, externalCertificateSecretWait); err != nil {
+			return externalCertificateWaitError(ctx, dynamicClient, namespace, err)
 		}
 
 		// The wait above can run for up to a minute; mirror the RouteStillDesired
