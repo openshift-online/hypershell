@@ -542,8 +542,10 @@ func (c *Client) changeRoles(ctx context.Context, method, path string, roles []k
 // scope mapping for gateway:creator only. It returns the scope ID and the
 // gateway:creator realm role. A converged scope gets no write.
 func (c *Client) ensureManagementScope(ctx context.Context) (string, kcRole, error) {
-	// One provisioner process serves every request, so this lock is enough to
-	// keep two concurrent provisions from creating the scope twice.
+	// This lock serializes the provisions of this client. The PSA identity
+	// path has its own client and lock, so it can converge the same scope at
+	// the same time; ensureClientScopeObject handles the 409 of the scope that
+	// the other client created first.
 	if err := c.scopeMu.Lock(ctx); err != nil {
 		return "", kcRole{}, fmt.Errorf("wait for the management client scope: %w", err)
 	}

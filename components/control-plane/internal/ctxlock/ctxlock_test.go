@@ -65,3 +65,26 @@ func TestLockSerializesHolders(t *testing.T) {
 		t.Fatalf("counter = %d, want 20", counter)
 	}
 }
+
+func TestUnlockOfAFreeMutexDoesNotBlock(t *testing.T) {
+	var mutex Mutex
+	done := make(chan struct{})
+	go func() {
+		mutex.Unlock()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Unlock() of a free mutex blocked")
+	}
+	if err := mutex.Lock(t.Context()); err != nil {
+		t.Fatalf("Lock() after a misused Unlock() error = %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if err := mutex.Lock(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second Lock() error = %v, want the mutex still held", err)
+	}
+	mutex.Unlock()
+}

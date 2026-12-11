@@ -6,6 +6,7 @@ package ctxlock
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 )
 
@@ -39,6 +40,12 @@ func (m *Mutex) Lock(ctx context.Context) error {
 }
 
 // Unlock releases the mutex. It must only be called after a successful Lock.
+// Unlock of a mutex that is not held changes nothing and reports the misuse;
+// it never blocks.
 func (m *Mutex) Unlock() {
-	<-m.slot()
+	select {
+	case <-m.slot():
+	default:
+		slog.Error("ctxlock: Unlock of a mutex that is not held")
+	}
 }
