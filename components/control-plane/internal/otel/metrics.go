@@ -56,6 +56,7 @@ var (
 	controlPlaneInfo                   metric.Int64ObservableGauge
 	managedClusterHealth               metric.Int64Gauge
 	managedClusterHealthCheck          metric.Int64Gauge
+	psaNamespaceDrift                  metric.Int64Gauge
 )
 
 // Reconciliation outcome taxonomy (OBS-CRM-06). These are the single source of
@@ -419,6 +420,16 @@ func registerMetrics() error {
 		"hypershell.managed_cluster.health.check",
 		metric.WithDescription("On-cluster self-check per-check condition status (1 pass, 0 otherwise)"),
 	)
+	if err != nil {
+		return err
+	}
+
+	// Platform service-account namespace self-check (PLAT-PSA-29, #1294
+	// Decision 24). Low cardinality: only the bounded check name.
+	psaNamespaceDrift, err = meter.Int64Gauge(
+		"hypershell.psa.namespace_drift",
+		metric.WithDescription("Platform service-account namespace self-check drift per check (1 drift, 0 match)"),
+	)
 	return err
 }
 
@@ -706,6 +717,19 @@ func RecordManagedClusterHealth(ctx context.Context, clusterName string, overall
 			))
 		}
 	}
+}
+
+// RecordPSANamespaceDrift records one check of the platform service-account
+// namespace self-check: 1 when the check found drift, else 0.
+func RecordPSANamespaceDrift(ctx context.Context, check string, drift bool) {
+	if psaNamespaceDrift == nil || check == "" {
+		return
+	}
+	var value int64
+	if drift {
+		value = 1
+	}
+	psaNamespaceDrift.Record(ctx, value, metric.WithAttributes(attribute.String("check", check)))
 }
 
 // RecordReconcileError increments the reconcile error counter.

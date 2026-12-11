@@ -1,6 +1,8 @@
 package platformServiceAccounts
 
 import (
+	"fmt"
+
 	"github.com/go-gormigrate/gormigrate/v2"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dbmigrate"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -74,6 +76,38 @@ func migrationImportedAccounts() *gormigrate.Migration {
 				return err
 			}
 			return tx.Exec("ALTER TABLE " + accounts + " DROP COLUMN IF EXISTS repository_id").Error
+		},
+	}
+}
+
+// migrationIdentityLifecycle adds the generation and the conditions of an
+// account (PLAT-PSA-29). It is additive: existing rows start at generation 1
+// with no condition.
+func migrationIdentityLifecycle() *gormigrate.Migration {
+	const accounts = "platform_service_accounts"
+	return &gormigrate.Migration{
+		ID: "2026121010000001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, stmt := range []string{
+				"ALTER TABLE " + accounts + " ADD COLUMN IF NOT EXISTS generation bigint NOT NULL DEFAULT 1",
+				"ALTER TABLE " + accounts + " ADD COLUMN IF NOT EXISTS conditions jsonb NOT NULL DEFAULT '[]'",
+			} {
+				if err := tx.Exec(stmt).Error; err != nil {
+					return fmt.Errorf("add platform service account identity columns: %w", err)
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			for _, stmt := range []string{
+				"ALTER TABLE " + accounts + " DROP COLUMN IF EXISTS conditions",
+				"ALTER TABLE " + accounts + " DROP COLUMN IF EXISTS generation",
+			} {
+				if err := tx.Exec(stmt).Error; err != nil {
+					return fmt.Errorf("drop platform service account identity columns: %w", err)
+				}
+			}
+			return nil
 		},
 	}
 }
