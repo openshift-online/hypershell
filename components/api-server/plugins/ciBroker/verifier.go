@@ -87,13 +87,16 @@ type Verifier struct {
 }
 
 type jwksEntry struct {
-	// mu serializes fetches of one provider, so concurrent requests share
-	// one fetch and a slow JWKS does not block other providers.
+	// mu guards the fields below. It is never held during a fetch, so a
+	// request whose key is cached is not blocked by a slow JWKS.
 	mu          sync.Mutex
 	keys        map[string]jwkKey
 	fetchedAt   time.Time
 	failedAt    time.Time
 	lastFailure error
+	// inflight is closed when the running fetch of this provider ends; nil
+	// when no fetch runs. Concurrent requests share the one fetch.
+	inflight chan struct{}
 }
 
 type jwkKey struct {
@@ -222,22 +225,46 @@ func (v *Verifier) entry(p *Provider) *jwksEntry {
 func (v *Verifier) key(ctx context.Context, p *Provider, kid string) (jwkKey, error) {
 	e := v.entry(p)
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	now := v.now()
 	age := now.Sub(e.fetchedAt)
 	hasKeys := !e.fetchedAt.IsZero()
 	if hasKeys && age < jwksMaxAge {
 		if k, ok := e.lookup(kid); ok {
+			e.mu.Unlock()
 			return k, nil
 		}
 		if age < jwksRefetchInterval {
+			e.mu.Unlock()
 			return jwkKey{}, errUnknownKeyID
 		}
 	}
 	if !e.failedAt.IsZero() && now.Sub(e.failedAt) < jwksFailureBackoff {
+		defer e.mu.Unlock()
 		return e.staleOrFail(now, kid)
 	}
+	if done := e.inflight; done != nil {
+		// Another request is fetching: wait for it, then answer from its
+		// result without a second fetch.
+		e.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return jwkKey{}, &JWKSError{Err: fmt.Errorf("waiting for the JWKS fetch: %w", ctx.Err())}
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.afterFetch(v.now(), kid)
+	}
+	done := make(chan struct{})
+	e.inflight = done
+	e.mu.Unlock()
+
 	keys, err := v.fetch(ctx, p.JWKSURL)
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.inflight = nil
+	close(done)
 	if err != nil {
 		e.failedAt = v.now()
 		e.lastFailure = err
@@ -246,6 +273,20 @@ func (v *Verifier) key(ctx context.Context, p *Provider, kid string) (jwkKey, er
 	e.keys, e.fetchedAt, e.failedAt, e.lastFailure = keys, v.now(), time.Time{}, nil
 	if k, ok := e.lookup(kid); ok {
 		return k, nil
+	}
+	return jwkKey{}, errUnknownKeyID
+}
+
+// afterFetch answers a request that waited for another request's fetch.
+// The caller holds e.mu.
+func (e *jwksEntry) afterFetch(now time.Time, kid string) (jwkKey, error) {
+	if e.lastFailure != nil {
+		return e.staleOrFail(now, kid)
+	}
+	if !e.fetchedAt.IsZero() && now.Sub(e.fetchedAt) < jwksMaxAge {
+		if k, ok := e.lookup(kid); ok {
+			return k, nil
+		}
 	}
 	return jwkKey{}, errUnknownKeyID
 }

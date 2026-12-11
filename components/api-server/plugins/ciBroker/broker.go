@@ -338,6 +338,13 @@ func (f firstDenial) reason() string {
 }
 
 func (b *Broker) exchangeCITrust(ctx context.Context, req Request, p *Provider, claims map[string]any, accepted acceptedToken, fact Fact) Result {
+	// A CITrust gives only a gateway token (PLAT-CITR-17 step 3,
+	// PLAT-CITR-17.04). Refuse any other audience before reading trusts, so
+	// that an unauthenticated caller cannot make the broker read every trust
+	// of a provider (PLAT-CITR-18).
+	if fact.AudienceKind != kindGateway {
+		return finish(fact, outcomeDenied, reasonAudienceNotAllowed)
+	}
 	trusts, err := b.Store.CITrusts(ctx, p.ID, fact.GatewayID)
 	if err != nil {
 		return fail(fact, outcomeFailed, reasonStoreError, err)
@@ -360,10 +367,6 @@ func (b *Broker) exchangeCITrust(ctx context.Context, req Request, p *Provider, 
 	}
 	if matched == nil {
 		return finish(fact, outcomeDenied, why.reason())
-	}
-	// A CITrust gives only a gateway token (PLAT-CITR-17.04).
-	if fact.AudienceKind != kindGateway {
-		return finish(fact, outcomeDenied, reasonAudienceNotAllowed)
 	}
 	_, exists, err := b.Store.GatewayClientID(ctx, fact.GatewayID)
 	if err != nil {

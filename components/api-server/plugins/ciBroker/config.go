@@ -112,7 +112,12 @@ func ParseConfig(getenv func(string) string, issuer string, readFile func(string
 	if cfg.Enabled() {
 		u, err := url.Parse(cfg.Issuer)
 		if cfg.Issuer == "" || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return Config{}, fmt.Errorf("%s: the CI token broker needs the API server JWT issuer (--jwt-issuer) to derive the Keycloak token endpoint", EnvAssertionTokenFile)
+			// Name the setting that turned the broker on.
+			setting := EnvAssertionTokenFile
+			if cfg.AssertionTokenFile == "" {
+				setting = EnvPublicClient
+			}
+			return Config{}, fmt.Errorf("%s: the CI token broker needs the API server JWT issuer (--jwt-issuer) to derive the Keycloak token endpoint", setting)
 		}
 		cfg.TokenEndpoint = cfg.Issuer + "/protocol/openid-connect/token"
 	}

@@ -79,12 +79,19 @@ func TestParseConfigFailures(t *testing.T) {
 		{"empty assertion file", map[string]string{EnvAssertionTokenFile: "/tokens/empty"}, issuer, EnvAssertionTokenFile},
 		{"public client not a boolean", map[string]string{EnvPublicClient: "yes"}, issuer, EnvPublicClient},
 		{"enabled without JWT issuer", map[string]string{EnvAssertionTokenFile: "/tokens/ok"}, "", EnvAssertionTokenFile},
+		{"public client without JWT issuer", map[string]string{EnvPublicClient: "true"}, "", EnvPublicClient},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := ParseConfig(envOf(c.env), c.issuer, files)
 			if err == nil || !strings.Contains(err.Error(), c.setting) {
 				t.Fatalf("err = %v, want an error naming %s", err, c.setting)
+			}
+			// The error names only the setting at fault, not one that is unset.
+			for _, other := range []string{EnvAssertionTokenFile, EnvPublicClient, EnvAccountNamespace, EnvTelemetryRepositories} {
+				if _, set := c.env[other]; !set && strings.Contains(err.Error(), other) {
+					t.Fatalf("err = %v names %s, which is not set", err, other)
+				}
 			}
 		})
 	}

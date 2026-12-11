@@ -8,6 +8,13 @@
 // pin changes, compare it with the framework's NewDefaultAPIServer (and
 // cmd/hypershell/serve.go with the framework's serve command) and port any
 // change.
+//
+// Two registries: the framework's pkg/server RegisterPreAuthMiddleware feeds
+// only NewDefaultAPIServer, which HyperShell does not run, so a middleware
+// registered there is silently ignored. Register with this package's
+// RegisterPreAuthMiddleware. TestNoProductionCodeUsesTheFrameworkPreAuthRegistry
+// fails when code in this module uses the framework's registry; on a pin
+// change, also check that the framework itself registers nothing there.
 package apiserver
 
 import (

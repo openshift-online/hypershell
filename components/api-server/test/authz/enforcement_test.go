@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/test"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
-	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 )
 
 // newCandidateServer boots a second API server from a copy of the test
@@ -38,8 +38,13 @@ func newCandidateServer(t *testing.T, h *test.Helper, enableJWT bool) string {
 	global := environments.Environment()
 	saved := global.Config.Auth.EnableJWT
 	global.Config.Auth.EnableJWT = enableJWT
-	candidate := pkgserver.NewDefaultAPIServer(&env, []byte(`{}`))
+	// The production chain (pkg/apiserver), so the HyperShell pre-auth
+	// middleware runs as it does in cmd/hypershell serve.
+	candidate, err := apiserver.New(&env, []byte(`{}`))
 	global.Config.Auth.EnableJWT = saved
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	listener, err := candidate.Listen()
 	if err != nil {

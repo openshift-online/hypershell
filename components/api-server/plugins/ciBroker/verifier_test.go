@@ -163,3 +163,75 @@ func TestJWKSKeyConstraints(t *testing.T) {
 		})
 	}
 }
+
+// A fetch that an unknown key ID starts does not hold up a request whose key
+// is cached, and requests that also miss wait for that one fetch instead of
+// starting another.
+func TestJWKSFetchDoesNotBlockCachedKeys(t *testing.T) {
+	keys := newTestKeys(t)
+	var fetches atomic.Int32
+	block := make(chan struct{})
+	started := make(chan struct{}, 4)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if fetches.Add(1) > 1 {
+			started <- struct{}{}
+			<-block
+		}
+		_, _ = io.WriteString(w, rsaJWKS(&keys.key.PublicKey, "k1", "RS256"))
+	}))
+	defer srv.Close()
+	var offset atomic.Int64
+	v := NewVerifier(srv.Client(), func() time.Time { return testNow.Add(time.Duration(offset.Load())) })
+	p := &Provider{ID: "p", Issuer: testIssuer, Audience: testAudience, JWKSURL: srv.URL}
+	cached := keys.sign(t, githubClaims(), "k1", keys.key)
+	if _, err := v.Verify(context.Background(), p, cached); err != nil {
+		t.Fatal(err)
+	}
+	// Past the unknown-kid throttle, so an unknown kid fetches again.
+	offset.Store(int64(jwksRefetchInterval + time.Second))
+
+	missed := make(chan error, 2)
+	go func() {
+		_, err := v.Verify(context.Background(), p, keys.sign(t, githubClaims(), "k9", keys.stranger))
+		missed <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the unknown key ID did not start a fetch")
+	}
+	go func() {
+		_, err := v.Verify(context.Background(), p, keys.sign(t, githubClaims(), "k8", keys.stranger))
+		missed <- err
+	}()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(context.Background(), p, cached)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("cached key during a fetch: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		close(block)
+		t.Fatal("a request with a cached key waited for another request's JWKS fetch")
+	}
+
+	close(block)
+	for range 2 {
+		select {
+		case err := <-missed:
+			if err == nil {
+				t.Fatal("an unknown key ID verified")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a request that missed the cache did not finish")
+		}
+	}
+	if n := fetches.Load(); n != 2 {
+		t.Fatalf("fetches = %d, want 2 (the first load and one shared refetch)", n)
+	}
+}

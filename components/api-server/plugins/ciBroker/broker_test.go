@@ -146,6 +146,8 @@ type fakeStore struct {
 	accounts  map[string]*Account
 	gateways  map[string]string // gateway ID -> Keycloak client ID
 	roles     map[string]bool   // userID|gatewayID
+	// citrustReads counts CITrusts calls.
+	citrustReads atomic.Int32
 }
 
 func (f *fakeStore) ProviderByName(_ context.Context, name string) (*Provider, error) {
@@ -158,6 +160,7 @@ func (f *fakeStore) ProviderByName(_ context.Context, name string) (*Provider, e
 }
 
 func (f *fakeStore) CITrusts(_ context.Context, providerID, gatewayID string) ([]Trust, error) {
+	f.citrustReads.Add(1)
 	var out []Trust
 	for _, t := range f.trusts {
 		if t.GatewayID == "" || (gatewayID != "" && t.GatewayID != gatewayID) {
@@ -517,10 +520,17 @@ func TestEveryDenialLooksTheSame(t *testing.T) {
 		}, reason: reasonForgeIdentityMismatch},
 		{name: "repository_id claim missing", claims: mod(githubClaims, "repository_id", nil), reason: reasonForgeIdentityMismatch},
 		{name: "repository_id claim not decimal", claims: mod(githubClaims, "repository_id", "11a"), reason: reasonForgeIdentityMismatch},
+		{name: "repository_owner_id claim missing", claims: mod(githubClaims, "repository_owner_id", nil), reason: reasonForgeIdentityMismatch},
+		{name: "gitlab namespace_id claim missing", provider: "gitlab", claims: mod(gitlabClaims, "namespace_id", nil), reason: reasonForgeIdentityMismatch},
 		{name: "Repository not Verified", claims: githubClaims, setup: func(h *harness) {
 			pending := &RepositoryRef{ID: "repo-gh", State: "Pending", ForgeRepositoryID: "111", ForgeOwnerID: "222"}
 			h.store.trusts[0].Registered = pending
 			h.store.accounts["ci-bot"].Repository = pending
+		}, reason: reasonRepositoryNotVerified},
+		{name: "Repository Unverified", claims: githubClaims, setup: func(h *harness) {
+			unverified := &RepositoryRef{ID: "repo-gh", State: "Unverified", ForgeRepositoryID: "111", ForgeOwnerID: "222"}
+			h.store.trusts[0].Registered = unverified
+			h.store.accounts["ci-bot"].Repository = unverified
 		}, reason: reasonRepositoryNotVerified},
 		{name: "no registered Repository", claims: githubClaims, setup: func(h *harness) {
 			h.store.trusts[0].Registered = nil
@@ -610,6 +620,41 @@ func TestEveryDenialLooksTheSame(t *testing.T) {
 				t.Fatal("the CI token appears in the log")
 			}
 		})
+	}
+}
+
+// PLAT-CITR-17 step 3, PLAT-CITR-17.04, PLAT-CITR-18: with no
+// service_account, a management or telemetry audience is refused before the
+// broker reads any CITrust, whether or not a trust would match, so that a
+// caller cannot make it scan every trust of a provider.
+func TestCITrustPathRefusesNonGatewayAudienceBeforeReadingTrusts(t *testing.T) {
+	for _, audience := range []string{AudienceManagement, AudienceTelemetry} {
+		for name, claims := range map[string]func() jwt.MapClaims{
+			"matching subject": githubClaims,
+			"no matching subject": func() jwt.MapClaims {
+				c := githubClaims()
+				c["repository"] = "other/repo"
+				c["sub"] = "repo:other/repo:environment:prod"
+				return c
+			},
+		} {
+			t.Run(audience+"/"+name, func(t *testing.T) {
+				h := newHarness(t)
+				rec := h.post(reqBody("github-actions", h.token(claims()), audience, ""))
+				if rec.Code != http.StatusForbidden || rec.Body.String() != rejectedBody {
+					t.Fatalf("status = %d, body %q; want 403 %q", rec.Code, rec.Body, rejectedBody)
+				}
+				if n := h.store.citrustReads.Load(); n != 0 {
+					t.Fatalf("CITrusts reads = %d, want 0", n)
+				}
+				if f := h.lastFact(); f.Outcome != outcomeDenied || f.Path != pathCITrust || f.Reason != reasonAudienceNotAllowed {
+					t.Fatalf("fact = %+v, want denied/citrust/%s", f, reasonAudienceNotAllowed)
+				}
+				if len(h.keycloak.forms) != 0 || len(h.k8s.calls) != 0 {
+					t.Fatal("a refused audience called Keycloak or Kubernetes")
+				}
+			})
+		}
 	}
 }
 
@@ -904,6 +949,8 @@ func TestAccountPathDisabled(t *testing.T) {
 }
 
 // PLAT-CITR-17: invalid bodies are 400 ci_token_request_invalid, path none.
+// Keys match exactly and at most once; encoding/json alone would accept
+// another case and a repeated key.
 func TestInvalidRequests(t *testing.T) {
 	big := strings.Repeat("a", maxSubjectTokenBytes+1)
 	long := strings.Repeat("a", maxNameBytes+1)
@@ -923,6 +970,14 @@ func TestInvalidRequests(t *testing.T) {
 		"provider too long": `{"provider":"` + long + `","subject_token":"t","audience":"gw-1"}`,
 		"audience too long": `{"provider":"github-actions","subject_token":"t","audience":"` + long + `"}`,
 		"account too long":  `{"provider":"github-actions","subject_token":"t","audience":"gw-1","service_account":"` + long + `"}`,
+		"upper-case keys":   `{"PROVIDER":"github-actions","Subject_Token":"t","Audience":"gw-1"}`,
+		"one key not exact": `{"provider":"github-actions","subject_token":"t","Audience":"gw-1"}`,
+		"duplicate key":     `{"provider":"github-actions","subject_token":"t","audience":"gw-1","audience":"gw-2"}`,
+		"duplicate by case": `{"provider":"github-actions","subject_token":"t","audience":"gw-1","AUDIENCE":"gw-2"}`,
+		"null account":      `{"provider":"github-actions","subject_token":"t","audience":"gw-1","service_account":null}`,
+		"null provider":     `{"provider":null,"subject_token":"t","audience":"gw-1"}`,
+		"object value":      `{"provider":"github-actions","subject_token":{},"audience":"gw-1"}`,
+		"unclosed object":   `{"provider":"github-actions","subject_token":"t","audience":"gw-1"`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)

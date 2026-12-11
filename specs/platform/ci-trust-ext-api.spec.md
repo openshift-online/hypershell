@@ -959,7 +959,10 @@ The `reason` SHALL be one of these values:
 | `unavailable` | `broker_disabled` (every request, PLAT-CITR-19), `account_path_disabled` (a request that names an account while `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is unset, PLAT-CITR-19), `account_rights_drift` (a request that names an account while the namespace self-check does not pass, PLAT-CITR-25) |
 
 When more than one `denied` reason applies, the fact SHALL carry the first one in the
-order of the table. The fact SHALL NOT carry the CI token, its `jti`, the issued token,
+order of the table, with one exception: on the `citrust` path, an `audience` that is
+not a gateway ID SHALL be refused with `audience_not_allowed` before the broker reads
+any `CITrust` (PLAT-CITR-17 step 3), so that a caller cannot make the broker read
+every trust of a provider. The fact SHALL NOT carry the CI token, its `jti`, the issued token,
 a Kubernetes service-account token, or a client assertion. The internal `reason` SHALL
 NOT be returned to the caller (PLAT-CITR-17).
 

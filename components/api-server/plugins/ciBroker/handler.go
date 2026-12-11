@@ -120,14 +120,18 @@ func writeResult(w http.ResponseWriter, result Result, audience string) {
 	_ = json.NewEncoder(w).Encode(errorBodies[status])
 }
 
-type rawRequest struct {
-	Provider       *string `json:"provider"`
-	SubjectToken   *string `json:"subject_token"`
-	Audience       *string `json:"audience"`
-	ServiceAccount *string `json:"service_account"`
+// requestFields are the body fields of PLAT-CITR-17 with their size limits.
+// Keys match exactly: encoding/json would match them without case.
+var requestFields = map[string]int{
+	"provider":        maxNameBytes,
+	"subject_token":   maxSubjectTokenBytes,
+	"audience":        maxNameBytes,
+	"service_account": maxNameBytes,
 }
 
-// parseRequest accepts only a JSON object with the fields of PLAT-CITR-17.
+// parseRequest accepts only a JSON object with the fields of PLAT-CITR-17:
+// each key exactly as written there and at most once, each value a non-empty
+// string within its limit, and nothing after the object.
 func parseRequest(body io.Reader) (Request, bool) {
 	if body == nil {
 		return Request{}, false
@@ -136,30 +140,48 @@ func parseRequest(body io.Reader) (Request, bool) {
 	if err != nil || len(data) > maxBodyBytes {
 		return Request{}, false
 	}
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return Request{}, false
 	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	var raw rawRequest
-	if err := dec.Decode(&raw); err != nil {
+	values := make(map[string]string, len(requestFields))
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return Request{}, false
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return Request{}, false
+		}
+		limit, known := requestFields[key]
+		if _, dup := values[key]; !known || dup {
+			return Request{}, false
+		}
+		tok, err = dec.Token()
+		if err != nil {
+			return Request{}, false
+		}
+		value, ok := tok.(string)
+		if !ok || value == "" || len(value) > limit {
+			return Request{}, false
+		}
+		values[key] = value
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
 		return Request{}, false
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Request{}, false
 	}
-	if raw.Provider == nil || *raw.Provider == "" || len(*raw.Provider) > maxNameBytes ||
-		raw.SubjectToken == nil || *raw.SubjectToken == "" || len(*raw.SubjectToken) > maxSubjectTokenBytes ||
-		raw.Audience == nil || *raw.Audience == "" || len(*raw.Audience) > maxNameBytes {
-		return Request{}, false
+	req := Request{
+		Provider:       values["provider"],
+		SubjectToken:   values["subject_token"],
+		Audience:       values["audience"],
+		ServiceAccount: values["service_account"],
 	}
-	req := Request{Provider: *raw.Provider, SubjectToken: *raw.SubjectToken, Audience: *raw.Audience}
-	if raw.ServiceAccount != nil {
-		if *raw.ServiceAccount == "" || len(*raw.ServiceAccount) > maxNameBytes {
-			return Request{}, false
-		}
-		req.ServiceAccount = *raw.ServiceAccount
+	if req.Provider == "" || req.SubjectToken == "" || req.Audience == "" {
+		return Request{}, false
 	}
 	return req, true
 }
