@@ -273,20 +273,71 @@ func (c *Client) DeleteGatewayServiceAccountClients(ctx context.Context, gateway
 	return nil
 }
 
+// ErrInconsistentListing reports that the realm users changed while
+// ListRealmUsers read them, so the listing cannot be shown to hold every user
+// that existed for the whole read exactly once (GTW-ACC-09 snapshot
+// consistency). Callers keep their previous snapshot and read again.
+var ErrInconsistentListing = errors.New("realm users changed during the listing")
+
 // ListRealmUsers returns every user in the configured realm as a directory
 // projection (GTW-ACC-09), paging the Keycloak Admin users endpoint. The name is the
 // first+last name when present, else the username.
+//
+// Offset paging is not atomic: a user created or deleted between two page
+// reads shifts later pages, so one listing can skip an existing user or hold
+// another twice. ListRealmUsers therefore reads the count, a full listing, the
+// count, a second full listing, and the count again. It returns the listing only
+// when the three counts agree, each listing holds exactly that many users, no
+// user (by Keycloak subject) appears twice, and both listings hold the same
+// users. Otherwise it returns an error wrapping ErrInconsistentListing.
 func (c *Client) ListRealmUsers(ctx context.Context) ([]RealmUser, error) {
-	const pageSize = 100
-	total, err := c.realmUserCount(ctx)
+	before, err := c.realmUserCount(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("count realm users: %w", err)
 	}
+	first, err := c.listRealmUserPages(ctx, before)
+	if err != nil {
+		return nil, err
+	}
+	between, err := c.realmUserCount(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("recount realm users: %w", err)
+	}
+	second, err := c.listRealmUserPages(ctx, between)
+	if err != nil {
+		return nil, err
+	}
+	after, err := c.realmUserCount(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("recount realm users: %w", err)
+	}
+	if before != between || between != after {
+		return nil, fmt.Errorf("%w: user count went from %d to %d to %d", ErrInconsistentListing, before, between, after)
+	}
+	firstKeys, err := uniqueRealmUserKeys(first, before)
+	if err != nil {
+		return nil, fmt.Errorf("first listing: %w", err)
+	}
+	secondKeys, err := uniqueRealmUserKeys(second, before)
+	if err != nil {
+		return nil, fmt.Errorf("second listing: %w", err)
+	}
+	for key := range firstKeys {
+		if _, found := secondKeys[key]; !found {
+			return nil, fmt.Errorf("%w: the two listings hold different users", ErrInconsistentListing)
+		}
+	}
+	// The second listing is the fresher read of names and email addresses.
+	return second, nil
+}
+
+// listRealmUserPages reads up to total realm users in pages. Each page is
+// capped to the users that remain: over-fetching a federated realm can time
+// out. A short page ends the listing; the caller detects the shortfall.
+func (c *Client) listRealmUserPages(ctx context.Context, total int) ([]RealmUser, error) {
+	const pageSize = 100
 	out := make([]RealmUser, 0, total)
 	for first := 0; first < total; first += pageSize {
-		// Cap pages to the count snapshot: over-fetching a federated realm can
-		// time out. Concurrent deletes can still invalidate this bound; on error
-		// the directory keeps its previous snapshot and retries next cycle.
 		pageMax := pageSize
 		if remaining := total - first; remaining < pageMax {
 			pageMax = remaining
@@ -315,8 +366,34 @@ func (c *Client) ListRealmUsers(ctx context.Context) ([]RealmUser, error) {
 	return out, nil
 }
 
-// realmUserCount returns a snapshot of the configured realm's user count to
-// bound ListRealmUsers' paging. It is not atomic with the subsequent page reads.
+// RealmUserKey identifies a realm user: the Keycloak subject, or the
+// lower-cased username when a representation has no subject.
+func RealmUserKey(u RealmUser) string {
+	if u.Subject != "" {
+		return "sub:" + u.Subject
+	}
+	return "user:" + strings.ToLower(u.Username)
+}
+
+// uniqueRealmUserKeys returns the keys of users, requiring exactly want users
+// and no user twice.
+func uniqueRealmUserKeys(users []RealmUser, want int) (map[string]struct{}, error) {
+	if len(users) != want {
+		return nil, fmt.Errorf("%w: listed %d users, count is %d", ErrInconsistentListing, len(users), want)
+	}
+	keys := make(map[string]struct{}, len(users))
+	for _, u := range users {
+		key := RealmUserKey(u)
+		if _, duplicate := keys[key]; duplicate {
+			return nil, fmt.Errorf("%w: user %q listed twice", ErrInconsistentListing, u.Username)
+		}
+		keys[key] = struct{}{}
+	}
+	return keys, nil
+}
+
+// realmUserCount returns the configured realm's user count. ListRealmUsers
+// reads it around its listings to bound paging and detect realm changes.
 func (c *Client) realmUserCount(ctx context.Context) (int, error) {
 	path := fmt.Sprintf("/admin/realms/%s/users/count", c.realm)
 	response, err := c.doRequest(ctx, http.MethodGet, path, nil)

@@ -6,6 +6,7 @@ package directory
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -26,6 +27,15 @@ const (
 // startup (e.g. the Keycloak realm import has not finished when the control
 // plane comes up). It is a var so tests can shrink it.
 var startupRetryInterval = 10 * time.Second
+
+// refreshAttempts bounds the realm reads of one refresh cycle. A listing that
+// the realm changed under (keycloak.ErrInconsistentListing) is read again
+// after inconsistentRetryDelay, so a short burst of realm changes does not
+// delay a new user by a whole refresh interval (GTW-ACC-09 snapshot
+// consistency). inconsistentRetryDelay is a var so tests can shrink it.
+const refreshAttempts = 3
+
+var inconsistentRetryDelay = 2 * time.Second
 
 // lister is the slice of the Keycloak client the projection depends on.
 type lister interface {
@@ -79,18 +89,40 @@ func (p *Projection) Run(ctx context.Context) error {
 	}
 }
 
-// refreshOnce replaces the snapshot. On error it keeps the previous snapshot so
-// search stays available across transient Keycloak unavailability.
+// refreshOnce replaces the snapshot with a consistent realm listing. A listing
+// the realm changed under is read again, up to refreshAttempts times. When no
+// read succeeds it keeps the previous snapshot so search stays available
+// across transient Keycloak unavailability and realm changes; Run reads the
+// realm again on the next cycle. With no previous snapshot it publishes
+// nothing: the projection stays not yet refreshed and Run keeps the fast
+// startup retry (GTW-ACC-09.04, GTW-ACC-09.05).
 func (p *Projection) refreshOnce(ctx context.Context) {
-	users, err := p.lister.ListRealmUsers(ctx)
-	if err != nil {
-		slog.WarnContext(ctx, "Keycloak directory refresh failed, keeping previous snapshot", "error", err)
+	var err error
+	for attempt := 1; attempt <= refreshAttempts; attempt++ {
+		var users []keycloak.RealmUser
+		users, err = p.lister.ListRealmUsers(ctx)
+		if err == nil {
+			p.mu.Lock()
+			p.users = users
+			p.mu.Unlock()
+			slog.InfoContext(ctx, "Keycloak directory refreshed", "count", len(users), "attempt", attempt)
+			return
+		}
+		if !errors.Is(err, keycloak.ErrInconsistentListing) || attempt == refreshAttempts {
+			break
+		}
+		slog.InfoContext(ctx, "Keycloak realm changed during the directory refresh, reading it again", "attempt", attempt, "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(inconsistentRetryDelay):
+		}
+	}
+	if p.snapshot() == nil {
+		slog.WarnContext(ctx, "Keycloak directory refresh failed, no snapshot published yet", "error", err)
 		return
 	}
-	p.mu.Lock()
-	p.users = users
-	p.mu.Unlock()
-	slog.InfoContext(ctx, "Keycloak directory refreshed", "count", len(users))
+	slog.WarnContext(ctx, "Keycloak directory refresh failed, keeping previous snapshot", "error", err)
 }
 
 func (p *Projection) snapshot() []keycloak.RealmUser {
@@ -100,7 +132,8 @@ func (p *Projection) snapshot() []keycloak.RealmUser {
 }
 
 // Search returns realm users whose username or name contains query (case-
-// insensitive substring), capped at limit.
+// insensitive substring), capped at limit. It returns each realm user at most
+// once (GTW-ACC-09), keyed by Keycloak subject.
 // ponytail: O(n) scan over the snapshot; fine for realm sizes served from memory.
 func (p *Projection) Search(query string, limit int) []keycloak.RealmUser {
 	if limit <= 0 || limit > defaultSearchLimit {
@@ -108,8 +141,14 @@ func (p *Projection) Search(query string, limit int) []keycloak.RealmUser {
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
 	out := make([]keycloak.RealmUser, 0, limit)
+	seen := make(map[string]struct{}, limit)
 	for _, u := range p.snapshot() {
 		if q == "" || strings.Contains(strings.ToLower(u.Username), q) || strings.Contains(strings.ToLower(u.Name), q) {
+			key := keycloak.RealmUserKey(u)
+			if _, duplicate := seen[key]; duplicate {
+				continue
+			}
+			seen[key] = struct{}{}
 			out = append(out, u)
 			if len(out) >= limit {
 				break

@@ -2,6 +2,7 @@ package keycloak
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1111,5 +1112,182 @@ func TestListRealmUsers_PagesAndMapsNames(t *testing.T) {
 	}
 	if users[1].Name != "dale" { // no first/last -> fall back to username
 		t.Errorf("user[1].Name = %q, want fallback to username dale", users[1].Name)
+	}
+}
+
+// changingRealm is a fake Keycloak users endpoint whose realm can change
+// between the reads of one ListRealmUsers call (GTW-ACC-09 snapshot
+// consistency). onRequest runs before each count or page request is served,
+// with the 1-based request number, and may mutate users.
+type changingRealm struct {
+	mu        sync.Mutex
+	users     []keycloakUser
+	requests  int
+	onRequest func(n int, users []keycloakUser) []keycloakUser
+}
+
+func (r *changingRealm) server(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc(fmt.Sprintf("/realms/%s/protocol/openid-connect/token", testRealm), func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "t", "expires_in": 300})
+	})
+	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users/count", testRealm), func(w http.ResponseWriter, _ *http.Request) {
+		users := r.next()
+		_, _ = fmt.Fprintf(w, "%d", len(users))
+	})
+	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users", testRealm), func(w http.ResponseWriter, req *http.Request) {
+		users := r.next()
+		first, _ := strconv.Atoi(req.URL.Query().Get("first"))
+		pageMax, _ := strconv.Atoi(req.URL.Query().Get("max"))
+		if first > len(users) {
+			first = len(users)
+		}
+		end := first + pageMax
+		if end > len(users) {
+			end = len(users)
+		}
+		_ = json.NewEncoder(w).Encode(users[first:end])
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// next applies onRequest for the next request and returns the realm users to serve.
+func (r *changingRealm) next() []keycloakUser {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.requests++
+	if r.onRequest != nil {
+		r.users = r.onRequest(r.requests, r.users)
+	}
+	return append([]keycloakUser(nil), r.users...)
+}
+
+func numberedRealmUsers(n int) []keycloakUser {
+	users := make([]keycloakUser, n)
+	for i := range users {
+		users[i] = keycloakUser{ID: fmt.Sprintf("sub-%03d", i), Username: fmt.Sprintf("user%03d", i)}
+	}
+	return users
+}
+
+// TestListRealmUsers_RealmChangeBetweenPagesIsInconsistent covers
+// GTW-ACC-09.03: a user deleted before the read offset between two page reads
+// shifts the later page, so offset paging alone would skip an existing user.
+// The count changes too, and the listing is reported inconsistent rather than
+// published without that user.
+func TestListRealmUsers_RealmChangeBetweenPagesIsInconsistent(t *testing.T) {
+	realm := &changingRealm{
+		users: numberedRealmUsers(150),
+		onRequest: func(n int, users []keycloakUser) []keycloakUser {
+			if n == 3 { // after count (1) and page 1 (2), before page 2
+				return users[1:]
+			}
+			return users
+		},
+	}
+	got, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if !errors.Is(err, ErrInconsistentListing) {
+		t.Fatalf("ListRealmUsers error = %v, want ErrInconsistentListing", err)
+	}
+	if got != nil {
+		t.Fatalf("ListRealmUsers returned %d users with an inconsistent listing, want nil", len(got))
+	}
+}
+
+// TestListRealmUsers_CreateAndDeleteWithSameCountIsInconsistent covers the
+// case counts alone cannot detect: one user is deleted before the read offset
+// and another created after it, so the count is unchanged but the first
+// listing skips an existing user. The second listing differs and the listing
+// is reported inconsistent.
+func TestListRealmUsers_CreateAndDeleteWithSameCountIsInconsistent(t *testing.T) {
+	realm := &changingRealm{
+		users: numberedRealmUsers(150),
+		onRequest: func(n int, users []keycloakUser) []keycloakUser {
+			if n == 3 {
+				next := append([]keycloakUser(nil), users[1:]...)
+				return append(next, keycloakUser{ID: "sub-zz", Username: "zz-new"})
+			}
+			return users
+		},
+	}
+	_, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if !errors.Is(err, ErrInconsistentListing) {
+		t.Fatalf("ListRealmUsers error = %v, want ErrInconsistentListing", err)
+	}
+}
+
+// TestListRealmUsers_DuplicateUserIsInconsistent covers a listing that would
+// hold a user twice: a user created before the read offset between page reads
+// pushes the last user of page 1 onto page 2.
+func TestListRealmUsers_DuplicateUserIsInconsistent(t *testing.T) {
+	realm := &changingRealm{
+		users: numberedRealmUsers(150),
+		onRequest: func(n int, users []keycloakUser) []keycloakUser {
+			switch n {
+			case 3: // a user sorted first appears, and an unrelated one later goes away
+				return append([]keycloakUser{{ID: "sub-aa", Username: "aa-new"}}, users[:len(users)-1]...)
+			}
+			return users
+		},
+	}
+	_, err := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if !errors.Is(err, ErrInconsistentListing) {
+		t.Fatalf("ListRealmUsers error = %v, want ErrInconsistentListing", err)
+	}
+	if !strings.Contains(err.Error(), "listed twice") {
+		t.Fatalf("ListRealmUsers error = %v, want the duplicate named", err)
+	}
+}
+
+// TestListRealmUsers_ShortListingIsInconsistent covers a listing that holds
+// fewer users than the count: a page ends early.
+func TestListRealmUsers_ShortListingIsInconsistent(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc(fmt.Sprintf("/realms/%s/protocol/openid-connect/token", testRealm), func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "t", "expires_in": 300})
+	})
+	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users/count", testRealm), func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("3"))
+	})
+	mux.HandleFunc(fmt.Sprintf("/admin/realms/%s/users", testRealm), func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]keycloakUser{{ID: "sub-dana", Username: "dana"}, {ID: "sub-dale", Username: "dale"}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	_, err := NewClient(srv.URL, testRealm, testAdminClientID, testAdminSecret).ListRealmUsers(t.Context())
+	if !errors.Is(err, ErrInconsistentListing) {
+		t.Fatalf("ListRealmUsers error = %v, want ErrInconsistentListing", err)
+	}
+}
+
+// TestListRealmUsers_ChangeBeforeTheReadsIsConsistent covers GTW-ACC-09.03 on
+// the success path: a realm change that completes before the refresh reads
+// the realm, or after it, does not make the listing inconsistent, and every
+// user is listed exactly once.
+func TestListRealmUsers_ChangeBeforeTheReadsIsConsistent(t *testing.T) {
+	realm := &changingRealm{users: numberedRealmUsers(250)}
+	client := NewClient(realm.server(t).URL, testRealm, testAdminClientID, testAdminSecret)
+	if _, err := client.ListRealmUsers(t.Context()); err != nil {
+		t.Fatalf("first ListRealmUsers: %v", err)
+	}
+	realm.mu.Lock()
+	realm.users = append(realm.users[5:], keycloakUser{ID: "sub-zz", Username: "zz-new"})
+	realm.mu.Unlock()
+	got, err := client.ListRealmUsers(t.Context())
+	if err != nil {
+		t.Fatalf("second ListRealmUsers: %v", err)
+	}
+	if len(got) != 246 {
+		t.Fatalf("got %d users, want 246", len(got))
+	}
+	seen := map[string]bool{}
+	for _, u := range got {
+		if seen[u.Subject] {
+			t.Fatalf("user %s listed twice", u.Username)
+		}
+		seen[u.Subject] = true
 	}
 }

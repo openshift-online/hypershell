@@ -506,6 +506,8 @@ Each candidate SHALL expose `username`, `name`, and `email`, and SHALL be usable
 
 **Snapshot consistency.** The realm can change while a refresh reads it: users are created and deleted, and clients with service-account users are created and deleted. A refresh SHALL publish a new snapshot only when that snapshot holds every realm user that existed for the whole refresh, each exactly once (identified by Keycloak subject). When the control plane cannot show this for a refresh (for example, the realm user count or the listed users changed between the reads of one refresh), it SHALL keep the previous snapshot and read the realm again no later than the next refresh cycle. A change to other realm users or clients SHALL NOT remove an existing user from the directory or list that user twice. A search SHALL return each realm user at most once.
 
+**First refresh.** When the first refresh after the control plane starts cannot publish a snapshot (Keycloak is unavailable, or the listing is inconsistent as above), the control plane SHALL publish nothing: the projection SHALL stay in its not-yet-refreshed state, and the control plane SHALL read the realm again on the next startup retry cycle. It SHALL NOT publish a partial or empty listing in its place. While the projection is not yet refreshed, the directory search and the owner directory search (`platform-service-accounts.spec.md`, PLAT-PSA-21) return no candidates; a consumer that waits for a person polls until the person appears. (Source: established behavior of `refreshOnce` and `Run` in `components/control-plane/internal/directory/directory.go` and the "directory not available" case of PLAT-PSA-21, recorded by the issue #1379 spec review.)
+
 Authorization SHALL follow GTW-ACC-08 (owner or admin on the gateway, or `platform:admin`).
 
 #### Scenario: GTW-ACC-09.01 -- Directory search returns realm users from the projection
@@ -536,6 +538,14 @@ Authorization SHALL follow GTW-ACC-08 (owner or admin on the gateway, or `platfo
 - WHEN a refresh cannot show that its listing holds every realm user that existed for the whole refresh, each exactly once
 - THEN the control plane SHALL keep the previous snapshot
 - AND it SHALL read the realm again no later than the next refresh cycle
+
+#### Scenario: GTW-ACC-09.05 -- First refresh with no previous snapshot publishes nothing
+
+- GIVEN the control plane has just started and holds no directory snapshot
+- WHEN its first refresh fails or cannot show a consistent listing of the realm users
+- THEN the control plane SHALL publish no snapshot and the projection SHALL stay not yet refreshed
+- AND it SHALL read the realm again on the next startup retry cycle
+- AND once a refresh succeeds, a directory search SHALL return the realm users from that snapshot
 
 ---
 
@@ -688,7 +698,7 @@ The access-list tests SHALL cover a renamed PlatformServiceAccount (current `nam
 
 The access-list tests SHALL cover the gateway-scoped `workspaces` array, including all attached workspaces for a `user` row and the empty array used for owner and admin rows. The grant tests SHALL cover the `skip_default_workspace_bootstrap` payload and its role-dependent behavior.
 
-The control plane SHALL include tests covering the `gateway:owner` and `gateway:admin` bridge mappings and reconcile-to-union on create, update, and delete (including demotion stripping `openshell-admin` while retaining `openshell-user`), and the periodic directory-projection refresh, including a realm user created or deleted between the reads of one refresh, a listing that would hold a user twice, and the previous snapshot kept after an inconsistent read (GTW-ACC-09.03, GTW-ACC-09.04). The control-plane tests SHALL additionally cover the confirmed-revocation guard (GTW-ACC-15): a delete event whose first `ListRoleBindings` returns empty but whose confirming read returns a surviving binding asserts no `RemoveClientRole` for the still-backed role(s) and a requeue; a delete event whose reads are consistently empty asserts both client roles are revoked; a demotion with a surviving viewer binding asserts `openshell-admin` removed and `openshell-user` kept with no extra confirmation; and a confirming read that errors asserts a retryable error with no revoke.
+The control plane SHALL include tests covering the `gateway:owner` and `gateway:admin` bridge mappings and reconcile-to-union on create, update, and delete (including demotion stripping `openshell-admin` while retaining `openshell-user`), and the periodic directory-projection refresh, including a realm user created or deleted between the reads of one refresh, a listing that would hold a user twice, the previous snapshot kept after an inconsistent read, and a first refresh that publishes nothing and reads the realm again (GTW-ACC-09.03, GTW-ACC-09.04, GTW-ACC-09.05). The control-plane tests SHALL additionally cover the confirmed-revocation guard (GTW-ACC-15): a delete event whose first `ListRoleBindings` returns empty but whose confirming read returns a surviving binding asserts no `RemoveClientRole` for the still-backed role(s) and a requeue; a delete event whose reads are consistently empty asserts both client roles are revoked; a demotion with a surviving viewer binding asserts `openshell-admin` removed and `openshell-user` kept with no extra confirmation; and a confirming read that errors asserts a retryable error with no revoke.
 
 The `hsctl` CLI SHALL include tests covering the access commands (GTW-ACC-13), including a last-owner-protection failure surfacing as a non-zero exit.
 

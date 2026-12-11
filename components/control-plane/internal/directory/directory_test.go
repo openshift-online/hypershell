@@ -3,6 +3,8 @@ package directory
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -100,5 +102,164 @@ func TestRefresh_KeepsPreviousSnapshotOnError(t *testing.T) {
 	p.refreshOnce(context.Background())
 	if _, ok := p.Resolve("dana"); !ok {
 		t.Fatal("a failed refresh must keep the previous snapshot")
+	}
+}
+
+// listResult is one scripted ListRealmUsers outcome.
+type listResult struct {
+	users []keycloak.RealmUser
+	err   error
+}
+
+// scriptedLister returns its results in order, then repeats the last one.
+type scriptedLister struct {
+	mu      sync.Mutex
+	results []listResult
+	calls   int
+}
+
+func (l *scriptedLister) ListRealmUsers(context.Context) ([]keycloak.RealmUser, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	result := l.results[min(l.calls, len(l.results)-1)]
+	l.calls++
+	return result.users, result.err
+}
+
+func (l *scriptedLister) callCount() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.calls
+}
+
+var errChanged = fmt.Errorf("%w: user count went from 3 to 4 to 4", keycloak.ErrInconsistentListing)
+
+func noRetryDelay(t *testing.T) {
+	t.Helper()
+	old := inconsistentRetryDelay
+	inconsistentRetryDelay = 0
+	t.Cleanup(func() { inconsistentRetryDelay = old })
+}
+
+func searchUsernames(p *Projection, query string) []string {
+	var names []string
+	for _, u := range p.Search(query, 50) {
+		names = append(names, u.Username)
+	}
+	return names
+}
+
+var danaAndDale = []keycloak.RealmUser{
+	{Username: "dana", Name: "Dana Scully", Subject: "sub-dana"},
+	{Username: "dale", Name: "Dale Cooper", Subject: "sub-dale"},
+}
+
+// GTW-ACC-09.03: a realm change during a refresh makes that read inconsistent;
+// the refresh reads again in the same cycle and the projection still holds
+// dana and dale, each exactly once.
+func TestRefresh_RealmChangeDuringRefreshKeepsExistingUsers(t *testing.T) {
+	noRetryDelay(t)
+	withService := append(append([]keycloak.RealmUser(nil), danaAndDale...), keycloak.RealmUser{Username: "service-account-ci", Subject: "sub-ci"})
+	lister := &scriptedLister{results: []listResult{{users: danaAndDale}, {err: errChanged}, {users: withService}}}
+	p := NewProjection(lister, 0)
+	p.refreshOnce(context.Background())
+	p.refreshOnce(context.Background())
+
+	if got := lister.callCount(); got != 3 {
+		t.Fatalf("ListRealmUsers calls = %d, want 3 (one read, then an inconsistent read retried in the same cycle)", got)
+	}
+	if got := searchUsernames(p, "dana"); len(got) != 1 || got[0] != "dana" {
+		t.Fatalf("Search(dana) = %v, want exactly [dana]", got)
+	}
+	if got := searchUsernames(p, "dale"); len(got) != 1 {
+		t.Fatalf("Search(dale) = %v, want exactly [dale]", got)
+	}
+	if _, ok := p.Resolve("service-account-ci"); !ok {
+		t.Fatal("the consistent re-read in the same cycle was not published")
+	}
+}
+
+// GTW-ACC-09.04: when every read of a cycle is inconsistent, the previous
+// snapshot is kept, the reads are bounded, and the next cycle reads again.
+func TestRefresh_InconsistentReadsKeepPreviousSnapshot(t *testing.T) {
+	noRetryDelay(t)
+	lister := &scriptedLister{results: []listResult{{users: danaAndDale}, {err: errChanged}, {err: errChanged}, {err: errChanged}, {users: danaAndDale[:1]}}}
+	p := NewProjection(lister, 0)
+	p.refreshOnce(context.Background())
+	p.refreshOnce(context.Background())
+
+	if got := lister.callCount(); got != 1+refreshAttempts {
+		t.Fatalf("ListRealmUsers calls = %d, want %d (bounded retries in one cycle)", got, 1+refreshAttempts)
+	}
+	if got := searchUsernames(p, "da"); len(got) != 2 {
+		t.Fatalf("Search(da) after inconsistent reads = %v, want the previous snapshot [dana dale]", got)
+	}
+
+	p.refreshOnce(context.Background())
+	if _, ok := p.Resolve("dale"); ok {
+		t.Fatal("the next cycle did not read the realm again and publish the consistent listing")
+	}
+}
+
+// Errors other than an inconsistent listing (Keycloak unavailable) are not
+// retried within the cycle; the previous snapshot is kept.
+func TestRefresh_UnavailableIsNotRetriedInCycle(t *testing.T) {
+	noRetryDelay(t)
+	lister := &scriptedLister{results: []listResult{{users: danaAndDale}, {err: errors.New("keycloak down")}}}
+	p := NewProjection(lister, 0)
+	p.refreshOnce(context.Background())
+	p.refreshOnce(context.Background())
+	if got := lister.callCount(); got != 2 {
+		t.Fatalf("ListRealmUsers calls = %d, want 2", got)
+	}
+	if _, ok := p.Resolve("dana"); !ok {
+		t.Fatal("a failed refresh must keep the previous snapshot")
+	}
+}
+
+// GTW-ACC-09.05: a first refresh that cannot publish a consistent listing
+// publishes nothing, and Run reads the realm again on the startup retry cycle.
+func TestRun_FirstRefreshInconsistentPublishesNothing(t *testing.T) {
+	noRetryDelay(t)
+	lister := &scriptedLister{results: []listResult{{err: errChanged}, {err: errChanged}, {err: errChanged}, {users: danaAndDale}}}
+	p := NewProjection(lister, time.Hour)
+	p.refreshOnce(context.Background())
+	if p.snapshot() != nil {
+		t.Fatalf("first inconsistent refresh published %v, want no snapshot", p.snapshot())
+	}
+	if got := searchUsernames(p, ""); len(got) != 0 {
+		t.Fatalf("Search before the first published snapshot = %v, want none", got)
+	}
+
+	old := startupRetryInterval
+	startupRetryInterval = time.Millisecond
+	defer func() { startupRetryInterval = old }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = p.Run(ctx) }()
+	deadline := time.After(2 * time.Second)
+	for {
+		if _, ok := p.Resolve("dana"); ok {
+			return
+		}
+		select {
+		case <-deadline:
+			t.Fatal("Run did not read the realm again after a first refresh that published nothing")
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
+// GTW-ACC-09: a search returns each realm user at most once, even if a
+// snapshot held a user twice.
+func TestSearch_ReturnsEachUserAtMostOnce(t *testing.T) {
+	p := NewProjection(fakeLister{users: []keycloak.RealmUser{
+		{Username: "dana", Subject: "sub-dana"},
+		{Username: "dana", Subject: "sub-dana"},
+		{Username: "dale", Subject: "sub-dale"},
+	}}, 0)
+	p.refreshOnce(context.Background())
+	if got := searchUsernames(p, "dana"); len(got) != 1 {
+		t.Fatalf("Search(dana) = %v, want one candidate", got)
 	}
 }
