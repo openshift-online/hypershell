@@ -332,7 +332,7 @@ stage_api_server_db_ca() {
     return 1
   fi
   oc_cli patch secret hypershell-db-app -n "${ns}" --type=merge \
-    -p "{\"data\":{\"db.rootcert\":\"${ca_b64}\"}}" >/dev/null
+    -p "{\"data\":{\"db.rootcert\":\"${ca_b64}\"}}" >/dev/null || return 1
   success "hypershell-db-app carries the PostgreSQL CA (db.rootcert)"
 }
 
