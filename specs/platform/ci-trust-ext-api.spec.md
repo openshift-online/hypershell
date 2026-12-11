@@ -1366,26 +1366,33 @@ PlatformServiceAccount path. They SHALL also cover:
 The control-plane tests SHALL cover each condition of PLAT-CITR-21 in both
 authorization modes, and the broker-only exchange fact and gauge.
 
-**Keycloak integration test.** An API server integration test SHALL run the broker
-against a real Keycloak that the test starts with testcontainers-go. The realm's
-`kubernetes` identity provider SHALL trust a test service-account issuer whose tokens
-the test's TokenRequest double signs, and the CI token SHALL come from a test CI issuer
-with its own JWKS. The test SHALL show:
+**Keycloak integration test.** A Kind-backed integration test SHALL run the broker
+end to end against the Kind Keycloak and the Kind API server, like the
+PlatformServiceAccount identity test of `platform-service-accounts.spec.md`
+PLAT-PSA-29.03 (`scripts/kind/psa-identity-it.sh`). `scripts/kind/ci-broker-it.sh`
+(`make kind-ci-broker-it`) prepares it and runs it. The Kind API server SHALL run with
+the PlatformServiceAccount path on: the account namespace of PLAT-CITR-19, the Role of
+PLAT-CITR-25 in it, and a projected token file. The realm's `kubernetes` identity
+provider SHALL trust the Kind service-account issuer, and the CI token SHALL come from
+a test CI issuer whose JWKS the test publishes with a key that it holds. The test SHALL
+show:
 
 - two imported accounts whose federated credentials use the same `CIProvider`, and so
-  the same identity provider alias, each authenticate as their own client with a token
-  of their own ServiceAccount, with no multiple-match failure, while the federation
-  client authenticates with the API server's token at the same time;
-- the token of one account's ServiceAccount does not authenticate as the other
-  account's client; and
+  the same identity provider alias, each get a broker token whose `azp` is their own
+  client ID and whose `sub` is their own service-account user, with no multiple-match
+  failure;
 - a CI token whose `repository` claim matches a federated credential, and whose
   `repository_id` or `repository_owner_id` differs from the recorded forge identity,
-  gets `403 ci_token_rejected` and causes no Keycloak request.
+  gets `403 ci_token_rejected`;
+- a replayed CI token gets `403 ci_token_rejected`; and
+- every `expires_in` that the broker returns is 180 or less.
 
 A fake Keycloak is not enough for this test, because Keycloak's lookup of the client
-by issuer and subject is the behavior under test. The test SHALL run in the API server
-CI job on every pull request that changes the API server, and its failure SHALL block
-the merge.
+by issuer and subject is the behavior under test. The test SHALL fail, not skip, when
+`HYPERSHELL_REQUIRE_CI_BROKER_IT` is `1`, and the script sets it. `make e2e` SHALL run
+the script when `E2E_INFRA_DRIVER` is `kind`, so the test runs in the Kind job of the
+E2E workflow, and its failure SHALL fail that job. PLAT-PSA-29.03 shows that the token
+of one account's ServiceAccount does not authenticate as another account's client.
 
 The CI e2e suite SHALL show, against a real Keycloak, that a token from a repository
 without a matching trust gets `403` and creates no Keycloak user, and that a direct
@@ -1401,11 +1408,13 @@ the federation client is confidential (PLAT-CITR-20).
 
 #### Scenario: PLAT-CITR-23.02 -- Two accounts under one identity provider alias
 
-- GIVEN a real Keycloak with the imported accounts `acct-a` and `acct-b`, both with federated credentials for the `CIProvider` `github-actions`
-- WHEN the broker obtains a federated token for `acct-a` and for `acct-b`
-- THEN each token SHALL carry the subject of its own account
+- GIVEN the Kind Keycloak and the Kind API server, with the imported accounts `acct-a` and `acct-b`, both with federated credentials for one `CIProvider`
+- WHEN the broker exchanges a CI token for `acct-a` and another CI token for `acct-b`
+- THEN each returned token SHALL have the `azp` of its own account's client and the `sub` of its own account's service-account user
+- AND each `expires_in` SHALL be 180 or less
 - AND Keycloak SHALL report no multiple-match failure
-- AND a client assertion of the ServiceAccount of `acct-a` SHALL NOT authenticate as the client of `acct-b`
+- AND a CI token that matches the credential of `acct-a` but has another `repository_id` or `repository_owner_id` SHALL get `403 ci_token_rejected`
+- AND a CI token that the broker already accepted SHALL get `403 ci_token_rejected`
 
 ---
 

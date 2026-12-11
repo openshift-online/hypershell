@@ -669,7 +669,7 @@ func TestAssertionReReadPerRequest(t *testing.T) {
 	}
 }
 
-// PLAT-PSA-25, PLAT-PSA-25.01, PLAT-PSA-25.03, PLAT-PSA-25.06, PLAT-CITR-23:
+// PLAT-PSA-25, PLAT-PSA-25.01, PLAT-PSA-25.03, PLAT-PSA-25.06, PLAT-PSA-25.10, PLAT-CITR-23:
 // the exact TokenRequest and client_credentials form for each audience.
 func TestServiceAccountSuccess(t *testing.T) {
 	telemetryToken := accessToken(fmt.Sprintf(`{"aud":"hypershell-sdlc-telemetry","iat":%d,"exp":%d}`, testNow.Unix(), testNow.Unix()+180))
@@ -711,7 +711,6 @@ func TestServiceAccountSuccess(t *testing.T) {
 			}
 			wantForm := url.Values{
 				"grant_type":            {"client_credentials"},
-				"client_id":             {testAccountKC},
 				"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
 				"client_assertion":      {saTokenValue},
 				"scope":                 {c.scope},

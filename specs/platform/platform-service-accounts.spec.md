@@ -958,7 +958,7 @@ Every federated token for one account SHALL carry the account's subject, whateve
 **How the API server obtains a federated token.** After every condition holds, the broker SHALL:
 
 1. Request a token for the account ServiceAccount with the Kubernetes TokenRequest API: `POST /api/v1/namespaces/<HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE>/serviceaccounts/hs-psa-<lowercase account ID>/token`, with the realm issuer as the only audience, `expirationSeconds` `600`, and no bound object. It SHALL use the API server's own in-cluster credentials (`ci-trust-ext-api.spec.md`, PLAT-CITR-19, "Kubernetes access").
-2. Request a Client Credentials token at the Keycloak token endpoint with `grant_type` `client_credentials`, `client_id` (the account's `keycloak_client_id`), `client_assertion_type` `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, `client_assertion` (the token of step 1), and the client scope of the table above as the only value of `scope`.
+2. Request a Client Credentials token at the Keycloak token endpoint with `grant_type` `client_credentials`, `client_assertion_type` `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, `client_assertion` (the token of step 1), and the client scope of the table above as the only value of `scope`. The request SHALL NOT carry a `client_id` form field. Keycloak selects the account's client from the assertion issuer and `sub`. Keycloak 26.6 and later refuse a request whose `client_id` differs from the assertion `sub` (`outside-prober.spec.md`, OBS-PRB-06), and the `sub` of the account ServiceAccount token is not the client ID. The broker relies on the Keycloak configuration below, where only the account's client trusts that `sub`.
 
 The broker SHALL make both requests only after it has recorded the CI token as accepted (PLAT-CITR-24). It SHALL request a new ServiceAccount token for each federated token, and SHALL discard it when the Keycloak request ends. The ServiceAccount token and the federated token SHALL follow the handling rules of PLAT-PSA-03: they SHALL NOT be returned by any API except the federated token as the broker's response, and they SHALL NOT enter the PostgreSQL record, an event, a log, a metric label, or a trace attribute. The API server SHALL NOT hold the Keycloak administrator credential for this purpose, and no client secret SHALL exist for an imported account.
 
@@ -1037,7 +1037,8 @@ The broker SHALL make both requests only after it has recorded the CI token as a
 - GIVEN `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` is `hypershell-psa`, and the imported account with ID `35GtY7Example` is ready
 - WHEN a matching CI run requests a token for it with `audience` `hypershell-api`
 - THEN the broker SHALL request a token for the ServiceAccount `hs-psa-35gty7example` in `hypershell-psa`, with the realm issuer as its audience and `expirationSeconds` `600`
-- AND it SHALL send that token as the `client_assertion` of a Client Credentials grant for `hs-psa-35GtY7Example` with `scope` `hypershell-api-access`
+- AND it SHALL send that token as the `client_assertion` of a Client Credentials grant with `scope` `hypershell-api-access` and no `client_id` form field
+- AND the token that Keycloak returns SHALL have `azp` `hs-psa-35GtY7Example`
 - AND neither token SHALL appear in a log line
 
 ### Requirement: PLAT-PSA-26 -- Declarative Manifest
@@ -1356,7 +1357,7 @@ For each imported account, the control plane SHALL keep two objects:
 - the **account ServiceAccount**: one Kubernetes ServiceAccount on the hub cluster, in a namespace that only holds account ServiceAccounts; and
 - the account's **service-account client** in Keycloak (PLAT-PSA-01). Its federated client authentication trusts only the account ServiceAccount.
 
-Keycloak selects the client of a federated client assertion only by the identity provider and the assertion `sub`. It ignores `client_id`, and it refuses the assertion when two enabled clients match. Thus each imported account SHALL have its own ServiceAccount, and no two clients SHALL trust the same subject. The CI token broker authenticates as the client of an account with a short-lived token of that account's ServiceAccount (PLAT-PSA-25). No secret exists for this path.
+Keycloak selects the client of a federated client assertion only by the identity provider and the assertion `sub`. It refuses the assertion when two enabled clients match, and Keycloak 26.6 and later also refuse a request whose `client_id` differs from the assertion `sub`, so a federated grant sends no `client_id` (PLAT-PSA-25, OBS-PRB-06). Thus each imported account SHALL have its own ServiceAccount, and no two clients SHALL trust the same subject. The CI token broker authenticates as the client of an account with a short-lived token of that account's ServiceAccount (PLAT-PSA-25). No secret exists for this path.
 
 The control plane SHALL converge both objects from any starting state, and SHALL report the result as the account's `IdentityReady` condition.
 

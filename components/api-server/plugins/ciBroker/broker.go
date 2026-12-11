@@ -596,9 +596,12 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 	if err != nil {
 		return b.release(ctx, accepted, fail(fact, outcomeFailed, reasonSATokenError, err))
 	}
+	// PLAT-PSA-25: Keycloak selects the account client from the assertion
+	// issuer and subject. The form carries no client_id: Keycloak 26.6 and
+	// later refuse a client_id that differs from the assertion sub
+	// (OBS-PRB-06), and the ServiceAccount subject is not the client ID.
 	token, err := b.Keycloak.Token(ctx, url.Values{
 		"grant_type":            {grantClientCredentials},
-		"client_id":             {account.KeycloakClientID},
 		"client_assertion_type": {clientAssertionTypeJWT},
 		"client_assertion":      {saToken},
 		"scope":                 {scope},
