@@ -116,6 +116,7 @@ func init() {
 
 	db.RegisterMigration(migration())
 	db.RegisterMigration(verificationMigration())
+	db.RegisterMigration(pullRequestTitleMigration())
 }
 
 // repositoryGRPCResources declares every RepositoryService method: the

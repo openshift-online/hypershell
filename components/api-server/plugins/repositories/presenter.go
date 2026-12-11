@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"strconv"
+
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -63,6 +65,35 @@ func (v view) reasonOf(r *Repository) string {
 	return r.VerificationReason
 }
 
+// shownPullRequest is the pull_request of a representation.
+type shownPullRequest struct {
+	number int64
+	url    string
+	title  string
+	author string
+}
+
+// pullRequestOf returns the pull request that a representation of r shows
+// (PLAT-DATA-38, PLAT-DATA-40 "Pull request"): none in the state Verified,
+// none without a stored number, and none without forge_full_name, from which
+// the URL is built at read time so that a rename shows the current name.
+func pullRequestOf(r *Repository, v view) (shownPullRequest, bool) {
+	if r.PullRequestNumber == nil || r.ForgeFullName == "" || v.stateOf(r) == repoverify.StateVerified {
+		return shownPullRequest{}, false
+	}
+	out := shownPullRequest{
+		number: *r.PullRequestNumber,
+		url:    "https://github.com/" + r.ForgeFullName + "/pull/" + strconv.FormatInt(*r.PullRequestNumber, 10),
+	}
+	if r.PullRequestTitle != nil {
+		out.title = *r.PullRequestTitle
+	}
+	if r.PullRequestAuthor != nil {
+		out.author = *r.PullRequestAuthor
+	}
+	return out, true
+}
+
 // PresentRepository renders the REST representation. withChallenge is the
 // challenge visibility rule of PLAT-DATA-41.
 func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Repository {
@@ -122,8 +153,13 @@ func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Reposi
 	out.PendingExpiresAt = *expires
 	out.VerifiedAt = *openapi.NewNullableTime(r.VerifiedAt)
 	out.VerificationRequestedAt = *openapi.NewNullableTime(r.VerificationRequestedAt)
-	if r.PullRequestNumber != nil && r.PullRequestUrl != nil && v.stateOf(r) != repoverify.StateVerified {
-		pr := openapi.RepositoryPullRequest{Number: openapi.PtrInt64(*r.PullRequestNumber), Url: openapi.PtrString(*r.PullRequestUrl)}
+	if p, ok := pullRequestOf(r, v); ok {
+		pr := openapi.RepositoryPullRequest{
+			Number: openapi.PtrInt64(p.number),
+			Url:    openapi.PtrString(p.url),
+			Title:  openapi.PtrString(p.title),
+			Author: openapi.PtrString(p.author),
+		}
 		out.PullRequest = *openapi.NewNullableRepositoryPullRequest(&pr)
 	} else {
 		out.PullRequest = *openapi.NewNullableRepositoryPullRequest(nil)

@@ -110,3 +110,34 @@ func verificationMigration() *gormigrate.Migration {
 		},
 	}
 }
+
+// pullRequestTitleMigration adds the title and the author of the pull request
+// that PLAT-DATA-40 ("Pull request") shows. It keeps pull_request_url: the
+// column is unused, and an API server from before this migration still reads
+// and writes it during a rolling update.
+func pullRequestTitleMigration() *gormigrate.Migration {
+	columns := []string{
+		"pull_request_title text",
+		"pull_request_author text",
+	}
+	return &gormigrate.Migration{
+		ID: "2026121112000001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				if err := tx.Exec("ALTER TABLE repositories ADD COLUMN IF NOT EXISTS " + c).Error; err != nil {
+					return fmt.Errorf("add repositories column %q: %w", c, err)
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				name := strings.Fields(c)[0]
+				if err := tx.Exec("ALTER TABLE repositories DROP COLUMN IF EXISTS " + name).Error; err != nil {
+					return fmt.Errorf("drop repositories column %s: %w", name, err)
+				}
+			}
+			return nil
+		},
+	}
+}

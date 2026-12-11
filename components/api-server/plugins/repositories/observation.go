@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,10 +36,35 @@ type Observation struct {
 	ForgeDefaultBranch string
 	CommitSha          string
 	// RegistrationFile is nil when the file does not exist at CommitSha.
-	RegistrationFile  []byte
-	PullRequestNumber int64
-	PullRequestURL    string
+	RegistrationFile []byte
+	// PullRequests is the candidate pull requests of the report, in report
+	// order (PLAT-DATA-40, "Request").
+	PullRequests []PullRequestCandidate
+	// PullRequestsRead is true when the control plane completed the pull
+	// request detection, so that PullRequests is the full candidate list.
+	PullRequestsRead bool
 }
+
+// PullRequestCandidate is an open pull request that adds or changes the
+// registration file (PLAT-DATA-40, "Request"; CTRL-CORE-06). RegistrationFile
+// is the file at the head commit of the pull request. It is never logged,
+// stored, or put in an event, a metric, or a trace.
+type PullRequestCandidate struct {
+	Number           int64
+	Title            string
+	Author           string
+	RegistrationFile []byte
+}
+
+// Limits of the pull request candidates of a report (PLAT-DATA-40, "Request").
+const (
+	MaxPullRequestCandidates  = 5
+	MaxPullRequestTitleBytes  = 1024
+	MaxPullRequestAuthorBytes = 255
+	// MaxStoredPullRequestTitleRunes is the number of Unicode characters of
+	// a title that the API server stores (PLAT-DATA-40, "Pull request").
+	MaxStoredPullRequestTitleRunes = 256
+)
 
 // Reasons of a refused report (PLAT-DATA-40, "Outcome").
 const (
@@ -49,9 +73,8 @@ const (
 )
 
 var (
-	commitSHAPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	forgeIDPattern     = regexp.MustCompile(`^[0-9]{1,20}$`)
-	pullRequestPattern = regexp.MustCompile(`^https://github\.com/[^/\s]+/[^/\s]+/pull/([0-9]+)$`)
+	commitSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	forgeIDPattern   = regexp.MustCompile(`^[0-9]{1,20}$`)
 )
 
 // Validate is step 1 of PLAT-DATA-40: a request that breaks the request table
@@ -75,10 +98,19 @@ func (o *Observation) Validate() error {
 	if len(o.RegistrationFile) > MaxRegistrationFileBytes {
 		return status.Error(codes.InvalidArgument, "registration_file is larger than 64 KiB")
 	}
-	if o.PullRequestNumber != 0 || o.PullRequestURL != "" {
-		m := pullRequestPattern.FindStringSubmatch(o.PullRequestURL)
-		if o.PullRequestNumber <= 0 || m == nil || m[1] != strconv.FormatInt(o.PullRequestNumber, 10) {
-			return status.Error(codes.InvalidArgument, "pull_request must have a positive number and the url https://github.com/<owner>/<name>/pull/<number>")
+	if len(o.PullRequests) > MaxPullRequestCandidates {
+		return status.Errorf(codes.InvalidArgument, "pull_requests has more than %d candidates", MaxPullRequestCandidates)
+	}
+	for i, pr := range o.PullRequests {
+		switch {
+		case pr.Number <= 0:
+			return status.Errorf(codes.InvalidArgument, "pull_requests[%d].number must be a positive integer", i)
+		case len(pr.Title) > MaxPullRequestTitleBytes:
+			return status.Errorf(codes.InvalidArgument, "pull_requests[%d].title is longer than %d bytes", i, MaxPullRequestTitleBytes)
+		case len(pr.Author) > MaxPullRequestAuthorBytes:
+			return status.Errorf(codes.InvalidArgument, "pull_requests[%d].author is longer than %d bytes", i, MaxPullRequestAuthorBytes)
+		case len(pr.RegistrationFile) > MaxRegistrationFileBytes:
+			return status.Errorf(codes.InvalidArgument, "pull_requests[%d].registration_file is larger than 64 KiB", i)
 		}
 	}
 	return nil
@@ -198,7 +230,7 @@ func decide(ctx context.Context, r *Repository, o *Observation, mode repoverify.
 // applyDecision returns the registration to store for the decision d, or nil
 // when it changes no field (PLAT-DATA-38, "Events"). others is every other
 // live registration, read in the write transaction.
-func applyDecision(current *Repository, others []*Repository, o *Observation, d decision, now time.Time) (*Repository, error) {
+func applyDecision(current *Repository, others []*Repository, o *Observation, d decision, instanceURL string, now time.Time) (*Repository, error) {
 	next := *current
 	if d.capture {
 		next.ForgeRepositoryID = o.ForgeRepositoryID
@@ -235,12 +267,7 @@ func applyDecision(current *Repository, others []*Repository, o *Observation, d 
 			next.VerifiedAt = &t
 		}
 	}
-	if to != repoverify.StateVerified && o.PullRequestNumber > 0 {
-		n, u := o.PullRequestNumber, o.PullRequestURL
-		next.PullRequestNumber, next.PullRequestUrl = &n, &u
-	} else {
-		next.PullRequestNumber, next.PullRequestUrl = nil, nil
-	}
+	setPullRequest(current, &next, o, d, instanceURL)
 	if sameVerification(current, &next) {
 		return nil, nil
 	}
@@ -259,7 +286,83 @@ func sameVerification(a, b *Repository) bool {
 		timeEqual(a.VerifiedAt, b.VerifiedAt) &&
 		a.VerifiedCommitSha == b.VerifiedCommitSha &&
 		int64Equal(a.PullRequestNumber, b.PullRequestNumber) &&
-		stringEqual(a.PullRequestUrl, b.PullRequestUrl)
+		stringEqual(a.PullRequestTitle, b.PullRequestTitle) &&
+		stringEqual(a.PullRequestAuthor, b.PullRequestAuthor)
+}
+
+// setPullRequest sets the pull request of next after the transition, as
+// PLAT-DATA-40 "Pull request" defines. It takes no URL from the report: the
+// presenters build it from forge_full_name. The registration_file of a
+// candidate is only parsed here; it is never logged or stored.
+func setPullRequest(current, next *Repository, o *Observation, d decision, instanceURL string) {
+	// pull_request_url is unused and stays NULL for every new write; the
+	// column is kept for rollout compatibility (see Repository.PullRequestUrl).
+	next.PullRequestUrl = nil
+	clearPullRequest := func() {
+		next.PullRequestNumber, next.PullRequestTitle, next.PullRequestAuthor = nil, nil, nil
+	}
+	if next.VerificationState == repoverify.StateVerified || o.Result != ResultFound {
+		clearPullRequest()
+		return
+	}
+	if !o.PullRequestsRead {
+		// The detection did not complete, for example because of a forge
+		// rate limit: keep the stored pull request and ignore the candidates.
+		next.PullRequestNumber = current.PullRequestNumber
+		next.PullRequestTitle = current.PullRequestTitle
+		next.PullRequestAuthor = current.PullRequestAuthor
+		return
+	}
+	// The forge repository id that applies to this report: the recorded one,
+	// or the one that this report captures.
+	forgeRepositoryID := current.ForgeRepositoryID
+	if d.capture {
+		forgeRepositoryID = o.ForgeRepositoryID
+	}
+	pr, ok := firstQualifyingCandidate(o.PullRequests, instanceURL, forgeRepositoryID, current.Challenge)
+	if !ok {
+		clearPullRequest()
+		return
+	}
+	number, title, author := pr.Number, truncateRunes(pr.Title, MaxStoredPullRequestTitleRunes), pr.Author
+	next.PullRequestNumber, next.PullRequestTitle, next.PullRequestAuthor = &number, &title, &author
+}
+
+// firstQualifyingCandidate returns the first candidate, in report order,
+// whose registration file is a valid file with an entry that matches the
+// instance, the forge repository id, and the challenge (PLAT-DATA-39, "Valid
+// file" and "Matching entry"). It makes no owner validation: the owners are
+// checked when the merged file is observed.
+func firstQualifyingCandidate(candidates []PullRequestCandidate, instanceURL, forgeRepositoryID, challenge string) (PullRequestCandidate, bool) {
+	if instanceURL == "" || forgeRepositoryID == "" || challenge == "" {
+		return PullRequestCandidate{}, false
+	}
+	for _, c := range candidates {
+		if len(c.RegistrationFile) == 0 {
+			continue
+		}
+		file, err := repoverify.ParseRegistrationFile(c.RegistrationFile)
+		if err != nil {
+			continue
+		}
+		if _, ok := file.MatchEntry(instanceURL, forgeRepositoryID, challenge); ok {
+			return c, true
+		}
+	}
+	return PullRequestCandidate{}, false
+}
+
+// truncateRunes returns the first n Unicode characters of s, with the bytes
+// of s otherwise unchanged. An invalid UTF-8 byte counts as one character.
+func truncateRunes(s string, n int) string {
+	count := 0
+	for i := range s {
+		if count == n {
+			return s[:i]
+		}
+		count++
+	}
+	return s
 }
 
 func timeEqual(a, b *time.Time) bool {

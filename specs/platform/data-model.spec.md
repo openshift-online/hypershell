@@ -2074,10 +2074,12 @@ after it applies the transition:
   candidate qualifies, it SHALL set `pull_request` to `null`.
 
 From the candidate that it takes, the API server SHALL store `number`; `title`, cut to
-its first 256 Unicode characters; and `author`. It SHALL build `url` itself as
-`https://github.com/<forge_full_name>/pull/<number>`, from the `forge_full_name` that
-the control plane read by `forge_repository_id` in the same report, and SHALL take no
-URL from the pull request. `title` and `author` are text that the author of the pull
+its first 256 Unicode characters; and `author`. It SHALL store no URL, and SHALL take
+no URL from the pull request. When it presents the `Repository`, it SHALL build `url`
+as `https://github.com/<forge_full_name>/pull/<number>` from the stored
+`forge_full_name`, which the control plane read by `forge_repository_id`; after a
+rename, a kept pull request thus shows the current name. When `forge_full_name` is
+empty, the API server SHALL present `pull_request` as `null`. `title` and `author` are text that the author of the pull
 request chose: every client SHALL show them as plain text and never as markup, a link,
 or terminal control sequences (PLAT-DATA-45, "Pull request").
 
@@ -2659,7 +2661,8 @@ nothing except during its grace import (`import_allowed`), and the CI token brok
 refuses its trusts and imported accounts. For a `Pending` registration it SHALL show
 `pending_expires_at` when it is set.
 
-**Golden cases.** The repository SHALL have one shared set of golden cases. Each case
+**Golden cases.** The repository SHALL have one shared set of golden cases, in
+`tests/fixtures/registration-guidance/golden.json`. Each case
 holds a REST representation of a `Repository`, the username of the signed-in user, and
 the expected guidance kind, file content, entry, new-file link, and edit link. The
 `hsctl` tests and the web console tests SHALL check every case against their own

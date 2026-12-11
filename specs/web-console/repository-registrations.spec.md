@@ -197,6 +197,13 @@ for retained rows, focus after clearing filters, and a page after the last page:
 - THEN after the debounce the console SHALL issue one list request whose `search` is `(name ilike '%my\_app''s\%%' or url ilike '%my\_app''s\%%')`
 - AND it SHALL NOT issue a request for each intermediate value
 
+#### Scenario: WEB-REPO-03.03 -- A page after the last page and cleared filters
+
+- GIVEN 25 registrations and the URL `/repositories?page=9`
+- WHEN the collection page loads, and the API returns no rows for page 9
+- THEN the page SHALL follow WEB-PSA-06: it SHALL replace the URL state with page 2, the last page that has rows, and SHALL NOT show the Empty state
+- AND when the user clears all filters from the Filtered empty state, focus SHALL move to the search input, or to the page heading when the unfiltered result is the Empty state, as WEB-PSA-06 requires (resolved gap of the spec review of #1348, source `platform-service-accounts.spec.md`, WEB-PSA-06)
+
 ---
 
 ### Requirement: WEB-REPO-04 -- Detail Page

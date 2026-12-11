@@ -12,6 +12,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/dump"
+	"github.com/openshift-online/hypershell/components/cli/pkg/repoverify"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -120,8 +121,18 @@ func run(cmd *cobra.Command, argv []string) error {
 	}
 
 	if resp.StatusCode != 201 && resp.StatusCode != 200 {
+		// In the mode enforce a trust needs a Verified Repository registration
+		// of its repository; say how to register and verify it (CLI-RVER-03).
+		if explained := repoverify.ExplainCITrustWrite(resp.StatusCode, respBody, body); explained != nil {
+			return explained
+		}
 		return fmt.Errorf("API returned %d: %s", resp.StatusCode, string(respBody))
 	}
 
-	return dump.Pretty(os.Stdout, respBody)
+	if err := dump.Pretty(cmd.OutOrStdout(), respBody); err != nil {
+		return err
+	}
+	// In the mode observe the write succeeds; the advisory says what enforce
+	// would block, and is not an error (CLI-RVER-03).
+	return repoverify.WriteCITrustAdvisory(cmd.ErrOrStderr(), respBody)
 }

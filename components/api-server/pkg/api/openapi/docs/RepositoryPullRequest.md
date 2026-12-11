@@ -5,7 +5,9 @@
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Number** | Pointer to **int64** |  | [optional]
-**Url** | Pointer to **string** |  | [optional]
+**Url** | Pointer to **string** | Built by the API server from forge_full_name and number | [optional] [readonly]
+**Title** | Pointer to **string** | Title of the pull request, at most 256 characters, as plain text from the forge | [optional] [readonly]
+**Author** | Pointer to **string** | Forge login of the user who opened the pull request, as plain text from the forge | [optional] [readonly]
 
 ## Methods
 
@@ -75,6 +77,56 @@ SetUrl sets Url field to given value.
 `func (o *RepositoryPullRequest) HasUrl() bool`
 
 HasUrl returns a boolean if a field has been set.
+
+### GetTitle
+
+`func (o *RepositoryPullRequest) GetTitle() string`
+
+GetTitle returns the Title field if non-nil, zero value otherwise.
+
+### GetTitleOk
+
+`func (o *RepositoryPullRequest) GetTitleOk() (*string, bool)`
+
+GetTitleOk returns a tuple with the Title field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetTitle
+
+`func (o *RepositoryPullRequest) SetTitle(v string)`
+
+SetTitle sets Title field to given value.
+
+### HasTitle
+
+`func (o *RepositoryPullRequest) HasTitle() bool`
+
+HasTitle returns a boolean if a field has been set.
+
+### GetAuthor
+
+`func (o *RepositoryPullRequest) GetAuthor() string`
+
+GetAuthor returns the Author field if non-nil, zero value otherwise.
+
+### GetAuthorOk
+
+`func (o *RepositoryPullRequest) GetAuthorOk() (*string, bool)`
+
+GetAuthorOk returns a tuple with the Author field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetAuthor
+
+`func (o *RepositoryPullRequest) SetAuthor(v string)`
+
+SetAuthor sets Author field to given value.
+
+### HasAuthor
+
+`func (o *RepositoryPullRequest) HasAuthor() bool`
+
+HasAuthor returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

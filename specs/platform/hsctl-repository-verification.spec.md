@@ -67,7 +67,13 @@ line with nothing else on that line. It SHALL write the pull request `title` and
 `hsctl` SHALL take the username of the signed-in user for PLAT-DATA-45 ("Owners of the
 entry") from the `preferred_username` claim of the stored token, as `hsctl whoami`
 does. When there is no such claim and the entry needs it, `hsctl` SHALL write the
-guidance kind Hidden, because it cannot complete the file content.
+guidance kind Hidden, because it cannot complete the file content. The entry needs it
+only for a registration with no `owners` and no `registrant`
+(`data-model.transitional.spec.md`, PLAT-DATT-01). The browser build of `hsctl` has no
+stored token (`hsctl-browser-build.spec.md`, CLI-WASM-04), so it applies the same rule:
+it writes the guidance kind Hidden only for such a registration, and the full guidance
+for every other one (resolved gap of the spec review of #1348, source CLI-RVER-01 and
+CLI-WASM-04).
 
 The guidance SHALL NOT change the exit status: `hsctl get repository` and `hsctl
 apply` SHALL exit `0` for a `Repository` in any state when the request succeeded. In
@@ -117,6 +123,14 @@ the verification mode `observe`, no line of the guidance SHALL start with `Error
 - WHEN the registrant runs `hsctl get repository <R1 id>`
 - THEN the guidance SHALL show pull request 42 with the link `pull_request.url`
 - AND it SHALL write U+FFFD in place of U+001B and U+202E, and SHALL write no other character of the title as a control character
+
+#### Scenario: CLI-RVER-01.07 -- No username only hides a registration from before verification
+
+- GIVEN `hsctl` with no `preferred_username`, as in the browser build (CLI-WASM-04)
+- AND the `Pending` `Repository` R1 with `registrant` `user-a` and a `challenge`, and the `Pending` `Repository` R2 with an empty `registrant`, empty `owners`, and a `challenge` (PLAT-DATT-01)
+- WHEN `hsctl get repository` runs for each one
+- THEN the guidance of R1 SHALL have the file content with the owner `user-a`
+- AND the guidance of R2 SHALL be the guidance kind Hidden, with no file content and no link
 
 ### Requirement: CLI-RVER-02 -- Verification Request Command
 
@@ -247,7 +261,7 @@ The CLI unit tests SHALL cover, against a fake API server:
 - the default columns of CLI-RVER-04.
 
 The command tree tests SHALL show that `hsctl verify repository` exists in the native
-and the browser builds with no tree drift (CLI-WASM-04).
+and the browser builds with no tree drift (`hsctl-browser-build.spec.md`, CLI-WASM-01).
 
 #### Scenario: CLI-RVER-05.01 -- The CLI tests pass
 

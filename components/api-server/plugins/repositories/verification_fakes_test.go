@@ -358,7 +358,7 @@ func (d *vfDao) ApplyObservation(_ context.Context, id string, apply Observation
 			}
 			s := d.repos[o.ID]
 			s.VerificationState, s.VerificationReason = repoverify.StateSuperseded, repoverify.ReasonSuperseded
-			s.PullRequestNumber, s.PullRequestUrl = nil, nil
+			s.PullRequestNumber, s.PullRequestTitle, s.PullRequestAuthor, s.PullRequestUrl = nil, nil, nil, nil
 			d.writes++
 			out.Superseded = append(out.Superseded, o.ID)
 		}
@@ -393,7 +393,7 @@ func (d *vfDao) ExpirePending(ctx context.Context, c repoverify.Context, emit fu
 		d.mu.Lock()
 		r := d.repos[id]
 		r.VerificationState, r.VerificationReason = repoverify.StateExpired, repoverify.ReasonExpired
-		r.PullRequestNumber, r.PullRequestUrl = nil, nil
+		r.PullRequestNumber, r.PullRequestTitle, r.PullRequestAuthor, r.PullRequestUrl = nil, nil, nil, nil
 		d.writes++
 		d.mu.Unlock()
 		expired = append(expired, id)

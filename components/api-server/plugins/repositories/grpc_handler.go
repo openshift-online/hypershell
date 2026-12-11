@@ -141,8 +141,14 @@ func (h *repositoryGRPCHandler) ReportRepositoryObservation(ctx context.Context,
 	case pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC:
 		o.Result = ResultNotPublic
 	}
-	if pr := req.GetPullRequest(); pr != nil {
-		o.PullRequestNumber, o.PullRequestURL = pr.GetNumber(), pr.GetUrl()
+	o.PullRequestsRead = req.GetPullRequestsRead()
+	for _, pr := range req.GetPullRequests() {
+		o.PullRequests = append(o.PullRequests, PullRequestCandidate{
+			Number:           pr.GetNumber(),
+			Title:            pr.GetTitle(),
+			Author:           pr.GetAuthor(),
+			RegistrationFile: pr.GetRegistrationFile(),
+		})
 	}
 	updated, err := h.service.ReportObservation(ctx, req.Id, o)
 	if err != nil {

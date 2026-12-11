@@ -43,11 +43,15 @@ message Repository {
   repeated string enforce_would_block = 27;
 }
 
-// RepositoryPullRequest is an open pull request that adds the registration
-// file (PLAT-DATA-40).
+// RepositoryPullRequest is an open pull request whose registration file has
+// an entry that matches this registration (PLAT-DATA-40, "Pull request").
+// The API server builds url from forge_full_name and number. title and author
+// are plain text that the author of the pull request chose.
 message RepositoryPullRequest {
   int64 number = 1;
   string url = 2;
+  string title = 3;
+  string author = 4;
 }
 
 message GetRepositoryRequest {
@@ -130,7 +134,32 @@ message ReportRepositoryObservationRequest {
   // The raw .hypershell/registration.yaml at commit_sha, at most 64 KiB.
   // Absent when the file does not exist at that commit.
   optional bytes registration_file = 8;
-  RepositoryPullRequest pull_request = 9;
+  // Field 9 was a single pull request found by challenge_id. PLAT-DATA-40 no
+  // longer accepts a pull request that only names challenge_id.
+  reserved 9;
+  reserved "pull_request";
+  // At most 5 candidate pull requests: open pull requests whose changes add or
+  // change .hypershell/registration.yaml (PLAT-DATA-40, CTRL-CORE-06).
+  repeated RepositoryPullRequestCandidate pull_requests = 10;
+  // True when the control plane completed the pull request detection of this
+  // pass, so that pull_requests is the full candidate list (PLAT-DATA-40).
+  bool pull_requests_read = 11;
+}
+
+// RepositoryPullRequestCandidate is an open pull request that adds or changes
+// the registration file (PLAT-DATA-40, "Request"; CTRL-CORE-06, "Pull request
+// detection"). The API server shows it only when its registration file has an
+// entry that matches the registration.
+message RepositoryPullRequestCandidate {
+  // A positive integer.
+  int64 number = 1;
+  // At most 1024 bytes.
+  string title = 2;
+  // The forge login of the user who opened it, at most 255 bytes.
+  string author = 3;
+  // The raw .hypershell/registration.yaml at the head commit of the pull
+  // request, at most 64 KiB. The API server never logs or stores it.
+  bytes registration_file = 4;
 }
 
 message ReportRepositoryObservationResponse {

@@ -39,6 +39,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update"
 	updategatewayaccess "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/gatewayAccess"
 	updateserviceaccount "github.com/openshift-online/hypershell/components/cli/cmd/hsctl/update/serviceAccount"
+	"github.com/openshift-online/hypershell/components/cli/cmd/hsctl/verify"
 	psa "github.com/openshift-online/hypershell/components/cli/pkg/platformserviceaccount"
 )
 
@@ -136,6 +137,8 @@ func addSharedCommands(root *cobra.Command) {
 	root.AddCommand(connect.Cmd)
 	root.AddCommand(disable.Cmd)
 	root.AddCommand(enable.Cmd)
+	// Request a verification of a Repository registration now (CLI-RVER-02).
+	root.AddCommand(verify.Cmd)
 	root.AddCommand(secretsource.Cmd)
 }
 

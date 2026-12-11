@@ -31,8 +31,16 @@ type Repository struct {
 	VerifiedAt              *time.Time `json:"verified_at"`
 	VerifiedCommitSha       string     `json:"verified_commit_sha"`
 	PullRequestNumber       *int64     `json:"-"`
-	PullRequestUrl          *string    `json:"-"`
+	PullRequestTitle        *string    `json:"-"`
+	PullRequestAuthor       *string    `json:"-"`
 	VerificationRequestedAt *time.Time `json:"verification_requested_at"`
+	// PullRequestUrl is the column pull_request_url. It is unused: the API
+	// server builds the pull request URL from forge_full_name at read time
+	// (PLAT-DATA-40, "Pull request"), reads no value from it, and writes only
+	// NULL. The column is kept for rollout compatibility, because an API server
+	// from before pullRequestTitleMigration still reads and writes it during a
+	// rolling update.
+	PullRequestUrl *string `json:"-"`
 }
 
 type RepositoryList []*Repository

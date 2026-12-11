@@ -599,47 +599,6 @@ func TestVerificationFileOnAnotherBranch(t *testing.T) {
 	}
 }
 
-// A fork pull request is shown on the Pending registration but does not
-// verify it; after the merge, a matching report verifies it and clears
-// pull_request.
-// Verifies: PLAT-DATA-40.02
-func TestVerificationForkPullRequestShownNotVerified(t *testing.T) {
-	vfSettings(t, repoverify.ModeEnforce, vfInstance)
-	vfUseForge(t, nil)
-	f := newVFFixture(vfValid("maint-1"))
-	r1 := f.vfPending(t, "https://github.com/acme/app", "user-a", "123", "456")
-	const prURL = "https://github.com/acme/app/pull/42"
-
-	o := vfFound("123", "456", "acme/app", vfShaC1, nil)
-	o.PullRequestNumber, o.PullRequestURL = 42, prURL
-	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, o); err != nil {
-		t.Fatalf("report with the pull request: %v", err)
-	}
-	shown := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
-	if shown.GetVerificationState() != repoverify.StatePending {
-		t.Fatalf("state = %s, want Pending", shown.GetVerificationState())
-	}
-	pr, ok := shown.GetPullRequestOk()
-	if !ok || pr == nil || pr.GetNumber() != 42 || pr.GetUrl() != prURL {
-		t.Fatal("pull_request is not #42 with its URL")
-	}
-
-	merged := vfFound("123", "456", "acme/app", vfShaC2, vfFile(vfEntry(vfInstance, "123", r1.Challenge, "maint-1")))
-	if _, err := f.svc.ReportObservation(context.Background(), r1.ID, merged); err != nil {
-		t.Fatalf("report after the merge: %v", err)
-	}
-	after := vfRepresentation(t, f.do(t, "get", "user-a", r1.ID, ""))
-	if after.GetVerificationState() != repoverify.StateVerified {
-		t.Fatalf("state after the merge = %s, want Verified", after.GetVerificationState())
-	}
-	if pr, ok := after.GetPullRequestOk(); ok && pr != nil {
-		t.Fatal("pull_request is not cleared after the registration verified")
-	}
-	if stored := f.dao.stored(r1.ID); stored.PullRequestNumber != nil || stored.PullRequestUrl != nil {
-		t.Fatal("the stored pull_request is not cleared")
-	}
-}
-
 // A FOUND report with another forge_owner_id makes a Verified registration
 // Unverified with RepositoryOwnerChanged.
 // Verifies: PLAT-DATA-40.03

@@ -10408,6 +10408,8 @@ components:
           href: href
           pull_request:
             number: 5
+            author: author
+            title: title
             url: url
           verified_commit_sha: verified_commit_sha
           pending_expires_at: 2000-01-23T04:56:07.000+00:00
@@ -10446,6 +10448,8 @@ components:
           href: href
           pull_request:
             number: 5
+            author: author
+            title: title
             url: url
           verified_commit_sha: verified_commit_sha
           pending_expires_at: 2000-01-23T04:56:07.000+00:00
@@ -10608,6 +10612,8 @@ components:
         href: href
         pull_request:
           number: 5
+          author: author
+          title: title
           url: url
         verified_commit_sha: verified_commit_sha
         pending_expires_at: 2000-01-23T04:56:07.000+00:00
@@ -10628,10 +10634,12 @@ components:
         import_source: import_source
         status: status
     RepositoryPullRequest:
-      description: Open pull request that the last observation found for challenge_id;
-        null when Verified
+      description: Open pull request whose registration file has an entry that matches
+        this registration (PLAT-DATA-40); null when Verified or when none was found
       example:
         number: 5
+        author: author
+        title: title
         url: url
       nullable: true
       properties:
@@ -10639,6 +10647,18 @@ components:
           format: int64
           type: integer
         url:
+          description: Built by the API server from forge_full_name and number
+          readOnly: true
+          type: string
+        title:
+          description: "Title of the pull request, at most 256 characters, as plain\
+            \ text from the forge"
+          readOnly: true
+          type: string
+        author:
+          description: "Forge login of the user who opened the pull request, as plain\
+            \ text from the forge"
+          readOnly: true
           type: string
       readOnly: true
       type: object

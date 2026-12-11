@@ -816,3 +816,55 @@ func TestVerificationIntegrationMigrationBackfillsExistingRegistration(t *testin
 		t.Fatalf("import_source = %q, holder %t, want legacy holder in observe", st.ImportSource, st.ImportHolder)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// PLAT-DATA-40, "Pull request"
+// ---------------------------------------------------------------------------
+
+// The SQL DAO stores the number, the title, and the author of a qualifying
+// candidate, writes pull_request_url only as NULL, and clears all of them
+// when the registration verifies.
+// Verifies: PLAT-DATA-40.02
+func TestVerificationIntegrationPullRequestStored(t *testing.T) {
+	ctx, _, _ := ivStart(t)
+	ivSettings(t, repoverify.ModeEnforce, ivInstance)
+	owner := ivOwner()
+	url := "https://github.com/" + owner + "/app"
+	forgeID, ownerID := ivForgeID(), ivForgeID()
+	r1 := ivPending(t, ctx, url, "user-a", forgeID, ownerID)
+	// A row written by an API server from before the title migration.
+	if err := ivDB(ctx).Exec("UPDATE repositories SET pull_request_number = 7, pull_request_url = ? WHERE id = ?",
+		url+"/pull/7", r1.ID).Error; err != nil {
+		t.Fatalf("seed the old pull request: %v", err)
+	}
+	svc := repositories.NewRepositoryServiceWithOwners(ivDao(), &ivEvents{}, ivOwners{})
+	prFile := ivFile(forgeID, r1.Challenge, "maint-1")
+
+	o := ivFound(forgeID, ownerID, owner+"/app", nil)
+	o.PullRequestsRead = true
+	o.PullRequests = []repositories.PullRequestCandidate{{Number: 42, Title: "Register HyperShell", Author: "octo-dev", RegistrationFile: prFile}}
+	if _, err := svc.ReportObservation(ctx, r1.ID, o); err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	stored := ivGet(t, ctx, r1.ID)
+	if stored.PullRequestNumber == nil || *stored.PullRequestNumber != 42 ||
+		stored.PullRequestTitle == nil || *stored.PullRequestTitle != "Register HyperShell" ||
+		stored.PullRequestAuthor == nil || *stored.PullRequestAuthor != "octo-dev" {
+		t.Fatal("the stored pull request is not #42 with its title and author")
+	}
+	if stored.PullRequestUrl != nil {
+		t.Fatal("pull_request_url is not NULL")
+	}
+
+	merged := ivFound(forgeID, ownerID, owner+"/app", prFile)
+	if _, err := svc.ReportObservation(ctx, r1.ID, merged); err != nil {
+		t.Fatalf("report after the merge: %v", err)
+	}
+	stored = ivGet(t, ctx, r1.ID)
+	if stored.VerificationState != repoverify.StateVerified {
+		t.Fatalf("state = %s, want Verified", stored.VerificationState)
+	}
+	if stored.PullRequestNumber != nil || stored.PullRequestTitle != nil || stored.PullRequestAuthor != nil || stored.PullRequestUrl != nil {
+		t.Fatal("the stored pull request is not cleared in Verified")
+	}
+}

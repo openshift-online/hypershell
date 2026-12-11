@@ -49,8 +49,8 @@ func repositoryToProto(r *Repository, v view) *pb.Repository {
 	if v.hasStatus {
 		out.EnforceWouldBlock = v.status.EnforceWouldBlock
 	}
-	if r.PullRequestNumber != nil && r.PullRequestUrl != nil && v.stateOf(r) != repoverify.StateVerified {
-		out.PullRequest = &pb.RepositoryPullRequest{Number: *r.PullRequestNumber, Url: *r.PullRequestUrl}
+	if pr, ok := pullRequestOf(r, v); ok {
+		out.PullRequest = &pb.RepositoryPullRequest{Number: pr.number, Url: pr.url, Title: pr.title, Author: pr.author}
 	}
 	return out
 }

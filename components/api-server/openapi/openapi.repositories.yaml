@@ -364,13 +364,23 @@ components:
       type: object
       nullable: true
       readOnly: true
-      description: Open pull request that the last observation found for challenge_id; null when Verified
+      description: Open pull request whose registration file has an entry that matches this registration (PLAT-DATA-40); null when Verified or when none was found
       properties:
         number:
           type: integer
           format: int64
         url:
           type: string
+          readOnly: true
+          description: Built by the API server from forge_full_name and number
+        title:
+          type: string
+          readOnly: true
+          description: Title of the pull request, at most 256 characters, as plain text from the forge
+        author:
+          type: string
+          readOnly: true
+          description: Forge login of the user who opened the pull request, as plain text from the forge
     RepositoryList:
       allOf:
         - $ref: 'openapi.yaml#/components/schemas/List'
