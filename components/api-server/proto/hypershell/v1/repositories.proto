@@ -43,11 +43,17 @@ message Repository {
   repeated string enforce_would_block = 27;
 }
 
-// RepositoryPullRequest is an open pull request that adds the registration
-// file (PLAT-DATA-40).
+// RepositoryPullRequest is an open pull request that adds or changes the
+// registration file with an entry for this registration (PLAT-DATA-40, "Pull
+// request detection"). It is for display only and never changes the state.
+// title and author are untrusted text from the forge: clients SHALL show them as
+// plain text, never as markup, and SHALL take the link only from url, which the
+// API server builds from forge_full_name and number.
 message RepositoryPullRequest {
   int64 number = 1;
   string url = 2;
+  string title = 3;
+  string author = 4;
 }
 
 message GetRepositoryRequest {
@@ -130,7 +136,39 @@ message ReportRepositoryObservationRequest {
   // The raw .hypershell/registration.yaml at commit_sha, at most 64 KiB.
   // Absent when the file does not exist at that commit.
   optional bytes registration_file = 8;
-  RepositoryPullRequest pull_request = 9;
+  // Field 9 was the single pull_request; pull_request_search and
+  // pull_request_candidates replace it (PLAT-DATA-40).
+  reserved 9;
+  reserved "pull_request";
+  RepositoryPullRequestSearch pull_request_search = 10;
+  // At most 5 open pull requests whose changed files add or change
+  // .hypershell/registration.yaml. Only when pull_request_search is DONE.
+  repeated RepositoryPullRequestCandidate pull_request_candidates = 11;
+}
+
+// RepositoryPullRequestSearch says whether the control plane searched the pull
+// requests in this pass (PLAT-DATA-40, "Request").
+enum RepositoryPullRequestSearch {
+  REPOSITORY_PULL_REQUEST_SEARCH_UNSPECIFIED = 0;
+  // The control plane searched in this pass, or reused its cached search result.
+  REPOSITORY_PULL_REQUEST_SEARCH_DONE = 1;
+  // The control plane made no search: the Repository is Verified, has no forge
+  // identity, or the forge search is rate limited or failed.
+  REPOSITORY_PULL_REQUEST_SEARCH_SKIPPED = 2;
+}
+
+// RepositoryPullRequestCandidate is one open pull request that the control-plane
+// search found (CTRL-CORE-06, "Pull request search"). The control plane does not
+// match its entries; the API server decides which candidate, if any, to show.
+message RepositoryPullRequestCandidate {
+  int64 number = 1;
+  string title = 2;
+  // The forge login of the pull request author.
+  string author = 3;
+  // The 40-hex head commit of the pull request.
+  string head_commit_sha = 4;
+  // The raw .hypershell/registration.yaml at head_commit_sha, at most 64 KiB.
+  bytes registration_file = 5;
 }
 
 message ReportRepositoryObservationResponse {
