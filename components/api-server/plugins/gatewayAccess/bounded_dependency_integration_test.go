@@ -45,21 +45,32 @@ type controlPlaneFake struct {
 	memberships []defaultWorkspaceBootstrap.WorkspaceMembership
 	// entered receives one value each time a blocking call starts waiting.
 	entered chan struct{}
+	// addMemberEntered receives one value each time a blocking AddMember call
+	// starts waiting, so a test can wait for AddMember alone and not for a
+	// workspace-visibility lookup of a list.
+	addMemberEntered chan struct{}
 	// release ends every waiting call with success.
 	release chan struct{}
 }
 
 func newControlPlaneFake() *controlPlaneFake {
-	return &controlPlaneFake{entered: make(chan struct{}, 16), release: make(chan struct{})}
+	return &controlPlaneFake{
+		entered:          make(chan struct{}, 16),
+		addMemberEntered: make(chan struct{}, 16),
+		release:          make(chan struct{}),
+	}
 }
 
 func (f *controlPlaneFake) Configured() bool { return true }
 
-func (f *controlPlaneFake) wait(ctx context.Context) error {
+func (f *controlPlaneFake) wait(ctx context.Context, signals ...chan struct{}) error {
 	if !f.blocking.Load() {
 		return nil
 	}
 	f.entered <- struct{}{}
+	for _, signal := range signals {
+		signal <- struct{}{}
+	}
 	select {
 	case <-ctx.Done():
 		return status.Error(codes.DeadlineExceeded, "context deadline exceeded")
@@ -70,7 +81,7 @@ func (f *controlPlaneFake) wait(ctx context.Context) error {
 
 func (f *controlPlaneFake) BootstrapDefaultWorkspace(ctx context.Context, _ defaultWorkspaceBootstrap.Input) error {
 	f.addMembers.Add(1)
-	return f.wait(ctx)
+	return f.wait(ctx, f.addMemberEntered)
 }
 
 func (f *controlPlaneFake) ListWorkspaceMemberships(ctx context.Context, input defaultWorkspaceBootstrap.Input) ([]defaultWorkspaceBootstrap.WorkspaceMembership, error) {
@@ -456,11 +467,16 @@ func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 			Expect(tierOf(t, svc, gw, callerID, "bound-change-b")).To(Equal(gatewayAccess.TierAdmin))
 
 			// A list does not wait for a role change that waits for AddMember.
-			restore := gatewayAccess.SetDependencyDeadlineForTest(responseBound)
+			// The role change's AddMember waits until the test releases it: the
+			// deadline is far beyond the wait of this test, so the role change
+			// cannot answer before the release, whatever time the earlier calls
+			// of the request took.
+			restore := gatewayAccess.SetDependencyDeadlineForTest(time.Minute)
 			defer restore()
-			// The failed call above left its signal; drop it, so the wait below
-			// sees the signal of the new role change.
-			Expect(fake.entered).To(Receive())
+			// The failed AddMember call above left its signal; drop it, so the
+			// wait below sees the signal of the new role change.
+			Expect(fake.addMemberEntered).To(Receive())
+			Expect(fake.addMemberEntered).NotTo(Receive())
 			changeDone := make(chan *gatewayAccess.APIError, 1)
 			go func() {
 				inRequest(func(ctx context.Context) {
@@ -468,7 +484,7 @@ func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 					changeDone <- aerr
 				})
 			}()
-			Eventually(fake.entered).WithTimeout(5 * time.Second).Should(Receive())
+			Eventually(fake.addMemberEntered).WithTimeout(5*time.Second).Should(Receive(), "the role change waits for AddMember")
 			fake.blocking.Store(false)
 			listDone := make(chan *gatewayAccess.APIError, 1)
 			go func() {
@@ -481,9 +497,11 @@ func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 			Eventually(listDone).WithTimeout(5 * time.Second).Should(Receive(&listErr))
 			Expect(listErr).To(BeNil())
 			Expect(changeDone).NotTo(Receive(), "the role change still waits for AddMember")
+			released := time.Now()
 			close(fake.release)
 			var changeErr *gatewayAccess.APIError
-			Eventually(changeDone).WithTimeout(5 * time.Second).Should(Receive(&changeErr))
+			Eventually(changeDone).WithTimeout(responseBound).Should(Receive(&changeErr))
+			Expect(time.Since(released)).To(BeNumerically("<", responseBound), "the role change answers once AddMember answers")
 			Expect(changeErr).To(BeNil())
 			Expect(tierOf(t, svc, gw, callerID, "bound-change-b")).To(Equal(gatewayAccess.TierUser))
 
