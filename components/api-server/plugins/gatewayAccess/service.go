@@ -197,13 +197,19 @@ func SetDependencyDeadlineForTest(deadline time.Duration) func() {
 }
 
 // dependencyContext returns the context for the control-plane calls of one
-// access facade request: it ends at the request's dependency deadline
-// (GTW-ACC-17). A longer timeout of a client cannot extend it, because every
-// client timeout is derived from this context. Database calls keep the request
-// context, so the deadline never interrupts the request transaction.
-func dependencyContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, dependencyDeadline)
+// access facade request: it ends at the request's dependency deadline, which
+// is dependencyDeadline after started, the time the facade started to handle
+// the request (GTW-ACC-17). A longer timeout of a client cannot extend it,
+// because every client timeout is derived from this context. Database calls
+// keep the request context, so the deadline never interrupts the request
+// transaction.
+func dependencyContext(ctx context.Context, started time.Time) (context.Context, context.CancelFunc) {
+	return context.WithDeadline(ctx, started.Add(dependencyDeadline))
 }
+
+// resolveManyBatch is the most usernames that one directory subject
+// resolution may carry: the control plane refuses a larger ResolveUsers call.
+const resolveManyBatch = 100
 
 func SetDefaultWorkspaceBootstrapForTest(service defaultWorkspaceBootstrap.Service) {
 	defaultWorkspaceBootstrapOverride = service
@@ -293,6 +299,7 @@ func (s *service) callerAccess(ctx context.Context, userID, gatewayID string) (s
 }
 
 func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts ListOptions) ([]GrantItem, WorkspaceSummary, int64, Capabilities, *APIError) {
+	started := time.Now()
 	tier, viewer, aerr := s.callerAccess(ctx, callerUserID, gatewayID)
 	if aerr != nil {
 		return nil, WorkspaceSummary{}, 0, Capabilities{}, aerr
@@ -318,7 +325,7 @@ func (s *service) List(ctx context.Context, gatewayID, callerUserID string, opts
 	}
 	summary := WorkspaceSummary{Names: []string{}, Visibility: defaultWorkspaceBootstrap.AvailableVisibility()}
 	if len(items) > 0 || opts.Workspace != "" {
-		deps, cancel := dependencyContext(ctx)
+		deps, cancel := dependencyContext(ctx, started)
 		visibility, aerr := s.enrichWorkspaceVisibility(ctx, deps, gatewayID, items, accountSubjects)
 		cancel()
 		if aerr != nil {
@@ -390,6 +397,7 @@ type grantTarget struct {
 // wait (GTW-ACC-17). Under the lock it reads the target's tier again and
 // applies GTW-ACC-08 and GTW-ACC-07 before it writes the RoleBinding.
 func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError) {
+	started := time.Now()
 	if tierToRoleName(input.Role) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
 	}
@@ -407,7 +415,7 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	if aerr := checkManage(callerTier, input.Role, ""); aerr != nil {
 		return GrantItem{}, aerr
 	}
-	deps, cancel := dependencyContext(ctx)
+	deps, cancel := dependencyContext(ctx, started)
 	defer cancel()
 
 	target, aerr := s.resolveGrantTarget(ctx, deps, serviceAccountID, input.Username)
@@ -542,6 +550,7 @@ func accessChangedConcurrently() *APIError {
 // user tier run before the lock and end at the dependency deadline; under the
 // lock the target's tier is read again and GTW-ACC-08 and GTW-ACC-07 apply.
 func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError) {
+	started := time.Now()
 	if tierToRoleName(tier) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
 	}
@@ -560,7 +569,7 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 	}
 	bootstrapped := false
 	if needsDefaultWorkspaceBootstrap(tier, current, false) {
-		deps, cancel := dependencyContext(ctx)
+		deps, cancel := dependencyContext(ctx, started)
 		defer cancel()
 		subject, subjectType, aerr := s.subjectForUser(ctx, deps, targetUserID)
 		if aerr != nil {
@@ -630,6 +639,7 @@ func (s *service) Revoke(ctx context.Context, gatewayID, callerUserID, targetUse
 }
 
 func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, query string) ([]DirectoryCandidate, *APIError) {
+	started := time.Now()
 	tier, aerr := s.callerTier(ctx, callerUserID, gatewayID)
 	if aerr != nil {
 		return nil, aerr
@@ -637,7 +647,7 @@ func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, 
 	if tier != TierOwner && tier != TierAdmin {
 		return nil, forbidden("only gateway owners and admins can search the directory")
 	}
-	deps, cancel := dependencyContext(ctx)
+	deps, cancel := dependencyContext(ctx, started)
 	defer cancel()
 	candidates, err := directory.Search(deps, s.directory, query)
 	if err != nil {
@@ -826,13 +836,18 @@ func (s *service) enrichWorkspaceVisibility(ctx, deps context.Context, gatewayID
 		usernames = append(usernames, items[index].Username)
 	}
 	if len(usernames) > 0 {
-		users, err := s.directory.ResolveMany(deps, usernames)
-		if err != nil {
-			return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
-		}
-		for _, user := range users {
-			if user.Subject != "" {
-				subjectsByUsername[strings.ToLower(user.Username)] = user.Subject
+		// The control plane resolves at most resolveManyBatch usernames per
+		// call, so a list makes one resolution per batch (GTW-ACC-17).
+		for start := 0; start < len(usernames); start += resolveManyBatch {
+			end := min(start+resolveManyBatch, len(usernames))
+			users, err := s.directory.ResolveMany(deps, usernames[start:end])
+			if err != nil {
+				return defaultWorkspaceBootstrap.WorkspaceVisibility{}, serviceUnavailable("unable to resolve workspace memberships")
+			}
+			for _, user := range users {
+				if user.Subject != "" {
+					subjectsByUsername[strings.ToLower(user.Username)] = user.Subject
+				}
 			}
 		}
 		for _, username := range usernames {

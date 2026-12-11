@@ -20,6 +20,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
 	psa "github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	"github.com/openshift-online/hypershell/components/api-server/test"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -89,9 +90,10 @@ func (f *controlPlaneFake) ListWorkspaceVisibility(ctx context.Context, _ defaul
 // block each call until its context ends.
 type directoryFake struct {
 	fakeDirectory
-	blocking    atomic.Bool
-	resolveMany atomic.Int32
-	resolves    atomic.Int32
+	blocking     atomic.Bool
+	resolveMany  atomic.Int32
+	resolves     atomic.Int32
+	largestBatch atomic.Int32
 }
 
 func (f *directoryFake) Resolve(ctx context.Context, username string) (gatewayAccess.DirectoryUser, bool, error) {
@@ -105,6 +107,12 @@ func (f *directoryFake) Resolve(ctx context.Context, username string) (gatewayAc
 
 func (f *directoryFake) ResolveMany(ctx context.Context, usernames []string) ([]gatewayAccess.DirectoryUser, error) {
 	f.resolveMany.Add(1)
+	for {
+		largest := f.largestBatch.Load()
+		if int32(len(usernames)) <= largest || f.largestBatch.CompareAndSwap(largest, int32(len(usernames))) {
+			break
+		}
+	}
 	if f.blocking.Load() {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -450,6 +458,9 @@ func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 			// A list does not wait for a role change that waits for AddMember.
 			restore := gatewayAccess.SetDependencyDeadlineForTest(responseBound)
 			defer restore()
+			// The failed call above left its signal; drop it, so the wait below
+			// sees the signal of the new role change.
+			Expect(fake.entered).To(Receive())
 			changeDone := make(chan *gatewayAccess.APIError, 1)
 			go func() {
 				inRequest(func(ctx context.Context) {
@@ -469,6 +480,7 @@ func TestBoundedAccess_RoleChangeAnswersWhenAddMemberDoesNot(t *testing.T) {
 			var listErr *gatewayAccess.APIError
 			Eventually(listDone).WithTimeout(5 * time.Second).Should(Receive(&listErr))
 			Expect(listErr).To(BeNil())
+			Expect(changeDone).NotTo(Receive(), "the role change still waits for AddMember")
 			close(fake.release)
 			var changeErr *gatewayAccess.APIError
 			Eventually(changeDone).WithTimeout(5 * time.Second).Should(Receive(&changeErr))
@@ -568,6 +580,9 @@ func tierOf(t *testing.T, svc gatewayAccess.Service, gatewayID, callerID, userna
 // Verifies: PLAT-PSA-30.01, PLAT-PSA-30.02, PLAT-PSA-30.03, GTW-ACC-17.05
 func TestBoundedAccess_AccountCallerCostsTheSameAsAPerson(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
+	// Deferred calls run last first: the server restarts after the overrides
+	// are cleared, so later tests get the real collaborators.
+	defer h.RestartServer()
 	defer gatewayAccess.SetDirectoryResolver(nil)
 	fake := newControlPlaneFake()
 	defer withControlPlane(fake)()
@@ -578,7 +593,6 @@ func TestBoundedAccess_AccountCallerCostsTheSameAsAPerson(t *testing.T) {
 	))
 	// The HTTP handler takes the service when the routes are registered.
 	h.RestartServer()
-	defer h.RestartServer()
 
 	person := "cost-owner"
 	personGateway, accountGateway := "gw-cost-person", "gw-cost-account"
@@ -674,4 +688,98 @@ func TestBoundedAccess_DependencyDeadlineFitsTheResponseBound(t *testing.T) {
 	RegisterTestingT(t)
 	Expect(gatewayAccess.DependencyDeadline).To(Equal(8 * time.Second))
 	Expect(gatewayAccess.DependencyDeadline).To(BeNumerically("<", responseBound))
+}
+
+// holdAccessLock takes the gateway access lock in its own request transaction,
+// the way a concurrent access change holds it. release commits that
+// transaction, which ends the lock.
+func holdAccessLock(gatewayID string) (context.Context, func()) {
+	sessionFactory := environments.Environment().Database.SessionFactory
+	ctx, err := db.NewContext(context.Background(), sessionFactory)
+	Expect(err).NotTo(HaveOccurred())
+	_, err = db.NewAdvisoryLockFactory(sessionFactory).NewAdvisoryLock(ctx, roleBindings.GatewayAccessLockID(gatewayID), roleBindings.GatewayAccessLockType)
+	Expect(err).NotTo(HaveOccurred())
+	var once sync.Once
+	return ctx, func() { once.Do(func() { db.Resolve(ctx) }) }
+}
+
+// lockWaiters counts the requests that wait for an advisory lock.
+func lockWaiters() int64 {
+	var waiting int64
+	Expect(session().Raw("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").Scan(&waiting).Error).NotTo(HaveOccurred())
+	return waiting
+}
+
+// Verifies: GTW-ACC-17
+func TestBoundedAccess_ConcurrentAccessChangeAnswersConflict(t *testing.T) {
+	changes := map[string]func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) *gatewayAccess.APIError{
+		"grant": func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, _ string) *gatewayAccess.APIError {
+			_, aerr := svc.Grant(ctx, gatewayID, ownerID, gatewayAccess.GrantInput{Username: "conflict-b", Role: gatewayAccess.TierUser})
+			return aerr
+		},
+		"role change": func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) *gatewayAccess.APIError {
+			_, aerr := svc.ChangeRole(ctx, gatewayID, ownerID, targetID, gatewayAccess.TierUser)
+			return aerr
+		},
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			test.RegisterIntegration(t)
+			defer gatewayAccess.SetDirectoryResolver(nil)
+			fake := newControlPlaneFake()
+			defer withControlPlane(fake)()
+
+			gw := "gw-bound-conflict"
+			owner := seed(t, gw, "conflict-owner", roles.RoleGatewayOwner)
+			// B is at the user tier, so the request makes no AddMember call.
+			target := seed(t, gw, "conflict-b", roles.RoleGatewayViewer)
+			svc := accessSvc(realm(gatewayAccess.DirectoryUser{Username: "conflict-b", Subject: "b-subject"}))
+
+			holder, release := holdAccessLock(gw)
+			defer release()
+			done := make(chan *gatewayAccess.APIError, 1)
+			go func() {
+				inRequest(func(ctx context.Context) { done <- change(svc, ctx, gw, owner, target) })
+			}()
+			Eventually(lockWaiters).WithTimeout(5*time.Second).Should(BeNumerically(">", 0), "the request waits for the access lock")
+
+			// While the request waits, another change makes B an admin.
+			_, serr := rbService().SetGatewayRole(holder, target, gw, roles.RoleGatewayAdmin)
+			Expect(serr).To(BeNil())
+			release()
+
+			var aerr *gatewayAccess.APIError
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(&aerr))
+			Expect(aerr).NotTo(BeNil())
+			Expect(aerr.Status).To(Equal(http.StatusConflict))
+			Expect(fake.addMembers.Load()).To(BeZero())
+			Expect(tierOf(t, svc, gw, owner, "conflict-b")).To(Equal(gatewayAccess.TierAdmin), "nothing is written")
+		})
+	}
+}
+
+// Verifies: GTW-ACC-17
+func TestBoundedAccess_ListResolvesSubjectsInBatchesOfAHundred(t *testing.T) {
+	test.RegisterIntegration(t)
+	defer gatewayAccess.SetDirectoryResolver(nil)
+	fake := newControlPlaneFake()
+	defer withControlPlane(fake)()
+
+	gw := "gw-bound-batches"
+	owner := seed(t, gw, "batches-owner", roles.RoleGatewayOwner)
+	people := make([]gatewayAccess.DirectoryUser, 0, 150)
+	for i := range 150 {
+		username := fmt.Sprintf("batches-person-%03d", i)
+		seed(t, gw, username, roles.RoleGatewayViewer)
+		people = append(people, gatewayAccess.DirectoryUser{Username: username, Subject: username + "-subject"})
+	}
+	dir := &directoryFake{fakeDirectory: realm(people...)}
+	svc := accessSvc(dir)
+
+	_, workspaces, _, _, aerr := svc.List(context.Background(), gw, owner, gatewayAccess.ListOptions{})
+	Expect(aerr).To(BeNil())
+	Expect(workspaces.Visibility.Status).NotTo(Equal(defaultWorkspaceBootstrap.VisibilityUnavailable))
+	Expect(dir.resolveMany.Load()).To(Equal(int32(2)), "150 people need two resolutions")
+	Expect(dir.largestBatch.Load()).To(BeNumerically("<=", 100))
+	Expect(fake.lookups.Load()).To(Equal(int32(1)))
 }

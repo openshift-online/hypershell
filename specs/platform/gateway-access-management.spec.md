@@ -667,7 +667,7 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 
 The access facade endpoints (GTW-ACC-03, GTW-ACC-04, GTW-ACC-05, GTW-ACC-06, GTW-ACC-09, and GTW-ACC-16) SHALL answer each request within 10 seconds after the API server receives it, while the API server database answers. This bound SHALL hold for every caller type (a person, a PlatformServiceAccount, or a `platform:admin`) and for every state of the control plane, Keycloak, and the gateway. The bound stays inside the route timeouts in front of the API server that this repository deploys: 15 seconds, the default route timeout of the Envoy proxy that serves the Kind Gateway API routes (`deploy/kind/httproutes.yaml`), and 30 seconds, the default timeout of the OpenShift router.
 
-**Dependency deadline.** The API server SHALL set one dependency deadline for each access facade request, 8 seconds after it receives the request. Every call that the request makes to the control plane SHALL end at this deadline at the latest. These calls are the directory projection read (GTW-ACC-09), the realm validation of a grant target (GTW-ACC-04), the directory subject resolution of `user` rows (GTW-BOOT-08), `AddMember` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03), and the workspace-visibility lookup (GTW-BOOT-08). A longer timeout of a client SHALL NOT extend the deadline. When the deadline ends a call, the request SHALL give the answer for an unavailable dependency:
+**Dependency deadline.** The API server SHALL set one dependency deadline for each access facade request, 8 seconds after the access facade starts to handle the request. Every call that the request makes to the control plane SHALL end at this deadline at the latest. These calls are the directory projection read (GTW-ACC-09), the realm validation of a grant target (GTW-ACC-04), the directory subject resolution of `user` rows (GTW-BOOT-08), `AddMember` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03), and the workspace-visibility lookup (GTW-BOOT-08). A longer timeout of a client SHALL NOT extend the deadline. When the deadline ends a call, the request SHALL give the answer for an unavailable dependency:
 
 | Request | Call that the deadline ends | Answer |
 | --- | --- | --- |
@@ -686,7 +686,7 @@ When the deadline ends an `AddMember` call, the gateway MAY still have added the
 
 **Dependency calls.** The number of dependency calls of a request SHALL NOT grow with the number of grants on the gateway, and SHALL NOT depend on the caller type:
 
-- A list SHALL make at most one directory subject resolution, for all `user` rows of people together, and at most one workspace-visibility lookup. It SHALL read the subjects of all PlatformServiceAccount rows in one database query.
+- A list SHALL make one directory subject resolution for each 100 `user` rows of people, because the control plane resolves at most 100 usernames in one call, and at most one workspace-visibility lookup. A list with up to 100 such rows SHALL make at most one directory subject resolution. It SHALL read the subjects of all PlatformServiceAccount rows in one database query.
 - A grant SHALL make at most one realm validation and at most one `AddMember` call.
 - A role change SHALL make at most one directory subject resolution and at most one `AddMember` call.
 - The number of database statements of a list SHALL NOT grow with the number of grants on the gateway.
