@@ -154,7 +154,7 @@ jobs:
     name: Go - control plane
     if: inputs.control_plane == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,8 +163,19 @@ jobs:
         with:
           go-version-file: components/control-plane/go.mod
           cache-dependency-path: components/control-plane/go.sum
+      # Real kube-apiserver and etcd for the PSA identity reconciler tests
+      # (PLAT-PSA-18, envtest_*_test.go); they fail instead of skipping in CI.
+      - name: Install envtest binaries
+        working-directory: components/control-plane
+        run: |
+          assets="$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.24.1 use 1.36.x --bin-dir "$RUNNER_TEMP/envtest" -p path)"
+          test -x "$assets/kube-apiserver"
+          test -x "$assets/etcd"
+          echo "KUBEBUILDER_ASSETS=$assets" >> "$GITHUB_ENV"
       - name: Run control plane unit tests
         working-directory: components/control-plane
+        env:
+          HYPERSHELL_REQUIRE_ENVTEST: "1"
         run: go test -count=1 -coverprofile=coverage.out -covermode=atomic ./...
       - name: Upload control-plane coverage
         if: github.event_name == 'pull_request' || github.event_name == 'push'

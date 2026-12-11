@@ -598,6 +598,14 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
   It is the only write path that sets federated credentials. Users manage
   REST-created PlatformServiceAccounts over HTTP
   (`platform/platform-service-accounts.spec.md`).
+- `PlatformServiceAccountIdentityService` (the identity reconciler of imported
+  PlatformServiceAccounts, `platform/platform-service-accounts.spec.md` PLAT-PSA-29):
+  `ListImportedPlatformServiceAccounts`, `WatchImportedPlatformServiceAccounts`, and
+  the status-only `ReportPlatformServiceAccountIdentity` SHALL be authorized only for a
+  registered control-plane identity. Every user caller, including a `platform:admin`,
+  SHALL get `PermissionDenied`. The report writes only the `IdentityReady` condition
+  and, after a recreate, the client UUID and the subject. It SHALL NOT change a
+  declared field, `status`, `disabled_at`, or a federated credential.
 - With authentication on -- every deployment, because enforcement follows
   authentication (SEC-RBAC-14) -- an unauthenticated call reaches no `hypershell.v1`
   method.

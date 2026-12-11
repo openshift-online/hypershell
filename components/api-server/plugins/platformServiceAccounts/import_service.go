@@ -105,7 +105,7 @@ func newImportService(svc Service) (*importService, error) {
 	if !ok || dao == nil {
 		return nil, errors.New("platform service-account store is not SQL backed")
 	}
-	return &importService{svc: concrete, data: importDao{sessionFactory: dao.sessionFactory}}, nil
+	return &importService{svc: concrete, data: importDao{sessionFactory: dao.sessionFactory, events: dao.events}}, nil
 }
 
 // repositoryFor is step 1: the metadata names an existing Repository. The
@@ -692,6 +692,8 @@ func (s *importService) Disable(ctx context.Context, id string) (*PlatformServic
 	if account.DisabledAt == nil {
 		now := s.svc.now().UTC()
 		account.DisabledAt = &now
+		// A change of disabled_at is a new generation (PLAT-PSA-29).
+		account.Generation++
 	}
 	// Persist the request before calling Keycloak, so reconciliation can
 	// finish it if this call fails (PLAT-PSA-12).

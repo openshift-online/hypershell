@@ -7323,6 +7323,37 @@ components:
         id: id
         repository_url: repository_url
         last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
         status: provisioning
       properties:
         id:
@@ -7405,8 +7436,18 @@ components:
             $ref: "#/components/schemas/PlatformServiceAccountOwner"
           maxItems: 20
           type: array
+        conditions:
+          description: "The observed state the control plane reports for an imported\
+            \ account, at most one condition of each type (PLAT-PSA-29); empty for\
+            \ a REST-created account."
+          items:
+            $ref: "#/components/schemas/PlatformServiceAccountCondition"
+          maxItems: 8
+          readOnly: true
+          type: array
       required:
       - client_id
+      - conditions
       - created_at
       - created_by_user_id
       - federated_credentials
@@ -7598,6 +7639,37 @@ components:
         id: id
         repository_url: repository_url
         last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
         status: provisioning
     PlatformServiceAccountSecretResponse:
       allOf:
@@ -7704,6 +7776,37 @@ components:
         id: id
         repository_url: repository_url
         last_error: last_error
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          observed_generation: 5
+          status: "True"
         status: provisioning
     PlatformServiceAccountList:
       example:
@@ -7798,6 +7901,37 @@ components:
           id: id
           repository_url: repository_url
           last_error: last_error
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
           status: provisioning
         - subject: subject
           disabled_at: 2000-01-23T04:56:07.000+00:00
@@ -7886,6 +8020,37 @@ components:
           id: id
           repository_url: repository_url
           last_error: last_error
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            observed_generation: 5
+            status: "True"
           status: provisioning
       properties:
         page:
@@ -9696,6 +9861,44 @@ components:
         ref_protected:
           type: boolean
       type: object
+    PlatformServiceAccountCondition:
+      example:
+        reason: reason
+        last_transition_time: 2000-01-23T04:56:07.000+00:00
+        type: type
+        message: message
+        observed_generation: 5
+        status: "True"
+      properties:
+        type:
+          description: The condition type; the control plane reports IdentityReady
+          type: string
+        status:
+          enum:
+          - "True"
+          - "False"
+          - Unknown
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+        last_transition_time:
+          description: The time the status last changed
+          format: date-time
+          type: string
+        observed_generation:
+          description: The account generation the control plane acted on
+          format: int64
+          type: integer
+      required:
+      - last_transition_time
+      - message
+      - observed_generation
+      - reason
+      - status
+      - type
+      type: object
     GatewayEffectivePolicies:
       example:
         schema_version: schema_version
@@ -10495,6 +10698,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
         - idp_alias: idp_alias
           audience: audience
           updated_at: 2000-01-23T04:56:07.000+00:00
@@ -10508,6 +10722,17 @@ components:
           jwks_url: jwks_url
           status:
             idp_alias: idp_alias
+            conditions:
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
+            - reason: reason
+              last_transition_time: 2000-01-23T04:56:07.000+00:00
+              type: type
+              message: message
+              status: "True"
     CIProvider:
       allOf:
       - $ref: "#/components/schemas/ObjectReference"
@@ -10563,6 +10788,53 @@ components:
         jwks_url: jwks_url
         status:
           idp_alias: idp_alias
+          conditions:
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+          - reason: reason
+            last_transition_time: 2000-01-23T04:56:07.000+00:00
+            type: type
+            message: message
+            status: "True"
+    CIProviderCondition:
+      example:
+        reason: reason
+        last_transition_time: 2000-01-23T04:56:07.000+00:00
+        type: type
+        message: message
+        status: "True"
+      properties:
+        type:
+          description: "The condition type, for example BrokerOnlyExchange"
+          type: string
+        status:
+          description: Whether the condition holds
+          enum:
+          - "True"
+          - "False"
+          - Unknown
+          type: string
+        reason:
+          description: "A machine-readable reason, for example Restricted or PublicRequester"
+          type: string
+        message:
+          description: A human-readable description of the condition
+          type: string
+        last_transition_time:
+          description: When the status last changed
+          format: date-time
+          type: string
+      readOnly: true
+      required:
+      - last_transition_time
+      - message
+      - reason
+      - status
+      - type
+      type: object
     CIProviderPatchRequest:
       example:
         idp_alias: idp_alias
@@ -11672,10 +11944,28 @@ components:
     CIProvider_allOf_status:
       example:
         idp_alias: idp_alias
+        conditions:
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
+        - reason: reason
+          last_transition_time: 2000-01-23T04:56:07.000+00:00
+          type: type
+          message: message
+          status: "True"
       properties:
         idp_alias:
           description: The Keycloak IdP alias the control plane created or adopted
           type: string
+        conditions:
+          description: "Status conditions that the control plane writes, at most one\
+            \ of each type, for example BrokerOnlyExchange (PLAT-DATA-24, PLAT-CITR-21).\
+            \ Read-only; a condition holds no secret or token."
+          items:
+            $ref: "#/components/schemas/CIProviderCondition"
+          type: array
       readOnly: true
       type: object
     CITrust_allOf_subject:

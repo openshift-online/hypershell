@@ -46,6 +46,8 @@ type PlatformServiceAccount struct {
 	UpdatedAt            time.Time                                   `json:"updated_at"`
 	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
 	Owners []PlatformServiceAccountOwner `json:"owners,omitempty"`
+	// The observed state the control plane reports for an imported account, at most one condition of each type (PLAT-PSA-29); empty for a REST-created account.
+	Conditions []PlatformServiceAccountCondition `json:"conditions"`
 }
 
 type _PlatformServiceAccount PlatformServiceAccount
@@ -54,7 +56,7 @@ type _PlatformServiceAccount PlatformServiceAccount
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewPlatformServiceAccount(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time) *PlatformServiceAccount {
+func NewPlatformServiceAccount(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, conditions []PlatformServiceAccountCondition) *PlatformServiceAccount {
 	this := PlatformServiceAccount{}
 	this.Id = id
 	this.Name = name
@@ -67,6 +69,7 @@ func NewPlatformServiceAccount(id string, name string, status string, createdByU
 	this.Subject = subject
 	this.CreatedAt = createdAt
 	this.UpdatedAt = updatedAt
+	this.Conditions = conditions
 	return &this
 }
 
@@ -638,6 +641,30 @@ func (o *PlatformServiceAccount) SetOwners(v []PlatformServiceAccountOwner) {
 	o.Owners = v
 }
 
+// GetConditions returns the Conditions field value
+func (o *PlatformServiceAccount) GetConditions() []PlatformServiceAccountCondition {
+	if o == nil {
+		var ret []PlatformServiceAccountCondition
+		return ret
+	}
+
+	return o.Conditions
+}
+
+// GetConditionsOk returns a tuple with the Conditions field value
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccount) GetConditionsOk() ([]PlatformServiceAccountCondition, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Conditions, true
+}
+
+// SetConditions sets field value
+func (o *PlatformServiceAccount) SetConditions(v []PlatformServiceAccountCondition) {
+	o.Conditions = v
+}
+
 func (o PlatformServiceAccount) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -680,6 +707,7 @@ func (o PlatformServiceAccount) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Owners) {
 		toSerialize["owners"] = o.Owners
 	}
+	toSerialize["conditions"] = o.Conditions
 	return toSerialize, nil
 }
 
@@ -699,6 +727,7 @@ func (o *PlatformServiceAccount) UnmarshalJSON(data []byte) (err error) {
 		"subject",
 		"created_at",
 		"updated_at",
+		"conditions",
 	}
 
 	allProperties := make(map[string]interface{})
