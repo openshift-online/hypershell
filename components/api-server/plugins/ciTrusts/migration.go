@@ -139,3 +139,24 @@ func migrationAddSubjectWorkflowRef() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddRegisteredRepository adds registered_repository_id, the Verified
+// Repository of a CITrust (PLAT-DATA-42). Existing rows get an empty value and
+// are linked when their Repository verifies ("Link on verification").
+func migrationAddRegisteredRepository() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121100000002",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					ADD COLUMN IF NOT EXISTS registered_repository_id TEXT NOT NULL DEFAULT ''
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_trusts
+					DROP COLUMN IF EXISTS registered_repository_id
+			`).Error
+		},
+	}
+}

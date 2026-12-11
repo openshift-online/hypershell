@@ -244,6 +244,7 @@ The kustomize rendering engine SHALL live in a single shared library package, `p
 - THEN it SHALL return every rendered document, including `Gateway` documents, without filtering by kind
 - AND `hsctl apply` SHALL apply only the HyperShell kinds it recognizes, including `Gateway`
 - AND `hsctl apply` SHALL skip documents with unrecognized `kind` values with a warning
+- AND `hsctl apply` SHALL refuse the whole input when a document has the `kind` `PlatformServiceAccount`, before any request (`platform-service-accounts.spec.md`, PLAT-PSA-26)
 
 #### Scenario: OSG-CORE-02.03 -- Unit testability
 

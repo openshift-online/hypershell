@@ -1,6 +1,7 @@
 package ciTrusts
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -70,9 +71,22 @@ func init() {
 	presenters.RegisterKind(CITrust{}, "CITrust")
 	presenters.RegisterKind(&CITrust{}, "CITrust")
 
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *CITrust) (interface{}, error) { return PresentCITrust(m), nil },
+		"id", "created_at", "updated_at", "name", "ci_provider_id", "gateway_id",
+		"subject_repository", "subject_project_path", "subject_ref",
+		"subject_environment", "subject_ref_protected", "subject_workflow_ref",
+		"role", "repository_id", "status_exchange_endpoint", "status_workspace",
+		"status_workflow_hint", "registered_repository_id",
+	); err != nil {
+		slog.Error("Could not register CITrust searchable fields; every search and orderBy field will be refused", "error", err)
+	}
+
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationConverge())
 	db.RegisterMigration(migrationAddName())
 	db.RegisterMigration(migrationAddRepositoryOwnership())
 	db.RegisterMigration(migrationAddSubjectWorkflowRef())
+	db.RegisterMigration(migrationAddRegisteredRepository())
 }

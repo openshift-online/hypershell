@@ -357,8 +357,20 @@
           "type": "string"
         },
         {
+          "property": "registered_repository_id",
+          "label": "REGISTERED REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_registration",
+          "label": "REPOSITORY REGISTRATION",
           "priority": 0,
           "type": "string"
         },
@@ -1148,7 +1160,7 @@
       "source": {}
     },
     {
-      "id": "collection:/api/hypershell/ext/repositories:#/schemas/Repository",
+      "id": "collection:/api/hypershell/ext/repositories/{id}/verify:#/schemas/Repository",
       "kind": "collection",
       "schemaRef": "#/schemas/Repository",
       "label": "Repository",
@@ -1158,6 +1170,18 @@
         {
           "property": "name",
           "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge",
+          "label": "CHALLENGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge_id",
+          "label": "CHALLENGE ID",
           "priority": 0,
           "type": "string"
         },
@@ -1175,6 +1199,30 @@
           "type": "string"
         },
         {
+          "property": "forge_default_branch",
+          "label": "FORGE DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_full_name",
+          "label": "FORGE FULL NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_owner_id",
+          "label": "FORGE OWNER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_repository_id",
+          "label": "FORGE REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "href",
           "label": "HREF",
           "priority": 0,
@@ -1187,8 +1235,26 @@
           "type": "string"
         },
         {
+          "property": "import_allowed",
+          "label": "IMPORT ALLOWED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "import_path",
           "label": "IMPORT PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_source",
+          "label": "IMPORT SOURCE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "instance_url",
+          "label": "INSTANCE URL",
           "priority": 0,
           "type": "string"
         },
@@ -1199,8 +1265,21 @@
           "type": "string"
         },
         {
+          "property": "pending_expires_at",
+          "label": "PENDING EXPIRES AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "provider",
           "label": "PROVIDER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "registrant",
+          "label": "REGISTRANT",
           "priority": 0,
           "type": "string"
         },
@@ -1226,6 +1305,243 @@
         {
           "property": "url",
           "label": "URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_mode",
+          "label": "VERIFICATION MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_reason",
+          "label": "VERIFICATION REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_requested_at",
+          "label": "VERIFICATION REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_state",
+          "label": "VERIFICATION STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verified_at",
+          "label": "VERIFIED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verified_commit_sha",
+          "label": "VERIFIED COMMIT SHA",
+          "priority": 0,
+          "type": "string"
+        }
+      ],
+      "scopeParameters": [
+        "id"
+      ],
+      "operationIds": [
+        "verifyRepository"
+      ],
+      "capabilities": [
+        "create"
+      ],
+      "source": {}
+    },
+    {
+      "id": "collection:/api/hypershell/ext/repositories:#/schemas/Repository",
+      "kind": "collection",
+      "schemaRef": "#/schemas/Repository",
+      "label": "Repository",
+      "identityProperty": "id",
+      "defaultSort": "name",
+      "columns": [
+        {
+          "property": "name",
+          "label": "NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge",
+          "label": "CHALLENGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge_id",
+          "label": "CHALLENGE ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "created_at",
+          "label": "CREATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "default_branch",
+          "label": "DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_default_branch",
+          "label": "FORGE DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_full_name",
+          "label": "FORGE FULL NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_owner_id",
+          "label": "FORGE OWNER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_repository_id",
+          "label": "FORGE REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "href",
+          "label": "HREF",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "id",
+          "label": "ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_allowed",
+          "label": "IMPORT ALLOWED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
+          "property": "import_path",
+          "label": "IMPORT PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_source",
+          "label": "IMPORT SOURCE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "instance_url",
+          "label": "INSTANCE URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "kind",
+          "label": "KIND",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "pending_expires_at",
+          "label": "PENDING EXPIRES AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "provider",
+          "label": "PROVIDER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "registrant",
+          "label": "REGISTRANT",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "secret_source_id",
+          "label": "SECRET SOURCE ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "status",
+          "label": "STATUS",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "updated_at",
+          "label": "UPDATED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "url",
+          "label": "URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_mode",
+          "label": "VERIFICATION MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_reason",
+          "label": "VERIFICATION REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_requested_at",
+          "label": "VERIFICATION REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_state",
+          "label": "VERIFICATION STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verified_at",
+          "label": "VERIFIED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verified_commit_sha",
+          "label": "VERIFIED COMMIT SHA",
           "priority": 0,
           "type": "string"
         }
@@ -3773,8 +4089,20 @@
           "type": "string"
         },
         {
+          "property": "registered_repository_id",
+          "label": "REGISTERED REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "repository_id",
           "label": "REPOSITORY ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "repository_registration",
+          "label": "REPOSITORY REGISTRATION",
           "priority": 0,
           "type": "string"
         },
@@ -4190,6 +4518,18 @@
           "type": "string"
         },
         {
+          "property": "challenge",
+          "label": "CHALLENGE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "challenge_id",
+          "label": "CHALLENGE ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
           "property": "created_at",
           "label": "CREATED AT",
           "priority": 0,
@@ -4199,6 +4539,30 @@
         {
           "property": "default_branch",
           "label": "DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_default_branch",
+          "label": "FORGE DEFAULT BRANCH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_full_name",
+          "label": "FORGE FULL NAME",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_owner_id",
+          "label": "FORGE OWNER ID",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "forge_repository_id",
+          "label": "FORGE REPOSITORY ID",
           "priority": 0,
           "type": "string"
         },
@@ -4215,8 +4579,26 @@
           "type": "string"
         },
         {
+          "property": "import_allowed",
+          "label": "IMPORT ALLOWED",
+          "priority": 0,
+          "type": "boolean"
+        },
+        {
           "property": "import_path",
           "label": "IMPORT PATH",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "import_source",
+          "label": "IMPORT SOURCE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "instance_url",
+          "label": "INSTANCE URL",
           "priority": 0,
           "type": "string"
         },
@@ -4227,8 +4609,21 @@
           "type": "string"
         },
         {
+          "property": "pending_expires_at",
+          "label": "PENDING EXPIRES AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
           "property": "provider",
           "label": "PROVIDER",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "registrant",
+          "label": "REGISTRANT",
           "priority": 0,
           "type": "string"
         },
@@ -4254,6 +4649,44 @@
         {
           "property": "url",
           "label": "URL",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_mode",
+          "label": "VERIFICATION MODE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_reason",
+          "label": "VERIFICATION REASON",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verification_requested_at",
+          "label": "VERIFICATION REQUESTED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verification_state",
+          "label": "VERIFICATION STATE",
+          "priority": 0,
+          "type": "string"
+        },
+        {
+          "property": "verified_at",
+          "label": "VERIFIED AT",
+          "priority": 0,
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "property": "verified_commit_sha",
+          "label": "VERIFIED COMMIT SHA",
           "priority": 0,
           "type": "string"
         }
@@ -13674,7 +14107,22 @@
             "required": false
           },
           {
+            "name": "name",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "provider",
+            "type": "string",
+            "required": false
+          },
+          {
             "name": "secret_source_id",
+            "type": "string",
+            "required": false
+          },
+          {
+            "name": "url",
             "type": "string",
             "required": false
           }
@@ -14005,6 +14453,65 @@
         "create"
       ],
       "summary": "Upload the durable material for an existing secret source",
+      "presentation": {}
+    },
+    {
+      "id": "verifyRepository",
+      "method": "POST",
+      "pathParts": [
+        {
+          "literal": "/api/hypershell/ext/repositories/"
+        },
+        {
+          "parameter": "id"
+        },
+        {
+          "literal": "/verify"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "style": "simple",
+          "explode": false,
+          "type": "string",
+          "description": "The id of record"
+        }
+      ],
+      "requestBody": {
+        "required": false,
+        "contentType": "application/json"
+      },
+      "response": {
+        "contentType": "application/json"
+      },
+      "successStatuses": [
+        "202"
+      ],
+      "servers": [
+        {
+          "url": "http://localhost:8000"
+        },
+        {
+          "url": "/"
+        }
+      ],
+      "security": {
+        "none": false,
+        "requirements": [
+          {
+            "schemes": [
+              "Bearer"
+            ]
+          }
+        ]
+      },
+      "capabilities": [
+        "create"
+      ],
+      "summary": "Request a verification of a repository registration",
       "presentation": {}
     }
   ],

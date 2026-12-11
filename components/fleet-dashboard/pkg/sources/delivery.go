@@ -145,6 +145,8 @@ type DeliveryChange struct {
 	// ImageCheck is the image check run on the commit, for the Build popup
 	// (FLT-DLV-20). It is not a phase.
 	ImageCheck *DeliveryImageCheck `json:"imageCheck,omitempty"`
+	// ReleaseSteps are the rows of the Release details popup (FLT-DLV-27).
+	ReleaseSteps []DeliveryReleaseStep `json:"releaseSteps,omitempty"`
 }
 
 // DeliveryStage is one stage cell.
@@ -717,9 +719,13 @@ func checksSettled(runs []CheckRun, mergedAt string, delivered bool, now time.Ti
 	for _, b := range builds {
 		relevant = append(relevant, b.run)
 	}
-	for _, p := range policies {
-		if built[p.component] {
-			relevant = append(relevant, p.run)
+	if g, ok := finishedGroupPolicy(policies); ok && len(built) > 0 {
+		relevant = append(relevant, g.run)
+	} else {
+		for _, p := range policies {
+			if built[p.component] {
+				relevant = append(relevant, p.run)
+			}
 		}
 	}
 	for _, r := range relevant {
@@ -1251,6 +1257,7 @@ func buildDelivery(in deliveryInput, listed []listedChange, omitted int) Deliver
 	p.Estimates = estimates(phaseSamples(in, pl, groups), in.now)
 	groupEstimates(p.Estimates, in, groups)
 	attachEstimates(in, pl, p.Changes, p.Estimates)
+	attachReleaseSteps(in, p.Changes, p.Estimates)
 	p.Train = buildTrain(in, pl, groups, p.Estimates)
 	p.Now = buildNow(in, pl, groups, p.Estimates, p.Train, p.Changes)
 	return p
@@ -1329,6 +1336,12 @@ func buildChange(in deliveryInput, pl placement, groups []envGroup, l listedChan
 			if checkState(r.build.run) == StagePassed {
 				mine = append(mine, r.policies...)
 			}
+		}
+		// A finished group policy check decides: Konflux releases the group
+		// Snapshot, whose images are all from this commit. A per-component
+		// Snapshot also holds the other components' older images.
+		if g, ok := finishedGroupPolicy(policies); ok && len(mine) > 0 {
+			mine = []componentCheck{g}
 		}
 		switch st {
 		case StagePassed:

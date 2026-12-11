@@ -2,6 +2,7 @@
 
 **Date:** 2026-08-03
 **Status:** Active
+**Transitional:** [`data-model.transitional.spec.md`](./data-model.transitional.spec.md) (PLAT-DATT: registrations that existed before `Repository` verification)
 
 ## Overview
 
@@ -16,14 +17,14 @@ Current model:
 - **OpenShellGatewayServiceAccount** - a creator-bound automation identity for one Gateway. It stores an OpenShell role and non-secret Keycloak lifecycle metadata.
 - **PlatformServiceAccount** - a platform-wide automation identity that acts like a user: it calls the management API, creates and owns Gateways, and can be granted access to other Gateways. It stores non-secret Keycloak lifecycle metadata and a list of human owners. Its origin sets how it authenticates: an account created over REST holds a client secret, and an account that a `Repository` declares in `.hypershell` has no client secret and lists federated credentials that let that repository's own CI act as it (see [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md), PLAT-PSA-23 to PLAT-PSA-27).
 - **AgentRuntime** - a scheduled autonomous AI agent, referencing a ManagedCluster, Gateway, and SandboxTemplate, and optionally a Repository. Owns exactly one AgentWorkspace and one or more SecretSources. An optional `selector` (a list of labels) turns the runtime into a repository scanner: it queries the referenced Repository for items carrying any selected label and fans out one sandbox per match.
-- **Repository** - a registered git repository (e.g. `https://github.com/openshift-online/hypershell`) paired with the provider credential HyperShell uses to reach it. The control-plane declarative-import reconciler discovers a `.hypershell/` directory in each registered Repository and renders the declarative HyperShell resources it finds into the API. Its normalized `url` is unique among Repositories. Registering a Repository gives the registrant no right on the resources it imports.
+- **Repository** - a registration of a git repository (e.g. `https://github.com/openshift-online/hypershell`). The API server records its immutable forge identity (`forge_repository_id`, `forge_owner_id`) once, from the public metadata of the forge (PLAT-DATA-37). Any `gateway:creator` can start a registration, but only the repository can verify it: the registration stays `Pending` until the repository's default branch contains `.hypershell/registration.yaml` with the registration's challenge (PLAT-DATA-38, PLAT-DATA-39). The owners of a registration come from that file, not from the registrant. A normalized `url` is unique among `Verified` registrations. Each instance runs repository verification in the mode `observe` (the default) or `enforce` (PLAT-DATA-44). In `enforce`, the API server accepts only a public repository, and only a `Verified` registration is imported, after a grace import for the registrations that existed when the instance first ran in `enforce`. In `observe`, the states and the proof work, imports continue as before, and the status shows what `enforce` would block. The control-plane declarative-import reconciler renders the declarative HyperShell resources in the `.hypershell/` directory of each Repository whose import is allowed into the API. Registering a Repository gives the registrant no right on the resources it imports.
 - **SandboxTemplate** - reusable OCI image + filesystem/network/process policy for agent worker sandboxes.
 - **ProviderSpec** - reusable capability definition (inference, source_control, or knowledge) shared across ProviderBindings.
 - **ProviderBinding** - wires a ProviderSpec into an AgentWorkspace with workspace-specific credential and refresh configuration.
 - **InferenceRoute** - designates the active ProviderBinding and model alias for LLM inference within an AgentWorkspace. At most one per AgentWorkspace.
 - **SecretSource** - abstract reference to durable credential material (GitHub App PEM, service-account key, gateway identity) in an external backend (Vault, AWS Secrets Manager, Kubernetes). Owned by AgentRuntime; purpose enum drives how the material is consumed (coordinator env for gateway-identity, OpenShell provider configuration for provider material).
 - **CIProvider** - a registered CI OIDC issuer (GitHub Actions, GitLab CI/CD, Forgejo) whose workload tokens may be federated into gateway access. Platform-wide; authorized by the narrow `ci-federation:admin` role (SEC-RBAC-21), not `platform:admin`; referenced by many CITrusts; holds no secret.
-- **CITrust** - a gateway owner or admin's declaration that CI runs matching a subject claim predicate may exchange their OIDC token, through the HyperShell CI token broker, for a workspace-scoped OpenShell token on a Gateway they manage (`gateway:owner` or `gateway:admin`, or `platform:admin`). The self-service, secret-less way to enable CI on a gateway.
+- **CITrust** - a gateway owner or admin's declaration that CI runs matching a subject claim predicate may exchange their OIDC token, through the HyperShell CI token broker, for a workspace-scoped OpenShell token on a Gateway they manage (`gateway:owner` or `gateway:admin`, or `platform:admin`). The self-service, secret-less way to enable CI on a gateway. In the verification mode `enforce` (PLAT-DATA-44), each CITrust requires a `Verified` `Repository` for the repository that its subject names. The CITrust records that `Repository` as `registered_repository_id` (PLAT-DATA-42).
 - **PlatformGatewayPolicy** - a platform-scoped admission rule, written as forbid-only [Cedar](https://www.cedarpolicy.com/) plus user-facing metadata (message, documentation link, target gateways, enforcement mode), that a gateway interceptor sidecar enforces on sandbox write operations. Platform-wide; authored only by the `platform-policy:admin` role (SEC-RBAC-30), read-only to gateway users. Behavior and enforcement are specified in [`platform-gateway-policy.spec.md`](./platform-gateway-policy.spec.md).
 - **PlatformPolicySettings** - a platform-wide singleton holding the global enforcement toggle (`mode` of `audit` or `enforce`, default `audit`) that sets the minimum enforcement mode for every PlatformGatewayPolicy (PLAT-PGP-06).
 - **PolicyAuditFinding** - a recorded event for an operation that an audit-only policy would reject, or that would receive fleet defaults while no policy is enforced. Written by the interceptor sidecar through the control plane; stores normalized resource values only and no denial text (PLAT-PGP-15).
@@ -120,10 +121,25 @@ erDiagram
         string name
         string url
         string provider
-        string secret_source_id FK "nullable; empty = anonymous public read"
-        string default_branch
-        string import_path
+        string secret_source_id FK "nullable; raises the anonymous rate limit only"
+        string default_branch "set at create only"
+        string import_path "set at create only"
         string status
+        string registrant "username of the creator; read-only"
+        string forge_repository_id "recorded once; read-only"
+        string forge_owner_id "recorded once; read-only"
+        string forge_full_name "last observed; read-only"
+        string forge_default_branch "last observed; read-only"
+        string verification_state "Pending, Verified, Unverified, Superseded, Expired"
+        string verification_reason
+        string challenge_id "public; read-only"
+        string challenge "secret; registrant and owners only"
+        string[] owners "from the registration file"
+        time verified_at
+        string verified_commit_sha
+        int pull_request_number "nullable"
+        string pull_request_url "nullable"
+        time verification_requested_at "nullable; last accepted verification request"
         time created_at
         time updated_at
         time deleted_at
@@ -227,6 +243,7 @@ erDiagram
         string ID PK
         string ci_provider_id FK
         string gateway_id FK
+        string registered_repository_id FK "the Verified Repository of the subject; platform-managed"
         jsonb subject
         string role
         string status
@@ -288,6 +305,7 @@ erDiagram
     ProviderBinding ||--o| InferenceRoute : "routed_by"
     CIProvider ||--o{ CITrust : "federated_by"
     Gateway ||--o{ CITrust : "trusts_ci"
+    Repository |o--o{ CITrust : "registers"
     Gateway ||--o{ PolicyAuditFinding : "records"
     PlatformGatewayPolicy ||--o{ PolicyAuditFinding : "attributed_to"
 ```
@@ -1240,37 +1258,66 @@ plain scheduled agent that does not scan a repository.
 ### Requirement: PLAT-DATA-10 -- Repository as a Top-Level Resource
 
 `Repository` SHALL be a top-level ADLC extension resource at
-`/api/hypershell/ext/repositories`. A `Repository` records a git repository and
-the provider credential HyperShell uses to reach it, so that server-side
-processes (repository scanning and declarative import) can authenticate against
-it. A `Repository` SHALL NOT store inline secrets.
+`/api/hypershell/ext/repositories`. A `Repository` is a registration of a git
+repository; only a public repository can verify (PLAT-DATA-37). It records the
+repository, its immutable forge identity (PLAT-DATA-37),
+and its verification state (PLAT-DATA-38), so that server-side processes (repository
+scanning and declarative import) can read it, and so that CI trust can be anchored to
+a repository that proved control of its registration. A `Repository` SHALL NOT store a
+credential. The only secret value that it holds is the registration challenge
+(PLAT-DATA-38), which the API server shows only to the registrant and the owners
+(PLAT-DATA-41).
 
-Fields:
+Fields that a client sets:
 
 | Field | Type | Description |
 |---|---|---|
 | `name` | string | Human-readable identifier for the repository registration |
-| `url` | string | Git remote URL (e.g. `https://github.com/openshift-online/hypershell`) |
-| `provider` | string | Provider type the credential targets: `github` (extensible) |
-| `secret_source_id` | string (FK, OPTIONAL) | OPTIONAL reference to a `SecretSource` holding the durable import credential material. A `Repository` MAY be registered with NO `secret_source_id`: a PUBLIC repository needs no credential and is read anonymously. When set, for a GitHub `Repository` the referenced material is the GitHub App PEM (plus `app_id` / `installation_id`), not a static installation token; the `RepositoryReconciler` mints the short-lived installation token from the PEM when it reads the subtree (see [`agent-secret-late-binding.spec.md`](./agent-secret-late-binding.spec.md), "GitHub App Credentials via app-installation-token"). The abstract secret model keeps material in a backend, not in the database |
-| `default_branch` | string | Branch the import process reads when none is otherwise specified. It does not select `PlatformServiceAccount` declarations (see "Default branch and root for PlatformServiceAccounts" below) |
-| `import_path` | string | Directory within the repository to import (default `.hypershell`). It does not select `PlatformServiceAccount` declarations (see below) |
-| `status` | string | Registration/import health, including each `PlatformServiceAccount` import refusal (PLAT-PSA-27) |
+| `url` | string | Git remote URL of the repository (e.g. `https://github.com/openshift-online/hypershell`). Set at create only |
+| `provider` | string | Forge type: `github` (extensible). Set at create only |
+| `secret_source_id` | string (FK, OPTIONAL) | OPTIONAL reference to a `SecretSource` whose credential the `RepositoryReconciler` sends when it reads the repository. For verification it only raises the anonymous forge rate limit: it does not make a private repository acceptable or verifiable (PLAT-DATA-37). The legacy import of a private repository still reads it with this credential, as before verification (PLAT-DATA-44): in the verification mode `observe`, and in the grace import of the mode `enforce` until a report shows that the repository is not public. For a GitHub `Repository` the referenced material is the GitHub App PEM (plus `app_id` / `installation_id`), not a static installation token; the `RepositoryReconciler` mints the short-lived installation token from the PEM (see [`agent-secret-late-binding.spec.md`](./agent-secret-late-binding.spec.md), "GitHub App Credentials via app-installation-token"). The abstract secret model keeps material in a backend, not in the database |
+| `default_branch` | string | Branch that the legacy import reads (PLAT-DATA-44, "Import source"). It does not select the content of an import at a verified commit (see "Import source" below). Set at create only |
+| `import_path` | string | Directory that the legacy import reads (default `.hypershell`). It does not select the content of an import at a verified commit (see below). Set at create only |
+
+Read-only fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `status` | string | Import health, including each `PlatformServiceAccount` import refusal (PLAT-PSA-27, "Status format"). Only the `RepositoryReconciler` writes it, through the status-only write of SEC-RBAC-38; no REST request sets it |
+| `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | string | The forge identity and metadata (PLAT-DATA-37) |
+| `registrant`, `owners`, `verification_state`, `verification_reason`, `challenge_id`, `challenge`, `instance_url`, `pending_expires_at`, `verified_at`, `verified_commit_sha`, `pull_request`, `import_source`, `import_allowed`, `verification_requested_at` | see PLAT-DATA-38, PLAT-DATA-43, and PLAT-DATA-44 | The verification state, the proof, its owners, the import source, and the last verification request |
+| `verification_mode`, `enforce_would_block` | see PLAT-DATA-44 | The verification mode of the instance, and what the mode `enforce` blocks for this registration |
+
+The API server SHALL take each read-only field only from its own source (the forge
+response, the observation report of PLAT-DATA-40, the verification request of
+PLAT-DATA-43, or the import status write). It SHALL ignore a client value of a
+read-only field in a REST create and in a REST `PATCH`.
+
+**Writable after create.** `secret_source_id` SHALL be the only field that a REST
+`PATCH` changes, in both verification modes (PLAT-DATA-44). `name`, `url`, `provider`,
+`default_branch`, and `import_path` are set at create only. A `PATCH` that sets one of them to a value other than the stored value
+SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:`
+and names the field, and SHALL change nothing. A `PATCH` that sends the stored value of
+such a field SHALL be accepted and SHALL leave that field unchanged, as for a locked
+`Gateway` field (PLAT-DATA-23). A `url` is the stored value when it names the same
+repository under the comparison of PLAT-DATA-10, "Normalized URL" (for example the
+scp-like form, a trailing `.git` or `/`, or another host letter case); a `url` that
+names another repository is a change. `default_branch` and `import_path` have an effect only
+on the legacy import (PLAT-DATA-44, "Import source"), so no change after create is
+needed.
 
 `provider` SHALL be validated against the supported provider set. `secret_source_id`
 is OPTIONAL. When `secret_source_id` is set it SHALL reference an existing
 `SecretSource`, and the create or update SHALL be rejected when it does not. When
 `secret_source_id` is empty or absent it SHALL NOT be foreign-key validated: an empty
 value SHALL NOT be rejected and SHALL NOT produce the "does not reference an existing
-SecretSource" error. A `Repository` with no `secret_source_id` declares a PUBLIC
-repository, which the `RepositoryReconciler` reads anonymously (see
-[`control-plane.spec.md`](./control-plane.spec.md), "Declarative `.hypershell` Import
-Reconciliation", and the resolver note in "Requirement: Declarative `.hypershell`
-Import" below).
+SecretSource" error. When a `Repository` has no `secret_source_id`, the
+`RepositoryReconciler` reads it anonymously or with the platform credential (see [`control-plane.spec.md`](./control-plane.spec.md),
+"Declarative `.hypershell` Import Reconciliation", and step 1 of "Requirement:
+Declarative `.hypershell` Import" below).
 
-**Accepted URL forms.** A create, or an update of `url`, SHALL accept `url` only in
-one of these two forms. It SHALL reject any other value with `400 Bad Request` and
-SHALL change nothing:
+**Accepted URL forms.** A create SHALL accept `url` only in one of these two forms. It
+SHALL reject any other value with `400 Bad Request` and SHALL change nothing:
 
 - an absolute `https` URL with a host, with no user information, query, or
   fragment, and with a path of at least two non-empty segments: the owner or
@@ -1281,63 +1328,70 @@ SHALL change nothing:
   `git@github.com:openshift-online/hypershell.git`).
 
 The API server SHALL count the path segments after it removes trailing `/`
-characters and one trailing `.git`.
+characters and one trailing `.git`. The host rule of PLAT-DATA-37 ("Accepted host")
+also applies.
 
-**Unique URL.** The API server SHALL normalize `url` before it stores or compares it.
-It SHALL write the scp-like form as `https://<host>/<path>`, lowercase the scheme and
-the host, remove trailing `/` characters, and remove one trailing `.git` from the
-path. The stored `url` of a new record is its normalized form. Two `Repository`
-records SHALL NOT have the same normalized `url`, compared ASCII case-insensitively.
-The comparison SHALL normalize a stored value in the same way, so a record stored
-before this rule also counts. The API server SHALL make the check and the write in
-one atomic step, so that concurrent creates cannot store two records with the same
-normalized `url`. A create, or an update of `url`, that would give a second record
-the same normalized `url` SHALL return `409 Conflict` and SHALL change nothing. The
-409 body SHALL be the ext API `Error` object, and its `reason` SHALL start with
-`repository_url_conflict:` and name the normalized `url`. The repository path that
-the PlatformServiceAccount self-trust check uses is the path of the normalized `url`
-(`platform-service-accounts.spec.md`, PLAT-PSA-27). When records with the same
-normalized `url` exist from before this rule, the API server SHALL keep them, and the
-`RepositoryReconciler` SHALL import no `PlatformServiceAccount` from any of them until
-only one remains.
+**Normalized URL.** The API server SHALL normalize `url` before it stores or compares
+it. It SHALL write the scp-like form as `https://<host>/<path>`, lowercase the scheme
+and the host, remove trailing `/` characters, and remove one trailing `.git` from the
+path. The stored `url` of a new record is its normalized form. The comparison SHALL
+normalize a stored value in the same way, so a record stored before this rule also
+counts. The repository path that the PlatformServiceAccount self-trust check
+(`platform-service-accounts.spec.md`, PLAT-PSA-27) and the `CITrust` repository
+lookup (PLAT-DATA-42) use is the path of the normalized `url` without the leading
+`/`.
 
-**No rights from registration.** Registering or updating a `Repository` SHALL give the
-caller no right on the resources that the `Repository` imports. In particular, the
-owners of an imported `PlatformServiceAccount` come only from its manifest
-(PLAT-PSA-27).
+**Unique among Verified registrations.** No two `Verified` registrations SHALL name
+the same repository. Two registrations name the same repository when their normalized
+`url` values are equal, compared ASCII case-insensitively, or when their
+`forge_repository_id` values are equal and not empty. A `Pending` registration SHALL NOT block
+another registration of the same repository, so that a registration that a squatter
+starts cannot block the real one (PLAT-DATA-38). A create SHALL return `409 Conflict`
+and SHALL change nothing only when a `Verified` registration names the same
+repository. The 409 body SHALL be the ext API `Error` object, and its `reason` SHALL
+start with `repository_url_conflict:` and name the normalized `url`. The API server
+SHALL make the check and the write in one atomic step, so that concurrent creates
+and verifications cannot give two `Verified` registrations of one repository.
 
-**Default branch and root for PlatformServiceAccounts.** `default_branch` and
-`import_path` SHALL NOT select which `PlatformServiceAccount` declarations are
-imported. The `RepositoryReconciler` SHALL import a `PlatformServiceAccount` only from
-the `.hypershell` root of the default branch that the forge reports at import time.
-When `default_branch` names another branch, or `import_path` is not `.hypershell`, it
-SHALL refuse each declared `PlatformServiceAccount` and report the reason in `status`
-(`platform-service-accounts.spec.md`, PLAT-PSA-27, refusal 7). The other importable
-Kinds keep the `default_branch` and `import_path` behavior of PLAT-DATA-11. The
-registrant sets both fields, so this rule keeps the registrant from choosing the
-content that declares a repository's CI identity.
+**No rights from registration.** Registering a `Repository` SHALL give the registrant
+no right on the registration other than those of PLAT-DATA-41, and no right on the
+resources that the `Repository` imports. The owners of a registration are the users
+that its registration file lists (PLAT-DATA-38, PLAT-DATA-39). The owners of an
+imported `PlatformServiceAccount` come only from its manifest (PLAT-PSA-27).
+
+**Import source.** The API server sets the read-only `import_source` of each
+`Repository` (PLAT-DATA-44, "Import source"). When it is `verified_commit`, the
+`RepositoryReconciler` SHALL import every importable Kind from the `.hypershell` root
+of the default branch that the forge reports, at a commit that a report verified,
+whatever `default_branch` and `import_path` say (PLAT-DATA-38). Thus the registrant,
+who sets both fields, cannot choose the content that is imported. When it is
+`legacy`, the import reads the `import_path` subtree at `default_branch`, as before
+verification. The import SHALL import a `PlatformServiceAccount` only from the
+`.hypershell` root of the forge default branch also in the legacy import, and SHALL
+refuse each declared `PlatformServiceAccount` there and report the reason in `status`
+when the content that it read is another branch or directory
+(`platform-service-accounts.spec.md`, PLAT-PSA-27, refusal 7).
 
 `SecretSource` ownership is UNCHANGED by this optionality: a `SecretSource` stays
 owned by its `agent_runtime_id` and `agent_runtime_id` stays required (see
 "Requirement: SecretSource"). With late binding the cluster-local Vault is not known
 until the owning `AgentRuntime`'s gateway is assigned a `ManagedCluster`, so the
 `AgentRuntime` owner is what resolves to a Vault; a `Repository`- or platform-scoped
-`SecretSource` would have no cluster to bind to. Making the `Repository` credential
-optional - rather than loosening `SecretSource` ownership - is therefore the correct
-way to support an anonymous public read.
+`SecretSource` would have no cluster to bind to. A `Repository` of a public repository
+needs no credential.
 
 #### Scenario: PLAT-DATA-10.01 -- Register a Repository with a credential
 
-- GIVEN a valid `url`, `provider = github`, and a `secret_source_id` referencing an existing `SecretSource`
+- GIVEN a valid `url` of a public repository, `provider = github`, and a `secret_source_id` referencing an existing `SecretSource`
 - WHEN a POST request is made to `/api/hypershell/ext/repositories`
-- THEN a new `Repository` is created
-- AND a server-side process can authenticate to the repository with the referenced credential
+- THEN a new `Repository` is created in the state `Pending`
+- AND the `RepositoryReconciler` sends the referenced credential when it reads the repository
 
 #### Scenario: PLAT-DATA-10.02 -- Register a public Repository with no credential
 
-- GIVEN a valid `url` and `provider = github` and NO `secret_source_id`
+- GIVEN a valid `url` of a public repository and `provider = github` and NO `secret_source_id`
 - WHEN a POST request is made to `/api/hypershell/ext/repositories`
-- THEN a new `Repository` is created without a 400 and without a foreign-key error
+- THEN a new `Repository` is created in the state `Pending` without a 400 and without a foreign-key error
 - AND the `RepositoryReconciler` reads the repository anonymously (no `Authorization` header) when no platform credential is configured
 
 #### Scenario: PLAT-DATA-10.03 -- Reject a Repository that names a nonexistent SecretSource
@@ -1350,29 +1404,30 @@ way to support an anonymous public read.
 #### Scenario: PLAT-DATA-10.04 -- Repository Deletion Blocked by Referencing AgentRuntime
 
 - GIVEN a `Repository` referenced by an `AgentRuntime` via `repository_id`
-- WHEN a DELETE request is made for the `Repository`
+- WHEN an owner of the `Repository` makes a DELETE request for it
 - THEN the API server SHALL reject the request with 409
 - AND the response SHALL identify the blocking `AgentRuntime`
 
-#### Scenario: PLAT-DATA-10.05 -- A repository URL can be registered once
+#### Scenario: PLAT-DATA-10.05 -- A verified repository can be registered once
 
-- GIVEN a `Repository` with `url` `https://github.com/openshift-online/hypershell`
+- GIVEN a `Verified` `Repository` with `url` `https://github.com/openshift-online/hypershell`
 - WHEN a caller creates a `Repository` with `url` `https://GitHub.com/OpenShift-Online/HyperShell.git/`
 - THEN the API server SHALL return `409 Conflict` whose `reason` starts with `repository_url_conflict:`
 - AND no second `Repository` SHALL be created
 - AND a create with `url` `git@github.com:openshift-online/hypershell.git` SHALL get the same `409` response
 
-#### Scenario: PLAT-DATA-10.06 -- default_branch does not select PlatformServiceAccount declarations
+#### Scenario: PLAT-DATA-10.06 -- default_branch does not select the imported content
 
-- GIVEN the forge reports `main` as the default branch of the repository of `Repository` R1
-- AND R1 has `default_branch` `release-1`, whose `.hypershell` root declares a `Gateway` and a `PlatformServiceAccount`
+- GIVEN an instance in the verification mode `enforce` (PLAT-DATA-44)
+- AND the forge reports `main` as the default branch of the repository of the `Verified` `Repository` R1
+- AND R1 has `default_branch` `release-1` and `import_path` `deploy`
 - WHEN the `RepositoryReconciler` imports R1
-- THEN it SHALL import the `Gateway` from `release-1`
-- AND it SHALL refuse the `PlatformServiceAccount` and report `not_default_branch_root` in the `status` of R1
+- THEN it SHALL read the `.hypershell` root of `main` for every importable Kind
+- AND it SHALL read no content from `release-1` or from `deploy`
 
 #### Scenario: PLAT-DATA-10.07 -- The stored URL is normalized
 
-- GIVEN no `Repository` has the repository `acme/app`
+- GIVEN no `Repository` has the repository `acme/app`, and `acme/app` is public
 - WHEN a caller creates a `Repository` with `url` `git@GitHub.com:acme/app.git`
 - THEN the API server SHALL create it with `url` `https://github.com/acme/app`
 
@@ -1382,6 +1437,22 @@ way to support an anonymous public read.
 - WHEN the request is sent to `/api/hypershell/ext/repositories`
 - THEN the API server SHALL return `400 Bad Request`
 - AND no `Repository` SHALL be created
+
+#### Scenario: PLAT-DATA-10.09 -- A pending registration does not block another registration
+
+- GIVEN user-x created the `Pending` `Repository` R1 with `url` `https://github.com/acme/app`
+- WHEN user-m creates a `Repository` with `url` `https://github.com/acme/app`
+- THEN the API server SHALL create the `Pending` `Repository` R2 with its own `challenge_id` and `challenge`
+- AND R1 SHALL be unchanged
+
+#### Scenario: PLAT-DATA-10.10 -- Only the credential reference changes after create
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, `default_branch` `main`, and `import_path` `.hypershell`
+- WHEN maint-1 sends a `PATCH` for R1 that sets `default_branch` to `release-1`, or `import_path` to `deploy`
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:` and names the field
+- AND R1 SHALL be unchanged
+- AND a `PATCH` by maint-1 that sets `secret_source_id` to an existing `SecretSource` and sends `default_branch` `main` SHALL succeed and change only `secret_source_id`
+- AND a `PATCH` by maint-1 that sends `url` `git@github.com:acme/app.git` or `https://github.com/acme/app.git/` for R1 with `url` `https://github.com/acme/app` SHALL be accepted and leave `url` unchanged, and a `PATCH` that sends `url` `https://github.com/acme/other` SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:`
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the
@@ -1395,16 +1466,1017 @@ Reconciliation"). A configured platform GitHub token (`cfg.GitHubTokenFile`, alr
 present in the control plane) additionally raises the limit without any
 per-`Repository` `SecretSource`.
 
-**Open follow-up: private repositories (NOT solved here).** A PRIVATE repository
-needs a read credential. That credential is `Repository`-scoped and has no
-`AgentRuntime` consumer, so it does not fit the AgentRuntime-owned `SecretSource`
-model, which this change deliberately does NOT loosen. This is a recorded ownership
-gap to be decided separately, among: (a) a platform-scoped credential store for the
-`RepositoryReconciler`; (b) a configured platform GitHub token
-(`cfg.GitHubTokenFile`) that covers the private repositories the platform App can
-reach; or (c) a narrow `Repository`-owned-credential exception. This change resolves
-only the PUBLIC (anonymous) case; private-repository credential sourcing remains
-open.
+### Requirement: PLAT-DATA-37 -- Public Repositories and Recorded Forge Identity
+
+Repository verification supports public repositories only: a repository that the forge
+serves to an anonymous reader. A private repository, an internal repository, and a
+repository that the forge does not find can never verify (PLAT-DATA-40). The read-only
+HyperShell forge App that private repositories would need is not supported. In the
+verification mode `enforce` (PLAT-DATA-44), a create of such a `Repository` SHALL be
+rejected. In the mode `observe`, the create checks of this requirement are advisory: the
+create SHALL succeed for every `Repository` that a create accepted before verification,
+and the registration records what `enforce` would refuse (see "Result by mode" below).
+
+**Accepted host.** For `provider` `github`, the host of the normalized `url` SHALL be
+`github.com`. The API server reads the forge identity from the GitHub API, so the host
+is a part of the repository identity. In `enforce`, a create with another host SHALL
+return `400 Bad Request` whose `reason` starts with `repository_host_not_supported:`,
+and SHALL change nothing. In `observe`, the create SHALL succeed with
+`verification_reason` `RepositoryHostNotSupported`. In both modes the API server SHALL
+send no forge request for such a create.
+
+**Public check on create.** A create SHALL be checked in this order: the field checks
+of PLAT-DATA-10 (`url` form, `provider`, `secret_source_id`) and the host rule above;
+then the pending limit of PLAT-DATA-38; then this public check; then the uniqueness
+check of PLAT-DATA-10, in one atomic step with the write. For the public check the API
+server SHALL read the repository metadata from the forge. For GitHub it SHALL send
+`GET <api base>/repos/<path>`, where `<path>` is the repository path of the normalized
+`url` and `<api base>` is the setting `HYPERSHELL_GITHUB_API_BASE`. It SHALL follow
+redirects, and SHALL wait at most 10 seconds for the response.
+
+**Result by mode.** The API server SHALL then apply the first row of this table that
+holds, in the column of the current verification mode (PLAT-DATA-44):
+
+| Forge response | `enforce` | `observe` |
+| --- | --- | --- |
+| `404` or `451` | `400 Bad Request`, `reason` starts with `repository_not_public:` | Create, with `verification_reason` `RepositoryNotPublic` and no forge identity |
+| `200` whose `private` is not `false`, or whose `visibility` is not `public` (for example `internal`) | `400 Bad Request`, `reason` starts with `repository_not_public:` | Create, with `verification_reason` `RepositoryNotPublic` and no forge identity |
+| `200` whose `full_name` is not the repository path, compared ASCII case-insensitively (a renamed or transferred repository that the forge redirects) | `400 Bad Request`, `reason` starts with `repository_url_not_canonical:` and names the URL `https://github.com/<full_name>` | Create, with `verification_reason` `RepositoryUrlNotCanonical`, and record the forge identity (below) when the response is public and has the fields of the next row |
+| `200` with `private` `false`, `visibility` `public`, and an `id`, `owner.id`, `full_name`, and `default_branch` | Create, and record the forge identity (below) | Create, and record the forge identity (below) |
+| Any other response (for example a rate-limit `403` or `429`, a `5xx`, a timeout, or a body without those fields) | `503 Service Unavailable`, `reason` starts with `forge_unavailable:` | Create, with `verification_reason` `AwaitingProof` and no forge identity |
+
+A rejected create SHALL store nothing. Each `reason` SHALL name the normalized `url`,
+and SHALL contain no token. In `observe` the API server SHALL record the forge identity
+whenever the forge answers with a public repository and the fields of the fourth row,
+also for a redirect. A registration that is created with no forge identity gets it
+later from the first observation report that the API server accepts for it
+(PLAT-DATA-40, "Identity capture").
+
+**Credential.** The API server SHALL send the request anonymously, or with the token
+of the setting `HYPERSHELL_GITHUB_TOKEN_FILE` when that setting is set. The token
+SHALL only raise the rate limit: the table above SHALL give the same result with and
+without it, so a token that can read a private or internal repository does not make
+that repository acceptable. The API server SHALL NOT use the `secret_source_id` of
+the request, and that field does not change the result either.
+
+**Recorded forge identity.** From an accepted response the API server SHALL store
+these fields:
+
+| Field | GitHub source | Rule |
+| --- | --- | --- |
+| `forge_repository_id` | `id`, as a decimal string | Read-only. Set once: at create, or by the identity capture of PLAT-DATA-40. |
+| `forge_owner_id` | `owner.id`, as a decimal string | Read-only. Set once, with `forge_repository_id`. |
+| `forge_full_name` | `full_name` | Read-only. Updated from each observation report (PLAT-DATA-40), so that it shows the current name after a rename. |
+| `forge_default_branch` | `default_branch` | Read-only. Updated from each observation report (PLAT-DATA-40). |
+
+For a GitLab `Repository`, when that provider is supported, `forge_repository_id` and
+`forge_owner_id` SHALL be the project ID and the namespace ID. After they are set, no
+REST request, no gRPC request, and no observation report SHALL change
+`forge_repository_id` or `forge_owner_id`. A `CITrust` (PLAT-DATA-42) and an imported
+`PlatformServiceAccount` (PLAT-PSA-27) take their forge identity from their
+`Repository` (PLAT-DATA-25, "Forge identity binding"). No write of those kinds reads
+the forge.
+
+**Loss of the public state.** When the forge later reports that a `Verified`
+repository is not public, or does not find it, the registration SHALL become
+`Unverified` with the reason `RepositoryNotPublic` or `RepositoryNotFound`
+(PLAT-DATA-40). In `enforce` its import SHALL stop (PLAT-DATA-44).
+
+**Settings.** The API server SHALL read these settings at start. Each one is optional.
+An empty value SHALL count as unset.
+
+| Setting | Required | Accepted values | When unset |
+| --- | --- | --- | --- |
+| `HYPERSHELL_REPOSITORY_VERIFICATION` | No | `observe` or `enforce` | `observe` (PLAT-DATA-44) |
+| `HYPERSHELL_INSTANCE_URL` | No | An absolute `https` URL with a host and no user information, query, or fragment. The API server SHALL lowercase the scheme and the host and remove trailing `/` characters. | Repository verification is disabled (PLAT-DATA-44, "Verification disabled"). `Repository` create, reads, the other writes, and the import work as in the mode `observe`. |
+| `HYPERSHELL_GITHUB_API_BASE` | No | An absolute `https` or `http` URL with a host and no user information, query, or fragment | `https://api.github.com`. This is the same setting, with the same default, that the control plane reads (`control-plane.spec.md`, CTRL-CORE-06). |
+| `HYPERSHELL_GITHUB_TOKEN_FILE` | No | The path of a file that holds a GitHub token | The API server sends each forge request anonymously. |
+
+`HYPERSHELL_INSTANCE_URL` is the URL of this HyperShell instance that a registration
+file entry names (PLAT-DATA-39). Only a set but invalid value SHALL stop the API server
+at start: an invalid value of `HYPERSHELL_REPOSITORY_VERIFICATION`,
+`HYPERSHELL_INSTANCE_URL`, or `HYPERSHELL_GITHUB_API_BASE` SHALL stop it with an error
+that names the setting. An unset setting SHALL NOT stop the API server. At start, the
+API server SHALL log one line for each unset setting of this table, which names the
+setting and the behavior that it uses instead, and contains no secret. The API server
+SHALL read the token file for each forge request, so that a rotated token takes
+effect. When the file is set but cannot be read, the API server SHALL send the request
+anonymously and SHALL record a warning that names the setting and contains no token.
+
+#### Scenario: PLAT-DATA-37.01 -- A public repository is accepted with its forge identity
+
+- GIVEN the GitHub API returns `200` for `acme/app` with `private` `false`, `visibility` `public`, `id` `123`, `owner.id` `456`, `full_name` `acme/app`, and `default_branch` `main`
+- WHEN a `gateway:creator` creates a `Repository` with `url` `https://github.com/acme/app`, on an instance in `observe` and on an instance in `enforce`
+- THEN the API server SHALL return `201 Created`
+- AND the `Repository` SHALL have `forge_repository_id` `123`, `forge_owner_id` `456`, `forge_full_name` `acme/app`, and `forge_default_branch` `main`
+
+#### Scenario: PLAT-DATA-37.02 -- A private repository is rejected in enforce
+
+- GIVEN an instance in the verification mode `enforce`, and the anonymous GitHub API returns `404` for `acme/secret`
+- WHEN a caller creates a `Repository` with `url` `https://github.com/acme/secret`
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_not_public:`
+- AND no `Repository` SHALL be created
+- AND when `HYPERSHELL_GITHUB_TOKEN_FILE` holds a token for which the GitHub API returns `200` with `private` `true`, the create SHALL get the same `400` response
+
+#### Scenario: PLAT-DATA-37.03 -- An internal repository is rejected in enforce
+
+- GIVEN an instance in the verification mode `enforce`, and the GitHub API returns `200` for `acme/inner` with `private` `false` and `visibility` `internal`
+- WHEN a caller creates a `Repository` for it
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_not_public:`
+
+#### Scenario: PLAT-DATA-37.04 -- The forge cannot be read in enforce
+
+- GIVEN an instance in the verification mode `enforce`, and the GitHub API returns `403` with a rate-limit body, or does not answer in 10 seconds
+- WHEN a caller creates a `Repository`
+- THEN the API server SHALL return `503 Service Unavailable` whose `reason` starts with `forge_unavailable:`
+- AND no `Repository` SHALL be created
+
+#### Scenario: PLAT-DATA-37.05 -- Another host is rejected in enforce
+
+- GIVEN an instance in the verification mode `enforce`, and a create request with `provider` `github` and `url` `https://gitlab.com/acme/app`
+- WHEN the request is sent
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_host_not_supported:`
+- AND the API server SHALL send no forge request
+
+#### Scenario: PLAT-DATA-37.06 -- A renamed repository must use its current URL in enforce
+
+- GIVEN an instance in the verification mode `enforce`, and `acme/old` was renamed to `acme/new`, and the GitHub API redirects `acme/old` to a `200` response with `full_name` `acme/new`
+- WHEN a caller creates a `Repository` with `url` `https://github.com/acme/old`
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_url_not_canonical:` and names `https://github.com/acme/new`
+
+#### Scenario: PLAT-DATA-37.07 -- The forge identity is read-only
+
+- GIVEN the `Repository` R1 with `forge_repository_id` `123` and `forge_owner_id` `456`
+- WHEN an owner sends a REST `PATCH` whose body sets `forge_repository_id` `999`, or the control plane sends an observation report whose `forge_repository_id` is `999`
+- THEN `forge_repository_id` and `forge_owner_id` of R1 SHALL be unchanged
+- AND the observation report SHALL return `InvalidArgument`
+
+#### Scenario: PLAT-DATA-37.08 -- No instance URL disables only verification
+
+- GIVEN the API server starts without `HYPERSHELL_INSTANCE_URL`, and `acme/app` is public
+- WHEN the API server starts
+- THEN it SHALL start, and log one line that names `HYPERSHELL_INSTANCE_URL` and says that repository verification is disabled
+- AND a create of a `Repository` for `https://github.com/acme/app` SHALL return `201 Created` with a `Pending` registration and an empty `instance_url`
+- AND list, get, `PATCH`, delete, and the import SHALL behave as in the mode `observe`
+- AND a verification request SHALL return `503 Service Unavailable` whose `reason` starts with `repository_verification_unavailable:`
+
+#### Scenario: PLAT-DATA-37.09 -- An invalid setting stops the API server at start
+
+- GIVEN `HYPERSHELL_INSTANCE_URL` is an `http` URL, an `https` URL with user information, or a value with no scheme; or `HYPERSHELL_GITHUB_API_BASE` is a value that is not an absolute `https` or `http` URL, or has user information, a query, or a fragment; or `HYPERSHELL_REPOSITORY_VERIFICATION` is `strict`
+- WHEN the API server starts
+- THEN it SHALL exit with an error that names the invalid setting
+- AND it SHALL serve no request
+
+#### Scenario: PLAT-DATA-37.10 -- An unreadable token file falls back to an anonymous request
+
+- GIVEN `HYPERSHELL_GITHUB_TOKEN_FILE` names a file that does not exist or cannot be read, and `acme/app` is public
+- WHEN a caller creates a `Repository` for `https://github.com/acme/app`
+- THEN the API server SHALL send the forge request with no `Authorization` header
+- AND it SHALL return `201 Created`
+- AND it SHALL record a warning that names `HYPERSHELL_GITHUB_TOKEN_FILE` and contains no token
+- AND when the file later holds a token, the next forge request SHALL send that token
+
+#### Scenario: PLAT-DATA-37.11 -- The create checks are advisory in observe
+
+- GIVEN an instance in the verification mode `observe`
+- AND the anonymous GitHub API returns `404` for `acme/secret`, `200` with `visibility` `internal` for `acme/inner`, and a redirect to `full_name` `acme/new` for `acme/old`
+- WHEN a caller creates a `Repository` for `https://github.com/acme/secret` with a `secret_source_id`, for `https://github.com/acme/inner`, for `https://github.com/acme/old`, and for `https://github.example.com/acme/app`
+- THEN each create SHALL return `201 Created` with a `Pending` registration
+- AND the registration for `acme/old` SHALL have the forge identity of `acme/new`, and the others SHALL have no forge identity
+- AND their `verification_reason` values SHALL be `RepositoryNotPublic`, `RepositoryNotPublic`, `RepositoryUrlNotCanonical`, and `RepositoryHostNotSupported`
+- AND their `enforce_would_block` SHALL contain `repository_not_public`, `repository_not_public`, `repository_url_not_canonical`, and `repository_host_not_supported` (PLAT-DATA-44)
+- AND the API server SHALL send no forge request for `https://github.example.com/acme/app`
+
+#### Scenario: PLAT-DATA-37.12 -- A forge outage does not block a create in observe
+
+- GIVEN an instance in the verification mode `observe`, and the GitHub API returns `503` for `acme/app`
+- WHEN a caller creates a `Repository` for `https://github.com/acme/app`
+- THEN the API server SHALL return `201 Created` with a `Pending` registration, `verification_reason` `AwaitingProof`, and no forge identity
+- AND when the control plane later reports `result` `FOUND` for it with `forge_full_name` `acme/app`, `forge_repository_id` `123`, and `forge_owner_id` `456`, the registration SHALL have `forge_repository_id` `123` and `forge_owner_id` `456` (PLAT-DATA-40, "Identity capture")
+
+### Requirement: PLAT-DATA-38 -- Repository Verification States
+
+Any `gateway:creator` MAY start a `Repository` registration. Only the repository
+itself SHALL be able to verify it: the registration becomes `Verified` only when the
+repository's forge-reported default branch contains `.hypershell/registration.yaml`
+with an entry that names this instance, the registration's challenge, and the
+recorded `forge_repository_id` (PLAT-DATA-39). Only a user who can push to the
+default branch, or merge a pull request into it, can add that entry. The control plane
+reads the repository and reports what it read; the API server applies the state
+machine of this requirement to that report (PLAT-DATA-40). HyperShell SHALL NOT hold
+write access to any repository: it never opens a pull request or makes a commit. The
+states, the challenge, the reports, and the verification request work the same in both
+verification modes. The mode (PLAT-DATA-44) decides what a state blocks: the import,
+`CITrust` writes, the broker, and the expiry.
+
+**States.** `verification_state` SHALL have one of these values:
+
+| State | Meaning | Imported in `enforce` (PLAT-DATA-44) |
+| --- | --- | --- |
+| `Pending` | Created. The proof was not found yet. | No, except the grace import (PLAT-DATA-44, "Import source") |
+| `Verified` | The last observation found the proof. | Yes |
+| `Unverified` | The registration was `Verified`, and a later observation did not find the proof. | No. The import SHALL stop, and SHALL NOT prune the resources that it imported earlier. |
+| `Superseded` | Another registration of the same repository (PLAT-DATA-10) became `Verified` while this one was `Pending`. Final. | No |
+| `Expired` | The registration stayed `Pending` until `pending_expires_at`. Final. | No |
+
+In the mode `observe`, one registration of each repository imports as before
+verification, in the state `Pending`, `Verified`, or `Unverified` (PLAT-DATA-44, "Import
+source"). A `Superseded` or `Expired` registration imports nothing in either mode.
+
+**Create.** A REST create SHALL store the registration with:
+
+- `verification_state` `Pending` and `verification_reason` `AwaitingProof`;
+- `registrant` set to the caller's username, and `owners` empty;
+- `challenge`: a new value of `hsrc_` followed by at least 256 bits from a
+  cryptographically secure random source, encoded as base64url with no padding. Only
+  the API server generates it. It SHALL NOT be derived from any other field;
+- `challenge_id`: `hsreg-` followed by the `Repository` `id`. It is public. Clients
+  put it in the commit message of the registration file, so that the control plane
+  can find a pull request that adds the file (PLAT-DATA-40);
+- `pending_expires_at` as "Expiry" below defines.
+
+**Pending limit.** In the mode `enforce`, a registrant SHALL hold at most 10
+registrations in the state `Pending`. A create by a user who already holds 10 SHALL
+return `429 Too Many Requests` whose `reason` starts with `repository_pending_limit:`,
+and SHALL store nothing. The API server SHALL make this check before the forge request
+of PLAT-DATA-37, so that one user cannot use up the forge rate limit or the
+verification reads of the control plane. In the mode `observe`, the create SHALL
+succeed, and the registration reports `repository_pending_limit` in
+`enforce_would_block` (PLAT-DATA-44).
+
+**Transitions.** The API server SHALL apply only these transitions:
+
+| From | Event | To | `verification_reason` |
+| --- | --- | --- | --- |
+| `Pending` | A matching observation (PLAT-DATA-40), and no other `Verified` registration names the same repository | `Verified` | `Verified` |
+| `Pending` | A matching observation, and another `Verified` registration names the same repository | `Pending` | `RepositoryAlreadyVerified` |
+| `Pending` | A non-matching observation | `Pending` | The reason of the observation (PLAT-DATA-40) |
+| `Pending` | Another registration of the same repository becomes `Verified` | `Superseded` | `Superseded` |
+| `Pending` | `pending_expires_at` passes (only in the mode `enforce`) | `Expired` | `Expired` |
+| `Verified` | A matching observation | `Verified` | `Verified` |
+| `Verified` | A non-matching observation | `Unverified` | The reason of the observation |
+| `Unverified` | A matching observation, and no other `Verified` registration names the same repository | `Verified` | `Verified` |
+| `Unverified` | A matching observation, and another `Verified` registration names the same repository | `Unverified` | `RepositoryAlreadyVerified` |
+| `Unverified` | A non-matching observation | `Unverified` | The reason of the observation |
+| `Superseded`, `Expired` | Any observation | No change. The report is refused (PLAT-DATA-40). | No change |
+
+A delete (PLAT-DATA-41) removes a registration in any state. Only the delete of a
+`Repository` prunes the resources that it imported.
+
+The API server SHALL make a move to `Verified`, the uniqueness check of PLAT-DATA-10,
+and the moves of the other `Pending` registrations of that repository to `Superseded`
+in one transaction. Thus the first registration that verifies wins, and two
+registrations of one repository are never both `Verified`.
+
+**Expiry.** In the mode `enforce`, `pending_expires_at` SHALL be 14 days after the later
+of `created_at` and the enforcement start (PLAT-DATA-44, "Enforcement start"). Thus a
+registration that existed when the instance first ran in `enforce` gets its 14 days
+from that time, not from the migration or its create. In the mode `observe`,
+`pending_expires_at` SHALL be `null` and no registration expires. In `enforce`, no read
+SHALL report `Pending` after `pending_expires_at`: a read SHALL report `Expired` for such
+a registration. The API server SHALL store `Expired`, and emit the `Repository` update
+event, at most 10 minutes after `pending_expires_at`. The stored `Expired` and its
+update event SHALL commit together: when the event cannot be written, the registration
+SHALL stay `Pending` in storage, and the next pass SHALL store it again. A refused
+request that finds the registration past `pending_expires_at` SHALL NOT discard the
+stored `Expired`.
+
+**Owners.** At each matching observation the API server SHALL set `owners` to the
+valid owners of the matching entry, in the order of the file (PLAT-DATA-39, "Owner
+validation"). An `Unverified` registration SHALL keep
+the owners of its last matching observation. The registrant SHALL get no right from
+the registration unless the entry lists the registrant. The rights of the owners and
+of the registrant are in PLAT-DATA-41.
+
+**Verification fields.** The REST and gRPC representations of a `Repository` SHALL
+carry these read-only fields. Only the API server writes them, from a create, an
+observation report, a verification request (PLAT-DATA-43), or the expiry:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `registrant` | string | The username of the user who created the registration |
+| `owners` | list of strings | The valid owners of the last matching entry (PLAT-DATA-39); empty until the first move to `Verified` |
+| `verification_state` | string | A state of the table above |
+| `verification_reason` | string | One of `AwaitingProof`, `Verified`, `RegistrationFileMissing`, `InvalidRegistrationFile`, `RegistrationEntryMismatch`, `RepositoryNotFound`, `RepositoryNotPublic`, `RepositoryUrlNotCanonical`, `RepositoryHostNotSupported`, `RepositoryOwnerChanged`, `NoValidOwner`, `RepositoryAlreadyVerified`, `Superseded`, or `Expired` |
+| `challenge_id` | string | Public. See "Create" |
+| `challenge` | string | Secret. Only in the REST representation, and only for the callers of PLAT-DATA-41. No gRPC message carries it, except the raw file that the control plane reports in `registration_file` (PLAT-DATA-40) |
+| `instance_url` | string | The current normalized value of `HYPERSHELL_INSTANCE_URL`, which a matching entry names (PLAT-DATA-39). It is not stored: a change of the setting applies to every registration. Empty when the setting is unset |
+| `pending_expires_at` | timestamp, nullable | See "Expiry" |
+| `verified_at` | timestamp, nullable | The time of the last move to `Verified` |
+| `verified_commit_sha` | string | The commit of the last matching observation; empty before the first one |
+| `pull_request` | object, nullable | `number` and `url` of an open pull request that the last observation found for `challenge_id` (PLAT-DATA-40). `null` in the state `Verified` |
+| `import_source` | string | `verified_commit`, `legacy`, or `none` (PLAT-DATA-44, "Import source") |
+| `import_allowed` | boolean | `true` when `import_source` is not `none` |
+| `verification_requested_at` | timestamp, nullable | The time of the last accepted verification request (PLAT-DATA-43); `null` before the first one |
+| `verification_mode` | string | The current verification mode of the instance, `observe` or `enforce` (PLAT-DATA-44). It is not stored |
+| `enforce_would_block` | list of strings | What the mode `enforce` blocks for this registration (PLAT-DATA-44, "Status of what enforce blocks"). It is computed at read time |
+
+**Searchable fields.** `Repository` declares a smaller set of searchable fields
+(`standards/platform/api-conventions.spec.md`, STD-API-04): the stored
+`pull_request_number` and `pull_request_url` columns are not searchable fields.
+The representation returns them only while the state is not `Verified`, so a
+search or a sort on them could reveal a value that the representation does not
+return. `owners` is not searchable, because the representation returns only a
+parsed list and not the stored column value. `challenge` is never searchable, even
+for a caller who may read it (PLAT-DATA-41, "No search or sort by the challenge").
+`verification_state` is searchable on its stored value: until the expiry sweep
+stores `Expired`, a search for `Pending` can match a registration that the
+representation reports as `Expired` past `pending_expires_at`.
+
+**Import gating.** The `RepositoryReconciler` SHALL import nothing from a `Repository`
+whose `import_allowed` is `false`, and the API server SHALL refuse its import create
+and update writes (`security/rbac-enforcement.spec.md`, SEC-RBAC-09). For a
+`Repository` whose `import_source` is `verified_commit`, the import SHALL read every
+importable Kind from the `.hypershell` root of the forge-reported default branch
+(PLAT-DATA-10, "Import source"). In the mode `enforce`, the CI token broker SHALL refuse
+a `CITrust` and an imported `PlatformServiceAccount` whose `Repository` is not
+`Verified` (PLAT-DATA-42, `platform-service-accounts.spec.md` PLAT-PSA-25). The mode
+`observe` keeps the import and the broker as before verification (PLAT-DATA-44).
+
+**Events.** Each change of a verification field SHALL emit one `Repository` update
+event on the watch stream. A report or a sweep that changes no field SHALL write
+nothing and SHALL emit no event.
+
+The API server tests SHALL cover each row of the transition table in one table test.
+
+#### Scenario: PLAT-DATA-38.01 -- A new registration is pending with a challenge
+
+- GIVEN an instance in the verification mode `enforce` whose enforcement start is in the past, `HYPERSHELL_INSTANCE_URL` is `https://api.hyp0.infra.hypershell.app`, and `acme/app` is public
+- WHEN user-a creates a `Repository` for `https://github.com/acme/app`
+- THEN the response SHALL have `verification_state` `Pending`, `verification_reason` `AwaitingProof`, `registrant` `user-a`, and empty `owners`
+- AND it SHALL have a `challenge` that starts with `hsrc_`, a `challenge_id` `hsreg-<id>`, `instance_url` `https://api.hyp0.infra.hypershell.app`, `import_source` `none`, `import_allowed` `false`, and `pending_expires_at` 14 days after `created_at`
+
+#### Scenario: PLAT-DATA-38.02 -- The repository verifies the registration and names the owners
+
+- GIVEN the `Pending` `Repository` R1 of user-a for `acme/app`
+- WHEN the control plane reports a default-branch commit whose registration file has an entry for this instance with the challenge of R1, its `forge_repository_id`, and `owners` `[maint-1, maint-2]`
+- THEN R1 SHALL be `Verified` with `owners` `[maint-1, maint-2]`, `verified_commit_sha` set to that commit, and `import_allowed` `true`
+- AND its `import_source` SHALL be `verified_commit` in the mode `enforce`, and `legacy` in the mode `observe` (PLAT-DATA-44)
+- AND user-a SHALL get no right on R1 from the registration
+
+#### Scenario: PLAT-DATA-38.03 -- A squatter's pending registration does not block the real one
+
+- GIVEN user-x created the `Pending` `Repository` R1 for `acme/app`, and the maintainers created the `Pending` `Repository` R2 for `acme/app`
+- WHEN the control plane reports, for R2, a registration file with an entry that has the challenge of R2
+- THEN R2 SHALL be `Verified`
+- AND R1 SHALL be `Superseded` in the same transaction
+
+#### Scenario: PLAT-DATA-38.04 -- A second registration cannot verify
+
+- GIVEN the `Verified` `Repository` R2 for `acme/app`, and the `Unverified` `Repository` R0 for `acme/app`
+- WHEN the control plane reports, for R0, a registration file with a matching entry for R0
+- THEN R0 SHALL stay `Unverified` with `verification_reason` `RepositoryAlreadyVerified`
+- AND only R2 SHALL be `Verified`
+
+#### Scenario: PLAT-DATA-38.05 -- A pending registration expires
+
+- GIVEN an instance in the verification mode `enforce`, and the `Pending` `Repository` R1 whose `pending_expires_at` has passed
+- WHEN a caller reads R1
+- THEN the response SHALL have `verification_state` `Expired`
+- AND within 10 minutes after `pending_expires_at` the stored state SHALL be `Expired` and one update event SHALL be emitted
+- AND a later observation report for R1 SHALL be refused and SHALL change nothing
+
+#### Scenario: PLAT-DATA-38.06 -- A removed proof stops the import and prunes nothing
+
+- GIVEN an instance in the verification mode `enforce`, and the `Verified` `Repository` R1 that imported the `Gateway` `gw-a`
+- WHEN the control plane reports a default-branch commit whose registration file no longer has the entry of R1
+- THEN R1 SHALL be `Unverified` with `verification_reason` `RegistrationEntryMismatch`, and `import_allowed` `false`
+- AND `gw-a` SHALL still exist
+- AND an import create or update write for R1 SHALL be refused with `FailedPrecondition`
+
+#### Scenario: PLAT-DATA-38.07 -- A restored proof verifies again
+
+- GIVEN the `Unverified` `Repository` R1, and no other `Verified` registration of its repository
+- WHEN the control plane reports a registration file with a matching entry for R1 and `owners` `[maint-3]`
+- THEN R1 SHALL be `Verified` with `owners` `[maint-3]`
+
+#### Scenario: PLAT-DATA-38.08 -- A registrant holds at most 10 pending registrations
+
+- GIVEN an instance in the verification mode `enforce`, and user-a holds 10 `Pending` registrations
+- WHEN user-a creates another `Repository`
+- THEN the API server SHALL return `429 Too Many Requests` whose `reason` starts with `repository_pending_limit:`
+- AND it SHALL send no forge request and store nothing
+- AND on an instance in the mode `observe`, the same create SHALL return `201 Created`, and the new registration SHALL list `repository_pending_limit` in `enforce_would_block` while it is `Pending`
+
+#### Scenario: PLAT-DATA-38.09 -- An expiry whose event fails is stored again
+
+- GIVEN an instance in the verification mode `enforce`, and the `Pending` `Repository` R1 whose `pending_expires_at` has passed
+- WHEN the API server stores `Expired` for R1 and the update event cannot be written
+- THEN the stored state of R1 SHALL stay `Pending`
+- AND the next pass SHALL store `Expired` for R1 and emit one update event
+
+### Requirement: PLAT-DATA-39 -- Registration File
+
+The proof of control SHALL be the file `.hypershell/registration.yaml` on the
+repository's forge-reported default branch. The control plane SHALL NOT read the
+proof from `Repository.default_branch`, from another branch, a tag, or a pull request
+ref (PLAT-DATA-40). One file MAY verify the repository on several HyperShell instances.
+The file SHALL have this shape:
+
+```yaml
+apiVersion: hypershell.redhat.io/v1
+kind: RepositoryRegistration
+spec:
+  registrations:
+    - instance: https://api.hyp0.infra.hypershell.app
+      repository_id: 123456789
+      challenge: hsrc_<the challenge of the registration>
+      owners: [maint-1, maint-2]
+```
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `apiVersion` | Yes | `hypershell.redhat.io/v1` |
+| `kind` | Yes | `RepositoryRegistration` |
+| `spec.registrations` | Yes | 1 to 50 entries |
+| `spec.registrations[].instance` | Yes | An absolute `https` URL of a HyperShell instance, with no user information, query, or fragment. It binds the entry to one instance. |
+| `spec.registrations[].repository_id` | Yes | The `forge_repository_id` of the registration, as a YAML integer or a string of decimal digits. It binds the entry to one forge repository, so a copy of the file in another repository cannot verify. |
+| `spec.registrations[].challenge` | Yes | A non-empty string, at most 128 characters |
+| `spec.registrations[].owners` | Yes | 1 to 20 distinct, non-empty HyperShell usernames, each at most 255 characters |
+
+**Valid file.** The API server SHALL treat the file as invalid when it is larger than
+64 KiB, is not one YAML document, does not have this shape, or has a field that the
+table does not list. Each field other than `repository_id` SHALL be a YAML string: a
+number, a boolean, or a null in `apiVersion`, `kind`, `instance`, `challenge`, or
+`owners` makes the file invalid. An invalid file verifies nothing, also when one of its
+entries would match.
+
+**Matching entry.** An entry SHALL match a registration only when all of these hold:
+
+- `instance`, with the scheme and the host lowercased and trailing `/` characters
+  removed, equals `instance_url` (PLAT-DATA-38);
+- `repository_id` equals the registration's `forge_repository_id` as a decimal value;
+- `challenge` equals the registration's `challenge`. The API server SHALL compare the
+  two values in constant time.
+
+The API server ignores an entry for another instance, and an entry for this instance
+with another challenge, for example the entry of another HyperShell registration. When
+more than one entry matches, the API server SHALL use the first one. A valid file
+with no matching entry gives the reason `RegistrationEntryMismatch`, and an invalid
+file gives the reason `InvalidRegistrationFile` (PLAT-DATA-40).
+
+**Owner validation.** The API server SHALL check each `owners` username of the
+matching entry as an imported `PlatformServiceAccount` owner is checked
+(`platform-service-accounts.spec.md`, PLAT-PSA-27, refusal 3):
+
+- a username of the account user of any PlatformServiceAccount (PLAT-PSA-22, step 1)
+  is not a valid owner;
+- a username that the Keycloak realm directory does not have (PLAT-PSA-22, step 2) is
+  not a valid owner.
+
+The API server SHALL ignore each owner that is not valid, and SHALL keep the valid
+owners in the order of the file. The check SHALL create no HyperShell user record.
+When no owner of the matching entry is valid, the entry verifies nothing, and the
+observation is non-matching with the reason `NoValidOwner` (PLAT-DATA-40). When the
+realm directory is not available, the API server SHALL refuse the observation report
+with `Unavailable` and SHALL change nothing, so that a directory outage does not
+change any verification state.
+
+#### Scenario: PLAT-DATA-39.01 -- An entry for another instance does not verify
+
+- GIVEN the `Pending` `Repository` R1 on the instance `https://api.hyp0.infra.hypershell.app`
+- WHEN the control plane reports a registration file whose only entry has the challenge of R1 and `instance` `https://api.hyp1.infra.hypershell.app`
+- THEN R1 SHALL stay `Pending` with `verification_reason` `RegistrationEntryMismatch`
+
+#### Scenario: PLAT-DATA-39.02 -- A copy of the file in another repository does not verify
+
+- GIVEN the `Pending` `Repository` R1 with `forge_repository_id` `123`
+- WHEN the control plane reports a registration file whose entry has the challenge of R1 and this instance, but `repository_id` `777`
+- THEN R1 SHALL stay `Pending` with `verification_reason` `RegistrationEntryMismatch`
+
+#### Scenario: PLAT-DATA-39.03 -- An invalid file verifies nothing
+
+- GIVEN the `Pending` `Repository` R1
+- WHEN the control plane reports a registration file that has a matching entry for R1 and also an unknown field `spec.note`, or an entry with 21 owners
+- THEN R1 SHALL stay `Pending` with `verification_reason` `InvalidRegistrationFile`
+
+#### Scenario: PLAT-DATA-39.04 -- One file verifies two instances
+
+- GIVEN a registration file with one entry for `https://api.hyp0.infra.hypershell.app` and one entry for `https://api.hyp1.infra.hypershell.app`, each with the challenge of the registration on that instance
+- WHEN the control plane of each instance reports the file to its API server
+- THEN the registration SHALL be `Verified` on both instances, each with the owners of its own entry
+
+#### Scenario: PLAT-DATA-39.05 -- An owner that cannot own is ignored
+
+- GIVEN the `Pending` `Repository` R1, the realm users `maint-1` and `maint-2`, no realm user `ghost`, and the PlatformServiceAccount user `service-account-hs-psa-bot`
+- WHEN the control plane reports a registration file whose matching entry for R1 has `owners` `[ghost, maint-1, service-account-hs-psa-bot, maint-2]`
+- THEN R1 SHALL be `Verified` with `owners` `[maint-1, maint-2]`
+- AND no HyperShell user record SHALL be created for `ghost`
+
+#### Scenario: PLAT-DATA-39.06 -- An entry with no valid owner does not verify
+
+- GIVEN the `Pending` `Repository` R1, and the `Verified` `Repository` R2 with `owners` `[maint-1]`
+- WHEN the control plane reports, for each one, a registration file whose matching entry has only owners that are not in the realm directory or that are PlatformServiceAccount users
+- THEN R1 SHALL stay `Pending` with `verification_reason` `NoValidOwner`
+- AND R2 SHALL be `Unverified` with `verification_reason` `NoValidOwner` and keep `owners` `[maint-1]`
+- AND in the mode `enforce`, R2 SHALL have `import_allowed` `false`
+
+#### Scenario: PLAT-DATA-39.07 -- A directory outage changes nothing
+
+- GIVEN the `Pending` `Repository` R1, and the Keycloak realm directory is not available
+- WHEN the control plane reports a registration file with a matching entry for R1
+- THEN the report SHALL return `Unavailable`
+- AND R1 SHALL be unchanged, and no event SHALL be emitted
+
+### Requirement: PLAT-DATA-40 -- Repository Observation Report
+
+The control plane reads the repository and reports what it read. The API server
+decides the outcome. `RepositoryService` SHALL have the RPC
+`ReportRepositoryObservation`. The API server SHALL authorize it only for a registered
+control-plane identity that sends the import metadata
+`x-hypershell-import-repository-id` for the same `Repository` as the request `id`
+(`security/rbac-enforcement.spec.md`, SEC-RBAC-38, "Repository status write"). Every
+other caller, including a `platform:admin`, SHALL get `PermissionDenied`.
+
+**Request.**
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `id` | Yes | The `Repository` ID |
+| `result` | Yes | `FOUND`, `NOT_FOUND` (the forge does not find the repository by its ID), or `NOT_PUBLIC` (the forge reports that the repository is not public) |
+| `forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch` | When `result` is `FOUND` | The values that the forge reports |
+| `commit_sha` | When `result` is `FOUND` | The 40-hex commit that the default branch resolved to |
+| `registration_file` | No | The raw bytes of `.hypershell/registration.yaml` at `commit_sha`, at most 64 KiB. Absent when the file does not exist at that commit. |
+| `pull_request` | No | `number` (a positive integer) and `url` (`https://github.com/<owner>/<name>/pull/<number>`) of an open pull request whose title, body, or commits contain `challenge_id` |
+
+**What the control plane reads.** The control plane SHALL read anonymously, or with a
+credential that only raises the rate limit, and SHALL address the repository by its
+`forge_repository_id`, not by its name (for GitHub, `GET /repositories/{id}` and the
+`/repositories/{id}/...` endpoints). It SHALL resolve the forge-reported default branch
+to one commit, and SHALL read the registration file at that commit only. It SHALL send
+`result` `NOT_PUBLIC` when the forge reports `private` `true` or a `visibility` other
+than `public`, also when its credential can read the repository. For a registration
+with no recorded forge identity (PLAT-DATA-37), the control plane SHALL address the
+repository by the path of its `url` until the API server records the identity
+("Identity capture" below). The control plane SHALL make no verification read for a
+registration whose `verification_reason` is `RepositoryHostNotSupported`. The read
+cadence, the pull request search, and the import at the verified commit are in
+[`control-plane.spec.md`](./control-plane.spec.md) (CTRL-CORE-06, "Verification
+reads").
+
+**Outcome.** The API server SHALL check the report in this order, and SHALL stop at the
+first row that holds:
+
+| Step | Condition | Outcome |
+| --- | --- | --- |
+| 1 | The request breaks the table above | `InvalidArgument`. No change. |
+| 2 | The registration is `Superseded` or `Expired`, or is `Pending` after `pending_expires_at` | `FailedPrecondition` with the reason `repository_registration_closed`. No change, except the storage of `Expired`. |
+| 3 | `HYPERSHELL_INSTANCE_URL` is unset (PLAT-DATA-44, "Verification disabled") | `FailedPrecondition` with the reason `repository_verification_unavailable`. No change. |
+| 4 | The host of `url` breaks the host rule of PLAT-DATA-37 | Non-matching, reason `RepositoryHostNotSupported` |
+| 5 | `result` is `NOT_FOUND` | Non-matching, reason `RepositoryNotFound` |
+| 6 | `result` is `NOT_PUBLIC` | Non-matching, reason `RepositoryNotPublic` |
+| 7 | The mode is `enforce`, `result` is `FOUND`, the registration has no recorded forge identity, and `forge_full_name` is not the repository path of `url`, compared ASCII case-insensitively | Non-matching, reason `RepositoryUrlNotCanonical`. No forge identity is recorded. |
+| 8 | `result` is `FOUND` and the registration has no recorded forge identity | Identity capture (below), then continue at step 10 |
+| 9 | `result` is `FOUND` and `forge_repository_id` is not the recorded value | `InvalidArgument`. No change. |
+| 10 | `forge_owner_id` is not the recorded value (the repository was transferred) | Non-matching, reason `RepositoryOwnerChanged`. The new owner registers again. |
+| 11 | `registration_file` is absent | Non-matching, reason `RegistrationFileMissing` |
+| 12 | The file is invalid (PLAT-DATA-39) | Non-matching, reason `InvalidRegistrationFile` |
+| 13 | No entry matches (PLAT-DATA-39) | Non-matching, reason `RegistrationEntryMismatch` |
+| 14 | The realm directory is not available for the owner validation (PLAT-DATA-39) | `Unavailable`. No change. |
+| 15 | An entry matches, and none of its owners is valid (PLAT-DATA-39, "Owner validation") | Non-matching, reason `NoValidOwner` |
+| 16 | An entry matches, and at least one of its owners is valid | Matching |
+
+**Identity capture.** A registration has no recorded forge identity when the forge did
+not accept its create in the mode `observe` (PLAT-DATA-37, "Result by mode"), or when it
+existed before verification (`data-model.transitional.spec.md`, PLAT-DATT-01). At step 8
+the API server SHALL store `forge_repository_id` and `forge_owner_id` from the report,
+once, in the same write as the outcome of the report. This is the only case in which a
+report sets them. A later report with another `forge_repository_id` gets
+`InvalidArgument` (step 9). The API server SHALL make no forge request for the capture:
+the control plane read the repository at the path of `url`. In `enforce`, the step 7
+check makes sure that the forge served the repository at that path, not at a redirect.
+In `observe`, the API server SHALL also capture the identity of a redirect, because the
+legacy import already reads the repository that the redirect names; the registration
+then reports `repository_url_not_canonical` (PLAT-DATA-44) until it verifies.
+
+The API server SHALL then apply the transition of PLAT-DATA-38 for a matching or a
+non-matching observation. For a report with `result` `FOUND`, it SHALL also store
+`forge_full_name` and `forge_default_branch`, so that a rename that keeps the
+repository ID and the owner ID changes no state and shows the current name. It SHALL
+store `pull_request` from the report when the resulting state is not `Verified`, and
+SHALL clear it in the state `Verified` or when the report has none. A matching
+observation SHALL also set `verified_commit_sha` to `commit_sha`. The response SHALL
+carry the `Repository` without `challenge`. A refused report SHALL change nothing.
+`registration_file` SHALL NOT enter an event, a log, a metric label, or a trace
+attribute.
+
+#### Scenario: PLAT-DATA-40.01 -- A file on another branch does not verify
+
+- GIVEN the `Pending` `Repository` R1, and its repository has a correct registration file on the branch `feature` only
+- WHEN the control plane reports the default-branch commit, which has no registration file
+- THEN R1 SHALL stay `Pending` with `verification_reason` `RegistrationFileMissing`
+
+#### Scenario: PLAT-DATA-40.02 -- A fork pull request is shown but does not verify
+
+- GIVEN the `Pending` `Repository` R1, and a fork pull request #42 that adds a correct registration file and has `challenge_id` in its commit message
+- WHEN the control plane reports the default-branch commit, which has no registration file, with `pull_request` `#42`
+- THEN R1 SHALL stay `Pending` and its `pull_request` SHALL be `#42` with its URL
+- AND after the pull request is merged, a report of the new default-branch commit SHALL make R1 `Verified` and clear `pull_request`
+
+#### Scenario: PLAT-DATA-40.03 -- A transferred repository is unverified
+
+- GIVEN the `Verified` `Repository` R1 with `forge_owner_id` `456`
+- WHEN the control plane reports `result` `FOUND` with `forge_owner_id` `999`
+- THEN R1 SHALL be `Unverified` with `verification_reason` `RepositoryOwnerChanged`
+
+#### Scenario: PLAT-DATA-40.04 -- A rename keeps the state
+
+- GIVEN the `Verified` `Repository` R1 with `forge_full_name` `acme/app`
+- WHEN the control plane reports a matching observation with `forge_full_name` `acme/app2` and the recorded IDs
+- THEN R1 SHALL stay `Verified` and its `forge_full_name` SHALL be `acme/app2`
+
+#### Scenario: PLAT-DATA-40.05 -- A repository that becomes private is unverified
+
+- GIVEN the `Verified` `Repository` R1
+- WHEN the control plane reports `result` `NOT_PUBLIC`, or `result` `NOT_FOUND`
+- THEN R1 SHALL be `Unverified` with `verification_reason` `RepositoryNotPublic`, or `RepositoryNotFound`
+- AND in the mode `enforce`, `import_allowed` SHALL be `false`
+
+#### Scenario: PLAT-DATA-40.06 -- An unchanged report writes nothing
+
+- GIVEN the `Verified` `Repository` R1 after a matching observation of commit `c1`
+- WHEN the control plane reports the same observation again
+- THEN the API server SHALL write nothing and SHALL emit no event
+
+#### Scenario: PLAT-DATA-40.07 -- Only the control plane reports
+
+- GIVEN a `platform:admin` user, and the control-plane identity with the import metadata of `Repository` R2
+- WHEN each one calls `ReportRepositoryObservation` for R1
+- THEN each call SHALL return `PermissionDenied`, and R1 SHALL be unchanged
+
+#### Scenario: PLAT-DATA-40.08 -- The first accepted report records a missing forge identity
+
+- GIVEN the `Pending` `Repository` R1 for `https://github.com/acme/app` with no recorded forge identity
+- WHEN the control plane reports `result` `FOUND` with `forge_full_name` `Acme/App`, `forge_repository_id` `123`, and `forge_owner_id` `456`
+- THEN R1 SHALL have `forge_repository_id` `123` and `forge_owner_id` `456`
+- AND a later report for R1 with `forge_repository_id` `999` SHALL return `InvalidArgument` and change nothing
+- AND on an instance in `enforce`, for the `Pending` `Repository` R2 for `https://github.com/acme/old` with no recorded forge identity, a report with `forge_full_name` `acme/new` SHALL leave R2 `Pending` with `verification_reason` `RepositoryUrlNotCanonical` and no forge identity
+- AND on an instance in `observe`, the same report SHALL record the forge identity of R2 from the report
+
+### Requirement: PLAT-DATA-41 -- Repository Access
+
+The REST API SHALL authorize `Repository` requests as follows:
+
+| Operation | `gateway:creator` or `platform:admin` gate of SEC-RBAC-19 | Allowed callers |
+| --- | --- | --- |
+| List, get | Yes | Every caller that passes the gate |
+| Create | Yes | Every caller that passes the gate. The caller becomes the `registrant`. |
+| `PATCH` | Yes | An owner of the registration, or a `platform:admin`. The `PATCH` changes only `secret_source_id` (PLAT-DATA-10, "Writable after create"). |
+| Verification request (PLAT-DATA-43) | Yes | An owner of the registration, the `registrant`, or a `platform:admin` |
+| Delete | No | An owner of the registration, or a `platform:admin`. The `registrant` MAY also delete a registration that has no owners (a `Pending`, `Superseded`, or `Expired` registration that never verified). |
+
+A caller that the table does not allow SHALL get `403 Forbidden`, and the request
+SHALL change nothing. A user is an owner when the user's username is in `owners`
+(PLAT-DATA-38). Other changes to a registration come from the repository, through its
+registration file.
+
+**Delete without `gateway:creator`.** A delete SHALL NOT require `gateway:creator`.
+The owners come from the registration file, not from HyperShell roles, so an owner who
+does not hold `gateway:creator` can still remove the registration of the repository.
+The delete keeps every other check: the caller is authenticated, the table above
+allows the caller, and the delete refusal of PLAT-DATA-10 (a referencing
+`AgentRuntime`) applies. Every other `Repository` request keeps the SEC-RBAC-19 gate.
+
+A `platform:admin` keeps owner-equivalent rights on a registration, as on a gateway
+(`gateway-access-management.spec.md`, GTW-ACC-08), so that an operator can remove an
+abusive or broken registration. The registrant MAY withdraw a registration that never
+verified, because that registration grants nothing.
+
+**Challenge visibility.** The REST representation SHALL carry `challenge` only when
+the caller is the `registrant` or an owner. For every other caller, including a
+`platform:admin`, it SHALL omit the field, except as `data-model.transitional.spec.md`
+(PLAT-DATT-01) defines. The challenge SHALL NOT be in a gRPC message other than the
+`registration_file` of an observation report (PLAT-DATA-40), an event, a log, an error
+message, a metric label, or a trace attribute.
+
+**No search or sort by the challenge.** A list request on REST or gRPC whose `search`
+or `orderBy` names the `challenge` column SHALL return `400 Bad Request` (gRPC
+`InvalidArgument`) and SHALL read nothing. The check SHALL compare the identifier
+without letter case, bare (`challenge`) and qualified (`repositories.challenge`),
+because PostgreSQL folds an unquoted identifier to lower case: otherwise a search such
+as `CHALLENGE like 'hsrc_a%'` would reveal a challenge one character at a time.
+
+#### Scenario: PLAT-DATA-41.01 -- Only the registrant and the owners see the challenge
+
+- GIVEN the `Verified` `Repository` R1 with `registrant` `user-a` and `owners` `[maint-1]`
+- WHEN user-a, maint-1, user-b (a `gateway:creator`), and a `platform:admin` get R1
+- THEN the responses to user-a and maint-1 SHALL carry `challenge`
+- AND the responses to user-b and to the `platform:admin` SHALL NOT carry `challenge`, and the list responses SHALL NOT carry it for them
+
+#### Scenario: PLAT-DATA-41.02 -- Only the owners delete a verified registration
+
+- GIVEN the `Verified` `Repository` R1 with `registrant` `user-a` and `owners` `[maint-1]`
+- WHEN user-a or user-b deletes R1, or sends a `PATCH` for R1
+- THEN the API server SHALL return `403 Forbidden` and R1 SHALL be unchanged
+- AND a delete by maint-1 SHALL succeed
+
+#### Scenario: PLAT-DATA-41.03 -- The registrant deletes a registration that never verified
+
+- GIVEN the `Pending` `Repository` R1 with `registrant` `user-a`
+- WHEN user-a deletes R1
+- THEN the API server SHALL delete R1
+- AND a delete of R1 by user-b SHALL return `403 Forbidden`
+
+#### Scenario: PLAT-DATA-41.04 -- An owner without gateway:creator deletes the registration
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, and maint-1 holds neither `gateway:creator` nor `platform:admin`
+- WHEN maint-1 sends a `PATCH` or a verification request for R1
+- THEN the API server SHALL return `403 Forbidden` and R1 SHALL be unchanged
+- AND a delete of R1 by user-c, who holds no role and is not an owner, SHALL return `403 Forbidden`
+- AND a delete of R1 by maint-1 SHALL succeed
+
+#### Scenario: PLAT-DATA-41.05 -- A platform:admin has owner-equal rights
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1]`, and user-p holds `platform:admin` and is not in `owners`
+- WHEN user-p sends a `PATCH` for R1 that sets `secret_source_id`, sends a verification request for R1, and then deletes R1
+- THEN each request SHALL succeed
+- AND no response to user-p SHALL carry `challenge`
+
+#### Scenario: PLAT-DATA-41.06 -- A list cannot search or sort by the challenge in any letter case
+
+- GIVEN the `Pending` `Repository` R1, and user-b, a `gateway:creator` who is not the `registrant` of R1
+- WHEN user-b lists repositories with `search` `challenge like 'hsrc_a%'`, `CHALLENGE like 'hsrc_a%'`, `Challenge like 'hsrc_a%'`, or `repositories.Challenge = 'x'`, or with `orderBy` `challenge`, `CHALLENGE desc`, or `repositories.Challenge`
+- THEN each request SHALL return `400 Bad Request`
+- AND no response SHALL carry or order by the `challenge` of R1
+
+### Requirement: PLAT-DATA-43 -- Repository Verification Request
+
+A commit to a repository makes no `Repository` event, so without a request the first
+verification after a maintainer commits the registration file waits for the hourly
+drift re-check of the control plane (`control-plane.spec.md`, CTRL-CORE-06). The REST
+API SHALL therefore accept a request to verify a registration now:
+`POST /api/hypershell/ext/repositories/{id}/verify`, with an empty body or `{}`.
+
+**Authorization.** The callers of PLAT-DATA-41 ("Verification request") MAY send it:
+an owner of the registration, its `registrant`, or a `platform:admin`, each after the
+SEC-RBAC-19 gate. Any other caller SHALL get `403 Forbidden`, and an unknown `id`
+SHALL get `404 Not Found`.
+
+**Outcome.** The API server SHALL check an authorized request in this order and stop
+at the first row that holds:
+
+| Step | Condition | Response |
+| --- | --- | --- |
+| 1 | The body is not empty and is not `{}` | `400 Bad Request` |
+| 2 | The registration is `Superseded` or `Expired`, or is `Pending` after `pending_expires_at` | `409 Conflict` whose `reason` starts with `repository_registration_closed:` |
+| 3 | `HYPERSHELL_INSTANCE_URL` is unset (PLAT-DATA-44, "Verification disabled") | `503 Service Unavailable` whose `reason` starts with `repository_verification_unavailable:` |
+| 4 | `verification_requested_at` is less than 60 seconds ago | `429 Too Many Requests` whose `reason` starts with `repository_verify_rate_limited:`, with a `Retry-After` header that gives the whole seconds until 60 seconds after `verification_requested_at` |
+| 5 | Otherwise | `202 Accepted` with the `Repository` representation (PLAT-DATA-41, "Challenge visibility") |
+
+For step 5 the API server SHALL set `verification_requested_at` to the current time
+and emit one `Repository` update event (PLAT-DATA-38, "Events"). It SHALL make the
+check of step 4 and the write in one atomic step, so that concurrent requests for one
+`Repository` give at most one `202 Accepted` in 60 seconds. A refused request SHALL
+change nothing. The limit applies to the `Repository`, whatever the caller, so that the
+requests for one registration cause at most one verification read each minute.
+
+The request changes no verification state. The control plane makes a verification
+read when the update event arrives, and reports it (PLAT-DATA-40; `control-plane.spec.md`,
+CTRL-CORE-06, "Verification requests"). The client reads the result from the
+`Repository`. The request is accepted in the states `Pending`, `Verified`, and
+`Unverified`, so that a registration can also be checked again after a change of the
+registration file.
+
+#### Scenario: PLAT-DATA-43.01 -- An owner requests a verification
+
+- GIVEN the `Pending` `Repository` R1 with `registrant` `user-a`, and `verification_requested_at` `null`
+- WHEN user-a sends `POST /api/hypershell/ext/repositories/{R1}/verify`
+- THEN the API server SHALL return `202 Accepted` with R1, whose `verification_requested_at` is the time of the request
+- AND R1 SHALL still be `Pending`
+- AND one `Repository` update event SHALL be emitted
+
+#### Scenario: PLAT-DATA-43.02 -- A second request within a minute is refused
+
+- GIVEN the `Verified` `Repository` R1 with `owners` `[maint-1, maint-2]`, and maint-1 sent an accepted verification request 20 seconds ago
+- WHEN maint-2 sends a verification request for R1
+- THEN the API server SHALL return `429 Too Many Requests` whose `reason` starts with `repository_verify_rate_limited:`, with `Retry-After` `40`
+- AND `verification_requested_at` SHALL be unchanged, and no event SHALL be emitted
+- AND a request by maint-2 61 seconds after the accepted request SHALL return `202 Accepted`
+
+#### Scenario: PLAT-DATA-43.03 -- Other callers cannot request a verification
+
+- GIVEN the `Pending` `Repository` R1 with `registrant` `user-a` and no owners
+- WHEN user-b, a `gateway:creator`, sends a verification request for R1
+- THEN the API server SHALL return `403 Forbidden` and R1 SHALL be unchanged
+- AND a verification request by a `platform:admin` SHALL return `202 Accepted`
+
+#### Scenario: PLAT-DATA-43.04 -- A closed registration cannot be verified
+
+- GIVEN the `Superseded` `Repository` R1 and the `Expired` `Repository` R2, each with `registrant` `user-a`
+- WHEN user-a sends a verification request for R1 or R2
+- THEN the API server SHALL return `409 Conflict` whose `reason` starts with `repository_registration_closed:`
+- AND neither registration SHALL change
+
+### Requirement: PLAT-DATA-44 -- Repository Verification Mode
+
+Each HyperShell instance SHALL run repository verification in one of two modes, so that
+an instance can show what verification would block before it blocks anything:
+
+- `observe`: the states, the challenges, the registration file reads, the pull request
+  detection, the verification request, and the guidance of PLAT-DATA-37 to PLAT-DATA-43
+  work. The status shows what `enforce` would block. Nothing is blocked: `Repository`
+  create and the import work as before verification, a `CITrust` write needs no
+  `Verified` `Repository`, a `Pending` registration blocks nothing, and no registration
+  expires.
+- `enforce`: the public check, the pending limit, the import gate, the `CITrust` rule,
+  the broker rule, and the expiry of PLAT-DATA-37 to PLAT-DATA-42 apply in full.
+
+**Setting.** The API server SHALL read `HYPERSHELL_REPOSITORY_VERIFICATION` at start
+(PLAT-DATA-37, "Settings"). It is optional. The accepted values are `observe` and
+`enforce`, and the default is `observe`. Any other set value SHALL stop the API server
+at start with an error that names the setting. The value applies to all replicas of
+the API server; the control plane reads no mode and follows the `import_source` that
+the API server computes.
+
+**Verification disabled.** When `HYPERSHELL_INSTANCE_URL` is unset, repository
+verification is disabled: no registration file entry can match (PLAT-DATA-39). The API
+server SHALL then use the mode `observe`, also when `HYPERSHELL_REPOSITORY_VERIFICATION`
+is `enforce`, and SHALL log one line at start that names `HYPERSHELL_INSTANCE_URL` and
+says that verification is disabled. It SHALL refuse observation reports (PLAT-DATA-40,
+step 3) and verification requests (PLAT-DATA-43, step 3) with the reason
+`repository_verification_unavailable`. `Repository` create, reads, the other writes,
+and the import SHALL work as in the mode `observe`.
+
+**Enforcement start.** At the first start in which the mode is `enforce`, the API
+server SHALL store the current time as the enforcement start, in the database. It SHALL
+make the write in one atomic step that keeps an existing value, so that concurrent
+replicas store one value and a restart, a later run in `observe`, or a new run in
+`enforce` does not change it. The enforcement start is the start of the grace period of
+each registration that existed at that time (PLAT-DATA-38, "Expiry"). The API server
+SHALL log the enforcement start at each start in `enforce`.
+
+**Mode rules.** The API server SHALL apply each rule in the column of the current mode:
+
+| Rule | `observe` | `enforce` |
+| --- | --- | --- |
+| Public check, host rule, and canonical URL on create (PLAT-DATA-37) | The create succeeds. The registration records the result in `verification_reason`. | The create is refused. |
+| Forge not available on create (PLAT-DATA-37) | The create succeeds with no forge identity. | `503 forge_unavailable` |
+| Pending limit (PLAT-DATA-38) | The create succeeds. | `429 repository_pending_limit` |
+| Import and import writes (PLAT-DATA-38, SEC-RBAC-09) | As "Import source" below, column `observe` | As "Import source" below, column `enforce` |
+| `CITrust` write with no `Verified` `Repository` (PLAT-DATA-42) | The write succeeds with an empty `registered_repository_id`. | Refused with `repository_not_registered`. |
+| Broker, for a `CITrust` or an imported account whose `Repository` is not `Verified` or not registered (PLAT-DATA-42, PLAT-PSA-25) | Not refused for that reason (PLAT-DATA-42, "Broker") | `403 ci_token_rejected` |
+| Expiry of a `Pending` registration (PLAT-DATA-38) | None. `pending_expires_at` is `null`. | 14 days after the later of `created_at` and the enforcement start |
+| States, challenges, reports, pull request detection, verification request, owners, access, URL uniqueness among `Verified` registrations, `Superseded`, and the link of trusts on verification (PLAT-DATA-38 to PLAT-DATA-43) | Apply | Apply |
+
+**Import source.** The API server SHALL compute the read-only `import_source` of each
+`Repository` at read time. The **import holder** of a repository is the one
+registration of that repository (PLAT-DATA-10, "Unique among Verified registrations")
+that may import as before verification: its `Verified` registration when there is one;
+otherwise, among its registrations in the state `Pending` or `Unverified`, the one with
+the latest `verified_at`; when none of them was ever `Verified`, the one with the
+earliest `created_at`, and the lowest `id` when two have the same `created_at`. Thus a
+registration that loses its proof stays the import holder, and an older registration
+does not take over its import.
+
+| `import_source` | `observe` | `enforce` |
+| --- | --- | --- |
+| `verified_commit`: the `.hypershell` root of the forge default branch at a verified commit (PLAT-DATA-10, "Import source") | Never | The registration is `Verified`. |
+| `legacy`: the `import_path` subtree at `default_branch`, as before verification | The registration is the import holder of its repository. | Grace import: the registration is the import holder of its repository, is `Pending`, has a `created_at` before the enforcement start, the time is before its `pending_expires_at`, and its `verification_reason` is not `RepositoryNotPublic`, `RepositoryNotFound`, `RepositoryUrlNotCanonical`, or `RepositoryHostNotSupported`. |
+| `none` | Every other registration | Every other registration |
+
+At most one registration of a repository has an `import_source` other than `none`,
+except the duplicates from before the unique-URL rule that
+`data-model.transitional.spec.md` (PLAT-DATT-01) keeps importing in `observe`. Only the
+import holder imports `PlatformServiceAccount` declarations
+(`platform-service-accounts.spec.md`, PLAT-PSA-27, refusal 5), so the self-trust check of
+PLAT-PSA-27 has one `Repository` for each repository. In `observe` the import holder of
+a repository keeps its import as before verification, and a new registration of the
+same repository imports nothing until it is the import holder.
+
+**A later duplicate never stops the holder.** A registration created later than the
+import holder, for example a `Pending` registration of the same repository by another
+user, SHALL NOT change which registration is the import holder while it has not
+verified, and SHALL NOT stop, refuse, or change any import of the import holder,
+including its `PlatformServiceAccount` import, in either verification mode. Neither the
+API server nor the control plane SHALL refuse an import of the import holder because
+another `Repository` has the same normalized `url`. The later registration itself
+imports nothing.
+
+**A change of import holder.** The import SHALL NOT prune the resources that a
+registration imported when its `import_source` becomes `none`; only the delete of the
+`Repository` prunes them (PLAT-DATA-38). The import never takes over a resource that
+another `Repository` owns (PLAT-DATA-11, SEC-RBAC-09). Thus when a new registration
+becomes the import holder, for example when it verifies and the earlier holder becomes
+`Superseded`, its import writes for a name that the earlier holder still owns are
+refused and reported in its `status` until the earlier `Repository` is deleted.
+
+**A return to `observe`.** An instance MAY move from `enforce` back to `observe`. The
+stored enforcement start SHALL stay, and a stored `Expired` or `Superseded` state SHALL
+stay final, so such a registration imports nothing in `observe`. When the instance
+then runs in `enforce` again, the grace import applies only to the registrations created
+before the enforcement start, and a `Pending` registration created after it expires 14
+days after its `created_at`.
+
+**Status of what enforce blocks.** In both modes the REST and gRPC representations of a
+`Repository` SHALL carry `verification_mode`, and the list `enforce_would_block`, which
+the API server computes at read time. It SHALL contain each of these values whose
+condition holds, in this order, and SHALL be empty when none holds:
+
+| Value | Condition |
+| --- | --- |
+| `repository_host_not_supported` | The host of `url` breaks the host rule of PLAT-DATA-37. |
+| `repository_not_public` | `verification_reason` is `RepositoryNotPublic` or `RepositoryNotFound`. |
+| `repository_url_not_canonical` | The registration is not `Verified`, and `verification_reason` is `RepositoryUrlNotCanonical` or the repository path of `url` is not `forge_full_name`, compared ASCII case-insensitively. A rename after verification is not listed, because it changes no state (PLAT-DATA-40). |
+| `repository_pending_limit` | The registration is `Pending`, its `registrant` is not empty, and it is not one of the 10 `Pending` registrations of its registrant with the earliest `created_at`. In `enforce` the create of such a registration is refused. |
+| `repository_not_verified` | `verification_state` is not `Verified`. In `enforce` the registration imports nothing, except during its grace import, and the broker refuses its trusts and accounts. |
+
+A `CITrust` SHALL carry its own `enforce_would_block` list (PLAT-DATA-42,
+"Registration state").
+
+**Tests.** The API server tests SHALL include one table test that runs each of these
+cases in `observe` and in `enforce` and checks the result of each mode:
+
+- the `import_source` and an import write for a `Pending`, a `Verified`, and an
+  `Unverified` registration, and for a second registration of a repository that
+  already has an import holder;
+- a `CITrust` REST write and import write with and without a `Verified` `Repository`;
+- a `Pending` registration created before the enforcement start, before and after the
+  end of its 14 days, and a `Pending` registration created after the enforcement start.
+
+The API server and the control plane SHALL start, and SHALL pass their existing tests,
+with none of the settings `HYPERSHELL_REPOSITORY_VERIFICATION`,
+`HYPERSHELL_INSTANCE_URL`, `HYPERSHELL_GITHUB_API_BASE`, and
+`HYPERSHELL_GITHUB_TOKEN_FILE` set for the API server.
+
+#### Scenario: PLAT-DATA-44.01 -- The default mode is observe
+
+- GIVEN the API server starts with no `HYPERSHELL_REPOSITORY_VERIFICATION`, and with `HYPERSHELL_INSTANCE_URL` set
+- WHEN a caller gets a `Repository`
+- THEN the response SHALL have `verification_mode` `observe`
+- AND the API server SHALL have logged one line at start that names `HYPERSHELL_REPOSITORY_VERIFICATION` and the mode `observe`
+- AND no enforcement start SHALL be stored
+
+#### Scenario: PLAT-DATA-44.02 -- The mode enforce records the enforcement start once
+
+- GIVEN the API server has run only in `observe`, and starts with `HYPERSHELL_REPOSITORY_VERIFICATION` `enforce` and `HYPERSHELL_INSTANCE_URL` set at time T1
+- WHEN two replicas start at the same time, and one replica restarts at T2, and the instance later runs in `observe` and then in `enforce` again at T3
+- THEN the stored enforcement start SHALL be T1 after each of these starts
+- AND each `Repository` SHALL have `verification_mode` `enforce` while the instance runs in `enforce`
+
+#### Scenario: PLAT-DATA-44.03 -- An invalid mode stops the API server
+
+- GIVEN `HYPERSHELL_REPOSITORY_VERIFICATION` is `Enforce` or `strict`
+- WHEN the API server starts
+- THEN it SHALL exit with an error that names `HYPERSHELL_REPOSITORY_VERIFICATION`
+- AND it SHALL serve no request
+
+#### Scenario: PLAT-DATA-44.04 -- No instance URL keeps the mode observe
+
+- GIVEN `HYPERSHELL_REPOSITORY_VERIFICATION` is `enforce`, and `HYPERSHELL_INSTANCE_URL` is unset
+- WHEN the API server starts
+- THEN it SHALL start, and log one line that names `HYPERSHELL_INSTANCE_URL` and says that verification is disabled
+- AND each `Repository` SHALL have `verification_mode` `observe`
+- AND no enforcement start SHALL be stored
+- AND a `CITrust` write with no `Verified` `Repository` SHALL succeed
+
+#### Scenario: PLAT-DATA-44.05 -- Observe keeps the import of a pending registration
+
+- GIVEN an instance in `observe`, and the `Pending` `Repository` R1 for `acme/app` with `default_branch` `main` and `import_path` `.hypershell`, created before verification existed
+- WHEN user-x creates the `Pending` `Repository` R2 for `acme/app`
+- THEN R1 SHALL have `import_source` `legacy`, `pending_expires_at` `null`, and `enforce_would_block` `[repository_not_verified]`
+- AND R2 SHALL have `import_source` `none`, and an import write for R2 SHALL be refused with `FailedPrecondition` (`repository_not_verified`)
+- AND the control plane SHALL keep importing the `.hypershell` subtree of `main` for R1 as before
+- AND 30 days later R1 SHALL still be `Pending` with `import_source` `legacy`
+
+#### Scenario: PLAT-DATA-44.06 -- Observe keeps the import of an unverified registration
+
+- GIVEN an instance in `observe`, and the `Verified` `Repository` R1 that imported the `Gateway` `gw-a`
+- WHEN the control plane reports a commit whose registration file no longer has the entry of R1
+- THEN R1 SHALL be `Unverified` with `import_source` `legacy` and `enforce_would_block` `[repository_not_verified]`
+- AND an import write for R1 SHALL be authorized
+- AND on an instance in `enforce`, the same report SHALL give R1 `import_source` `none`
+
+#### Scenario: PLAT-DATA-44.07 -- The grace period starts at the enforcement start
+
+- GIVEN the `Pending` `Repository` R1, created 40 days ago, which is the import holder of its repository
+- AND the instance ran in `observe` until it first started in `enforce` 3 days ago
+- WHEN a caller gets R1
+- THEN R1 SHALL have `pending_expires_at` 14 days after the enforcement start, and `import_source` `legacy`
+- AND 12 days later R1 SHALL be `Expired` with `import_source` `none`, and the resources that it imported SHALL still exist
+- AND the `Pending` `Repository` R2, created 1 day ago, SHALL have `pending_expires_at` 14 days after its `created_at` and `import_source` `none`
+
+#### Scenario: PLAT-DATA-44.08 -- A grace import stops when the repository is not public
+
+- GIVEN an instance in `enforce`, and the `Pending` `Repository` R1 in its grace import with `import_source` `legacy`
+- WHEN the control plane reports `result` `NOT_PUBLIC` for R1
+- THEN R1 SHALL have `verification_reason` `RepositoryNotPublic` and `import_source` `none`
+- AND on an instance in `observe`, the same report SHALL leave `import_source` `legacy` and add `repository_not_public` to `enforce_would_block`
+
+#### Scenario: PLAT-DATA-44.10 -- A later duplicate does not stop the holder's import
+
+- GIVEN the `Repository` R1 for `acme/app` that is the import holder of its repository and imports the `PlatformServiceAccount` `ci-bot`, once as a `Verified` registration and once as a `Pending` registration with `import_source` `legacy`
+- WHEN user-x, who is not an owner of R1, creates the `Pending` `Repository` R2 for `acme/app`, on an instance in `observe` and on an instance in `enforce`
+- THEN R1 SHALL stay the import holder with the same `import_source` and `import_allowed`, and R2 SHALL have `import_source` `none`
+- AND the import of R1 SHALL keep creating, changing, and pruning its `PlatformServiceAccount` declarations, and its `status` SHALL report no refusal for R2
+- AND an import write for R2 SHALL be refused with `FailedPrecondition` (`repository_not_verified`)
+
+#### Scenario: PLAT-DATA-44.09 -- Observe and enforce table test
+
+- GIVEN the API server test suite
+- WHEN it runs the table test of this requirement
+- THEN each case SHALL run once in `observe` and once in `enforce`
+- AND the import cases, the `CITrust` write cases, and the grace expiry cases SHALL each check the result of both modes
+- AND the API server and the control plane test suites SHALL pass with none of the new settings set
 
 ---
 
@@ -1412,9 +2484,11 @@ open.
 
 The declarative import SHALL be performed by a single component, the
 `RepositoryReconciler`, which reconciles the `Repository` Kind. It SHALL enumerate
-all registered `Repository` records, read each at its `import_path` (default
-`.hypershell`), and render the declarative HyperShell resources it finds into the
-API. This is the system's one git-to-API sync component - the same component named
+the registered `Repository` records whose `import_allowed` is `true` (PLAT-DATA-38),
+read the content that the `import_source` of each selects (PLAT-DATA-10 and
+PLAT-DATA-44, "Import source"), and render the
+declarative HyperShell resources it finds into the API. It SHALL import nothing from
+a `Repository` whose `import_allowed` is `false`. This is the system's one git-to-API sync component - the same component named
 the declarative `.hypershell` import reconciler in
 [`control-plane.spec.md`](./control-plane.spec.md) and the `RepositoryReconciler`
 in [`openshell-gateway.spec.md`](./openshell-gateway.spec.md); there is no separate
@@ -1479,13 +2553,16 @@ in-memory: no git clone, no working directory, no persistent disk or PVC, no ext
 `git` / `kustomize` / `hsctl` binary, and no Kubernetes `Job`. For each `Repository`
 the control plane SHALL:
 
-1. Resolve the credential used to read the `Repository` subtree. The platform
-   GitHub App credential is the DEFAULT transport and reads any GitHub-hosted
-   repository subtree. When the `Repository` declares a `secret_source_id`, that
-   per-`Repository` credential takes precedence and supplies a repository-specific
-   git credential - for example a private or non-GitHub-App-covered source; the
-   control plane reads its value from the configured secret store through its
-   read-only secret-store client (`pkg/secretstore`). This is the same read-only
+1. Resolve the credential used to read the `Repository` subtree. Only a public
+   repository can verify (PLAT-DATA-37), so the import needs no credential to
+   read a repository that can verify. A credential only raises the anonymous forge
+   rate limit: the platform GitHub credential (`cfg.GitHubTokenFile`) is the
+   DEFAULT, and when the `Repository` declares a `secret_source_id`, that
+   per-`Repository` credential takes precedence. Neither one makes a private
+   repository verifiable; only the legacy import (PLAT-DATA-44) still reads a private
+   repository with its credential, as before verification. The
+   control plane reads the `secret_source_id` value from the configured secret store
+   through its read-only secret-store client (`pkg/secretstore`). This is the same read-only
    store access the control plane uses to place `AgentRuntime` secrets; it does NOT
    create an `ExternalSecret` and does NOT depend on External Secrets Operator.
    When the `Repository` declares NO `secret_source_id` AND no platform credential
@@ -1495,16 +2572,20 @@ the control plane SHALL:
    resolver already implements this: it returns the (possibly empty) platform token
    when `secret_source_id` is empty, and the fetcher sends no `Authorization` header
    for an empty token.
-2. Read ONLY the `import_path` subtree through the GitHub API at the `Repository`'s
-   `default_branch` (or the branch otherwise specified), authenticating with the
-   credential resolved in step 1 - the per-`Repository` `secret_source_id` credential
-   when one is configured, otherwise the default platform GitHub App credential. The
+2. Read ONLY the subtree that the `import_source` selects (PLAT-DATA-44, "Import
+   source"): for `verified_commit`, the `.hypershell` root of the forge-reported
+   default branch at a verified commit (PLAT-DATA-10, "Import source"); for `legacy`,
+   the `import_path` subtree at `default_branch`. It reads through the GitHub API,
+   authenticating
+   with the credential resolved in step 1 - the per-`Repository` `secret_source_id`
+   credential when one is configured, otherwise the default platform GitHub
+   credential, or none. The
    import SHALL fetch only that subtree, NOT the whole repository, and SHALL NOT
    perform a git clone or checkout and SHALL NOT create any on-disk working copy.
    A `PlatformServiceAccount` in that subtree is imported only when the subtree is
    the `.hypershell` root of the forge-reported default branch (PLAT-DATA-10,
-   "Default branch and root for PlatformServiceAccounts"; PLAT-PSA-27, refusal 7).
-3. Render the Kustomize root at `import_path` IN MEMORY through the shared kustomize
+   "Import source"; PLAT-PSA-27, refusal 7).
+3. Render the fetched Kustomize root IN MEMORY through the shared kustomize
    library: the exported `Build` of the `pkg/kustomize` package that lives in
    `components/cli` and is consumed by exactly two callers, `hsctl` and the control
    plane's `RepositoryReconciler`. The render
@@ -1545,8 +2626,10 @@ same `.hypershell` root. `metadata.description` carried by an imported manifest 
 and persisted, exactly as for the other importable Kinds, and SHALL NOT fail the import.
 
 The control plane holds per-cluster in-cluster credentials, read-only secret-store
-access, and the platform GitHub App credential the import requires; the API server
-holds no read access to the secret store and no repository read access. Hosting the
+access, and the platform GitHub credential the import uses; the API server
+holds no read access to the secret store and reads no repository content. The API
+server reads only the public repository metadata of PLAT-DATA-37 when it accepts a
+`Repository`. Hosting the
 import in the control plane therefore places it where the credential read and
 repository access already exist, and removes the in-process-secret-resolution
 blocker that would otherwise fall on the API server.
@@ -1567,6 +2650,10 @@ resources and PlatformServiceAccounts that are owned by the originating `Reposit
 create / update / prune on those Repository-owned resources over the generated gRPC
 write path, SHALL mark each written resource with its owning `Repository` so
 ownership is explicit, and SHALL be idempotent against unchanged repository state.
+Its one other write is the derived `status` of the `Repository` it reconciles
+(PLAT-PSA-27, "Status format"), through the status-only `UpdateRepository` of
+SEC-RBAC-38 ("Repository status write"). That write changes no field the registrant
+sets, and the import SHALL NOT otherwise create, update, or delete a `Repository`.
 On create the server SHALL set `repository_id` from the reconciled `Repository` and
 SHALL ignore any client-supplied `repository_id`, so ownership cannot be forged.
 These gRPC writes SHALL be authorized as the control-plane identity and
@@ -1598,9 +2685,9 @@ found in the repository.
 
 #### Scenario: PLAT-DATA-11.01 -- Import Renders Declared Resources
 
-- GIVEN a registered `Repository` whose `.hypershell` directory declares a `SandboxTemplate` and an `AgentRuntime`
+- GIVEN an instance in the verification mode `enforce`, and a `Verified` `Repository` whose `.hypershell` directory declares a `SandboxTemplate` and an `AgentRuntime`
 - WHEN the control-plane import reconciler runs
-- THEN it SHALL read only the `import_path` subtree through the GitHub API at the `default_branch` (reading the credential from the store for a private repository) without cloning the repository
+- THEN it SHALL read only the `.hypershell` root of the forge-reported default branch through the GitHub API without cloning the repository
 - AND it SHALL render the kustomization in memory through the shared `pkg/kustomize` `Build` and upsert both resources into the API over the gRPC write path
 - AND the resources SHALL be owned by the `Repository` (`repository_id` set server-side)
 
@@ -1640,13 +2727,13 @@ found in the repository.
 
 #### Scenario: PLAT-DATA-11.07 -- PlatformServiceAccount Is Imported as a Self-Trusting CI Identity
 
-- GIVEN a `Repository` with `url` `https://github.com/openshift-online/hypershell`
+- GIVEN a `Verified` `Repository` with `url` `https://github.com/openshift-online/hypershell`
 - AND its `.hypershell` root declares a `PlatformServiceAccount` with `spec.owners` `[jsell-rh]` whose federated credential references the `github-actions` `CIProvider` by name and trusts `repository: openshift-online/hypershell`
 - WHEN the control-plane import reconciler runs
 - THEN it SHALL upsert the account owned by the `Repository` (`repository_id` set server-side), with `jsell-rh` as its only owner and no client secret
 - AND the importer SHALL NOT log `ignoring non-importable kind kind=PlatformServiceAccount`
 - AND a declared account whose credential trusts a different repository SHALL be refused (PLAT-PSA-27)
-- AND a declared account SHALL be refused when the `Repository`'s `default_branch` is not the forge default branch or its `import_path` is not `.hypershell` (PLAT-PSA-27, refusal 7)
+- AND in the legacy import (PLAT-DATA-44), a declared account SHALL be refused when the `Repository`'s `default_branch` is not the forge default branch or its `import_path` is not `.hypershell` (PLAT-PSA-27, refusal 7)
 
 ---
 
@@ -2166,7 +3253,7 @@ The control plane realizes a `CIProvider` as a validation-only OIDC identity pro
 
 ### Requirement: PLAT-DATA-25 -- CITrust
 
-A `CITrust` wires a `CIProvider` to a single `Gateway` the caller manages (`gateway:owner` or `gateway:admin`, or `platform:admin`), declaring that any CI run whose OIDC token matches `subject` MAY exchange that token for an OpenShell access token scoped to that gateway's workspace. It is the self-service, tenant-owned replacement for operator-managed per-tenant Keycloak configuration: creating a `CITrust` is how a user "enables CI on their own gateway" with no stored secret. The per-gateway tenancy is authorized by the same `CanManageGatewayResources` check the other gateway-scoped ext kinds use; see `security/rbac-enforcement.spec.md` (SEC-RBAC-22).
+A `CITrust` wires a `CIProvider` to a single `Gateway` the caller manages (`gateway:owner` or `gateway:admin`, or `platform:admin`), declaring that any CI run whose OIDC token matches `subject` MAY exchange that token for an OpenShell access token scoped to that gateway's workspace. It is the self-service, tenant-owned replacement for operator-managed per-tenant Keycloak configuration: creating a `CITrust` is how a user "enables CI on their own gateway" with no stored secret, after the repository that the `subject` names is registered and verified (PLAT-DATA-38, PLAT-DATA-42; in the verification mode `observe` the verification is not required, PLAT-DATA-44). The per-gateway tenancy is authorized by the same `CanManageGatewayResources` check the other gateway-scoped ext kinds use; see `security/rbac-enforcement.spec.md` (SEC-RBAC-22).
 
 A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", PLAT-DATA-11): a repository MAY declare its own keyless CI federation in `.hypershell` next to the `Gateway` it federates onto. It therefore carries the same nullable, read-only `repository_id` ownership mark the other importable Kinds carry (NULL when authored directly over REST or `hsctl apply`, set server-side to the originating `Repository` on import), and its `ci_provider_id` and `gateway_id` references are resolved by name on import. The import path's authorization - how a non-human importer satisfies the SEC-RBAC-22 per-gateway tenancy - is defined in [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md) (PLAT-CITR-10) and `security/rbac-enforcement.spec.md` (SEC-RBAC-26).
 
@@ -2178,6 +3265,7 @@ A `CITrust` is an **importable Kind** (see "Declarative `.hypershell` Import", P
 | `subject` | object | A forge-discriminated claim matcher (see below). Only tokens whose claims match SHALL be accepted |
 | `gateway` | ref | The `Gateway` this CI may operate. The caller MUST be able to manage it (`gateway:owner` or `gateway:admin`, or `platform:admin`); see security below |
 | `role` | string | The gateway role granted to the federated session. It SHALL NOT exceed the caller's own rights on the gateway |
+| `registered_repository_id` | ref, read-only | The `Verified` `Repository` of the repository that `subject` names. Platform-managed (PLAT-DATA-42); separate from the import-ownership mark `repository_id`. Empty when the trust was written with no `Verified` `Repository` (PLAT-DATA-44, mode `observe`) and is not linked yet |
 
 `CITrust.subject` is discriminated by the referenced `CIProvider.forge`:
 
@@ -2218,6 +3306,23 @@ SHALL apply this one rule. In the API server, one matching function SHALL implem
 the rule for both the `CITrust` path and the federated-credential path, so that the two
 paths cannot match differently.
 
+**Forge identity binding.** Names alone SHALL NOT authorize, because anyone can take the
+name of a renamed or deleted repository or organization. The broker SHALL also require
+the token's immutable forge identity to equal the recorded forge identity of the
+trust's `Repository` (PLAT-DATA-37). In the verification mode `observe`
+(PLAT-DATA-44), the broker SHALL apply this binding when the trust's `Repository` is a
+non-deleted `Repository` with a recorded forge identity, and SHALL match by the
+`subject` alone when there is none, as before verification. The binding compares: for GitHub, the `repository_id` claim equals
+`forge_repository_id` and the `repository_owner_id` claim equals `forge_owner_id`; for
+GitLab, the `project_id` claim and the `namespace_id` claim. The claims SHALL compare
+as decimal strings. A token that lacks one of these claims SHALL NOT match. For a
+`CITrust` the `Repository` is its registered `Repository` (PLAT-DATA-42), and for a
+federated credential it is the importing `Repository` of the account (PLAT-PSA-27).
+The IDs come only from that `Repository`: no `CITrust` or `PlatformServiceAccount`
+write reads the forge, and no request or manifest sets them. The compiled Keycloak
+predicate of the direct exchange (`ci-trust-ext-api.transitional.spec.md`) does not
+apply this binding.
+
 The audience is NOT a `CITrust` field; it is inherited, pinned, from the `CIProvider`. The control plane compiles `subject` into an immutable claim predicate and derives the forge-namespaced workspace (`gh-<owner>` for GitHub, `gl-<namespace>` for GitLab) so identities cannot collide across forges or tenants.
 
 The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace mapper, a token-exchange permission from the shared federation client onto the gateway audience, and a gateway RBAC binding granting `role` in the derived workspace. No raw credential or `Secret` is rendered. The realization contract is in [`ci-trust-ext-api.spec.md`](./ci-trust-ext-api.spec.md).
@@ -2228,6 +3333,7 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 
 - GIVEN a `CIProvider` named `github-actions`
 - AND a `Gateway` the caller owns
+- AND a `Verified` `Repository` for `https://github.com/myorg/myrepo` (PLAT-DATA-42)
 - WHEN the caller creates a `CITrust` referencing both with `subject.repository = myorg/myrepo`
 - THEN the control plane SHALL realize the scoped token-exchange mapping and gateway RBAC binding
 - AND `status.workspace` SHALL be `gh-myorg`
@@ -2266,6 +3372,147 @@ The control plane realizes a `CITrust` as: a scoped Keycloak claim-to-workspace 
 - WHEN the control plane writes only its `status`, or a caller changes only its `role`
 - THEN the write SHALL succeed
 - AND an update that changes its `subject` SHALL return `400 Bad Request` (REST) or `InvalidArgument` (gRPC) and SHALL change nothing
+
+### Requirement: PLAT-DATA-42 -- CITrust Requires a Verified Repository
+
+In the verification mode `enforce` (PLAT-DATA-44), every `CITrust` SHALL be anchored to
+a `Verified` `Repository`, so that CI trust exists only for a repository that proved
+control of its registration (PLAT-DATA-38). In the mode `observe`, a `CITrust` write
+needs no `Verified` `Repository`, and the trust reports what `enforce` would block.
+
+**Repository lookup.** On every `CITrust` create, and on every update that changes
+`subject` or `ci_provider_id`, over REST and over the import write path, the API
+server SHALL find the `Verified` `Repository` whose repository path (PLAT-DATA-10,
+"Normalized URL") equals `subject.repository` (forges `github` and `forgejo`) or
+`subject.project_path` (forge `gitlab`), compared ASCII case-insensitively, and whose
+`provider` equals the `forge` of the referenced `CIProvider`. The API server SHALL make
+this lookup after the tenancy check (SEC-RBAC-22, SEC-RBAC-26) and the subject
+validation of PLAT-DATA-25. When there is none:
+
+- in `enforce`, the API server SHALL refuse the write: over REST with
+  `400 Bad Request` whose `reason` starts with `repository_not_registered:` and names
+  the subject's repository, and over gRPC with `FailedPrecondition` whose message
+  starts with `repository_not_registered`. A refused write SHALL change nothing;
+- in `observe`, the API server SHALL accept the write and store an empty
+  `registered_repository_id`.
+
+An update that changes neither `subject` nor `ci_provider_id` (for example a status
+write, or a change of `role` only) SHALL NOT make the lookup and SHALL keep the stored
+link.
+
+**Registered repository.** The API server SHALL store the found `Repository` as the
+trust's `registered_repository_id`. Only this rule and "Link on verification" below
+SHALL set it. The API server SHALL ignore a client value, and no request or manifest
+sets it. It is separate from `repository_id`, the import-ownership mark of PLAT-DATA-11:
+an imported trust has both, and they can name different `Repository` records.
+
+**Link on verification.** When a `Repository` moves to `Verified` (PLAT-DATA-38), the
+API server SHALL, in the same transaction, set `registered_repository_id` to that
+`Repository` for each non-deleted `CITrust` that has an empty
+`registered_repository_id` and that the lookup above would find for that `Repository`
+(the same repository path, compared ASCII case-insensitively, and the same provider).
+This is the backfill of the trusts that were stored before this rule, or written in
+`observe`, in both modes. It SHALL NOT change a trust whose `registered_repository_id`
+is set, also when it names a deleted `Repository`.
+
+**Registration state.** The REST and gRPC representations of a `CITrust` SHALL carry
+`registered_repository_id` (empty when there is none) and the read-only fields
+`repository_registration` and `enforce_would_block`, which the API server computes at
+read time:
+
+| `repository_registration` | Condition |
+| --- | --- |
+| `verified` | `registered_repository_id` names a `Repository` in the state `Verified` |
+| `repository_not_verified` | `registered_repository_id` names a non-deleted `Repository` in another state |
+| `repository_not_registered` | `registered_repository_id` is empty, or names a deleted `Repository` |
+
+`enforce_would_block` SHALL be empty when `repository_registration` is `verified`, and
+otherwise SHALL be a list with the one value of `repository_registration`. In both modes
+it shows that the broker of an instance in `enforce` refuses the trust.
+
+**Broker.** In `enforce`, the CI token broker SHALL match a `CITrust` only when its
+`repository_registration` is `verified` and the token's forge identity equals the
+recorded forge identity of its registered `Repository` (PLAT-DATA-25, "Forge identity
+binding"). In every other case the broker SHALL return the same `403` as for every
+other refusal (`ci-trust-ext-api.spec.md`, PLAT-CITR-17). A trust whose `Repository`
+becomes `Unverified` stays stored and is refused until the `Repository` is `Verified`
+again. A trust whose `Repository` is deleted stays stored and is refused until an
+update that changes `subject` or `ci_provider_id` finds a `Verified` `Repository`. In
+`observe`, the broker SHALL NOT refuse a trust because of its `repository_registration`,
+and applies the forge identity binding as PLAT-DATA-25 defines for that mode.
+
+Only the `github` provider is supported for a `Repository` (PLAT-DATA-37), so in
+`enforce` a `CITrust` for a `gitlab` or `forgejo` `CIProvider` cannot be written until
+that provider is supported.
+
+#### Scenario: PLAT-DATA-42.01 -- A trust records its verified repository
+
+- GIVEN the `Verified` `Repository` R1 with `url` `https://github.com/acme/app`, the `github` `CIProvider` `github-actions`, and a gateway `gw-1` that user-a owns
+- WHEN user-a creates a `CITrust` for `github-actions` and `gw-1` with `subject.repository` `Acme/App`
+- THEN the API server SHALL create it with `registered_repository_id` R1 and `repository_registration` `verified`
+
+#### Scenario: PLAT-DATA-42.02 -- A trust for an unregistered repository is refused
+
+- GIVEN an instance in the verification mode `enforce`, no `Verified` `Repository` for `acme/other`, and only the `Pending` `Repository` R2 for it
+- WHEN user-a creates a `CITrust` on `gw-1` with `subject.repository` `acme/other`
+- THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_not_registered:`
+- AND no `CITrust` SHALL be created
+
+#### Scenario: PLAT-DATA-42.03 -- An imported trust for an unregistered repository is refused
+
+- GIVEN an instance in the verification mode `enforce`, the `Verified` `Repository` R1 whose `.hypershell` root declares a `Gateway` and a `CITrust` with `subject.repository` `acme/other`, and no `Verified` `Repository` for `acme/other`
+- WHEN the import writes the `CITrust`
+- THEN the API server SHALL return `FailedPrecondition` whose message starts with `repository_not_registered`
+- AND no `CITrust` SHALL be created
+
+#### Scenario: PLAT-DATA-42.04 -- A role change keeps the stored link
+
+- GIVEN an instance in the verification mode `enforce`, and a `CITrust` stored before this rule, with no `registered_repository_id`
+- WHEN its gateway owner changes only its `role`
+- THEN the write SHALL succeed and `repository_registration` SHALL stay `repository_not_registered`
+- AND an update that changes its `subject` to a repository with no `Verified` `Repository` SHALL return `400 Bad Request` whose `reason` starts with `repository_not_registered:`
+
+#### Scenario: PLAT-DATA-42.05 -- A trust of an unverified repository is refused by the broker
+
+- GIVEN an instance in the verification mode `enforce`, and a `CITrust` whose registered `Repository` R1 became `Unverified`
+- WHEN a caller reads the trust, and a CI run of R1's repository posts a matching token to the broker
+- THEN the trust SHALL have `repository_registration` `repository_not_verified` and `enforce_would_block` `[repository_not_verified]`
+- AND the broker SHALL return `403 Forbidden` with `ci_token_rejected`
+
+#### Scenario: PLAT-DATA-42.06 -- The broker requires the recorded forge identity
+
+- GIVEN a `CITrust` for `acme/app` whose registered `Repository` has `forge_repository_id` `123` and `forge_owner_id` `456`
+- WHEN a CI run posts a token with `repository` `acme/app` and `repository_id` `789`, or with `repository_owner_id` `999`, or with no `repository_id` claim
+- THEN the broker SHALL return `403 Forbidden` with `ci_token_rejected`, in `observe` and in `enforce`
+
+#### Scenario: PLAT-DATA-42.07 -- Observe accepts a trust with no verified repository
+
+- GIVEN an instance in the verification mode `observe`, no `Verified` `Repository` for `acme/other`, and the gateway `gw-1` that user-a owns
+- WHEN user-a creates a `CITrust` on `gw-1` with `subject.repository` `acme/other`, and the import of the import holder of `acme/app` writes a `CITrust` with `subject.repository` `acme/other`
+- THEN each write SHALL succeed with an empty `registered_repository_id`
+- AND each trust SHALL have `repository_registration` `repository_not_registered` and `enforce_would_block` `[repository_not_registered]`
+
+#### Scenario: PLAT-DATA-42.08 -- A trust is linked when its repository verifies
+
+- GIVEN a `CITrust` with `subject.repository` `acme/app` and no `registered_repository_id`, stored before this rule or written in `observe`
+- AND the `Pending` `Repository` R1 for `https://github.com/acme/app`
+- WHEN a matching observation makes R1 `Verified`
+- THEN the trust SHALL have `registered_repository_id` R1, `repository_registration` `verified`, and an empty `enforce_would_block`, in the same transaction
+
+#### Scenario: PLAT-DATA-42.09 -- A linked trust is not linked again
+
+- GIVEN a `CITrust` whose `registered_repository_id` names the deleted `Repository` R0 for `acme/app`
+- WHEN the `Repository` R2 for `acme/app` becomes `Verified`
+- THEN the trust SHALL keep `registered_repository_id` R0 and report `repository_not_registered`
+
+#### Scenario: PLAT-DATA-42.10 -- Observe does not refuse a trust for its registration
+
+- GIVEN an instance in the verification mode `observe` with the CI token broker configured
+- AND the `CITrust` T1 for `acme/app` with no `registered_repository_id`, and the `CITrust` T2 whose registered `Repository` is `Unverified` with `forge_repository_id` `123` and `forge_owner_id` `456`
+- WHEN a CI run of `acme/app` posts a token whose claims match `subject` of each trust, with `repository_id` `123` and `repository_owner_id` `456`
+- THEN the broker SHALL accept the token for T1 and for T2
+- AND a token for T2 with `repository_id` `789` SHALL get `403 Forbidden` with `ci_token_rejected`
+- AND on an instance in `enforce` the broker SHALL refuse the token for T1 and for T2
 
 ---
 
@@ -2525,7 +3772,8 @@ Sort and search SHALL use the same display name. A gateway list sorted by `creat
 | GET/POST | `/secret_sources` | List/Create |
 | GET/PATCH/DELETE | `/secret_sources/{id}` | Get/Update/Delete |
 | GET/POST | `/repositories` | List/Create |
-| GET/PATCH/DELETE | `/repositories/{id}` | Get/Update/Delete |
+| GET/PATCH/DELETE | `/repositories/{id}` | Get/Update (`secret_source_id` only)/Delete (no `gateway:creator` needed, PLAT-DATA-41) |
+| POST | `/repositories/{id}/verify` | Request a verification now, at most once per minute for each `Repository` (PLAT-DATA-43) |
 | GET/POST | `/ci_providers` | List/Create |
 | GET/PATCH/DELETE | `/ci_providers/{id}` | Get/Update/Delete |
 | GET/POST | `/ci_trusts` | List/Create |
@@ -2610,8 +3858,8 @@ The gateway access facade is a gateway-scoped, enriched projection over the `rol
 |---|---|---|
 | `GET /api/hypershell/ext/repositories` | `hsctl list repositories` | 🔲 planned |
 | `GET /api/hypershell/ext/repositories/{id}` | `hsctl get repository <id>` | 🔲 planned |
-| `POST /api/hypershell/ext/repositories` | `hsctl create repository --name <n> --url <url> --provider <p> --secret-source-id <s> [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
-| `PATCH /api/hypershell/ext/repositories/{id}` | `hsctl update repository <id> [--secret-source-id <s>] [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
+| `POST /api/hypershell/ext/repositories` | `hsctl create repository --name <n> --url <url> --provider <p> [--secret-source-id <s>] [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
+| `PATCH /api/hypershell/ext/repositories/{id}` | `hsctl update repository <id> --secret-source-id <s>` | 🔲 planned |
 | `DELETE /api/hypershell/ext/repositories/{id}` | `hsctl delete repository <id>` | 🔲 planned |
 
 The Extension kind resource commands above (including `hsctl list repositories`
@@ -2838,8 +4086,15 @@ hsctl create gateway --name api-gateway --placement-selector provider/aws
 | No ManifestWork: controller applies cluster resources directly | The controller has direct cluster API access via in-cluster credentials, the same mechanism used for gateway infrastructure. ManifestWork would add an OCM dependency without architectural benefit. |
 | No bootstrap Job: controller realizes gateway-side objects via OpenShell's existing API | Gateway-side workspace, members, and provider objects are realized by the controller through OpenShell's existing provisioning API (the operations the `openshell` CLI drives) in its normal reconcile loop, co-located with existing gateway database provisioning logic, rather than a bespoke gateway gRPC contract. An idempotent imperative Job on the cluster would tie provisioning to a specific OpenShell CLI version. |
 | Repository as a reusable top-level ext resource | A registered repo plus its provider credential is referenced by many agent runtimes and read by the declarative import. Centralizing it keeps credential rotation and `.hypershell` discovery a single registration, not per-runtime config. |
-| Repository credential via OPTIONAL SecretSource FK | Reuses the existing abstract secret store model (Vault/AWS/Kubernetes) and the control plane's read-only store access, keeping provider material out of the database and consistent with every other credential in the platform. For a GitHub `Repository` the stored material is the durable App PEM; the `RepositoryReconciler` mints the short-lived installation token from it rather than storing a static token. The FK is OPTIONAL: a public repository needs no credential and is read anonymously, so requiring a `secret_source_id` would block registering a public repository. `SecretSource` ownership stays with `AgentRuntime` (a `Repository`-scoped `SecretSource` would have no cluster to late-bind a Vault to), so the public case is solved by making the `Repository` credential optional, not by loosening `SecretSource`. Private-repository credential sourcing is a separate open follow-up (platform-scoped store, a configured platform token, or a narrow Repository-owned exception). |
+| Repository credential via OPTIONAL SecretSource FK | Reuses the existing abstract secret store model (Vault/AWS/Kubernetes) and the control plane's read-only store access, keeping provider material out of the database and consistent with every other credential in the platform. For a GitHub `Repository` the stored material is the durable App PEM; the `RepositoryReconciler` mints the short-lived installation token from it rather than storing a static token. The FK is OPTIONAL: a public repository needs no credential and is read anonymously, so requiring a `secret_source_id` would block registering a public repository. `SecretSource` ownership stays with `AgentRuntime` (a `Repository`-scoped `SecretSource` would have no cluster to late-bind a Vault to), so the public case is solved by making the `Repository` credential optional, not by loosening `SecretSource`. For verification the credential only raises the anonymous rate limit, because only a public repository can verify (PLAT-DATA-37). |
+| Public repositories only, with a recorded forge identity | Verification and import read the repository anonymously, so only a public repository can prove control of its registration without a HyperShell credential on the forge. A private repository would need a read-only HyperShell forge App, which is deferred. The forge identity (`forge_repository_id`, `forge_owner_id`) is recorded once, when the API server accepts the `Repository`, because a repository or organization name can be freed and taken by another user. CI trust and imported accounts take the IDs from their `Repository`, so no other write reads the forge (PLAT-DATA-37). |
+| Registration is proved by a challenge file on the default branch | `Repository` registration is the anchor of all CI trust (PLAT-DATA-42), so the registrant alone cannot be enough. Any `gateway:creator` can start a registration, and only a user who can change the repository's default branch can verify it. URL uniqueness applies only among `Verified` registrations, so a squatter's `Pending` registration blocks nobody and, in the mode `enforce`, expires after 14 days. The owners come from the file, not from the registrant. A lost proof stops the import but prunes nothing, so a mistaken edit does not delete resources (PLAT-DATA-38, PLAT-DATA-39). |
+| Owners from the file are validated; only the credential reference changes after create | The owners of a registration get rights on it (PLAT-DATA-41), so an owner SHALL be a person in the realm directory and not a PlatformServiceAccount user, as for an imported account (PLAT-PSA-27). An entry with no valid owner verifies nothing (`NoValidOwner`). `default_branch` and `import_path` select content only for the legacy import (PLAT-DATA-44), so they are set at create only; owners `PATCH` only `secret_source_id`. A delete needs no `gateway:creator`, because the owners come from the repository, not from HyperShell roles (PLAT-DATA-10, PLAT-DATA-39, PLAT-DATA-41). |
+| A verification request instead of a shorter drift re-check | A commit makes no `Repository` event, and a shorter re-check of every registration would use up the anonymous forge rate limit. A request that the owners or the registrant send, at most once per minute for each `Repository`, gives a fast first verification at a bounded forge cost (PLAT-DATA-43). |
+| Verification runs per instance in `observe` or `enforce` | Instances get a new release through normal promotion, but only some of them are ready for the verification rules. In `observe` (the default) every part of verification works and the status shows what `enforce` would block, but nothing is blocked, so an instance keeps working as before verification on the new release with no new setting. `enforce` applies the rules in full. The grace period of each existing registration starts at the first run in `enforce`, not at the migration, so that an instance that moves to `enforce` later still gets 14 days. An absent setting disables only its feature; only a set but invalid value stops the API server (PLAT-DATA-44). |
+| One import holder for each repository | URL uniqueness applies only among `Verified` registrations, so several registrations of one repository can exist. Only one of them imports as before verification, the `Verified` one or else the oldest open one, so that two registrations never import and prune the same content and the self-trust check of PLAT-PSA-27 has one `Repository` for each repository (PLAT-DATA-44, "Import source"). |
+| The control plane reads; the API server decides | The control plane has the forge access and reads the registration file, and the API server owns the state machine, the challenge, and the uniqueness transaction. The control plane reports what it read (PLAT-DATA-40), and the API server matches the entry and applies the transition. Thus the challenge goes only to the registrant and the owners, and the state machine has one owner that API server tests cover. |
 | AgentRuntime.selector as a label list (match-any) | Declarative repository scanning needs no repository script. A simple label list is enough to express "scan these items" (e.g. `agent/reviewable`); an item matching any label yields one sandbox from the runtime's SandboxTemplate. Requires `repository_id`. |
 | Declarative `.hypershell` import over script invocation | Rendering declared Kustomize YAML into the API is safer and more predictable than executing scripts found in an arbitrary repo. Imported resources are owned and pruned by the Repository (reconcile, don't create-or-skip). |
-| `.hypershell` import hosted by the control plane, not the api-server | The import must read each `Repository`'s `secret_source_id` credential and read the `import_path` subtree over the GitHub API. The control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub App credential; the api-server has no store read access and no repository read access. Hosting the import in the control plane places it where the credential read and repository access already live and removes the in-process-secret-resolution blocker. The import is the single bounded control-plane path that writes API desired state (over the gRPC write path, `Repository`-scoped), scoped to create/update/prune of `Repository`-owned ext resources. The api-server's only secret role is a write-only POST endpoint that stores the submitted value in the secret store and its reference (a `SecretSource`) in the database. |
-| Import reads the subtree over the GitHub API and renders in-memory; one shared kustomize library | The control-plane runtime image ships no `git` / `kustomize` / `hsctl` binary and no writable disk, so the `RepositoryReconciler` reads only the `import_path` subtree over the GitHub API (no clone, no checkout, no PVC) and renders it in memory. Rendering SHALL use the shared `pkg/kustomize` `Build` in `components/cli` (desired state, to be built), consumed by exactly two callers, `hsctl` and the `RepositoryReconciler`, so there is exactly one kustomize implementation and CLI and server render identically. The `GatewayReconciler` is not a consumer: it renders the gateway workload through Helm. `hsctl apply -k` is refactored off its external-`kustomize`-binary shell-out onto this same package. The accepted trade-off is admitting the kustomize Go library (a library, not a binary or `Job`) into the control-plane module - a deliberate reversal of the earlier "no kustomize in control plane" decision. |
+| `.hypershell` import hosted by the control plane, not the api-server | The import must read each `Repository`'s `secret_source_id` credential and read the `.hypershell` root over the GitHub API. The control plane has read-only secret-store access (`pkg/secretstore`) and the platform GitHub App credential; the api-server has no store read access and reads no repository content (it reads only the public repository metadata of PLAT-DATA-37). Hosting the import in the control plane places it where the credential read and repository access already live and removes the in-process-secret-resolution blocker. The import is the single bounded control-plane path that writes API desired state (over the gRPC write path, `Repository`-scoped), scoped to create/update/prune of `Repository`-owned ext resources. The api-server's only secret role is a write-only POST endpoint that stores the submitted value in the secret store and its reference (a `SecretSource`) in the database. |
+| Import reads the subtree over the GitHub API and renders in-memory; one shared kustomize library | The control-plane runtime image ships no `git` / `kustomize` / `hsctl` binary and no writable disk, so the `RepositoryReconciler` reads only the `.hypershell` root over the GitHub API (no clone, no checkout, no PVC) and renders it in memory. Rendering SHALL use the shared `pkg/kustomize` `Build` in `components/cli` (desired state, to be built), consumed by exactly two callers, `hsctl` and the `RepositoryReconciler`, so there is exactly one kustomize implementation and CLI and server render identically. The `GatewayReconciler` is not a consumer: it renders the gateway workload through Helm. `hsctl apply -k` is refactored off its external-`kustomize`-binary shell-out onto this same package. The accepted trade-off is admitting the kustomize Go library (a library, not a binary or `Job`) into the control-plane module - a deliberate reversal of the earlier "no kustomize in control plane" decision. |

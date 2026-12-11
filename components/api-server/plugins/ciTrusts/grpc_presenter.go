@@ -28,5 +28,8 @@ func ciTrustToProto(t *CITrust) *pb.CITrust {
 		StatusExchangeEndpoint: t.StatusExchangeEndpoint,
 		StatusWorkspace:        t.StatusWorkspace,
 		StatusWorkflowHint:     t.StatusWorkflowHint,
+		RegisteredRepositoryId: t.RegisteredRepositoryID,
+		RepositoryRegistration: t.RepositoryRegistration,
+		EnforceWouldBlock:      t.EnforceWouldBlock,
 	}
 }

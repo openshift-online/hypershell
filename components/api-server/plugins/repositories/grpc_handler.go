@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
@@ -34,7 +35,11 @@ func (h *repositoryGRPCHandler) GetRepository(ctx context.Context, req *pb.GetRe
 	if svcErr != nil {
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
-	return &pb.GetRepositoryResponse{Repository: repositoryToProto(item)}, nil
+	v, err := h.view(ctx, item)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.GetRepositoryResponse{Repository: repositoryToProto(item, v)}, nil
 }
 
 func (h *repositoryGRPCHandler) CreateRepository(ctx context.Context, req *pb.CreateRepositoryRequest) (*pb.CreateRepositoryResponse, error) {
@@ -61,34 +66,93 @@ func (h *repositoryGRPCHandler) CreateRepository(ctx context.Context, req *pb.Cr
 	if svcErr != nil {
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
-	return &pb.CreateRepositoryResponse{Repository: repositoryToProto(created)}, nil
+	v, err := h.view(ctx, created)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.CreateRepositoryResponse{Repository: repositoryToProto(created, v)}, nil
 }
 
 func (h *repositoryGRPCHandler) UpdateRepository(ctx context.Context, req *pb.UpdateRepositoryRequest) (*pb.UpdateRepositoryResponse, error) {
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
 	}
-	found, svcErr := h.service.Get(ctx, req.Id)
-	if svcErr != nil {
-		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
-	}
-	if req.SecretSourceId != nil {
-		found.SecretSourceId = *req.SecretSourceId
-	}
-	if req.DefaultBranch != nil {
-		found.DefaultBranch = req.DefaultBranch
-	}
-	if req.ImportPath != nil {
-		found.ImportPath = req.ImportPath
+	if rbac.IsRepositoryStatusOnlyUpdate(req) {
+		// The import reconciler's status write (SEC-RBAC-38) changes only status:
+		// no import_path default, no url validation, no url uniqueness check.
+		updated, svcErr := h.service.UpdateStatus(ctx, req.Id, req.Status)
+		if svcErr != nil {
+			return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		}
+		return h.updateResponse(ctx, updated)
 	}
 	if req.Status != nil {
-		found.Status = req.Status
+		// status is written only by the status-only write of SEC-RBAC-38.
+		return nil, status.Error(codes.InvalidArgument, "status is set only by a status-only update")
 	}
-	updated, svcErr := h.service.Replace(ctx, found)
+	// Only secret_source_id changes after create (PLAT-DATA-10).
+	updated, svcErr := h.service.Patch(ctx, req.Id, RepositoryPatchRequest{
+		SecretSourceId: req.SecretSourceId,
+		DefaultBranch:  req.DefaultBranch,
+		ImportPath:     req.ImportPath,
+	})
 	if svcErr != nil {
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
-	return &pb.UpdateRepositoryResponse{Repository: repositoryToProto(updated)}, nil
+	return h.updateResponse(ctx, updated)
+}
+
+func (h *repositoryGRPCHandler) updateResponse(ctx context.Context, r *Repository) (*pb.UpdateRepositoryResponse, error) {
+	v, err := h.view(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.UpdateRepositoryResponse{Repository: repositoryToProto(r, v)}, nil
+}
+
+// view computes the read-time fields of r.
+func (h *repositoryGRPCHandler) view(ctx context.Context, r *Repository) (view, error) {
+	statuses, vc, svcErr := h.service.Statuses(ctx)
+	if svcErr != nil {
+		return view{}, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
+	return viewOf(r, statuses, vc), nil
+}
+
+// ReportRepositoryObservation is the observation report of PLAT-DATA-40. The
+// authorizer admits only the control plane that reconciles Repository id.
+func (h *repositoryGRPCHandler) ReportRepositoryObservation(ctx context.Context, req *pb.ReportRepositoryObservationRequest) (*pb.ReportRepositoryObservationResponse, error) {
+	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
+		return nil, err
+	}
+	o := &Observation{
+		ForgeRepositoryID:  req.ForgeRepositoryId,
+		ForgeOwnerID:       req.ForgeOwnerId,
+		ForgeFullName:      req.ForgeFullName,
+		ForgeDefaultBranch: req.ForgeDefaultBranch,
+		CommitSha:          req.CommitSha,
+		RegistrationFile:   req.RegistrationFile,
+	}
+	switch req.Result {
+	case pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_FOUND:
+		o.Result = ResultFound
+	case pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_FOUND:
+		o.Result = ResultNotFound
+	case pb.RepositoryObservationResult_REPOSITORY_OBSERVATION_RESULT_NOT_PUBLIC:
+		o.Result = ResultNotPublic
+	}
+	if pr := req.GetPullRequest(); pr != nil {
+		o.PullRequestNumber, o.PullRequestURL = pr.GetNumber(), pr.GetUrl()
+	}
+	updated, err := h.service.ReportObservation(ctx, req.Id, o)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.view(ctx, updated)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.ReportRepositoryObservationResponse{Repository: repositoryToProto(updated, v)}, nil
 }
 
 func (h *repositoryGRPCHandler) DeleteRepository(ctx context.Context, req *pb.DeleteRepositoryRequest) (*pb.DeleteRepositoryResponse, error) {
@@ -111,9 +175,13 @@ func (h *repositoryGRPCHandler) ListRepositories(ctx context.Context, req *pb.Li
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
 
+	statuses, vc, svcErr := h.service.Statuses(ctx)
+	if svcErr != nil {
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
 	out := make([]*pb.Repository, len(items))
 	for i := range items {
-		out[i] = repositoryToProto(&items[i])
+		out[i] = repositoryToProto(&items[i], viewOf(&items[i], statuses, vc))
 	}
 	return &pb.ListRepositoriesResponse{
 		Items:    out,
@@ -166,7 +234,12 @@ func (h *repositoryGRPCHandler) WatchRepositories(_ *pb.WatchRepositoriesRequest
 					slog.WarnContext(ctx, "WatchRepositories failed to load repository", "resource_id", evt.SourceID, "error", svcErr)
 					continue
 				}
-				watchEvent.Repository = repositoryToProto(item)
+				v, err := h.view(ctx, item)
+				if err != nil {
+					slog.WarnContext(ctx, "WatchRepositories failed to compute repository status", "resource_id", evt.SourceID, "error", err)
+					continue
+				}
+				watchEvent.Repository = repositoryToProto(item, v)
 			}
 			if err := stream.Send(watchEvent); err != nil {
 				slog.DebugContext(ctx, "WatchRepositories send failed", "subscriber_id", sub.ID, "error", err)

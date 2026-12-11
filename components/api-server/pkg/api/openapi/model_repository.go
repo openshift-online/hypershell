@@ -41,6 +41,45 @@ type Repository struct {
 	ImportPath *string `json:"import_path,omitempty"`
 	// Registration/import health
 	Status *string `json:"status,omitempty"`
+	// Immutable forge repository id, recorded once from the forge
+	ForgeRepositoryId *string `json:"forge_repository_id,omitempty"`
+	// Immutable forge owner id, recorded once from the forge
+	ForgeOwnerId *string `json:"forge_owner_id,omitempty"`
+	// Current owner/name that the forge reports
+	ForgeFullName *string `json:"forge_full_name,omitempty"`
+	// Current default branch that the forge reports
+	ForgeDefaultBranch *string `json:"forge_default_branch,omitempty"`
+	// Username of the user who created the registration
+	Registrant *string `json:"registrant,omitempty"`
+	// Valid owners of the last matching registration file entry
+	Owners []string `json:"owners,omitempty"`
+	// Pending, Verified, Unverified, Superseded, or Expired
+	VerificationState *string `json:"verification_state,omitempty"`
+	// Reason of the last state change or observation
+	VerificationReason *string `json:"verification_reason,omitempty"`
+	// Public id of the registration challenge (hsreg-<id>)
+	ChallengeId *string `json:"challenge_id,omitempty"`
+	// Secret challenge; present only for the registrant and the owners
+	Challenge *string `json:"challenge,omitempty"`
+	// Normalized instance URL that a matching registration entry names; empty when unset
+	InstanceUrl *string `json:"instance_url,omitempty"`
+	// Expiry of a Pending registration in mode enforce; null in mode observe
+	PendingExpiresAt NullableTime `json:"pending_expires_at,omitempty"`
+	// Time of the last move to Verified
+	VerifiedAt NullableTime `json:"verified_at,omitempty"`
+	// Commit of the last matching observation
+	VerifiedCommitSha *string                       `json:"verified_commit_sha,omitempty"`
+	PullRequest       NullableRepositoryPullRequest `json:"pull_request,omitempty"`
+	// verified_commit, legacy, or none
+	ImportSource *string `json:"import_source,omitempty"`
+	// True when import_source is not none
+	ImportAllowed *bool `json:"import_allowed,omitempty"`
+	// Time of the last accepted verification request
+	VerificationRequestedAt NullableTime `json:"verification_requested_at,omitempty"`
+	// Verification mode of the instance, observe or enforce
+	VerificationMode *string `json:"verification_mode,omitempty"`
+	// What the mode enforce blocks for this registration
+	EnforceWouldBlock []string `json:"enforce_would_block,omitempty"`
 }
 
 type _Repository Repository
@@ -425,6 +464,690 @@ func (o *Repository) SetStatus(v string) {
 	o.Status = &v
 }
 
+// GetForgeRepositoryId returns the ForgeRepositoryId field value if set, zero value otherwise.
+func (o *Repository) GetForgeRepositoryId() string {
+	if o == nil || IsNil(o.ForgeRepositoryId) {
+		var ret string
+		return ret
+	}
+	return *o.ForgeRepositoryId
+}
+
+// GetForgeRepositoryIdOk returns a tuple with the ForgeRepositoryId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetForgeRepositoryIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ForgeRepositoryId) {
+		return nil, false
+	}
+	return o.ForgeRepositoryId, true
+}
+
+// HasForgeRepositoryId returns a boolean if a field has been set.
+func (o *Repository) HasForgeRepositoryId() bool {
+	if o != nil && !IsNil(o.ForgeRepositoryId) {
+		return true
+	}
+
+	return false
+}
+
+// SetForgeRepositoryId gets a reference to the given string and assigns it to the ForgeRepositoryId field.
+func (o *Repository) SetForgeRepositoryId(v string) {
+	o.ForgeRepositoryId = &v
+}
+
+// GetForgeOwnerId returns the ForgeOwnerId field value if set, zero value otherwise.
+func (o *Repository) GetForgeOwnerId() string {
+	if o == nil || IsNil(o.ForgeOwnerId) {
+		var ret string
+		return ret
+	}
+	return *o.ForgeOwnerId
+}
+
+// GetForgeOwnerIdOk returns a tuple with the ForgeOwnerId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetForgeOwnerIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ForgeOwnerId) {
+		return nil, false
+	}
+	return o.ForgeOwnerId, true
+}
+
+// HasForgeOwnerId returns a boolean if a field has been set.
+func (o *Repository) HasForgeOwnerId() bool {
+	if o != nil && !IsNil(o.ForgeOwnerId) {
+		return true
+	}
+
+	return false
+}
+
+// SetForgeOwnerId gets a reference to the given string and assigns it to the ForgeOwnerId field.
+func (o *Repository) SetForgeOwnerId(v string) {
+	o.ForgeOwnerId = &v
+}
+
+// GetForgeFullName returns the ForgeFullName field value if set, zero value otherwise.
+func (o *Repository) GetForgeFullName() string {
+	if o == nil || IsNil(o.ForgeFullName) {
+		var ret string
+		return ret
+	}
+	return *o.ForgeFullName
+}
+
+// GetForgeFullNameOk returns a tuple with the ForgeFullName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetForgeFullNameOk() (*string, bool) {
+	if o == nil || IsNil(o.ForgeFullName) {
+		return nil, false
+	}
+	return o.ForgeFullName, true
+}
+
+// HasForgeFullName returns a boolean if a field has been set.
+func (o *Repository) HasForgeFullName() bool {
+	if o != nil && !IsNil(o.ForgeFullName) {
+		return true
+	}
+
+	return false
+}
+
+// SetForgeFullName gets a reference to the given string and assigns it to the ForgeFullName field.
+func (o *Repository) SetForgeFullName(v string) {
+	o.ForgeFullName = &v
+}
+
+// GetForgeDefaultBranch returns the ForgeDefaultBranch field value if set, zero value otherwise.
+func (o *Repository) GetForgeDefaultBranch() string {
+	if o == nil || IsNil(o.ForgeDefaultBranch) {
+		var ret string
+		return ret
+	}
+	return *o.ForgeDefaultBranch
+}
+
+// GetForgeDefaultBranchOk returns a tuple with the ForgeDefaultBranch field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetForgeDefaultBranchOk() (*string, bool) {
+	if o == nil || IsNil(o.ForgeDefaultBranch) {
+		return nil, false
+	}
+	return o.ForgeDefaultBranch, true
+}
+
+// HasForgeDefaultBranch returns a boolean if a field has been set.
+func (o *Repository) HasForgeDefaultBranch() bool {
+	if o != nil && !IsNil(o.ForgeDefaultBranch) {
+		return true
+	}
+
+	return false
+}
+
+// SetForgeDefaultBranch gets a reference to the given string and assigns it to the ForgeDefaultBranch field.
+func (o *Repository) SetForgeDefaultBranch(v string) {
+	o.ForgeDefaultBranch = &v
+}
+
+// GetRegistrant returns the Registrant field value if set, zero value otherwise.
+func (o *Repository) GetRegistrant() string {
+	if o == nil || IsNil(o.Registrant) {
+		var ret string
+		return ret
+	}
+	return *o.Registrant
+}
+
+// GetRegistrantOk returns a tuple with the Registrant field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetRegistrantOk() (*string, bool) {
+	if o == nil || IsNil(o.Registrant) {
+		return nil, false
+	}
+	return o.Registrant, true
+}
+
+// HasRegistrant returns a boolean if a field has been set.
+func (o *Repository) HasRegistrant() bool {
+	if o != nil && !IsNil(o.Registrant) {
+		return true
+	}
+
+	return false
+}
+
+// SetRegistrant gets a reference to the given string and assigns it to the Registrant field.
+func (o *Repository) SetRegistrant(v string) {
+	o.Registrant = &v
+}
+
+// GetOwners returns the Owners field value if set, zero value otherwise.
+func (o *Repository) GetOwners() []string {
+	if o == nil || IsNil(o.Owners) {
+		var ret []string
+		return ret
+	}
+	return o.Owners
+}
+
+// GetOwnersOk returns a tuple with the Owners field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetOwnersOk() ([]string, bool) {
+	if o == nil || IsNil(o.Owners) {
+		return nil, false
+	}
+	return o.Owners, true
+}
+
+// HasOwners returns a boolean if a field has been set.
+func (o *Repository) HasOwners() bool {
+	if o != nil && !IsNil(o.Owners) {
+		return true
+	}
+
+	return false
+}
+
+// SetOwners gets a reference to the given []string and assigns it to the Owners field.
+func (o *Repository) SetOwners(v []string) {
+	o.Owners = v
+}
+
+// GetVerificationState returns the VerificationState field value if set, zero value otherwise.
+func (o *Repository) GetVerificationState() string {
+	if o == nil || IsNil(o.VerificationState) {
+		var ret string
+		return ret
+	}
+	return *o.VerificationState
+}
+
+// GetVerificationStateOk returns a tuple with the VerificationState field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetVerificationStateOk() (*string, bool) {
+	if o == nil || IsNil(o.VerificationState) {
+		return nil, false
+	}
+	return o.VerificationState, true
+}
+
+// HasVerificationState returns a boolean if a field has been set.
+func (o *Repository) HasVerificationState() bool {
+	if o != nil && !IsNil(o.VerificationState) {
+		return true
+	}
+
+	return false
+}
+
+// SetVerificationState gets a reference to the given string and assigns it to the VerificationState field.
+func (o *Repository) SetVerificationState(v string) {
+	o.VerificationState = &v
+}
+
+// GetVerificationReason returns the VerificationReason field value if set, zero value otherwise.
+func (o *Repository) GetVerificationReason() string {
+	if o == nil || IsNil(o.VerificationReason) {
+		var ret string
+		return ret
+	}
+	return *o.VerificationReason
+}
+
+// GetVerificationReasonOk returns a tuple with the VerificationReason field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetVerificationReasonOk() (*string, bool) {
+	if o == nil || IsNil(o.VerificationReason) {
+		return nil, false
+	}
+	return o.VerificationReason, true
+}
+
+// HasVerificationReason returns a boolean if a field has been set.
+func (o *Repository) HasVerificationReason() bool {
+	if o != nil && !IsNil(o.VerificationReason) {
+		return true
+	}
+
+	return false
+}
+
+// SetVerificationReason gets a reference to the given string and assigns it to the VerificationReason field.
+func (o *Repository) SetVerificationReason(v string) {
+	o.VerificationReason = &v
+}
+
+// GetChallengeId returns the ChallengeId field value if set, zero value otherwise.
+func (o *Repository) GetChallengeId() string {
+	if o == nil || IsNil(o.ChallengeId) {
+		var ret string
+		return ret
+	}
+	return *o.ChallengeId
+}
+
+// GetChallengeIdOk returns a tuple with the ChallengeId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetChallengeIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ChallengeId) {
+		return nil, false
+	}
+	return o.ChallengeId, true
+}
+
+// HasChallengeId returns a boolean if a field has been set.
+func (o *Repository) HasChallengeId() bool {
+	if o != nil && !IsNil(o.ChallengeId) {
+		return true
+	}
+
+	return false
+}
+
+// SetChallengeId gets a reference to the given string and assigns it to the ChallengeId field.
+func (o *Repository) SetChallengeId(v string) {
+	o.ChallengeId = &v
+}
+
+// GetChallenge returns the Challenge field value if set, zero value otherwise.
+func (o *Repository) GetChallenge() string {
+	if o == nil || IsNil(o.Challenge) {
+		var ret string
+		return ret
+	}
+	return *o.Challenge
+}
+
+// GetChallengeOk returns a tuple with the Challenge field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetChallengeOk() (*string, bool) {
+	if o == nil || IsNil(o.Challenge) {
+		return nil, false
+	}
+	return o.Challenge, true
+}
+
+// HasChallenge returns a boolean if a field has been set.
+func (o *Repository) HasChallenge() bool {
+	if o != nil && !IsNil(o.Challenge) {
+		return true
+	}
+
+	return false
+}
+
+// SetChallenge gets a reference to the given string and assigns it to the Challenge field.
+func (o *Repository) SetChallenge(v string) {
+	o.Challenge = &v
+}
+
+// GetInstanceUrl returns the InstanceUrl field value if set, zero value otherwise.
+func (o *Repository) GetInstanceUrl() string {
+	if o == nil || IsNil(o.InstanceUrl) {
+		var ret string
+		return ret
+	}
+	return *o.InstanceUrl
+}
+
+// GetInstanceUrlOk returns a tuple with the InstanceUrl field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetInstanceUrlOk() (*string, bool) {
+	if o == nil || IsNil(o.InstanceUrl) {
+		return nil, false
+	}
+	return o.InstanceUrl, true
+}
+
+// HasInstanceUrl returns a boolean if a field has been set.
+func (o *Repository) HasInstanceUrl() bool {
+	if o != nil && !IsNil(o.InstanceUrl) {
+		return true
+	}
+
+	return false
+}
+
+// SetInstanceUrl gets a reference to the given string and assigns it to the InstanceUrl field.
+func (o *Repository) SetInstanceUrl(v string) {
+	o.InstanceUrl = &v
+}
+
+// GetPendingExpiresAt returns the PendingExpiresAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Repository) GetPendingExpiresAt() time.Time {
+	if o == nil || IsNil(o.PendingExpiresAt.Get()) {
+		var ret time.Time
+		return ret
+	}
+	return *o.PendingExpiresAt.Get()
+}
+
+// GetPendingExpiresAtOk returns a tuple with the PendingExpiresAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Repository) GetPendingExpiresAtOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.PendingExpiresAt.Get(), o.PendingExpiresAt.IsSet()
+}
+
+// HasPendingExpiresAt returns a boolean if a field has been set.
+func (o *Repository) HasPendingExpiresAt() bool {
+	if o != nil && o.PendingExpiresAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetPendingExpiresAt gets a reference to the given NullableTime and assigns it to the PendingExpiresAt field.
+func (o *Repository) SetPendingExpiresAt(v time.Time) {
+	o.PendingExpiresAt.Set(&v)
+}
+
+// SetPendingExpiresAtNil sets the value for PendingExpiresAt to be an explicit nil
+func (o *Repository) SetPendingExpiresAtNil() {
+	o.PendingExpiresAt.Set(nil)
+}
+
+// UnsetPendingExpiresAt ensures that no value is present for PendingExpiresAt, not even an explicit nil
+func (o *Repository) UnsetPendingExpiresAt() {
+	o.PendingExpiresAt.Unset()
+}
+
+// GetVerifiedAt returns the VerifiedAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Repository) GetVerifiedAt() time.Time {
+	if o == nil || IsNil(o.VerifiedAt.Get()) {
+		var ret time.Time
+		return ret
+	}
+	return *o.VerifiedAt.Get()
+}
+
+// GetVerifiedAtOk returns a tuple with the VerifiedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Repository) GetVerifiedAtOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.VerifiedAt.Get(), o.VerifiedAt.IsSet()
+}
+
+// HasVerifiedAt returns a boolean if a field has been set.
+func (o *Repository) HasVerifiedAt() bool {
+	if o != nil && o.VerifiedAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetVerifiedAt gets a reference to the given NullableTime and assigns it to the VerifiedAt field.
+func (o *Repository) SetVerifiedAt(v time.Time) {
+	o.VerifiedAt.Set(&v)
+}
+
+// SetVerifiedAtNil sets the value for VerifiedAt to be an explicit nil
+func (o *Repository) SetVerifiedAtNil() {
+	o.VerifiedAt.Set(nil)
+}
+
+// UnsetVerifiedAt ensures that no value is present for VerifiedAt, not even an explicit nil
+func (o *Repository) UnsetVerifiedAt() {
+	o.VerifiedAt.Unset()
+}
+
+// GetVerifiedCommitSha returns the VerifiedCommitSha field value if set, zero value otherwise.
+func (o *Repository) GetVerifiedCommitSha() string {
+	if o == nil || IsNil(o.VerifiedCommitSha) {
+		var ret string
+		return ret
+	}
+	return *o.VerifiedCommitSha
+}
+
+// GetVerifiedCommitShaOk returns a tuple with the VerifiedCommitSha field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetVerifiedCommitShaOk() (*string, bool) {
+	if o == nil || IsNil(o.VerifiedCommitSha) {
+		return nil, false
+	}
+	return o.VerifiedCommitSha, true
+}
+
+// HasVerifiedCommitSha returns a boolean if a field has been set.
+func (o *Repository) HasVerifiedCommitSha() bool {
+	if o != nil && !IsNil(o.VerifiedCommitSha) {
+		return true
+	}
+
+	return false
+}
+
+// SetVerifiedCommitSha gets a reference to the given string and assigns it to the VerifiedCommitSha field.
+func (o *Repository) SetVerifiedCommitSha(v string) {
+	o.VerifiedCommitSha = &v
+}
+
+// GetPullRequest returns the PullRequest field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Repository) GetPullRequest() RepositoryPullRequest {
+	if o == nil || IsNil(o.PullRequest.Get()) {
+		var ret RepositoryPullRequest
+		return ret
+	}
+	return *o.PullRequest.Get()
+}
+
+// GetPullRequestOk returns a tuple with the PullRequest field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Repository) GetPullRequestOk() (*RepositoryPullRequest, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.PullRequest.Get(), o.PullRequest.IsSet()
+}
+
+// HasPullRequest returns a boolean if a field has been set.
+func (o *Repository) HasPullRequest() bool {
+	if o != nil && o.PullRequest.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetPullRequest gets a reference to the given NullableRepositoryPullRequest and assigns it to the PullRequest field.
+func (o *Repository) SetPullRequest(v RepositoryPullRequest) {
+	o.PullRequest.Set(&v)
+}
+
+// SetPullRequestNil sets the value for PullRequest to be an explicit nil
+func (o *Repository) SetPullRequestNil() {
+	o.PullRequest.Set(nil)
+}
+
+// UnsetPullRequest ensures that no value is present for PullRequest, not even an explicit nil
+func (o *Repository) UnsetPullRequest() {
+	o.PullRequest.Unset()
+}
+
+// GetImportSource returns the ImportSource field value if set, zero value otherwise.
+func (o *Repository) GetImportSource() string {
+	if o == nil || IsNil(o.ImportSource) {
+		var ret string
+		return ret
+	}
+	return *o.ImportSource
+}
+
+// GetImportSourceOk returns a tuple with the ImportSource field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetImportSourceOk() (*string, bool) {
+	if o == nil || IsNil(o.ImportSource) {
+		return nil, false
+	}
+	return o.ImportSource, true
+}
+
+// HasImportSource returns a boolean if a field has been set.
+func (o *Repository) HasImportSource() bool {
+	if o != nil && !IsNil(o.ImportSource) {
+		return true
+	}
+
+	return false
+}
+
+// SetImportSource gets a reference to the given string and assigns it to the ImportSource field.
+func (o *Repository) SetImportSource(v string) {
+	o.ImportSource = &v
+}
+
+// GetImportAllowed returns the ImportAllowed field value if set, zero value otherwise.
+func (o *Repository) GetImportAllowed() bool {
+	if o == nil || IsNil(o.ImportAllowed) {
+		var ret bool
+		return ret
+	}
+	return *o.ImportAllowed
+}
+
+// GetImportAllowedOk returns a tuple with the ImportAllowed field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetImportAllowedOk() (*bool, bool) {
+	if o == nil || IsNil(o.ImportAllowed) {
+		return nil, false
+	}
+	return o.ImportAllowed, true
+}
+
+// HasImportAllowed returns a boolean if a field has been set.
+func (o *Repository) HasImportAllowed() bool {
+	if o != nil && !IsNil(o.ImportAllowed) {
+		return true
+	}
+
+	return false
+}
+
+// SetImportAllowed gets a reference to the given bool and assigns it to the ImportAllowed field.
+func (o *Repository) SetImportAllowed(v bool) {
+	o.ImportAllowed = &v
+}
+
+// GetVerificationRequestedAt returns the VerificationRequestedAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Repository) GetVerificationRequestedAt() time.Time {
+	if o == nil || IsNil(o.VerificationRequestedAt.Get()) {
+		var ret time.Time
+		return ret
+	}
+	return *o.VerificationRequestedAt.Get()
+}
+
+// GetVerificationRequestedAtOk returns a tuple with the VerificationRequestedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Repository) GetVerificationRequestedAtOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.VerificationRequestedAt.Get(), o.VerificationRequestedAt.IsSet()
+}
+
+// HasVerificationRequestedAt returns a boolean if a field has been set.
+func (o *Repository) HasVerificationRequestedAt() bool {
+	if o != nil && o.VerificationRequestedAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetVerificationRequestedAt gets a reference to the given NullableTime and assigns it to the VerificationRequestedAt field.
+func (o *Repository) SetVerificationRequestedAt(v time.Time) {
+	o.VerificationRequestedAt.Set(&v)
+}
+
+// SetVerificationRequestedAtNil sets the value for VerificationRequestedAt to be an explicit nil
+func (o *Repository) SetVerificationRequestedAtNil() {
+	o.VerificationRequestedAt.Set(nil)
+}
+
+// UnsetVerificationRequestedAt ensures that no value is present for VerificationRequestedAt, not even an explicit nil
+func (o *Repository) UnsetVerificationRequestedAt() {
+	o.VerificationRequestedAt.Unset()
+}
+
+// GetVerificationMode returns the VerificationMode field value if set, zero value otherwise.
+func (o *Repository) GetVerificationMode() string {
+	if o == nil || IsNil(o.VerificationMode) {
+		var ret string
+		return ret
+	}
+	return *o.VerificationMode
+}
+
+// GetVerificationModeOk returns a tuple with the VerificationMode field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetVerificationModeOk() (*string, bool) {
+	if o == nil || IsNil(o.VerificationMode) {
+		return nil, false
+	}
+	return o.VerificationMode, true
+}
+
+// HasVerificationMode returns a boolean if a field has been set.
+func (o *Repository) HasVerificationMode() bool {
+	if o != nil && !IsNil(o.VerificationMode) {
+		return true
+	}
+
+	return false
+}
+
+// SetVerificationMode gets a reference to the given string and assigns it to the VerificationMode field.
+func (o *Repository) SetVerificationMode(v string) {
+	o.VerificationMode = &v
+}
+
+// GetEnforceWouldBlock returns the EnforceWouldBlock field value if set, zero value otherwise.
+func (o *Repository) GetEnforceWouldBlock() []string {
+	if o == nil || IsNil(o.EnforceWouldBlock) {
+		var ret []string
+		return ret
+	}
+	return o.EnforceWouldBlock
+}
+
+// GetEnforceWouldBlockOk returns a tuple with the EnforceWouldBlock field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *Repository) GetEnforceWouldBlockOk() ([]string, bool) {
+	if o == nil || IsNil(o.EnforceWouldBlock) {
+		return nil, false
+	}
+	return o.EnforceWouldBlock, true
+}
+
+// HasEnforceWouldBlock returns a boolean if a field has been set.
+func (o *Repository) HasEnforceWouldBlock() bool {
+	if o != nil && !IsNil(o.EnforceWouldBlock) {
+		return true
+	}
+
+	return false
+}
+
+// SetEnforceWouldBlock gets a reference to the given []string and assigns it to the EnforceWouldBlock field.
+func (o *Repository) SetEnforceWouldBlock(v []string) {
+	o.EnforceWouldBlock = v
+}
+
 func (o Repository) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -464,6 +1187,66 @@ func (o Repository) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Status) {
 		toSerialize["status"] = o.Status
+	}
+	if !IsNil(o.ForgeRepositoryId) {
+		toSerialize["forge_repository_id"] = o.ForgeRepositoryId
+	}
+	if !IsNil(o.ForgeOwnerId) {
+		toSerialize["forge_owner_id"] = o.ForgeOwnerId
+	}
+	if !IsNil(o.ForgeFullName) {
+		toSerialize["forge_full_name"] = o.ForgeFullName
+	}
+	if !IsNil(o.ForgeDefaultBranch) {
+		toSerialize["forge_default_branch"] = o.ForgeDefaultBranch
+	}
+	if !IsNil(o.Registrant) {
+		toSerialize["registrant"] = o.Registrant
+	}
+	if !IsNil(o.Owners) {
+		toSerialize["owners"] = o.Owners
+	}
+	if !IsNil(o.VerificationState) {
+		toSerialize["verification_state"] = o.VerificationState
+	}
+	if !IsNil(o.VerificationReason) {
+		toSerialize["verification_reason"] = o.VerificationReason
+	}
+	if !IsNil(o.ChallengeId) {
+		toSerialize["challenge_id"] = o.ChallengeId
+	}
+	if !IsNil(o.Challenge) {
+		toSerialize["challenge"] = o.Challenge
+	}
+	if !IsNil(o.InstanceUrl) {
+		toSerialize["instance_url"] = o.InstanceUrl
+	}
+	if o.PendingExpiresAt.IsSet() {
+		toSerialize["pending_expires_at"] = o.PendingExpiresAt.Get()
+	}
+	if o.VerifiedAt.IsSet() {
+		toSerialize["verified_at"] = o.VerifiedAt.Get()
+	}
+	if !IsNil(o.VerifiedCommitSha) {
+		toSerialize["verified_commit_sha"] = o.VerifiedCommitSha
+	}
+	if o.PullRequest.IsSet() {
+		toSerialize["pull_request"] = o.PullRequest.Get()
+	}
+	if !IsNil(o.ImportSource) {
+		toSerialize["import_source"] = o.ImportSource
+	}
+	if !IsNil(o.ImportAllowed) {
+		toSerialize["import_allowed"] = o.ImportAllowed
+	}
+	if o.VerificationRequestedAt.IsSet() {
+		toSerialize["verification_requested_at"] = o.VerificationRequestedAt.Get()
+	}
+	if !IsNil(o.VerificationMode) {
+		toSerialize["verification_mode"] = o.VerificationMode
+	}
+	if !IsNil(o.EnforceWouldBlock) {
+		toSerialize["enforce_would_block"] = o.EnforceWouldBlock
 	}
 	return toSerialize, nil
 }
