@@ -134,7 +134,11 @@ func (f *fakeRepositoryDao) ApplyObservation(ctx context.Context, id string, app
 	return repositories.ObservationResult{Repository: next, Changed: true}, nil
 }
 
-func (f *fakeRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Context) ([]string, error) {
+func (f *fakeRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Context, emit func(context.Context, string) error) ([]string, error) {
+	return nil, nil
+}
+
+func (f *fakeRepositoryDao) BackfillChallenges(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
 

@@ -78,6 +78,9 @@ type RepositoryService interface {
 	// ExpirePending stores Expired for each expired Pending registration and
 	// emits its update event (PLAT-DATA-38, "Expiry").
 	ExpirePending(ctx context.Context) error
+	// BackfillChallenges gives each registration with no challenge its own
+	// challenge and, when it has no state, the state Pending (PLAT-DATT-01.04).
+	BackfillChallenges(ctx context.Context) error
 }
 
 func NewRepositoryService(dao RepositoryDao, events services.EventService) RepositoryService {
@@ -523,12 +526,22 @@ func (s *sqlRepositoryService) ExpirePending(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ids, err := s.dao.ExpirePending(ctx, vc)
-	var emitErrs []error
-	for _, id := range ids {
-		if svcErr := s.emitUpdate(ctx, id); svcErr != nil {
-			emitErrs = append(emitErrs, svcErr.AsError())
+	_, err = s.dao.ExpirePending(ctx, vc, func(txCtx context.Context, id string) error {
+		if svcErr := s.emitUpdate(txCtx, id); svcErr != nil {
+			return svcErr.AsError()
 		}
+		return nil
+	})
+	return err
+}
+
+// BackfillChallenges gives each registration written with no challenge (by
+// an API server from before the verification migration, during a rolling
+// upgrade) its own challenge and the state Pending (PLAT-DATT-01.04).
+func (s *sqlRepositoryService) BackfillChallenges(ctx context.Context) error {
+	ids, err := s.dao.BackfillChallenges(ctx)
+	if len(ids) > 0 {
+		slog.InfoContext(ctx, "repository challenges backfilled", "count", len(ids))
 	}
-	return stderrors.Join(append([]error{err}, emitErrs...)...)
+	return err
 }

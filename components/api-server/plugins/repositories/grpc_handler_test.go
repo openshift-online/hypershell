@@ -71,6 +71,8 @@ func (s *stubRepositoryService) ReportObservation(ctx context.Context, id string
 	return s.ret, nil
 }
 func (s *stubRepositoryService) ExpirePending(ctx context.Context) error { return nil }
+
+func (s *stubRepositoryService) BackfillChallenges(ctx context.Context) error { return nil }
 func (s *stubRepositoryService) Delete(ctx context.Context, id string) *errors.ServiceError {
 	s.deletedID = id
 	return s.err

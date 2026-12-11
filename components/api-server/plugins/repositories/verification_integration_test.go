@@ -356,6 +356,120 @@ func TestVerificationIntegrationPendingExpires(t *testing.T) {
 	}
 }
 
+// ivFailingEvents refuses every event.
+type ivFailingEvents struct{ ivEvents }
+
+func (e *ivFailingEvents) Create(context.Context, *api.Event) (*api.Event, *errors.ServiceError) {
+	return nil, errors.GeneralError("the event store is unavailable")
+}
+
+// When the update event of an expiry cannot be written, the stored state stays
+// Pending, and the next sweep stores Expired with one event. A refused report
+// that finds R2 past its expiry stores Expired for it, even though the report
+// itself changes nothing.
+// Verifies: PLAT-DATA-38.09, PLAT-DATA-38.05
+func TestVerificationIntegrationExpiryEventFailureRetried(t *testing.T) {
+	ctx, _, _ := ivStart(t)
+	ivSettings(t, repoverify.ModeEnforce, ivInstance)
+	ivSetStart(t, ctx, time.Now().UTC().Add(-30*24*time.Hour))
+	seed := func() *repositories.Repository {
+		owner := ivOwner()
+		forgeID, ownerID := ivForgeID(), ivForgeID()
+		return ivSeed(t, ctx, &repositories.Repository{
+			Meta: api.Meta{CreatedAt: time.Now().UTC().Add(-20 * 24 * time.Hour)},
+			Url:  "https://github.com/" + owner + "/app", Registrant: "user-a",
+			VerificationState: repoverify.StatePending, VerificationReason: repoverify.ReasonAwaitingProof,
+			ForgeRepositoryID: forgeID, ForgeOwnerID: ownerID, ForgeFullName: owner + "/app", ForgeDefaultBranch: "main",
+		})
+	}
+	r1 := seed()
+
+	failing := repositories.NewRepositoryServiceWithOwners(ivDao(), &ivFailingEvents{}, ivOwners{})
+	if err := failing.ExpirePending(ctx); err == nil {
+		t.Fatal("a sweep whose event failed reported no error")
+	}
+	if stored := ivGet(t, ctx, r1.ID); stored.VerificationState != repoverify.StatePending {
+		t.Fatalf("stored state after a failed event = %s, want Pending", stored.VerificationState)
+	}
+
+	events := &ivEvents{}
+	svc := repositories.NewRepositoryServiceWithOwners(ivDao(), events, ivOwners{})
+	if err := svc.ExpirePending(ctx); err != nil {
+		t.Fatalf("expire: %v", err)
+	}
+	if stored := ivGet(t, ctx, r1.ID); stored.VerificationState != repoverify.StateExpired {
+		t.Fatalf("stored state after the next sweep = %s, want Expired", stored.VerificationState)
+	}
+	if n := events.of(r1.ID, api.UpdateEventType); n != 1 {
+		t.Fatalf("update events of R1 = %d, want one", n)
+	}
+
+	// The report runs in a request transaction that rolls back on its error;
+	// the Expired write that it triggers commits on its own.
+	r2 := seed()
+	reqCtx, err := trexdb.NewContext(ctx, environments.Environment().Database.SessionFactory)
+	if err != nil {
+		t.Fatalf("open the request transaction: %v", err)
+	}
+	_, err = svc.ReportObservation(reqCtx, r2.ID, ivFound(r2.ForgeRepositoryID, r2.ForgeOwnerID, r2.ForgeFullName,
+		ivFile(r2.ForgeRepositoryID, r2.Challenge, "maint-1")))
+	trexdb.MarkForRollback(reqCtx, err)
+	trexdb.Resolve(reqCtx)
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("report = %s, want FailedPrecondition", status.Code(err))
+	}
+	if stored := ivGet(t, ctx, r2.ID); stored.VerificationState != repoverify.StateExpired {
+		t.Fatalf("stored state of R2 after a refused report = %s, want Expired", stored.VerificationState)
+	}
+	if n := events.of(r2.ID, api.UpdateEventType); n != 1 {
+		t.Fatalf("update events of R2 = %d, want one", n)
+	}
+}
+
+// A Repository that an API server from before the migration writes during a
+// rolling upgrade (it sets none of the verification columns) is Pending by the
+// column defaults; the background pass gives it its own challenge, and in
+// observe it is the import holder with import_source legacy.
+// Verifies: PLAT-DATT-01.04
+func TestVerificationIntegrationRollingUpgradeRowGetsChallenge(t *testing.T) {
+	ctx, _, _ := ivStart(t)
+	ivSettings(t, repoverify.ModeObserve, ivInstance)
+	id := api.NewID()
+	url := "https://github.com/" + ivOwner() + "/app"
+	if err := ivDB(ctx).Exec(`INSERT INTO repositories (id, created_at, updated_at, name, url, provider, secret_source_id)
+		VALUES (?, now(), now(), 'app', ?, 'github', '')`, id, url).Error; err != nil {
+		t.Fatalf("insert an old-style row: %v", err)
+	}
+	if stored := ivGet(t, ctx, id); stored.VerificationState != repoverify.StatePending ||
+		stored.VerificationReason != repoverify.ReasonAwaitingProof || stored.Challenge != "" {
+		t.Fatalf("old-style row = %s/%s challenge %q, want Pending/AwaitingProof with no challenge",
+			stored.VerificationState, stored.VerificationReason, stored.Challenge)
+	}
+
+	svc := repositories.NewRepositoryServiceWithOwners(ivDao(), &ivEvents{}, ivOwners{})
+	if err := svc.BackfillChallenges(ctx); err != nil {
+		t.Fatalf("backfill: %v", err)
+	}
+	stored := ivGet(t, ctx, id)
+	if stored.Challenge == "" || stored.VerificationState != repoverify.StatePending {
+		t.Fatalf("after the backfill: state %s, challenge set %t", stored.VerificationState, stored.Challenge != "")
+	}
+	// A second pass changes nothing.
+	if err := svc.BackfillChallenges(ctx); err != nil {
+		t.Fatalf("second backfill: %v", err)
+	}
+	if again := ivGet(t, ctx, id); again.Challenge != stored.Challenge {
+		t.Fatal("a second backfill changed the challenge")
+	}
+	st, found, err := repoverify.StatusOf(ctx, ivDB(ctx), ivSessions(), id)
+	if err != nil || !found {
+		t.Fatalf("status: found %t, err %v", found, err)
+	}
+	if !st.ImportHolder || st.ImportSource != repoverify.ImportLegacy {
+		t.Fatalf("import_source = %q, holder %t, want the legacy holder", st.ImportSource, st.ImportHolder)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // PLAT-DATA-42
 // ---------------------------------------------------------------------------

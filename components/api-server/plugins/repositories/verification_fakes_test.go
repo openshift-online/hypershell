@@ -366,25 +366,38 @@ func (d *vfDao) ApplyObservation(_ context.Context, id string, apply Observation
 	return out, nil
 }
 
-func (d *vfDao) ExpirePending(_ context.Context, c repoverify.Context) ([]string, error) {
+func (d *vfDao) ExpirePending(ctx context.Context, c repoverify.Context, emit func(context.Context, string) error) ([]string, error) {
 	if c.Mode != repoverify.ModeEnforce {
 		return nil, nil
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	var expired []string
+	var candidates []string
 	for _, id := range d.sortedIDs() {
 		r := d.repos[id]
 		if r.VerificationState != repoverify.StatePending || repoverify.EffectiveState(registrationOf(r), c) != repoverify.StateExpired {
 			continue
 		}
+		candidates = append(candidates, id)
+	}
+	d.mu.Unlock()
+	var expired []string
+	for _, id := range candidates {
+		// The event commits with the state: a failed event leaves the row Pending.
+		if err := emit(ctx, id); err != nil {
+			return expired, err
+		}
+		d.mu.Lock()
+		r := d.repos[id]
 		r.VerificationState, r.VerificationReason = repoverify.StateExpired, repoverify.ReasonExpired
 		r.PullRequestNumber, r.PullRequestUrl = nil, nil
 		d.writes++
+		d.mu.Unlock()
 		expired = append(expired, id)
 	}
 	return expired, nil
 }
+
+func (d *vfDao) BackfillChallenges(context.Context) ([]string, error) { return nil, nil }
 
 // vfEvents records the events of the service.
 type vfEvents struct {

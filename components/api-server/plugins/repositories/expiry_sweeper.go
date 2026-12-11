@@ -22,8 +22,10 @@ const expiryFirstSweepDelay = 15 * time.Second
 // verification on a serving API server: in the mode enforce it stores and logs
 // the enforcement start (PLAT-DATA-44, "Enforcement start"), and it stores
 // Expired for each Pending registration after its pending_expires_at, with one
-// update event each (PLAT-DATA-38). It returns at once; the work runs until
-// ctx is done.
+// update event each (PLAT-DATA-38). In every mode it gives a registration
+// that an API server from before the verification migration wrote during a
+// rolling upgrade its own challenge (PLAT-DATT-01.04). It returns at once;
+// the work runs until ctx is done.
 func StartVerificationSweeper(ctx context.Context, env *environments.Env) {
 	go runVerificationSweeper(ctx, env)
 }
@@ -75,6 +77,9 @@ func verificationSweep(ctx context.Context, env *environments.Env, logged *bool)
 		}
 		slog.InfoContext(ctx, "repository verification enforcement start", "enforcement_start", start.Format(time.RFC3339))
 		*logged = true
+	}
+	if err := svc.BackfillChallenges(ctx); err != nil {
+		slog.ErrorContext(ctx, "repository challenge backfill failed", "error", err)
 	}
 	if err := svc.ExpirePending(ctx); err != nil {
 		slog.ErrorContext(ctx, "repository registration expiry sweep failed", "error", err)

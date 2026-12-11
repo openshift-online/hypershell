@@ -43,8 +43,11 @@ func verificationMigration() *gormigrate.Migration {
 	columns := []string{
 		"registrant text NOT NULL DEFAULT ''",
 		"owners text NOT NULL DEFAULT ''",
-		"verification_state text NOT NULL DEFAULT ''",
-		"verification_reason text NOT NULL DEFAULT ''",
+		// An API server from before this migration still serves during a
+		// rolling upgrade; a row it writes is Pending, and the sweeper gives
+		// it a challenge (PLAT-DATT-01.04).
+		"verification_state text NOT NULL DEFAULT 'Pending'",
+		"verification_reason text NOT NULL DEFAULT 'AwaitingProof'",
 		"challenge text NOT NULL DEFAULT ''",
 		"forge_repository_id text NOT NULL DEFAULT ''",
 		"forge_owner_id text NOT NULL DEFAULT ''",

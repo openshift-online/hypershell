@@ -70,6 +70,14 @@ registration imported. The import of such a registration then follows its
 it keeps importing in the mode `observe`, and in the mode `enforce` until its grace
 period ends.
 
+**Rolling upgrade.** While the migration runs, an API server from before it can still
+serve and create a `Repository` that has none of the verification fields. The migration
+SHALL give the new columns `verification_state` `Pending` and `verification_reason`
+`AwaitingProof` as defaults, so such a registration is `Pending` at once. The API server
+SHALL give each non-deleted `Repository` with no `challenge` its own new `challenge`, as
+the migration does, within 10 minutes, in both verification modes. Such a registration
+then follows the rules of a registration from before the migration.
+
 **Duplicates from before the unique-URL rule.** Records with the same normalized `url`
 can exist from before the unique-URL rule of PLAT-DATA-10. Before verification each of
 them imported every Kind except `PlatformServiceAccount`. In the mode `observe`, a
@@ -110,3 +118,10 @@ is not the rollout path.
 - THEN R1 and R2 SHALL each have `import_source` `legacy`, and each SHALL import its `Gateway` and `SandboxTemplate` declarations as before
 - AND the import SHALL refuse each `PlatformServiceAccount` declaration of R2 with `repository_not_verified`
 - AND on an instance in the mode `enforce`, R2 SHALL have `import_source` `none`
+
+#### Scenario: PLAT-DATT-01.04 -- A registration created during the rolling upgrade gets a challenge
+
+- GIVEN an instance in the mode `observe`, and the `Repository` R1 that an API server from before the migration created after the migration added the verification columns
+- WHEN the API server runs its next background pass
+- THEN R1 SHALL be `Pending` with `verification_reason` `AwaitingProof` and its own `challenge`
+- AND R1 SHALL be the import holder of its repository with `import_source` `legacy`

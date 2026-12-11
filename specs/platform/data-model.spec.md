@@ -1735,7 +1735,11 @@ from that time, not from the migration or its create. In the mode `observe`,
 `pending_expires_at` SHALL be `null` and no registration expires. In `enforce`, no read
 SHALL report `Pending` after `pending_expires_at`: a read SHALL report `Expired` for such
 a registration. The API server SHALL store `Expired`, and emit the `Repository` update
-event, at most 10 minutes after `pending_expires_at`.
+event, at most 10 minutes after `pending_expires_at`. The stored `Expired` and its
+update event SHALL commit together: when the event cannot be written, the registration
+SHALL stay `Pending` in storage, and the next pass SHALL store it again. A refused
+request that finds the registration past `pending_expires_at` SHALL NOT discard the
+stored `Expired`.
 
 **Owners.** At each matching observation the API server SHALL set `owners` to the
 valid owners of the matching entry, in the order of the file (PLAT-DATA-39, "Owner
@@ -1841,6 +1845,13 @@ The API server tests SHALL cover each row of the transition table in one table t
 - THEN the API server SHALL return `429 Too Many Requests` whose `reason` starts with `repository_pending_limit:`
 - AND it SHALL send no forge request and store nothing
 - AND on an instance in the mode `observe`, the same create SHALL return `201 Created`, and the new registration SHALL list `repository_pending_limit` in `enforce_would_block` while it is `Pending`
+
+#### Scenario: PLAT-DATA-38.09 -- An expiry whose event fails is stored again
+
+- GIVEN an instance in the verification mode `enforce`, and the `Pending` `Repository` R1 whose `pending_expires_at` has passed
+- WHEN the API server stores `Expired` for R1 and the update event cannot be written
+- THEN the stored state of R1 SHALL stay `Pending`
+- AND the next pass SHALL store `Expired` for R1 and emit one update event
 
 ### Requirement: PLAT-DATA-39 -- Registration File
 
