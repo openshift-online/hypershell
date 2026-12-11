@@ -606,17 +606,50 @@ PLAT-DATA-44), or whose `verification_reason` is `RepositoryHostNotSupported`. A
 verification read SHALL NOT delay or replace the `legacy` import of the same pass: when
 the forge rate limit allows only one of them, the reconciler SHALL make the `legacy`
 import first. For a `Repository` that
-is not `Verified`, it SHALL also search the repository's open pull requests for
-`challenge_id` and report one that it finds; for a `Verified` `Repository` it SHALL
-make no pull request search. The forge reads are anonymous, or send the credential of
+is not `Verified`, it SHALL also report the pull request candidates of "Pull request
+detection" below; for a `Verified` `Repository` it SHALL make no pull request search. The forge reads are anonymous, or send the credential of
 step 1 below only to raise the rate limit; the result rules of PLAT-DATA-40 are the
-same with and without it. When the forge cannot be read (a rate limit, a `5xx`, or a
-timeout), the control plane SHALL send no report for that pass and SHALL import
+same with and without it. When the forge cannot be read for the repository, its
+default-branch commit, or the registration file (a rate limit, a `5xx`, or a timeout),
+the control plane SHALL send no report for that pass and SHALL import
 nothing in it at a new verified commit, so a forge outage changes no verification
 state; the next event or drift re-check tries again. When the API server refuses a
 report with `Unavailable`, the control plane SHALL import nothing at a new verified
 commit in that pass. For a `Repository` in the
 state `Superseded` or `Expired` the control plane SHALL make no forge read.
+
+**Pull request detection.** A pull request candidate is an open pull request of the
+repository whose changes add or change `.hypershell/registration.yaml`. The control
+plane SHALL find candidates by the changed files of each pull request, not by its
+title, body, or commit messages, and SHALL NOT search for `challenge_id`. It does not
+know the challenge (PLAT-DATA-41), so it SHALL report each candidate with the raw
+registration file at the head commit of the pull request, and the API server decides
+which candidate, if any, matches the registration
+([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-40, "Pull request"). For each
+pass it SHALL:
+
+1. list the open pull requests of the repository by `forge_repository_id` (for GitHub,
+   `GET /repositories/{id}/pulls?state=open`), most recently updated first, and
+   consider at most the first 10;
+2. for each one, read its changed files, and keep it only when a file with the path
+   `.hypershell/registration.yaml` is added, changed, or the target of a rename;
+3. for each pull request that it keeps, read `.hypershell/registration.yaml` at the
+   head commit of the pull request through the repository's ID, also for a pull request
+   from a fork, and skip a pull request whose file is larger than 64 KiB;
+4. report at most the first 5 that it keeps, in the order of step 1, in `pull_requests`,
+   with `number`, `title`, the login of the user who opened it as `author`, and the file
+   as `registration_file`, and set `pull_requests_read` to `true`.
+
+The control plane SHALL cache the result of steps 2 and 3 for each pull request by its
+head commit SHA, so that a pull request whose head commit did not change costs no
+changed-file read and no file read on a later pass. It SHALL send no pull request URL:
+the API server builds it from the recorded repository (PLAT-DATA-40). The pull request
+detection is shown to users only, and SHALL NOT delay a verification: when the forge
+cannot be read during steps 1 to 3 (a rate limit, a `5xx`, or a timeout), the control
+plane SHALL still send the report of the default-branch commit, with `pull_requests_read`
+`false` and no `pull_requests`, and the API server keeps the pull request that it shows.
+For a `Verified` `Repository` the report has no `pull_requests` and no
+`pull_requests_read`.
 
 **Forge settings.** The control plane SHALL read these existing settings at start.
 Each one is optional, and an empty value SHALL count as unset:
@@ -637,7 +670,8 @@ settings of the same names with the same contract
 ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-43), the control plane SHALL
 make a verification pass for that `Repository` at once: it SHALL read the repository
 and the registration file at the current default-branch commit, skip the conditional
-fetch, search the pull requests when the `Repository` is not `Verified`, report the
+fetch, detect the pull request candidates when the `Repository` is not `Verified`
+("Pull request detection" above), report the
 result, and then import that commit when the report made the `Repository` `Verified`.
 The API server limits these requests to one each minute for each `Repository`, so the
 pass needs no limit of its own.
@@ -921,10 +955,20 @@ The authorization contract is specified in
 
 #### Scenario: CTRL-CORE-06.16 -- Pull requests are searched only before verification
 
-- GIVEN the `Pending` `Repository` R1 with `challenge_id` `hsreg-r1`, and the `Verified` `Repository` R2
+- GIVEN the `Pending` `Repository` R1 with `forge_repository_id` `123`, whose repository has the open pull request #42 that adds `.hypershell/registration.yaml`, and the `Verified` `Repository` R2
 - WHEN a verification pass runs for each one
-- THEN for R1 the control plane SHALL search the open pull requests of the repository for `hsreg-r1` and report one that it finds in `pull_request`
-- AND for R2 it SHALL make no pull request search and send no `pull_request`
+- THEN for R1 the control plane SHALL list the open pull requests through `/repositories/123/pulls`, and report #42 in `pull_requests` with its title, its author, and the registration file at its head commit, and `pull_requests_read` `true`
+- AND for R2 it SHALL make no pull request search and send no `pull_requests`
+
+#### Scenario: CTRL-CORE-06.24 -- Only pull requests that change the registration file are candidates
+
+- GIVEN the `Pending` `Repository` R1 with `challenge_id` `hsreg-r1`
+- AND the open pull request #7 has `hsreg-r1` in its title, body, and commit messages, and changes only `README.md`
+- AND the open pull request #9, from a fork, adds `.hypershell/registration.yaml`
+- WHEN a verification pass for R1 runs
+- THEN the report SHALL carry #9 in `pull_requests`, with the file at the head commit of #9, and SHALL NOT carry #7
+- AND on the next pass, when the head commit of #9 did not change, the control plane SHALL read neither the changed files nor the file of #9 again
+- AND when the forge returns a rate-limit `403` for the pull request list of a later pass, the control plane SHALL send the report of the default-branch commit with `pull_requests_read` `false`
 
 #### Scenario: CTRL-CORE-06.17 -- A verification request causes an immediate pass
 
