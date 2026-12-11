@@ -47,7 +47,7 @@ describe("GatewayMetricsDashboard", () => {
 
     renderDashboard();
 
-    expect(await screen.findByText("Metrics could not be loaded")).toBeTruthy();
+    expect(await screen.findByText("Couldn't load metrics")).toBeTruthy();
     expect(
       screen.getByText(
         "Check that Prometheus is running and reachable, then refresh.",

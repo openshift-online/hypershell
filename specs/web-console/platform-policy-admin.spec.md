@@ -9,7 +9,7 @@
 
 ## Purpose
 
-The web console gives a platform policy administrator a place to write, review, and
+The web console gives holders of `platform-policy:admin` a place to write, review, and
 roll out `PlatformGatewayPolicy` records and to move the platform enforcement
 toggle. The admin control panel is visible only to holders of `platform-policy:admin`
 (or `platform:admin`). It presents the policy list, the global toggle with an impact

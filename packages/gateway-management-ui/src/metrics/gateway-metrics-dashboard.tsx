@@ -27,7 +27,7 @@ const messages = defineMessages({
   },
   loadError: {
     id: "app.metrics.dashboard.loadError",
-    defaultMessage: "Metrics could not be loaded",
+    defaultMessage: "Couldn't load metrics",
     description: "Shown when the metrics endpoint returns an error.",
   },
   loadErrorBody: {

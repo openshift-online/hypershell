@@ -300,7 +300,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     renderPage();
     expect(
       await screen.findByRole("heading", {
-        name: "You cannot view this platform service account",
+        name: "You can't view this platform service account",
       }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -325,7 +325,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     await queryClient.refetchQueries();
     expect(
       await screen.findByText(
-        "Could not refresh the platform service account",
+        "Couldn't refresh the platform service account",
         undefined,
         { timeout: 3000 },
       ),
@@ -719,14 +719,14 @@ describe("PlatformServiceAccountDetailPage", () => {
     expect(within(table).getAllByText("Not an owner")).toHaveLength(2);
     expect(
       screen.getByText(
-        /This account also has access to 2 other gateways that you cannot view\./u,
+        /This account also has access to 2 other gateways that you can't view\./u,
       ),
     ).toBeTruthy();
     expect(
       await screen.findByText("fleet-bot is the only owner of 2 gateways"),
     ).toBeTruthy();
     expect(
-      screen.getByText("You cannot view 1 of these gateways."),
+      screen.getByText("You can't view 1 of these gateways."),
     ).toBeTruthy();
     expect(operations.listPlatformServiceAccountOwners).not.toHaveBeenCalled();
   });
@@ -794,7 +794,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     renderPage("gateways");
     expect(
       await screen.findByText(
-        /This account has access to 2 gateways that you cannot view\./u,
+        /This account has access to 2 gateways that you can't view\./u,
       ),
     ).toBeTruthy();
     expect(screen.queryByText("No gateway access yet")).toBeNull();
@@ -815,7 +815,7 @@ describe("PlatformServiceAccountDetailPage", () => {
     renderPage("gateways");
     expect(
       await screen.findByText(
-        "Could not check whether fleet-bot is the only owner of a gateway",
+        "Couldn't check whether fleet-bot is the only owner of a gateway",
         undefined,
         { timeout: 3000 },
       ),
@@ -1112,7 +1112,7 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     expect(await screen.findByText("fullsend-hosted is disabled")).toBeTruthy();
     expect(
       screen.getByText(
-        "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+        "It can't get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import doesn't enable it again, so only an owner or a platform administrator can enable it.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/enabling it needs no new secret/u)).toBeNull();

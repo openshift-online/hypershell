@@ -212,7 +212,7 @@ export const RunbookRunning = runbookStory({
     failed: false,
     lines: [
       `$ ${createCommand}`,
-      "Creating gateway calm-river-1a2b...",
+      "Creating gateway calm-river-1a2b",
       "Gateway calm-river-1a2b created (ID 6a1f0c2e).",
       "Status: Pending",
       "Status: Provisioning",
@@ -232,7 +232,7 @@ export const RunbookGatewayRunning = runbookStory(
       failed: false,
       lines: [
         `$ ${createCommand}`,
-        "Creating gateway calm-river-1a2b...",
+        "Creating gateway calm-river-1a2b",
         "Gateway calm-river-1a2b created (ID 6a1f0c2e).",
         "Status: Pending",
         "Status: Provisioning",
@@ -267,7 +267,7 @@ export const RunbookFailed = runbookStory({
     failed: true,
     lines: [
       `$ ${createCommand}`,
-      "Creating gateway calm-river-1a2b...",
+      "Creating gateway calm-river-1a2b",
       "Failed: a gateway with this name already exists. Choose another name.",
     ],
   },

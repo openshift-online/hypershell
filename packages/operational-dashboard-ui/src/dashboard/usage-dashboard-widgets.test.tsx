@@ -146,7 +146,7 @@ describe("usage dashboard widgets", () => {
       />,
     );
 
-    expect(screen.getByText("Metric could not be determined")).toBeTruthy();
+    expect(screen.getByText("Metric couldn't be determined")).toBeTruthy();
     expect(screen.getByText("1m 40s")).toBeTruthy();
     expect(screen.getByText("5m 00s")).toBeTruthy();
   });

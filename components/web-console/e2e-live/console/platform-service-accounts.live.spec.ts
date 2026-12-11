@@ -304,7 +304,7 @@ test("creates a platform service account", async ({ page }) => {
 
   // The one-time secret dialog shows the client ID the API returned.
   const secretDialog = page.getByRole("dialog", {
-    name: `${serviceAccountName} was created`,
+    name: `Platform service account ${serviceAccountName} created`,
   });
   await expect(secretDialog).toBeVisible();
   await expect(
@@ -351,7 +351,7 @@ test("edits the platform service account", async ({ page }) => {
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(
-    page.getByText(`${serviceAccountName} was updated`),
+    page.getByText(`Platform service account ${serviceAccountName} updated`),
   ).toBeVisible();
   // The Details tab shows the new values.
   await expect(page.getByText(description, { exact: true })).toBeVisible();
@@ -635,14 +635,14 @@ test("disables the platform service account, refuses to grant it, and enables it
   // 200 reports the change as done; 202 as still being applied.
   await expect(
     page
-      .getByText(`${serviceAccountName} is disabled`)
+      .getByText(`Platform service account ${serviceAccountName} disabled`)
       .or(page.getByText(`Disabling ${serviceAccountName} was accepted`))
       .first(),
   ).toBeVisible();
   await waitForServiceAccountStatus(page.request, id, "disabled");
   await openServiceAccountDetail(page, id);
   await expect(
-    page.getByText(/It cannot get new tokens\. Its gateway access/u),
+    page.getByText(/It can't get new tokens\. Its gateway access/u),
   ).toBeVisible({ timeout: pageTimeout });
 
   // A disabled account is found but cannot be granted access.
@@ -665,7 +665,7 @@ test("disables the platform service account, refuses to grant it, and enables it
   await chooseServiceAccountAction(page, "Enable");
   await expect(
     page
-      .getByText(`${serviceAccountName} is enabled`)
+      .getByText(`Platform service account ${serviceAccountName} enabled`)
       .or(page.getByText(`Enabling ${serviceAccountName} was accepted`))
       .first(),
   ).toBeVisible();
@@ -698,7 +698,7 @@ test("refuses to delete the only owner of a gateway", async ({
     .click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const blocked = page.getByRole("dialog", {
-    name: `${serviceAccountName} cannot be deleted yet`,
+    name: `${serviceAccountName} can't be deleted yet`,
   });
   await expect(blocked).toBeVisible({ timeout: pageTimeout });
   await expect(
@@ -745,7 +745,7 @@ test("deletes the platform service account", async ({ page }) => {
 
   // With no gateway role left, the account gets the plain confirmation.
   const dialog = page.getByRole("dialog", {
-    name: `Delete ${serviceAccountName}?`,
+    name: `Permanently delete ${serviceAccountName}?`,
   });
   const confirm = dialog.getByRole("button", {
     name: "Delete",
@@ -757,7 +757,7 @@ test("deletes the platform service account", async ({ page }) => {
   // 204 reports the deletion as done; 202 reports it as in progress.
   await expect(
     page
-      .getByText(`${serviceAccountName} was deleted`)
+      .getByText(`Platform service account ${serviceAccountName} deleted`)
       .or(page.getByText(`${serviceAccountName} is being deleted`)),
   ).toBeVisible({ timeout: pageTimeout });
   await expect

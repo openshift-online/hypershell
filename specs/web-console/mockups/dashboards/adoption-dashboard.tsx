@@ -78,7 +78,7 @@ export function AdoptionDashboardPageSurface() {
           </Title>
           <p>
             Understand who is using HyperShell, how adoption is changing, and
-            where users drop off.
+            where people drop off.
           </p>
         </Content>
       </PageSection>

@@ -107,24 +107,24 @@ Docs pages SHALL find the session state from the browser session resource
 console's re-authentication redirect never starts on page load.
 
 For a signed-out reader, every docs page SHALL render its full prose, diagrams,
-and copyable commands. Each executable cell SHALL show a link labeled "Sign in to
+and copyable commands. Each executable cell SHALL show a link labeled "Log in to
 run this step here" in place of its Run action. The link SHALL go to
 `/auth/login?return_to=<path and query of the current docs page>`, so the reader
 returns to the same page after sign-in. The application masthead on a docs page
-SHALL show a sign-in action in place of the user identity. When the session
+SHALL show a login action in place of the user identity. When the session
 resource cannot be read, the page SHALL render as signed out. This includes a
 session store that is unavailable (SEC-OIDC-16): on docs routes the console SHALL
 render the docs page as signed out in place of the retryable unavailable state
-that other routes show. The docs page, including its masthead sign-in action and
-the cell sign-in links, SHALL then follow the signed-out rules above, because the
+that other routes show. The docs page, including its masthead login action and
+the cell login links, SHALL then follow the signed-out rules above, because the
 reader chooses to follow them and nothing navigates by itself. On other routes,
-the masthead SHALL NOT show the sign-in action during the outage (SEC-OIDC-16.02).
+the masthead SHALL NOT show the login action during the outage (SEC-OIDC-16.02).
 The `hsctl` terminal SHALL follow WEB-TERM-01 during the outage on every route.
 
 For a signed-in reader, executable cells (WEB-UDOC-05) and the `hsctl` terminal
 (WEB-TERM) SHALL run against the HyperShell API through the existing session
 cookie. When a cell request needs re-authentication, the cell SHALL show the same
-sign-in link with the current docs path as `return_to`.
+login link with the current docs path as `return_to`.
 
 No request on a docs page, including the application shell's own requests such
 as the platform policy access check (WEB-PADM-01), SHALL navigate to sign-in when
@@ -137,7 +137,7 @@ masthead and the cells show the reader as signed out.
 - GIVEN a signed-out reader
 - WHEN the reader opens `/docs/runbooks/github-jira`
 - THEN all steps, prose, and copyable commands SHALL render
-- AND each executable cell SHALL show "Sign in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
+- AND each executable cell SHALL show "Log in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
 - AND the page SHALL send no `/api/*` request
 
 #### Scenario: WEB-UDOC-03.02 -- Sign-in returns the reader to the page
@@ -151,7 +151,7 @@ masthead and the cells show the reader as signed out.
 - GIVEN the session resource reports a signed-in reader whose session can no longer be refreshed
 - WHEN the reader opens `/docs/runbooks/github-jira` and any Step 1 read on page load (the gateway list, cluster placements, or placement availability) needs re-authentication
 - THEN the console SHALL read the session resource again
-- AND when it reports the reader signed out, Step 1 SHALL show "Sign in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
+- AND when it reports the reader signed out, Step 1 SHALL show "Log in to run this step here" linked to `/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira`
 
 #### Scenario: WEB-UDOC-03.04 -- Expired session on a refusal link stays on the page
 
@@ -159,7 +159,7 @@ masthead and the cells show the reader as signed out.
 - WHEN the reader opens `/docs/refusals/resource-limits?policy=sandbox-cpu-limit` and the application shell's platform policy access check needs re-authentication
 - THEN the page SHALL NOT navigate to sign-in
 - AND the platform policy navigation item SHALL stay hidden
-- AND the console SHALL read the session resource again, and the masthead SHALL show the sign-in action linked to `/auth/login?return_to=%2Fdocs%2Frefusals%2Fresource-limits%3Fpolicy%3Dsandbox-cpu-limit`
+- AND the console SHALL read the session resource again, and the masthead SHALL show the login action linked to `/auth/login?return_to=%2Fdocs%2Frefusals%2Fresource-limits%3Fpolicy%3Dsandbox-cpu-limit`
 
 ### Requirement: WEB-UDOC-04 -- Calm Layout and Docs Home
 
@@ -173,9 +173,9 @@ The docs home SHALL contain, in order:
 1. A title and a one-line subtitle.
 2. Two clickable cards, each with a title, a one-sentence description, and a
    trailing arrow:
-   - **GitHub + Jira sandbox**: "Set up a sandbox that can reach GitHub and Jira
+   - **GitHub and Jira sandbox**: "Set up a sandbox that can reach GitHub and Jira
      Cloud." It links to `/docs/runbooks/github-jira`.
-   - **GitLab + Jira sandbox**: "Set up a sandbox that can reach internal Red Hat
+   - **GitLab and Jira sandbox**: "Set up a sandbox that can reach internal Red Hat
      GitLab and Jira. Requires Red Hat VPN." It links to
      `/docs/runbooks/gitlab-jira`.
 3. One muted line of text with links to **Install hsctl**
@@ -261,7 +261,7 @@ load, on navigation, or when a prefilled value changes.
    controls again, so the reader can choose another gateway. A run SHALL also
    end when a background status request fails; polling SHALL stop until the
    reader runs the step again, and a request that needs re-authentication SHALL
-   show the sign-in link of WEB-UDOC-03.
+   show the login link of WEB-UDOC-03.
 2. **Connect the OpenShell CLI (run in your local terminal).** The cell SHALL show
    the OpenShell CLI installation command and the `openshell gateway add` command,
    built with the same builders, shell-argument encoding, readiness rule, and
@@ -302,7 +302,7 @@ load, on navigation, or when a prefilled value changes.
 - GIVEN Step 1 follows a gateway that is `Provisioning`
 - WHEN a background status request needs re-authentication
 - THEN the run SHALL end as failed and polling SHALL stop
-- AND the cell SHALL show "Sign in to run this step here" with the current docs path as `return_to`
+- AND the cell SHALL show "Log in to run this step here" with the current docs path as `return_to`
 
 ### Requirement: WEB-UDOC-07 -- GitLab and Jira Sandbox Runbook
 

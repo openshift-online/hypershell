@@ -267,7 +267,7 @@ function GatewayHealthCard({ state }: { state: HomepageState }) {
         </StackItem>
         {state === "partial" ? (
           <StackItem>
-            <Content>Gateway details could not be loaded.</Content>
+            <Content>Couldn't load gateway details.</Content>
           </StackItem>
         ) : (
           <>
@@ -373,7 +373,7 @@ function ClusterAvailabilityContent({ state }: { state: HomepageState }) {
     <Stack hasGutter>
       {state === "partial" ? (
         <StackItem>
-          <Content>Cluster availability could not be loaded.</Content>
+          <Content>Couldn't load cluster availability.</Content>
         </StackItem>
       ) : (
         <StackItem>
@@ -678,7 +678,7 @@ function SlackCard() {
             </Title>
             <Content>
               Onboarding, access to a gateway, questions, or something broken.
-              We answer in the channel.
+              The HyperShell team answers in the channel.
             </Content>
           </FlexItem>
           <FlexItem>
@@ -734,7 +734,7 @@ export function HomepagePageSurface({
             variant="info"
           >
             HyperShell will be unavailable on Oct 24 from 02:00 to 03:00 CT
-            while we upgrade the platform.
+            during a platform upgrade.
           </Alert>
         ) : null}
         <Grid hasGutter>

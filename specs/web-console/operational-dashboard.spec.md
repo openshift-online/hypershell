@@ -814,7 +814,7 @@ Loading states SHALL use a `Spinner` with a localized `aria-label` on the initia
 
 The dashboard SHALL never render the literal strings `NaN`, `Infinity`, or `-Infinity` to users.
 
-When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric could not be determined** instead of the raw value.
+When an `OperationalMetric.value` (or utilization `total`) is not a finite decimal string - including when numeric coercion yields `NaN` or another non-finite number - presentation widgets SHALL display the localized message **Metric couldn't be determined** instead of the raw value.
 
 This rule SHALL apply to metric cards, summary rows, utilization widgets, and status-donut center titles. Widgets that normally combine a value with a label or unit (for example `{value} {label}` or `{value} {unit}`) SHALL show only the fallback message when the value is non-displayable; they SHALL NOT append the metric label or unit after the fallback.
 
@@ -826,14 +826,14 @@ The fallback message SHALL be declared in the operational-dashboard-ui `messages
 
 - GIVEN the `provisioned-sandboxes` metric has `value: "NaN"`
 - WHEN the Active sandboxes widget or Resource summary row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND the user SHALL NOT see `NaN`
 
 #### Scenario: WEB-OPS-18.02 -- Utilization row omits percentage for non-displayable capacity
 
 - GIVEN the `memory` metric has `value: "4"`, `unit: "GiB"`, and `total: "NaN"`
 - WHEN the Provisioning dashboard System summary memory row renders
-- THEN the user SHALL see the localized **Metric could not be determined** message
+- THEN the user SHALL see the localized **Metric couldn't be determined** message
 - AND no utilization status icon SHALL appear
 
 ---

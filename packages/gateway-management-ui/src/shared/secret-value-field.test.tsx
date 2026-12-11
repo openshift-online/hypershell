@@ -65,7 +65,7 @@ describe("SecretValueField", () => {
 
     expect(
       await screen.findByText(
-        "Could not copy to the clipboard. Copy the value manually or try again.",
+        "Couldn't copy to the clipboard. Copy the value manually or try again.",
       ),
     ).toBeTruthy();
   });

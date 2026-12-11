@@ -244,13 +244,16 @@ describe("runbook pages", () => {
     );
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "GitHub + Jira sandbox" }),
+      screen.getByRole("heading", {
+        level: 1,
+        name: "GitHub and Jira sandbox",
+      }),
     ).toBeTruthy();
     const steps = within(screen.getByRole("list", { name: "Steps" }));
     expect(steps.getAllByRole("listitem")).toHaveLength(3);
     expect(
       screen
-        .getByRole("link", { name: "Sign in to run this step here" })
+        .getByRole("link", { name: "Log in to run this step here" })
         .getAttribute("href"),
     ).toBe("/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira");
     expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
@@ -275,7 +278,7 @@ describe("runbook pages", () => {
 
     expect(
       screen
-        .getByRole("link", { name: "Sign in to run this step here" })
+        .getByRole("link", { name: "Log in to run this step here" })
         .getAttribute("href"),
     ).toBe(
       "/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira%3Fname%3Dteam-gateway",
@@ -463,7 +466,9 @@ describe("runbook pages", () => {
     });
 
     expect(
-      await screen.findByText("Failed: you are not allowed to do this."),
+      await screen.findByText(
+        "Failed: you don't have permission to do this. Ask a gateway owner for access, or ask a platform administrator for help.",
+      ),
     ).toBeTruthy();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session"] });
     expect(terminal.entries[0]?.finished).toBe(1);
@@ -478,7 +483,7 @@ describe("runbook pages", () => {
     // The re-read session reports the reader signed out.
     setSession("signed-out");
     const signIn = screen.getByRole("link", {
-      name: "Sign in to run this step here",
+      name: "Log in to run this step here",
     });
     expect(signIn.getAttribute("href")).toBe(
       "/auth/login?return_to=%2Fdocs%2Frunbooks%2Fgithub-jira",
@@ -848,7 +853,9 @@ describe("runbook pages", () => {
     await user.click(run);
 
     expect(
-      await screen.findByText("Failed: you are not allowed to do this."),
+      await screen.findByText(
+        "Failed: you don't have permission to do this. Ask a gateway owner for access, or ask a platform administrator for help.",
+      ),
     ).toBeTruthy();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["session"] });
     expect(terminal.entries[0]?.finished).toBe(1);
@@ -916,7 +923,7 @@ describe("runbook pages", () => {
       // The re-read session reports the reader signed out.
       setSession("signed-out");
       const signIn = screen.getByRole("link", {
-        name: "Sign in to run this step here",
+        name: "Log in to run this step here",
       });
       expect(signIn.getAttribute("href")).toBe(
         `/auth/login?return_to=${encodeURIComponent(path)}`,
@@ -938,7 +945,7 @@ describe("runbook pages", () => {
 
     expect(
       await screen.findByText(
-        "Placement availability could not be checked. Try again in a moment.",
+        "Couldn't check placement availability. Try again in a moment.",
       ),
     ).toBeTruthy();
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["session"] });
@@ -1141,7 +1148,7 @@ describe("runbook pages", () => {
     });
     expect(
       await screen.findByText(
-        "Your gateways could not be loaded. You can still create a new one.",
+        "Couldn't load your gateways. You can still create a new one.",
       ),
     ).toBeTruthy();
     expect(
@@ -1183,7 +1190,7 @@ describe("runbook pages", () => {
     });
     expect(
       await screen.findByText(
-        "Your gateways could not be loaded. You can still create a new one.",
+        "Couldn't load your gateways. You can still create a new one.",
       ),
     ).toBeTruthy();
     const select = screen.getByRole<HTMLSelectElement>("combobox", {

@@ -38,7 +38,7 @@ describe("isDisplayableOperationalMetricValue", () => {
 describe("formatOperationalMetricDisplayValue", () => {
   it("returns the localized fallback for non-displayable values", () => {
     expect(formatOperationalMetricDisplayValue("NaN", intl)).toBe(
-      "Metric could not be determined",
+      "Metric couldn't be determined",
     );
   });
 

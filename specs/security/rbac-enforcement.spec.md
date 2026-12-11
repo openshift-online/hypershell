@@ -1526,7 +1526,7 @@ any authenticated caller, including a user whose JWT carries only `hypershell-us
 and who has no `gateway:creator`, `platform:admin`, or per-gateway RoleBinding.
 The list handler then returns the empty collection.
 Denying that list with 403 is a product bug: the web console treats it as
-"Gateways could not be loaded".
+"Couldn't load gateways".
 
 #### Scenario: SEC-RBAC-10.01 -- Developer with no gateway bindings lists gateways
 

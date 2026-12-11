@@ -296,7 +296,9 @@ export const SecretAfterCreate: Story = {
     );
     await userEvent.click(body.getByRole("button", { name: "Create" }));
     await expect(
-      await body.findByRole("heading", { name: "release-bot was created" }),
+      await body.findByRole("heading", {
+        name: "Platform service account release-bot created",
+      }),
     ).toBeVisible();
   },
 };

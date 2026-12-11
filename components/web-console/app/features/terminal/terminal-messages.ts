@@ -54,13 +54,13 @@ export const terminalMessages = defineMessages({
   },
   signIn: {
     id: "app.terminal.signIn",
-    defaultMessage: "Sign in to use the hsctl terminal",
+    defaultMessage: "Log in to use the hsctl terminal",
     description:
       "Link shown in the terminal drawer to a signed-out reader. It opens the console sign-in page and returns here.",
   },
   sessionUnavailableTitle: {
     id: "app.terminal.session.unavailable.title",
-    defaultMessage: "Your console session cannot be checked right now",
+    defaultMessage: "Your console session can't be checked right now",
     description:
       "Title shown in the terminal drawer while the console session store is temporarily unavailable.",
   },
@@ -96,7 +96,7 @@ export const terminalMessages = defineMessages({
   },
   loadFailedTitle: {
     id: "app.terminal.runtime.loadFailed.title",
-    defaultMessage: "hsctl could not be loaded",
+    defaultMessage: "Couldn't load hsctl",
     description:
       "Title of the error shown when the hsctl runtime fails to load.",
   },
@@ -110,7 +110,7 @@ export const terminalMessages = defineMessages({
   unavailableBody: {
     id: "app.terminal.runtime.unavailable.body",
     defaultMessage:
-      "This console build does not include the browser hsctl runtime. Use hsctl in a local terminal.",
+      "This console build doesn't include the browser hsctl runtime. Use hsctl in a local terminal.",
     description:
       "Body of the error shown when the console was built without the hsctl runtime.",
   },
@@ -126,7 +126,7 @@ export const terminalMessages = defineMessages({
   },
   inputNotReady: {
     id: "app.terminal.input.notReady",
-    defaultMessage: "hsctl is not ready to run commands.",
+    defaultMessage: "hsctl isn't ready to run commands.",
     description:
       "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded.",
   },
@@ -185,7 +185,7 @@ export const terminalMessages = defineMessages({
   shellOperators: {
     id: "app.terminal.notice.shellOperators",
     defaultMessage:
-      "Shell operators are not supported. Pipes, redirection, ;, &, $( and backticks only work in a local terminal.",
+      "Shell operators aren't supported. Pipes, redirection, ;, &, $( and backticks only work in a local terminal.",
     description:
       "Shown when an input line contains shell operators, which the browser terminal never runs.",
   },
@@ -209,7 +209,7 @@ export const terminalMessages = defineMessages({
   },
   sessionExpired: {
     id: "app.terminal.notice.sessionExpired",
-    defaultMessage: "Your console session expired. <link>Sign in again</link>.",
+    defaultMessage: "Your console session expired. <link>Log in again</link>.",
     description:
       "Shown after a terminal command fails because the console session expired. The link opens sign-in and returns to this page.",
   },

@@ -186,8 +186,7 @@ describe("ProvisioningDashboardPage", () => {
 
     expect(screen.getAllByText("Metric unavailable").length).toBeGreaterThan(0);
     expect(
-      screen.getAllByText("This information is not currently available.")
-        .length,
+      screen.getAllByText("This information isn't currently available.").length,
     ).toBeGreaterThan(0);
   });
 
@@ -262,8 +261,7 @@ describe("ProvisioningDashboardPage", () => {
 
     expect(screen.getAllByText("Metric unavailable").length).toBeGreaterThan(0);
     expect(
-      screen.getAllByText("This information is not currently available.")
-        .length,
+      screen.getAllByText("This information isn't currently available.").length,
     ).toBeGreaterThan(0);
   });
 
@@ -354,7 +352,7 @@ describe("ProvisioningDashboardPage", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "An unexpected error occurred while loading dashboard metrics.",
+        "Couldn't load dashboard metrics. Refresh the page, or try again later.",
       ),
     ).toBeTruthy();
   });

@@ -102,7 +102,7 @@ describe("platform policy admin routes", () => {
     renderRoute("/admin/platform-policies");
 
     expect(
-      await screen.findByText("You do not have access to platform policies"),
+      await screen.findByText("You don't have access to platform policies"),
     ).toBeTruthy();
     expect(operations.listPolicies).not.toHaveBeenCalled();
     expect(screen.queryByText("sandbox-resource-baseline")).toBeNull();
@@ -130,7 +130,7 @@ describe("platform policy admin routes", () => {
     queryClient.setQueryData(gatewayEffectivePoliciesQueryKey("gw-1"), {});
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Switch to Enforced..." }),
+      await screen.findByRole("button", { name: "Switch to Enforced" }),
     );
     expect(operations.setGlobalMode).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
@@ -159,7 +159,7 @@ describe("platform policy admin routes", () => {
       expect(operations.getEnforcementImpact).toHaveBeenCalledTimes(2);
     });
     expect(
-      await screen.findByRole("button", { name: "Switch to Audit only..." }),
+      await screen.findByRole("button", { name: "Switch to Audit only" }),
     ).toBeTruthy();
     expect(
       queryClient.getQueryState(gatewayEffectivePoliciesQueryKey("gw-1"))
@@ -191,7 +191,9 @@ describe("platform policy admin routes", () => {
     );
 
     expect(
-      await screen.findByText("You are not allowed to make this change"),
+      await screen.findByText(
+        "You don't have permission to change platform policies",
+      ),
     ).toBeTruthy();
     expect(operations.updatePolicy).toHaveBeenCalledTimes(1);
     expect(operations.updatePolicy).toHaveBeenCalledWith("policy-baseline", {
@@ -209,7 +211,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     expect(
@@ -226,7 +228,7 @@ describe("platform policy admin routes", () => {
     );
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Delete policy",
+        name: "Delete",
       }),
     );
     await waitFor(() => {
