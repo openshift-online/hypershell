@@ -277,3 +277,49 @@ func assertAttribute(t *testing.T, set attribute.Set, key, want string) {
 		t.Fatalf("attribute %q = %q, want %q", key, got, want)
 	}
 }
+
+// The broker-only exchange gauge has one series per CIProvider name, 1 when
+// the check passes and 0 otherwise, and a deleted provider loses its series.
+// Verifies: PLAT-CITR-21.06
+func TestCIBrokerOnlyExchangeGauge(t *testing.T) {
+	reader := testMetricsReader(t)
+	t.Cleanup(func() {
+		RemoveCIBrokerOnlyExchange("github-actions")
+		RemoveCIBrokerOnlyExchange("gitlab")
+	})
+
+	collect := func() map[string]int64 {
+		t.Helper()
+		var collected metricdata.ResourceMetrics
+		if err := reader.Collect(t.Context(), &collected); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]int64{}
+		for _, scope := range collected.ScopeMetrics {
+			for _, item := range scope.Metrics {
+				if item.Name != "hypershell.ci.broker_only_exchange" {
+					continue
+				}
+				for _, dp := range item.Data.(metricdata.Gauge[int64]).DataPoints {
+					if dp.Attributes.Len() != 1 {
+						t.Fatalf("attributes = %v, want only provider", dp.Attributes)
+					}
+					out[attributeString(t, dp.Attributes, "provider")] = dp.Value
+				}
+			}
+		}
+		return out
+	}
+
+	RecordCIBrokerOnlyExchange("github-actions", true)
+	RecordCIBrokerOnlyExchange("gitlab", false)
+	if got := collect(); !reflect.DeepEqual(got, map[string]int64{"github-actions": 1, "gitlab": 0}) {
+		t.Fatalf("gauge = %v", got)
+	}
+
+	RecordCIBrokerOnlyExchange("github-actions", false)
+	RemoveCIBrokerOnlyExchange("gitlab")
+	if got := collect(); !reflect.DeepEqual(got, map[string]int64{"github-actions": 0}) {
+		t.Fatalf("gauge after change and delete = %v", got)
+	}
+}

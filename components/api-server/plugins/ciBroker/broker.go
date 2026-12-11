@@ -436,7 +436,7 @@ func checkLifetime(token TokenResponse) error {
 		return errors.New("the Keycloak token answer has no positive expires_in")
 	}
 	if token.ExpiresIn > MaxTokenLifetimeSeconds {
-		return fmt.Errorf("Keycloak returned expires_in %d, more than %d", token.ExpiresIn, MaxTokenLifetimeSeconds)
+		return fmt.Errorf("the Keycloak token answer has expires_in %d, more than %d", token.ExpiresIn, MaxTokenLifetimeSeconds)
 	}
 	claims, ok := tokenPayload(token.AccessToken)
 	if !ok {

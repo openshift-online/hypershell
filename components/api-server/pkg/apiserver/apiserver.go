@@ -146,7 +146,7 @@ func NewHandler(env *environments.Env, specData []byte, routes ...ExactRoute) (h
 	// can carry a credential.
 	wrapped := make([]ExactRoute, 0, len(routes))
 	for _, route := range routes {
-		var h http.Handler = route.Handler
+		h := route.Handler
 		for _, mw := range preAuth {
 			h = mw(h)
 		}

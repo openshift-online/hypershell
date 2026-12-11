@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,12 +37,31 @@ const (
 	testAccountID   = "2AbCdEfGh"
 	testAccountKC   = "hs-psa-2abcdefgh"
 	testWorkflowRef = "acme/app/.github/workflows/ci.yml@refs/heads/main"
-	issuedToken     = "issued-access-token-value"
 	saTokenValue    = "kubernetes-sa-token-value"
 	assertionValue  = "api-server-projected-token"
 )
 
 var testNow = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+// accessToken is a JWT-shaped Keycloak access token with the given payload.
+// The broker reads its claims without verifying it (PLAT-CITR-24).
+func accessToken(payload string) string {
+	return "e30." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".sig"
+}
+
+// issuedToken is the Keycloak access token of a successful exchange: it
+// lives 180 seconds.
+var issuedToken = accessToken(fmt.Sprintf(`{"iat":%d,"exp":%d}`, testNow.Unix(), testNow.Unix()+180))
+
+// okToken is a successful Keycloak answer within the 180 second cap.
+func okToken() TokenResponse {
+	return TokenResponse{AccessToken: issuedToken, ExpiresIn: 180, HasExpiresIn: true}
+}
+
+// jtiSeq makes every test token unique, as a forge does (PLAT-CITR-24).
+var jtiSeq atomic.Int64
+
+func nextJTI() string { return fmt.Sprintf("jti-%d", jtiSeq.Add(1)) }
 
 func sp(v string) *string { return &v }
 func bp(v bool) *bool     { return &v }
@@ -105,6 +125,7 @@ func githubClaims() jwt.MapClaims {
 		"exp": testNow.Add(5 * time.Minute).Unix(), "nbf": testNow.Add(-10 * time.Second).Unix(),
 		"repository": "acme/app", "repository_id": "111", "repository_owner_id": "222",
 		"environment": "prod", "job_workflow_ref": testWorkflowRef, "ref_protected": "true",
+		"jti": nextJTI(), "event_name": "push",
 	}
 }
 
@@ -113,6 +134,7 @@ func gitlabClaims() jwt.MapClaims {
 		"iss": testGLIssuer, "aud": testAudience, "sub": "project_path:grp/proj:ref_type:branch:ref:main",
 		"exp":          testNow.Add(5 * time.Minute).Unix(),
 		"project_path": "grp/proj", "project_id": "31", "namespace_id": "41",
+		"jti": nextJTI(),
 	}
 }
 
@@ -122,8 +144,8 @@ type fakeStore struct {
 	providers map[string]*Provider
 	trusts    []Trust
 	accounts  map[string]*Account
-	gateways  map[string]bool
-	roles     map[string]bool // userID|gatewayID
+	gateways  map[string]string // gateway ID -> Keycloak client ID
+	roles     map[string]bool   // userID|gatewayID
 }
 
 func (f *fakeStore) ProviderByName(_ context.Context, name string) (*Provider, error) {
@@ -165,9 +187,70 @@ func (f *fakeStore) AccountByName(_ context.Context, name string) (*Account, err
 	return &cp, nil
 }
 
-func (f *fakeStore) GatewayExists(_ context.Context, id string) (bool, error) {
-	return f.gateways[id], nil
+func (f *fakeStore) GatewayClientID(_ context.Context, id string) (string, bool, error) {
+	clientID, ok := f.gateways[id]
+	return clientID, ok, nil
 }
+
+// fakeUsedTokens is an in-memory single-use record (PLAT-CITR-24).
+type fakeUsedTokens struct {
+	mu         sync.Mutex
+	rows       map[string]time.Time
+	acceptErr  error
+	releaseErr error
+	releases   int
+}
+
+func newFakeUsedTokens() *fakeUsedTokens { return &fakeUsedTokens{rows: map[string]time.Time{}} }
+
+func (f *fakeUsedTokens) Accept(_ context.Context, providerID, jti string, exp time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.acceptErr != nil {
+		return false, f.acceptErr
+	}
+	key := providerID + "|" + jti
+	if _, ok := f.rows[key]; ok {
+		return true, nil
+	}
+	f.rows[key] = exp
+	return false, nil
+}
+
+func (f *fakeUsedTokens) Release(_ context.Context, providerID, jti string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releases++
+	if f.releaseErr != nil {
+		return f.releaseErr
+	}
+	delete(f.rows, providerID+"|"+jti)
+	return nil
+}
+
+func (f *fakeUsedTokens) Purge(_ context.Context, cutoff time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var n int64
+	for k, exp := range f.rows {
+		if exp.Before(cutoff) {
+			delete(f.rows, k)
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeUsedTokens) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.rows)
+}
+
+// fakeRights is the namespace self-check result.
+type fakeRights struct{ passing atomic.Bool }
+
+func (f *fakeRights) Passing() bool { return f.passing.Load() }
 
 func (f *fakeStore) UserHasGatewayRole(_ context.Context, userID, gatewayID string) (bool, error) {
 	return f.roles[userID+"|"+gatewayID], nil
@@ -187,7 +270,7 @@ func (f *fakeKeycloak) Token(_ context.Context, form url.Values) (TokenResponse,
 	if i < len(f.responses) {
 		return f.responses[i](form)
 	}
-	return TokenResponse{AccessToken: issuedToken, ExpiresIn: 300}, nil
+	return okToken(), nil
 }
 
 type tokenCall struct {
@@ -222,6 +305,9 @@ type harness struct {
 	store    *fakeStore
 	keycloak *fakeKeycloak
 	k8s      *fakeTokenRequests
+	used     *fakeUsedTokens
+	rights   *fakeRights
+	enforce  bool
 	probe    *recordingProbe
 	metrics  *MetricsProbe
 	logs     *bytes.Buffer
@@ -233,7 +319,13 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	keys := newTestKeys(t)
-	h := &harness{t: t, keys: keys, keycloak: &fakeKeycloak{}, k8s: &fakeTokenRequests{}, probe: &recordingProbe{}, logs: &bytes.Buffer{}, assert: assertionValue}
+	h := &harness{
+		t: t, keys: keys, keycloak: &fakeKeycloak{}, k8s: &fakeTokenRequests{}, used: newFakeUsedTokens(),
+		rights: &fakeRights{}, enforce: true, probe: &recordingProbe{}, logs: &bytes.Buffer{}, assert: assertionValue,
+	}
+	h.rights.passing.Store(true)
+	ghRepo := &RepositoryRef{ID: "repo-gh", State: "Verified", ForgeRepositoryID: "111", ForgeOwnerID: "222"}
+	glRepo := &RepositoryRef{ID: "repo-gl", State: "Verified", ForgeRepositoryID: "31", ForgeOwnerID: "41"}
 	h.store = &fakeStore{
 		providers: map[string]*Provider{
 			"github-actions": {ID: "prov-gh", Name: "github-actions", Forge: "github", Issuer: testIssuer, JWKSURL: keys.server.URL, Audience: testAudience, IdpAlias: "github-actions"},
@@ -242,20 +334,21 @@ func newHarness(t *testing.T) *harness {
 		trusts: []Trust{
 			{ID: "prov-gh/trust-1", GatewayID: "gw-1", Realized: true, Subject: cisubject.Subject{
 				Repository: sp("acme/app"), Environment: sp("prod"), WorkflowRef: sp(testWorkflowRef), RefProtected: bp(true),
-			}, IDs: cisubject.IDs{RepositoryID: "111", RepositoryOwnerID: "222"}},
+			}, Registered: ghRepo},
 			{ID: "prov-gl/trust-gl", GatewayID: "gw-1", Realized: true, Subject: cisubject.Subject{ProjectPath: sp("grp/proj")},
-				IDs: cisubject.IDs{ProjectID: "31", NamespaceID: "41"}},
+				Registered: glRepo},
 		},
 		accounts: map[string]*Account{},
-		gateways: map[string]bool{"gw-1": true, "gw-2": true},
+		gateways: map[string]string{"gw-1": "client-gw-1", "gw-2": "gw-2"},
 		roles:    map[string]bool{"user-1|gw-1": true},
 	}
 	base := Account{
 		ID: testAccountID, Name: "ci-bot", Status: "ready", Imported: true, IdentityReady: true,
 		KeycloakClientID: testAccountKC, UserID: "user-1", RepositoryURL: "https://github.com/openshift-online/hypershell",
+		Repository: ghRepo,
 		Credentials: []Credential{
-			{ID: "cred-1", CIProviderID: "prov-gh", Subject: h.store.trusts[0].Subject, IDs: h.store.trusts[0].IDs},
-			{ID: "cred-gl", CIProviderID: "prov-gl", Subject: h.store.trusts[1].Subject, IDs: h.store.trusts[1].IDs},
+			{ID: "cred-1", CIProviderID: "prov-gh", Subject: h.store.trusts[0].Subject},
+			{ID: "cred-gl", CIProviderID: "prov-gl", Subject: h.store.trusts[1].Subject},
 		},
 	}
 	add := func(name string, mut func(a *Account)) {
@@ -265,6 +358,7 @@ func newHarness(t *testing.T) *harness {
 		h.store.accounts[name] = &a
 	}
 	add("ci-bot", func(*Account) {})
+	add("gl-bot", func(a *Account) { a.Repository = glRepo })
 	add("fleet-bot", func(a *Account) { a.Imported = false })
 	add("disabled-bot", func(a *Account) { a.Disabled = true; a.Status = "disabled" })
 	add("notready-bot", func(a *Account) { a.IdentityReady = false })
@@ -283,6 +377,9 @@ func newHarness(t *testing.T) *harness {
 			TelemetryRepositories: []string{"https://github.com/openshift-online/hypershell"},
 		},
 		Store:           h.store,
+		Used:            h.used,
+		Rights:          h.rights,
+		Enforce:         func() bool { return h.enforce },
 		Verifier:        NewVerifier(keys.server.Client(), func() time.Time { return testNow }),
 		Keycloak:        h.keycloak,
 		ServiceAccounts: h.k8s,
@@ -380,8 +477,8 @@ func TestEveryDenialLooksTheSame(t *testing.T) {
 		{name: "environment differs", claims: mod(githubClaims, "environment", "staging"), reason: reasonNoMatch},
 		{name: "job_workflow_ref differs", claims: mod(githubClaims, "job_workflow_ref", "acme/app/.github/workflows/other.yml@refs/heads/main"), reason: reasonNoMatch},
 		{name: "ref_protected not true", claims: mod(githubClaims, "ref_protected", "false"), reason: reasonNoMatch},
-		{name: "repository_id differs (reused name)", claims: mod(githubClaims, "repository_id", "999"), reason: reasonImmutableIDMismatch},
-		{name: "repository_owner_id differs", claims: mod(githubClaims, "repository_owner_id", "998"), reason: reasonImmutableIDMismatch},
+		{name: "repository_id differs (reused name)", claims: mod(githubClaims, "repository_id", "999"), reason: reasonForgeIdentityMismatch},
+		{name: "repository_owner_id differs", claims: mod(githubClaims, "repository_owner_id", "998"), reason: reasonForgeIdentityMismatch},
 		{name: "expired token", claims: mod(githubClaims, "exp", testNow.Add(-2*time.Minute).Unix()), reason: reasonExpired},
 		{name: "not yet valid token", claims: mod(githubClaims, "nbf", testNow.Add(2*time.Minute).Unix()), reason: reasonExpired},
 		{name: "wrong token audience", claims: mod(githubClaims, "aud", "sts.amazonaws.com"), reason: reasonAudience},
@@ -403,18 +500,35 @@ func TestEveryDenialLooksTheSame(t *testing.T) {
 		}, reason: reasonSignature},
 		{name: "malformed token", claims: githubClaims, sign: func(*harness, jwt.MapClaims) string { return "not-a-jwt" }, reason: reasonMalformedToken},
 		{name: "unknown provider", provider: "bitbucket", claims: githubClaims, reason: reasonUnknownProvider},
-		{name: "gitlab project_id differs", provider: "gitlab", claims: mod(gitlabClaims, "project_id", "99"), reason: reasonImmutableIDMismatch},
-		{name: "gitlab namespace_id differs", provider: "gitlab", claims: mod(gitlabClaims, "namespace_id", "99"), reason: reasonImmutableIDMismatch},
-		{name: "gitlab matcher without recorded IDs", provider: "gitlab", claims: gitlabClaims, setup: func(h *harness) {
-			h.store.trusts[1].IDs = cisubject.IDs{}
-			h.store.accounts["ci-bot"].Credentials[1].IDs = cisubject.IDs{}
-		}, reason: reasonSubjectIDsMissing},
+		{name: "gitlab project_id differs", provider: "gitlab", claims: mod(gitlabClaims, "project_id", "99"), reason: reasonForgeIdentityMismatch},
+		{name: "gitlab namespace_id differs", provider: "gitlab", claims: mod(gitlabClaims, "namespace_id", "99"), reason: reasonForgeIdentityMismatch},
+		{name: "gitlab Repository without a recorded forge identity", provider: "gitlab", claims: gitlabClaims, setup: func(h *harness) {
+			bare := &RepositoryRef{ID: "repo-gl", State: "Verified"}
+			h.store.trusts[1].Registered = bare
+			h.store.accounts["gl-bot"].Repository = bare
+		}, reason: reasonForgeIdentityMismatch},
+		{name: "repository_id claim missing", claims: mod(githubClaims, "repository_id", nil), reason: reasonForgeIdentityMismatch},
+		{name: "repository_id claim not decimal", claims: mod(githubClaims, "repository_id", "11a"), reason: reasonForgeIdentityMismatch},
+		{name: "Repository not Verified", claims: githubClaims, setup: func(h *harness) {
+			pending := &RepositoryRef{ID: "repo-gh", State: "Pending", ForgeRepositoryID: "111", ForgeOwnerID: "222"}
+			h.store.trusts[0].Registered = pending
+			h.store.accounts["ci-bot"].Repository = pending
+		}, reason: reasonRepositoryNotVerified},
+		{name: "no registered Repository", claims: githubClaims, setup: func(h *harness) {
+			h.store.trusts[0].Registered = nil
+			h.store.accounts["ci-bot"].Repository = nil
+		}, reason: reasonRepositoryNotVerified},
+		{name: "pull_request_target run", claims: mod(githubClaims, "event_name", "pull_request_target"), reason: reasonEventNotAllowed},
+		{name: "jti missing", claims: mod(githubClaims, "jti", nil), reason: reasonJTIMissing},
+		{name: "jti empty", claims: mod(githubClaims, "jti", ""), reason: reasonJTIMissing},
+		{name: "jti not a string", claims: mod(githubClaims, "jti", 7), reason: reasonJTIMissing},
+		{name: "jti longer than 256 bytes", claims: mod(githubClaims, "jti", strings.Repeat("j", 257)), reason: reasonJTIMissing},
 	}
 	var cases []tc
 	for _, s := range subjectCases {
 		cases = append(cases,
 			tc{name: "citrust/" + s.name, provider: s.provider, claims: s.claims, sign: s.sign, setup: s.setup, audience: "gw-1", reason: s.reason},
-			tc{name: "service_account/" + s.name, provider: s.provider, claims: s.claims, sign: s.sign, setup: s.setup, audience: AudienceManagement, account: "ci-bot", reason: s.reason},
+			tc{name: "service_account/" + s.name, provider: s.provider, claims: s.claims, sign: s.sign, setup: s.setup, audience: AudienceManagement, account: accountFor(s.provider), reason: s.reason},
 		)
 	}
 	cases = append(cases,
@@ -431,6 +545,19 @@ func TestEveryDenialLooksTheSame(t *testing.T) {
 			h.store.providers["github-actions"].IdpAlias = ""
 		}, reason: reasonTrustNotReady},
 		tc{name: "citrust/no trust on gateway", claims: githubClaims, audience: "gw-2", reason: reasonNoMatch},
+		// PLAT-CITR-18: the first reason in table order wins.
+		tc{name: "citrust/not Verified wins over not Ready", claims: githubClaims, audience: "gw-1", setup: func(h *harness) {
+			h.store.trusts[0].Realized = false
+			h.store.trusts[0].Registered = &RepositoryRef{ID: "repo-gh", State: "Pending"}
+		}, reason: reasonRepositoryNotVerified},
+		tc{name: "citrust/not Ready wins over a forge identity mismatch", claims: mod(githubClaims, "repository_id", "999"), audience: "gw-1",
+			setup: func(h *harness) { h.store.trusts[0].Realized = false }, reason: reasonTrustNotReady},
+		tc{name: "citrust/event_not_allowed wins over no_match", claims: func() jwt.MapClaims {
+			c := githubClaims()
+			c["event_name"] = "pull_request_target"
+			c["repository"] = "other/repo"
+			return c
+		}, audience: "gw-1", reason: reasonEventNotAllowed},
 	)
 
 	for _, c := range cases {
@@ -478,6 +605,14 @@ func TestEveryDenialLooksTheSame(t *testing.T) {
 	}
 }
 
+// accountFor is the account whose credential matches the provider's token.
+func accountFor(provider string) string {
+	if provider == "gitlab" {
+		return "gl-bot"
+	}
+	return "ci-bot"
+}
+
 // PLAT-CITR-17.01, PLAT-CITR-23: the exact token-exchange form of step 4.
 func TestCITrustSuccess(t *testing.T) {
 	h := newHarness(t)
@@ -493,7 +628,7 @@ func TestCITrustSuccess(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"access_token": issuedToken, "token_type": "Bearer", "expires_in": float64(300), "audience": "gw-1"}
+	want := map[string]any{"access_token": issuedToken, "token_type": "Bearer", "expires_in": float64(180), "audience": "gw-1"}
 	if !reflect.DeepEqual(resp, want) {
 		t.Fatalf("response = %v, want %v", resp, want)
 	}
@@ -537,12 +672,14 @@ func TestAssertionReReadPerRequest(t *testing.T) {
 // PLAT-PSA-25, PLAT-PSA-25.01, PLAT-PSA-25.03, PLAT-PSA-25.06, PLAT-CITR-23:
 // the exact TokenRequest and client_credentials form for each audience.
 func TestServiceAccountSuccess(t *testing.T) {
-	telemetryToken := "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"aud":"hypershell-sdlc-telemetry"}`)) + ".sig"
+	telemetryToken := accessToken(fmt.Sprintf(`{"aud":"hypershell-sdlc-telemetry","iat":%d,"exp":%d}`, testNow.Unix(), testNow.Unix()+180))
 	cases := []struct {
 		audience, scope, kind, gateway, token string
 	}{
 		{AudienceManagement, "hypershell-api-access", kindManagement, "", issuedToken},
-		{"gw-1", "hs-gw-gw-1", kindGateway, "gw-1", issuedToken},
+		// The gateway scope is named from the gateway's Keycloak client ID
+		// (PLAT-PSA-09), not from the gateway ID.
+		{"gw-1", "hs-gw-client-gw-1", kindGateway, "gw-1", issuedToken},
 		{AudienceTelemetry, "hypershell-sdlc-telemetry", kindTelemetry, "", telemetryToken},
 	}
 	for _, c := range cases {
@@ -550,7 +687,7 @@ func TestServiceAccountSuccess(t *testing.T) {
 			h := newHarness(t)
 			h.keycloak.responses = []func(url.Values) (TokenResponse, error){
 				func(url.Values) (TokenResponse, error) {
-					return TokenResponse{AccessToken: c.token, ExpiresIn: 600}, nil
+					return TokenResponse{AccessToken: c.token, ExpiresIn: 180, HasExpiresIn: true}, nil
 				},
 			}
 			rec := h.post(reqBody("github-actions", h.token(githubClaims()), c.audience, "ci-bot"))
@@ -596,8 +733,8 @@ func TestServiceAccountSuccess(t *testing.T) {
 func TestTelemetryWrongAudienceRefused(t *testing.T) {
 	h := newHarness(t)
 	h.keycloak.responses = []func(url.Values) (TokenResponse, error){func(url.Values) (TokenResponse, error) {
-		tok := "e30." + base64.RawURLEncoding.EncodeToString([]byte(`{"aud":["hypershell-sdlc-telemetry","hypershell-api"]}`)) + ".sig"
-		return TokenResponse{AccessToken: tok, ExpiresIn: 600}, nil
+		tok := accessToken(`{"aud":["hypershell-sdlc-telemetry","hypershell-api"],"iat":1,"exp":100}`)
+		return TokenResponse{AccessToken: tok, ExpiresIn: 99, HasExpiresIn: true}, nil
 	}}
 	rec := h.post(reqBody("github-actions", h.token(githubClaims()), AudienceTelemetry, "ci-bot"))
 	if rec.Code != http.StatusForbidden || rec.Body.String() != rejectedBody {
@@ -877,10 +1014,10 @@ func TestPublicClient(t *testing.T) {
 		h := newHarness(t)
 		h.broker.Config.PublicClient = true
 		h.keycloak.responses = []func(url.Values) (TokenResponse, error){invalidClient, func(url.Values) (TokenResponse, error) {
-			return TokenResponse{AccessToken: "second-answer", ExpiresIn: 60}, nil
+			return TokenResponse{AccessToken: issuedToken, ExpiresIn: 60, HasExpiresIn: true}, nil
 		}}
 		rec := h.post(reqBody("github-actions", h.token(githubClaims()), "gw-1", ""))
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "second-answer") {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), issuedToken) {
 			t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 		}
 		if len(h.keycloak.forms) != 2 || h.keycloak.forms[0].Has("client_assertion") || h.keycloak.forms[1].Get("client_assertion") != assertionValue {

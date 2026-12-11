@@ -36,6 +36,16 @@ type CIProviderReconciler struct {
 	// federationClientID is the federation requester client (PLAT-CITR-11), the
 	// only client the check allows to exchange.
 	federationClientID string
+
+	// probe publishes the broker-only exchange fact and gauge (PLAT-CITR-21).
+	// It is nil only in unit tests that do not observe it.
+	probe BrokerOnlyExchangeProbe
+}
+
+// SetBrokerOnlyExchangeProbe sets the domain probe that receives the result of
+// each broker-only exchange check.
+func (r *CIProviderReconciler) SetBrokerOnlyExchangeProbe(probe BrokerOnlyExchangeProbe) {
+	r.probe = probe
 }
 
 func NewCIProviderReconciler(kc *keycloak.Client, conn *grpc.ClientConn, tokenExchangeMode keycloak.TokenExchangeMode) *CIProviderReconciler {
@@ -126,7 +136,15 @@ func (r *CIProviderReconciler) handleUpsert(ctx context.Context, id string, prov
 	// reconcile, and never removes a permission. The condition is written only
 	// when its status, reason, or message changed.
 	if r.exchangeReader != nil {
-		cond := brokerOnlyExchangeCondition(ctx, r.exchangeReader, r.tokenExchangeMode, r.federationClientID, alias)
+		cond, extra := brokerOnlyExchangeCondition(ctx, r.exchangeReader, r.tokenExchangeMode, r.federationClientID, alias)
+		if r.probe != nil {
+			r.probe.BrokerOnlyExchange(ctx, BrokerOnlyExchangeFact{
+				Provider:       provider.GetName(),
+				Status:         cond.GetStatus(),
+				Reason:         cond.GetReason(),
+				ExtraClientIDs: extra,
+			})
+		}
 		if conditionChanged(provider.GetConditions(), cond) {
 			req.Conditions = []*pb.CIProviderCondition{cond}
 			write = true
@@ -150,6 +168,11 @@ func (r *CIProviderReconciler) handleDelete(ctx context.Context, id string, prov
 	alias := provider.GetStatusIdpAlias()
 	if alias == "" {
 		alias = resolveIdpAlias(provider)
+	}
+
+	// The gauge series of a deleted provider is removed (PLAT-CITR-21).
+	if r.probe != nil {
+		r.probe.BrokerOnlyExchangeRemoved(ctx, provider.GetName())
 	}
 
 	// TODO(PLAT-DATA-24): delete the Keycloak IdP by alias

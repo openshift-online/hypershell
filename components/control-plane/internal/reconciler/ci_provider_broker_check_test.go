@@ -1,9 +1,13 @@
 package reconciler
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -276,7 +280,7 @@ func TestBrokerOnlyExchange_ReadFailureIsUnknown(t *testing.T) {
 func TestBrokerOnlyExchange_EmptyAliasIsUnknown(t *testing.T) {
 	server, fake := newFakeExchangeKeycloak(t)
 	kc := keycloak.NewClient(server.URL, exRealm, "admin", "secret")
-	got := brokerOnlyExchangeCondition(t.Context(), kc, keycloak.TokenExchangeModeFGAPv1, defaultCIFederationClientID, "")
+	got, _ := brokerOnlyExchangeCondition(t.Context(), kc, keycloak.TokenExchangeModeFGAPv1, defaultCIFederationClientID, "")
 	assertCondition(t, got, "Unknown", "CheckFailed", "identity provider alias is not resolved")
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -304,5 +308,81 @@ func TestBrokerOnlyExchange_NoWriteWhenUnchanged(t *testing.T) {
 	reconcileBrokerCheck(t, r, githubActionsProvider(stale))
 	if len(svc.updates) != 1 {
 		t.Fatalf("UpdateCIProvider calls = %d for a changed message, want 1", len(svc.updates))
+	}
+}
+
+type recordingBrokerProbe struct {
+	facts   []BrokerOnlyExchangeFact
+	removed []string
+}
+
+func (p *recordingBrokerProbe) BrokerOnlyExchange(_ context.Context, fact BrokerOnlyExchangeFact) {
+	p.facts = append(p.facts, fact)
+}
+
+func (p *recordingBrokerProbe) BrokerOnlyExchangeRemoved(_ context.Context, provider string) {
+	p.removed = append(p.removed, provider)
+}
+
+// Each check publishes one fact with the provider name, the status, the
+// reason, and the extra client IDs; a deleted provider is removed.
+// Verifies: PLAT-CITR-21.06
+func TestBrokerOnlyExchange_PublishesFact(t *testing.T) {
+	server, fake := newFakeExchangeKeycloak(t)
+	svc := &recordingCIProviderSvc{}
+	r := brokerCheckReconciler(server, svc)
+	probe := &recordingBrokerProbe{}
+	r.SetBrokerOnlyExchangeProbe(probe)
+
+	provider := githubActionsProvider()
+	provider.Name = "github-actions"
+	reconcileBrokerCheck(t, r, provider)
+	fake.policyClients["e2e-policy"] = []string{exE2EUUID}
+	reconcileBrokerCheck(t, r, provider)
+
+	want := []BrokerOnlyExchangeFact{
+		{Provider: "github-actions", Status: "True", Reason: "Restricted"},
+		{Provider: "github-actions", Status: "False", Reason: "ExtraRequester", ExtraClientIDs: []string{"hypershell-e2e"}},
+	}
+	if !reflect.DeepEqual(probe.facts, want) {
+		t.Fatalf("facts = %+v, want %+v", probe.facts, want)
+	}
+
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventDeleted, ResourceID: "prov-1", Resource: provider}); err != nil {
+		t.Fatalf("Handle delete: %v", err)
+	}
+	if !reflect.DeepEqual(probe.removed, []string{"github-actions"}) {
+		t.Fatalf("removed = %v", probe.removed)
+	}
+}
+
+// The observer logs one ci.broker_only_exchange record naming the extra
+// clients and sets the gauge to 0 when the check does not pass.
+// Verifies: PLAT-CITR-21.06
+func TestBrokerOnlyExchangeObserver(t *testing.T) {
+	var buf bytes.Buffer
+	gauge := map[string]bool{}
+	o := BrokerOnlyExchangeObserver{
+		Logger: slog.New(slog.NewJSONHandler(&buf, nil)),
+		Record: func(provider string, restricted bool) { gauge[provider] = restricted },
+		Remove: func(provider string) { delete(gauge, provider) },
+	}
+	o.BrokerOnlyExchange(t.Context(), BrokerOnlyExchangeFact{Provider: "github-actions", Status: "False", Reason: "ExtraRequester", ExtraClientIDs: []string{"hypershell-e2e"}})
+	if restricted, ok := gauge["github-actions"]; !ok || restricted {
+		t.Fatalf("gauge = %v, want github-actions=false", gauge)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+		t.Fatalf("log record: %v (%q)", err, buf.String())
+	}
+	if rec["event"] != "ci.broker_only_exchange" || rec["provider"] != "github-actions" || rec["reason"] != "ExtraRequester" {
+		t.Fatalf("record = %v", rec)
+	}
+	if !strings.Contains(buf.String(), "hypershell-e2e") {
+		t.Fatalf("record does not name the extra client: %s", buf.String())
+	}
+	o.BrokerOnlyExchangeRemoved(t.Context(), "github-actions")
+	if len(gauge) != 0 {
+		t.Fatalf("gauge after remove = %v", gauge)
 	}
 }
