@@ -1,4 +1,4 @@
-import type { RepositoryRegistration } from "../../application/repository-registrations/repository-registration-types";
+import type { RepositoryRegistration } from "../../../application/repository-registrations/repository-registration-types";
 
 /*
  * Story and test fixtures for the repository registrations area. Values are

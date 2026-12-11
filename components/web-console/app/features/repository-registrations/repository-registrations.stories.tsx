@@ -11,7 +11,7 @@ import {
   type RepositoryRegistrationOperations,
 } from "../../application/repository-registrations/repository-registration-types";
 import { sessionQueryKey } from "../shell/use-session";
-import { repositoryRegistrationFixtures } from "./repository-registration-fixtures";
+import { repositoryRegistrationFixtures } from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationsPage } from "./repository-registrations-page";
 import { RequireRepositoryRegistrationAccess } from "./require-repository-registration-access";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";

@@ -69,7 +69,10 @@ export function parseRepositoryRegistrationListState(
     )
       ? sort
       : defaultRepositoryRegistrationListRequest.sort,
-    ...(isOneOf<RepositoryVerificationState>(repositoryVerificationStates, state)
+    ...(isOneOf<RepositoryVerificationState>(
+      repositoryVerificationStates,
+      state,
+    )
       ? { state }
       : {}),
   };

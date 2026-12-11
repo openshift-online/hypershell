@@ -16,7 +16,7 @@ import { englishMessages } from "../../i18n/catalog";
 import {
   pendingRepositoryRegistration,
   verifiedRepositoryRegistration,
-} from "./repository-registration-fixtures";
+} from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationsPage } from "./repository-registrations-page";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 

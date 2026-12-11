@@ -15,7 +15,7 @@ import { RepositoryRegistrationDetailPage } from "./repository-registration-deta
 import {
   pendingRepositoryRegistration,
   verifiedRepositoryRegistration,
-} from "./repository-registration-fixtures";
+} from "./fixtures/repository-registration-fixtures";
 import { RepositoryRegistrationOperationsContext } from "./use-repository-registrations";
 
 interface Scenario {
