@@ -620,7 +620,7 @@ func TestVerificationPass_FileOnOtherBranchIsNotRead(t *testing.T) {
 
 // A registration file above 64 KiB is sent as present and empty, never
 // truncated, so the API server reports InvalidRegistrationFile.
-// Verifies: PLAT-DATA-40.09
+// Verifies: CTRL-CORE-06.28
 func TestVerificationPass_OversizedFileIsSentEmpty(t *testing.T) {
 	h := newVerifyHarness(t)
 	h.publicRepo(commitC1)

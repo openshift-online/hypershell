@@ -593,7 +593,8 @@ Each pass SHALL address the repository by its `forge_repository_id` (by the path
 `url` while it has no recorded forge identity, PLAT-DATA-40), SHALL resolve the
 forge-reported default branch to one commit once, and SHALL read the registration file
 at that commit only, and, for the `import_source` `verified_commit`, the `.hypershell`
-root at that commit only. For the `import_source`
+root at that commit only. A registration file larger than 64 KiB SHALL be sent
+present and empty, never truncated (CTRL-CORE-06.28). For the `import_source`
 `verified_commit`, it SHALL import the content of that commit only when the API
 server's response to the report of the same commit shows the `Repository` `Verified`,
 so that a proof removed at a commit stops the import of that commit and of every later
@@ -646,7 +647,8 @@ SHALL send the result with `pull_request_search` `DONE`:
 4. Read `.hypershell/registration.yaml` at the pull request head commit by repository
    ID, at most 64 KiB, and send it as a candidate with the `number`, the `title`, the
    author login, and the head commit. A fork pull request is read through the head
-   commit that the forge serves for the base repository.
+   commit that the forge serves for the base repository. A pull request whose file is
+   missing at the head commit or larger than 64 KiB is not sent.
 
 The control plane SHALL NOT match the entries of a candidate: it does not know the
 challenge, and the API server decides which candidate, if any, to show. For a
@@ -1121,6 +1123,13 @@ The authorization contract is specified in
 - WHEN an owner's verification request sets `verification_requested_at` of R1
 - THEN the control plane SHALL start a verification pass for R1 within 10 seconds after the update event arrives
 - AND it SHALL make one read of the default-branch commit and one report, and search the pull requests again even when it holds a cached search result
+
+#### Scenario: CTRL-CORE-06.28 -- An oversized registration file is sent empty
+
+- GIVEN the `Pending` `Repository` R1 with `forge_repository_id` `123`, and `.hypershell/registration.yaml` at the default-branch commit C1 of the repository `123` is larger than 64 KiB
+- WHEN a verification pass for R1 runs
+- THEN the control plane SHALL send the report of C1 with `registration_file` present and empty, never a truncated file
+- AND the API server SHALL find the file invalid, so R1 gets `verification_reason` `InvalidRegistrationFile`
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 
