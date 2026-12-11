@@ -241,7 +241,7 @@ Cleanup failure SHALL NOT create a new gateway bootstrap admin or retry default-
 
 ### Requirement: GTW-BOOT-07 -- Audit and Verification
 
-HyperShell SHALL audit each default-workspace bootstrap attempt, including each attempt of the default-workspace membership worker (GTW-ACC-19), with:
+HyperShell SHALL audit each default-workspace bootstrap attempt, including each `AddMember` attempt of the default-workspace membership worker (GTW-ACC-19), with:
 
 - Gateway ID
 - Subject

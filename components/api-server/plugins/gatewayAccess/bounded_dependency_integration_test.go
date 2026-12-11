@@ -589,6 +589,86 @@ func TestBoundedAccess_DependencyCallsDoNotGrowWithGrants(t *testing.T) {
 	Expect(statementsByCaller["platform service account"]).To(Equal(statementsByCaller["person"]))
 }
 
+// Verifies: GTW-ACC-19, GTW-ACC-19.05
+func TestBoundedAccess_StaleAttemptDoesNotOverwriteNewerAccess(t *testing.T) {
+	changes := map[string]struct {
+		change func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) *gatewayAccess.APIError
+		// tracked is whether the change leaves a tracked membership.
+		tracked bool
+	}{
+		"revoke": {
+			change: func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) *gatewayAccess.APIError {
+				return svc.Revoke(ctx, gatewayID, ownerID, targetID)
+			},
+		},
+		"role change away from user and back": {
+			change: func(svc gatewayAccess.Service, ctx context.Context, gatewayID, ownerID, targetID string) *gatewayAccess.APIError {
+				if _, aerr := svc.ChangeRole(ctx, gatewayID, ownerID, targetID, gatewayAccess.TierAdmin); aerr != nil {
+					return aerr
+				}
+				_, aerr := svc.ChangeRole(ctx, gatewayID, ownerID, targetID, gatewayAccess.TierUser)
+				return aerr
+			},
+			tracked: true,
+		},
+	}
+	for name, tc := range changes {
+		t.Run(name, func(t *testing.T) {
+			test.RegisterIntegration(t)
+			defer gatewayAccess.SetDirectoryResolver(nil)
+			fake := newControlPlaneFake()
+			defer withControlPlane(fake)()
+			defer gatewayAccess.SetDefaultWorkspaceAttemptTimeoutForTest(time.Minute)()
+
+			gw := "gw-bound-stale"
+			owner := seed(t, gw, "stale-owner", roles.RoleGatewayOwner)
+			svc := accessSvc(realm(gatewayAccess.DirectoryUser{Username: "stale-b", Subject: "stale-b-subject"}))
+			var item gatewayAccess.GrantItem
+			var aerr *gatewayAccess.APIError
+			inRequest(func(ctx context.Context) {
+				item, aerr = svc.Grant(ctx, gw, owner, gatewayAccess.GrantInput{Username: "stale-b", Role: gatewayAccess.TierUser})
+			})
+			Expect(aerr).To(BeNil())
+
+			// The worker claims the membership and waits for AddMember.
+			fake.blocking.Store(true)
+			passDone := make(chan error, 1)
+			go func() {
+				_, err := gatewayAccess.RunDefaultWorkspaceReconcileForTest(context.Background())
+				passDone <- err
+			}()
+			Eventually(fake.addMemberEntered).WithTimeout(5*time.Second).Should(Receive(), "the worker waits for AddMember")
+			fake.blocking.Store(false)
+
+			// Another pass, as on a second replica, does not take the claimed
+			// membership.
+			Expect(reconcileDefaultWorkspacesOnce()).To(BeZero())
+
+			// A newer access change commits while the attempt waits.
+			inRequest(func(ctx context.Context) {
+				aerr = tc.change(svc, ctx, gw, owner, item.UserID)
+			})
+			Expect(aerr).To(BeNil())
+
+			// The attempt ends; its result does not overwrite the newer state.
+			close(fake.release)
+			var passErr error
+			Eventually(passDone).WithTimeout(5 * time.Second).Should(Receive(&passErr))
+			Expect(passErr).NotTo(HaveOccurred())
+			row, found := membershipOf(gw, item.UserID)
+			Expect(found).To(Equal(tc.tracked))
+			if tc.tracked {
+				Expect(row.Status).To(Equal(gatewayAccess.DefaultWorkspacePending))
+				Expect(row.Attempts).To(BeZero())
+				// The newer membership gets its own attempt.
+				Expect(reconcileDefaultWorkspacesOnce()).To(Equal(1))
+				row, _ = membershipOf(gw, item.UserID)
+				Expect(row.Status).To(Equal(gatewayAccess.DefaultWorkspaceReady))
+			}
+		})
+	}
+}
+
 // grantOf returns the access list row of username on gatewayID.
 func grantOf(t *testing.T, svc gatewayAccess.Service, gatewayID, callerID, username string) gatewayAccess.GrantItem {
 	t.Helper()

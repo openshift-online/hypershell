@@ -37,9 +37,6 @@ const (
 )
 
 const (
-	// defaultWorkspaceTable holds one row per user-tier grant whose
-	// default-workspace membership HyperShell tracks.
-	defaultWorkspaceTable = "default_workspace_memberships"
 	// defaultWorkspaceInterval is how often the worker looks for due rows.
 	defaultWorkspaceInterval = 2 * time.Second
 	// defaultWorkspaceBatch is the most rows that one pass claims.
@@ -295,6 +292,13 @@ func (s *service) reconcileDefaultWorkspaces(ctx context.Context) (int, error) {
 	errs := make(chan error, len(claims))
 	for _, claim := range claims {
 		go func(claim defaultWorkspaceClaim) {
+			// A panic in one attempt must not stop the API server. The row
+			// stays claimed and is due again after the lease.
+			defer func() {
+				if r := recover(); r != nil {
+					errs <- fmt.Errorf("default-workspace attempt for gateway %s panicked: %v", claim.GatewayID, r)
+				}
+			}()
 			errs <- s.reconcileDefaultWorkspace(ctx, claim, token)
 		}(claim)
 	}
@@ -340,10 +344,15 @@ func (s *service) reconcileDefaultWorkspace(ctx context.Context, claim defaultWo
 }
 
 // attemptDefaultWorkspace checks that the grant still needs the member and
-// adds it. Database reads use ctx; the subject resolution and AddMember use
-// one attempt context bounded by defaultWorkspaceAttemptTimeout.
+// adds it. The whole attempt, its database reads included, is bounded by
+// defaultWorkspaceAttemptTimeout, so it always ends well inside the lease and
+// no other replica takes the row while it runs. The caller records the
+// outcome with its own context, so an attempt that times out is still
+// recorded.
 func (s *service) attemptDefaultWorkspace(ctx context.Context, claim defaultWorkspaceClaim) defaultWorkspaceOutcome {
-	tier, aerr := s.userTier(ctx, claim.UserID, claim.GatewayID)
+	attempt, cancel := context.WithTimeout(ctx, defaultWorkspaceAttemptTimeout)
+	defer cancel()
+	tier, aerr := s.userTier(attempt, claim.UserID, claim.GatewayID)
 	if aerr != nil {
 		return defaultWorkspaceOutcome{reason: reasonAccessLookupFailed, message: aerr.Message}
 	}
@@ -353,7 +362,7 @@ func (s *service) attemptDefaultWorkspace(ctx context.Context, claim defaultWork
 	if s.bootstrap == nil || s.gateways == nil {
 		return defaultWorkspaceOutcome{reason: reasonBootstrapUnavailable, message: "default-workspace bootstrap is unavailable"}
 	}
-	gateway, svcErr := s.gateways.Get(ctx, claim.GatewayID)
+	gateway, svcErr := s.gateways.Get(attempt, claim.GatewayID)
 	if svcErr != nil {
 		if svcErr.Is404() {
 			return defaultWorkspaceOutcome{drop: true}
@@ -364,9 +373,7 @@ func (s *service) attemptDefaultWorkspace(ctx context.Context, claim defaultWork
 	if !ok {
 		return defaultWorkspaceOutcome{reason: reasonGatewayOIDCNotReady, message: "gateway OIDC client is not ready"}
 	}
-	attempt, cancel := context.WithTimeout(ctx, defaultWorkspaceAttemptTimeout)
-	defer cancel()
-	subject, subjectType, aerr := s.subjectForUser(ctx, attempt, claim.GatewayID, claim.UserID)
+	subject, subjectType, aerr := s.subjectForUser(attempt, attempt, claim.GatewayID, claim.UserID)
 	if aerr != nil {
 		return defaultWorkspaceOutcome{reason: reasonSubjectUnresolved, message: aerr.Message}
 	}
@@ -406,8 +413,9 @@ func defaultWorkspaceInput(gateway *gateways.Gateway, gatewayID string) (default
 // StartDefaultWorkspaceReconciler starts the worker that adds user-tier
 // grantees to their gateway's default workspace after the grant commits
 // (GTW-ACC-19). It is called from the serve command's PreRunE, before the
-// framework builds the services, so each pass looks the service up and skips
-// the pass while it is not registered yet.
+// framework builds the services, so the loop looks the service up on each tick
+// until it is registered, then keeps that one service. Building the service
+// opens a directory gRPC client, so the loop must not build one per tick.
 func StartDefaultWorkspaceReconciler(ctx context.Context, env *environments.Env) {
 	go runDefaultWorkspaceLoop(ctx, env, defaultWorkspaceInterval)
 }
@@ -415,19 +423,34 @@ func StartDefaultWorkspaceReconciler(ctx context.Context, env *environments.Env)
 func runDefaultWorkspaceLoop(ctx context.Context, env *environments.Env, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var svc *service
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			svc, ok := ServiceFrom(&env.Services).(*service)
-			if !ok {
-				continue
+			if svc == nil {
+				registered, ok := ServiceFrom(&env.Services).(*service)
+				if !ok {
+					continue
+				}
+				svc = registered
 			}
-			if _, err := svc.reconcileDefaultWorkspaces(ctx); err != nil {
-				slog.ErrorContext(ctx, "Default-workspace membership pass failed", "error", err)
-			}
+			runDefaultWorkspacePass(ctx, svc)
 		}
+	}
+}
+
+// runDefaultWorkspacePass runs one pass and logs its error. A panic in the
+// pass is logged and does not stop the loop or the API server.
+func runDefaultWorkspacePass(ctx context.Context, svc *service) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.ErrorContext(ctx, "Default-workspace membership pass panicked", "panic", fmt.Sprint(r))
+		}
+	}()
+	if _, err := svc.reconcileDefaultWorkspaces(ctx); err != nil {
+		slog.ErrorContext(ctx, "Default-workspace membership pass failed", "error", err)
 	}
 }
 
