@@ -143,6 +143,7 @@ func TestExtKindSearchableFieldsMatchRepresentation(t *testing.T) {
 // including deleted_at) is refused in search and orderBy with a 400 that names
 // the field and the parameter, before the query, bare, upper-case, and
 // table-qualified; every searchable field is accepted in both.
+// Verifies: SDLC-CONF-13.09
 func TestExtKindHiddenColumnsRefusedSearchableFieldsAccepted(t *testing.T) {
 	for _, k := range extsearch.Kinds() {
 		k := k
@@ -193,6 +194,7 @@ func TestExtKindHiddenColumnsRefusedSearchableFieldsAccepted(t *testing.T) {
 //
 // The terminal UI sorts and filters on the client and the control plane lists
 // over gRPC without search, so neither sends search or orderBy.
+// Verifies: STD-API-04.06
 func TestExtKindClientSearchInventory(t *testing.T) {
 	byPath := kindsByPath(t)
 	for _, path := range rbac.ExtKinds() {
@@ -222,6 +224,7 @@ func TestExtKindClientSearchInventory(t *testing.T) {
 
 // TestAgentRuntimeStatusMessage covers STD-API-04.01-04.04 for the column the
 // specification names: AgentRuntime.status_message.
+// Verifies: STD-API-04.01, STD-API-04.02, STD-API-04.03, STD-API-04.04
 func TestAgentRuntimeStatusMessage(t *testing.T) {
 	k := kindsByPath(t)["agent_runtimes"]
 	if k == nil {

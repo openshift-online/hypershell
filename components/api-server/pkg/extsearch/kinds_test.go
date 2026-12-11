@@ -274,6 +274,7 @@ func statusOf(t *testing.T, err *errors.ServiceError) int {
 // refused in search and orderBy, in any letter case, even when the Kind's
 // registration declares it searchable (PLAT-DATA-41). The refusal has the
 // STD-API-04 form, so it does not reveal that the column exists.
+// Verifies: PLAT-DATA-41.06
 func TestExtKindDisallowedFieldNeverSearchable(t *testing.T) {
 	type challengeModel struct {
 		api.Meta

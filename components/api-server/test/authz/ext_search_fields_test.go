@@ -51,6 +51,7 @@ func errorForm(t *testing.T, body, field string) map[string]interface{} {
 // including deleted_at) is refused in search and orderBy with a 400 that names
 // the field and the parameter and never reaches the database, and every
 // searchable field is accepted in both (STD-API-04).
+// Verifies: SDLC-CONF-13.09
 func TestExtKindsSearchFieldsConformance(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	env := newConformanceEnv(t, h, client)
@@ -96,6 +97,7 @@ func TestExtKindsSearchFieldsConformance(t *testing.T) {
 
 // TestAgentRuntimeSearchFields covers STD-API-04.01 through 04.04 on the column
 // that the specification names, AgentRuntime.status_message.
+// Verifies: STD-API-04.01, STD-API-04.02, STD-API-04.03, STD-API-04.04
 func TestAgentRuntimeSearchFields(t *testing.T) {
 	RegisterTestingT(t)
 	h, client := test.RegisterIntegration(t)
@@ -156,6 +158,7 @@ func TestAgentRuntimeSearchFields(t *testing.T) {
 
 // TestCITrustNestedFieldSearch is scenario STD-API-04.05: a column that the
 // representation returns as a nested field (subject.repository) is searchable.
+// Verifies: STD-API-04.05
 func TestCITrustNestedFieldSearch(t *testing.T) {
 	RegisterTestingT(t)
 	h, client := test.RegisterIntegration(t)
@@ -179,6 +182,7 @@ func TestCITrustNestedFieldSearch(t *testing.T) {
 // user's --order-by through, name being the common case; the web console
 // platform policies list sends orderBy=name asc; the web console BFF sends
 // search=subject = '<subject>' on workspace_memberships.
+// Verifies: STD-API-04.06
 func TestExtKindsClientSearchesAccepted(t *testing.T) {
 	h, client := test.RegisterIntegration(t)
 	env := newConformanceEnv(t, h, client)

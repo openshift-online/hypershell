@@ -1776,8 +1776,12 @@ observation report, a verification request (PLAT-DATA-43), or the expiry:
 `pull_request_number` and `pull_request_url` columns are not searchable fields.
 The representation returns them only while the state is not `Verified`, so a
 search or a sort on them could reveal a value that the representation does not
-return. `owners` and `challenge` are not searchable either, because the
-representation does not return the stored column value.
+return. `owners` is not searchable, because the representation returns only a
+parsed list and not the stored column value. `challenge` is never searchable, even
+for a caller who may read it (PLAT-DATA-41, "No search or sort by the challenge").
+`verification_state` is searchable on its stored value: until the expiry sweep
+stores `Expired`, a search for `Pending` can match a registration that the
+representation reports as `Expired` past `pending_expires_at`.
 
 **Import gating.** The `RepositoryReconciler` SHALL import nothing from a `Repository`
 whose `import_allowed` is `false`, and the API server SHALL refuse its import create
