@@ -19,6 +19,13 @@
 // trusting an upstream walker to visit every column identifier. Any operand shape
 // it cannot fully enumerate (an identifier hidden in an IN array, an unrecognized
 // node type) is rejected with a 400 rather than passed through to SQL.
+//
+// Extension Kinds (`/api/hypershell/ext/`) get a stricter rule (STD-API-04):
+// `search` and `orderBy` accept only the Kind's searchable fields, the columns
+// whose value the REST representation returns, declared with RegisterKind (see
+// kinds.go). Every other identifier, including a column that the representation
+// does not return, is refused with a 400, so search cannot be used as an oracle
+// for a hidden value. Core `/v1` Kinds keep the unknown-column check.
 package extsearch
 
 import (
@@ -45,6 +52,9 @@ var columnCache sync.Map // reflect.Type -> map[string]bool
 // overrides (for example ci_provider_id) and the embedded api.Meta columns (id,
 // created_at, updated_at, deleted_at) are all honored.
 //
+// This is the core `/v1` Kind rule (SDLC-CONF-13). An extension Kind uses the
+// stricter searchable-field rule of STD-API-04 instead (see Kind).
+//
 // An empty search is valid (returns nil). Qualified identifiers (table.column and
 // JSON `->` paths) are left to the shared join-resolution layer, which already
 // reports an unknown related resource as a 400; this function guards the bare
@@ -54,29 +64,38 @@ func ValidateSearchColumns(search string, model interface{}) *errors.ServiceErro
 	if search == "" {
 		return nil
 	}
+	cols, serr := columnSet(model)
+	if serr != nil {
+		return serr
+	}
+	return validateSearch(search, func(field string) bool {
+		// Only validate bare column references against this model's columns.
+		// Qualified identifiers (table.column) and JSON paths are handled by the
+		// upstream join resolution.
+		if strings.Contains(field, ".") || strings.Contains(field, "->") {
+			return true
+		}
+		return cols[strings.ToLower(field)]
+	})
+}
 
+// validateSearch parses a non-empty TSL search expression and calls accept for
+// every identifier in every operand position. It returns a clean 400 if the
+// expression is malformed, if it contains an operand shape that cannot be fully
+// enumerated, or if accept refuses any identifier. The 400 names the search
+// parameter and every refused identifier as the client wrote it, once each.
+func validateSearch(search string, accept func(field string) bool) *errors.ServiceError {
 	tree, err := tsl.ParseTSL(search)
 	if err != nil {
 		return errors.BadRequest("invalid search filter: %s", search)
 	}
 
-	cols, serr := columnSet(model)
-	if serr != nil {
-		return serr
-	}
-
 	var invalid []string
 	seen := map[string]bool{}
 	collect := func(field string) {
-		// Only validate bare column references against this model's columns.
-		// Qualified identifiers (table.column) and JSON paths are handled by the
-		// upstream join resolution.
-		if strings.Contains(field, ".") || strings.Contains(field, "->") {
-			return
-		}
-		col := strings.ToLower(field)
-		if !cols[col] && !seen[col] {
-			seen[col] = true
+		key := strings.ToLower(field)
+		if !accept(field) && !seen[key] {
+			seen[key] = true
 			invalid = append(invalid, field)
 		}
 	}
@@ -89,7 +108,7 @@ func ValidateSearchColumns(search string, model interface{}) *errors.ServiceErro
 		return errors.BadRequest("invalid search filter: %s", err.Error())
 	}
 	if len(invalid) > 0 {
-		return errors.BadRequest("unknown search column(s): %s", strings.Join(invalid, ", "))
+		return errors.BadRequest("unknown search field(s): %s", strings.Join(invalid, ", "))
 	}
 	return nil
 }

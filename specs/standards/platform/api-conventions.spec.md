@@ -13,8 +13,8 @@ size of the fleet unless the client asks for more pages. This spec defines how a
 API exposes a relationship that grows with the fleet, how its paginated
 sub-collections behave, how the server computes the summaries that a client
 shows, and which fields a client may search and sort an extension collection on.
-A search or a sort SHALL NOT reveal a value that the representation does not
-return. API designers apply these rules when they add or change a resource; the
+A search or a sort on an extension collection SHALL NOT reveal a value that the
+representation does not return. API designers apply these rules when they add or change a resource; the
 web console applies the matching client rules in UIS-PERF-02.
 
 ## Requirements
@@ -130,13 +130,16 @@ column. A new column becomes searchable only when the representation returns its
 value. The server SHALL apply this rule to:
 
 - every identifier in every operand position of the `search` filter;
-- a bare identifier (`name`), the column part of a qualified identifier
-  (`table.column`), and the column part before a JSON path (`column->key`). The
-  column part of a qualified identifier SHALL be a searchable field of the Kind
-  that owns the named table;
+- a bare identifier (`name`) and the column part of a qualified identifier
+  (`table.column`). The table part of a qualified identifier SHALL be the listed
+  Kind's own table name in lower case, and its column part SHALL be a searchable
+  field of that Kind. An identifier qualified by another table, or by the table
+  name in another case, is not searchable. Any other identifier form, such as a
+  quoted identifier, a JSON path, or a database-qualified name, is not
+  searchable;
 - the field of every `orderBy` term.
 
-The server SHALL compare identifiers case-insensitively, so `NAME` and `name`
+The server SHALL compare field names case-insensitively, so `NAME` and `name`
 name the same field and `STATUS_MESSAGE` is not searchable when `status_message`
 is not.
 
@@ -178,6 +181,8 @@ keeps the unknown-column check of SDLC-CONF-13.
 - AND the server SHALL NOT run a query
 - AND a qualified identifier whose column part is a searchable field of the named
   table's Kind, for example `agent_runtimes.name`, SHALL pass this check
+- AND an identifier qualified by another table, for example `gateways.name`,
+  SHALL be refused with the same `400` form
 
 #### Scenario: STD-API-04.04 -- orderBy accepts only searchable fields
 

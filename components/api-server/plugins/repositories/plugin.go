@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -69,6 +70,15 @@ func init() {
 	presenters.RegisterPath(&Repository{}, "repositories")
 	presenters.RegisterKind(Repository{}, "Repository")
 	presenters.RegisterKind(&Repository{}, "Repository")
+
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *Repository) interface{} { return PresentRepository(m) },
+		"id", "created_at", "updated_at", "name", "url", "provider",
+		"secret_source_id", "default_branch", "import_path", "status",
+	); err != nil {
+		slog.Error("Could not register Repository searchable fields; every search and orderBy field will be refused", "error", err)
+	}
 
 	db.RegisterMigration(migration())
 }

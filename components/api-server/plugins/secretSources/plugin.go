@@ -122,6 +122,15 @@ func init() {
 	presenters.RegisterKind(SecretSource{}, "SecretSource")
 	presenters.RegisterKind(&SecretSource{}, "SecretSource")
 
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *SecretSource) interface{} { return PresentSecretSource(m) },
+		"id", "created_at", "updated_at", "name", "agent_runtime_id", "purpose",
+		"backend", "path", "key_mappings", "repository_id",
+	); err != nil {
+		slog.Error("Could not register SecretSource searchable fields; every search and orderBy field will be refused", "error", err)
+	}
+
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositoryOwnership())
 }

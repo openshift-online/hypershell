@@ -181,6 +181,17 @@ func init() {
 	presenters.RegisterKind(PlatformGatewayPolicy{}, "PlatformGatewayPolicy")
 	presenters.RegisterKind(&PlatformGatewayPolicy{}, "PlatformGatewayPolicy")
 
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	// The stored status column is not searchable: the REST status is computed.
+	if err := extsearch.RegisterKind(func(m *PlatformGatewayPolicy) interface{} { return PresentPolicy(m, policyView{includeTarget: true}) },
+		"id", "created_at", "updated_at", "name", "description", "target",
+		"enforcement_mode", "user_message", "documentation_url", "cedar",
+		"built_in",
+	); err != nil {
+		slog.Error("Could not register PlatformGatewayPolicy searchable fields; every search and orderBy field will be refused", "error", err)
+	}
+
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationSeedCanary())
 	db.RegisterMigration(migrationSettingsDefaults())

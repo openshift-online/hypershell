@@ -1,6 +1,7 @@
 package providerBindings
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -69,6 +70,16 @@ func init() {
 	presenters.RegisterPath(&ProviderBinding{}, "provider_bindings")
 	presenters.RegisterKind(ProviderBinding{}, "ProviderBinding")
 	presenters.RegisterKind(&ProviderBinding{}, "ProviderBinding")
+
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *ProviderBinding) interface{} { return PresentProviderBinding(m) },
+		"id", "created_at", "updated_at", "name", "workspace_id",
+		"provider_spec_id", "secret_source_id", "refresh_strategy",
+		"repository_id", "status",
+	); err != nil {
+		slog.Error("Could not register ProviderBinding searchable fields; every search and orderBy field will be refused", "error", err)
+	}
 
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositoryOwnership())

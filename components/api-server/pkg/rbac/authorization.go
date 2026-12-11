@@ -462,6 +462,14 @@ func ExtKinds() []string {
 	return kinds
 }
 
+// IsExtKind reports whether kind is a registered Extension API kind plural
+// name (an extKinds allow-list key). The shared list search path uses it to
+// fail closed on an ext Kind that has no searchable-field registration
+// (STD-API-04).
+func IsExtKind(kind string) bool {
+	return extKinds[kind]
+}
+
 // extRequestSurface reports whether the request path targets the Extension
 // API (/api/hypershell/ext/...), whose kinds follow the ext authorization
 // rules instead of the /v1 resource rules.
