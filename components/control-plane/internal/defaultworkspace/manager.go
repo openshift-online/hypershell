@@ -221,6 +221,13 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	if err := validateAdminSpec(spec); err != nil {
 		return nil, err
 	}
+	// Fast path: an existing admin whose credential matches the live client
+	// needs no write, so it takes no lock. Calls of the access facade then
+	// never wait for another call that holds the gateway's lock while it calls
+	// Keycloak (GTW-ACC-18). Only a create or a repair takes the lock.
+	if admin, ok, err := m.existingAdmin(ctx, spec); err != nil || ok {
+		return admin, err
+	}
 	lock, _ := m.locks.LoadOrStore(spec.GatewayID, &sync.Mutex{})
 	mutex := lock.(*sync.Mutex)
 	mutex.Lock()
@@ -272,6 +279,25 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	}
 	m.recordAdminEvent(ctx, spec.GatewayNamespace, spec.GatewayID, "BootstrapAdminCreated", corev1.EventTypeNormal, "HyperShell created the gateway bootstrap admin")
 	return admin, nil
+}
+
+// existingAdmin returns the stored admin when its credential matches the live
+// Keycloak client. ok is false when the admin must be created or repaired.
+func (m *Manager) existingAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAdmin, bool, error) {
+	admin, err := m.readAdmin(ctx, spec.GatewayNamespace)
+	if err != nil || admin == nil {
+		return nil, false, err
+	}
+	liveClient, err := m.provider.GetManagedClient(
+		ctx, BootstrapAdminClientIDPrefix+spec.GatewayID, spec.GatewayID, BootstrapAdminServiceAccountID,
+	)
+	if err != nil {
+		return nil, false, fmt.Errorf("check existing gateway bootstrap admin: %w", err)
+	}
+	if liveClient == nil || admin.ClientID != liveClient.ClientID || admin.ClientUUID != liveClient.UUID {
+		return nil, false, nil
+	}
+	return admin, true, nil
 }
 
 func (m *Manager) recordAdminEvent(ctx context.Context, namespace, gatewayID, reason, eventType, message string) {

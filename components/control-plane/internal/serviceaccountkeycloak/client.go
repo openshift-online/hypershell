@@ -86,6 +86,8 @@ type Client struct {
 	clientSecret string
 	httpClient   *http.Client
 
+	// mu guards the administrator token. A refresh holds it for at most
+	// adminTokenRefreshTimeout (GTW-ACC-18).
 	mu          sync.Mutex
 	token       string
 	tokenExpiry time.Time
@@ -1262,39 +1264,49 @@ func equalStrings(left, right []string) bool {
 	return true
 }
 
-func (c *Client) ensureAdminToken(ctx context.Context) error {
+// adminTokenRefreshTimeout bounds a refresh of the administrator token. Other
+// calls wait for a refresh, so it must not use up the dependency deadline of
+// an access facade call (GTW-ACC-18). A var so tests can shorten it.
+var adminTokenRefreshTimeout = 5 * time.Second
+
+// ensureAdminToken returns a valid administrator token and refreshes it when
+// it expired. The refresh ends after adminTokenRefreshTimeout or at the
+// caller's deadline, whichever comes first.
+func (c *Client) ensureAdminToken(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.token != "" && time.Now().Before(c.tokenExpiry) {
-		return nil
+		return c.token, nil
 	}
+	refreshCtx, cancel := context.WithTimeout(ctx, adminTokenRefreshTimeout)
+	defer cancel()
 	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {c.clientID}, "client_secret": {c.clientSecret}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.issuer()+"/protocol/openid-connect/token", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(refreshCtx, http.MethodPost, c.issuer()+"/protocol/openid-connect/token", strings.NewReader(form.Encode()))
 	if err != nil {
-		return errors.New("build Keycloak administrator authentication request")
+		return "", errors.New("build Keycloak administrator authentication request")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return errors.New("authenticate Keycloak administrator")
+		return "", errors.New("authenticate Keycloak administrator")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return statusError("authenticate Keycloak administrator", resp.StatusCode)
+		return "", statusError("authenticate Keycloak administrator", resp.StatusCode)
 	}
 	var token struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int    `json:"expires_in"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&token); err != nil || token.AccessToken == "" {
-		return errors.New("parse Keycloak administrator authentication response")
+		return "", errors.New("parse Keycloak administrator authentication response")
 	}
 	if token.ExpiresIn <= 0 {
 		token.ExpiresIn = 300
 	}
 	c.token = token.AccessToken
 	c.tokenExpiry = time.Now().Add(time.Duration(float64(token.ExpiresIn)*0.8) * time.Second)
-	return nil
+	return c.token, nil
 }
 
 func (c *Client) admin(ctx context.Context, method, path string, body []byte) ([]byte, int, error) {
@@ -1303,7 +1315,8 @@ func (c *Client) admin(ctx context.Context, method, path string, body []byte) ([
 }
 
 func (c *Client) adminRaw(ctx context.Context, method, path string, body []byte) ([]byte, int, http.Header, error) {
-	if err := c.ensureAdminToken(ctx); err != nil {
+	adminToken, err := c.ensureAdminToken(ctx)
+	if err != nil {
 		return nil, 0, nil, err
 	}
 	if method != http.MethodGet {
@@ -1317,7 +1330,7 @@ func (c *Client) adminRaw(ctx context.Context, method, path string, body []byte)
 	if err != nil {
 		return nil, 0, nil, errors.New("build Keycloak administrator request")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+adminToken)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
