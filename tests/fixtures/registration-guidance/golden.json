@@ -1,0 +1,897 @@
+{
+  "description": "Shared golden cases of PLAT-DATA-45 (Registration Guidance). Each case holds a REST representation of a Repository, the username of the signed-in user (empty when unknown), and the expected guidance. kind is one of verified, closed, disabled, repository_problem, hidden, not_read_yet, change_file, add_file. For change_file and add_file every text field is set; the clients choose which ones to show by kind and reason. For every other kind they are null. Do not regenerate these values from a client builder: they are the contract that the hsctl, web console, and API server tests check.",
+  "cases": [
+    {
+      "name": "add-file-one-owner-from-registrant",
+      "covers": [
+        "PLAT-DATA-45.01",
+        "one owner",
+        "owners from registrant",
+        "Guidance kind step 8 (AwaitingProof)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "AwaitingProof",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "add_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22user-a%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "change-file-two-owners-branch-with-slash",
+      "covers": [
+        "PLAT-DATA-45.02",
+        "two owners",
+        "owners from owners",
+        "default branch with /",
+        "Guidance kind step 7"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "release/2.x",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [
+          "maint-1",
+          "maint-2"
+        ],
+        "verification_state": "Unverified",
+        "verification_reason": "RegistrationEntryMismatch",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "maint-1",
+      "expected": {
+        "kind": "change_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"maint-1\", \"maint-2\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"maint-1\", \"maint-2\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/release/2.x?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22maint-1%22%2C%20%22maint-2%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "add-file-owner-from-signed-in-user",
+      "covers": [
+        "owners from the signed-in user",
+        "Guidance kind step 8 (RegistrationFileMissing)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "RegistrationFileMissing",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "legacy-user",
+      "expected": {
+        "kind": "add_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"legacy-user\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"legacy-user\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22legacy-user%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "add-file-owner-with-escaped-characters",
+      "covers": [
+        "owner with \", \\ and a non-ASCII character",
+        "control character escape"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "",
+        "owners": [
+          "josé\"q\\uote",
+          "tab\there"
+        ],
+        "verification_state": "Pending",
+        "verification_reason": "RegistrationFileMissing",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "x",
+      "expected": {
+        "kind": "add_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"josé\\\"q\\\\uote\", \"tab\\u0009here\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"josé\\\"q\\\\uote\", \"tab\\u0009here\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22jos%C3%A9%5C%22q%5C%5Cuote%22%2C%20%22tab%5Cu0009here%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "add-file-numeric-owner",
+      "covers": [
+        "owner 123"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "123",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "AwaitingProof",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "123",
+      "expected": {
+        "kind": "add_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"123\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"123\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22123%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "verified",
+      "covers": [
+        "Guidance kind step 1"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [
+          "user-a"
+        ],
+        "verification_state": "Verified",
+        "verification_reason": "Verified",
+        "verification_mode": "enforce",
+        "enforce_would_block": [],
+        "pull_request": null,
+        "verified_commit_sha": "0123456789abcdef0123456789abcdef01234567",
+        "verified_at": "2026-12-11T06:00:00Z",
+        "pending_expires_at": null,
+        "import_source": "verified_commit",
+        "import_allowed": true,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "verified",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "closed-superseded",
+      "covers": [
+        "Guidance kind step 2"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Superseded",
+        "verification_reason": "RepositoryAlreadyVerified",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "closed",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "closed-expired",
+      "covers": [
+        "Guidance kind step 2"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Expired",
+        "verification_reason": "PendingExpired",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "closed",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "disabled",
+      "covers": [
+        "Guidance kind step 3"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "AwaitingProof",
+        "verification_mode": "observe",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "disabled",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "repository-problem-not-public",
+      "covers": [
+        "PLAT-DATA-45.04",
+        "Guidance kind step 4"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "RepositoryNotPublic",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "repository_problem",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "repository-problem-owner-changed",
+      "covers": [
+        "PLAT-DATA-45.04",
+        "Guidance kind step 4"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Unverified",
+        "verification_reason": "RepositoryOwnerChanged",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "repository_problem",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "repository-problem-url-not-canonical-unread",
+      "covers": [
+        "Guidance kind step 4 (RepositoryUrlNotCanonical without forge identity)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "",
+        "forge_owner_id": "",
+        "forge_full_name": "",
+        "forge_default_branch": "",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "RepositoryUrlNotCanonical",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "repository_problem",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "url-not-canonical-with-identity-adds-file",
+      "covers": [
+        "RepositoryUrlNotCanonical with forge identity falls through to step 8"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app-renamed",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "RepositoryUrlNotCanonical",
+        "verification_mode": "observe",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "add_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app-renamed/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22user-a%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app-renamed/edit/main/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "hidden-no-challenge",
+      "covers": [
+        "PLAT-DATA-45.03",
+        "Guidance kind step 5"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "AwaitingProof",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-b",
+      "expected": {
+        "kind": "hidden",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "hidden-no-username",
+      "covers": [
+        "Guidance kind step 5 (entry needs the signed-in username and there is none)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "AwaitingProof",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "",
+      "expected": {
+        "kind": "hidden",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "not-read-yet",
+      "covers": [
+        "PLAT-DATA-45.08",
+        "Guidance kind step 6"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "",
+        "forge_owner_id": "",
+        "forge_full_name": "",
+        "forge_default_branch": "",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "AwaitingProof",
+        "verification_mode": "observe",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "not_read_yet",
+        "file_content": null,
+        "entry": null,
+        "commit_message": null,
+        "new_file_link": null,
+        "edit_link": null
+      }
+    },
+    {
+      "name": "change-file-invalid-file",
+      "covers": [
+        "Guidance kind step 7 (InvalidRegistrationFile)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Unverified",
+        "verification_reason": "InvalidRegistrationFile",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "change_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22user-a%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "change-file-no-valid-owner",
+      "covers": [
+        "Guidance kind step 7 (NoValidOwner)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "NoValidOwner",
+        "verification_mode": "observe",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": null,
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "change_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22user-a%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+      }
+    },
+    {
+      "name": "add-file-unknown-reason",
+      "covers": [
+        "Guidance kind step 8 (unknown reason)"
+      ],
+      "repository": {
+        "id": "r1",
+        "kind": "Repository",
+        "href": "/api/hypershell/ext/repositories/r1",
+        "name": "app",
+        "url": "https://github.com/acme/app",
+        "provider": "github",
+        "instance_url": "https://api.hyp0.infra.hypershell.app",
+        "forge_repository_id": "123456789",
+        "forge_owner_id": "42",
+        "forge_full_name": "acme/app",
+        "forge_default_branch": "main",
+        "challenge_id": "hsreg-r1",
+        "challenge": "hsrc_abc",
+        "registrant": "user-a",
+        "owners": [],
+        "verification_state": "Pending",
+        "verification_reason": "SomethingNew",
+        "verification_mode": "enforce",
+        "enforce_would_block": [
+          "repository_not_verified"
+        ],
+        "pull_request": null,
+        "verified_commit_sha": "",
+        "verified_at": null,
+        "pending_expires_at": "2026-12-25T06:00:00Z",
+        "import_source": "none",
+        "import_allowed": false,
+        "verification_requested_at": null,
+        "status": ""
+      },
+      "username": "user-a",
+      "expected": {
+        "kind": "add_file",
+        "file_content": "apiVersion: hypershell.redhat.io/v1\nkind: RepositoryRegistration\nspec:\n  registrations:\n    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "entry": "    - instance: \"https://api.hyp0.infra.hypershell.app\"\n      repository_id: 123456789\n      challenge: \"hsrc_abc\"\n      owners: [\"user-a\"]\n",
+        "commit_message": "Register with HyperShell instance https://api.hyp0.infra.hypershell.app (hsreg-r1)",
+        "new_file_link": "https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22user-a%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29",
+        "edit_link": "https://github.com/acme/app/edit/main/.hypershell/registration.yaml"
+      }
+    }
+  ]
+}
