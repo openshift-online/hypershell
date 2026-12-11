@@ -33,11 +33,3 @@ patches:
                 env:
                   - name: KC_HOSTNAME
                     value: "https://keycloak.hypershell.localhost"
-                  # The base features plus Keycloak federated client
-                  # authentication with Kubernetes service-account tokens, so
-                  # the imported PlatformServiceAccount client test
-                  # (make kind-psa-identity-it, PLAT-PSA-29.02/29.03) runs
-                  # against this Keycloak. Keep the base list in sync
-                  # (deploy/base/keycloak/keycloak.yaml).
-                  - name: KC_FEATURES
-                    value: "token-exchange,admin-fine-grained-authz:v1,client-auth-federated,kubernetes-service-accounts"

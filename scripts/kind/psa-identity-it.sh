@@ -18,8 +18,8 @@
 #   - the realm's "kubernetes" identity provider, which trusts the Kind
 #     service-account issuer. Keycloak reads the issuer's keys with its own
 #     in-cluster ServiceAccount, as for the prober (OBS-PRB-06).
-# Kind's Keycloak enables the federated client authentication features
-# (deploy/kind/keycloak/kustomization.yaml).
+# Keycloak 26.7 enables the federated client authentication features by
+# default (client-auth-federated, kubernetes-service-accounts).
 #
 #   make kind-psa-identity-it
 #
@@ -52,7 +52,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for tool in curl jq go; do
+for tool in curl jq go kind; do
   if ! command -v "${tool}" >/dev/null 2>&1; then
     error "${tool} is required"
     exit 1
@@ -63,7 +63,7 @@ header "Preparing the PlatformServiceAccount identity namespace ${PSA_IT_NAMESPA
 kube create namespace "${PSA_IT_NAMESPACE}" --dry-run=client -o yaml | kube apply -f -
 # A kubeconfig of only the Kind context: the test talks to the API server as the
 # cluster administrator to create ServiceAccounts and request their tokens.
-kube config view --minify --flatten --raw >"${TMP_DIR}/kubeconfig"
+kind get kubeconfig --name "${KIND_CLUSTER_NAME}" >"${TMP_DIR}/kubeconfig"
 chmod 600 "${TMP_DIR}/kubeconfig"
 SA_ISSUER="$(kube get --raw /.well-known/openid-configuration | jq -r '.issuer // empty')"
 if [[ -z "${SA_ISSUER}" ]]; then
@@ -138,7 +138,7 @@ case "${status}" in
   404)
     status="$(kc_admin POST "/identity-provider/instances" "${idp}")"
     if [[ "${status}" != "201" ]]; then
-      error "creating the identity provider returned HTTP ${status}; does Keycloak enable the client-auth-federated and kubernetes-service-accounts features?"
+      error "creating the identity provider returned HTTP ${status}; are the client-auth-federated and kubernetes-service-accounts features disabled?"
       cat "${TMP_DIR}/response.json" >&2 || true
       exit 1
     fi

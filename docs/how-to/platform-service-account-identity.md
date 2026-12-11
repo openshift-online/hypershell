@@ -320,10 +320,10 @@ control plane reads it before it creates or converges a client, and reports
 
 - **Federated client authentication.** Keycloak must accept client assertions
   that the `kubernetes` identity provider validates (the `federated-jwt` client
-  authenticator), as for the prober. On a Keycloak where these features are
-  still preview features, enable `client-auth-federated` and
-  `kubernetes-service-accounts`. The Kind Keycloak enables them in
-  `deploy/kind/keycloak/kustomization.yaml`.
+  authenticator), as for the prober. This needs the Keycloak features
+  `client-auth-federated` and `kubernetes-service-accounts`. Both are on by
+  default in the Keycloak 26.7 image of this repository; do not disable them
+  with `KC_FEATURES_DISABLED`.
 - **Control-plane administrator client.** The Keycloak client of the control
   plane (`hypershell-provisioner` in the Secret `hypershell-keycloak-admin`)
   needs the `realm-management` role `view-identity-providers`, in addition to
