@@ -70,11 +70,15 @@ func WriteServiceAccountInstructions(w io.Writer, gatewayID string) {
 
 const pending = "<PENDING>"
 
+// The sandbox create step below deliberately sets no CPU or memory
+// resources, so the gateway applies the platform's fleet default resources
+// (PLAT-PGP-08). Those defaults are checked against every enforced platform
+// policy (PLAT-PGP-04), while a hardcoded value could be refused by one.
 // Keep in sync with:
 //
-//	packages/gateway-management-ui/src/gateways/gateway-connections.ts (sandboxResourceDefaults)
+//	packages/gateway-management-ui/src/gateways/gateway-connections.ts
+//		(buildSandboxCreateCommand)
 //	specs/web-console/architecture.spec.md § Create a sandbox
-const sandboxDriverConfig = `{"kubernetes":{"containers":{"agent":{"resources":{"requests":{"cpu":"100m","memory":"512Mi"},"limits":{"cpu":"500m","memory":"512Mi"}}}}}}`
 
 // WriteInstructions writes the openshell commands that connect to the gateway
 // described by body, a Gateway resource as returned by the API server.
@@ -176,11 +180,12 @@ func buildConnectionScript(name, endpoint string, oidc oidcConfig) string {
 		"openshell inference set --provider " + providerName + " --model " + model,
 		"",
 		"# 5. Create a sandbox",
-		"DRIVER_CONFIG='" + sandboxDriverConfig + "'",
+		"#",
+		"# CPU and memory are left unset so the gateway applies the platform's",
+		"# default sandbox resources. Add --cpu and --memory only to ask for more.",
 		"",
 		"openshell sandbox create \\",
 		"  --name " + sandboxName + " \\",
-		`  --driver-config-json "$DRIVER_CONFIG" \`,
 		"  --env=ANTHROPIC_BASE_URL=https://inference.local \\",
 		"  --env=ANTHROPIC_API_KEY=unused \\",
 		"  --no-auto-providers \\",
