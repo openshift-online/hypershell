@@ -49,6 +49,8 @@ func ServiceFrom(s *environments.Services) Service {
 }
 
 func init() {
+	db.RegisterMigration(defaultWorkspaceMigration())
+
 	registry.RegisterService("GatewayAccess", func(env interface{}) interface{} {
 		return NewServiceLocator(env.(*environments.Env))
 	})

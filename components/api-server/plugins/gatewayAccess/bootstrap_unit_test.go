@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api"
@@ -18,9 +20,11 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	trexerrors "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/logger"
 )
 
-func TestGrantBootstrapsDefaultWorkspaceOnlyForUserTier(t *testing.T) {
+// Verifies: GTW-ACC-19.01
+func TestGrantRecordsPendingDefaultWorkspaceOnlyForUserTier(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		role string
@@ -38,8 +42,22 @@ func TestGrantBootstrapsDefaultWorkspaceOnlyForUserTier(t *testing.T) {
 			if problem != nil {
 				t.Fatalf("Grant() problem = %#v", problem)
 			}
-			if called := deps.bootstrap.input != (defaultWorkspaceBootstrap.Input{}); called != test.want {
-				t.Fatalf("bootstrap called = %v, want %v; input = %#v", called, test.want, deps.bootstrap.input)
+			if deps.bootstrap.calls != 0 {
+				t.Fatalf("the grant called AddMember %d times; it must answer without it", deps.bootstrap.calls)
+			}
+			membership, tracked := deps.dao.memberships["gateway-id:target"]
+			if tracked != test.want {
+				t.Fatalf("membership tracked = %v, want %v", tracked, test.want)
+			}
+			if test.want {
+				if membership.status != DefaultWorkspacePending {
+					t.Fatalf("membership status = %q, want pending", membership.status)
+				}
+				if item.DefaultWorkspace == nil || item.DefaultWorkspace.Status != DefaultWorkspacePending {
+					t.Fatalf("grant default_workspace = %#v, want pending", item.DefaultWorkspace)
+				}
+			} else if item.DefaultWorkspace != nil {
+				t.Fatalf("grant default_workspace = %#v, want none", item.DefaultWorkspace)
 			}
 			if item.Role != test.role {
 				t.Fatalf("grant role = %q, want %q", item.Role, test.role)
@@ -48,42 +66,44 @@ func TestGrantBootstrapsDefaultWorkspaceOnlyForUserTier(t *testing.T) {
 	}
 }
 
-func TestGrantDoesNotWriteBindingWhenDefaultWorkspaceBootstrapFails(t *testing.T) {
-	deps := newBootstrapTestDeps()
-	deps.bootstrap.problem = &defaultWorkspaceBootstrap.APIError{
-		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "failed",
-	}
-	_, problem := deps.service.Grant(context.Background(), "gateway-id", "owner", GrantInput{
-		Username: "target", Role: TierUser,
-	})
-	if problem == nil || problem.Status != http.StatusServiceUnavailable || problem.Code != "default_workspace_bootstrap_failed" {
-		t.Fatalf("Grant() problem = %#v", problem)
-	}
-	if deps.bindings.currentRole("target", "gateway-id") != "" {
-		t.Fatal("binding was written after bootstrap failure")
-	}
-}
-
-func TestGrantCanSkipDefaultWorkspaceBootstrap(t *testing.T) {
+// Verifies: GTW-ACC-19.01, GTW-BOOT-10
+func TestGrantWritesBindingWhenTheGatewayWouldRefuseAddMember(t *testing.T) {
 	deps := newBootstrapTestDeps()
 	deps.dao.roleName = roles.RoleGatewayViewer
 	deps.bootstrap.problem = &defaultWorkspaceBootstrap.APIError{
 		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "failed",
 	}
 	item, problem := deps.service.Grant(context.Background(), "gateway-id", "owner", GrantInput{
+		Username: "target", Role: TierUser,
+	})
+	if problem != nil {
+		t.Fatalf("Grant() problem = %#v, want success", problem)
+	}
+	if deps.bindings.currentRole("target", "gateway-id") != roles.RoleGatewayViewer {
+		t.Fatal("binding was not written")
+	}
+	if item.DefaultWorkspace == nil || item.DefaultWorkspace.Status != DefaultWorkspacePending {
+		t.Fatalf("grant default_workspace = %#v, want pending", item.DefaultWorkspace)
+	}
+}
+
+func TestGrantCanSkipDefaultWorkspaceBootstrap(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.dao.roleName = roles.RoleGatewayViewer
+	item, problem := deps.service.Grant(context.Background(), "gateway-id", "owner", GrantInput{
 		Username: "target", Role: TierUser, SkipDefaultWorkspaceBootstrap: true,
 	})
 	if problem != nil {
 		t.Fatalf("Grant() problem = %#v", problem)
 	}
-	if deps.bootstrap.input != (defaultWorkspaceBootstrap.Input{}) {
-		t.Fatalf("bootstrap input = %#v, want no call", deps.bootstrap.input)
+	if len(deps.dao.memberships) != 0 {
+		t.Fatalf("memberships = %#v, want none tracked", deps.dao.memberships)
 	}
 	if deps.bindings.currentRole("target", "gateway-id") != roles.RoleGatewayViewer {
 		t.Fatal("binding was not written when bootstrap was skipped")
 	}
-	if item.Role != TierUser {
-		t.Fatalf("grant role = %q, want %q", item.Role, TierUser)
+	if item.Role != TierUser || item.DefaultWorkspace != nil {
+		t.Fatalf("grant = %#v, want user tier without default_workspace", item)
 	}
 }
 
@@ -242,24 +262,156 @@ func TestListFiltersByWorkspaceAndKeepsAdminScope(t *testing.T) {
 	}
 }
 
-func TestChangeRoleToUserBootstrapsDefaultWorkspace(t *testing.T) {
+// Verifies: GTW-ACC-19.02
+func TestChangeRoleToUserRecordsPendingDefaultWorkspace(t *testing.T) {
 	deps := newBootstrapTestDeps()
 	deps.dao.roleName = roles.RoleGatewayViewer
 	deps.bindings.setRole("target", "gateway-id", roles.RoleGatewayAdmin)
-	if _, problem := deps.service.ChangeRole(context.Background(), "gateway-id", "owner", "target", TierUser); problem != nil {
+	item, problem := deps.service.ChangeRole(context.Background(), "gateway-id", "owner", "target", TierUser)
+	if problem != nil {
 		t.Fatalf("ChangeRole() problem = %#v", problem)
+	}
+	if deps.bootstrap.calls != 0 {
+		t.Fatalf("the role change called AddMember %d times; it must answer without it", deps.bootstrap.calls)
+	}
+	if item.DefaultWorkspace == nil || item.DefaultWorkspace.Status != DefaultWorkspacePending {
+		t.Fatalf("role change default_workspace = %#v, want pending", item.DefaultWorkspace)
+	}
+	if _, err := deps.service.(*service).reconcileDefaultWorkspaces(context.Background()); err != nil {
+		t.Fatalf("reconcileDefaultWorkspaces() error = %v", err)
 	}
 	if deps.bootstrap.input != expectedBootstrapInput("gateway-id") {
 		t.Fatalf("bootstrap input = %#v", deps.bootstrap.input)
 	}
+	if got := deps.dao.memberships["gateway-id:target"].status; got != DefaultWorkspaceReady {
+		t.Fatalf("membership status = %q, want ready", got)
+	}
 }
 
-func TestGrantSkipsDefaultWorkspaceBootstrapForLegacyGateway(t *testing.T) {
+// Verifies: GTW-ACC-19.05
+func TestChangeRoleAwayFromUserStopsTrackingDefaultWorkspace(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.bindings.setRole("target", "gateway-id", roles.RoleGatewayViewer)
+	deps.dao.memberships["gateway-id:target"] = &fakeMembership{status: DefaultWorkspaceFailed}
+	deps.dao.roleName = roles.RoleGatewayAdmin
+	if _, problem := deps.service.ChangeRole(context.Background(), "gateway-id", "owner", "target", TierAdmin); problem != nil {
+		t.Fatalf("ChangeRole() problem = %#v", problem)
+	}
+	if _, tracked := deps.dao.memberships["gateway-id:target"]; tracked {
+		t.Fatal("membership is still tracked after the change to admin")
+	}
+}
+
+// Verifies: GTW-ACC-19.05, GTW-BOOT-05.02
+func TestRevokeStopsTrackingDefaultWorkspace(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.bindings.setRole("target", "gateway-id", roles.RoleGatewayViewer)
+	deps.dao.memberships["gateway-id:target"] = &fakeMembership{status: DefaultWorkspacePending, due: true}
+	if problem := deps.service.Revoke(context.Background(), "gateway-id", "owner", "target"); problem != nil {
+		t.Fatalf("Revoke() problem = %#v", problem)
+	}
+	if _, tracked := deps.dao.memberships["gateway-id:target"]; tracked {
+		t.Fatal("membership is still tracked after revoke")
+	}
+	if deps.bootstrap.calls != 0 {
+		t.Fatal("revoke called the control plane")
+	}
+}
+
+// Verifies: GTW-ACC-19.03
+func TestDefaultWorkspaceWorkerAddsMemberAndMarksReady(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.bindings.setRole("target", "gateway-id", roles.RoleGatewayViewer)
+	deps.dao.memberships["gateway-id:target"] = &fakeMembership{status: DefaultWorkspacePending, due: true, correlationID: "op-1"}
+
+	claimed, err := deps.service.(*service).reconcileDefaultWorkspaces(context.Background())
+	if err != nil || claimed != 1 {
+		t.Fatalf("reconcileDefaultWorkspaces() = %d, %v; want 1 claimed", claimed, err)
+	}
+	if deps.bootstrap.input != expectedBootstrapInput("gateway-id") {
+		t.Fatalf("bootstrap input = %#v", deps.bootstrap.input)
+	}
+	if deps.bootstrap.correlationID != "op-1" {
+		t.Fatalf("attempt correlation ID = %q, want the originating request's op-1", deps.bootstrap.correlationID)
+	}
+	membership := deps.dao.memberships["gateway-id:target"]
+	if membership.status != DefaultWorkspaceReady || membership.attempts != 1 {
+		t.Fatalf("membership = %#v, want ready after one attempt", membership)
+	}
+	if claimed, _ := deps.service.(*service).reconcileDefaultWorkspaces(context.Background()); claimed != 0 {
+		t.Fatalf("a ready membership was claimed again: %d", claimed)
+	}
+}
+
+// Verifies: GTW-ACC-19.04
+func TestDefaultWorkspaceWorkerRecordsFailureAndRetries(t *testing.T) {
 	deps := newBootstrapTestDeps()
 	deps.dao.roleName = roles.RoleGatewayViewer
+	deps.bindings.setRole("target", "gateway-id", roles.RoleGatewayViewer)
+	deps.dao.memberships["gateway-id:target"] = &fakeMembership{status: DefaultWorkspacePending, due: true}
 	deps.bootstrap.problem = &defaultWorkspaceBootstrap.APIError{
-		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "failed",
+		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "The gateway is unavailable",
 	}
+	worker := deps.service.(*service)
+
+	if _, err := worker.reconcileDefaultWorkspaces(context.Background()); err != nil {
+		t.Fatalf("reconcileDefaultWorkspaces() error = %v", err)
+	}
+	membership := deps.dao.memberships["gateway-id:target"]
+	if membership.status != DefaultWorkspaceFailed || membership.reason != "default_workspace_bootstrap_failed" ||
+		membership.message != "The gateway is unavailable" || membership.attempts != 1 {
+		t.Fatalf("membership = %#v, want failed with the reason after one attempt", membership)
+	}
+	if membership.retryAfter != defaultWorkspaceFirstRetry {
+		t.Fatalf("retry after = %s, want %s", membership.retryAfter, defaultWorkspaceFirstRetry)
+	}
+	item, _ := deps.service.(*service).grantItem(context.Background(), "gateway-id", "target", accessViewer{})
+	if item.DefaultWorkspace == nil || item.DefaultWorkspace.Status != DefaultWorkspaceFailed ||
+		item.DefaultWorkspace.Reason != "default_workspace_bootstrap_failed" {
+		t.Fatalf("item default_workspace = %#v, want failed with reason", item.DefaultWorkspace)
+	}
+
+	// The retry comes due; the gateway is up again.
+	membership.due = true
+	deps.bootstrap.problem = nil
+	if _, err := worker.reconcileDefaultWorkspaces(context.Background()); err != nil {
+		t.Fatalf("reconcileDefaultWorkspaces() error = %v", err)
+	}
+	if membership.status != DefaultWorkspaceReady || membership.attempts != 2 || membership.reason != "" {
+		t.Fatalf("membership = %#v, want ready after the retry", membership)
+	}
+}
+
+// Verifies: GTW-ACC-19.05
+func TestDefaultWorkspaceWorkerDropsMembershipOfGrantThatLeftUserTier(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.bindings.setRole("target", "gateway-id", roles.RoleGatewayAdmin)
+	deps.dao.memberships["gateway-id:target"] = &fakeMembership{status: DefaultWorkspacePending, due: true}
+	if _, err := deps.service.(*service).reconcileDefaultWorkspaces(context.Background()); err != nil {
+		t.Fatalf("reconcileDefaultWorkspaces() error = %v", err)
+	}
+	if deps.bootstrap.calls != 0 {
+		t.Fatal("AddMember ran for a grant that is no longer at the user tier")
+	}
+	if _, tracked := deps.dao.memberships["gateway-id:target"]; tracked {
+		t.Fatal("membership is still tracked")
+	}
+}
+
+// Verifies: GTW-ACC-19.04
+func TestDefaultWorkspaceRetryBackoff(t *testing.T) {
+	for attempts, want := range map[int]time.Duration{
+		1: 2 * time.Second, 2: 4 * time.Second, 3: 8 * time.Second, 8: 256 * time.Second, 9: 5 * time.Minute, 40: 5 * time.Minute,
+	} {
+		if got := defaultWorkspaceRetryAfter(attempts); got != want {
+			t.Errorf("defaultWorkspaceRetryAfter(%d) = %s, want %s", attempts, got, want)
+		}
+	}
+}
+
+func TestGrantDoesNotTrackDefaultWorkspaceForLegacyGateway(t *testing.T) {
+	deps := newBootstrapTestDeps()
+	deps.dao.roleName = roles.RoleGatewayViewer
 	service := deps.service.(*service)
 	service.gateways = unmarkedGatewayLookup{}
 
@@ -269,8 +421,8 @@ func TestGrantSkipsDefaultWorkspaceBootstrapForLegacyGateway(t *testing.T) {
 	if problem != nil {
 		t.Fatalf("Grant() problem = %#v", problem)
 	}
-	if deps.bootstrap.input != (defaultWorkspaceBootstrap.Input{}) {
-		t.Fatalf("bootstrap input = %#v, want no call", deps.bootstrap.input)
+	if len(deps.dao.memberships) != 0 || item.DefaultWorkspace != nil {
+		t.Fatalf("memberships = %#v, item = %#v; want none tracked", deps.dao.memberships, item)
 	}
 	if deps.bindings.currentRole("target", "gateway-id") != roles.RoleGatewayViewer || item.Role != TierUser {
 		t.Fatalf("grant did not succeed for legacy gateway: item = %#v", item)
@@ -288,6 +440,9 @@ func TestGrantMapsMissingGatewayToNotFound(t *testing.T) {
 	if problem == nil || problem.Status != http.StatusNotFound {
 		t.Fatalf("Grant() problem = %#v, want not found", problem)
 	}
+	if deps.bindings.currentRole("target", "gateway-id") != "" {
+		t.Fatal("binding was written for a missing gateway")
+	}
 }
 
 type bootstrapTestDeps struct {
@@ -299,7 +454,7 @@ type bootstrapTestDeps struct {
 }
 
 func newBootstrapTestDeps() *bootstrapTestDeps {
-	dao := &fakeAccessDao{}
+	dao := &fakeAccessDao{memberships: map[string]*fakeMembership{}}
 	bindings := &fakeBindingService{byUserGateway: map[string]string{
 		"owner:gateway-id": roles.RoleGatewayOwner,
 	}}
@@ -329,6 +484,10 @@ type fakeAccessDao struct {
 	// listViewer and getViewer record the viewer the service passed in.
 	listViewer accessViewer
 	getViewer  accessViewer
+	// memberships holds the tracked default-workspace memberships by
+	// "gateway:user". mu guards it: a worker pass attempts claims in parallel.
+	mu          sync.Mutex
+	memberships map[string]*fakeMembership
 }
 
 func (f *fakeAccessDao) list(_ context.Context, _ string, _ ListOptions, viewer accessViewer) ([]accessRow, int64, error) {
@@ -336,9 +495,85 @@ func (f *fakeAccessDao) list(_ context.Context, _ string, _ ListOptions, viewer 
 	return f.rows, int64(len(f.rows)), nil
 }
 
-func (f *fakeAccessDao) getForUser(_ context.Context, _, _ string, viewer accessViewer) (accessRow, bool, error) {
+func (f *fakeAccessDao) getForUser(_ context.Context, gatewayID, userID string, viewer accessViewer) (accessRow, bool, error) {
 	f.getViewer = viewer
-	return accessRow{UserID: "target", Username: "target", RoleName: f.roleName}, true, nil
+	row := accessRow{UserID: "target", Username: "target", RoleName: f.roleName}
+	if membership, ok := f.memberships[gatewayID+":"+userID]; ok {
+		row.DefaultWorkspaceStatus = strPtr(membership.status)
+		row.DefaultWorkspaceReason = strPtr(membership.reason)
+		row.DefaultWorkspaceMessage = strPtr(membership.message)
+	}
+	return row, true, nil
+}
+
+// fakeMembership is one tracked default-workspace membership. due tells
+// whether a pass may claim it now.
+type fakeMembership struct {
+	status, reason, message, token, correlationID string
+	attempts                                      int
+	due                                           bool
+	retryAfter                                    time.Duration
+}
+
+func (f *fakeAccessDao) enqueueDefaultWorkspace(_ context.Context, gatewayID, userID, correlationID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.memberships == nil {
+		f.memberships = map[string]*fakeMembership{}
+	}
+	f.memberships[gatewayID+":"+userID] = &fakeMembership{status: DefaultWorkspacePending, due: true, correlationID: correlationID}
+	return nil
+}
+
+func (f *fakeAccessDao) deleteDefaultWorkspace(_ context.Context, gatewayID, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.memberships, gatewayID+":"+userID)
+	return nil
+}
+
+func (f *fakeAccessDao) claimDefaultWorkspaces(_ context.Context, limit int, _ time.Duration, token string) ([]defaultWorkspaceClaim, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	claims := []defaultWorkspaceClaim{}
+	for key, membership := range f.memberships {
+		if len(claims) == limit || !membership.due || membership.status == DefaultWorkspaceReady {
+			continue
+		}
+		gatewayID, userID, _ := strings.Cut(key, ":")
+		membership.due, membership.token = false, token
+		claims = append(claims, defaultWorkspaceClaim{
+			ID: key, GatewayID: gatewayID, UserID: userID, Attempts: membership.attempts, CorrelationID: membership.correlationID,
+		})
+	}
+	return claims, nil
+}
+
+func (f *fakeAccessDao) finishDefaultWorkspace(_ context.Context, id, token string, outcome defaultWorkspaceOutcome) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	membership, ok := f.memberships[id]
+	if !ok || membership.token != token {
+		return nil
+	}
+	membership.attempts++
+	membership.token = ""
+	if outcome.ready {
+		membership.status, membership.reason, membership.message = DefaultWorkspaceReady, "", ""
+		return nil
+	}
+	membership.status, membership.reason, membership.message = DefaultWorkspaceFailed, outcome.reason, outcome.message
+	membership.retryAfter = outcome.retryAfter
+	return nil
+}
+
+func (f *fakeAccessDao) dropClaimedDefaultWorkspace(_ context.Context, id, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if membership, ok := f.memberships[id]; ok && membership.token == token {
+		delete(f.memberships, id)
+	}
+	return nil
 }
 
 func (f *fakeAccessDao) ownerUserIDs(_ context.Context, _ string) ([]string, error) {
@@ -364,17 +599,16 @@ func (f *fakeBindingService) setRole(userID, gatewayID, roleName string) {
 }
 
 func (f *fakeBindingService) FindBindingsByUserID(_ context.Context, userID string) ([]rbac.BindingSummary, error) {
-	rolesByName := map[string]string{}
-	for _, roleName := range f.byUserGateway {
-		rolesByName[roleName] = roleName
-	}
-	summaries := make([]rbac.BindingSummary, 0, len(rolesByName))
-	for roleName := range rolesByName {
+	summaries := []rbac.BindingSummary{}
+	for key, roleName := range f.byUserGateway {
+		bindingUser, gatewayID, _ := strings.Cut(key, ":")
+		if bindingUser != userID {
+			continue
+		}
 		summaries = append(summaries, rbac.BindingSummary{
-			RoleName: roleName, Scope: roleBindings.ScopeGateway, GatewayID: strPtr("gateway-id"),
+			RoleName: roleName, Scope: roleBindings.ScopeGateway, GatewayID: strPtr(gatewayID),
 		})
 	}
-	_ = userID
 	return summaries, nil
 }
 
@@ -395,6 +629,9 @@ func (f *fakeBindingService) RevokeGatewayAccess(_ context.Context, userID, gate
 type fakeUserDirectory struct{}
 
 func (f *fakeUserDirectory) Get(_ context.Context, userID string) (*users.User, *trexerrors.ServiceError) {
+	if userID == "account-user" {
+		return &users.User{Meta: api.Meta{ID: userID}, Username: rbac.PlatformServiceAccountUsernamePrefix + "fleet"}, nil
+	}
 	return &users.User{Meta: api.Meta{ID: userID}, Username: "target"}, nil
 }
 
@@ -408,11 +645,14 @@ func (f *fakeUserDirectory) UpsertByUsername(_ context.Context, username string,
 }
 
 type fakeBootstrapService struct {
-	input       defaultWorkspaceBootstrap.Input
-	problem     *defaultWorkspaceBootstrap.APIError
-	memberships []defaultWorkspaceBootstrap.WorkspaceMembership
-	workspaces  []string
-	listProblem *defaultWorkspaceBootstrap.APIError
+	mu            sync.Mutex
+	calls         int
+	correlationID string
+	input         defaultWorkspaceBootstrap.Input
+	problem       *defaultWorkspaceBootstrap.APIError
+	memberships   []defaultWorkspaceBootstrap.WorkspaceMembership
+	workspaces    []string
+	listProblem   *defaultWorkspaceBootstrap.APIError
 }
 
 type recordingGrantService struct {
@@ -425,7 +665,11 @@ func (f *recordingGrantService) Grant(_ context.Context, _ string, _ string, inp
 	return GrantItem{Role: input.Role}, nil
 }
 
-func (f *fakeBootstrapService) Bootstrap(_ context.Context, input defaultWorkspaceBootstrap.Input) *defaultWorkspaceBootstrap.APIError {
+func (f *fakeBootstrapService) Bootstrap(ctx context.Context, input defaultWorkspaceBootstrap.Input) *defaultWorkspaceBootstrap.APIError {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.correlationID = logger.GetOperationID(ctx)
 	f.input = input
 	return f.problem
 }

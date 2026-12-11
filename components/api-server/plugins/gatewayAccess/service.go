@@ -114,6 +114,10 @@ type GrantItem struct {
 	// CanViewServiceAccount is true when the caller may read the
 	// PlatformServiceAccount (PLAT-PSA-06). It is nil for people (GTW-ACC-03).
 	CanViewServiceAccount *bool
+	// DefaultWorkspace is the default-workspace membership state of a
+	// user-tier grant. It is nil when HyperShell tracks no membership for the
+	// grant (GTW-ACC-03, GTW-ACC-19).
+	DefaultWorkspace *DefaultWorkspaceState
 }
 
 // Capabilities tells the console what the caller may do, so it can gate controls
@@ -165,6 +169,11 @@ type daoService interface {
 	getForUser(context.Context, string, string, accessViewer) (accessRow, bool, error)
 	ownerUserIDs(context.Context, string) ([]string, error)
 	serviceAccountByClientID(context.Context, string) (serviceAccountRow, bool, error)
+	enqueueDefaultWorkspace(ctx context.Context, gatewayID, userID, correlationID string) error
+	deleteDefaultWorkspace(ctx context.Context, gatewayID, userID string) error
+	claimDefaultWorkspaces(ctx context.Context, limit int, lease time.Duration, token string) ([]defaultWorkspaceClaim, error)
+	finishDefaultWorkspace(ctx context.Context, id, token string, outcome defaultWorkspaceOutcome) error
+	dropClaimedDefaultWorkspace(ctx context.Context, id, token string) error
 }
 
 type Service interface {
@@ -466,12 +475,15 @@ type grantTarget struct {
 	person      bool
 }
 
-// Grant gives a user or a PlatformServiceAccount a tier on the gateway
-// (GTW-ACC-04). Its control-plane calls (realm validation and AddMember) run
-// before it takes the gateway's access lock or writes anything, and end at the
-// dependency deadline, so a slow control plane never makes another request
-// wait (GTW-ACC-17). Under the lock it reads the target's tier again and
-// applies GTW-ACC-08 and GTW-ACC-07 before it writes the RoleBinding.
+// Grant gives a directory user or a PlatformServiceAccount a tier on the
+// gateway (GTW-ACC-04). Its only control-plane call, the realm validation of a
+// person, runs before it takes the gateway's access lock or writes anything,
+// and ends at the dependency deadline, so a slow control plane never makes
+// another request wait (GTW-ACC-17). Under the lock it reads the target's tier
+// again, applies GTW-ACC-08 and GTW-ACC-07, and writes the RoleBinding. A
+// grant to the user tier records the default-workspace membership as pending
+// in the same transaction and answers without waiting for AddMember; the
+// worker adds the member after the commit (GTW-ACC-19).
 func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, input GrantInput) (GrantItem, *APIError) {
 	started := time.Now()
 	if tierToRoleName(input.Role) == "" {
@@ -498,33 +510,11 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
-	// Read the target's tier without the lock and apply the same rules as
-	// under the lock, so AddMember runs only for a grant that will be written
-	// unless a concurrent change happens (GTW-ACC-17).
-	current := ""
-	if target.userID != "" {
-		if current, aerr = s.userTier(ctx, target.userID, gatewayID); aerr != nil {
-			return GrantItem{}, aerr
-		}
-		if aerr := checkManage(callerTier, input.Role, current); aerr != nil {
-			return GrantItem{}, aerr
-		}
-		if aerr := s.guardLastOwner(ctx, gatewayID, target.userID, input.Role); aerr != nil {
-			return GrantItem{}, aerr
-		}
-	}
-	bootstrapped := false
-	if needsDefaultWorkspaceBootstrap(input.Role, current, input.SkipDefaultWorkspaceBootstrap) {
-		if aerr := s.bootstrapDefaultWorkspace(ctx, deps, gatewayID, target.subject, target.subjectType); aerr != nil {
-			return GrantItem{}, aerr
-		}
-		bootstrapped = true
-	}
 
 	targetUserID := target.userID
 	if target.person {
 		// Pre-provision the HyperShell User from the directory record (upsert by
-		// username) after the control-plane calls, so the binding references a
+		// username) after the control-plane call, so the binding references a
 		// real user_id and no row lock or profile lock waits on the control
 		// plane (GTW-ACC-04, GTW-ACC-17).
 		var uerr error
@@ -543,7 +533,7 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	// A grant that converges an existing owner is a change, not a fresh grant
 	// (GTW-ACC-10): re-run owner-tier gating under the lock now that the target's
 	// current tier is known, so an admin cannot demote or alter an owner (GTW-ACC-08).
-	current, aerr = s.userTier(ctx, targetUserID, gatewayID)
+	current, aerr := s.userTier(ctx, targetUserID, gatewayID)
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
@@ -557,11 +547,15 @@ func (s *service) Grant(ctx context.Context, gatewayID, callerUserID string, inp
 	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, input.Role); aerr != nil {
 		return GrantItem{}, aerr
 	}
-	if !bootstrapped && needsDefaultWorkspaceBootstrap(input.Role, current, input.SkipDefaultWorkspaceBootstrap) {
-		return GrantItem{}, accessChangedConcurrently()
+	plan, aerr := s.planDefaultWorkspace(ctx, gatewayID, input.Role, current, input.SkipDefaultWorkspaceBootstrap)
+	if aerr != nil {
+		return GrantItem{}, aerr
 	}
 	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(input.Role)); serr != nil {
 		return GrantItem{}, fromServiceError(serr)
+	}
+	if aerr := s.applyDefaultWorkspace(ctx, gatewayID, targetUserID, plan); aerr != nil {
+		return GrantItem{}, aerr
 	}
 	return s.grantItem(ctx, gatewayID, targetUserID, viewer)
 }
@@ -612,60 +606,27 @@ func (s *service) resolveGrantTarget(ctx, deps context.Context, gatewayID, servi
 }
 
 // needsDefaultWorkspaceBootstrap reports whether a change to newTier from
-// current must add the target to the default workspace first (GTW-BOOT-03).
+// current adds the target to the default workspace (GTW-BOOT-03, GTW-ACC-19).
 func needsDefaultWorkspaceBootstrap(newTier, current string, skip bool) bool {
 	return newTier == TierUser && current != TierUser && !skip
 }
 
-// accessChangedConcurrently is the answer when the tier read under the lock
-// needs an AddMember call that the request did not make (GTW-ACC-17).
-func accessChangedConcurrently() *APIError {
-	return conflictErr("the access of this user changed during the request; retry the request")
-}
-
-// ChangeRole changes a user's tier in place (GTW-ACC-05). It follows the grant
-// rules of GTW-ACC-17: the subject resolution and AddMember of a change to the
-// user tier run before the lock and end at the dependency deadline; under the
-// lock the target's tier is read again and GTW-ACC-08 and GTW-ACC-07 apply.
+// ChangeRole changes a user's tier in place (GTW-ACC-05). It makes no
+// control-plane call: under the gateway's access lock it applies GTW-ACC-08
+// and GTW-ACC-07, writes the RoleBinding, and for a change to the user tier
+// records the default-workspace membership as pending in the same transaction
+// (GTW-ACC-17, GTW-ACC-19).
 func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targetUserID, tier string) (GrantItem, *APIError) {
-	started := time.Now()
 	if tierToRoleName(tier) == "" {
 		return GrantItem{}, validationProblem("role must be one of owner, admin, user")
 	}
-	current, aerr := s.userTier(ctx, targetUserID, gatewayID)
-	if aerr != nil {
-		return GrantItem{}, aerr
-	}
-	if current == "" {
-		return GrantItem{}, notFound("user has no access to this gateway")
-	}
-	if _, aerr := s.authorizeManage(ctx, callerUserID, gatewayID, tier, current); aerr != nil {
-		return GrantItem{}, aerr
-	}
-	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, tier); aerr != nil {
-		return GrantItem{}, aerr
-	}
-	bootstrapped := false
-	if needsDefaultWorkspaceBootstrap(tier, current, false) {
-		deps, cancel := dependencyContext(ctx, started)
-		defer cancel()
-		subject, subjectType, aerr := s.subjectForUser(ctx, deps, gatewayID, targetUserID)
-		if aerr != nil {
-			return GrantItem{}, aerr
-		}
-		if aerr := s.bootstrapDefaultWorkspace(ctx, deps, gatewayID, subject, subjectType); aerr != nil {
-			return GrantItem{}, aerr
-		}
-		bootstrapped = true
-	}
-
 	release, aerr := s.lock(ctx, gatewayID)
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
 	defer release()
 
-	current, aerr = s.userTier(ctx, targetUserID, gatewayID)
+	current, aerr := s.userTier(ctx, targetUserID, gatewayID)
 	if aerr != nil {
 		return GrantItem{}, aerr
 	}
@@ -679,15 +640,22 @@ func (s *service) ChangeRole(ctx context.Context, gatewayID, callerUserID, targe
 	if aerr := s.guardLastOwner(ctx, gatewayID, targetUserID, tier); aerr != nil {
 		return GrantItem{}, aerr
 	}
-	if !bootstrapped && needsDefaultWorkspaceBootstrap(tier, current, false) {
-		return GrantItem{}, accessChangedConcurrently()
+	plan, aerr := s.planDefaultWorkspace(ctx, gatewayID, tier, current, false)
+	if aerr != nil {
+		return GrantItem{}, aerr
 	}
 	if _, serr := s.bindings.SetGatewayRole(ctx, targetUserID, gatewayID, tierToRoleName(tier)); serr != nil {
 		return GrantItem{}, fromServiceError(serr)
 	}
+	if aerr := s.applyDefaultWorkspace(ctx, gatewayID, targetUserID, plan); aerr != nil {
+		return GrantItem{}, aerr
+	}
 	return s.grantItem(ctx, gatewayID, targetUserID, viewer)
 }
 
+// Revoke removes a user's access to the gateway (GTW-ACC-06). HyperShell
+// stops tracking the user's default-workspace membership and removes no
+// OpenShell member (GTW-BOOT-05).
 func (s *service) Revoke(ctx context.Context, gatewayID, callerUserID, targetUserID string) *APIError {
 	release, aerr := s.lock(ctx, gatewayID)
 	if aerr != nil {
@@ -713,7 +681,7 @@ func (s *service) Revoke(ctx context.Context, gatewayID, callerUserID, targetUse
 	if _, serr := s.bindings.RevokeGatewayAccess(ctx, targetUserID, gatewayID); serr != nil {
 		return fromServiceError(serr)
 	}
-	return nil
+	return s.applyDefaultWorkspace(ctx, gatewayID, targetUserID, defaultWorkspaceUntrack)
 }
 
 func (s *service) SearchDirectory(ctx context.Context, gatewayID, callerUserID, query string) ([]DirectoryCandidate, *APIError) {
@@ -827,45 +795,6 @@ func (s *service) subjectForUser(ctx, deps context.Context, gatewayID, userID st
 		return "", "", serviceUnavailable("unable to resolve the target user's OIDC subject")
 	}
 	return dirUser.Subject, defaultWorkspaceBootstrap.SubjectTypeUser, nil
-}
-
-// bootstrapDefaultWorkspace adds the subject to the gateway's default
-// workspace. The AddMember call uses deps, so it ends at the dependency
-// deadline (GTW-ACC-17, GTW-BOOT-10). Database reads use ctx.
-func (s *service) bootstrapDefaultWorkspace(ctx, deps context.Context, gatewayID, subject, subjectType string) *APIError {
-	if s.bootstrap == nil || s.gateways == nil {
-		return serviceUnavailable("default-workspace bootstrap is unavailable")
-	}
-	gateway, svcErr := s.gateways.Get(ctx, gatewayID)
-	if svcErr != nil {
-		return fromGatewayServiceError(svcErr)
-	}
-	if !gateways.IsProvisioningConditionComplete(
-		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
-	) {
-		return nil
-	}
-	var oidc struct {
-		Issuer   string `json:"issuer"`
-		ClientID string `json:"client_id"`
-		Audience string `json:"audience"`
-	}
-	if gateway.Oidc == nil || json.Unmarshal([]byte(*gateway.Oidc), &oidc) != nil ||
-		oidc.Issuer == "" || oidc.ClientID == "" || oidc.Audience == "" {
-		return conflictErr("gateway OIDC client is not ready")
-	}
-	endpoint := ""
-	if gateway.RouteAddress != nil {
-		endpoint = gatewayEndpoint(*gateway.RouteAddress)
-	}
-	done := dependencyCall(deps, "add_member", gatewayID)
-	problem := s.bootstrap.Bootstrap(deps, defaultWorkspaceBootstrap.Input{
-		GatewayID: gatewayID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
-		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
-		SubjectType: subjectType, Role: "user",
-	})
-	done(problem != nil)
-	return fromBootstrapProblem(problem)
 }
 
 // enrichWorkspaceVisibility fills the workspaces of the user-tier rows. It
@@ -1097,6 +1026,7 @@ func grantItemFromRow(r accessRow) GrantItem {
 		ServiceAccountID:      r.ServiceAccountID,
 		ClientID:              r.ClientID,
 		CanViewServiceAccount: r.CanViewServiceAccount,
+		DefaultWorkspace:      defaultWorkspaceStateFromRow(r),
 	}
 }
 

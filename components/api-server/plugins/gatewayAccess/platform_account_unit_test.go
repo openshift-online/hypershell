@@ -44,7 +44,7 @@ func oneAccount(active bool) fakeAccountDirectory {
 	}}
 }
 
-// Verifies: PLAT-PSA-10.01
+// Verifies: PLAT-PSA-10.01, GTW-ACC-19.03
 func TestGrantByServiceAccountIDBootstrapsDefaultWorkspaceAsServiceAccount(t *testing.T) {
 	registerAccounts(t, oneAccount(true))
 	deps := newBootstrapTestDeps()
@@ -56,14 +56,20 @@ func TestGrantByServiceAccountIDBootstrapsDefaultWorkspaceAsServiceAccount(t *te
 	if problem != nil {
 		t.Fatalf("Grant() problem = %#v", problem)
 	}
+	if got := deps.bindings.currentRole("account-user", "gateway-id"); got != roles.RoleGatewayViewer {
+		t.Errorf("binding role of the account user = %q, want %q", got, roles.RoleGatewayViewer)
+	}
+	if _, err := deps.service.(*service).reconcileDefaultWorkspaces(context.Background()); err != nil {
+		t.Fatalf("reconcileDefaultWorkspaces() error = %v", err)
+	}
 	if got := deps.bootstrap.input.Subject; got != "account-subject" {
 		t.Errorf("bootstrap subject = %q, want the account subject", got)
 	}
 	if got := deps.bootstrap.input.SubjectType; got != defaultWorkspaceBootstrap.SubjectTypeServiceAccount {
 		t.Errorf("bootstrap subject type = %q, want service account", got)
 	}
-	if got := deps.bindings.currentRole("account-user", "gateway-id"); got != roles.RoleGatewayViewer {
-		t.Errorf("binding role of the account user = %q, want %q", got, roles.RoleGatewayViewer)
+	if got := deps.dao.memberships["gateway-id:account-user"].status; got != DefaultWorkspaceReady {
+		t.Errorf("membership status = %q, want ready", got)
 	}
 }
 
