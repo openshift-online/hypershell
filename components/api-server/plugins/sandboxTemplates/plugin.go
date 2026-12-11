@@ -75,7 +75,7 @@ func init() {
 	// returns (STD-API-04).
 	if err := extsearch.RegisterKind(func(m *SandboxTemplate) (interface{}, error) { return PresentSandboxTemplate(m), nil },
 		"id", "created_at", "updated_at", "name", "image", "name_prefix", "policy",
-		"repository_id", "status",
+		"repository_id", "status", "source_commit_sha",
 	); err != nil {
 		slog.Error("Could not register SandboxTemplate searchable fields; every search and orderBy field will be refused", "error", err)
 	}

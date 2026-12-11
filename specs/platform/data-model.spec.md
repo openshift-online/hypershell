@@ -1780,7 +1780,8 @@ observation report, a verification request (PLAT-DATA-43), or the expiry:
 
 **Searchable fields.** `Repository` declares a smaller set of searchable fields
 (`standards/platform/api-conventions.spec.md`, STD-API-04): the stored
-`pull_request_number` and `pull_request_url` columns are not searchable fields.
+`pull_request_number`, `pull_request_url`, `pull_request_title`, and
+`pull_request_author` columns are not searchable fields.
 The representation returns them only while the state is not `Verified`, so a
 search or a sort on them could reveal a value that the representation does not
 return. `owners` is not searchable, because the representation returns only a

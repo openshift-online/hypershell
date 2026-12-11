@@ -80,7 +80,7 @@ func init() {
 	// returns (STD-API-04).
 	if err := extsearch.RegisterKind(func(m *InferenceRoute) (interface{}, error) { return PresentInferenceRoute(m), nil },
 		"id", "created_at", "updated_at", "name", "workspace_id",
-		"provider_binding_id", "model", "repository_id",
+		"provider_binding_id", "model", "repository_id", "source_commit_sha",
 	); err != nil {
 		slog.Error("Could not register InferenceRoute searchable fields; every search and orderBy field will be refused", "error", err)
 	}

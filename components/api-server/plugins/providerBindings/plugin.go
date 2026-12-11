@@ -76,7 +76,7 @@ func init() {
 	if err := extsearch.RegisterKind(func(m *ProviderBinding) (interface{}, error) { return PresentProviderBinding(m), nil },
 		"id", "created_at", "updated_at", "name", "workspace_id",
 		"provider_spec_id", "secret_source_id", "refresh_strategy",
-		"repository_id", "status",
+		"repository_id", "status", "source_commit_sha",
 	); err != nil {
 		slog.Error("Could not register ProviderBinding searchable fields; every search and orderBy field will be refused", "error", err)
 	}

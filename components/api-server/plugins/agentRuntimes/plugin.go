@@ -141,7 +141,7 @@ func init() {
 		"id", "created_at", "updated_at", "name", "cluster_id", "gateway_id",
 		"sandbox_template_id", "repository_id", "selector", "description", "cron",
 		"coordinator_image", "concurrency_policy", "login_refresh_seconds",
-		"parameters", "status",
+		"parameters", "status", "source_commit_sha",
 	); err != nil {
 		slog.Error("Could not register AgentRuntime searchable fields; every search and orderBy field will be refused", "error", err)
 	}
