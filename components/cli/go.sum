@@ -102,8 +102,8 @@ github.com/muesli/termenv v0.16.0 h1:S5AlUN9dENB57rsbnkPyfdGuWIlkmzJjbFf0Tf5FWUc
 github.com/muesli/termenv v0.16.0/go.mod h1:ZRfOIKPFDYQoDFF4Olj7/QJbW60Ol/kL1pU3VfY/Cnk=
 github.com/nwidger/jsoncolor v0.3.2 h1:rVJJlwAWDJShnbTYOQ5RM7yTA20INyKXlJ/fg4JMhHQ=
 github.com/nwidger/jsoncolor v0.3.2/go.mod h1:Cs34umxLbJvgBMnVNVqhji9BhoT/N/KinHqZptQ7cf4=
-github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261210115526-8cb5bbbb8f21 h1:qqve48UNVLNlje5OGTpQhnwMDGBbq7UTgX0WLskKcp8=
-github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261210115526-8cb5bbbb8f21/go.mod h1:la63b8NbNTkvewAQwqkjK83M38Y/utGrxOOax7sCXnc=
+github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261211160746-4bac793791fd h1:5dBxU2pbcTT9Iufg4znV255+8+TFdv7+Ep4OKq1ABnY=
+github.com/openshift-online/rh-trex-ai/components/api-server v0.1.1-0.20261211160746-4bac793791fd/go.mod h1:la63b8NbNTkvewAQwqkjK83M38Y/utGrxOOax7sCXnc=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=
 github.com/rivo/uniseg v0.4.7/go.mod h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88=
