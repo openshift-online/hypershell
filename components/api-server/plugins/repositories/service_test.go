@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
@@ -57,6 +58,8 @@ type fakeRepositoryDao struct {
 	// statusWrites counts UpdateStatus calls; statusSet is the last value.
 	statusWrites int
 	statusSet    *string
+	// secretWrites counts UpdateSecretSource calls.
+	secretWrites int
 }
 
 func (f *fakeRepositoryDao) UpdateStatus(ctx context.Context, id string, status *string) (*repositories.Repository, error) {
@@ -96,13 +99,43 @@ func (f *fakeRepositoryDao) CreateWithUniqueURL(ctx context.Context, r *reposito
 	return r, nil
 }
 
-func (f *fakeRepositoryDao) ReplaceWithUniqueURL(ctx context.Context, r *repositories.Repository) (*repositories.Repository, error) {
-	f.uniqueWrites++
-	if f.conflicts(r.Url) {
-		return nil, repositories.ErrURLConflict
+func (f *fakeRepositoryDao) UpdateSecretSource(ctx context.Context, id, secretSourceID string) (*repositories.Repository, error) {
+	f.secretWrites++
+	if f.stored == nil {
+		return nil, gorm.ErrRecordNotFound
 	}
-	f.replaced = r
-	return r, nil
+	cp := *f.stored
+	cp.SecretSourceId = secretSourceID
+	f.stored = &cp
+	return &cp, nil
+}
+
+func (f *fakeRepositoryDao) Registrations(ctx context.Context) ([]repoverify.Registration, error) {
+	return nil, nil
+}
+
+func (f *fakeRepositoryDao) VerificationContext(ctx context.Context) (repoverify.Context, error) {
+	return repoverify.Context{Mode: repoverify.Current().Mode(), Now: time.Now().UTC()}, nil
+}
+
+func (f *fakeRepositoryDao) RequestVerification(ctx context.Context, id string, now time.Time, interval time.Duration) (*repositories.Repository, bool, error) {
+	return f.stored, true, nil
+}
+
+func (f *fakeRepositoryDao) ApplyObservation(ctx context.Context, id string, apply repositories.ObservationApply) (repositories.ObservationResult, error) {
+	next, err := apply(f.stored, nil)
+	if err != nil {
+		return repositories.ObservationResult{}, err
+	}
+	if next == nil {
+		return repositories.ObservationResult{Repository: f.stored}, nil
+	}
+	f.stored = next
+	return repositories.ObservationResult{Repository: next, Changed: true}, nil
+}
+
+func (f *fakeRepositoryDao) ExpirePending(ctx context.Context, c repoverify.Context) ([]string, error) {
+	return nil, nil
 }
 
 func (f *fakeRepositoryDao) Create(ctx context.Context, r *repositories.Repository) (*repositories.Repository, error) {
@@ -322,63 +355,68 @@ func TestCreate_ConflictsWithLegacyStoredURL(t *testing.T) {
 	}
 }
 
-// An update that does not change url SHALL NOT re-validate a legacy stored value.
-func TestReplace_UnchangedLegacyURLNotRevalidated(t *testing.T) {
-	legacy := validRepo()
-	legacy.ID = "repo-1"
-	legacy.Url = "u"
-	dao := &fakeRepositoryDao{secretSourceExists: true, stored: legacy}
-	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
-	update := *legacy
-	branch := "develop"
-	update.DefaultBranch = &branch
-	updated, err := svc.Replace(context.Background(), &update)
-	if err != nil {
-		t.Fatalf("expected update of other fields to succeed, got %v", err)
+// A PATCH of a read-only field to another value is 400, and a PATCH that
+// repeats the stored value changes nothing (PLAT-DATA-10, "Writable after
+// create").
+// Verifies: PLAT-DATA-10.10
+func TestPatch_ReadOnlyFieldsRefused(t *testing.T) {
+	current := validRepo()
+	current.ID = "repo-1"
+	branch := "main"
+	current.DefaultBranch = &branch
+	other := "develop"
+	tests := []struct {
+		name  string
+		patch repositories.RepositoryPatchRequest
+	}{
+		{"name", repositories.RepositoryPatchRequest{Name: ptr("renamed")}},
+		{"url", repositories.RepositoryPatchRequest{Url: ptr("https://github.com/acme/app")}},
+		{"provider", repositories.RepositoryPatchRequest{Provider: ptr("gitlab")}},
+		{"default_branch", repositories.RepositoryPatchRequest{DefaultBranch: &other}},
+		{"import_path", repositories.RepositoryPatchRequest{ImportPath: ptr("deploy")}},
 	}
-	if updated.Url != "u" || dao.uniqueWrites != 0 {
-		t.Fatalf("expected legacy url kept and no unique-url write, got url %q writes %d", updated.Url, dao.uniqueWrites)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dao := &fakeRepositoryDao{secretSourceExists: true, stored: current}
+			svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+			_, err := svc.Patch(context.Background(), "repo-1", tc.patch)
+			if err == nil || err.HttpCode != http.StatusBadRequest || !strings.Contains(err.Reason, tc.name) {
+				t.Fatalf("Patch(%s) = %v, want 400 naming the field", tc.name, err)
+			}
+			if dao.secretWrites != 0 {
+				t.Fatalf("a refused PATCH wrote")
+			}
+		})
+	}
+	dao := &fakeRepositoryDao{secretSourceExists: true, stored: current}
+	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+	if _, err := svc.Patch(context.Background(), "repo-1", repositories.RepositoryPatchRequest{
+		Name: ptr(current.Name), Url: ptr(current.Url), DefaultBranch: &branch,
+	}); err != nil {
+		t.Fatalf("PATCH of unchanged read-only values = %v, want success", err)
 	}
 }
 
-func TestReplace_ChangedURLValidatedAndNormalized(t *testing.T) {
+// Owners may PATCH secret_source_id (PLAT-DATA-10, "Writable after create").
+func TestPatch_SecretSource(t *testing.T) {
 	current := validRepo()
 	current.ID = "repo-1"
 	dao := &fakeRepositoryDao{secretSourceExists: true, stored: current}
 	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
-
-	bad := *current
-	bad.Url = "http://github.com/acme/app"
-	if _, err := svc.Replace(context.Background(), &bad); err == nil || err.HttpCode != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid url update, got %v", err)
-	}
-
-	good := *current
-	good.Url = "git@GitHub.com:acme/app.git"
-	updated, err := svc.Replace(context.Background(), &good)
+	updated, err := svc.Patch(context.Background(), "repo-1", repositories.RepositoryPatchRequest{SecretSourceId: ptr("ss-2")})
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("Patch() = %v", err)
 	}
-	if updated.Url != "https://github.com/acme/app" || dao.uniqueWrites != 1 {
-		t.Fatalf("expected normalized url via unique write, got %q writes %d", updated.Url, dao.uniqueWrites)
+	if dao.secretWrites != 1 || updated.SecretSourceId != "ss-2" {
+		t.Fatalf("secret_source_id not written: writes=%d value=%q", dao.secretWrites, updated.SecretSourceId)
+	}
+	dao.secretSourceExists = false
+	if _, err := svc.Patch(context.Background(), "repo-1", repositories.RepositoryPatchRequest{SecretSourceId: ptr("ss-missing")}); err == nil || err.HttpCode != http.StatusBadRequest {
+		t.Fatalf("Patch(missing secret source) = %v, want 400", err)
 	}
 }
 
-func TestReplace_ChangedURLConflicts(t *testing.T) {
-	current := validRepo()
-	current.ID = "repo-1"
-	dao := &fakeRepositoryDao{secretSourceExists: true, stored: current, otherURLs: []string{"https://github.com/acme/app"}}
-	svc := repositories.NewRepositoryService(dao, &fakeEventService{})
-	update := *current
-	update.Url = "https://github.com/ACME/app.git"
-	_, err := svc.Replace(context.Background(), &update)
-	if err == nil || err.HttpCode != http.StatusConflict || !strings.HasPrefix(err.Reason, "repository_url_conflict: https://github.com/ACME/app") {
-		t.Fatalf("expected 409 repository_url_conflict, got %v", err)
-	}
-	if dao.replaced != nil {
-		t.Fatal("expected no write on conflict")
-	}
-}
+func ptr(s string) *string { return &s }
 
 // The status-only write changes only status: it keeps a stored url that is not
 // normalized and that another Repository shares, keeps an empty import_path, and

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -40,17 +41,15 @@ func (d importDao) repository(ctx context.Context, id string) (*importRepository
 	return &repo, nil
 }
 
-// otherRepositoryURLs returns the stored URL of every other non-deleted
-// Repository. Repositories are few and the comparison needs normalization
-// (PLAT-DATA-10), so they are compared in Go.
-func (d importDao) otherRepositoryURLs(ctx context.Context, id string) ([]string, error) {
-	var urls []string
-	err := d.session(ctx).Table("repositories").
-		Where("id <> ? AND deleted_at IS NULL", id).Pluck("url", &urls).Error
+// importAllowed reports whether the non-deleted Repository id may import: its
+// import_allowed is true and it is the import holder of its repository
+// (PLAT-DATA-38, PLAT-DATA-44, PLAT-PSA-28 step 3).
+func (d importDao) importAllowed(ctx context.Context, id string) (bool, error) {
+	st, found, err := repoverify.StatusOf(ctx, d.session(ctx), id)
 	if err != nil {
-		return nil, fmt.Errorf("list repository URLs: %w", err)
+		return false, fmt.Errorf("compute repository verification status: %w", err)
 	}
-	return urls, nil
+	return found && st.ImportAllowed() && st.ImportHolder, nil
 }
 
 // providerForges returns the forge of each non-deleted CIProvider among ids.
