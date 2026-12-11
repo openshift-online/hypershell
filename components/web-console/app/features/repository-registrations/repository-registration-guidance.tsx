@@ -13,6 +13,7 @@ import {
   ListItem,
 } from "@patternfly/react-core";
 import { CodeBranchIcon, ExternalLinkAltIcon } from "@patternfly/react-icons";
+import { useState } from "react";
 import { useIntl, type MessageDescriptor } from "react-intl";
 
 import type { RegistrationGuidance } from "../../application/repository-registrations/registration-guidance";
@@ -116,6 +117,29 @@ export function RepositoryPullRequestStatus({
   );
 }
 
+/**
+ * A section that starts collapsed. It is controlled so that its toggle reports
+ * `aria-expanded` from the first render: an uncontrolled PatternFly section
+ * omits the attribute until the first click (WEB-REPO-10).
+ */
+function CollapsedSection({
+  children,
+  toggleText,
+}: Readonly<{ children: React.ReactNode; toggleText: string }>) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  return (
+    <ExpandableSection
+      isExpanded={isExpanded}
+      onToggle={(_event, expanded) => {
+        setIsExpanded(expanded);
+      }}
+      toggleText={toggleText}
+    >
+      {children}
+    </ExpandableSection>
+  );
+}
+
 function OwnersNote() {
   const intl = useIntl();
   return (
@@ -210,14 +234,14 @@ export function RepositoryRegistrationGuidance({
           </FlexItem>
           {reason === "InvalidRegistrationFile" ? (
             <FlexItem>
-              <ExpandableSection
+              <CollapsedSection
                 toggleText={intl.formatMessage(messages.validFileToggle)}
               >
                 <CommandBlock
                   copyAriaLabel={intl.formatMessage(messages.copyFileContent)}
                   copyText={fileContent}
                 />
-              </ExpandableSection>
+              </CollapsedSection>
             </FlexItem>
           ) : null}
           <FlexItem>
@@ -287,11 +311,11 @@ export function RepositoryRegistrationGuidance({
         </FlexItem>
         {reason === "AwaitingProof" ? (
           <FlexItem>
-            <ExpandableSection
+            <CollapsedSection
               toggleText={intl.formatMessage(messages.existingFileToggle)}
             >
               <EntryGuidance editLink={editLink} entry={entry} />
-            </ExpandableSection>
+            </CollapsedSection>
           </FlexItem>
         ) : null}
       </Flex>

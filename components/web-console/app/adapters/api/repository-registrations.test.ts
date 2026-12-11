@@ -236,9 +236,8 @@ describe("repository registration adapter", () => {
       json(200, apiRepository),
       json(200, { items: [apiRepository], page: 2, size: 10, total: 11 }),
     );
-    await expect(adapter.getRepository("r 1", context)).resolves.toMatchObject(
-      { id: "r1" },
-    );
+    const repository = await adapter.getRepository("r 1", context);
+    expect(repository).toMatchObject({ id: "r1" });
     expect(request(0)).toEqual({ method: "GET", url: `${base}/r%201` });
     const page = await adapter.listRepositories(
       { ...listRequest, page: 2, size: 10 },

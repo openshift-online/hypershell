@@ -7179,10 +7179,6 @@
     "defaultMessage": "this registration, because its URL is not the current URL of the repository",
     "description": "Meaning of enforce_would_block repository_url_not_canonical."
   },
-  "app.repositories.alert.block.unknown": {
-    "defaultMessage": "{value}",
-    "description": "Meaning of an enforce_would_block value that the console does not know."
-  },
   "app.repositories.alert.closedExpiredBody": {
     "defaultMessage": "It stayed Pending for 14 days. A new registration starts again.",
     "description": "Body of the Expired alert."

@@ -122,9 +122,8 @@ describe("repository registration operations", () => {
     const { operations, published } = setup({
       requestVerification: vi.fn(() => Promise.reject(rateLimited)),
     });
-    await expect(
-      operations.requestRepositoryVerification("r1"),
-    ).rejects.toBe(rateLimited);
+    const request = operations.requestRepositoryVerification("r1");
+    await expect(request).rejects.toBe(rateLimited);
     const terminal = published.at(-1);
     expect(terminal?.name).toBe("repository-registration.workflow.completed");
     expect(terminal?.fields).toEqual({

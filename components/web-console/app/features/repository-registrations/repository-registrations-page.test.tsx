@@ -28,16 +28,13 @@ vi.mock("../../composition/repository-registration-composition", () => ({
   repositoryRegistrationOperations: {},
 }));
 
+type Op<K extends keyof RepositoryRegistrationOperations> =
+  RepositoryRegistrationOperations[K];
+
 const operations = {
-  getRepositoryRegistration: vi.fn<
-    RepositoryRegistrationOperations["getRepositoryRegistration"]
-  >(),
-  listRepositoryRegistrations: vi.fn<
-    RepositoryRegistrationOperations["listRepositoryRegistrations"]
-  >(),
-  requestRepositoryVerification: vi.fn<
-    RepositoryRegistrationOperations["requestRepositoryVerification"]
-  >(),
+  getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
+  listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
+  requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
 
 const emptyPage: RepositoryRegistrationPage = {

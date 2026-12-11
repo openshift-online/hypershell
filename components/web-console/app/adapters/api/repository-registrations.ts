@@ -90,9 +90,7 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
     return await task();
   } catch (error) {
     if (error instanceof SDKAPIError) {
-      const kind = repositoryRegistrationFailureKindForStatus(
-        error.statusCode,
-      );
+      const kind = repositoryRegistrationFailureKindForStatus(error.statusCode);
       const code = apiErrorCode(error);
       throw new RepositoryRegistrationOperationError(kind, {
         cause: error,

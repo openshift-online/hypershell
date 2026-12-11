@@ -128,7 +128,7 @@ export function RepositoryModeAlert({
                 return (
                   <ListItem key={value}>
                     {meaning === undefined
-                      ? intl.formatMessage(messages.blockUnknown, { value })
+                      ? value
                       : intl.formatMessage(meaning)}
                   </ListItem>
                 );
@@ -250,8 +250,7 @@ export function RepositoryRegistrationDetails({
           {intl.formatMessage(messages.fieldRegistrant)}
         </DescriptionListTerm>
         <DescriptionListDescription>
-          {repository.registrant ||
-            intl.formatMessage(messages.registrantNone)}
+          {repository.registrant || intl.formatMessage(messages.registrantNone)}
         </DescriptionListDescription>
       </DescriptionListGroup>
       <DescriptionListGroup>
@@ -392,7 +391,9 @@ function DetailHeader({
             gap={{ default: "gapMd" }}
           >
             <FlexItem>
-              <Title headingLevel="h1" size="2xl" tabIndex={-1}>{name}</Title>
+              <Title headingLevel="h1" size="2xl" tabIndex={-1}>
+                {name}
+              </Title>
             </FlexItem>
             <FlexItem>
               <RepositoryVerificationState state={state} />
@@ -579,7 +580,9 @@ export function RepositoryRegistrationDetailPage({
         onRefresh={() => query.refetch()}
         state=""
       />
-      <PageSection hasBodyWrapper={false} isFilled>{errorAlert}</PageSection>
+      <PageSection hasBodyWrapper={false} isFilled>
+        {errorAlert}
+      </PageSection>
     </>
   );
 }

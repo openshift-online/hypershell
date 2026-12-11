@@ -131,11 +131,7 @@ export function createRepositoryRegistrationOperations(
           ),
         );
       }
-      workflow(
-        "repository-registration.workflow.completed",
-        "succeeded",
-        null,
-      );
+      workflow("repository-registration.workflow.completed", "succeeded", null);
       return result;
     } catch (error) {
       const kind = repositoryRegistrationFailureKind(error);

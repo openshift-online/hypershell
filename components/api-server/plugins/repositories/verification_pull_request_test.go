@@ -365,6 +365,23 @@ func TestReportRepositoryObservationPassesCandidates(t *testing.T) {
 	}
 }
 
+// A pull request title or author with a NUL character or invalid UTF-8 is
+// stored as text that PostgreSQL accepts, so it cannot fail the report.
+// Verifies: PLAT-DATA-40
+func TestStorableText(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"Register app", "Register app"},
+		{"a\x00b", "ab"},
+		{"a\xffb", "a\uFFFDb"},
+		{"\x00\x00", ""},
+		{"é", "é"},
+	} {
+		if got := storableText(c.in); got != c.want {
+			t.Errorf("storableText(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 func TestTruncateRunes(t *testing.T) {
 	for _, c := range []struct {
 		in   string

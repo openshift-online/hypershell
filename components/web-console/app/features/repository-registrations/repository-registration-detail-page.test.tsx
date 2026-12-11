@@ -1,10 +1,4 @@
-import {
-  act,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { IntlProvider } from "react-intl";
@@ -66,16 +60,13 @@ function registration(
   };
 }
 
+type Op<K extends keyof RepositoryRegistrationOperations> =
+  RepositoryRegistrationOperations[K];
+
 const operations = {
-  getRepositoryRegistration: vi.fn<
-    RepositoryRegistrationOperations["getRepositoryRegistration"]
-  >(),
-  listRepositoryRegistrations: vi.fn<
-    RepositoryRegistrationOperations["listRepositoryRegistrations"]
-  >(),
-  requestRepositoryVerification: vi.fn<
-    RepositoryRegistrationOperations["requestRepositoryVerification"]
-  >(),
+  getRepositoryRegistration: vi.fn<Op<"getRepositoryRegistration">>(),
+  listRepositoryRegistrations: vi.fn<Op<"listRepositoryRegistrations">>(),
+  requestRepositoryVerification: vi.fn<Op<"requestRepositoryVerification">>(),
 };
 
 function renderPage() {
@@ -94,7 +85,7 @@ function renderPage() {
         ),
         path: "/repositories/:repositoryId",
       },
-      { element: <h1>Collection</h1>, path: "/repositories" },
+      { element: <h1>{collectionHeading}</h1>, path: "/repositories" },
     ],
     { initialEntries: ["/repositories/r1"] },
   );
@@ -123,12 +114,18 @@ beforeEach(() => {
   operations.requestRepositoryVerification.mockResolvedValue(undefined);
 });
 
+const collectionHeading = "Collection";
+
 /** Enabled and focusable: neither `disabled` nor `aria-disabled`. */
 function isEnabled(button: HTMLElement): boolean {
   return (
     !button.hasAttribute("disabled") &&
     button.getAttribute("aria-disabled") !== "true"
   );
+}
+
+function isVerifyNowEnabled(): boolean {
+  return isEnabled(screen.getByRole("button", { name: "Verify now" }));
 }
 
 describe("RepositoryRegistrationDetailPage", () => {
@@ -149,9 +146,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     expect(link.getAttribute("href")).toMatch(
       /^https:\/\/github\.com\/acme\/app\/new\/main\?filename=/u,
     );
-    expect(
-      isEnabled(screen.getByRole("button", { name: "Verify now" })),
-    ).toBe(true);
+    expect(isVerifyNowEnabled()).toBe(true);
     expect(screen.getByText("This registration is not Verified")).toBeTruthy();
   });
 
@@ -227,9 +222,7 @@ describe("RepositoryRegistrationDetailPage", () => {
         "Only the registrant and the owners see the file content of this registration.",
       ),
     ).toBeTruthy();
-    expect(
-      isEnabled(screen.getByRole("button", { name: "Verify now" })),
-    ).toBe(true);
+    expect(isVerifyNowEnabled()).toBe(true);
   });
 
   // Verifies: WEB-REPO-07, WEB-REPO-08
@@ -385,9 +378,7 @@ describe("RepositoryRegistrationDetailPage", () => {
       name: "Example of a valid file",
     });
     expect(example.getAttribute("aria-expanded")).toBe("false");
-    expect(
-      isEnabled(screen.getByRole("button", { name: "Verify now" })),
-    ).toBe(true);
+    expect(isVerifyNowEnabled()).toBe(true);
   });
 
   // Verifies: WEB-REPO-06, WEB-REPO-07
@@ -406,9 +397,7 @@ describe("RepositoryRegistrationDetailPage", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
     expect(screen.queryByRole("link", { name: /on GitHub/u })).toBeNull();
-    expect(
-      isEnabled(screen.getByRole("button", { name: "Verify now" })),
-    ).toBe(true);
+    expect(isVerifyNowEnabled()).toBe(true);
   });
 
   // Verifies: WEB-REPO-06, WEB-REPO-07
@@ -499,9 +488,7 @@ describe("RepositoryRegistrationDetailPage", () => {
         await screen.findByRole("button", { name: "Verify now" }),
       );
       expect(await screen.findByText(text)).toBeTruthy();
-      expect(
-        isEnabled(screen.getByRole("button", { name: "Verify now" })),
-      ).toBe(true);
+      expect(isVerifyNowEnabled()).toBe(true);
       expect(operations.requestRepositoryVerification).toHaveBeenCalledTimes(1);
     },
   );
@@ -523,7 +510,7 @@ describe("RepositoryRegistrationDetailPage", () => {
       await screen.findByRole("button", { name: "Verify now" }),
     );
     expect(
-      await screen.findByText(/^Next check possible in [12] s$/u),
+      await screen.findByText(/^Next check possible in [12] seconds?$/u),
     ).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe(
       "The next check is possible in 2 seconds.",
@@ -532,9 +519,7 @@ describe("RepositoryRegistrationDetailPage", () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
     await waitFor(() => {
-      expect(
-        isEnabled(screen.getByRole("button", { name: "Verify now" })),
-      ).toBe(true);
+      expect(isVerifyNowEnabled()).toBe(true);
     });
     expect(screen.getByRole("status").textContent).toBe(
       "You can request a verification again.",

@@ -330,7 +330,9 @@ func setPullRequest(current, next *Repository, o *Observation, d decision, insta
 		clearPullRequest()
 		return
 	}
-	number, title, author := pr.Number, truncateRunes(pr.Title, MaxStoredPullRequestTitleRunes), pr.Author
+	number := pr.Number
+	title := truncateRunes(storableText(pr.Title), MaxStoredPullRequestTitleRunes)
+	author := storableText(pr.Author)
 	next.PullRequestNumber, next.PullRequestTitle, next.PullRequestAuthor = &number, &title, &author
 }
 
@@ -360,6 +362,15 @@ func firstQualifyingCandidate(candidates []PullRequestCandidate, instanceURL, fo
 
 // truncateRunes returns the first n Unicode characters of s, with the bytes
 // of s otherwise unchanged. An invalid UTF-8 byte counts as one character.
+// storableText is s as PostgreSQL text accepts it: each invalid UTF-8
+// sequence becomes U+FFFD and each NUL character is removed. A forge title
+// or author with such bytes would otherwise fail every report of the
+// registration until the pull request closes. The clients replace control
+// characters when they show the text (PLAT-DATA-40).
+func storableText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
+}
+
 func truncateRunes(s string, n int) string {
 	count := 0
 	for i := range s {

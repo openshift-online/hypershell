@@ -212,7 +212,8 @@ describe("ApplicationShell", () => {
     );
     expect(names.indexOf("Dashboard")).toBe(names.indexOf("Repositories") + 1);
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(await within(breadcrumb).findByText("app-registration")).toBeTruthy();
+    const crumb = await within(breadcrumb).findByText("app-registration");
+    expect(crumb).toBeTruthy();
     expect(getRepositoryRegistrationMock).toHaveBeenCalledWith(
       "repository-1",
       expect.anything(),

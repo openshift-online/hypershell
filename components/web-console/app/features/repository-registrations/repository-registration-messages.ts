@@ -601,7 +601,8 @@ export const repositoryRegistrationMessages = defineMessages({
     id: "app.repositories.alert.block.repositoryHostNotSupported",
     defaultMessage:
       "this registration, because HyperShell does not support the host of its URL",
-    description: "Meaning of enforce_would_block repository_host_not_supported.",
+    description:
+      "Meaning of enforce_would_block repository_host_not_supported.",
   },
   blockRepositoryNotPublic: {
     id: "app.repositories.alert.block.repositoryNotPublic",
@@ -620,12 +621,6 @@ export const repositoryRegistrationMessages = defineMessages({
     defaultMessage:
       "the creation of this registration, because its registrant already has 10 Pending registrations",
     description: "Meaning of enforce_would_block repository_pending_limit.",
-  },
-  blockUnknown: {
-    id: "app.repositories.alert.block.unknown",
-    defaultMessage: "{value}",
-    description:
-      "Meaning of an enforce_would_block value that the console does not know.",
   },
   enforceTitle: {
     id: "app.repositories.alert.enforceTitle",
