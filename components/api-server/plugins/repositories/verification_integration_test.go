@@ -25,6 +25,7 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	"github.com/openshift-online/hypershell/components/api-server/test"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+	trexdb "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -69,6 +70,10 @@ func ivStart(t *testing.T) (context.Context, *test.Helper, *openapi.APIClient) {
 
 func ivDB(ctx context.Context) *gorm.DB {
 	return environments.Environment().Database.SessionFactory.New(ctx)
+}
+
+func ivSessions() repoverify.Sessions {
+	return environments.Environment().Database.SessionFactory
 }
 
 func ivDao() repositories.RepositoryDao {
@@ -493,7 +498,7 @@ func TestVerificationIntegrationEnforcementStartStoredOnce(t *testing.T) {
 
 	// The instance has run only in observe: no start is stored.
 	ivSettings(t, repoverify.ModeObserve, ivInstance)
-	if _, err := repoverify.LoadContext(ctx, ivDB(ctx)); err != nil {
+	if _, err := repoverify.LoadContext(ctx, ivDB(ctx), ivSessions()); err != nil {
 		t.Fatalf("observe context: %v", err)
 	}
 	if start, err := repoverify.LoadEnforcementStart(ctx, ivDB(ctx)); err != nil || start != nil {
@@ -510,7 +515,7 @@ func TestVerificationIntegrationEnforcementStartStoredOnce(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			repoverify.ResetEnforcementStartCacheForTest()
-			starts[i], errs[i] = repoverify.EnsureEnforcementStart(ctx, ivDB(ctx))
+			starts[i], errs[i] = repoverify.EnsureEnforcementStart(ctx, ivSessions())
 		}(i)
 	}
 	wg.Wait()
@@ -538,14 +543,14 @@ func TestVerificationIntegrationEnforcementStartStoredOnce(t *testing.T) {
 	// T2: one replica restarts.
 	time.Sleep(10 * time.Millisecond)
 	repoverify.ResetEnforcementStartCacheForTest()
-	if t2, err := repoverify.EnsureEnforcementStart(ctx, ivDB(ctx)); err != nil || !t2.Equal(t1) {
+	if t2, err := repoverify.EnsureEnforcementStart(ctx, ivSessions()); err != nil || !t2.Equal(t1) {
 		t.Fatalf("after a restart the start is %s (err %v), want T1 %s", t2, err, t1)
 	}
 
 	// Observe, then enforce again at T3.
 	repoverify.SetCurrent(repoverify.Settings{ConfiguredMode: repoverify.ModeObserve, InstanceURL: ivInstance, GitHubAPIBase: repoverify.DefaultGitHubAPIBase})
 	repoverify.ResetEnforcementStartCacheForTest()
-	if c, err := repoverify.LoadContext(ctx, ivDB(ctx)); err != nil || c.EnforcementStart == nil || !c.EnforcementStart.Equal(t1) {
+	if c, err := repoverify.LoadContext(ctx, ivDB(ctx), ivSessions()); err != nil || c.EnforcementStart == nil || !c.EnforcementStart.Equal(t1) {
 		t.Fatalf("observe keeps the start: err %v", err)
 	}
 	if m := readMode(); m != string(repoverify.ModeObserve) {
@@ -554,10 +559,54 @@ func TestVerificationIntegrationEnforcementStartStoredOnce(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	repoverify.SetCurrent(repoverify.Settings{ConfiguredMode: repoverify.ModeEnforce, InstanceURL: ivInstance, GitHubAPIBase: repoverify.DefaultGitHubAPIBase})
 	repoverify.ResetEnforcementStartCacheForTest()
-	if t3, err := repoverify.EnsureEnforcementStart(ctx, ivDB(ctx)); err != nil || !t3.Equal(t1) {
+	if t3, err := repoverify.EnsureEnforcementStart(ctx, ivSessions()); err != nil || !t3.Equal(t1) {
 		t.Fatalf("after enforce again the start is %s (err %v), want T1 %s", t3, err, t1)
 	}
 	if m := readMode(); m != string(repoverify.ModeEnforce) {
 		t.Fatalf("verification_mode = %s in enforce again, want enforce", m)
+	}
+}
+
+// A request that stores the enforcement start and then rolls back keeps the
+// start: it is stored on a detached session, so the value this replica caches
+// is the committed one and every replica reads the same start.
+// Verifies: PLAT-DATA-44.02
+func TestVerificationIntegrationEnforcementStartSurvivesRolledBackRequest(t *testing.T) {
+	ctx, _, _ := ivStart(t)
+	if err := ivDB(ctx).Exec("DELETE FROM " + repoverify.SettingsTable).Error; err != nil {
+		t.Fatalf("clear the enforcement start: %v", err)
+	}
+	repoverify.ResetEnforcementStartCacheForTest()
+	t.Cleanup(repoverify.ResetEnforcementStartCacheForTest)
+	repoverify.SetCurrent(repoverify.Settings{ConfiguredMode: repoverify.ModeEnforce, InstanceURL: ivInstance, GitHubAPIBase: repoverify.DefaultGitHubAPIBase})
+
+	sf := environments.Environment().Database.SessionFactory
+	txCtx, err := trexdb.NewContext(ctx, sf)
+	if err != nil {
+		t.Fatalf("open the request transaction: %v", err)
+	}
+	c, err := repoverify.LoadContext(txCtx, sf.New(txCtx), sf)
+	if err != nil {
+		t.Fatalf("enforce context: %v", err)
+	}
+	if c.EnforcementStart == nil {
+		t.Fatal("enforce context has no enforcement start")
+	}
+	trexdb.MarkForRollback(txCtx, fmt.Errorf("the request failed"))
+	if err := trexdb.ResolveErr(txCtx); err != nil {
+		t.Fatalf("roll back the request: %v", err)
+	}
+
+	// Another replica, with no cached start, reads the stored row.
+	repoverify.ResetEnforcementStartCacheForTest()
+	stored, err := repoverify.LoadEnforcementStart(ctx, ivDB(ctx))
+	if err != nil {
+		t.Fatalf("read the enforcement start: %v", err)
+	}
+	if stored == nil {
+		t.Fatal("the rolled-back request discarded the enforcement start")
+	}
+	if !stored.Equal(*c.EnforcementStart) {
+		t.Fatalf("stored start %s, the request used %s", stored, c.EnforcementStart)
 	}
 }

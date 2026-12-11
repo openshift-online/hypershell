@@ -80,10 +80,16 @@ func NewChallenge() (string, error) {
 // ChallengeID is the public "hsreg-<id>" of a registration.
 func ChallengeID(id string) string { return "hsreg-" + id }
 
-// HostSupported reports whether the host of the normalized url is accepted
-// for provider (PLAT-DATA-37, "Accepted host").
-func HostSupported(provider, normalizedURL string) bool {
-	u, err := url.Parse(normalizedURL)
+// HostSupported reports whether the host of the url is accepted for provider
+// (PLAT-DATA-37, "Accepted host"). It normalizes rawURL first, so both
+// accepted forms (https and git@<host>:<path>) are judged by the same host;
+// a url that is not an accepted form has no supported host.
+func HostSupported(provider, rawURL string) bool {
+	normalized, err := repourl.Normalize(rawURL)
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(normalized)
 	if err != nil {
 		return false
 	}

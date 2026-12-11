@@ -395,6 +395,30 @@ func TestPatch_ReadOnlyFieldsRefused(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("PATCH of unchanged read-only values = %v, want success", err)
 	}
+	// Another accepted spelling of the stored url is the stored value.
+	for _, same := range []string{
+		"git@github.com:openshift-online/hypershell.git",
+		"https://github.com/openshift-online/hypershell.git/",
+		"https://GitHub.com/openshift-online/hypershell",
+	} {
+		dao := &fakeRepositoryDao{secretSourceExists: true, stored: current}
+		svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+		got, err := svc.Patch(context.Background(), "repo-1", repositories.RepositoryPatchRequest{Url: ptr(same)})
+		if err != nil {
+			t.Fatalf("PATCH url %q = %v, want success", same, err)
+		}
+		if got.Url != current.Url || dao.secretWrites != 0 {
+			t.Fatalf("PATCH url %q changed the Repository: url %q, writes %d", same, got.Url, dao.secretWrites)
+		}
+	}
+	for _, other := range []string{"https://github.com/openshift-online/other", "git@gitlab.com:openshift-online/hypershell.git"} {
+		dao := &fakeRepositoryDao{secretSourceExists: true, stored: current}
+		svc := repositories.NewRepositoryService(dao, &fakeEventService{})
+		_, err := svc.Patch(context.Background(), "repo-1", repositories.RepositoryPatchRequest{Url: ptr(other)})
+		if err == nil || err.HttpCode != http.StatusBadRequest || !strings.HasPrefix(err.Reason, "repository_field_read_only: ") {
+			t.Fatalf("PATCH url %q = %v, want 400 repository_field_read_only", other, err)
+		}
+	}
 }
 
 // Owners may PATCH secret_source_id (PLAT-DATA-10, "Writable after create").

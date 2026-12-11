@@ -206,7 +206,7 @@ func (d *sqlRepositoryDao) Registrations(ctx context.Context) ([]repoverify.Regi
 }
 
 func (d *sqlRepositoryDao) VerificationContext(ctx context.Context) (repoverify.Context, error) {
-	return repoverify.LoadContext(ctx, (*d.sessionFactory).New(ctx))
+	return repoverify.LoadContext(ctx, (*d.sessionFactory).New(ctx), *d.sessionFactory)
 }
 
 // verifiedConflict reports whether a live Verified Repository other than
@@ -244,7 +244,7 @@ func (d *sqlRepositoryDao) CreateWithUniqueURL(ctx context.Context, repository *
 		// The service checks the pending limit first; this check under the
 		// lock keeps parallel creates of one registrant within the limit.
 		if repository.Registrant != "" && repoverify.Current().Enforce() {
-			vc, err := repoverify.LoadContext(ctx, tx)
+			vc, err := repoverify.LoadContext(ctx, tx, *d.sessionFactory)
 			if err != nil {
 				return fmt.Errorf("load the verification context: %w", err)
 			}
@@ -330,7 +330,7 @@ func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, appl
 			// A Pending registration past its pending_expires_at is Expired, a
 			// closed state, also before the sweep stores it: it is not
 			// superseded (PLAT-DATA-38, "Expiry").
-			vc, err := repoverify.LoadContext(ctx, tx)
+			vc, err := repoverify.LoadContext(ctx, tx, *d.sessionFactory)
 			if err != nil {
 				return fmt.Errorf("load the verification context: %w", err)
 			}

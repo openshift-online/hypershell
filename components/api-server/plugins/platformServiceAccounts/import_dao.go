@@ -45,7 +45,7 @@ func (d importDao) repository(ctx context.Context, id string) (*importRepository
 // import_allowed is true and it is the import holder of its repository
 // (PLAT-DATA-38, PLAT-DATA-44, PLAT-PSA-28 step 3).
 func (d importDao) importAllowed(ctx context.Context, id string) (bool, error) {
-	st, found, err := repoverify.StatusOf(ctx, d.session(ctx), id)
+	st, found, err := repoverify.StatusOf(ctx, d.session(ctx), *d.sessionFactory, id)
 	if err != nil {
 		return false, fmt.Errorf("compute repository verification status: %w", err)
 	}

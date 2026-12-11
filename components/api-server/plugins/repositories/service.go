@@ -225,7 +225,7 @@ func (s *sqlRepositoryService) Create(ctx context.Context, repository *Repositor
 
 	if !repoverify.HostSupported(repository.Provider, repository.Url) {
 		if enforce {
-			return nil, errors.Validation("%sonly github.com repositories are accepted", hostNotSupportedReasonPrefix)
+			return nil, errors.Validation("%s%s: only github.com repositories are accepted", hostNotSupportedReasonPrefix, repository.Url)
 		}
 		repository.VerificationReason = repoverify.ReasonRepositoryHostNotSupported
 	} else {
@@ -279,19 +279,19 @@ func applyForgeCheck(ctx context.Context, repository *Repository, enforce bool) 
 		setIdentity()
 	case repoverify.ForgeNotPublic:
 		if enforce {
-			return errors.Validation("%sthe repository is not public on the forge", notPublicReasonPrefix)
+			return errors.Validation("%s%s: the repository is not public on the forge", notPublicReasonPrefix, repository.Url)
 		}
 		repository.VerificationReason = repoverify.ReasonRepositoryNotPublic
 	case repoverify.ForgeNotCanonical:
 		canonical := "https://" + repoverify.SupportedGitHubHost + "/" + result.FullName
 		if enforce {
-			return errors.Validation("%sregister the canonical url %s", urlNotCanonicalReasonPrefix, canonical)
+			return errors.Validation("%s%s: register the canonical url %s", urlNotCanonicalReasonPrefix, repository.Url, canonical)
 		}
 		repository.VerificationReason = repoverify.ReasonRepositoryURLNotCanonical
 		setIdentity()
 	default:
 		if enforce {
-			return httpError(http.StatusServiceUnavailable, "%sthe forge did not answer the public check; try again later", forgeUnavailableReasonPrefix)
+			return httpError(http.StatusServiceUnavailable, "%s%s: the forge did not answer the public check; try again later", forgeUnavailableReasonPrefix, repository.Url)
 		}
 		slog.WarnContext(ctx, "forge public check unavailable; the registration waits for proof")
 	}
@@ -309,7 +309,7 @@ func (s *sqlRepositoryService) Patch(ctx context.Context, id string, patch Repos
 		equal bool
 	}{
 		{"name", patch.Name, patch.Name != nil && *patch.Name == current.Name},
-		{"url", patch.Url, patch.Url != nil && *patch.Url == current.Url},
+		{"url", patch.Url, patch.Url != nil && repourl.Key(*patch.Url) == repourl.Key(current.Url)},
 		{"provider", patch.Provider, patch.Provider != nil && *patch.Provider == current.Provider},
 		{"default_branch", patch.DefaultBranch, patch.DefaultBranch != nil && stringEqual(patch.DefaultBranch, current.DefaultBranch)},
 		{"import_path", patch.ImportPath, patch.ImportPath != nil && stringEqual(patch.ImportPath, current.ImportPath)},

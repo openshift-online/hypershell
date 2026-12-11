@@ -107,6 +107,60 @@ func TestVerificationNoInstanceURLDisablesOnlyVerification(t *testing.T) {
 	}
 }
 
+// In enforce a create that fails a check is refused and stores nothing: a
+// not-public or an internal repository is 400 repository_not_public, a forge
+// outage is 503 forge_unavailable, another host is 400
+// repository_host_not_supported with no forge request, and a renamed
+// repository is 400 repository_url_not_canonical naming its current URL.
+// Each reason names the normalized url.
+// Verifies: PLAT-DATA-37.02, PLAT-DATA-37.03, PLAT-DATA-37.04, PLAT-DATA-37.05, PLAT-DATA-37.06
+func TestVerificationCreateRefusedInEnforce(t *testing.T) {
+	vfSettings(t, repoverify.ModeEnforce, vfInstance)
+	forge := vfUseForge(t, map[string]repoverify.ForgeResult{
+		"acme/secret": {Outcome: repoverify.ForgeNotPublic},
+		"acme/inner":  {Outcome: repoverify.ForgeNotPublic},
+		"acme/old":    vfNotCanonical("777", "888", "acme/new"),
+		// acme/down has no result: the forge is unavailable.
+	})
+	f := newVFFixture(vfValid())
+
+	cases := []struct {
+		scenario, url, normalized string
+		code                      int
+		prefix                    string
+		names                     string
+	}{
+		{"37.02", "https://github.com/acme/secret", "https://github.com/acme/secret", http.StatusBadRequest, "repository_not_public: ", ""},
+		{"37.02 scp form", "git@github.com:acme/secret.git", "https://github.com/acme/secret", http.StatusBadRequest, "repository_not_public: ", ""},
+		{"37.03", "https://github.com/acme/inner", "https://github.com/acme/inner", http.StatusBadRequest, "repository_not_public: ", ""},
+		{"37.04", "https://github.com/acme/down", "https://github.com/acme/down", http.StatusServiceUnavailable, "forge_unavailable: ", ""},
+		{"37.05", "https://gitlab.com/acme/app", "https://gitlab.com/acme/app", http.StatusBadRequest, "repository_host_not_supported: ", ""},
+		{"37.05 scp form", "git@gitlab.com:acme/app.git", "https://gitlab.com/acme/app", http.StatusBadRequest, "repository_host_not_supported: ", ""},
+		{"37.06", "https://github.com/acme/old", "https://github.com/acme/old", http.StatusBadRequest, "repository_url_not_canonical: ", "https://github.com/acme/new"},
+	}
+	for _, c := range cases {
+		t.Run(c.scenario, func(t *testing.T) {
+			rec := f.do(t, "create", "user-a", "", `{"name":"app","url":"`+c.url+`","provider":"github","secret_source_id":"ss-1"}`)
+			if rec.Code != c.code {
+				t.Fatalf("create %s = %d, want %d (reason %q)", c.url, rec.Code, c.code, vfReason(t, rec))
+			}
+			reason := vfReason(t, rec)
+			if !strings.HasPrefix(reason, c.prefix+c.normalized) {
+				t.Fatalf("reason %q, want the prefix %q naming %s", reason, c.prefix, c.normalized)
+			}
+			if c.names != "" && !strings.Contains(reason, c.names) {
+				t.Fatalf("reason %q does not name %s", reason, c.names)
+			}
+			if n := f.dao.count(); n != 0 {
+				t.Fatalf("a refused create stored %d repositories", n)
+			}
+		})
+	}
+	if got, want := forge.requested(), []string{"acme/secret", "acme/secret", "acme/inner", "acme/down", "acme/old"}; !slices.Equal(got, want) {
+		t.Fatalf("forge requests = %v, want %v (none for another host)", got, want)
+	}
+}
+
 // In observe the create checks are advisory: a not-public, an internal, a
 // renamed, and an other-host repository are each accepted as Pending with the
 // reason of the failed check and the matching enforce_would_block entry; no

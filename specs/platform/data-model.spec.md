@@ -1299,7 +1299,10 @@ read-only field in a REST create and in a REST `PATCH`.
 SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:`
 and names the field, and SHALL change nothing. A `PATCH` that sends the stored value of
 such a field SHALL be accepted and SHALL leave that field unchanged, as for a locked
-`Gateway` field (PLAT-DATA-23). `default_branch` and `import_path` have an effect only
+`Gateway` field (PLAT-DATA-23). A `url` is the stored value when it names the same
+repository under the comparison of PLAT-DATA-10, "Normalized URL" (for example the
+scp-like form, a trailing `.git` or `/`, or another host letter case); a `url` that
+names another repository is a change. `default_branch` and `import_path` have an effect only
 on the legacy import (PLAT-DATA-44, "Import source"), so no change after create is
 needed.
 
@@ -1449,6 +1452,7 @@ needs no credential.
 - THEN the API server SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:` and names the field
 - AND R1 SHALL be unchanged
 - AND a `PATCH` by maint-1 that sets `secret_source_id` to an existing `SecretSource` and sends `default_branch` `main` SHALL succeed and change only `secret_source_id`
+- AND a `PATCH` by maint-1 that sends `url` `git@github.com:acme/app.git` or `https://github.com/acme/app.git/` for R1 with `url` `https://github.com/acme/app` SHALL be accepted and leave `url` unchanged, and a `PATCH` that sends `url` `https://github.com/acme/other` SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:`
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the

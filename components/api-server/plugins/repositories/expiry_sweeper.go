@@ -68,7 +68,7 @@ func verificationSweep(ctx context.Context, env *environments.Env, logged *bool)
 		return expiryFirstSweepDelay, false
 	}
 	if !*logged && repoverify.Current().Enforce() {
-		start, err := repoverify.EnsureEnforcementStart(ctx, env.Database.SessionFactory.New(ctx))
+		start, err := repoverify.EnsureEnforcementStart(ctx, env.Database.SessionFactory)
 		if err != nil {
 			slog.ErrorContext(ctx, "repository verification enforcement start could not be stored", "error", err)
 			return expiryFirstSweepDelay, false

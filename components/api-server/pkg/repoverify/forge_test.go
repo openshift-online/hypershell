@@ -338,6 +338,11 @@ func TestHostSupported(t *testing.T) {
 		{"gitlab", "https://github.com/acme/app", false},
 		{"", "https://github.com/acme/app", false},
 		{"github", "://bad", false},
+		{"github", "git@github.com:acme/app.git", true},
+		{"github", "git@GitHub.com:acme/app", true},
+		{"github", "git@gitlab.com:acme/app.git", false},
+		{"github", "https://github.com/acme/app.git/", true},
+		{"github", "https://github.com/acme", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.provider+" "+tc.url, func(t *testing.T) {
