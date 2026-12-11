@@ -40,8 +40,9 @@ name: E2E
 # merge_group never fires here. They are not a guarantee of native-queue support
 # -- the concurrency groups no longer carry a merge_group key, so enabling native
 # merge queue would need those guards revisited, not merely left in place. The
-# Kind job runs the Go E2ESuite (make e2e -> go test TestE2E) alongside the
-# Playwright console suite (tests/e2e/e2e-console.sh) and then the trace
+# Kind job first runs the realm-changing Kind integration tests (make
+# kind-realm-it), then the Go E2ESuite (make e2e -> go test TestE2E) alongside
+# the Playwright console suite (tests/e2e/e2e-console.sh) and then the trace
 # verification on every event that does reach it. The OpenShift job runs only the
 # Go E2ESuite: its GitHub-brokered login cannot be completed by a headless
 # browser.
@@ -825,6 +826,15 @@ jobs:
             GATEWAY_NAMESPACE_GC_GRACE_PERIOD=30s \
             GATEWAY_DIRECTORY_REFRESH_INTERVAL=15s
           "${kube[@]}" rollout status deployment/hypershell-controller --timeout=300s
+
+      # Kind integration tests that change the platform's Keycloak realm (an
+      # identity provider, clients and their service-account users) run here,
+      # to completion, before run-parallel.sh starts the console suite: a realm
+      # change during that suite can hide a user from the directory pickers
+      # (E2E-CORE-25.20). A failure fails the job. `make e2e` no longer runs
+      # them, so they cannot overlap the console suite.
+      - name: Run Kind realm integration tests
+        run: make kind-realm-it
 
       # Browser toolchain for the trace verification and the console suite. It is
       # installed before the e2e suites so the console browser suite can run
