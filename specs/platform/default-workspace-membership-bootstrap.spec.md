@@ -377,7 +377,7 @@ When an `AddMember` or workspace-visibility call fails, the control plane SHALL 
 
 A control plane that has not yet registered its own cluster ID SHALL return gRPC `Unavailable` without a reason (GTW-BOOT-09).
 
-The API server SHALL log the reason (GTW-BOOT-09) and SHALL translate it into a fixed, human-readable `message` for the API response. It SHALL NOT forward the gRPC error text. A failure that carries no recognized reason SHALL get a message based on the gRPC status: a timeout message for `DeadlineExceeded`, a "could not reach the service" message for `Unavailable`, and a generic message otherwise. Bootstrap messages describe adding a member; visibility messages describe reading workspace memberships.
+The API server SHALL log the reason (GTW-BOOT-09) and SHALL translate it into a fixed, human-readable `message` for the API response. It SHALL NOT forward the gRPC error text. A failure that carries no recognized reason SHALL get a message based on the gRPC status: a timeout message for `DeadlineExceeded`, a "could not reach the service" message for `Unavailable`, and a generic message otherwise. Bootstrap messages describe adding a member; visibility messages describe reading workspace memberships. During a gateway-access request, the API server ends each of these calls at the dependency deadline of that request (`gateway-access-management.spec.md`, GTW-ACC-17), so a call that the deadline ends gets the timeout message.
 
 #### Bootstrap failure on grant and service-account creation
 

@@ -663,6 +663,97 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 
 ---
 
+### Requirement: GTW-ACC-17 -- Bounded Response Time and Dependency Calls
+
+The access facade endpoints (GTW-ACC-03, GTW-ACC-04, GTW-ACC-05, GTW-ACC-06, GTW-ACC-09, and GTW-ACC-16) SHALL answer each request within 10 seconds after the API server receives it, while the API server database answers. This bound SHALL hold for every caller type (a person, a PlatformServiceAccount, or a `platform:admin`) and for every state of the control plane, Keycloak, and the gateway. The bound stays inside the route timeouts in front of the API server that this repository deploys: 15 seconds, the default route timeout of the Envoy proxy that serves the Kind Gateway API routes (`deploy/kind/httproutes.yaml`), and 30 seconds, the default timeout of the OpenShift router.
+
+**Dependency deadline.** The API server SHALL set one dependency deadline for each access facade request, 8 seconds after it receives the request. Every call that the request makes to the control plane SHALL end at this deadline at the latest. These calls are the directory projection read (GTW-ACC-09), the realm validation of a grant target (GTW-ACC-04), the directory subject resolution of `user` rows (GTW-BOOT-08), `AddMember` (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03), and the workspace-visibility lookup (GTW-BOOT-08). A longer timeout of a client SHALL NOT extend the deadline. When the deadline ends a call, the request SHALL give the answer for an unavailable dependency:
+
+| Request | Call that the deadline ends | Answer |
+| --- | --- | --- |
+| List without `workspace` | Workspace-visibility lookup | `200` with every row. `workspace_visibility` has `status` `unavailable`, `code` `workspace_visibility_unavailable`, and the timeout message (GTW-BOOT-08.03, GTW-BOOT-10) |
+| List without `workspace` | Directory subject resolution of `user` rows | `200` with every row. `workspace_visibility` has `status` `unavailable` and `code` `service-unavailable` (GTW-BOOT-10) |
+| List with `workspace` | Either call | A retryable `503` (GTW-BOOT-08.04) |
+| Grant of the `user` tier | `AddMember` | `503` with `code` `default_workspace_bootstrap_failed` and the timeout message. No RoleBinding is written (GTW-BOOT-10) |
+| Grant to a directory identity | Realm validation of the target | `503` with `code` `service-unavailable`. No `User` record is pre-provisioned and no RoleBinding is written |
+| Directory search | Directory projection read | `503` with `code` `service-unavailable` |
+
+When the deadline ends an `AddMember` call, the gateway MAY still have added the member. The grant still writes no RoleBinding. A retry of the grant is safe, because an existing member counts as a successful bootstrap (GTW-BOOT-03.03).
+
+**Independent requests.** A request SHALL NOT make another request wait for its control-plane calls. While a request waits for a control-plane call, it SHALL NOT hold the gateway's access-management lock or any database lock that another access facade request, or another request of the same caller, needs. A grant SHALL still run `AddMember` before it writes the RoleBinding (GTW-BOOT-10). It SHALL apply the owner-tier rule (GTW-ACC-08) and last-owner protection (GTW-ACC-07) to the target's tier as it reads that tier under the lock.
+
+**Dependency calls.** The number of dependency calls of a request SHALL NOT grow with the number of grants on the gateway, and SHALL NOT depend on the caller type:
+
+- A list SHALL make at most one directory subject resolution, for all `user` rows of people together, and at most one workspace-visibility lookup. It SHALL read the subjects of all PlatformServiceAccount rows in one database query.
+- A grant SHALL make at most one realm validation and at most one `AddMember` call.
+- The number of database statements of a list SHALL NOT grow with the number of grants on the gateway.
+
+**Verification:** Test. API server integration tests SHALL use a control-plane fake that blocks each call until the call's context ends, a recording fake that counts control-plane calls, and a counter of database statements per request. They SHALL run each scenario below with a PlatformServiceAccount caller and with a person.
+
+#### Scenario: GTW-ACC-17.01 -- List answers when the workspace lookup does not
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND the control plane does not answer the workspace-visibility lookup for gw-1
+- WHEN the PlatformServiceAccount that owns gw-1 lists access on gw-1 without a `workspace` filter
+- THEN the API SHALL answer `200` within 10 seconds with every row
+- AND `workspace_visibility` SHALL have `status` `unavailable` and `code` `workspace_visibility_unavailable`
+
+#### Scenario: GTW-ACC-17.02 -- Grant answers when AddMember does not
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND the control plane does not answer `AddMember` for gw-1
+- WHEN an owner of gw-1 grants user B the `user` tier
+- THEN the API SHALL answer `503` with `code` `default_workspace_bootstrap_failed` within 10 seconds
+- AND no RoleBinding SHALL exist for user B on gw-1
+- WHEN the control plane answers again and the owner repeats the grant
+- THEN the grant SHALL succeed
+
+#### Scenario: GTW-ACC-17.03 -- Filtered list fails fast
+
+- GIVEN the control plane does not answer the workspace-visibility lookup for gw-1
+- WHEN a caller lists access on gw-1 with a `workspace` filter
+- THEN the API SHALL answer with a retryable `503` within 10 seconds
+
+#### Scenario: GTW-ACC-17.04 -- A waiting grant does not delay other requests
+
+- GIVEN a grant of the `user` tier on gw-1 waits for an `AddMember` call that the control plane does not answer
+- WHEN an owner of gw-1 grants user C the `admin` tier on gw-1
+- AND another caller lists access on gw-1
+- THEN both requests SHALL answer without waiting for the first grant's `AddMember` call
+
+#### Scenario: GTW-ACC-17.05 -- Dependency calls do not grow with the grants
+
+- GIVEN gw-1 has one person and one PlatformServiceAccount at the `user` tier
+- AND gw-2 has 20 people and 20 PlatformServiceAccounts at the `user` tier
+- WHEN a caller lists access on gw-1 and on gw-2
+- THEN each list SHALL make one directory subject resolution and one workspace-visibility lookup
+- AND both lists SHALL make the same number of database statements
+
+---
+
+### Requirement: GTW-ACC-18 -- Control-Plane Calls Do Not Wait for Reconcilers
+
+The control plane SHALL serve the calls of the access facade on every replica, concurrently with its reconcilers and with each other. These calls are the directory projection read, the realm validation of a grant target, `AddMember`, and the workspace-visibility lookup. Such a call SHALL NOT wait for a reconcile pass, for a leader-election Lease (`platform-service-accounts.spec.md`, PLAT-PSA-29), or for a lock that a reconciler or another call holds while it calls Keycloak or a gateway. Calls MAY wait for a refresh of the shared Keycloak administrator token. That refresh SHALL end within 5 seconds, so that it cannot use up the dependency deadline of GTW-ACC-17.
+
+Every Keycloak call and gateway call that the control plane makes to serve such a call SHALL end no later than the deadline of the incoming call.
+
+**Verification:** Test. Control-plane tests SHALL use a Keycloak fake and a gateway fake that block until the request context ends.
+
+#### Scenario: GTW-ACC-18.01 -- A busy reconciler does not delay a workspace call
+
+- GIVEN the control plane runs a full pass of the PlatformServiceAccount identity reconciler
+- AND Keycloak answers the calls of that pass slowly
+- WHEN the API server sends a workspace-visibility lookup for gw-1
+- THEN the control plane SHALL answer the lookup without waiting for the pass to end
+
+#### Scenario: GTW-ACC-18.02 -- The incoming deadline ends the outgoing calls
+
+- GIVEN gw-1 does not answer
+- WHEN the API server sends `AddMember` for gw-1 with a deadline
+- THEN the control plane SHALL end its call to gw-1 no later than that deadline
+
+---
+
 ### Requirement: GTW-ACC-14 -- Verification
 
 The API server SHALL include integration tests covering: enriched access list with search and role filter across all three tiers; grant (owner, admin, user) to a registered user and to a never-signed-in directory user (pre-provisioning); grant to an identity absent from the realm rejected with `404` and no pre-provision/binding; atomic role change (promote and demote, including to/from owner) implemented as an in-place `role_id` update (single `UPDATED` event) with no zero-access window; revoke; last-owner-protection rejections (`409`) for demoting or revoking the sole owner, asserting the response carries a descriptive message; owner-tier authorization (a non-owner admin assigning, demoting, or revoking an owner returns `403`); management authorization (viewer `403`, admin allowed for admin/user tiers, non-member `404`); directory-search authorization and serving from the control-plane projection; and idempotent re-grant.
