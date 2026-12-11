@@ -5,7 +5,9 @@
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Number** | Pointer to **int64** |  | [optional]
-**Url** | Pointer to **string** |  | [optional]
+**Title** | Pointer to **string** | Title of the pull request as the forge reports it. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup. | [optional] [readonly]
+**Author** | Pointer to **string** | Forge login of the pull request author. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup. | [optional] [readonly]
+**Url** | Pointer to **string** | https://github.com/&lt;forge_full_name&gt;/pull/&lt;number&gt;, built by the API server. Clients take the link only from this field. | [optional]
 
 ## Methods
 
@@ -50,6 +52,56 @@ SetNumber sets Number field to given value.
 `func (o *RepositoryPullRequest) HasNumber() bool`
 
 HasNumber returns a boolean if a field has been set.
+
+### GetTitle
+
+`func (o *RepositoryPullRequest) GetTitle() string`
+
+GetTitle returns the Title field if non-nil, zero value otherwise.
+
+### GetTitleOk
+
+`func (o *RepositoryPullRequest) GetTitleOk() (*string, bool)`
+
+GetTitleOk returns a tuple with the Title field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetTitle
+
+`func (o *RepositoryPullRequest) SetTitle(v string)`
+
+SetTitle sets Title field to given value.
+
+### HasTitle
+
+`func (o *RepositoryPullRequest) HasTitle() bool`
+
+HasTitle returns a boolean if a field has been set.
+
+### GetAuthor
+
+`func (o *RepositoryPullRequest) GetAuthor() string`
+
+GetAuthor returns the Author field if non-nil, zero value otherwise.
+
+### GetAuthorOk
+
+`func (o *RepositoryPullRequest) GetAuthorOk() (*string, bool)`
+
+GetAuthorOk returns a tuple with the Author field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetAuthor
+
+`func (o *RepositoryPullRequest) SetAuthor(v string)`
+
+SetAuthor sets Author field to given value.
+
+### HasAuthor
+
+`func (o *RepositoryPullRequest) HasAuthor() bool`
+
+HasAuthor returns a boolean if a field has been set.
 
 ### GetUrl
 

@@ -14,6 +14,7 @@ Name | Type | Description | Notes
 **ProviderBindingId** | **string** |  |
 **Model** | **string** | Model alias for LLM inference within the agent workspace |
 **RepositoryId** | Pointer to **string** | Repository that owns this resource through the control-plane .hypershell import. Null for resources created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract. | [optional] [readonly]
+**SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. | [optional] [readonly]
 
 ## Methods
 
@@ -269,5 +270,40 @@ SetRepositoryId sets RepositoryId field to given value.
 
 HasRepositoryId returns a boolean if a field has been set.
 
+### GetSourceCommitSha
+
+`func (o *InferenceRoute) GetSourceCommitSha() string`
+
+GetSourceCommitSha returns the SourceCommitSha field if non-nil, zero value otherwise.
+
+### GetSourceCommitShaOk
+
+`func (o *InferenceRoute) GetSourceCommitShaOk() (*string, bool)`
+
+GetSourceCommitShaOk returns a tuple with the SourceCommitSha field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourceCommitSha
+
+`func (o *InferenceRoute) SetSourceCommitSha(v string)`
+
+SetSourceCommitSha sets SourceCommitSha field to given value.
+
+### HasSourceCommitSha
+
+`func (o *InferenceRoute) HasSourceCommitSha() bool`
+
+HasSourceCommitSha returns a boolean if a field has been set.
+
+### SetSourceCommitShaNil
+
+`func (o *InferenceRoute) SetSourceCommitShaNil(b bool)`
+
+ SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+
+### UnsetSourceCommitSha
+`func (o *InferenceRoute) UnsetSourceCommitSha()`
+
+UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

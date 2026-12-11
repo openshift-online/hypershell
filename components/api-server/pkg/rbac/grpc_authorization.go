@@ -231,8 +231,17 @@ func authorizeControlPlaneGRPC(ctx context.Context, clusterID, fullMethod string
 		// platform service accounts (PLAT-PSA-28, SEC-RBAC-38): it requires the
 		// reconciled-Repository metadata, and that Repository must exist. A failed
 		// Repository lookup is Unavailable. The handler scopes every read and write
-		// to that Repository.
-		return authorizeImportWrite(ctx, imports)
+		// to that Repository. Its import_allowed gate runs in the handler
+		// (PLAT-PSA-28, step 3); a create or update is also held to the commit
+		// gate here (SEC-RBAC-09.12). Delete and Disable, the prune path, are
+		// not gated by it.
+		if err := authorizeImportWrite(ctx, imports); err != nil {
+			return err
+		}
+		if method == "CreatePlatformServiceAccount" || method == "UpdatePlatformServiceAccount" {
+			return authorizeImportCommit(ctx, imports)
+		}
+		return nil
 	case "PlatformServiceAccountIdentityService":
 		// The identity reconciler of imported platform service accounts lists,
 		// watches, and reports their Keycloak identity (PLAT-PSA-29, SEC-RBAC-09).

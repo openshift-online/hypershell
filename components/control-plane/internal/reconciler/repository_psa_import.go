@@ -406,6 +406,10 @@ type forgeDefaultLookup struct {
 	done   bool
 	branch string
 	err    error
+	// rootOfForgeDefault reports that the import reads the `.hypershell` root
+	// of the forge default branch (the import_source verified_commit), so
+	// refusal 7 cannot hold.
+	rootOfForgeDefault bool
 }
 
 func newForgeDefaultLookup(fetcher SubtreeFetcher, repo *pb.Repository, token string) *forgeDefaultLookup {
@@ -430,6 +434,9 @@ func (l *forgeDefaultLookup) get(ctx context.Context) (string, error) {
 // content the import reads is not the `.hypershell` root of the forge default
 // branch (PLAT-PSA-27, refusal 7), or "" when it is.
 func defaultBranchRootProblem(ctx context.Context, repo *pb.Repository, forge *forgeDefaultLookup) string {
+	if forge.rootOfForgeDefault {
+		return ""
+	}
 	branch := repo.GetDefaultBranch()
 	if branch == "" {
 		branch = defaultBranch
@@ -694,12 +701,12 @@ func (w *grpcImportWriter) ListCIProviders(ctx context.Context) ([]*pb.CIProvide
 }
 
 func (w *grpcImportWriter) CreatePlatformServiceAccount(ctx context.Context, repoID string, req *pb.CreatePlatformServiceAccountRequest) error {
-	_, err := w.psas.CreatePlatformServiceAccount(withOwnership(ctx, repoID), req)
+	_, err := w.psas.CreatePlatformServiceAccount(withImportWrite(ctx, repoID), req)
 	return err
 }
 
 func (w *grpcImportWriter) UpdatePlatformServiceAccount(ctx context.Context, repoID string, req *pb.UpdatePlatformServiceAccountRequest) error {
-	_, err := w.psas.UpdatePlatformServiceAccount(withOwnership(ctx, repoID), req)
+	_, err := w.psas.UpdatePlatformServiceAccount(withImportWrite(ctx, repoID), req)
 	return err
 }
 

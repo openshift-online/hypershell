@@ -249,7 +249,8 @@ func (h *agentRuntimeGRPCHandler) CreateAgentRuntime(ctx context.Context, req *p
 		ConcurrencyPolicy:   req.ConcurrencyPolicy,
 		LoginRefreshSeconds: req.LoginRefreshSeconds,
 		Parameters:          req.Parameters,
-		RepositoryId:        pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		RepositoryId:        pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha:     pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
 	}
 	created, svcErr := h.service.Create(ctx, ar)
 	if svcErr != nil {
@@ -283,6 +284,9 @@ func (h *agentRuntimeGRPCHandler) UpdateAgentRuntime(ctx context.Context, req *p
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
 	if req.Name != nil {
 		found.Name = *req.Name
 	}

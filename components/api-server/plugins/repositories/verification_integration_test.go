@@ -202,6 +202,7 @@ func ivFound(forgeID, ownerID, fullName string, file []byte) *repositories.Obser
 	return &repositories.Observation{
 		Result: repositories.ResultFound, ForgeRepositoryID: forgeID, ForgeOwnerID: ownerID,
 		ForgeFullName: fullName, ForgeDefaultBranch: "main", CommitSha: strings.Repeat("c", 40), RegistrationFile: file,
+		PullRequestSearch: repositories.PullRequestSearchSkipped,
 	}
 }
 

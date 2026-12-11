@@ -82,6 +82,10 @@ var gatewayFieldOwnership = map[string]gatewayFieldClass{
 	"namespace":     fieldServerOwned,
 	"generation":    fieldServerOwned,
 	"repository_id": fieldServerOwned,
+	// source_commit_sha (PLAT-DATA-11) is set by the import handler from the import
+	// metadata, like repository_id; it is not in gatewayUpdateViolation, so an
+	// import write that records a new commit is not rejected.
+	"source_commit_sha": fieldServerOwned,
 }
 
 // createWorkloadFields are the platform-managed workload fields that are never set by
