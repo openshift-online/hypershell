@@ -660,7 +660,7 @@ func TestVerificationIntegrationMigrationBackfillsExistingRegistration(t *testin
 
 	var row struct {
 		Registrant, Owners, VerificationState, VerificationReason, Challenge string
-		ForgeRepositoryID, ForgeOwnerID, ForgeFullName, ForgeDefaultBranch string
+		ForgeRepositoryID, ForgeOwnerID, ForgeFullName, ForgeDefaultBranch   string
 	}
 	if err := tx.Raw(`SELECT registrant, owners, verification_state, verification_reason, challenge,
 		forge_repository_id, forge_owner_id, forge_full_name, forge_default_branch
