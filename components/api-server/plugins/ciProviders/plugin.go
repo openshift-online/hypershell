@@ -75,4 +75,5 @@ func init() {
 	db.RegisterMigration(migrationAddName())
 	db.RegisterMigration(migrationPartialIssuerIndex())
 	db.RegisterMigration(migrationAddIdpAlias())
+	db.RegisterMigration(migrationAddConditions())
 }

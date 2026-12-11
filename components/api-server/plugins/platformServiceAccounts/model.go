@@ -44,6 +44,12 @@ type PlatformServiceAccount struct {
 	SecretGeneratedAt  *time.Time `json:"secret_generated_at,omitempty"`
 	DisabledAt         *time.Time `json:"disabled_at,omitempty"`
 	LastError          *string    `json:"last_error,omitempty"`
+	// Generation starts at 1 and increments in each transaction that changes
+	// a declared field, disabled_at, or the status to deleting (PLAT-PSA-29).
+	Generation int64 `json:"generation" gorm:"not null;default:1"`
+	// Conditions is written only by ReportPlatformServiceAccountIdentity
+	// (PLAT-PSA-29). The account Dao's Update never writes it.
+	Conditions Conditions `json:"-" gorm:"type:jsonb;not null;default:'[]'"`
 	// Owners is not stored on the record. List and Get fill it from the owner
 	// table, for a whole page in one query (PLAT-PSA-20). Nil means "not
 	// loaded".
