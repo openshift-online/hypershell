@@ -81,6 +81,9 @@ type Verifier struct {
 	now    Clock
 	// allowHTTP permits http:// JWKS URLs. Only tests set it.
 	allowHTTP bool
+	// onWait, when set, runs when a request starts to wait for another
+	// request's fetch. Only tests set it.
+	onWait func()
 
 	mu    sync.Mutex
 	cache map[string]*jwksEntry
@@ -244,13 +247,14 @@ func (v *Verifier) key(ctx context.Context, p *Provider, kid string) (jwkKey, er
 	}
 	if done := e.inflight; done != nil {
 		// Another request is fetching: wait for it, then answer from its
-		// result without a second fetch.
+		// result without a second fetch. Like the fetch itself, the wait
+		// does not end on the caller's context: the fetch is bounded by
+		// jwksFetchTimeout, and a cancelled caller is not a JWKS failure.
 		e.mu.Unlock()
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return jwkKey{}, &JWKSError{Err: fmt.Errorf("waiting for the JWKS fetch: %w", ctx.Err())}
+		if v.onWait != nil {
+			v.onWait()
 		}
+		<-done
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		return e.afterFetch(v.now(), kid)
@@ -259,22 +263,43 @@ func (v *Verifier) key(ctx context.Context, p *Provider, kid string) (jwkKey, er
 	e.inflight = done
 	e.mu.Unlock()
 
-	keys, err := v.fetch(ctx, p.JWKSURL)
+	err := v.fetchShared(ctx, e, p.JWKSURL, done)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.inflight = nil
-	close(done)
 	if err != nil {
-		e.failedAt = v.now()
-		e.lastFailure = err
 		return e.staleOrFail(now, kid)
 	}
-	e.keys, e.fetchedAt, e.failedAt, e.lastFailure = keys, v.now(), time.Time{}, nil
 	if k, ok := e.lookup(kid); ok {
 		return k, nil
 	}
 	return jwkKey{}, errUnknownKeyID
+}
+
+// fetchShared runs the fetch that e.inflight (done) announces and stores its
+// result in e: the keys, or the failure. Whatever happens in the fetch,
+// including a panic, it then clears e.inflight and closes done under the
+// same lock, so a waiting request is never left blocked and always reads the
+// stored result.
+func (v *Verifier) fetchShared(ctx context.Context, e *jwksEntry, jwksURL string, done chan struct{}) (err error) {
+	var keys map[string]jwkKey
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("JWKS fetch panicked: %v", r)
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if err != nil {
+			e.failedAt = v.now()
+			e.lastFailure = err
+		} else {
+			e.keys, e.fetchedAt, e.failedAt, e.lastFailure = keys, v.now(), time.Time{}, nil
+		}
+		e.inflight = nil
+		close(done)
+	}()
+	keys, err = v.fetch(ctx, jwksURL)
+	return err
 }
 
 // afterFetch answers a request that waited for another request's fetch.

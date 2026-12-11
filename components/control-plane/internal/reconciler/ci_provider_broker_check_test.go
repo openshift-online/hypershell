@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -378,8 +379,21 @@ func TestBrokerOnlyExchange_StaleUpsertOfDeletedProvider(t *testing.T) {
 	if len(probe.facts) != 1 {
 		t.Fatalf("facts = %+v, want one", probe.facts)
 	}
+	current := writtenCondition(t, svc)
 	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventDeleted, ResourceID: "prov-1"}); err != nil {
 		t.Fatalf("Handle delete: %v", err)
+	}
+
+	// A stale upsert of the converged provider needs no status write, so no
+	// API call can answer NotFound: it still publishes no fact.
+	converged := githubActionsProvider(current)
+	converged.Name = "github-actions"
+	reconcileBrokerCheck(t, r, converged)
+	if len(svc.updates) != 1 {
+		t.Fatalf("UpdateCIProvider calls = %d for a converged provider, want the first only", len(svc.updates))
+	}
+	if len(probe.facts) != 1 {
+		t.Fatalf("facts = %+v after a stale converged upsert, want the first only", probe.facts)
 	}
 
 	// The stale upsert after the delete: no fact, no second removal, no retry.
@@ -412,6 +426,24 @@ func TestBrokerOnlyExchange_StaleUpsertOfDeletedProvider(t *testing.T) {
 	}
 	if len(probe3.facts) != 1 || len(probe3.removed) != 0 {
 		t.Fatalf("facts = %+v, removed = %v, want one fact and no removal", probe3.facts, probe3.removed)
+	}
+}
+
+// The deleted-ID set is capped; the oldest ID is forgotten first.
+func TestBrokerOnlyExchange_DeletedIDsAreCapped(t *testing.T) {
+	r := &CIProviderReconciler{}
+	for i := range maxDeletedIDs + 1 {
+		r.markDeletedLocked(fmt.Sprintf("prov-%d", i))
+	}
+	r.markDeletedLocked("prov-1") // already known: no change
+	if len(r.deletedIDs) != maxDeletedIDs || len(r.deletedOrder) != maxDeletedIDs {
+		t.Fatalf("remembered %d IDs (%d in order), want %d", len(r.deletedIDs), len(r.deletedOrder), maxDeletedIDs)
+	}
+	if _, ok := r.deletedIDs["prov-0"]; ok {
+		t.Fatal("the oldest deleted ID was kept")
+	}
+	if _, ok := r.deletedIDs[fmt.Sprintf("prov-%d", maxDeletedIDs)]; !ok {
+		t.Fatal("the newest deleted ID was dropped")
 	}
 }
 

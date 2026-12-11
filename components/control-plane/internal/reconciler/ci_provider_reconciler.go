@@ -50,7 +50,20 @@ type CIProviderReconciler struct {
 	// remove the series of a deleted provider (PLAT-CITR-21).
 	gaugeMu    sync.Mutex
 	gaugeNames map[string]string
+	// deletedIDs holds the IDs of providers known to be deleted: by a delete
+	// event, a confirmed prune, or a status write that answered NotFound. A
+	// stale upsert of such an ID, for example from a resync LIST that raced
+	// the delete, publishes no gauge, so the removed series is not added
+	// again (PLAT-CITR-21.07). IDs are never reused, so an entry stays true;
+	// deletedOrder caps the set at maxDeletedIDs, oldest first.
+	deletedIDs   map[string]struct{}
+	deletedOrder []string
 }
+
+// maxDeletedIDs caps the remembered deleted provider IDs. A stale upsert
+// arrives within one resync of its delete, long before this many later
+// deletes.
+const maxDeletedIDs = 1024
 
 // The reconciler prunes the gauge series of providers that a resync shows are
 // gone (PLAT-CITR-21).
@@ -116,6 +129,9 @@ func (r *CIProviderReconciler) Handle(ctx context.Context, event watcher.Event[*
 func (r *CIProviderReconciler) recordGauge(ctx context.Context, id string, fact BrokerOnlyExchangeFact) {
 	r.gaugeMu.Lock()
 	defer r.gaugeMu.Unlock()
+	if _, deleted := r.deletedIDs[id]; deleted {
+		return
+	}
 	if r.gaugeNames == nil {
 		r.gaugeNames = map[string]string{}
 	}
@@ -135,6 +151,7 @@ func (r *CIProviderReconciler) recordGauge(ctx context.Context, id string, fact 
 func (r *CIProviderReconciler) removeGauge(ctx context.Context, id, fallback string) {
 	r.gaugeMu.Lock()
 	defer r.gaugeMu.Unlock()
+	r.markDeletedLocked(id)
 	name, had := r.gaugeNames[id]
 	delete(r.gaugeNames, id)
 	if !had {
@@ -144,6 +161,23 @@ func (r *CIProviderReconciler) removeGauge(ctx context.Context, id, fallback str
 		return
 	}
 	r.probe.BrokerOnlyExchangeRemoved(ctx, name)
+}
+
+// markDeletedLocked remembers that provider id is deleted. The caller holds
+// gaugeMu.
+func (r *CIProviderReconciler) markDeletedLocked(id string) {
+	if _, ok := r.deletedIDs[id]; ok {
+		return
+	}
+	if r.deletedIDs == nil {
+		r.deletedIDs = map[string]struct{}{}
+	}
+	if len(r.deletedOrder) >= maxDeletedIDs {
+		delete(r.deletedIDs, r.deletedOrder[0])
+		r.deletedOrder = r.deletedOrder[1:]
+	}
+	r.deletedIDs[id] = struct{}{}
+	r.deletedOrder = append(r.deletedOrder, id)
 }
 
 func (r *CIProviderReconciler) gaugeNameInUseLocked(name string) bool {
@@ -247,7 +281,8 @@ func (r *CIProviderReconciler) handleUpsert(ctx context.Context, id string, prov
 	}
 	// The gauge is published after the status write, so that a stale upsert
 	// of a deleted provider (the write answers NotFound) does not add its
-	// series again after the delete or PruneCIProviders removed it.
+	// series again after the delete or PruneCIProviders removed it. When no
+	// write is needed, recordGauge skips an ID already known to be deleted.
 	publish := func() {
 		if fact != nil && r.probe != nil {
 			r.recordGauge(ctx, id, *fact)

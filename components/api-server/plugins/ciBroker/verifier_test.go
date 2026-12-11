@@ -190,6 +190,8 @@ func TestJWKSFetchDoesNotBlockCachedKeys(t *testing.T) {
 	// Past the unknown-kid throttle, so an unknown kid fetches again.
 	offset.Store(int64(jwksRefetchInterval + time.Second))
 
+	waiting := make(chan struct{}, 4)
+	v.onWait = func() { waiting <- struct{}{} }
 	missed := make(chan error, 2)
 	go func() {
 		_, err := v.Verify(context.Background(), p, keys.sign(t, githubClaims(), "k9", keys.stranger))
@@ -200,10 +202,20 @@ func TestJWKSFetchDoesNotBlockCachedKeys(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the unknown key ID did not start a fetch")
 	}
+	// The second miss comes from a caller that has gone away: it still
+	// waits for the shared fetch and gets its answer, not a JWKS failure.
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
 	go func() {
-		_, err := v.Verify(context.Background(), p, keys.sign(t, githubClaims(), "k8", keys.stranger))
+		_, err := v.Verify(gone, p, keys.sign(t, githubClaims(), "k8", keys.stranger))
 		missed <- err
 	}()
+	select {
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		close(block)
+		t.Fatal("the second unknown key ID did not wait for the running fetch")
+	}
 
 	done := make(chan error, 1)
 	go func() {
@@ -224,8 +236,9 @@ func TestJWKSFetchDoesNotBlockCachedKeys(t *testing.T) {
 	for range 2 {
 		select {
 		case err := <-missed:
-			if err == nil {
-				t.Fatal("an unknown key ID verified")
+			var ve *verificationError
+			if !errors.As(err, &ve) || ve.reason != reasonSignature {
+				t.Fatalf("unknown key ID: %v, want a signature denial", err)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("a request that missed the cache did not finish")
@@ -233,5 +246,46 @@ func TestJWKSFetchDoesNotBlockCachedKeys(t *testing.T) {
 	}
 	if n := fetches.Load(); n != 2 {
 		t.Fatalf("fetches = %d, want 2 (the first load and one shared refetch)", n)
+	}
+}
+
+type panickingTransport struct{ calls atomic.Int32 }
+
+func (p *panickingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	p.calls.Add(1)
+	panic("transport failure")
+}
+
+// A panic during a JWKS fetch is a JWKS failure, and it leaves no fetch
+// marked as running: the next request is answered at once from the failure
+// backoff instead of waiting forever.
+func TestJWKSFetchPanicReleasesWaiters(t *testing.T) {
+	keys := newTestKeys(t)
+	rt := &panickingTransport{}
+	v := NewVerifier(&http.Client{Transport: rt}, func() time.Time { return testNow })
+	p := &Provider{ID: "p", Issuer: testIssuer, Audience: testAudience, JWKSURL: "https://jwks.example.com/keys"}
+	token := keys.sign(t, githubClaims(), "k1", keys.key)
+
+	for i := range 2 {
+		done := make(chan error, 1)
+		go func() {
+			_, err := v.Verify(context.Background(), p, token)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			var je *JWKSError
+			if !errors.As(err, &je) {
+				t.Fatalf("request %d: %v, want a JWKS failure", i, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("request %d blocked after a panicking fetch", i)
+		}
+	}
+	if n := rt.calls.Load(); n != 1 {
+		t.Fatalf("fetches = %d, want 1 (the second request is in the failure backoff)", n)
+	}
+	if e := v.entry(p); e.inflight != nil {
+		t.Fatal("a fetch is still marked as running")
 	}
 }
