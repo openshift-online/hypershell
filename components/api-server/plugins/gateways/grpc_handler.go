@@ -265,21 +265,22 @@ func (h *gatewayGRPCHandler) CreateGateway(ctx context.Context, req *pb.CreateGa
 	}
 
 	gateway := &Gateway{
-		Name:           req.Name,
-		ClusterId:      clusterID,
-		Placement:      placementJSON,
-		ExternalDns:    req.ExternalDns,
-		TlsMode:        req.TlsMode,
-		ServiceType:    req.ServiceType,
-		Status:         statusField,
-		Phase:          phase,
-		Image:          req.Image,
-		ServerDnsNames: serverDnsNamesJSON,
-		Oidc:           req.Oidc,
-		Route:          req.Route,
-		DedicatedRoute: req.DedicatedRoute,
-		WorkspaceMode:  req.WorkspaceMode,                // platform-managed; the service funnel defaults it to managed
-		RepositoryId:   pkgrbac.ImportOwnershipMark(ctx), // import ownership set server-side; a client-supplied repository_id is ignored
+		Name:            req.Name,
+		ClusterId:       clusterID,
+		Placement:       placementJSON,
+		ExternalDns:     req.ExternalDns,
+		TlsMode:         req.TlsMode,
+		ServiceType:     req.ServiceType,
+		Status:          statusField,
+		Phase:           phase,
+		Image:           req.Image,
+		ServerDnsNames:  serverDnsNamesJSON,
+		Oidc:            req.Oidc,
+		Route:           req.Route,
+		DedicatedRoute:  req.DedicatedRoute,
+		WorkspaceMode:   req.WorkspaceMode,                    // platform-managed; the service funnel defaults it to managed
+		RepositoryId:    pkgrbac.ImportOwnershipMark(ctx),     // import ownership set server-side; a client-supplied repository_id is ignored
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil), // PLAT-DATA-11 source commit, from the import metadata only
 		// User-writable at create (PLAT-DATA-23 allowlist): user-authored trust
 		// material, validated above.
 		AdditionalCABundle: req.AdditionalCaBundle,
@@ -351,6 +352,10 @@ func (h *gatewayGRPCHandler) UpdateGateway(ctx context.Context, req *pb.UpdateGa
 	if err := pkgrbac.EnforceImportOwnership(ctx, gateway.RepositoryId); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write (the control-plane status
+	// write-back) keeps the stored value. It never advances generation.
+	gateway.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, gateway.SourceCommitSha)
 	if req.Name != nil {
 		gateway.Name = *req.Name
 	}

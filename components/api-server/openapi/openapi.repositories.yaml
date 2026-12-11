@@ -53,14 +53,32 @@ paths:
           $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
         '403':
           $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '409':
+          description: A Verified registration names the same repository
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
         '422':
           description: Unprocessable entity
           content:
             application/json:
               schema:
                 $ref: 'openapi.yaml#/components/schemas/Error'
+        '429':
+          description: The caller holds the maximum number of Pending registrations (mode enforce)
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
         '500':
           $ref: 'openapi.yaml#/components/responses/InternalServerError'
+        '503':
+          description: The forge did not answer the public check (mode enforce)
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
   /api/hypershell/ext/repositories/{id}:
     get:
       operationId: getRepository
@@ -157,6 +175,70 @@ paths:
           $ref: 'openapi.yaml#/components/responses/InternalServerError'
     parameters:
       - $ref: '#/components/parameters/id'
+  /api/hypershell/ext/repositories/{id}/verify:
+    post:
+      operationId: verifyRepository
+      summary: Request a verification of a repository registration
+      description: Asks the control plane to read the repository now (PLAT-DATA-43). The request body is empty or an empty object.
+      security:
+        - Bearer: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '202':
+          description: The verification request was accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Repository'
+        '400':
+          description: The request body is not empty
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '401':
+          $ref: 'openapi.yaml#/components/responses/UnauthorizedError'
+        '403':
+          $ref: 'openapi.yaml#/components/responses/ForbiddenError'
+        '404':
+          description: No repository with specified ID exists
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '409':
+          description: The registration is Superseded or Expired
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '429':
+          description: A verification was requested less than 60 seconds ago
+          headers:
+            Retry-After:
+              description: Seconds until a new request is accepted
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+        '500':
+          $ref: 'openapi.yaml#/components/responses/InternalServerError'
+        '503':
+          description: Repository verification is not configured on this instance
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yaml#/components/schemas/Error'
+    parameters:
+      - $ref: '#/components/parameters/id'
 components:
   schemas:
     Repository:
@@ -190,6 +272,114 @@ components:
               type: string
               description: Registration/import health
               readOnly: true
+            forge_repository_id:
+              type: string
+              readOnly: true
+              description: Immutable forge repository id, recorded once from the forge
+            forge_owner_id:
+              type: string
+              readOnly: true
+              description: Immutable forge owner id, recorded once from the forge
+            forge_full_name:
+              type: string
+              readOnly: true
+              description: Current owner/name that the forge reports
+            forge_default_branch:
+              type: string
+              readOnly: true
+              description: Current default branch that the forge reports
+            registrant:
+              type: string
+              readOnly: true
+              description: Username of the user who created the registration
+            owners:
+              type: array
+              readOnly: true
+              items:
+                type: string
+              description: Valid owners of the last matching registration file entry
+            verification_state:
+              type: string
+              readOnly: true
+              description: Pending, Verified, Unverified, Superseded, or Expired
+            verification_reason:
+              type: string
+              readOnly: true
+              description: Reason of the last state change or observation
+            challenge_id:
+              type: string
+              readOnly: true
+              description: Public id of the registration challenge (hsreg-<id>)
+            challenge:
+              type: string
+              readOnly: true
+              description: Secret challenge; present only for the registrant and the owners
+            instance_url:
+              type: string
+              readOnly: true
+              description: Normalized instance URL that a matching registration entry names; empty when unset
+            pending_expires_at:
+              type: string
+              format: date-time
+              nullable: true
+              readOnly: true
+              description: Expiry of a Pending registration in mode enforce; null in mode observe
+            verified_at:
+              type: string
+              format: date-time
+              nullable: true
+              readOnly: true
+              description: Time of the last move to Verified
+            verified_commit_sha:
+              type: string
+              readOnly: true
+              description: Commit of the last matching observation
+            pull_request:
+              $ref: '#/components/schemas/RepositoryPullRequest'
+            import_source:
+              type: string
+              readOnly: true
+              description: verified_commit, legacy, or none
+            import_allowed:
+              type: boolean
+              readOnly: true
+              description: True when import_source is not none
+            verification_requested_at:
+              type: string
+              format: date-time
+              nullable: true
+              readOnly: true
+              description: Time of the last accepted verification request
+            verification_mode:
+              type: string
+              readOnly: true
+              description: Verification mode of the instance, observe or enforce
+            enforce_would_block:
+              type: array
+              readOnly: true
+              items:
+                type: string
+              description: What the mode enforce blocks for this registration
+    RepositoryPullRequest:
+      type: object
+      nullable: true
+      readOnly: true
+      description: Open pull request that adds or changes the registration file with an entry for this registration (PLAT-DATA-40, "Pull request detection"). For display only; it never changes the state. Null when Verified.
+      properties:
+        number:
+          type: integer
+          format: int64
+        title:
+          type: string
+          readOnly: true
+          description: Title of the pull request as the forge reports it. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
+        author:
+          type: string
+          readOnly: true
+          description: Forge login of the pull request author. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
+        url:
+          type: string
+          description: https://github.com/<forge_full_name>/pull/<number>, built by the API server. Clients take the link only from this field.
     RepositoryList:
       allOf:
         - $ref: 'openapi.yaml#/components/schemas/List'
@@ -201,8 +391,15 @@ components:
                 $ref: '#/components/schemas/Repository'
     RepositoryPatchRequest:
       type: object
+      description: Only secret_source_id changes after create; the other fields are accepted only with the stored value.
       properties:
         secret_source_id:
+          type: string
+        name:
+          type: string
+        url:
+          type: string
+        provider:
           type: string
         default_branch:
           type: string

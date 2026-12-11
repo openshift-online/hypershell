@@ -69,6 +69,13 @@ type Gateway struct {
 	// created directly through the REST API or hsctl apply. Read-only in the client
 	// contract; set server-side from the import binding, never from a client body.
 	RepositoryId *string `json:"repository_id"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this resource (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// resource created directly through the REST API or hsctl apply. Server-owned in
+	// the field policy; a change of it alone never advances generation.
+	SourceCommitSha *string `json:"source_commit_sha"`
 	// TargetBundle is the release bundle a platform administrator wants this
 	// gateway to run, "<bundle>[#<token>]" (data-model.spec.md PLAT-DATA-33).
 	// Desired state, writable by platform:admin only; the control plane applies

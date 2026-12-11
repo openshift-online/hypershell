@@ -164,6 +164,33 @@ func (r repositoryImportResolver) RepositoryExists(ctx context.Context, reposito
 	return true, nil
 }
 
+// RepositoryImport reports the computed import_source and the
+// verified_commit_sha of a Repository (PLAT-DATA-38, PLAT-DATA-44, PLAT-DATA-11
+// "Source commit"). import_source is computed as the Repository presenter
+// computes it (repositories.ImportSourceOf), so a Repository with no computed
+// status (deleted) has the import_source none.
+func (r repositoryImportResolver) RepositoryImport(ctx context.Context, repositoryID string) (pkgrbac.RepositoryImportState, error) {
+	svc := repositories.Service(r.envServices)
+	if svc == nil {
+		return pkgrbac.RepositoryImportState{}, fmt.Errorf("repository service is not available")
+	}
+	repository, svcErr := svc.Get(ctx, repositoryID)
+	if svcErr != nil {
+		if svcErr.Is404() {
+			return pkgrbac.RepositoryImportState{Source: pkgrbac.ImportSourceNone}, nil
+		}
+		return pkgrbac.RepositoryImportState{}, svcErr
+	}
+	statuses, vc, svcErr := svc.Statuses(ctx)
+	if svcErr != nil {
+		return pkgrbac.RepositoryImportState{}, svcErr
+	}
+	return pkgrbac.RepositoryImportState{
+		Source:            repositories.ImportSourceOf(repository, statuses, vc),
+		VerifiedCommitSHA: repository.VerifiedCommitSha,
+	}, nil
+}
+
 // dependencies resolves the authorizer's services from the environment. A
 // service whose plugin is not registered stays nil (see rbac.Dependencies).
 func dependencies(env *environments.Env) pkgrbac.Dependencies {

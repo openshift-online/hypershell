@@ -58,6 +58,9 @@ func (s *captureCITrustService) All(context.Context) (CITrustList, *errors.Servi
 func (s *captureCITrustService) FindByIDs(context.Context, []string) (CITrustList, *errors.ServiceError) {
 	return nil, nil
 }
+func (s *captureCITrustService) Annotate(context.Context, ...*CITrust) *errors.ServiceError {
+	return nil
+}
 func (s *captureCITrustService) GatewayRepositoryID(_ context.Context, gatewayID string) (*string, bool, *errors.ServiceError) {
 	s.lastGatewayLookup = gatewayID
 	return s.gatewayOwner, s.gatewayFound, s.gatewayOwnerErr

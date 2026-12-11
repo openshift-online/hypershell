@@ -47,5 +47,12 @@
     "version": "v0.44.0",
     "reason": "Required transitively by golang.org/x/crypto v0.59.0, the security fix, which cannot be taken without it. Remove this age exception after 2026-11-26.",
     "compensatingVerification": "The module is checksum-locked in go.sum; build, vet and unit tests pass for every Go module, and the api-server integration suite was run against PostgreSQL."
+  },
+  {
+    "kind": "go",
+    "name": "github.com/openshift-online/rh-trex-ai/components/api-server",
+    "version": "v0.1.1-0.20261211160746-4bac793791fd",
+    "reason": "Adopt upstream main merge 4bac793791fd (rh-trex-ai#88): db_session.Default.Init no longer retries with sslmode=disable when the TLS connection fails, so an unreadable, expired or mismatched CA is fatal instead of silently downgrading to plaintext (HYPERSHELL-580, HYPERSHELL-196). It supersedes cf176f382c88 and 8cb5bbbb8f21 and only adds the db_session change and its spec and test. The module has no release tags. The CLI and TUI generator pin (scripts/rh-trex-ai.ref) moves to the same commit; the generators are unchanged between the two. Remove this age exception after 2026-12-31 or when a newer pin replaces it.",
+    "compensatingVerification": "Full-SHA pin, checksum-locked Go modules, API and CLI build. The upstream change has a unit test that an unreadable root cert never dials the server. HyperShell passes an absolute --db-rootcert=/secrets/db.rootcert in the same change, so the api-server no longer depends on the fallback."
   }
 ]

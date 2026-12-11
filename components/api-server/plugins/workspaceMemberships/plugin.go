@@ -1,6 +1,7 @@
 package workspaceMemberships
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -69,6 +70,15 @@ func init() {
 	presenters.RegisterPath(&WorkspaceMembership{}, "workspace_memberships")
 	presenters.RegisterKind(WorkspaceMembership{}, "WorkspaceMembership")
 	presenters.RegisterKind(&WorkspaceMembership{}, "WorkspaceMembership")
+
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *WorkspaceMembership) (interface{}, error) { return PresentWorkspaceMembership(m), nil },
+		"id", "created_at", "updated_at", "name", "workspace_id", "subject",
+		"role",
+	); err != nil {
+		slog.Error("Could not register WorkspaceMembership searchable fields; every search and orderBy field will be refused", "error", err)
+	}
 
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddName())

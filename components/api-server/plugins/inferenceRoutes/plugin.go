@@ -1,6 +1,7 @@
 package inferenceRoutes
 
 import (
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -75,7 +76,17 @@ func init() {
 	presenters.RegisterKind(InferenceRoute{}, "InferenceRoute")
 	presenters.RegisterKind(&InferenceRoute{}, "InferenceRoute")
 
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *InferenceRoute) (interface{}, error) { return PresentInferenceRoute(m), nil },
+		"id", "created_at", "updated_at", "name", "workspace_id",
+		"provider_binding_id", "model", "repository_id", "source_commit_sha",
+	); err != nil {
+		slog.Error("Could not register InferenceRoute searchable fields; every search and orderBy field will be refused", "error", err)
+	}
+
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationAddRepositoryOwnership())
 	db.RegisterMigration(migrationAddName())
+	db.RegisterMigration(migrationAddSourceCommit())
 }

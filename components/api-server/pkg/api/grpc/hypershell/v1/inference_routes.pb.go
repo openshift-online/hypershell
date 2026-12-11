@@ -36,9 +36,15 @@ type InferenceRoute struct {
 	RepositoryId *string `protobuf:"bytes,5,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
 	// name is the queryable find-by-name key (SDLC-CONF-13); defaults to a stable
 	// identity derived from workspace_id/provider_binding_id/model when not supplied.
-	Name          string `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Name string `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,7,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *InferenceRoute) Reset() {
@@ -109,6 +115,13 @@ func (x *InferenceRoute) GetRepositoryId() string {
 func (x *InferenceRoute) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *InferenceRoute) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
 	}
 	return ""
 }
@@ -597,15 +610,17 @@ var File_hypershell_v1_inference_routes_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_inference_routes_proto_rawDesc = "" +
 	"\n" +
-	"$hypershell/v1/inference_routes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x85\x02\n" +
+	"$hypershell/v1/inference_routes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xcc\x02\n" +
 	"\x0eInferenceRoute\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12.\n" +
 	"\x13provider_binding_id\x18\x03 \x01(\tR\x11providerBindingId\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12(\n" +
 	"\rrepository_id\x18\x05 \x01(\tH\x00R\frepositoryId\x88\x01\x01\x12\x12\n" +
-	"\x04name\x18\x06 \x01(\tR\x04nameB\x10\n" +
-	"\x0e_repository_id\"*\n" +
+	"\x04name\x18\x06 \x01(\tR\x04name\x12/\n" +
+	"\x11source_commit_sha\x18\a \x01(\tH\x01R\x0fsourceCommitSha\x88\x01\x01B\x10\n" +
+	"\x0e_repository_idB\x14\n" +
+	"\x12_source_commit_sha\"*\n" +
 	"\x18GetInferenceRouteRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"c\n" +
 	"\x19GetInferenceRouteResponse\x12F\n" +

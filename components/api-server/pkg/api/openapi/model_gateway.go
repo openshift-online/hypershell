@@ -84,6 +84,8 @@ type Gateway struct {
 	ObservedGeneration *int64 `json:"observed_generation,omitempty"`
 	// Repository that owns this gateway through the control-plane .hypershell import. Null for gateways created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
 	RepositoryId *string `json:"repository_id,omitempty"`
+	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
+	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
 	// Whether the authenticated caller is authorized to delete this gateway (gateway owner or platform admin). Advertised so clients can disable a delete affordance the API would reject; the server remains authoritative.
 	CanDelete *bool `json:"can_delete,omitempty"`
 	// Whether the authenticated caller is authorized to modify this gateway (PATCH, e.g. rename) -- gateway owner or admin. Advertised so clients can disable an edit affordance the API would reject; the server remains authoritative.
@@ -1187,6 +1189,49 @@ func (o *Gateway) SetRepositoryId(v string) {
 	o.RepositoryId = &v
 }
 
+// GetSourceCommitSha returns the SourceCommitSha field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *Gateway) GetSourceCommitSha() string {
+	if o == nil || IsNil(o.SourceCommitSha.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.SourceCommitSha.Get()
+}
+
+// GetSourceCommitShaOk returns a tuple with the SourceCommitSha field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *Gateway) GetSourceCommitShaOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.SourceCommitSha.Get(), o.SourceCommitSha.IsSet()
+}
+
+// HasSourceCommitSha returns a boolean if a field has been set.
+func (o *Gateway) HasSourceCommitSha() bool {
+	if o != nil && o.SourceCommitSha.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetSourceCommitSha gets a reference to the given NullableString and assigns it to the SourceCommitSha field.
+func (o *Gateway) SetSourceCommitSha(v string) {
+	o.SourceCommitSha.Set(&v)
+}
+
+// SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+func (o *Gateway) SetSourceCommitShaNil() {
+	o.SourceCommitSha.Set(nil)
+}
+
+// UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+func (o *Gateway) UnsetSourceCommitSha() {
+	o.SourceCommitSha.Unset()
+}
+
 // GetCanDelete returns the CanDelete field value if set, zero value otherwise.
 func (o *Gateway) GetCanDelete() bool {
 	if o == nil || IsNil(o.CanDelete) {
@@ -1356,6 +1401,9 @@ func (o Gateway) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.RepositoryId) {
 		toSerialize["repository_id"] = o.RepositoryId
+	}
+	if o.SourceCommitSha.IsSet() {
+		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
 	}
 	if !IsNil(o.CanDelete) {
 		toSerialize["can_delete"] = o.CanDelete

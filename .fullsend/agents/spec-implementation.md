@@ -112,6 +112,13 @@ ELSE:
   may be delivered by several PRs; each such PR MUST carry the closing reference.
 - PR Body must conform to [SIMPLIFIED TECHNICAL ENGLISH STANDARD](https://en.wikipedia.org/wiki/Simplified_Technical_English).
 
+**Finish in the foreground.** Run every command in the foreground, including
+`git push`, test suites, and `make check`. Do not start background tasks, and do
+not wait for CI, a check run, or a notification: nothing resumes you after your
+turn ends. When the push has returned, write the result file, then end. A run
+that ends before the result file exists counts as a failure, even when the work
+was pushed.
+
 ### Step 4: Write the Result
 
 Write the result object to `$FULLSEND_OUTPUT_DIR/agent-result.json`:

@@ -33,6 +33,8 @@ type PlatformServiceAccountSecretResponse struct {
 	CreatedByUserId NullableString `json:"created_by_user_id"`
 	// The importing Repository of an imported account (PLAT-PSA-23); null for a REST-created account
 	RepositoryId NullableString `json:"repository_id"`
+	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. A change of it alone does not increment generation.
+	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
 	// The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists
 	RepositoryUrl NullableString `json:"repository_url"`
 	// The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account's .hypershell declaration can set them (PLAT-PSA-24).
@@ -45,8 +47,10 @@ type PlatformServiceAccountSecretResponse struct {
 	CreatedAt            time.Time                                   `json:"created_at"`
 	UpdatedAt            time.Time                                   `json:"updated_at"`
 	// The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it.
-	Owners     []PlatformServiceAccountOwner    `json:"owners,omitempty"`
-	Credential PlatformServiceAccountCredential `json:"credential"`
+	Owners []PlatformServiceAccountOwner `json:"owners,omitempty"`
+	// The observed state the control plane reports for an imported account, at most one condition of each type (PLAT-PSA-29); empty for a REST-created account.
+	Conditions []PlatformServiceAccountCondition `json:"conditions"`
+	Credential PlatformServiceAccountCredential  `json:"credential"`
 }
 
 type _PlatformServiceAccountSecretResponse PlatformServiceAccountSecretResponse
@@ -55,7 +59,7 @@ type _PlatformServiceAccountSecretResponse PlatformServiceAccountSecretResponse
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, credential PlatformServiceAccountCredential) *PlatformServiceAccountSecretResponse {
+func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, conditions []PlatformServiceAccountCondition, credential PlatformServiceAccountCredential) *PlatformServiceAccountSecretResponse {
 	this := PlatformServiceAccountSecretResponse{}
 	this.Id = id
 	this.Name = name
@@ -68,6 +72,7 @@ func NewPlatformServiceAccountSecretResponse(id string, name string, status stri
 	this.Subject = subject
 	this.CreatedAt = createdAt
 	this.UpdatedAt = updatedAt
+	this.Conditions = conditions
 	this.Credential = credential
 	return &this
 }
@@ -331,6 +336,49 @@ func (o *PlatformServiceAccountSecretResponse) GetRepositoryIdOk() (*string, boo
 // SetRepositoryId sets field value
 func (o *PlatformServiceAccountSecretResponse) SetRepositoryId(v string) {
 	o.RepositoryId.Set(&v)
+}
+
+// GetSourceCommitSha returns the SourceCommitSha field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *PlatformServiceAccountSecretResponse) GetSourceCommitSha() string {
+	if o == nil || IsNil(o.SourceCommitSha.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.SourceCommitSha.Get()
+}
+
+// GetSourceCommitShaOk returns a tuple with the SourceCommitSha field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccountSecretResponse) GetSourceCommitShaOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.SourceCommitSha.Get(), o.SourceCommitSha.IsSet()
+}
+
+// HasSourceCommitSha returns a boolean if a field has been set.
+func (o *PlatformServiceAccountSecretResponse) HasSourceCommitSha() bool {
+	if o != nil && o.SourceCommitSha.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetSourceCommitSha gets a reference to the given NullableString and assigns it to the SourceCommitSha field.
+func (o *PlatformServiceAccountSecretResponse) SetSourceCommitSha(v string) {
+	o.SourceCommitSha.Set(&v)
+}
+
+// SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+func (o *PlatformServiceAccountSecretResponse) SetSourceCommitShaNil() {
+	o.SourceCommitSha.Set(nil)
+}
+
+// UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+func (o *PlatformServiceAccountSecretResponse) UnsetSourceCommitSha() {
+	o.SourceCommitSha.Unset()
 }
 
 // GetRepositoryUrl returns the RepositoryUrl field value
@@ -640,6 +688,30 @@ func (o *PlatformServiceAccountSecretResponse) SetOwners(v []PlatformServiceAcco
 	o.Owners = v
 }
 
+// GetConditions returns the Conditions field value
+func (o *PlatformServiceAccountSecretResponse) GetConditions() []PlatformServiceAccountCondition {
+	if o == nil {
+		var ret []PlatformServiceAccountCondition
+		return ret
+	}
+
+	return o.Conditions
+}
+
+// GetConditionsOk returns a tuple with the Conditions field value
+// and a boolean to check if the value has been set.
+func (o *PlatformServiceAccountSecretResponse) GetConditionsOk() ([]PlatformServiceAccountCondition, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Conditions, true
+}
+
+// SetConditions sets field value
+func (o *PlatformServiceAccountSecretResponse) SetConditions(v []PlatformServiceAccountCondition) {
+	o.Conditions = v
+}
+
 // GetCredential returns the Credential field value
 func (o *PlatformServiceAccountSecretResponse) GetCredential() PlatformServiceAccountCredential {
 	if o == nil {
@@ -688,6 +760,9 @@ func (o PlatformServiceAccountSecretResponse) ToMap() (map[string]interface{}, e
 	}
 	toSerialize["created_by_user_id"] = o.CreatedByUserId.Get()
 	toSerialize["repository_id"] = o.RepositoryId.Get()
+	if o.SourceCommitSha.IsSet() {
+		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
+	}
 	toSerialize["repository_url"] = o.RepositoryUrl.Get()
 	toSerialize["federated_credentials"] = o.FederatedCredentials
 	toSerialize["client_id"] = o.ClientId
@@ -706,6 +781,7 @@ func (o PlatformServiceAccountSecretResponse) ToMap() (map[string]interface{}, e
 	if !IsNil(o.Owners) {
 		toSerialize["owners"] = o.Owners
 	}
+	toSerialize["conditions"] = o.Conditions
 	toSerialize["credential"] = o.Credential
 	return toSerialize, nil
 }
@@ -726,6 +802,7 @@ func (o *PlatformServiceAccountSecretResponse) UnmarshalJSON(data []byte) (err e
 		"subject",
 		"created_at",
 		"updated_at",
+		"conditions",
 		"credential",
 	}
 

@@ -810,6 +810,22 @@ jobs:
           SEED_STRICT: "true"
         run: make kind-seed
 
+      # The long-mode Go suite shortens the controller's namespace-GC timing
+      # (and directory refresh) for its P2.3 orphan-reaper check. Applying it
+      # in the suite restarts the controller while the console browser suite is
+      # already running, so for a few seconds the directory is unavailable and
+      # then empty. Apply the same values here, before the suites start; the Go
+      # suite then finds them set and leaves the controller alone (defaults in
+      # tests/e2e/suite.go and tests/e2e/driver/kind_infra.go).
+      - name: Configure controller timing for the e2e suites
+        run: |
+          kube=(kubectl --context "kind-${KIND_CLUSTER_NAME:-hypershell-dev}" -n hypershell-system)
+          "${kube[@]}" set env deployment/hypershell-controller -c controller \
+            GATEWAY_NAMESPACE_GC_INTERVAL=30s \
+            GATEWAY_NAMESPACE_GC_GRACE_PERIOD=30s \
+            GATEWAY_DIRECTORY_REFRESH_INTERVAL=15s
+          "${kube[@]}" rollout status deployment/hypershell-controller --timeout=300s
+
       # Browser toolchain for the trace verification and the console suite. It is
       # installed before the e2e suites so the console browser suite can run
       # alongside the Go suite below instead of after it (the installs are
@@ -890,6 +906,9 @@ jobs:
           # command it echoes: about 70 of them in the bash suite, ~70s of idle.
           E2E_PAUSE: "0"
           E2E_CONSOLE_ARTIFACT_DIR: ${{ github.workspace }}/e2e-console-artifacts
+          # Join the failed browser tests' videos into one reel with a title
+          # card per failure (console-reel.webm in the console artifacts).
+          E2E_VIDEO_REEL: failed
           # Force plain, non-graphical output from the openshell CLI. Off a TTY
           # its miette-style renderer wraps long diagnostics with a box-drawing
           # gutter (│) at an assumed 80-col width, which garbles captured logs.
@@ -922,6 +941,8 @@ jobs:
 
       - name: Verify end-to-end traces reach Jaeger
         if: github.event_name != 'merge_group'
+        env:
+          E2E_VIDEO_REEL: failed
         run: pnpm --filter @openshift-online/hypershell-web-console test:e2e:tracing:live
 
       # TestE2E collects on its own failure. A later console/tracing failure

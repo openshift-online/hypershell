@@ -17,6 +17,7 @@ STORY_ROOTS = (
     ROOT / "components/web-console/app",
 )
 ALLOWED_STATUS = {"candidate", "approved", "superseded"}
+ALLOWED_LOAD = {"always", "when-matched"}
 PATTERN_REQUIRED_SECTIONS = {
     "## When to use",
     "## Required states",
@@ -56,7 +57,44 @@ def story_titles() -> set[str]:
     return titles
 
 
-def check_entries(entries: list[dict], kind: str, errors: list[str], titles: set[str]) -> None:
+def is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_routing(entry: dict, kind: str, label: str, errors: list[str], known_ids: set[str]) -> None:
+    """Validate the fields agents use to select an entry without opening it."""
+    if not is_text(entry.get("use_when")):
+        errors.append(f"{label}: missing use_when")
+
+    if kind == "foundations":
+        if entry.get("load") not in ALLOWED_LOAD:
+            errors.append(
+                f"{label}: load must be one of {sorted(ALLOWED_LOAD)}, got {entry.get('load')!r}"
+            )
+        return
+
+    if not is_text(entry.get("intent")):
+        errors.append(f"{label}: missing intent")
+    not_when = entry.get("not_when")
+    if not isinstance(not_when, list) or not not_when:
+        errors.append(f"{label}: not_when must be a non-empty list")
+        return
+    for item in not_when:
+        if not isinstance(item, dict) or not is_text(item.get("when")):
+            errors.append(f"{label}: each not_when item needs a when")
+            continue
+        alternative = item.get("use")
+        if alternative is None:
+            continue
+        if alternative == entry["id"]:
+            errors.append(f"{label}: not_when points to itself")
+        elif alternative not in known_ids:
+            errors.append(f"{label}: not_when uses unknown id {alternative!r}")
+
+
+def check_entries(
+    entries: list[dict], kind: str, errors: list[str], titles: set[str], known_ids: set[str]
+) -> None:
     seen_ids: set[str] = set()
     for entry in entries:
         label = f"{kind} {entry.get('id', '<missing>')}"
@@ -73,6 +111,8 @@ def check_entries(entries: list[dict], kind: str, errors: list[str], titles: set
 
         if entry.get("status") not in ALLOWED_STATUS:
             errors.append(f"{label}: invalid status {entry.get('status')!r}")
+
+        check_routing(entry, kind, label, errors, known_ids)
 
         path_value = entry.get("path")
         if not isinstance(path_value, str):
@@ -133,12 +173,18 @@ def main() -> int:
 
     errors: list[str] = []
     titles = story_titles()
+    known_ids = {
+        entry["id"]
+        for kind in ("foundations", "patterns")
+        for entry in (index.get(kind) or [])
+        if isinstance(entry, dict) and "id" in entry
+    }
     for kind in ("foundations", "patterns"):
         entries = index.get(kind, [])
         if not isinstance(entries, list):
             errors.append(f"index {kind} must be a list")
             continue
-        check_entries(entries, kind, errors, titles)
+        check_entries(entries, kind, errors, titles, known_ids)
 
     indexed_paths = {
         str((LIBRARY / entry["path"]).relative_to(ROOT))

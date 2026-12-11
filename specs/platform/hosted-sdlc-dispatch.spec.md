@@ -392,9 +392,13 @@ Keycloak token endpoint (PLAT-CITR-22).
 Every token request the workflow makes for gateway creation and teardown (the
 GitHub OIDC token and the exchange) SHALL retry transient failures (a network
 error, HTTP 5xx, or HTTP 429) with exponential backoff, at most 5 attempts in
-total, with a per-request timeout. A 4xx answer is a denial: the workflow SHALL
-NOT retry it, and SHALL report the error code and description without any
-token.
+total, with a per-request timeout. Each attempt SHALL mint a new GitHub OIDC
+token: the broker accepts a CI token once (#1294 Decision 23), so a retry SHALL
+NOT resend a token that was already presented. A 4xx answer is a denial: the
+workflow SHALL NOT retry it, and SHALL report the error code and description
+without any token. Tokens the workflow obtains this way live at most 180 seconds
+and have no refresh token, so the workflow SHALL repeat the exchange before a
+token expires for as long as it needs one.
 
 #### Scenario: SDLC-HOST-08.01 -- Gateway removed after failure
 
@@ -428,6 +432,13 @@ token.
 - WHEN the current gateway token nears expiry
 - THEN the workflow SHALL obtain a new gateway token from the broker
 - AND the agents SHALL keep working on the gateway
+
+#### Scenario: SDLC-HOST-08.06 -- A retried exchange never resends a CI token
+
+- GIVEN an exchange that fails with HTTP 503 twice and then succeeds
+- WHEN the workflow retries it
+- THEN each of the three attempts SHALL present a different GitHub OIDC token
+- AND the workflow SHALL write the access token from the third attempt
 
 ### Requirement: SDLC-HOST-09 -- Vertex inference through a gateway provider
 

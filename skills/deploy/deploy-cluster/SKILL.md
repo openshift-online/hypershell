@@ -152,6 +152,21 @@ wildcard domain of the shared Gateway from `cloud-hub-ingress-bootstrap` (via a 
 patch or `oc set env`). `GATEWAY_API_GATEWAY_NAME` and `GATEWAY_API_GATEWAY_NAMESPACE`
 name that Gateway (`openshell-grpc-gateway` in `openshift-ingress`).
 
+### Stage the PostgreSQL CA (new and existing deployments)
+
+The api-server and its migrate init container read `--db-rootcert=/secrets/db.rootcert`
+and exit if it is missing. The overlay does not set that key in `hypershell-db-app`, so
+stage it after applying (and on every existing deployment before upgrading, or the
+migrate init container stalls). Use the CA of the server named in the Secret; for the
+bundled server it is the `ca.crt` of `hypershell-postgres-tls`:
+
+```bash
+CA=$(oc -n hypershell-system get secret hypershell-postgres-tls -o go-template='{{index .data "ca.crt"}}')
+oc -n hypershell-system patch secret hypershell-db-app --type=merge \
+  -p "{\"data\":{\"db.rootcert\":\"${CA}\"}}"
+oc -n hypershell-system rollout restart deploy/hypershell-api-server
+```
+
 ## Step 7: Wait for platform rollout
 
 ```bash
