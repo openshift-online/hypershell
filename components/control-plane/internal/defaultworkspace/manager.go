@@ -13,6 +13,7 @@ import (
 	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/ctxlock"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -228,9 +229,13 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	if admin, ok, err := m.existingAdmin(ctx, spec); err != nil || ok {
 		return admin, err
 	}
-	lock, _ := m.locks.LoadOrStore(spec.GatewayID, &sync.Mutex{})
-	mutex := lock.(*sync.Mutex)
-	mutex.Lock()
+	// A create or repair holds the lock while it calls Keycloak; a call that
+	// waits for it still ends at its own deadline (GTW-ACC-18).
+	lock, _ := m.locks.LoadOrStore(spec.GatewayID, &ctxlock.Mutex{})
+	mutex := lock.(*ctxlock.Mutex)
+	if err := mutex.Lock(ctx); err != nil {
+		return nil, fmt.Errorf("wait for the gateway bootstrap admin: %w", err)
+	}
 	defer mutex.Unlock()
 
 	admin, err := m.readAdmin(ctx, spec.GatewayNamespace)

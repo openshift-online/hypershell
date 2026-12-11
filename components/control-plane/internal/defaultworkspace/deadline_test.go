@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/control-plane/internal/ctxlock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/client-go/kubernetes/fake"
@@ -35,10 +35,13 @@ func (blockingOpenShellClient) ListWorkspaceVisibility(ctx context.Context, _ Ga
 // gatewayLock takes the per-gateway lock the way a create or repair of the
 // bootstrap admin holds it while it calls Keycloak. The returned function
 // releases it.
-func gatewayLock(manager *Manager, gatewayID string) func() {
-	lock, _ := manager.locks.LoadOrStore(gatewayID, &sync.Mutex{})
-	mutex := lock.(*sync.Mutex)
-	mutex.Lock()
+func gatewayLock(t *testing.T, manager *Manager, gatewayID string) func() {
+	t.Helper()
+	lock, _ := manager.locks.LoadOrStore(gatewayID, &ctxlock.Mutex{})
+	mutex := lock.(*ctxlock.Mutex)
+	if err := mutex.Lock(context.Background()); err != nil {
+		t.Fatalf("take the gateway lock: %v", err)
+	}
 	return mutex.Unlock
 }
 
@@ -54,7 +57,7 @@ func TestManagerWorkspaceCallsDoNotWaitForTheGatewayLock(t *testing.T) {
 	}
 
 	// Another call holds the gateway's lock while it waits for Keycloak.
-	release := gatewayLock(manager, request.GatewayID)
+	release := gatewayLock(t, manager, request.GatewayID)
 	defer release()
 
 	// A regression waits on the lock without a context, so the calls run in

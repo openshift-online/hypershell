@@ -15,10 +15,10 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v4"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/ctxlock"
 )
 
 const (
@@ -87,14 +87,16 @@ type Client struct {
 	httpClient   *http.Client
 
 	// mu guards the administrator token. A refresh holds it for at most
-	// adminTokenRefreshTimeout (GTW-ACC-18).
-	mu          sync.Mutex
+	// adminTokenRefreshTimeout, and a caller waits for it no longer than its
+	// own deadline (GTW-ACC-18).
+	mu          ctxlock.Mutex
 	token       string
 	tokenExpiry time.Time
 
 	// scopeMu serializes convergence of the shared management client scope
-	// (platform_client.go).
-	scopeMu sync.Mutex
+	// (platform_client.go). A caller waits for it no longer than its own
+	// deadline (GTW-ACC-18).
+	scopeMu ctxlock.Mutex
 }
 
 func NewClient(serverURL, realm, clientID, clientSecret string) *Client {
@@ -1273,7 +1275,9 @@ var adminTokenRefreshTimeout = 5 * time.Second
 // it expired. The refresh ends after adminTokenRefreshTimeout or at the
 // caller's deadline, whichever comes first.
 func (c *Client) ensureAdminToken(ctx context.Context) (string, error) {
-	c.mu.Lock()
+	if err := c.mu.Lock(ctx); err != nil {
+		return "", fmt.Errorf("wait for the Keycloak administrator token: %w", err)
+	}
 	defer c.mu.Unlock()
 	if c.token != "" && time.Now().Before(c.tokenExpiry) {
 		return c.token, nil

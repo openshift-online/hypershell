@@ -544,7 +544,9 @@ func (c *Client) changeRoles(ctx context.Context, method, path string, roles []k
 func (c *Client) ensureManagementScope(ctx context.Context) (string, kcRole, error) {
 	// One provisioner process serves every request, so this lock is enough to
 	// keep two concurrent provisions from creating the scope twice.
-	c.scopeMu.Lock()
+	if err := c.scopeMu.Lock(ctx); err != nil {
+		return "", kcRole{}, fmt.Errorf("wait for the management client scope: %w", err)
+	}
 	defer c.scopeMu.Unlock()
 
 	scopeID, err := c.ensureManagementScopeObject(ctx)
