@@ -157,10 +157,11 @@ type statementCounter struct {
 
 type statementCounterKey struct{}
 
-var (
-	activeStatementCounter   atomic.Pointer[statementCounter]
-	registerStatementCounter sync.Once
-)
+var activeStatementCounter atomic.Pointer[statementCounter]
+
+// statementCounterCallback is the name of the gorm callbacks that count
+// statements.
+const statementCounterCallback = "hypershell:test_count_statements"
 
 func countStatement(tx *gorm.DB) {
 	counter := activeStatementCounter.Load()
@@ -175,21 +176,24 @@ func countStatement(tx *gorm.DB) {
 	counter.count.Add(1)
 }
 
-// startStatementCounter installs the gorm callbacks once and activates a new
-// counter. The returned function deactivates it.
+// startStatementCounter installs the gorm callbacks on the current database
+// connection when it does not have them yet, and activates a new counter. The
+// returned function deactivates it. A database reset can replace the
+// connection (the container-free external database does), so the callbacks
+// are checked on each call and not installed only once per process.
 func startStatementCounter(t *testing.T, scoped bool) (*statementCounter, func()) {
 	t.Helper()
-	registerStatementCounter.Do(func() {
-		g := environments.Environment().Database.SessionFactory.New(context.Background())
-		callbacks := g.Callback()
-		name := "hypershell:test_count_statements"
+	g := environments.Environment().Database.SessionFactory.New(context.Background())
+	callbacks := g.Callback()
+	if callbacks.Query().Get(statementCounterCallback) == nil {
+		name := statementCounterCallback
 		Expect(callbacks.Create().After("*").Register(name, countStatement)).To(Succeed())
 		Expect(callbacks.Query().After("*").Register(name, countStatement)).To(Succeed())
 		Expect(callbacks.Update().After("*").Register(name, countStatement)).To(Succeed())
 		Expect(callbacks.Delete().After("*").Register(name, countStatement)).To(Succeed())
 		Expect(callbacks.Row().After("*").Register(name, countStatement)).To(Succeed())
 		Expect(callbacks.Raw().After("*").Register(name, countStatement)).To(Succeed())
-	})
+	}
 	counter := &statementCounter{scoped: scoped}
 	activeStatementCounter.Store(counter)
 	return counter, func() { activeStatementCounter.Store(nil) }
