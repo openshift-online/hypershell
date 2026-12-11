@@ -7,7 +7,6 @@ Name | Type | Description | Notes
 **Name** | **string** |  |
 **Provider** | **string** | The name of the CIProvider that issues the trusted CI tokens |
 **Subject** | [**PlatformServiceAccountFederatedCredentialSubject**](PlatformServiceAccountFederatedCredentialSubject.md) |  |
-**SubjectIds** | Pointer to [**PlatformServiceAccountFederatedCredentialSubjectIds**](PlatformServiceAccountFederatedCredentialSubjectIds.md) |  | [optional]
 
 ## Methods
 
@@ -86,31 +85,6 @@ and a boolean to check if the value has been set.
 `func (o *PlatformServiceAccountFederatedCredential) SetSubject(v PlatformServiceAccountFederatedCredentialSubject)`
 
 SetSubject sets Subject field to given value.
-
-### GetSubjectIds
-
-`func (o *PlatformServiceAccountFederatedCredential) GetSubjectIds() PlatformServiceAccountFederatedCredentialSubjectIds`
-
-GetSubjectIds returns the SubjectIds field if non-nil, zero value otherwise.
-
-### GetSubjectIdsOk
-
-`func (o *PlatformServiceAccountFederatedCredential) GetSubjectIdsOk() (*PlatformServiceAccountFederatedCredentialSubjectIds, bool)`
-
-GetSubjectIdsOk returns a tuple with the SubjectIds field if it's non-nil, zero value otherwise
-and a boolean to check if the value has been set.
-
-### SetSubjectIds
-
-`func (o *PlatformServiceAccountFederatedCredential) SetSubjectIds(v PlatformServiceAccountFederatedCredentialSubjectIds)`
-
-SetSubjectIds sets SubjectIds field to given value.
-
-### HasSubjectIds
-
-`func (o *PlatformServiceAccountFederatedCredential) HasSubjectIds() bool`
-
-HasSubjectIds returns a boolean if a field has been set.
 
 
 

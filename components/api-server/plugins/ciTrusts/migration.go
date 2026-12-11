@@ -140,24 +140,22 @@ func migrationAddSubjectWorkflowRef() *gormigrate.Migration {
 	}
 }
 
-// migrationAddSubjectIDs adds the read-only subject_ids column: the immutable
-// forge IDs that the API server resolved for the subject (PLAT-DATA-25). It
-// runs under a NEW migration ID (the #862 lesson) with raw ALTER TABLE
-// (SDLC-CONF-02). Existing rows keep NULL, which reads as no recorded IDs;
-// the PLAT-CITT-04 backfill resolves them.
-func migrationAddSubjectIDs() *gormigrate.Migration {
+// migrationAddRegisteredRepository adds registered_repository_id, the Verified
+// Repository of a CITrust (PLAT-DATA-42). Existing rows get an empty value and
+// are linked when their Repository verifies ("Link on verification").
+func migrationAddRegisteredRepository() *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID: "2026121010000002",
+		ID: "2026121100000002",
 		Migrate: func(tx *gorm.DB) error {
 			return tx.Exec(`
 				ALTER TABLE ci_trusts
-					ADD COLUMN IF NOT EXISTS subject_ids JSONB
+					ADD COLUMN IF NOT EXISTS registered_repository_id TEXT NOT NULL DEFAULT ''
 			`).Error
 		},
 		Rollback: func(tx *gorm.DB) error {
 			return tx.Exec(`
 				ALTER TABLE ci_trusts
-					DROP COLUMN IF EXISTS subject_ids
+					DROP COLUMN IF EXISTS registered_repository_id
 			`).Error
 		},
 	}

@@ -88,7 +88,7 @@ while IFS= read -r name; do
   esac
 done < <(compgen -e)
 
-command=(./node_modules/.bin/playwright test --config playwright.live.config.ts console.live.spec.ts)
+command=(./node_modules/.bin/playwright test --config playwright.live.config.ts --project=console)
 
 if [[ "${E2E_CONSOLE_CONTAINER_DRY_RUN:-false}" == "true" ]]; then
   printf '%s\n' "${CONTAINER_ENGINE}" run "${run_args[@]}" "${image}" "${command[@]}"

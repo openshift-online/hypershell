@@ -2,7 +2,6 @@ package ciTrusts
 
 import (
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
-	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/util"
@@ -55,8 +54,11 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 			RefProtected: t.SubjectRefProtected,
 			WorkflowRef:  t.SubjectWorkflowRef,
 		},
-		Role:         t.Role,
-		RepositoryId: t.RepositoryID,
+		Role:                   t.Role,
+		RepositoryId:           t.RepositoryID,
+		RegisteredRepositoryId: openapi.PtrString(t.RegisteredRepositoryID),
+		RepositoryRegistration: openapi.PtrString(t.RepositoryRegistration),
+		EnforceWouldBlock:      enforceWouldBlock(t),
 	}
 	if t.StatusExchangeEndpoint != nil || t.StatusWorkspace != nil || t.StatusWorkflowHint != nil {
 		result.Status = &openapi.CITrustAllOfStatus{
@@ -65,26 +67,13 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 			WorkflowHint:     t.StatusWorkflowHint,
 		}
 	}
-	if !t.SubjectIDs.IsZero() {
-		result.SubjectIds = presentSubjectIDs(t.SubjectIDs)
-	}
 	return result
 }
 
-// presentSubjectIDs returns the read-only immutable forge IDs (PLAT-DATA-25).
-// ConvertCITrust never reads them: the server resolves them from the forge.
-func presentSubjectIDs(ids cisubject.IDs) *openapi.CITrustAllOfSubjectIds {
-	return &openapi.CITrustAllOfSubjectIds{
-		RepositoryId:      optionalString(ids.RepositoryID),
-		RepositoryOwnerId: optionalString(ids.RepositoryOwnerID),
-		ProjectId:         optionalString(ids.ProjectID),
-		NamespaceId:       optionalString(ids.NamespaceID),
+// enforceWouldBlock is never null: an empty list when the trust is verified.
+func enforceWouldBlock(t *CITrust) []string {
+	if t.EnforceWouldBlock == nil {
+		return []string{}
 	}
-}
-
-func optionalString(v string) *string {
-	if v == "" {
-		return nil
-	}
-	return &v
+	return t.EnforceWouldBlock
 }

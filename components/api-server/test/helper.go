@@ -16,7 +16,6 @@ import (
 	"github.com/openshift-online/hypershell/components/api-server/cmd/hypershell/environments"
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
-	"github.com/openshift-online/hypershell/components/api-server/pkg/forgeid"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/testutil"
 )
@@ -46,8 +45,6 @@ type Helper struct {
 
 func NewHelper(t *testing.T) *Helper {
 	once.Do(func() {
-		// No integration test calls a real forge (PLAT-DATA-25).
-		forgeid.SetDefault(FakeForgeResolver{})
 		env := environments.Environment()
 		err := env.AddFlags(pflag.CommandLine)
 		if err != nil {

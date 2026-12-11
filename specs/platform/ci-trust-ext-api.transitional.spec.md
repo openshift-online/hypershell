@@ -2,22 +2,19 @@
 
 **ID prefix:** PLAT-CITT
 **Status:** Transitional
-**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-19 broker configuration, PLAT-CITR-20 deny-by-default CI identity, PLAT-CITR-21 broker-only exchange check), `data-model.spec.md` (PLAT-DATA-25 immutable forge identity)
+**Amends:** `ci-trust-ext-api.spec.md` (PLAT-CITR-19 broker configuration, PLAT-CITR-20 deny-by-default CI identity, PLAT-CITR-21 broker-only exchange check)
 
 > **Transitional.** This file keeps the platform realm configuration that existed
 > before the HyperShell CI token broker (PLAT-CITR-17): a public federation client,
 > and the realm default role that gives brokered CI identities `gateway:creator`. It
 > lets the broker and the workflows in this repository move to the broker before the
 > platform federation configuration in hypershell-gitops makes the federation client
-> confidential. It also records the immutable forge IDs of the matchers that were
-> stored before the API server recorded them (PLAT-CITT-04). It is not part of the
-> desired end state.
+> confidential. It is not part of the desired end state.
 >
 > **Remove when:** the federation client is confidential in every fleet realm, no
 > brokered CI identity gets `gateway:creator`, every API server sets
-> `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE`, every user listed in PLAT-CITT-03
-> uses the broker, and no `CITrust` or federated credential of a `github` or `gitlab`
-> provider lacks recorded immutable IDs.
+> `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE`, and every user listed in PLAT-CITT-03
+> uses the broker.
 >
 > **Check:** all of these hold:
 >
@@ -39,19 +36,6 @@
 > 3. No API server deployment configuration in hypershell-gitops sets
 >    `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT`.
 >
-> 4. With a `platform:admin` token, every `CITrust` and every federated credential of
->    a `github` or `gitlab` provider has a non-empty `subject_ids`:
->
->    ```shell
->    api() { curl -sf -H "Authorization: Bearer ${TOKEN}" "${HYPERSHELL_API_URL}$1"; }
->    providers=$(api /api/hypershell/ext/ci_providers \
->      | jq -c '[.items[] | select(.forge == "github" or .forge == "gitlab")]')
->    api /api/hypershell/ext/ci_trusts | jq -e --argjson p "${providers}" \
->      'all(.items[]; . as $t | (any($p[]; .id == $t.ci_provider_id) | not) or (($t.subject_ids // {}) | length > 0))'
->    api /api/hypershell/v1/platform_service_accounts | jq -e --argjson p "${providers}" \
->      'all(.items[].federated_credentials[]; . as $c | (any($p[]; .name == $c.provider) | not) or (($c.subject_ids // {}) | length > 0))'
->    ```
->
 > **On removal:**
 >
 > 1. Delete this file and its `PLAT-CITT` row in `specs/ids.md`.
@@ -59,7 +43,7 @@
 > 3. Delete the `**Transitional:**` line in `ci-trust-ext-api.spec.md` and the
 >    PLAT-CITT references in PLAT-CITR-19 and PLAT-CITR-20.
 > 4. Delete the `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT` setting and its code path in the
->    API server, and the immutable ID backfill of PLAT-CITT-04.
+>    API server.
 > 5. Run `make check`. It fails on every `Verifies:` marker that still names a
 >    `PLAT-CITT` ID. Delete those test cases and the ID from each marker.
 
@@ -134,22 +118,25 @@ path, the broker SHALL detect whether the federation client is still public:
    request one more time with the client assertion of PLAT-CITR-19, and use that
    answer.
 3. In every other case it SHALL use the first answer. An `invalid_client` answer with no
-   assertion file is a Keycloak failure (PLAT-CITR-17, step 5).
+   assertion file is a Keycloak failure (PLAT-CITR-17, step 7).
 
 The broker SHALL send at most two Keycloak requests for one broker request, SHALL retry
-for no other error, and SHALL NOT keep the result between broker requests.
+for no other error, and SHALL NOT keep the result between broker requests. The two
+requests are one exchange attempt for the single-use record of PLAT-CITR-24: the broker
+SHALL NOT release the record between them.
 
 When it is `false`, the broker SHALL authenticate every `CITrust` request with the
 client assertion. The PlatformServiceAccount path SHALL NOT depend on this setting: it
 always authenticates as the account's own client with a token of the account
 ServiceAccount (PLAT-PSA-25). Every other broker rule of PLAT-CITR-17 SHALL apply
 unchanged: the broker still verifies the CI token, still refuses with `403` before it
-calls Keycloak when no trust matches, and still issues federated tokens only for
-imported accounts.
+calls Keycloak when no trust matches, still accepts each CI token once and withholds a
+token that lives longer than 180 seconds (PLAT-CITR-24), and still issues federated
+tokens only for imported accounts.
 
 #### Scenario: PLAT-CITT-02.01 -- Broker works before the client is confidential
 
-- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE` set
+- GIVEN an API server with `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true` and `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE` set
 - AND a platform realm whose federation client is still public
 - WHEN the hosted Fullsend workflow posts a matching token for `fullsend-hosted` to the broker
 - THEN the broker SHALL return a federated management token
@@ -188,8 +175,11 @@ SHALL happen in separate changes, in this order:
    policy check of PLAT-CITR-22 SHALL NOT exist yet.
 2. **Deploy and configure.** hyp0 runs that release with
    `HYPERSHELL_CI_BROKER_ASSERTION_TOKEN_FILE`, `HYPERSHELL_CI_BROKER_PUBLIC_CLIENT=true`,
-   `HYPERSHELL_CI_BROKER_ACCOUNT_NAMESPACE`, and
-   `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` set. The `.hypershell` root declares
+   `HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE`, and
+   `HYPERSHELL_CI_BROKER_TELEMETRY_REPOSITORIES` set, and with the Role of
+   PLAT-CITR-19 ("Kubernetes access") in the account namespace. The federation client
+   has the attribute `access.token.lifespan` `180`, so that the broker does not
+   withhold its tokens (PLAT-CITR-24). The `.hypershell` root declares
    `fullsend-hosted`, and the import creates it.
 3. **Move the users.** One change moves every user above to the broker, with no fallback,
    and adds the policy check of PLAT-CITR-22. From then on PLAT-CITR-22 applies in full.
@@ -203,37 +193,3 @@ direct exchange.
 - WHEN the hosted Fullsend workflow runs
 - THEN it SHALL still get its token with the direct exchange
 - AND `make check` SHALL pass
-
-### Legacy compatibility: PLAT-CITT-04 -- Immutable IDs of matchers stored before they were recorded
-
-A `CITrust` or a federated credential stored before the API server recorded immutable
-forge IDs (PLAT-DATA-25) has no `subject_ids`. The broker matches no token to such a
-`github` or `gitlab` matcher (PLAT-DATA-25).
-
-The API server SHALL record the IDs of each non-deleted `CITrust` and federated credential
-of a `github` or `gitlab` provider that has none. It SHALL run a pass once after start,
-and then at least once an hour while such a matcher remains. For each matcher, the pass
-SHALL:
-
-- resolve the IDs from the forge as PLAT-DATA-25 defines for a write that changes the
-  matcher;
-- write only `subject_ids`. The write SHALL NOT change `subject`, `status`, or any other
-  field, and SHALL NOT clear the status of a Ready `CITrust` (PLAT-CITR-06);
-- when the lookup fails, log the record ID and the reason, with no token, and try the
-  matcher again on the next pass.
-
-One pass SHALL make at most one forge request for each such matcher. Only one API
-server replica SHALL run a pass at a time; a replica that finds a pass already running
-SHALL skip its own. When the forge rate-limits a lookup, the pass SHALL stop and leave
-the remaining matchers to the next pass, so that it does not spend more of the shared
-quota. A matcher that the
-forge does not report stays without IDs, and the broker does not match it, until its
-owner changes or deletes it.
-
-#### Scenario: PLAT-CITT-04.01 -- A stored trust gets its IDs
-
-- GIVEN a `CITrust` for `subject.repository = acme/app` that was stored with no `subject_ids`
-- AND the GitHub API reports `id` `123` and `owner.id` `456` for `acme/app`
-- WHEN the API server starts
-- THEN the trust SHALL get `subject_ids` `{"repository_id": "123", "repository_owner_id": "456"}`
-- AND its `subject` and `status` SHALL be unchanged

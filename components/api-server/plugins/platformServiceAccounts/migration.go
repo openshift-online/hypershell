@@ -1,6 +1,8 @@
 package platformServiceAccounts
 
 import (
+	"fmt"
+
 	"github.com/go-gormigrate/gormigrate/v2"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dbmigrate"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
@@ -78,36 +80,34 @@ func migrationImportedAccounts() *gormigrate.Migration {
 	}
 }
 
-// migrationSubjectIDsAndConditions adds the read-only subject_ids column of a
-// federated credential (PLAT-DATA-25) and the conditions column of an account
-// (PLAT-PSA-25) under a NEW migration ID. A fresh database already has both
-// columns from the CreateTable of the earlier migrations, so each statement is
-// idempotent, and conditions is converged to NOT NULL DEFAULT '[]' in both
-// cases.
-func migrationSubjectIDsAndConditions() *gormigrate.Migration {
+// migrationIdentityLifecycle adds the generation and the conditions of an
+// account (PLAT-PSA-29). It is additive: existing rows start at generation 1
+// with no condition.
+func migrationIdentityLifecycle() *gormigrate.Migration {
 	const accounts = "platform_service_accounts"
-	const creds = "platform_service_account_federated_credentials"
 	return &gormigrate.Migration{
 		ID: "2026121010000001",
 		Migrate: func(tx *gorm.DB) error {
 			for _, stmt := range []string{
-				"ALTER TABLE " + creds + " ADD COLUMN IF NOT EXISTS subject_ids JSONB",
-				"ALTER TABLE " + accounts + " ADD COLUMN IF NOT EXISTS conditions JSONB",
-				"UPDATE " + accounts + " SET conditions = '[]'::jsonb WHERE conditions IS NULL",
-				"ALTER TABLE " + accounts + " ALTER COLUMN conditions SET DEFAULT '[]'::jsonb",
-				"ALTER TABLE " + accounts + " ALTER COLUMN conditions SET NOT NULL",
+				"ALTER TABLE " + accounts + " ADD COLUMN IF NOT EXISTS generation bigint NOT NULL DEFAULT 1",
+				"ALTER TABLE " + accounts + " ADD COLUMN IF NOT EXISTS conditions jsonb NOT NULL DEFAULT '[]'",
 			} {
 				if err := tx.Exec(stmt).Error; err != nil {
-					return err
+					return fmt.Errorf("add platform service account identity columns: %w", err)
 				}
 			}
 			return nil
 		},
 		Rollback: func(tx *gorm.DB) error {
-			if err := tx.Exec("ALTER TABLE " + creds + " DROP COLUMN IF EXISTS subject_ids").Error; err != nil {
-				return err
+			for _, stmt := range []string{
+				"ALTER TABLE " + accounts + " DROP COLUMN IF EXISTS conditions",
+				"ALTER TABLE " + accounts + " DROP COLUMN IF EXISTS generation",
+			} {
+				if err := tx.Exec(stmt).Error; err != nil {
+					return fmt.Errorf("drop platform service account identity columns: %w", err)
+				}
 			}
-			return tx.Exec("ALTER TABLE " + accounts + " DROP COLUMN IF EXISTS conditions").Error
+			return nil
 		},
 	}
 }

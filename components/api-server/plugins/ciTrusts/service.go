@@ -3,13 +3,12 @@ package ciTrusts
 import (
 	"context"
 	stderrors "errors"
-	"net/http"
 
 	"gorm.io/gorm"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
-	"github.com/openshift-online/hypershell/components/api-server/pkg/forgeid"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -32,6 +31,17 @@ func conflictForDuplicateName(err error, name string) *errors.ServiceError {
 
 const ciTrustEventSource = "CITrusts"
 
+// The values of repository_registration (PLAT-DATA-42).
+const (
+	RegistrationVerified      = "verified"
+	RegistrationNotVerified   = "repository_not_verified"
+	RegistrationNotRegistered = "repository_not_registered"
+)
+
+// NotRegisteredReasonPrefix starts the reason of a write that the repository
+// lookup refuses in the verification mode enforce (PLAT-DATA-42).
+const NotRegisteredReasonPrefix = "repository_not_registered: "
+
 type CITrustService interface {
 	Get(ctx context.Context, id string) (*CITrust, *errors.ServiceError)
 	Create(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError)
@@ -43,20 +53,20 @@ type CITrustService interface {
 	// when the gateway is unowned, found=false when no live gateway has that id). It
 	// backs the imported CITrust tenancy gate (SEC-RBAC-26).
 	GatewayRepositoryID(ctx context.Context, gatewayID string) (repositoryID *string, found bool, svcErr *errors.ServiceError)
+	// Annotate fills the read-time fields repository_registration and
+	// enforce_would_block (PLAT-DATA-42).
+	Annotate(ctx context.Context, items ...*CITrust) *errors.ServiceError
 }
 
-// NewCITrustService returns the CITrust service. resolver resolves the
-// immutable forge IDs of a subject (PLAT-DATA-25); it must not be nil.
-func NewCITrustService(dao CITrustDao, events services.EventService, resolver forgeid.Resolver) CITrustService {
-	return &sqlCITrustService{dao: dao, events: events, resolver: resolver}
+func NewCITrustService(dao CITrustDao, events services.EventService) CITrustService {
+	return &sqlCITrustService{dao: dao, events: events}
 }
 
 var _ CITrustService = &sqlCITrustService{}
 
 type sqlCITrustService struct {
-	dao      CITrustDao
-	events   services.EventService
-	resolver forgeid.Resolver
+	dao    CITrustDao
+	events services.EventService
 }
 
 func (s *sqlCITrustService) Get(ctx context.Context, id string) (*CITrust, *errors.ServiceError) {
@@ -64,93 +74,57 @@ func (s *sqlCITrustService) Get(ctx context.Context, id string) (*CITrust, *erro
 	if err != nil {
 		return nil, services.HandleGetError("CITrust", "id", id, err)
 	}
+	if svcErr := s.Annotate(ctx, item); svcErr != nil {
+		return nil, svcErr
+	}
 	return item, nil
 }
 
-func (s *sqlCITrustService) validate(ctx context.Context, ciTrust *CITrust) (ciProvider, *errors.ServiceError) {
+func (s *sqlCITrustService) validate(ctx context.Context, ciTrust *CITrust) *errors.ServiceError {
 	if ciTrust.CIProviderID == "" {
-		return ciProvider{}, errors.Validation("ci_provider_id is required")
+		return errors.Validation("ci_provider_id is required")
 	}
 	if ciTrust.GatewayID == "" {
-		return ciProvider{}, errors.Validation("gateway_id is required")
+		return errors.Validation("gateway_id is required")
 	}
 	if ciTrust.Role == "" {
-		return ciProvider{}, errors.Validation("role is required")
+		return errors.Validation("role is required")
 	}
-	provider, svcErr := s.validateSubject(ctx, ciTrust)
-	if svcErr != nil {
-		return ciProvider{}, svcErr
+	if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
+		return svcErr
 	}
 	exists, err := s.dao.GatewayExists(ctx, ciTrust.GatewayID)
 	if err != nil {
-		return ciProvider{}, errors.GeneralError("unable to validate gateway_id: %s", err)
+		return errors.GeneralError("unable to validate gateway_id: %s", err)
 	}
 	if !exists {
-		return ciProvider{}, errors.Validation("gateway_id %q does not reference an existing Gateway", ciTrust.GatewayID)
+		return errors.Validation("gateway_id %q does not reference an existing Gateway", ciTrust.GatewayID)
 	}
-	return provider, nil
-}
-
-// ciProvider is what a CITrust write needs of its referenced CIProvider.
-type ciProvider struct {
-	forge  string
-	issuer string
+	return nil
 }
 
 // validateSubject checks the trust's subject against the forge of its referenced
 // CIProvider (PLAT-DATA-25 "Subject validation"). It runs before every create and
 // update write, so a rejected write changes nothing. The message names the
 // offending key and never echoes a credential.
-func (s *sqlCITrustService) validateSubject(ctx context.Context, ciTrust *CITrust) (ciProvider, *errors.ServiceError) {
-	forge, issuer, found, err := s.dao.CIProviderForge(ctx, ciTrust.CIProviderID)
+func (s *sqlCITrustService) validateSubject(ctx context.Context, ciTrust *CITrust) *errors.ServiceError {
+	forge, found, err := s.dao.CIProviderForge(ctx, ciTrust.CIProviderID)
 	if err != nil {
-		return ciProvider{}, errors.GeneralError("unable to validate ci_provider_id: %s", err)
+		return errors.GeneralError("unable to validate ci_provider_id: %s", err)
 	}
 	if !found {
-		return ciProvider{}, errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
+		return errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
 	}
 	if err := cisubject.Validate(forge, ciTrust.Subject()); err != nil {
-		return ciProvider{}, errors.Validation("%s", err.Error())
+		return errors.Validation("%s", err.Error())
 	}
-	return ciProvider{forge: forge, issuer: issuer}, nil
-}
-
-// resolveSubjectIDs records the immutable forge IDs of the trust's subject
-// (PLAT-DATA-25 "Immutable forge identity"). The IDs come only from the
-// forge: any value the caller sent is replaced. A refusal is a 400 naming the
-// subject key, and an outage a 503, so a rejected write stores nothing.
-func (s *sqlCITrustService) resolveSubjectIDs(ctx context.Context, provider ciProvider, ciTrust *CITrust) *errors.ServiceError {
-	if s.resolver == nil {
-		return errors.GeneralError("the forge identity resolver is not configured")
-	}
-	ids, err := s.resolver.Resolve(ctx, provider.forge, provider.issuer, ciTrust.Subject())
-	if err != nil {
-		return ForgeErrorToServiceError(err)
-	}
-	ciTrust.SubjectIDs = ids
 	return nil
 }
 
-// ForgeErrorToServiceError maps a forge identity lookup error to the write
-// rejection of PLAT-DATA-25: 400 naming the subject key when the forge refused
-// the subject, 503 when the forge could not answer.
-func ForgeErrorToServiceError(err error) *errors.ServiceError {
-	var notFound *forgeid.NotFoundError
-	if stderrors.As(err, &notFound) {
-		return errors.Validation("%s", notFound.Error())
-	}
-	return &errors.ServiceError{
-		Code:     errors.ErrorGeneral,
-		Reason:   "forge identity lookup unavailable: " + err.Error(),
-		HttpCode: http.StatusServiceUnavailable,
-	}
-}
-
-// storedForUpdate loads the stored trust of an update and reports whether the
-// update changes its subject or ci_provider_id, the inputs of PLAT-DATA-25
-// subject validation and forge identity. A trust that is not stored yet counts
-// as changed, so it is validated.
-func (s *sqlCITrustService) storedForUpdate(ctx context.Context, ciTrust *CITrust) (*CITrust, bool, *errors.ServiceError) {
+// subjectChanged reports whether an update changes the stored subject or
+// ci_provider_id, the inputs of PLAT-DATA-25 subject validation. A trust that
+// is not stored yet counts as changed, so it is validated.
+func (s *sqlCITrustService) subjectChanged(ctx context.Context, ciTrust *CITrust) (*CITrust, bool, *errors.ServiceError) {
 	current, err := s.dao.Get(ctx, ciTrust.ID)
 	if err != nil {
 		if stderrors.Is(err, gorm.ErrRecordNotFound) {
@@ -161,12 +135,91 @@ func (s *sqlCITrustService) storedForUpdate(ctx context.Context, ciTrust *CITrus
 	return current, current.CIProviderID != ciTrust.CIProviderID || !current.Subject().Equal(ciTrust.Subject()), nil
 }
 
+// subjectRepositoryPath is the repository path that the subject names: the
+// project path for the forge gitlab, the repository otherwise (PLAT-DATA-42).
+func subjectRepositoryPath(forge string, ciTrust *CITrust) string {
+	var path *string
+	if forge == "gitlab" {
+		path = ciTrust.SubjectProjectPath
+	} else {
+		path = ciTrust.SubjectRepository
+	}
+	if path == nil {
+		return ""
+	}
+	return *path
+}
+
+// lookupRepository is the repository lookup of PLAT-DATA-42. It sets
+// ciTrust.RegisteredRepositoryID to the Verified Repository that the subject
+// names, or to "" when there is none. In the mode enforce, none refuses the
+// write with a 400 whose reason starts with repository_not_registered.
+func (s *sqlCITrustService) lookupRepository(ctx context.Context, ciTrust *CITrust) *errors.ServiceError {
+	forge, found, err := s.dao.CIProviderForge(ctx, ciTrust.CIProviderID)
+	if err != nil {
+		return errors.GeneralError("unable to resolve ci_provider_id: %s", err)
+	}
+	if !found {
+		return errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
+	}
+	path := subjectRepositoryPath(forge, ciTrust)
+	repositoryID, err := s.dao.VerifiedRepositoryID(ctx, forge, path)
+	if err != nil {
+		return errors.GeneralError("unable to look up the registered repository: %s", err)
+	}
+	if repositoryID == "" && repoverify.Current().Enforce() {
+		return errors.Validation("%s%s has no Verified repository registration for the provider %s", NotRegisteredReasonPrefix, path, forge)
+	}
+	ciTrust.RegisteredRepositoryID = repositoryID
+	return nil
+}
+
+// Annotate fills the read-time fields repository_registration and
+// enforce_would_block of each trust (PLAT-DATA-42).
+func (s *sqlCITrustService) Annotate(ctx context.Context, items ...*CITrust) *errors.ServiceError {
+	var ids []string
+	for _, item := range items {
+		if item != nil && item.RegisteredRepositoryID != "" {
+			ids = append(ids, item.RegisteredRepositoryID)
+		}
+	}
+	states, err := s.dao.RepositoryStates(ctx, ids)
+	if err != nil {
+		return errors.GeneralError("unable to resolve the registered repositories: %s", err)
+	}
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		item.RepositoryRegistration = registrationOf(item.RegisteredRepositoryID, states)
+		item.EnforceWouldBlock = []string{}
+		if item.RepositoryRegistration != RegistrationVerified {
+			item.EnforceWouldBlock = []string{item.RepositoryRegistration}
+		}
+	}
+	return nil
+}
+
+func registrationOf(repositoryID string, states map[string]string) string {
+	if repositoryID == "" {
+		return RegistrationNotRegistered
+	}
+	state, ok := states[repositoryID]
+	switch {
+	case !ok:
+		return RegistrationNotRegistered
+	case state == repoverify.StateVerified:
+		return RegistrationVerified
+	default:
+		return RegistrationNotVerified
+	}
+}
+
 func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError) {
-	provider, svcErr := s.validate(ctx, ciTrust)
-	if svcErr != nil {
+	if svcErr := s.validate(ctx, ciTrust); svcErr != nil {
 		return nil, svcErr
 	}
-	if svcErr := s.resolveSubjectIDs(ctx, provider, ciTrust); svcErr != nil {
+	if svcErr := s.lookupRepository(ctx, ciTrust); svcErr != nil {
 		return nil, svcErr
 	}
 	item, err := s.dao.Create(ctx, ciTrust)
@@ -183,6 +236,9 @@ func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITr
 	}); evErr != nil {
 		return nil, services.HandleCreateError("CITrust", evErr)
 	}
+	if svcErr := s.Annotate(ctx, item); svcErr != nil {
+		return nil, svcErr
+	}
 	return item, nil
 }
 
@@ -192,30 +248,23 @@ func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CIT
 	// that leaves both alone (the control plane's status-only write, or a PATCH
 	// of role) is not a subject write, so a row stored before subject
 	// validation stays writable and can be corrected or have its status set.
-	//
-	// An update that changes the matcher re-resolves the immutable forge IDs and
-	// clears the realized status, so the trust is not Ready until the control
-	// plane realizes the new matcher (PLAT-DATA-25, PLAT-CITR-06). Any other
-	// update keeps the recorded IDs and makes no forge call.
-	current, changed, svcErr := s.storedForUpdate(ctx, ciTrust)
+	// The same condition gates the repository lookup (PLAT-DATA-42): an update
+	// that changes neither keeps the stored link, and a client value of
+	// registered_repository_id is ignored.
+	current, changed, svcErr := s.subjectChanged(ctx, ciTrust)
 	if svcErr != nil {
 		return nil, svcErr
 	}
+	if current != nil {
+		ciTrust.RegisteredRepositoryID = current.RegisteredRepositoryID
+	}
 	if changed {
-		provider, svcErr := s.validateSubject(ctx, ciTrust)
-		if svcErr != nil {
+		if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
 			return nil, svcErr
 		}
-		if svcErr := s.resolveSubjectIDs(ctx, provider, ciTrust); svcErr != nil {
+		if svcErr := s.lookupRepository(ctx, ciTrust); svcErr != nil {
 			return nil, svcErr
 		}
-		if current != nil {
-			ciTrust.StatusExchangeEndpoint = nil
-			ciTrust.StatusWorkspace = nil
-			ciTrust.StatusWorkflowHint = nil
-		}
-	} else if current != nil {
-		ciTrust.SubjectIDs = current.SubjectIDs
 	}
 	item, err := s.dao.Replace(ctx, ciTrust)
 	if err != nil {
@@ -224,12 +273,21 @@ func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CIT
 		}
 		return nil, errors.GeneralError("unable to update CITrust: %s", err)
 	}
+	if changed {
+		if err := s.dao.SetRegisteredRepository(ctx, item.ID, ciTrust.RegisteredRepositoryID); err != nil {
+			return nil, errors.GeneralError("unable to update CITrust: %s", err)
+		}
+		item.RegisteredRepositoryID = ciTrust.RegisteredRepositoryID
+	}
 	if _, evErr := s.events.Create(ctx, &api.Event{
 		Source:    ciTrustEventSource,
 		SourceID:  item.ID,
 		EventType: api.UpdateEventType,
 	}); evErr != nil {
 		return nil, services.HandleUpdateError("CITrust", evErr)
+	}
+	if svcErr := s.Annotate(ctx, item); svcErr != nil {
+		return nil, svcErr
 	}
 	return item, nil
 }

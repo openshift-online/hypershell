@@ -31,6 +31,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 )
 
 // columnCache memoizes the parsed column set per model type so the schema is
@@ -65,9 +66,20 @@ func ValidateSearchColumns(search string, model interface{}) *errors.ServiceErro
 		return serr
 	}
 
-	var invalid []string
+	disallowed := disallowedFields(model)
+	var invalid, denied []string
 	seen := map[string]bool{}
+	deniedSeen := map[string]bool{}
 	collect := func(field string) {
+		// A disallowed column is refused in every letter case, bare or
+		// qualified (table.column). PostgreSQL folds an unquoted identifier to
+		// lower case, so "CHALLENGE" names the same column as "challenge",
+		// while the upstream disallowed check is an exact, case-sensitive
+		// lookup (PLAT-DATA-41, "Challenge visibility").
+		if col := identifierColumn(field); disallowed[col] && !deniedSeen[col] {
+			deniedSeen[col] = true
+			denied = append(denied, field)
+		}
 		// Only validate bare column references against this model's columns.
 		// Qualified identifiers (table.column) and JSON paths are handled by the
 		// upstream join resolution.
@@ -88,10 +100,77 @@ func ValidateSearchColumns(search string, model interface{}) *errors.ServiceErro
 	if err := checkNode(tree, collect); err != nil {
 		return errors.BadRequest("invalid search filter: %s", err.Error())
 	}
+	if len(denied) > 0 {
+		return errors.BadRequest("%s is not a valid field name", strings.Join(denied, ", "))
+	}
 	if len(invalid) > 0 {
 		return errors.BadRequest("unknown search column(s): %s", strings.Join(invalid, ", "))
 	}
 	return nil
+}
+
+// ValidateOrderBy refuses an orderBy term that names a disallowed column of
+// model in any letter case, bare or qualified (table.column), before the
+// upstream order-by parser sees it (PLAT-DATA-41, "Challenge visibility").
+// The upstream parser also checks the term; this check does not depend on it.
+func ValidateOrderBy(orderBy []string, model interface{}) *errors.ServiceError {
+	disallowed := disallowedFields(model)
+	if len(disallowed) == 0 {
+		return nil
+	}
+	for _, term := range orderBy {
+		for _, part := range strings.Split(term, ",") {
+			fields := strings.Fields(part)
+			if len(fields) == 0 {
+				continue
+			}
+			if disallowed[identifierColumn(fields[0])] {
+				return errors.BadRequest("%s is not a sortable field", fields[0])
+			}
+		}
+	}
+	return nil
+}
+
+// identifierColumn is the lower-case column part of a search or sort
+// identifier: the name after the last "." of a qualified identifier, with a
+// JSON path ("->") and surrounding quotes and spaces removed.
+func identifierColumn(field string) string {
+	name := field
+	if i := strings.Index(name, "->"); i >= 0 {
+		name = name[:i]
+	}
+	name = strings.TrimSpace(name)
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.ToLower(strings.Trim(name, "\"`[] \t"))
+}
+
+// disallowedFields is the lower-case set of the columns that a list of the
+// Kind of model may not search or sort by: the upstream
+// services.SearchDisallowedFields entry of the Kind, keyed by the Go type
+// name of the model as the upstream generic service keys it.
+func disallowedFields(model interface{}) map[string]bool {
+	t := reflect.TypeOf(model)
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil {
+		return nil
+	}
+	entry := services.SearchDisallowedFields[t.Name()]
+	if len(entry) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(entry))
+	for k, v := range entry {
+		out[strings.ToLower(k)] = true
+		if v != "" {
+			out[strings.ToLower(v)] = true
+		}
+	}
+	return out
 }
 
 // checkNode walks a parsed TSL node, invoking collect for every column

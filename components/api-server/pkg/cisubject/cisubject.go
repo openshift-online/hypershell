@@ -136,9 +136,7 @@ func Validate(forge string, s Subject) error {
 	return nil
 }
 
-// Matches reports whether a CI token's claims match the name keys of s
-// (PLAT-DATA-25). Evaluate applies the full rule, which also requires the
-// recorded immutable forge IDs. Every
+// Matches reports whether a CI token's claims match s (PLAT-DATA-25). Every
 // key s sets must equal the claim of the same meaning; workflow_ref matches
 // the GitHub job_workflow_ref claim, and ref_protected compares as a boolean
 // that also accepts the claim's string form "true" or "false". Other keys

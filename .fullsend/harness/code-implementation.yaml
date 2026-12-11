@@ -98,7 +98,7 @@ env:
     PHASE: code-implementation
     GITHUB_ISSUE_URL: ${FULLSEND_WORK_ITEM_URL}
     ISSUE_NUMBER: ${ISSUE_NUMBER}
-timeout_minutes: 120
+timeout_minutes: 210
 trigger: |
   event.transition.kind == "label_changed"
     && event.transition.label.action == "added"

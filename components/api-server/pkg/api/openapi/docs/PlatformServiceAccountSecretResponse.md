@@ -22,13 +22,14 @@ Name | Type | Description | Notes
 **CreatedAt** | **time.Time** |  |
 **UpdatedAt** | **time.Time** |  |
 **Owners** | Pointer to [**[]PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md) | The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it. | [optional]
+**Conditions** | [**[]PlatformServiceAccountCondition**](PlatformServiceAccountCondition.md) | The observed state the control plane reports for an imported account, at most one condition of each type (PLAT-PSA-29); empty for a REST-created account. | [readonly]
 **Credential** | [**PlatformServiceAccountCredential**](PlatformServiceAccountCredential.md) |  |
 
 ## Methods
 
 ### NewPlatformServiceAccountSecretResponse
 
-`func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, credential PlatformServiceAccountCredential, ) *PlatformServiceAccountSecretResponse`
+`func NewPlatformServiceAccountSecretResponse(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, conditions []PlatformServiceAccountCondition, credential PlatformServiceAccountCredential, ) *PlatformServiceAccountSecretResponse`
 
 NewPlatformServiceAccountSecretResponse instantiates a new PlatformServiceAccountSecretResponse object
 This constructor will assign default values to properties that have it defined,
@@ -527,6 +528,26 @@ SetOwners sets Owners field to given value.
 `func (o *PlatformServiceAccountSecretResponse) HasOwners() bool`
 
 HasOwners returns a boolean if a field has been set.
+
+### GetConditions
+
+`func (o *PlatformServiceAccountSecretResponse) GetConditions() []PlatformServiceAccountCondition`
+
+GetConditions returns the Conditions field if non-nil, zero value otherwise.
+
+### GetConditionsOk
+
+`func (o *PlatformServiceAccountSecretResponse) GetConditionsOk() (*[]PlatformServiceAccountCondition, bool)`
+
+GetConditionsOk returns a tuple with the Conditions field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetConditions
+
+`func (o *PlatformServiceAccountSecretResponse) SetConditions(v []PlatformServiceAccountCondition)`
+
+SetConditions sets Conditions field to given value.
+
 
 ### GetCredential
 

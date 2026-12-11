@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -251,12 +252,37 @@ func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*
 }
 
 // contentKey joins the Repository fields that select or reach the imported
-// content (CTRL-CORE-06).
+// content (CTRL-CORE-06), and whether the import is refused, so a change of the
+// import gate forces a full pass.
 func contentKey(repo *pb.Repository) string {
 	return strings.Join([]string{
 		repo.GetUrl(), repo.GetProvider(), repo.GetSecretSourceId(),
 		repo.GetDefaultBranch(), repo.GetImportPath(),
+		strconv.FormatBool(importRefused(repo)),
 	}, "\x00")
+}
+
+// importRefused reports whether the API server says repo may not import: its
+// import_source is set and import_allowed is false (data-model.spec.md,
+// PLAT-DATA-38 "Import gating" and PLAT-DATA-44 "Import source"). An API server
+// that predates Repository verification sends no import_source; the import then
+// keeps its earlier behavior during the rolling upgrade. Every current API server
+// sends verified_commit, legacy, or none.
+func importRefused(repo *pb.Repository) bool {
+	return repo.GetImportSource() != "" && !repo.GetImportAllowed()
+}
+
+// refusedImport is the PlatformServiceAccount result of a pass whose import is
+// refused: one repository_not_verified report for each declared account, and no
+// write, so no account is created, changed, pruned, or disabled.
+func refusedImport(repo *pb.Repository, docs []RenderedResource) psaPassResult {
+	var res psaPassResult
+	detail := fmt.Sprintf("the Repository may not import: verification_state %q, import_source %q",
+		repo.GetVerificationState(), repo.GetImportSource())
+	for _, doc := range docs {
+		res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: psaReasonRepositoryNotVerified, Detail: detail})
+	}
+	return res
 }
 
 // contentChanged reports whether repo's content fields differ from the ones the
@@ -365,9 +391,24 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 	}
 	desired, psaDocs := splitPSA(rendered)
 
-	errs := r.importExtResources(ctx, repoID, desired)
-
-	psa := r.importPlatformServiceAccounts(ctx, repo, psaDocs, forge)
+	var errs []error
+	var psa psaPassResult
+	if importRefused(repo) {
+		// Import gating (data-model.spec.md, PLAT-DATA-38; PLAT-PSA-27,
+		// refusal 5): a Repository that may not import creates, changes, and
+		// prunes nothing, so a registration that is not the import holder never
+		// removes what it imported earlier (PLAT-DATA-44, "A change of import
+		// holder").
+		slog.InfoContext(ctx, "Repository import: refused, the Repository may not import",
+			"name", repo.GetName(),
+			"repository_id", repoID,
+			"verification_state", repo.GetVerificationState(),
+			"import_source", repo.GetImportSource())
+		psa = refusedImport(repo, psaDocs)
+	} else {
+		errs = r.importExtResources(ctx, repoID, desired)
+		psa = r.importPlatformServiceAccounts(ctx, repo, psaDocs, forge)
+	}
 	r.recordPSAState(repoID, psa)
 	errs = append(errs, psa.errs...)
 

@@ -11,7 +11,6 @@ import (
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
-	"github.com/openshift-online/hypershell/components/api-server/pkg/forgeid"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repourl"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -28,13 +27,13 @@ const ImportErrorDomain = "hypershell.platform-service-accounts"
 // Reason codes of the import write path. The import writes the same codes to
 // the Repository status (PLAT-PSA-27).
 const (
-	ReasonInvalidManifest        = "invalid_manifest"
-	ReasonForeignRepository      = "foreign_repository"
-	ReasonInvalidOwner           = "invalid_owner"
-	ReasonNameTaken              = "name_taken"
-	ReasonRepositoryURLNotUnique = "repository_url_not_unique"
-	ReasonInvalidContent         = "invalid_content"
-	ReasonPruneRefused           = "prune_refused"
+	ReasonInvalidManifest       = "invalid_manifest"
+	ReasonForeignRepository     = "foreign_repository"
+	ReasonInvalidOwner          = "invalid_owner"
+	ReasonNameTaken             = "name_taken"
+	ReasonRepositoryNotVerified = "repository_not_verified"
+	ReasonInvalidContent        = "invalid_content"
+	ReasonPruneRefused          = "prune_refused"
 )
 
 var federatedCredentialNamePattern = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -95,9 +94,6 @@ type importDeclaration struct {
 type importService struct {
 	svc  *service
 	data importDao
-	// resolver resolves the immutable forge IDs of a federated credential
-	// (PLAT-DATA-25, PLAT-PSA-28 step 7).
-	resolver forgeid.Resolver
 }
 
 func newImportService(svc Service) (*importService, error) {
@@ -109,7 +105,7 @@ func newImportService(svc Service) (*importService, error) {
 	if !ok || dao == nil {
 		return nil, errors.New("platform service-account store is not SQL backed")
 	}
-	return &importService{svc: concrete, data: importDao{sessionFactory: dao.sessionFactory}, resolver: forgeid.Default()}, nil
+	return &importService{svc: concrete, data: importDao{sessionFactory: dao.sessionFactory, events: dao.events}}, nil
 }
 
 // repositoryFor is step 1: the metadata names an existing Repository. The
@@ -206,17 +202,14 @@ func (s *importService) Get(ctx context.Context, id string) (*PlatformServiceAcc
 
 // checkDeclaration runs steps 3 to 6 of PLAT-PSA-28 on the declaration. It
 // is pure so the order of checks can be tested without a database.
-// otherURLs are the stored URLs of every other Repository, and forges maps
-// each existing CIProvider ID to its forge.
-func checkDeclaration(create bool, decl *importDeclaration, repo *importRepository, otherURLs []string, forges map[string]string) *importError {
+// importAllowed is the computed import status of the Repository, and forges
+// maps each existing CIProvider ID to its forge.
+func checkDeclaration(create bool, decl *importDeclaration, repo *importRepository, importAllowed bool, forges map[string]string) *importError {
 	account := decl.Name
-	// Step 3: unique repository (PLAT-DATA-10).
-	key := repourl.Key(repo.URL)
-	for _, other := range otherURLs {
-		if repourl.Key(other) == key {
-			return refuse(codes.FailedPrecondition, ReasonRepositoryURLNotUnique,
-				"platform service account %q: another repository has the same url as this repository", account)
-		}
+	// Step 3: import allowed (PLAT-DATA-38, PLAT-DATA-44).
+	if !importAllowed {
+		return refuse(codes.FailedPrecondition, ReasonRepositoryNotVerified,
+			"platform service account %q: the import of this repository is not allowed until it is verified, or another registration of the repository holds the import", account)
 	}
 	// Step 4: manifest shape (PLAT-PSA-26).
 	if create && strings.TrimSpace(decl.Name) == "" {
@@ -302,72 +295,23 @@ func subjectOf(c FederatedCredential) cisubject.Subject {
 	}
 }
 
-// validate runs steps 3 to 6 with the data they need. It returns the forge
-// and the issuer of every referenced CIProvider for step 7.
-func (s *importService) validate(ctx context.Context, create bool, decl *importDeclaration, repo *importRepository) (providerRefs, *importError) {
-	others, err := s.data.otherRepositoryURLs(ctx, repo.ID)
+// validate runs steps 3 to 6 with the data they need.
+func (s *importService) validate(ctx context.Context, create bool, decl *importDeclaration, repo *importRepository) *importError {
+	allowed, err := s.data.importAllowed(ctx, repo.ID)
 	if err != nil {
-		slog.ErrorContext(ctx, "repository URL lookup failed", "repository_id", repo.ID, "error", err)
-		return providerRefs{}, importInternal()
+		slog.ErrorContext(ctx, "repository import status lookup failed", "repository_id", repo.ID, "error", err)
+		return importInternal()
 	}
 	ids := make([]string, 0, len(decl.FederatedCredentials))
 	for _, credential := range decl.FederatedCredentials {
 		ids = append(ids, credential.CIProviderID)
 	}
-	forges, issuers, err := s.data.providerForges(ctx, ids)
+	forges, err := s.data.providerForges(ctx, ids)
 	if err != nil {
 		slog.ErrorContext(ctx, "CI provider lookup failed", "repository_id", repo.ID, "error", err)
-		return providerRefs{}, importInternal()
+		return importInternal()
 	}
-	if problem := checkDeclaration(create, decl, repo, others, forges); problem != nil {
-		return providerRefs{}, problem
-	}
-	return providerRefs{forges: forges, issuers: issuers}, nil
-}
-
-// providerRefs holds the forge and the issuer of each referenced CIProvider,
-// keyed by CIProvider ID.
-type providerRefs struct {
-	forges  map[string]string
-	issuers map[string]string
-}
-
-// resolveForgeIdentity is step 7 of PLAT-PSA-28 (PLAT-DATA-25 "Immutable
-// forge identity"): it records the immutable forge IDs of each declared
-// federated credential in decl. A credential that is new, or whose subject or
-// provider changed, is resolved from the forge; any other credential keeps its
-// recorded IDs and makes no forge call. A forge refusal is InvalidArgument
-// with reason invalid_content naming the account and the credential; a forge
-// outage is Unavailable with no reason. It runs before any write.
-func resolveForgeIdentity(ctx context.Context, resolver forgeid.Resolver, account string, decl *importDeclaration, stored []FederatedCredential, providers providerRefs) *importError {
-	byName := make(map[string]FederatedCredential, len(stored))
-	for _, credential := range stored {
-		byName[credential.Name] = credential
-	}
-	for i := range decl.FederatedCredentials {
-		credential := &decl.FederatedCredentials[i]
-		if current, ok := byName[credential.Name]; ok && current.CIProviderID == credential.CIProviderID &&
-			subjectOf(current).Equal(subjectOf(*credential)) {
-			credential.SubjectIDs = current.SubjectIDs
-			continue
-		}
-		if resolver == nil {
-			slog.ErrorContext(ctx, "the forge identity resolver is not configured")
-			return importInternal()
-		}
-		ids, err := resolver.Resolve(ctx, providers.forges[credential.CIProviderID], providers.issuers[credential.CIProviderID], subjectOf(*credential))
-		if err != nil {
-			var notFound *forgeid.NotFoundError
-			if errors.As(err, &notFound) {
-				return refuse(codes.InvalidArgument, ReasonInvalidContent,
-					"platform service account %q: federated credential %q: %s", account, credential.Name, notFound.Error())
-			}
-			slog.WarnContext(ctx, "forge identity lookup failed", "account", account, "credential", credential.Name, "error", err)
-			return importUnavailable(fmt.Sprintf("platform service account %q: federated credential %q: the forge could not resolve the subject", account, credential.Name))
-		}
-		credential.SubjectIDs = ids
-	}
-	return nil
+	return checkDeclaration(create, decl, repo, allowed, forges)
 }
 
 // resolvedOwner is a username that passed PLAT-PSA-22 steps 1 and 2.
@@ -445,12 +389,7 @@ func (s *importService) Create(ctx context.Context, decl importDeclaration) (*Pl
 			return nil, refuse(codes.AlreadyExists, ReasonNameTaken, "platform service account %q already exists", decl.Name)
 		}
 	}
-	providers, problem := s.validate(ctx, true, &decl, repo)
-	if problem != nil {
-		return nil, problem
-	}
-	// Step 7: forge identity. Every credential of a new account is new.
-	if problem := resolveForgeIdentity(ctx, s.resolver, decl.Name, &decl, nil, providers); problem != nil {
+	if problem := s.validate(ctx, true, &decl, repo); problem != nil {
 		return nil, problem
 	}
 	owners, problem := s.resolveOwners(ctx, decl.Name, decl.Owners)
@@ -573,17 +512,7 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 		return nil, problem
 	}
 	decl.Name = account.Name
-	providers, problem := s.validate(ctx, false, &decl, repo)
-	if problem != nil {
-		return nil, problem
-	}
-	// Step 7: forge identity, before the owner checks and any write. The
-	// stored credentials decide which declared credentials are new or changed.
-	before, problem := s.withDetails(ctx, account)
-	if problem != nil {
-		return nil, problem
-	}
-	if problem := resolveForgeIdentity(ctx, s.resolver, account.Name, &decl, before.FederatedCredentials, providers); problem != nil {
+	if problem := s.validate(ctx, false, &decl, repo); problem != nil {
 		return nil, problem
 	}
 	owners, problem := s.resolveOwners(ctx, account.Name, decl.Owners)
@@ -763,6 +692,8 @@ func (s *importService) Disable(ctx context.Context, id string) (*PlatformServic
 	if account.DisabledAt == nil {
 		now := s.svc.now().UTC()
 		account.DisabledAt = &now
+		// A change of disabled_at is a new generation (PLAT-PSA-29).
+		account.Generation++
 	}
 	// Persist the request before calling Keycloak, so reconciliation can
 	// finish it if this call fails (PLAT-PSA-12).

@@ -27,6 +27,10 @@ type itemResponse struct {
 	FederatedCredentials []federatedCredentialResponse `json:"federated_credentials"`
 	RepositoryID         *string                       `json:"repository_id"`
 	RepositoryURL        *string                       `json:"repository_url"`
+	// Conditions is always present: the observed state the control plane
+	// reports for an imported account, and empty for a REST-created account
+	// (PLAT-PSA-29).
+	Conditions []Condition `json:"conditions"`
 	// Owners is present on list items and on the single-account response
 	// (PLAT-PSA-20) and omitted from the other responses.
 	Owners *[]ownerResponse `json:"owners,omitempty"`
@@ -53,9 +57,6 @@ type federatedCredentialResponse struct {
 	Name     string                   `json:"name"`
 	Provider string                   `json:"provider"`
 	Subject  federatedSubjectResponse `json:"subject"`
-	// SubjectIDs are the read-only immutable forge IDs recorded for the
-	// subject, as decimal strings; empty for a forgejo matcher (PLAT-DATA-25).
-	SubjectIDs map[string]string `json:"subject_ids"`
 }
 
 // federatedSubjectResponse has only the claim matcher keys that are set.
@@ -127,7 +128,15 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 		CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt,
 		FederatedCredentials: presentFederatedCredentials(account.FederatedCredentials),
 		RepositoryID:         account.RepositoryID, RepositoryURL: account.RepositoryURL,
+		Conditions: presentConditions(account.Conditions),
 	}
+}
+
+// presentConditions returns the conditions list, never nil, so a
+// REST-created account has an empty array (PLAT-PSA-29).
+func presentConditions(conditions Conditions) []Condition {
+	out := make([]Condition, 0, len(conditions))
+	return append(out, conditions...)
 }
 
 // presentFederatedCredentials keeps the order the reader loaded (by name) and
@@ -146,7 +155,6 @@ func presentFederatedCredentials(credentials []FederatedCredential) []federatedC
 				Ref: nonEmpty(c.SubjectRef), Environment: nonEmpty(c.SubjectEnvironment),
 				WorkflowRef: nonEmpty(c.SubjectWorkflowRef), RefProtected: c.SubjectRefProtected,
 			},
-			SubjectIDs: c.SubjectIDs.Map(),
 		})
 	}
 	return result

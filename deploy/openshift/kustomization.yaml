@@ -180,7 +180,7 @@ patches:
         value: "--jwt-audience=hypershell-api"
       - op: add
         path: /spec/template/spec/containers/0/command/-
-        value: "--auth-bypass-paths=/healthcheck,/metrics,/api/hypershell/v1/openapi,/openapi,/api/hypershell/v1/ci/token"
+        value: "--auth-bypass-paths=/healthcheck,/metrics,/api/hypershell/v1/openapi,/openapi"
       - op: add
         path: /spec/template/spec/containers/0/command/-
         value: "--auth-bypass-methods=/grpc.health.v1.Health/,/grpc.reflection.v1alpha.ServerReflection/"

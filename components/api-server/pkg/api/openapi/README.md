@@ -194,6 +194,7 @@ Class | Method | HTTP request | Description
 *DefaultAPI* | [**UpdateSecretSource**](docs/DefaultAPI.md#updatesecretsource) | **Patch** /api/hypershell/ext/secret_sources/{id} | Update a secret source
 *DefaultAPI* | [**UpdateWorkspaceMembership**](docs/DefaultAPI.md#updateworkspacemembership) | **Patch** /api/hypershell/ext/workspace_memberships/{id} | Update a workspace membership
 *DefaultAPI* | [**UploadSecretSourceMaterial**](docs/DefaultAPI.md#uploadsecretsourcematerial) | **Post** /api/hypershell/ext/secret_sources/{id}/material | Upload the durable material for an existing secret source
+*DefaultAPI* | [**VerifyRepository**](docs/DefaultAPI.md#verifyrepository) | **Post** /api/hypershell/ext/repositories/{id}/verify | Request a verification of a repository registration
 
 
 ## Documentation For Models
@@ -206,12 +207,12 @@ Class | Method | HTTP request | Description
  - [AgentWorkspacePatchRequest](docs/AgentWorkspacePatchRequest.md)
  - [CIProvider](docs/CIProvider.md)
  - [CIProviderAllOfStatus](docs/CIProviderAllOfStatus.md)
+ - [CIProviderCondition](docs/CIProviderCondition.md)
  - [CIProviderList](docs/CIProviderList.md)
  - [CIProviderPatchRequest](docs/CIProviderPatchRequest.md)
  - [CITrust](docs/CITrust.md)
  - [CITrustAllOfStatus](docs/CITrustAllOfStatus.md)
  - [CITrustAllOfSubject](docs/CITrustAllOfSubject.md)
- - [CITrustAllOfSubjectIds](docs/CITrustAllOfSubjectIds.md)
  - [CITrustList](docs/CITrustList.md)
  - [CITrustPatchRequest](docs/CITrustPatchRequest.md)
  - [CITrustPatchRequestSubject](docs/CITrustPatchRequestSubject.md)
@@ -281,12 +282,12 @@ Class | Method | HTTP request | Description
  - [PlatformPolicySettingsDefaults](docs/PlatformPolicySettingsDefaults.md)
  - [PlatformPolicySettingsPatchRequest](docs/PlatformPolicySettingsPatchRequest.md)
  - [PlatformServiceAccount](docs/PlatformServiceAccount.md)
+ - [PlatformServiceAccountCondition](docs/PlatformServiceAccountCondition.md)
  - [PlatformServiceAccountConnection](docs/PlatformServiceAccountConnection.md)
  - [PlatformServiceAccountCreateRequest](docs/PlatformServiceAccountCreateRequest.md)
  - [PlatformServiceAccountCredential](docs/PlatformServiceAccountCredential.md)
  - [PlatformServiceAccountFederatedCredential](docs/PlatformServiceAccountFederatedCredential.md)
  - [PlatformServiceAccountFederatedCredentialSubject](docs/PlatformServiceAccountFederatedCredentialSubject.md)
- - [PlatformServiceAccountFederatedCredentialSubjectIds](docs/PlatformServiceAccountFederatedCredentialSubjectIds.md)
  - [PlatformServiceAccountGateway](docs/PlatformServiceAccountGateway.md)
  - [PlatformServiceAccountGatewayList](docs/PlatformServiceAccountGatewayList.md)
  - [PlatformServiceAccountGetResponse](docs/PlatformServiceAccountGetResponse.md)
@@ -315,6 +316,7 @@ Class | Method | HTTP request | Description
  - [Repository](docs/Repository.md)
  - [RepositoryList](docs/RepositoryList.md)
  - [RepositoryPatchRequest](docs/RepositoryPatchRequest.md)
+ - [RepositoryPullRequest](docs/RepositoryPullRequest.md)
  - [Role](docs/Role.md)
  - [RoleBinding](docs/RoleBinding.md)
  - [RoleBindingList](docs/RoleBindingList.md)

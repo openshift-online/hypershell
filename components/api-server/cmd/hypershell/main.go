@@ -10,14 +10,15 @@ import (
 
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/logging"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	pkgcmd "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/cmd"
 	pkgenv "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
 
 	_ "github.com/openshift-online/hypershell/components/api-server/cmd/hypershell/environments"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentRuntimes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentWorkspaces"
-	"github.com/openshift-online/hypershell/components/api-server/plugins/ciBroker"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
@@ -29,7 +30,6 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/providerBindings"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/providerSpecs"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/rbac"
-	_ "github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/roleBindings"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/sandboxTemplates"
@@ -60,19 +60,19 @@ func main() {
 		if err := registerAdvisoryLockMetrics(); err != nil {
 			return err
 		}
-		// Fail the start on an invalid CI token broker setting, naming it
-		// (PLAT-CITR-19).
-		if err := ciBroker.Configure(pkgenv.Environment()); err != nil {
-			return err
+		// Read the repository verification settings before serving. A set but
+		// invalid value stops the start with an error that names the setting
+		// (PLAT-DATA-37, PLAT-DATA-44).
+		if err := repoverify.Configure(os.Getenv); err != nil {
+			return fmt.Errorf("configure repository verification: %w", err)
 		}
+		repositories.StartVerificationSweeper(context.Background(), pkgenv.Environment())
 		// Launch the change-convergence deadline sweep so a stalled change is
 		// resolved and counted at its ten-minute deadline even when no status write
 		// arrives (OBS-SLI-02). It runs on one replica at a time via an advisory
 		// lock and is serve-only (migrate never reaches here).
 		gateways.StartConvergenceDeadlineSweeper(context.Background(), pkgenv.Environment())
-		// Fail the start on an invalid forge lookup setting, and backfill the
-		// immutable forge IDs of stored matchers (PLAT-DATA-25, PLAT-CITT-04).
-		return startForgeIdentity(pkgenv.Environment())
+		return nil
 	}
 	rootCmd.AddCommand(
 		pkgcmd.NewMigrateCommand("hypershell"),

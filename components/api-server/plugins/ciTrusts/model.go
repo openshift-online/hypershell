@@ -29,10 +29,7 @@ type CITrust struct {
 	SubjectRefProtected *bool   `json:"subject_ref_protected"`
 	// SubjectWorkflowRef matches the GitHub job_workflow_ref claim (PLAT-DATA-25).
 	SubjectWorkflowRef *string `json:"subject_workflow_ref" gorm:"column:subject_workflow_ref"`
-	// SubjectIDs are the immutable forge IDs that the API server resolved for
-	// the subject (PLAT-DATA-25). Never taken from a caller.
-	SubjectIDs cisubject.IDs `json:"subject_ids" gorm:"column:subject_ids;type:jsonb"`
-	Role       string        `json:"role"`
+	Role               string  `json:"role"`
 	// RepositoryID is the ownership mark set by the control-plane declarative
 	// import reconciler (SEC-RBAC-26, PLAT-DATA-25). It is NULL for a CITrust
 	// created directly over REST or hsctl apply, and carries the owning
@@ -42,6 +39,14 @@ type CITrust struct {
 	StatusExchangeEndpoint *string `json:"status_exchange_endpoint"`
 	StatusWorkspace        *string `json:"status_workspace"`
 	StatusWorkflowHint     *string `json:"status_workflow_hint"`
+	// RegisteredRepositoryID is the Verified Repository that the subject names,
+	// found by the repository lookup or set by the link on verification
+	// (PLAT-DATA-42). It is empty when there is none. No client value sets it.
+	RegisteredRepositoryID string `json:"registered_repository_id" gorm:"column:registered_repository_id"`
+	// RepositoryRegistration and EnforceWouldBlock are computed at read time
+	// from the registered Repository (PLAT-DATA-42); they are not stored.
+	RepositoryRegistration string   `json:"repository_registration" gorm:"-"`
+	EnforceWouldBlock      []string `json:"enforce_would_block" gorm:"-"`
 }
 
 // TableName pins the table to the clean plural "ci_trusts" that the OpenAPI

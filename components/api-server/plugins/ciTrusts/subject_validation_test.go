@@ -26,11 +26,38 @@ type subjectFakeDao struct {
 	stored    *CITrust
 	creates   int
 	replaces  int
+	// verified maps "provider/lowercased path" to the id of its Verified
+	// Repository; states maps a live Repository id to its state (PLAT-DATA-42).
+	verified map[string]string
+	states   map[string]string
+	linkSets int
 }
 
-func (d *subjectFakeDao) CIProviderForge(_ context.Context, id string) (string, string, bool, error) {
+func (d *subjectFakeDao) VerifiedRepositoryID(_ context.Context, provider, path string) (string, error) {
+	return d.verified[provider+"/"+strings.ToLower(path)], nil
+}
+
+func (d *subjectFakeDao) RepositoryStates(_ context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		if st, ok := d.states[id]; ok {
+			out[id] = st
+		}
+	}
+	return out, nil
+}
+
+func (d *subjectFakeDao) SetRegisteredRepository(_ context.Context, _ string, repositoryID string) error {
+	d.linkSets++
+	if d.stored != nil {
+		d.stored.RegisteredRepositoryID = repositoryID
+	}
+	return nil
+}
+
+func (d *subjectFakeDao) CIProviderForge(_ context.Context, id string) (string, bool, error) {
 	forge, ok := d.providers[id]
-	return forge, "https://issuer.example.com", ok, nil
+	return forge, ok, nil
 }
 
 func (d *subjectFakeDao) GatewayExists(context.Context, string) (bool, error) { return true, nil }
@@ -84,7 +111,7 @@ func TestServiceCreate_ValidatesSubjectAgainstProviderForge(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			dao := newSubjectFakeDao()
-			svc := NewCITrustService(dao, subjectFakeEvents{}, &fakeResolver{})
+			svc := NewCITrustService(dao, subjectFakeEvents{})
 			trust := tc.trust
 			trust.GatewayID = "gw-1"
 			trust.Role = "openshell-user"
@@ -121,7 +148,7 @@ func TestRESTPatch_RejectsSubjectKeyOfAnotherForge(t *testing.T) {
 	dao.stored = &CITrust{Name: "ct", CIProviderID: "cp-gitlab", GatewayID: "gw-1", Role: "openshell-user",
 		SubjectProjectPath: strPtr("g/p")}
 	dao.stored.ID = "ct-1"
-	h := NewCITrustHandler(NewCITrustService(dao, subjectFakeEvents{}, &fakeResolver{}), nil, nil)
+	h := NewCITrustHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
 
 	req := httptest.NewRequest(http.MethodPatch, "/api/hypershell/v1/ci_trusts/ct-1",
 		strings.NewReader(`{"subject_workflow_ref":"g/p/.github/workflows/ci.yml@refs/heads/main"}`))
@@ -146,7 +173,7 @@ func TestRESTPatch_PersistsSubjectWorkflowRef(t *testing.T) {
 	dao.stored = &CITrust{Name: "ct", CIProviderID: "cp-github", GatewayID: "gw-1", Role: "openshell-user",
 		SubjectRepository: strPtr("o/r")}
 	dao.stored.ID = "ct-1"
-	h := NewCITrustHandler(NewCITrustService(dao, subjectFakeEvents{}, &fakeResolver{}), nil, nil)
+	h := NewCITrustHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
 
 	wf := "o/r/.github/workflows/ci.yml@refs/heads/main"
 	req := httptest.NewRequest(http.MethodPatch, "/api/hypershell/v1/ci_trusts/ct-1",
@@ -167,7 +194,7 @@ func TestRESTPatch_PersistsSubjectWorkflowRef(t *testing.T) {
 // and on update, and changes nothing (PLAT-DATA-25).
 func TestGRPC_InvalidSubjectIsInvalidArgument(t *testing.T) {
 	dao := newSubjectFakeDao()
-	h := NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}, &fakeResolver{}), nil, nil)
+	h := NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
 
 	_, err := h.CreateCITrust(context.Background(), &pb.CreateCITrustRequest{
 		CiProviderId: "cp-gitlab", GatewayId: "gw-1", Role: "openshell-user",
@@ -219,7 +246,7 @@ func TestUpdate_StatusOnlyWriteOfLegacyInvalidSubjectSucceeds(t *testing.T) {
 
 	// The control plane's status-only write.
 	dao := legacy()
-	g := NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}, &fakeResolver{}), nil, nil)
+	g := NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
 	if _, err := g.UpdateCITrust(context.Background(), &pb.UpdateCITrustRequest{
 		Id: "ct-1", StatusWorkspace: strPtr("fj-o"),
 	}); err != nil {
@@ -231,7 +258,7 @@ func TestUpdate_StatusOnlyWriteOfLegacyInvalidSubjectSucceeds(t *testing.T) {
 
 	// A REST PATCH that changes only role.
 	dao = legacy()
-	h := NewCITrustHandler(NewCITrustService(dao, subjectFakeEvents{}, &fakeResolver{}), nil, nil)
+	h := NewCITrustHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
 	req := httptest.NewRequest(http.MethodPatch, "/api/hypershell/v1/ci_trusts/ct-1",
 		strings.NewReader(`{"role":"openshell-admin"}`))
 	req = mux.SetURLVars(req, map[string]string{"id": "ct-1"})
@@ -246,7 +273,7 @@ func TestUpdate_StatusOnlyWriteOfLegacyInvalidSubjectSucceeds(t *testing.T) {
 
 	// A subject change on the same row is validated and refused.
 	dao = legacy()
-	g = NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}, &fakeResolver{}), nil, nil)
+	g = NewCITrustGRPCHandler(NewCITrustService(dao, subjectFakeEvents{}), nil, nil)
 	_, err := g.UpdateCITrust(context.Background(), &pb.UpdateCITrustRequest{Id: "ct-1", SubjectRef: strPtr("refs/heads/main")})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("subject change of a legacy row: code = %v (%v), want InvalidArgument", status.Code(err), err)

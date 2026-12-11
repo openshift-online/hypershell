@@ -12,7 +12,16 @@ import (
 // fakeImportResolver reports whether a Repository id is in its known set.
 type fakeImportResolver struct {
 	known map[string]bool
-	err   error
+	// notAllowed lists the known Repositories whose import_allowed is false.
+	notAllowed map[string]bool
+	err        error
+}
+
+func (f fakeImportResolver) RepositoryImportAllowed(_ context.Context, id string) (bool, error) {
+	if f.err != nil {
+		return false, f.err
+	}
+	return f.known[id] && !f.notAllowed[id], nil
 }
 
 func (f fakeImportResolver) RepositoryExists(_ context.Context, id string) (bool, error) {
