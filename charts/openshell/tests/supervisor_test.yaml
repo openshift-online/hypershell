@@ -50,6 +50,186 @@ tests:
           path: spec.template.spec.containers[0].args
           content: --policy-dns-ipv6-egress
         documentIndex: 0
+  - it: gives shared supervisors a separate metrics pod port when enabled
+    set:
+      supervisor.listenAddress: "::"
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: 9191
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_METRICS_PORT
+            value: "9191"
+        template: templates/supervisor.yaml
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 9191
+            protocol: TCP
+        template: templates/supervisor.yaml
+      - notContains:
+          path: spec.ports
+          any: true
+          content:
+            name: metrics
+        template: templates/supervisor-service.yaml
+      - notMatchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^metrics_port\s*='
+        template: templates/gateway-config.yaml
+  - it: uses port 9090 for gateway and shared supervisor metrics by default
+    set:
+      supervisor.metrics.enabled: true
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_METRICS_PORT
+            value: "9090"
+        template: templates/supervisor.yaml
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 9090
+            protocol: TCP
+        template: templates/supervisor.yaml
+      - matchRegex:
+          path: data["gateway.toml"]
+          pattern: '(?m)^metrics_bind_address\s*=\s*"0\.0\.0\.0:9090"$'
+        template: templates/gateway-config.yaml
+  - it: rejects a metrics port that conflicts with the shared runtime listener
+    template: templates/supervisor.yaml
+    set:
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: 5500
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor metrics port must differ from runtime, health, and enabled app listener ports
+  - it: defaults the metrics port when reused release values lack the key
+    template: templates/supervisor.yaml
+    set:
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: null
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 9090
+            protocol: TCP
+  - it: rejects an explicitly invalid metrics port
+    template: templates/supervisor.yaml
+    set:
+      supervisor.metrics.enabled: true
+      supervisor.metrics.port: 0
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.metrics.port must be an integer between 1024 and 65535
+  - it: rejects an extra environment override of the metrics port
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+      supervisor:
+        metrics:
+          enabled: true
+        extraEnv:
+          - name: OPENSHELL_METRICS_PORT
+            value: "9191"
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.extraEnv reserves OPENSHELL_METRICS_PORT. Configure scraping with supervisor.metrics.enabled and supervisor.metrics.port.
+  - it: rejects an extra environment bind address that would enable scraping
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+      supervisor:
+        extraEnv:
+          - name: OPENSHELL_METRICS_BIND_ADDRESS
+            value: "0.0.0.0:9191"
+    asserts:
+      - failedTemplate:
+          errorMessage: supervisor.extraEnv reserves OPENSHELL_METRICS_BIND_ADDRESS. Configure scraping with supervisor.metrics.enabled and supervisor.metrics.port.
+  - it: renders direct OTLP settings with Prometheus disabled
+    template: templates/supervisor.yaml
+    set:
+      gatewayConfig:
+        openshell.drivers.kubernetes:
+          supervisor_topology: gateway
+      supervisor:
+        extraEnv:
+          - name: OPENSHELL_OTLP_METRICS_ENDPOINT
+            valueFrom:
+              secretKeyRef:
+                name: supervisor-otel
+                key: endpoint
+          - name: OPENSHELL_OTLP_METRICS_PROTOCOL
+            value: http/protobuf
+          - name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            value: shared-supervisor-1
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_ENDPOINT
+            valueFrom:
+              secretKeyRef:
+                name: supervisor-otel
+                key: endpoint
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_PROTOCOL
+            value: http/protobuf
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            value: shared-supervisor-1
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.uid
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: OPENSHELL_METRICS_PORT
+        documentIndex: 0
+      - notContains:
+          path: spec.template.spec.containers[0].ports
+          any: true
+          content:
+            name: metrics
+        documentIndex: 0
   - it: passes the driver policy DNS IPv6 settings to the supervisor pool
     template: templates/supervisor.yaml
     set:
@@ -408,6 +588,14 @@ tests:
             valueFrom:
               fieldRef:
                 fieldPath: metadata.name
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.uid
         documentIndex: 0
       - contains:
           path: spec.template.spec.containers[0].env

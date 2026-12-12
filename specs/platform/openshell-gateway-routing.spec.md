@@ -567,6 +567,13 @@ upstream PR 5672 (gateway 0.1.10), the chart turns it off for Kubernetes when
 the value is not set. Without it, every sandbox service URL stops working, and no build or
 unit test fails.
 
+OpenShell 0.1.12 changes the experimental direct supervisor application-ingress
+and service-discovery protocol. Older supervisors cannot serve those direct routes
+with the new gateway. Rollback after new installation records are written requires
+removing those records first. HyperShell uses gateway service routing above and
+does not configure the direct supervisor app listener. Existing sandbox and
+custom supervisor image upgrade behavior still needs live verification (#1340).
+
 **Why a second port is required.** Sandbox-service traffic includes plain HTTP and
 WebSocket. A WebSocket upgrade is an HTTP/1.1 mechanism (RFC 6455); HTTP/2 removed
 the `Upgrade` mechanism (RFC 7540 sections 8.1.1 and 8.1.2.2), and its only HTTP/2

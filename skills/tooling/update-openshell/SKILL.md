@@ -301,9 +301,10 @@ patch is present, not that it renders correctly; run
         --jq '.[] | {author: .user.login, body, created_at}'
       ```
 
-   b. Find the most-recent comment whose author does **not** end in `[bot]`.
-      If none exists, the human has not yet replied - skip this issue and
-      report "waiting for human direction on #N".
+   b. Find the most-recent comment that gives human direction for an OpenShell
+      update. An account without `[bot]` may still post automated triage; a
+      version mentioned in triage is not a requested target. If no such direction
+      exists, skip the issue and report "waiting for human direction on #N".
 
    c. Extract the version the human indicated (e.g. `v0.1.2-rhaiv.0`). Validate
       it matches `^v[0-9]` before using it. If it does not match, skip the issue
@@ -697,6 +698,25 @@ If a run produced no new lessons, that is itself worth a one-line log entry
 ## Learnings log
 
 Newest first. Each entry: version, date, what happened, what changed in the repo.
+
+- **v0.1.12-rhaiv.0 (2026-12-10, v0.1.11-rhaiv.1 -> v0.1.12-rhaiv.0):**
+  The newer v0.1.12-rhaiv.1 tag lacked a supervisor image on Quay. All four
+  images exist for rhaiv.0. Recheck rhaiv.1 on the next run.
+  - **Upgrade decision (#1340).** Upstream #6183 breaks the experimental direct
+    application-ingress lease protocol and rollback of new installation records.
+    HyperShell enables gateway service routing and does not configure the direct
+    supervisor listener. Existing sandboxes and per-gateway supervisor overrides
+    still need a live upgrade test; the local doctor found no isolated cluster.
+  - **Chart and contracts.** All three local patches applied. The TOML, Service,
+    RBAC and interceptor allowlist are unchanged. Shared supervisor metrics and
+    extra environment settings default off. No migration files changed.
+  - **Console v0.1.6** targets gateway line 0.1, tested on 0.1.9 with SDK v0.1.9.
+    Its configuration contract matches HyperShell's explicit environment. The
+    four relevant proto diffs remove no fields or RPCs; the only removed
+    non-comment line marks an existing lease field deprecated in its replacement.
+  - **Pending decisions.** Triage comments can be posted by human-named agent
+    accounts. Do not treat an incidental version in such a comment as direction
+    to downgrade.
 
 - **v0.1.11-rhaiv.1 (2026-12-08, v0.1.11-rhaiv.0 -> v0.1.11-rhaiv.1, interactive
   no-arg run):** Mechanical bump, no code change. 27 commits, same NVIDIA base.

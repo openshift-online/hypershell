@@ -13,6 +13,10 @@
 {{- $appDeployment := include "openshell.appListenerDeployment" . | fromYaml }}
 {{- $appPort := get $app "port" | default 8443 }}
 {{- $listenHost := include "openshell.listenHost" .Values.supervisor.listenAddress }}
+{{- $metricsPort := int (include "openshell.supervisorMetricsPort" .) }}
+{{- if and $metricsPort (or (eq $metricsPort 5501) (eq $metricsPort (int (get $shared "runtime_port"))) (and (get $app "enabled") (eq $metricsPort (int $appPort)))) }}
+{{- fail "supervisor metrics port must differ from runtime, health, and enabled app listener ports" }}
+{{- end }}
 {{- if get $app "enabled" }}
 {{- $_ := required "supervisor app listener requires base_url" (get $app "base_url") }}
 {{- $_ := required "supervisor app listener requires tls_secret_name" (get $appDeployment "tls_secret_name") }}
@@ -23,12 +27,19 @@
 {{- $endpoint := get $kubernetes "grpc_endpoint" }}
 {{- $endpointUrl := urlParse $endpoint }}
 {{- $gatewayTls := and (not .Values.server.disableTls) .Values.server.tls.clientTlsSecretName }}
+{{- $extraEnvNames := list }}
+{{- range .Values.supervisor.extraEnv }}
+{{- if has .name (list "OPENSHELL_METRICS_PORT" "OPENSHELL_METRICS_BIND_ADDRESS") }}
+{{- fail (printf "supervisor.extraEnv reserves %s. Configure scraping with supervisor.metrics.enabled and supervisor.metrics.port." .name) }}
+{{- end }}
+{{- $extraEnvNames = append $extraEnvNames .name }}
+{{- end }}
 # One supervisor process per replica hosts a sandbox instance for each sandbox
 # generation placed on it. The process dials the gateway over TLS with the
 # supervisor token the gateway mints for it and receives its assignments from
-# it; nothing but sandbox runtimes and kubelet probes connect to it. The Pod
-# holds no Kubernetes identity of its own: each instance acts only with the
-# credentials the gateway issued for its generation.
+# it. Sandbox runtimes and kubelet probes use separate ports from the optional
+# app and metrics listeners. The Pod disables automatic ServiceAccount token
+# mounting. Each instance acts with the credentials the gateway issued for its generation.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -105,9 +116,17 @@ spec:
             - {{ . | quote }}
             {{- end }}
           env:
+            {{- if $metricsPort }}
+            - name: OPENSHELL_METRICS_PORT
+              value: {{ $metricsPort | quote }}
+            {{- end }}
             {{- if get $app "enabled" }}
             - name: OPENSHELL_APP_LISTENER_ENABLED
               value: "true"
+            - name: OPENSHELL_APP_MAX_CONNECTIONS
+              value: {{ if hasKey $app "max_connections" }}{{ get $app "max_connections" | quote }}{{ else }}"1024"{{ end }}
+            - name: OPENSHELL_APP_MAX_CONNECTIONS_PER_SANDBOX
+              value: {{ if hasKey $app "max_connections_per_sandbox" }}{{ get $app "max_connections_per_sandbox" | quote }}{{ else }}"64"{{ end }}
             - name: OPENSHELL_APP_LISTEN_ADDRESS
               value: {{ printf "%s:%v" $listenHost $appPort | quote }}
             - name: OPENSHELL_APP_BASE_URL
@@ -136,6 +155,12 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- if not (has "OPENSHELL_OTLP_METRICS_INSTANCE_ID" $extraEnvNames) }}
+            - name: OPENSHELL_OTLP_METRICS_INSTANCE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            {{- end }}
             - name: OPENSHELL_SUPERVISOR_POOL_ADVERTISE_IP
               valueFrom:
                 fieldRef:
@@ -143,7 +168,15 @@ spec:
             # The same per-member cap the gateway places by.
             - name: OPENSHELL_SUPERVISOR_POOL_MAX_INSTANCES
               value: {{ include "openshell.supervisorMaxInstancesPerMember" . | quote }}
+            {{- with .Values.supervisor.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
+            {{- if $metricsPort }}
+            - name: metrics
+              containerPort: {{ $metricsPort }}
+              protocol: TCP
+            {{- end }}
             {{- if get $app "enabled" }}
             - name: app
               containerPort: {{ $appPort }}
