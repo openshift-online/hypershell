@@ -265,17 +265,21 @@ func (s *service) attachDefaultWorkspace(ctx context.Context, accounts ...*OpenS
 }
 
 // attachMutatedDefaultWorkspace sets the default_workspace state of an
-// account that a role update or a revocation returns. The change is already
-// stored, so a failed read of the state does not fail the request: the
-// account is returned without the state, and the failure is logged.
-func (s *service) attachMutatedDefaultWorkspace(ctx context.Context, account *OpenShellGatewayServiceAccount) {
+// account that a role update or a revocation returns. The change runs in the
+// request transaction, which commits only after a success response, and a
+// failed read aborts that transaction. The request therefore fails with 500
+// and the change rolls back, as for any other internal failure, instead of
+// answering success for a change that is not stored.
+func (s *service) attachMutatedDefaultWorkspace(ctx context.Context, account *OpenShellGatewayServiceAccount) *APIError {
 	if account == nil {
-		return
+		return nil
 	}
 	if err := s.attachDefaultWorkspace(ctx, account); err != nil {
-		slog.WarnContext(ctx, "Reading the default-workspace state of a changed service account failed",
+		slog.ErrorContext(ctx, "Reading the default-workspace state of a changed service account failed",
 			"gateway_id", account.GatewayID, "service_account_id", account.ID, "error", err)
+		return internalProblem()
 	}
+	return nil
 }
 
 // reconcileDefaultWorkspaces runs one worker pass: it claims the due rows and

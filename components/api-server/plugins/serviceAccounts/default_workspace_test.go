@@ -49,6 +49,9 @@ func (d *memoryDAO) enqueueDefaultWorkspace(_ context.Context, accountID, gatewa
 func (d *memoryDAO) defaultWorkspaceStates(_ context.Context, accountIDs []string) (map[string]defaultWorkspaceBootstrap.MembershipState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.statesErr != nil {
+		return nil, d.statesErr
+	}
 	states := map[string]defaultWorkspaceBootstrap.MembershipState{}
 	for _, id := range accountIDs {
 		if row, ok := d.memberships[id]; ok {
@@ -497,5 +500,30 @@ func TestRoleUpdateAndRevokeResponsesCarryDefaultWorkspace(t *testing.T) {
 	}
 	if revoked.DefaultWorkspace != nil {
 		t.Fatalf("revoke default workspace = %#v, want none", revoked.DefaultWorkspace)
+	}
+}
+
+// Verifies: GTW-BOOT-04.08
+func TestRoleUpdateFailsWhenTheDefaultWorkspaceStateCannotBeRead(t *testing.T) {
+	dao := newMemoryDAO()
+	now := time.Now().UTC()
+	account := &OpenShellGatewayServiceAccount{
+		GatewayID: "gateway-id", Name: "bot", CreatedByUserID: "creator", Status: StatusReady,
+		Role: RoleUser, CredentialType: CredentialTypeClientSecret, KeycloakClientID: "client-id",
+		KeycloakClientUUID: "client-uuid", Subject: "subject-id", ExpiresAt: now.Add(time.Hour),
+	}
+	dao.seed(account)
+	if err := dao.enqueueDefaultWorkspace(t.Context(), account.ID, "gateway-id", ""); err != nil {
+		t.Fatal(err)
+	}
+	dao.statesErr = errors.New("connection reset")
+	svc := newDefaultWorkspaceTestService(dao, &fakeKeycloak{configured: true}, &fakeDefaultWorkspaceBootstrap{}, fakeGateway{gateway: testGateway()})
+
+	// A 500 rolls the request transaction back, so the caller is never told
+	// that a change succeeded when the aborted transaction cannot commit it.
+	description := "deploy the main branch"
+	updated, _, problem := svc.UpdateRole(t.Context(), "gateway-id", account.ID, "creator", RoleUpdateInput{Role: RoleUser, Description: &description})
+	if problem == nil || problem.Status != http.StatusInternalServerError || updated != nil {
+		t.Fatalf("UpdateRole() account = %#v, problem = %#v, want a 500", updated, problem)
 	}
 }

@@ -430,10 +430,13 @@ func (s *service) List(ctx context.Context, gatewayID, userID string, options Li
 // carries default_workspace like every other representation (GTW-BOOT-04).
 func (s *service) Revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {
 	account, complete, problem := s.revoke(ctx, gatewayID, id, userID)
-	if problem == nil {
-		s.attachMutatedDefaultWorkspace(ctx, account)
+	if problem != nil {
+		return account, complete, problem
 	}
-	return account, complete, problem
+	if problem := s.attachMutatedDefaultWorkspace(ctx, account); problem != nil {
+		return nil, false, problem
+	}
+	return account, complete, nil
 }
 
 func (s *service) revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {
@@ -519,10 +522,13 @@ func (s *service) revoke(ctx context.Context, gatewayID, id, userID string) (*Op
 // default_workspace like every other representation (GTW-BOOT-04).
 func (s *service) UpdateRole(ctx context.Context, gatewayID, id, userID string, input RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError) {
 	account, complete, problem := s.updateRole(ctx, gatewayID, id, userID, input)
-	if problem == nil {
-		s.attachMutatedDefaultWorkspace(ctx, account)
+	if problem != nil {
+		return account, complete, problem
 	}
-	return account, complete, problem
+	if problem := s.attachMutatedDefaultWorkspace(ctx, account); problem != nil {
+		return nil, false, problem
+	}
+	return account, complete, nil
 }
 
 func (s *service) updateRole(ctx context.Context, gatewayID, id, userID string, input RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError) {

@@ -1547,9 +1547,11 @@ type memoryDAO struct {
 	// committed row a locked reconciliation re-reads.
 	reconcileSnapshots []OpenShellGatewayServiceAccount
 	// memberships holds the default-workspace membership rows by account ID
-	// (default_workspace_test.go). enqueueErr, when set, fails the enqueue.
+	// (default_workspace_test.go). enqueueErr, when set, fails the enqueue;
+	// statesErr, when set, fails the read of the states.
 	memberships map[string]*memoryMembership
 	enqueueErr  error
+	statesErr   error
 	// aborted models the request transaction that a failed enqueue aborts:
 	// every later Update fails, as it does in PostgreSQL.
 	aborted bool
