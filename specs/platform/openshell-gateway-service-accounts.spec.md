@@ -204,6 +204,8 @@ The list operation SHALL accept `page` and `size` query parameters. The default 
 
 Each list item SHALL include a gateway-scoped `workspaces` array. For an `openshell-user` item, the array SHALL contain every workspace in the shown gateway to which the service-account subject is attached, regardless of the subject's OpenShell workspace-level role. For an `openshell-admin` item, the array SHALL be empty and the console SHALL display **All workspaces**. The API SHALL assemble this field server-side through the gateway bootstrap admin (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08). The list response SHALL include `workspace_visibility`; when memberships cannot be read, the list SHALL still return its items with empty `workspaces` placeholders and `workspace_visibility.status` `unavailable` (GTW-BOOT-08.03).
 
+The create response, the get response, and each list item SHALL carry the `default_workspace` state of an `openshell-user` account whose default workspace membership HyperShell tracks (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04).
+
 The operation SHALL support `status` and `search` filters. Search SHALL match name, client ID, and subject without regard to letter case. It SHALL treat SQL wildcard and escape characters as literal text.
 
 The operation SHALL accept `sort` and `order`. The supported sort fields SHALL be `name`, `role`, `status`, `expires_at`, and `created_at`. The supported orders SHALL be `asc` and `desc`. The API SHALL add `id` in the same order as a deterministic tie-breaker. It SHALL return `400 Bad Request` for an unsupported value.
@@ -1011,6 +1013,8 @@ The `--role` option SHALL accept only `openshell-user` and `openshell-admin`. Th
 
 The update-role command SHALL accept `--gateway-id`, the service-account ID as its argument, a required `--role`, and an optional `--description`. It SHALL accept both the converged `200` and pending `202` responses and write the returned OpenShellGatewayServiceAccount metadata as structured output.
 
+The create, get, and list commands SHALL write the full API response as structured output, so an `openshell-user` account shows its `default_workspace` state (`pending`, `ready`, or `failed` with `reason` and `message`) when the API returns one (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04). A CLI caller follows a pending membership by running `hsctl get serviceAccount --gateway-id <id> <service-account-id>` again.
+
 The CLI SHALL never write the credential bundle to standard error, debug logs, shell configuration, or the HyperShell login-token store.
 
 The supported CI pattern SHALL be:
@@ -1042,11 +1046,11 @@ Each service-account client has its own service-account user and stable JWT `sub
 
 An `openshell-admin` OpenShellGatewayServiceAccount can perform OpenShell administrative operations. OpenShell permits this role to bypass workspace membership.
 
-An `openshell-user` OpenShellGatewayServiceAccount can authenticate and call identity or status operations. During creation, HyperShell SHALL add the service-account subject to the gateway's reserved `default` workspace with role `user` as defined by `default-workspace-membership-bootstrap.spec.md`.
+An `openshell-user` OpenShellGatewayServiceAccount can authenticate and call identity or status operations. After the account is created, HyperShell SHALL add the service-account subject to the gateway's reserved `default` workspace with role `user` as defined by `default-workspace-membership-bootstrap.spec.md`. The creation answers before the member is added; the account's `default_workspace` state reports `pending`, `ready`, or `failed` with a reason, and HyperShell retries a failed membership (GTW-BOOT-04).
 
 The service-account create request MAY set `skip_default_workspace_bootstrap` to `true`; when set, HyperShell SHALL NOT add the service-account subject to the `default` workspace.
 
-HyperShell SHALL return the non-secret subject. UI and CLI output SHALL label it as the service-account subject and state whether automatic `default` workspace membership was added. The UI SHALL keep the subject available with a copy action after the one-time client-secret view closes.
+HyperShell SHALL return the non-secret subject. UI and CLI output SHALL label it as the service-account subject and report the state of the automatic `default` workspace membership from `default_workspace`. The UI SHALL keep the subject available with a copy action after the one-time client-secret view closes.
 
 Version 1 excludes automatic workspace selection, membership cleanup, and membership management outside the reserved `default` workspace bootstrap. The list API MAY expose existing gateway-scoped workspace memberships for visibility. HyperShell SHALL NOT report that `openshell-user` grants access to the creator's workspaces.
 
@@ -1054,7 +1058,8 @@ Version 1 excludes automatic workspace selection, membership cleanup, and member
 
 - GIVEN a viewer creates an `openshell-user` OpenShellGatewayServiceAccount
 - WHEN creation succeeds
-- THEN HyperShell SHALL add the returned service-account subject to the gateway's `default` workspace with role `user`
+- THEN HyperShell SHALL add the returned service-account subject to the gateway's `default` workspace with role `user` in the background
+- AND the account's `default_workspace` SHALL move from `pending` to `ready`
 - WHEN its access token calls a workspace-scoped operation in `default`
 - THEN the gateway SHALL authenticate it as `openshell-user`
 - AND the workspace-scoped operation SHALL be authorized

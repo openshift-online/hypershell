@@ -1481,6 +1481,27 @@ export const messages = defineMessages({
     description:
       "Result shown after creating an openshell-user service account with default-workspace membership.",
   },
+  serviceAccountDefaultWorkspacePendingResult: {
+    id: "app.gateway.serviceAccounts.defaultWorkspace.pending",
+    defaultMessage:
+      "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after creating an openshell-user service account while HyperShell is still adding it to the default workspace.",
+  },
+  serviceAccountDefaultWorkspaceFailedResult: {
+    id: "app.gateway.serviceAccounts.defaultWorkspace.failed",
+    defaultMessage:
+      "Service account created. HyperShell could not add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    description:
+      "Result shown for an openshell-user service account when adding it to the default workspace failed; reason is the server's explanation.",
+  },
+  serviceAccountUntrackedDefaultWorkspaceResult: {
+    id: "app.gateway.serviceAccounts.defaultWorkspace.untracked",
+    defaultMessage:
+      "HyperShell does not track default-workspace access for this service account. Run the advanced command only when you want to add it to a workspace.",
+    description:
+      "Result shown for an openshell-user service account whose default-workspace membership HyperShell does not track.",
+  },
   serviceAccountWithoutDefaultWorkspaceResult: {
     id: "app.gateway.serviceAccounts.defaultWorkspace.skipped",
     defaultMessage:
@@ -1797,18 +1818,6 @@ export const messages = defineMessages({
     defaultMessage: "Automatically add this user to the default workspace",
     description: "Checkbox that controls default-workspace membership.",
   },
-  defaultWorkspaceBootstrapError: {
-    id: "app.gateway.defaultWorkspace.bootstrapError",
-    defaultMessage: "Could not add to the default workspace",
-    description:
-      "Error title when a user or service account cannot be added to the default workspace.",
-  },
-  retryWithoutDefaultWorkspace: {
-    id: "app.gateway.defaultWorkspace.retryWithout",
-    defaultMessage: "Retry without adding to the default workspace",
-    description:
-      "Action to retry a failed user grant or service-account creation and skip the default workspace membership step.",
-  },
   defaultWorkspaceHelp: {
     id: "app.gateway.access.defaultWorkspace.help",
     defaultMessage: "The default workspace is shared with other gateway users.",
@@ -2059,19 +2068,19 @@ export const messages = defineMessages({
     id: "app.gateway.access.defaultWorkspace.pending",
     defaultMessage: "Adding to the default workspace...",
     description:
-      "Access row status while HyperShell adds the user to the default workspace.",
+      "Access or service-account row status while HyperShell adds the member to the default workspace.",
   },
   accessDefaultWorkspaceReady: {
     id: "app.gateway.access.defaultWorkspace.ready",
     defaultMessage: "Added to the default workspace",
     description:
-      "Access row status after HyperShell added the user to the default workspace.",
+      "Access or service-account row status after HyperShell added the member to the default workspace.",
   },
   accessDefaultWorkspaceFailed: {
     id: "app.gateway.access.defaultWorkspace.failed",
     defaultMessage: "Not added to the default workspace",
     description:
-      "Access row status when HyperShell could not add the user to the default workspace yet.",
+      "Access or service-account row status when HyperShell could not add the member to the default workspace yet.",
   },
   accessDefaultWorkspaceFailedDetail: {
     id: "app.gateway.access.defaultWorkspace.failedDetail",

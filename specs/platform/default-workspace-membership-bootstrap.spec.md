@@ -12,7 +12,7 @@
 
 This specification defines the one-time bootstrap that adds eligible identities to a gateway's reserved OpenShell `default` workspace.
 
-HyperShell performs the bootstrap of an OpenShellGatewayServiceAccount during its creation request. For a gateway-access grant, the originating request commits the role binding and records the membership as pending, and a background worker of the API server makes the `AddMember` call afterwards, with retry, until it succeeds or the grant leaves the `user` tier (`gateway-access-management.spec.md`, GTW-ACC-19). After the bootstrap succeeds, HyperShell does not own, reconcile, repair, or remove OpenShell workspace membership.
+No originating request calls `AddMember`. A gateway-access grant commits the role binding, and an OpenShellGatewayServiceAccount creation commits the ready account. Each request records the membership as pending and answers. A background worker of the API server makes the `AddMember` call afterwards, with retry. For a grant, it retries until the call succeeds or the grant leaves the `user` tier (`gateway-access-management.spec.md`, GTW-ACC-19). For a service account, it retries until the call succeeds or the account no longer needs the member (GTW-BOOT-04). After the bootstrap succeeds, HyperShell does not own, reconcile, repair, or remove OpenShell workspace membership.
 
 This specification supersedes the desired-state and control-plane reconciliation approach previously proposed for default-workspace membership. It does not change how administrators manage other OpenShell workspaces.
 
@@ -22,20 +22,20 @@ This specification supersedes the desired-state and control-plane reconciliation
 - **Eligible human user** is a user granted the HyperShell gateway `user` tier, which maps to the OpenShell `openshell-user` role.
 - **Eligible service account** is an OpenShellGatewayServiceAccount created with the `openshell-user` role, or a PlatformServiceAccount granted the HyperShell gateway `user` tier (`platform-service-accounts.spec.md`, PLAT-PSA-10).
 - **Originating request** is the gateway-access grant or OpenShellGatewayServiceAccount creation request that triggers the bootstrap.
-- **One-shot bootstrap** is the OpenShell `AddMember` call that adds an eligible identity to the `default` workspace once. For a service account, it is made during the originating request. For a gateway-access grant, the default-workspace membership worker makes it after the role binding commits, and retries it until it succeeds (GTW-ACC-19).
+- **One-shot bootstrap** is the OpenShell `AddMember` call that adds an eligible identity to the `default` workspace once. A default-workspace membership worker of the API server makes the call after the originating request commits, and retries it until it succeeds: the grant worker for a gateway-access grant (GTW-ACC-19), and the service-account worker for an OpenShellGatewayServiceAccount (GTW-BOOT-04).
 
 ## Product Decisions
 
 | Question                                                          | Decision                                                                                                                                                                                             |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is workspace membership desired state?                            | No. HyperShell makes `AddMember` calls until one succeeds and does not reconcile membership afterward. For a grant, a worker retries the call after the role binding commits (GTW-ACC-19).           |
+| Is workspace membership desired state?                            | No. HyperShell makes `AddMember` calls until one succeeds and does not reconcile membership afterward. A worker makes the calls after the originating request commits (GTW-ACC-19, GTW-BOOT-04).    |
 | Which workspace receives the bootstrap?                           | Only the gateway's reserved OpenShell `default` workspace.                                                                                                                                           |
 | Which identities are eligible?                                    | Human users granted the gateway `user` tier and OpenShellGatewayServiceAccounts created with `openshell-user`, unless the originating request explicitly opts out.                                   |
 | Which identities are excluded?                                    | Gateway owners, gateway admins, and `openshell-admin` service accounts.                                                                                                                              |
 | Which credentials call OpenShell?                                 | The gateway's persistent HyperShell-owned bootstrap admin identity.                                                                                                                                  |
 | Can a caller opt out of provisioning the gateway bootstrap admin? | No. Every gateway receives a persistent bootstrap admin. The opt-out applies only to default-workspace membership for an eligible user or `openshell-user` service account.                          |
 | What happens if the identity is already a member?                 | HyperShell treats the OpenShell response as success.                                                                                                                                                 |
-| What happens if OpenShell rejects the add?                        | Service-account creation fails. A grant keeps its role binding, reports `default_workspace` `failed` with a reason, and the worker retries the add with backoff (GTW-ACC-19).                        |
+| What happens if OpenShell rejects the add?                        | The grant or service account stays. It reports `default_workspace` `failed` with a reason, and the worker retries the add with backoff (GTW-ACC-19, GTW-BOOT-04).                                    |
 | Does HyperShell remove membership later?                          | No. Revoke, role change, expiration, service-account deletion, and manual OpenShell changes do not trigger HyperShell membership removal.                                                            |
 | How are existing gateways handled?                                | The control plane may lazily provision a missing gateway bootstrap admin and publish readiness; unmarked gateways retain pre-bootstrap request behavior.                                             |
 | How are mixed-version rollouts handled?                           | Only a gateway whose `DefaultWorkspaceBootstrapReady` provisioning condition is complete participates in bootstrap; unmarked gateways skip the one-shot add without failing the originating request. |
@@ -162,13 +162,17 @@ The service-account create API MAY set `skip_default_workspace_bootstrap` to `tr
 
 HyperShell SHALL NOT call `AddMember` for an OpenShellGatewayServiceAccount created with role `openshell-admin`.
 
-The originating creation request SHALL NOT return success unless `AddMember` succeeds or OpenShell reports that the service-account subject is already a member of the `default` workspace.
+The creation request SHALL NOT call `AddMember`. It SHALL commit the ready account, record the `default` workspace membership as `pending` in the same transaction, and answer with `default_workspace` `status` `pending`. The state of the gateway or of OpenShell SHALL NOT make the creation fail with `503` or `504`. When HyperShell cannot record the membership, the creation SHALL remove the new account and fail with `500`, as for any other internal failure.
+
+A default-workspace membership worker of the API server SHALL make the `AddMember` call after the account commits. It SHALL follow the grant worker of `gateway-access-management.spec.md`, GTW-ACC-19, in timing, claiming, leases, and backoff: it looks for due memberships every 2 seconds, claims at most 10 at a time so that two replicas never work on the same membership, ends each attempt after 30 seconds, and waits 2 seconds after the first failed attempt, doubling up to 5 minutes. A successful call, or OpenShell reporting that the subject is already a member, SHALL move the state to `ready`. Any other outcome SHALL move the state to `failed` with a stable `reason` and a human-readable `message` (GTW-BOOT-10), and the worker SHALL retry. The worker SHALL stop tracking the membership, without a further call, when the account is deleted, revoked, or expired, when its role is no longer `openshell-user`, or when its gateway is deleted. Deleting an account SHALL remove its membership record.
+
+The service-account representation (create response, get response, and list item) SHALL carry the state as `default_workspace`, with the same shape as on a gateway-access row: `status` (`pending`, `ready`, or `failed`), and `reason` and `message` when `status` is `failed`. `default_workspace` SHALL be absent for an `openshell-admin` account, for an account created with `skip_default_workspace_bootstrap`, and for an account on a gateway without a completed `DefaultWorkspaceBootstrapReady` condition. The list SHALL read the states of a page in one query.
 
 #### Scenario: GTW-BOOT-04.01 -- openshell-user service account is added to default
 
 - GIVEN a gateway has a gateway bootstrap admin
 - WHEN a caller creates an OpenShellGatewayServiceAccount with role `openshell-user`
-- THEN HyperShell SHALL call OpenShell `AddMember` for gateway `default`
+- THEN after the account commits, HyperShell SHALL call OpenShell `AddMember` for gateway `default`
 - AND the member subject SHALL be the service account's stable subject
 - AND the member role SHALL be `user`
 
@@ -178,13 +182,14 @@ The originating creation request SHALL NOT return success unless `AddMember` suc
 - WHEN a caller creates an OpenShellGatewayServiceAccount with role `openshell-admin`
 - THEN HyperShell SHALL NOT call `AddMember` for that service account
 
-#### Scenario: GTW-BOOT-04.03 -- OpenShell rejection fails service-account creation
+#### Scenario: GTW-BOOT-04.03 -- OpenShell rejection keeps the service account and retries
 
 - GIVEN a gateway has a gateway bootstrap admin
-- WHEN a caller creates an OpenShellGatewayServiceAccount with role `openshell-user`
 - AND OpenShell rejects the `AddMember` call
-- THEN the creation request SHALL return an error
-- AND the response SHALL NOT present the service account as ready
+- WHEN a caller creates an OpenShellGatewayServiceAccount with role `openshell-user`
+- THEN the creation SHALL succeed with the account `ready` and `default_workspace` `status` `pending`
+- AND after the worker's attempt, the account SHALL show `default_workspace` `status` `failed` with a `reason` and a `message`
+- AND the worker SHALL try again after the backoff
 
 #### Scenario: GTW-BOOT-04.04 -- Service-account creation opts out of default-workspace bootstrap
 
@@ -192,14 +197,37 @@ The originating creation request SHALL NOT return success unless `AddMember` suc
 - WHEN a caller creates an OpenShellGatewayServiceAccount with role `openshell-user` and `skip_default_workspace_bootstrap` set to `true`
 - THEN HyperShell SHALL NOT call `AddMember` for that service account
 - AND the creation request SHALL succeed
+- AND the account SHALL carry no `default_workspace`
+
+#### Scenario: GTW-BOOT-04.05 -- Creation answers before the member is added
+
+- GIVEN a gateway has a gateway bootstrap admin
+- AND an `AddMember` call to the gateway takes longer than the route timeout
+- WHEN a caller creates an OpenShellGatewayServiceAccount with role `openshell-user`
+- THEN the creation SHALL answer without waiting for `AddMember`, with `default_workspace` `status` `pending`
+- AND after the worker's call succeeds, the get and list responses SHALL show `default_workspace` `status` `ready`
+
+#### Scenario: GTW-BOOT-04.06 -- The worker stops when the member is no longer needed
+
+- GIVEN an `openshell-user` service account has `default_workspace` `status` `pending` or `failed`
+- WHEN the account is revoked or deleted, its role changes to `openshell-admin`, or its gateway is deleted
+- THEN the worker SHALL NOT call `AddMember` for that account again
+- AND SHALL stop tracking its membership
+
+#### Scenario: GTW-BOOT-04.07 -- A failed attempt gives the reason
+
+- GIVEN the API server has no default-workspace bootstrap service
+- WHEN the worker attempts the membership of an `openshell-user` service account
+- THEN the account SHALL show `default_workspace` `status` `failed` with `reason` `default_workspace_bootstrap_unavailable`
+- AND the account SHALL stay `ready`
 
 ### Requirement: GTW-BOOT-05 -- One-Shot Semantics
 
-HyperShell SHALL perform the default-workspace bootstrap of a service account as part of the originating request, and the bootstrap of a grant in the default-workspace membership worker after the originating request (GTW-ACC-19). HyperShell SHALL NOT create a `DefaultWorkspaceMembership` desired-state resource. The worker's record of a grant's membership is internal state, not an API resource.
+HyperShell SHALL perform the default-workspace bootstrap in a default-workspace membership worker after the originating request: the grant worker for a grant (GTW-ACC-19), and the service-account worker for a service account (GTW-BOOT-04). HyperShell SHALL NOT create a `DefaultWorkspaceMembership` desired-state resource. A worker's record of a membership is internal state, not an API resource.
 
 The API server SHALL use the gateway's completed `DefaultWorkspaceBootstrapReady` provisioning condition as the deployment compatibility boundary. A missing or incomplete condition means the gateway is not yet enrolled in default-workspace bootstrap; the originating request SHALL skip bootstrap rather than fail.
 
-The default-workspace membership worker of GTW-ACC-19 SHALL retry only a grant whose bootstrap has not yet succeeded, and only while the grant stays at the `user` tier. It SHALL NOT reconcile membership after a success. HyperShell SHALL NOT repair a manually removed member, and HyperShell SHALL NOT remove membership when gateway access is revoked, a role changes, a service account expires or is deleted, or a gateway bootstrap admin is deleted.
+The default-workspace membership workers SHALL retry only a bootstrap that has not yet succeeded: for a grant, only while the grant stays at the `user` tier (GTW-ACC-19); for a service account, only while the account still needs the member (GTW-BOOT-04). They SHALL NOT reconcile membership after a success. HyperShell SHALL NOT repair a manually removed member, and HyperShell SHALL NOT remove membership when gateway access is revoked, a role changes, a service account expires or is deleted, or a gateway bootstrap admin is deleted.
 
 #### Scenario: GTW-BOOT-05.01 -- Manual removal is not repaired
 
@@ -241,14 +269,14 @@ Cleanup failure SHALL NOT create a new gateway bootstrap admin or retry default-
 
 ### Requirement: GTW-BOOT-07 -- Audit and Verification
 
-HyperShell SHALL audit each default-workspace bootstrap attempt, including each `AddMember` attempt of the default-workspace membership worker (GTW-ACC-19), with:
+HyperShell SHALL audit each default-workspace bootstrap attempt, that is each `AddMember` attempt of a default-workspace membership worker (GTW-ACC-19, GTW-BOOT-04), with:
 
 - Gateway ID
 - Subject
 - Subject type, either human user or OpenShellGatewayServiceAccount
 - OpenShell role `user`
 - Outcome
-- Correlation ID. For an attempt of the worker, this is the operation ID of the originating grant or role-change request.
+- Correlation ID. This is the operation ID of the originating grant, role-change, or service-account creation request.
 
 HyperShell SHALL audit bootstrap-admin creation and gateway-deletion cleanup failures. Bootstrap-admin creation SHALL be recorded as a Kubernetes Event in the gateway namespace. Gateway-deletion cleanup failures SHALL continue to be recorded through the existing Keycloak-client cleanup orphan Event. Audit records SHALL NOT contain the gateway bootstrap admin credential.
 
@@ -259,7 +287,7 @@ Tests SHALL cover:
 - `openshell-user` service-account creation bootstrap
 - `openshell-admin` exclusion
 - Existing-member success
-- OpenShell `AddMember` failure, and the worker's `failed` state and retry for a grant
+- OpenShell `AddMember` failure, and the worker's `failed` state and retry for a grant and for a service account
 - Stable OIDC subject use for human users
 - Credential redaction
 - Existing-gateway lazy bootstrap-admin provisioning
@@ -269,7 +297,7 @@ Tests SHALL cover:
 #### Scenario: GTW-BOOT-07.01 -- Successful bootstrap is audited
 
 - GIVEN a gateway has a gateway bootstrap admin
-- WHEN an eligible originating request successfully calls `AddMember`
+- WHEN a worker's `AddMember` call for an eligible originating request succeeds
 - THEN HyperShell SHALL record an audit event with the gateway ID, subject, subject type, role `user`, success outcome, and correlation ID
 
 #### Scenario: GTW-BOOT-07.02 -- Failed bootstrap is audited
@@ -378,24 +406,22 @@ When an `AddMember` or workspace-visibility call fails, the control plane SHALL 
 
 A control plane that has not yet registered its own cluster ID SHALL return gRPC `Unavailable` without a reason (GTW-BOOT-09).
 
-The API server SHALL log the reason (GTW-BOOT-09) and SHALL translate it into a fixed, human-readable `message` for the API response. It SHALL NOT forward the gRPC error text. A failure that carries no recognized reason SHALL get a message based on the gRPC status: a timeout message for `DeadlineExceeded`, a "could not reach the service" message for `Unavailable`, and a generic message otherwise. Bootstrap messages describe adding a member; visibility messages describe reading workspace memberships. During a gateway-access request, the API server ends each of these calls at the dependency deadline of that request (`gateway-access-management.spec.md`, GTW-ACC-17). The default-workspace membership worker ends each attempt at its attempt timeout (GTW-ACC-19). A call that a deadline ends gets the timeout message.
+The API server SHALL log the reason (GTW-BOOT-09) and SHALL translate it into a fixed, human-readable `message` for the API response. It SHALL NOT forward the gRPC error text. A failure that carries no recognized reason SHALL get a message based on the gRPC status: a timeout message for `DeadlineExceeded`, a "could not reach the service" message for `Unavailable`, and a generic message otherwise. Bootstrap messages describe adding a member; visibility messages describe reading workspace memberships. During a gateway-access request, the API server ends each of these calls at the dependency deadline of that request (`gateway-access-management.spec.md`, GTW-ACC-17). A default-workspace membership worker ends each attempt at its attempt timeout (GTW-ACC-19, GTW-BOOT-04). A call that a deadline ends gets the timeout message.
 
-#### Bootstrap failure on grant and service-account creation
+#### Failed membership attempts
 
-A failed default-workspace bootstrap during OpenShellGatewayServiceAccount creation (GTW-BOOT-04) SHALL return one of these errors. A failed attempt of the default-workspace membership worker for a grant (GTW-BOOT-03) SHALL record the same `code` as the `reason`, and the same `message`, of the grant's `failed` `default_workspace` state (`gateway-access-management.spec.md`, GTW-ACC-19); the grant itself does not fail:
+A failed attempt of a default-workspace membership worker, for a grant (GTW-BOOT-03) or a service account (GTW-BOOT-04), SHALL record one of these codes as the `reason`, and the matching `message`, of the `failed` `default_workspace` state (`gateway-access-management.spec.md`, GTW-ACC-19). The grant or service account itself does not fail, and the worker retries:
 
-| HTTP status | `code`                                       | When                                                                                                                     |
-| ----------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `503`       | `default_workspace_bootstrap_failed`         | The control plane call failed; `message` is the translated reason                                                        |
-| `503`       | `default_workspace_bootstrap_unavailable`    | The API server has no default-workspace provisioner configured, or the control plane does not support the bootstrap call |
-| `500`       | `default_workspace_bootstrap_cleanup_failed` | Service-account creation only: the bootstrap failed and HyperShell could not finish deleting the partly created account  |
-| `500`       | `default_workspace_bootstrap_audit_failed`   | The bootstrap failed and its failure audit record (GTW-BOOT-07.02) could not be saved                                    |
-| `400`       | `default_workspace_bootstrap_invalid`        | The API server built an incomplete bootstrap request (for example, a missing gateway namespace or subject)               |
+| `reason`                                  | When                                                                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `default_workspace_bootstrap_failed`      | The control plane call failed; `message` is the translated reason                                                        |
+| `default_workspace_bootstrap_unavailable` | The API server has no default-workspace provisioner configured, or the control plane does not support the bootstrap call |
+| `default_workspace_bootstrap_audit_failed` | The bootstrap failed and its failure audit record (GTW-BOOT-07.02) could not be saved                                   |
+| `default_workspace_bootstrap_invalid`     | The API server built an incomplete bootstrap request (for example, a missing gateway namespace or subject)               |
 
-A failed bootstrap SHALL leave nothing to clean up, so the caller can safely retry, including with `skip_default_workspace_bootstrap` set to `true`:
+A worker MAY also record a reason of its own for a check it makes before the call, such as an unready gateway OIDC client or a failed read of the gateway or account. Such a reason is also stable, and its `message` names the check.
 
-- For a grant, the bootstrap runs after the role binding commits, so a failed bootstrap leaves the binding in place, and the worker retries it.
-- For service-account creation, HyperShell SHALL delete the newly provisioned account before returning the error. When that cleanup fails, the response SHALL be `default_workspace_bootstrap_cleanup_failed`, and its `message` SHALL repeat the bootstrap failure and tell the caller to check the Service Accounts list before trying again.
+A failed attempt leaves nothing to clean up: the grant keeps its role binding, and the service account stays `ready`. A caller that does not want the membership can revoke the grant or delete the account; the worker then stops (GTW-ACC-19, GTW-BOOT-04.06).
 
 The access facade returns its generic `service-unavailable` code, not a `default_workspace_*` code, when the API server has no bootstrap service at all.
 
@@ -420,21 +446,13 @@ A list that degrades under GTW-BOOT-08.03 SHALL report the cause in `workspace_v
 - AND after the worker's attempt, the access list SHALL show `default_workspace` `status` `failed` with `reason` `default_workspace_bootstrap_failed`
 - AND the `message` SHALL say that HyperShell could not sign in to Keycloak as the gateway's bootstrap admin
 
-#### Scenario: GTW-BOOT-10.02 -- Failed service-account bootstrap removes the account
+#### Scenario: GTW-BOOT-10.02 -- Failed service-account bootstrap keeps the account
 
 - GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
 - AND OpenShell rejects the `AddMember` call
 - WHEN a caller creates an `openshell-user` OpenShellGatewayServiceAccount without opting out
-- THEN HyperShell SHALL delete the newly provisioned account
-- AND the API SHALL return `503` with `code` `default_workspace_bootstrap_failed`
-
-#### Scenario: GTW-BOOT-10.03 -- Cleanup failure is reported separately
-
-- GIVEN a service-account bootstrap failed
-- AND HyperShell cannot finish deleting the partly created account
-- WHEN the creation request returns
-- THEN the API SHALL return `500` with `code` `default_workspace_bootstrap_cleanup_failed`
-- AND the `message` SHALL tell the caller to check the Service Accounts list before trying again
+- THEN the creation SHALL succeed and HyperShell SHALL keep the account
+- AND after the worker's attempt, the account SHALL show `default_workspace` `status` `failed` with `reason` `default_workspace_bootstrap_failed` and the translated `message`
 
 #### Scenario: GTW-BOOT-10.04 -- Degraded list reports a stable code
 

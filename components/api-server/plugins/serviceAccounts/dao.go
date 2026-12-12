@@ -227,6 +227,14 @@ func (d *sqlServiceAccountDao) SoftDelete(ctx context.Context, account *OpenShel
 		db.MarkForRollback(ctx, err)
 		return err
 	}
+	// The default-workspace membership of a deleted account is no longer
+	// tracked; HyperShell does not remove the OpenShell member (GTW-BOOT-05).
+	if err := d.session(ctx).Exec(
+		`DELETE FROM service_account_default_workspace_memberships WHERE service_account_id = ?`, account.ID,
+	).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return err
+	}
 	return nil
 }
 

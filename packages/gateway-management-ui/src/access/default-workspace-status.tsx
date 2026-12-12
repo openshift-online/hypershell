@@ -141,3 +141,42 @@ export function defaultWorkspaceGrantResult(
         : formatMessage(messages.accessGrantResult);
   }
 }
+
+/**
+ * The default-workspace result of an openshell-user service account. It
+ * follows the tracked membership state and never says that the default
+ * workspace is usable before the state is `ready` (WEB-GLIS-19).
+ */
+export function defaultWorkspaceServiceAccountResult(
+  formatMessage: IntlShape["formatMessage"],
+  {
+    isSkipped,
+    state,
+  }: {
+    isSkipped: boolean;
+    state: GatewayAccessDefaultWorkspace | undefined;
+  },
+): string {
+  if (isSkipped) {
+    return formatMessage(messages.serviceAccountWithoutDefaultWorkspaceResult);
+  }
+  switch (state?.status) {
+    case "pending":
+      return formatMessage(
+        messages.serviceAccountDefaultWorkspacePendingResult,
+      );
+    case "ready":
+      return formatMessage(messages.serviceAccountDefaultWorkspaceResult);
+    case "failed":
+      return formatMessage(
+        messages.serviceAccountDefaultWorkspaceFailedResult,
+        { reason: failedReason(formatMessage, state) },
+      );
+    default:
+      // Not tracked: the account was created without the default workspace,
+      // on a gateway without the bootstrap, or before HyperShell tracked it.
+      return formatMessage(
+        messages.serviceAccountUntrackedDefaultWorkspaceResult,
+      );
+  }
+}

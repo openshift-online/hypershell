@@ -2201,7 +2201,7 @@
   },
   "app.gateway.access.defaultWorkspace.failed": {
     "defaultMessage": "Not added to the default workspace",
-    "description": "Access row status when HyperShell could not add the user to the default workspace yet."
+    "description": "Access or service-account row status when HyperShell could not add the member to the default workspace yet."
   },
   "app.gateway.access.defaultWorkspace.failedDetail": {
     "defaultMessage": "{reason}. HyperShell retries automatically.",
@@ -2221,11 +2221,11 @@
   },
   "app.gateway.access.defaultWorkspace.pending": {
     "defaultMessage": "Adding to the default workspace...",
-    "description": "Access row status while HyperShell adds the user to the default workspace."
+    "description": "Access or service-account row status while HyperShell adds the member to the default workspace."
   },
   "app.gateway.access.defaultWorkspace.ready": {
     "defaultMessage": "Added to the default workspace",
-    "description": "Access row status after HyperShell added the user to the default workspace."
+    "description": "Access or service-account row status after HyperShell added the member to the default workspace."
   },
   "app.gateway.access.description": {
     "defaultMessage": "Manage which people and platform service accounts can access this gateway and at what gateway role.",
@@ -2979,14 +2979,6 @@
     "defaultMessage": "Copy gateway endpoint for {gatewayName}",
     "description": "Accessible label for copying a specific gateway's network endpoint."
   },
-  "app.gateway.defaultWorkspace.bootstrapError": {
-    "defaultMessage": "Could not add to the default workspace",
-    "description": "Error title when a user or service account cannot be added to the default workspace."
-  },
-  "app.gateway.defaultWorkspace.retryWithout": {
-    "defaultMessage": "Retry without adding to the default workspace",
-    "description": "Action to retry a failed user grant or service-account creation and skip the default workspace membership step."
-  },
   "app.gateway.delete": {
     "defaultMessage": "Delete gateway",
     "description": "Action that permanently deletes a gateway."
@@ -3491,9 +3483,17 @@
     "defaultMessage": "Creating gateway service account",
     "description": "Progress text while a gateway service account is created."
   },
+  "app.gateway.serviceAccounts.defaultWorkspace.failed": {
+    "defaultMessage": "Service account created. HyperShell could not add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    "description": "Result shown for an openshell-user service account when adding it to the default workspace failed; reason is the server's explanation."
+  },
   "app.gateway.serviceAccounts.defaultWorkspace.label": {
     "defaultMessage": "Automatically add this service account to the default workspace",
     "description": "Checkbox that controls default-workspace membership for an openshell-user service account."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.pending": {
+    "defaultMessage": "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
+    "description": "Result shown after creating an openshell-user service account while HyperShell is still adding it to the default workspace."
   },
   "app.gateway.serviceAccounts.defaultWorkspace.result": {
     "defaultMessage": "Service account created. It can now use the default workspace. The default workspace is shared with other gateway users.",
@@ -3506,6 +3506,10 @@
   "app.gateway.serviceAccounts.defaultWorkspace.title": {
     "defaultMessage": "Default workspace access",
     "description": "Heading for service-account default-workspace setup."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.untracked": {
+    "defaultMessage": "HyperShell does not track default-workspace access for this service account. Run the advanced command only when you want to add it to a workspace.",
+    "description": "Result shown for an openshell-user service account whose default-workspace membership HyperShell does not track."
   },
   "app.gateway.serviceAccounts.delete": {
     "defaultMessage": "Delete service account",

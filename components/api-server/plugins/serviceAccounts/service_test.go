@@ -1730,6 +1730,7 @@ func (d *memoryDAO) SoftDelete(_ context.Context, account *OpenShellGatewayServi
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.items, account.ID)
+	delete(d.memberships, account.ID)
 	return nil
 }
 

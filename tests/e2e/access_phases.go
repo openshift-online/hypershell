@@ -353,6 +353,12 @@ func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 		defer cancel()
 		_, _ = s.admin.OpenShellGatewayServiceAccounts().Delete(cleanupCtx, s.primary.ID, created.ID)
 	}()
+	// Creation commits the account and answers at once; the default
+	// workspace membership converges in the background.
+	s.Require().NotNil(created.DefaultWorkspace, "an openshell-user service account reports default_workspace")
+	s.Require().Contains([]string{"pending", "ready"}, created.DefaultWorkspace.Status,
+		"creation answers before the membership is attempted")
+	s.waitServiceAccountDefaultWorkspaceReady(t, s.primary.ID, created.ID)
 
 	token, status, tokenErr := requestClientCredentialsToken(ctx, created.Credential)
 	s.Require().NoError(tokenErr, "mint default-workspace service-account token")
@@ -427,6 +433,36 @@ func (s *E2ESuite) waitDefaultWorkspaceReady(t *testing.T, gatewayID, userID str
 		return false, nil
 	})
 	s.Require().NoErrorf(err, "default_workspace of user %s on gateway %s becomes ready (last: %s)", userID, gatewayID, last)
+}
+
+// waitServiceAccountDefaultWorkspaceReady waits until the gateway service
+// account accountID reports its default workspace membership as ready.
+// Creation answers with the membership pending, and a background worker adds
+// the account; a failed attempt is retried, so the wait reports the last state
+// when it times out.
+//
+// Verifies: GTW-BOOT-04.01, GTW-BOOT-04.05
+func (s *E2ESuite) waitServiceAccountDefaultWorkspaceReady(t *testing.T, gatewayID, accountID string) {
+	t.Helper()
+	ctx := t.Context()
+	last := "not read"
+	err := harness.Poll(ctx, 2*time.Second, durationSecondsEnv("E2E_ROLE_GRANT_TIMEOUT", 120*time.Second), func(ctx context.Context) (bool, error) {
+		account, err := s.admin.OpenShellGatewayServiceAccounts().Get(ctx, gatewayID, accountID)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		if account.DefaultWorkspace == nil {
+			last = "no default_workspace state"
+			return false, nil
+		}
+		last = account.DefaultWorkspace.Status
+		if account.DefaultWorkspace.Reason != "" {
+			last += " (" + account.DefaultWorkspace.Reason + ": " + account.DefaultWorkspace.Message + ")"
+		}
+		return account.DefaultWorkspace.Status == "ready", nil
+	})
+	s.Require().NoErrorf(err, "default_workspace of service account %s on gateway %s becomes ready (last: %s)", accountID, gatewayID, last)
 }
 
 func accessListContains(items []sdktypes.GatewayAccessListItem, username string) bool {

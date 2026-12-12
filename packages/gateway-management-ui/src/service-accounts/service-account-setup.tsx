@@ -19,6 +19,7 @@ import {
 import { useEffect, useId, useState } from "react";
 import { useIntl } from "react-intl";
 
+import { defaultWorkspaceServiceAccountResult } from "../access/default-workspace-status";
 import type {
   OpenShellGatewayServiceAccountConnection,
   OpenShellGatewayServiceAccountRecord,
@@ -259,11 +260,10 @@ export function ServiceAccountSetupView({
               {intl.formatMessage(messages.serviceAccountDefaultWorkspaceTitle)}
             </Title>
             <Content component="p">
-              {intl.formatMessage(
-                skippedDefaultWorkspace
-                  ? messages.serviceAccountWithoutDefaultWorkspaceResult
-                  : messages.serviceAccountDefaultWorkspaceResult,
-              )}
+              {defaultWorkspaceServiceAccountResult(intl.formatMessage, {
+                isSkipped: skippedDefaultWorkspace,
+                state: account.defaultWorkspace,
+              })}
             </Content>
           </StackItem>
           <StackItem>

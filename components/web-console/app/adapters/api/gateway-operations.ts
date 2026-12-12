@@ -285,11 +285,14 @@ type ApiServiceAccountRecord =
   | OpenShellGatewayServiceAccountListItem;
 
 /**
- * Maps the tracked default-workspace membership (GTW-ACC-19). An unrecognized
- * status is left out, so the console never presents it as ready.
+ * Maps the tracked default-workspace membership of a grant (GTW-ACC-19) or a
+ * service account (GTW-BOOT-04). An unrecognized status is left out, so the
+ * console never presents it as ready.
  */
 function toAccessDefaultWorkspace(
-  value: ApiGatewayAccessListItem["default_workspace"],
+  value:
+    | ApiGatewayAccessListItem["default_workspace"]
+    | ApiServiceAccountRecord["default_workspace"],
 ): GatewayAccessDefaultWorkspace | undefined {
   switch (value?.status) {
     case "pending":
@@ -418,6 +421,7 @@ function toDirectoryUser(user: ApiGatewayDirectoryUser): GatewayDirectoryUser {
 function toServiceAccountRecord(
   account: ApiServiceAccountRecord,
 ): OpenShellGatewayServiceAccountRecord {
+  const defaultWorkspace = toAccessDefaultWorkspace(account.default_workspace);
   const description = optionalString(account.description);
   const lastError = optionalString(account.last_error);
   const revokedAt = optionalString(account.revoked_at);
@@ -425,6 +429,7 @@ function toServiceAccountRecord(
     clientId: account.client_id,
     createdAt: account.created_at,
     createdByUserId: account.created_by_user_id,
+    ...(defaultWorkspace ? { defaultWorkspace } : {}),
     ...(description ? { description } : {}),
     expiresAt: account.expires_at,
     gatewayId: account.gateway_id,
@@ -518,15 +523,6 @@ function gatewayFailureKind(statusCode: number): GatewayFailureKind {
 }
 
 function gatewayFailureCode(code: string): GatewayFailureCode | undefined {
-  if (
-    code === "default_workspace_bootstrap_failed" ||
-    code === "default_workspace_bootstrap_unavailable"
-  ) {
-    return "default-workspace-bootstrap-failed";
-  }
-  if (code === "default_workspace_bootstrap_cleanup_failed") {
-    return "default-workspace-bootstrap-cleanup-failed";
-  }
   if (code === "service_account_name_exists") {
     return "service-account-name-exists";
   }
@@ -545,11 +541,6 @@ async function mapFailure<T>(task: () => Promise<T>): Promise<T> {
       throw new GatewayOperationError(gatewayFailureKind(error.statusCode), {
         cause: error,
         code,
-        detail:
-          code === "default-workspace-bootstrap-failed" ||
-          code === "default-workspace-bootstrap-cleanup-failed"
-            ? error.reason
-            : undefined,
         operationId: error.operationId || undefined,
       });
     }
