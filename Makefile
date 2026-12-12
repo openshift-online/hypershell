@@ -717,6 +717,15 @@ kind-grpc-tls-smoke:
 kind-psa-identity-it:
 	@scripts/kind/psa-identity-it.sh
 
+# Kind-backed integration test of the CI token broker's PlatformServiceAccount
+# path (PLAT-CITR-23.02): two imported accounts under one identity provider
+# alias, forge-identity mismatch, replay, and lifetime against the Kind API
+# server and Keycloak. `make e2e` runs it after kind-psa-identity-it when
+# E2E_INFRA_DRIVER=kind (the Kind E2E job).
+.PHONY: kind-ci-broker-it
+kind-ci-broker-it:
+	@scripts/kind/ci-broker-it.sh
+
 # ============================================================================
 # OpenShift cluster lifecycle - shell logic lives in scripts/cluster/
 # ============================================================================
@@ -801,7 +810,8 @@ generate-tui-check:
 # requirement in specs/platform/e2e-testing.spec.md). TearDownSuite collects
 # failure diagnostics before cleanup for both direct and matrix/promotion runs.
 # With E2E_INFRA_DRIVER=kind and no E2E_RUN, the target first runs
-# kind-psa-identity-it (the real-Keycloak PlatformServiceAccount identity test).
+# kind-psa-identity-it (the real-Keycloak PlatformServiceAccount identity test)
+# and kind-ci-broker-it (the CI token broker account-path test).
 E2E_GO_TIMEOUT ?= 35m
 # E2E_RUN targets a single phase or step in isolation (the primary gateway is
 # provisioned once in suite setup, so any phase or step is independently runnable).
@@ -823,6 +833,7 @@ endif
 e2e:
 ifeq ($(E2E_INFRA_DRIVER)$(strip $(E2E_RUN)),kind)
 	@$(MAKE) --no-print-directory kind-psa-identity-it
+	@$(MAKE) --no-print-directory kind-ci-broker-it
 endif
 	@echo ""
 	@echo "==> Running E2E suite (go test -run $(E2E_RUN_TARGET))"

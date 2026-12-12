@@ -351,6 +351,25 @@ Kind service-account issuer, then shows that:
 E2E job runs it on every pull request. The test fails, and does not skip, when
 `HYPERSHELL_REQUIRE_PSA_IDENTITY_IT=1` is set and its environment is missing.
 
+`make kind-ci-broker-it` runs the CI token broker test of PLAT-CITR-23.02
+against the Kind API server (`scripts/kind/ci-broker-it.sh`). Kind turns the
+broker's account path on with the namespace `hypershell-psa` and the API server
+Role from `deploy/kind/ci-broker.yaml`. The script creates a disposable realm
+that publishes a test signing key, so the Go test signs its own CI tokens. The
+test then shows that:
+
+- two imported accounts with credentials for one CIProvider each get a token
+  with the `azp` and `sub` of their own client and service-account user;
+- a CI token with another `repository_id` or `repository_owner_id` gets 403;
+- a replayed CI token gets 403; and
+- `expires_in` is 180 or less.
+
+The broker's Client Credentials grant carries no `client_id` form field:
+Keycloak selects the client from the assertion issuer and subject. `make e2e`
+runs this target after `kind-psa-identity-it` when `E2E_INFRA_DRIVER=kind`. The
+test fails, and does not skip, when `HYPERSHELL_REQUIRE_CI_BROKER_IT=1` is set
+and its environment is missing.
+
 ## Leader election
 
 Only the leader replica of the hub control plane runs the reconciler. It holds

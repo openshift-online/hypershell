@@ -11,6 +11,7 @@ import (
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/logging"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/ciBroker"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	pkgcmd "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/cmd"
@@ -66,6 +67,12 @@ func main() {
 		if err := repoverify.Configure(os.Getenv); err != nil {
 			return fmt.Errorf("configure repository verification: %w", err)
 		}
+		// Read the CI token broker settings before serving. An invalid value
+		// or an unreadable assertion token file stops the start
+		// (PLAT-CITR-19).
+		if err := ciBroker.Configure(pkgenv.Environment()); err != nil {
+			return err
+		}
 		repositories.StartVerificationSweeper(context.Background(), pkgenv.Environment())
 		// Launch the change-convergence deadline sweep so a stalled change is
 		// resolved and counted at its ten-minute deadline even when no status write
@@ -74,6 +81,9 @@ func main() {
 		gateways.StartConvergenceDeadlineSweeper(context.Background(), pkgenv.Environment())
 		return nil
 	}
+	// Serve with the HyperShell API server, which serves the CI token broker
+	// outside the JWT handler (SEC-RBAC-11, see serve.go).
+	serveCmd.Run = func(*cobra.Command, []string) { runServe(localapi.GetOpenAPISpec) }
 	rootCmd.AddCommand(
 		pkgcmd.NewMigrateCommand("hypershell"),
 		serveCmd,
