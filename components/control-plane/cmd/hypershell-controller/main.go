@@ -355,6 +355,12 @@ func main() {
 	var kcClient *keycloak.Client
 	var roleBindingReconciler watcher.Handler[*pb.RoleBinding]
 	var serviceAccountProvider *serviceaccountkeycloak.Client
+	// workspaceKeycloak serves the default-workspace calls of the access
+	// facade and identityKeycloak serves imported PlatformServiceAccounts.
+	// Each has its own administrator token and scope locks, so neither the
+	// identity reconciler nor provisioning makes an access facade call wait
+	// (GTW-ACC-18).
+	var workspaceKeycloak, identityKeycloak *serviceaccountkeycloak.Client
 	if keycloakConfig != nil {
 		kcClient = keycloak.NewClient(
 			keycloakConfig.ServerURL,
@@ -362,12 +368,17 @@ func main() {
 			keycloakConfig.ClientID,
 			keycloakConfig.ClientSecret,
 		)
-		serviceAccountProvider = serviceaccountkeycloak.NewClient(
-			keycloakConfig.ServerURL,
-			keycloakConfig.Realm,
-			keycloakConfig.ClientID,
-			keycloakConfig.ClientSecret,
-		)
+		newServiceAccountKeycloak := func() *serviceaccountkeycloak.Client {
+			return serviceaccountkeycloak.NewClient(
+				keycloakConfig.ServerURL,
+				keycloakConfig.Realm,
+				keycloakConfig.ClientID,
+				keycloakConfig.ClientSecret,
+			)
+		}
+		serviceAccountProvider = newServiceAccountKeycloak()
+		workspaceKeycloak = newServiceAccountKeycloak()
+		identityKeycloak = newServiceAccountKeycloak()
 		slog.InfoContext(ctx, "Role binding reconciler enabled with keycloak integration")
 	}
 
@@ -389,14 +400,14 @@ func main() {
 	if cfg.ServiceAccountProvisionerAddress != "" {
 		if serviceAccountProvider != nil && clientset != nil {
 			defaultWorkspaceBootstrapper = defaultworkspace.NewManager(
-				serviceAccountProvider, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
+				workspaceKeycloak, clientset, defaultworkspace.NewGRPCOpenShellClient(clientset),
 			)
 		}
 		provisionerServer := serviceaccountprovisioner.NewServerWithDefaultWorkspace(serviceAccountProvider, defaultWorkspaceBootstrapper)
-		// PlatformServiceAccounts share the Keycloak client and the channel
-		// (specs/platform/platform-service-accounts.spec.md).
-		// Imported accounts (PLAT-PSA-29) share the per-account steps with the
-		// identity reconciler. The reconciler runs only on the Lease holder; the
+		// PlatformServiceAccounts share the provisioner Keycloak client and the
+		// channel (specs/platform/platform-service-accounts.spec.md).
+		// Imported accounts (PLAT-PSA-29) share the per-account steps and the
+		// identity Keycloak client with the identity reconciler. The reconciler runs only on the Lease holder; the
 		// provisioner serves on every replica.
 		// Without HYPERSHELL_PLATFORM_SERVICE_ACCOUNT_NAMESPACE the imported
 		// path makes no Keycloak admin call: the provisioner gets no imported
@@ -407,7 +418,7 @@ func main() {
 		if serviceAccountProvider != nil && cfg.PlatformServiceAccountNamespace != "" && clientset != nil {
 			identity := &psaidentity.Identity{
 				ServiceAccounts: &psaidentity.ServiceAccounts{Kube: clientset, Namespace: cfg.PlatformServiceAccountNamespace},
-				Keycloak:        serviceAccountProvider,
+				Keycloak:        identityKeycloak,
 				ExpectedIssuer:  cfg.OIDCIssuer,
 			}
 			platformOptions = append(platformOptions, serviceaccountprovisioner.WithImportedIdentity(identity))

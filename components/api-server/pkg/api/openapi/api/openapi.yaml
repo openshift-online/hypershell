@@ -6793,8 +6793,9 @@ components:
           type: string
         skip_default_workspace_bootstrap:
           default: false
-          description: Skip adding an openshell-user service account to the gateway's
-            OpenShell default workspace
+          description: "Skip adding an openshell-user service account to the gateway's\
+            \ OpenShell default workspace. Without it, the account is added in the\
+            \ background after it is created; default_workspace reports the progress"
           type: boolean
       required:
       - name
@@ -6818,6 +6819,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
       properties:
         id:
@@ -6849,6 +6854,8 @@ components:
           items:
             type: string
           type: array
+        default_workspace:
+          $ref: "#/components/schemas/OpenShellGatewayServiceAccountDefaultWorkspace"
         expires_at:
           format: date-time
           type: string
@@ -6973,6 +6980,33 @@ components:
       - issuer
       - token_endpoint
       type: object
+    OpenShellGatewayServiceAccountDefaultWorkspace:
+      description: "The state of the reserved default workspace membership of an openshell-user\
+        \ service account. Creation answers with status pending; a background worker\
+        \ then adds the account to the default workspace and moves the status to ready,\
+        \ or to failed with a reason, and retries a failed membership with backoff.\
+        \ Absent for openshell-admin accounts, for an account created with skip_default_workspace_bootstrap,\
+        \ and for a gateway that is not enrolled in the bootstrap."
+      example:
+        reason: reason
+        message: message
+        status: pending
+      properties:
+        status:
+          enum:
+          - pending
+          - ready
+          - failed
+          type: string
+        reason:
+          description: "Stable machine-readable reason, present when status is failed"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is failed"
+          type: string
+      required:
+      - status
+      type: object
     OpenShellGatewayServiceAccountGetResponse:
       allOf:
       - $ref: "#/components/schemas/OpenShellGatewayServiceAccountListItem"
@@ -7009,6 +7043,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
     OpenShellGatewayServiceAccountCreateResponse:
       allOf:
@@ -7047,6 +7085,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
     OpenShellGatewayServiceAccountExpirationPolicy:
       example:
@@ -7134,6 +7176,10 @@ components:
           - workspaces
           - workspaces
           last_error: last_error
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           status: provisioning
         - role: null
           subject: subject
@@ -7152,6 +7198,10 @@ components:
           - workspaces
           - workspaces
           last_error: last_error
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           status: provisioning
       properties:
         page:
@@ -8507,6 +8557,10 @@ components:
         - workspaces
         - workspaces
         service_account_id: service_account_id
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         email: email
         client_id: client_id
         username: username
@@ -8545,6 +8599,8 @@ components:
           items:
             type: string
           type: array
+        default_workspace:
+          $ref: "#/components/schemas/GatewayAccessDefaultWorkspace"
       required:
       - granted_at
       - role
@@ -8567,6 +8623,10 @@ components:
         - workspaces
         - workspaces
         service_account_id: service_account_id
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         email: email
         client_id: client_id
         username: username
@@ -8613,6 +8673,10 @@ components:
           - workspaces
           - workspaces
           service_account_id: service_account_id
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           email: email
           client_id: client_id
           username: username
@@ -8626,6 +8690,10 @@ components:
           - workspaces
           - workspaces
           service_account_id: service_account_id
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           email: email
           client_id: client_id
           username: username
@@ -8679,6 +8747,33 @@ components:
           type: string
         message:
           description: "Human-readable reason, present when status is unavailable"
+          type: string
+      required:
+      - status
+      type: object
+    GatewayAccessDefaultWorkspace:
+      description: "The state of the reserved default workspace membership of a user\
+        \ row. A grant or role change to the user tier answers with status pending;\
+        \ a background worker then adds the member and moves the status to ready,\
+        \ or to failed with a reason, and retries a failed membership with backoff.\
+        \ Absent for owner and admin rows, for a grant that skipped the bootstrap,\
+        \ and for a gateway that is not enrolled in the bootstrap."
+      example:
+        reason: reason
+        message: message
+        status: pending
+      properties:
+        status:
+          enum:
+          - pending
+          - ready
+          - failed
+          type: string
+        reason:
+          description: "Stable machine-readable reason, present when status is failed"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is failed"
           type: string
       required:
       - status

@@ -99,7 +99,9 @@ func (c *Client) EnsureTelemetryScope(ctx context.Context) error {
 }
 
 func (c *Client) ensureTelemetryScope(ctx context.Context) (string, error) {
-	c.scopeMu.Lock()
+	if err := c.scopeMu.Lock(ctx); err != nil {
+		return "", fmt.Errorf("wait for the telemetry client scope: %w", err)
+	}
 	defer c.scopeMu.Unlock()
 
 	scopeID, err := c.ensureClientScopeObject(ctx, kcClientScope{

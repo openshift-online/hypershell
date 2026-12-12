@@ -207,6 +207,7 @@ Each grant item SHALL expose:
 | `role` | string | `owner`, `admin`, or `user` (the console tier) mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer` |
 | `granted_at` | date-time | Binding creation time |
 | `workspaces` | array of strings | Gateway-scoped workspace names for `user`-tier rows. The API returns an empty array for `owner` and `admin` rows; the console displays **Admin** for those roles (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08) |
+| `default_workspace` | object | The state of the reserved `default` workspace membership of a `user`-tier row (GTW-ACC-19): `status` (`pending`, `ready`, or `failed`), and `reason` (a stable code) and `message` (human-readable) when `status` is `failed`. Present only on `user`-tier rows whose membership HyperShell tracks; absent for `owner` and `admin` rows, for a grant that skipped the bootstrap, and for a gateway without a completed `DefaultWorkspaceBootstrapReady` condition |
 
 The response SHALL be assembled server-side with the user fields already joined; it SHALL NOT require the caller to perform one lookup per row. The endpoint SHALL support `search`, a `role` filter, a `type` filter, the `workspace` filter (`default-workspace-membership-bootstrap.spec.md`), pagination, and ordering, following the shared list contract:
 
@@ -304,6 +305,8 @@ The target identity SHALL be resolved against the Keycloak realm directory befor
 
 The request MAY include `skip_default_workspace_bootstrap`. The default value SHALL be `false`. For a `user` grant, setting the value to `true` SHALL suppress the reserved `default` workspace bootstrap (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03). The field SHALL have no effect for `owner` or `admin` grants.
 
+A `user` grant SHALL NOT add the OpenShell member while it handles the request. It SHALL commit the RoleBinding, record the `default` workspace membership as `pending`, and answer with `default_workspace` `status` `pending` (GTW-ACC-19). The state of the gateway SHALL NOT make a grant fail with `503` or `504`.
+
 When the target identity resolves to a realm user that has no existing HyperShell `User` record, the API server SHALL **pre-provision** one from the Keycloak directory record (upsert keyed on `username`, populating `username`, `email`, and `name`) before creating the binding, so the binding references a real `user_id` and the Role Bridge can resolve the Keycloak user by username. Pre-provisioning SHALL use the same upsert semantics as JWT auto-provisioning (`security/rbac-enforcement.spec.md`) and SHALL NOT expand the public users API, which remains read-only (`registered-users.spec.md`).
 
 Granting SHALL be idempotent with respect to the effective role (GTW-ACC-10). On success the endpoint SHALL return the resulting grant item (GTW-ACC-03 shape).
@@ -359,6 +362,8 @@ The change SHALL be atomic: the user SHALL NOT be left with zero gateway access 
 **Mechanism.** When the user holds a single binding on the gateway (the normal case under GTW-ACC-10), the change SHALL be implemented by updating that `RoleBinding`'s `role_id` **in place**, emitting one `RoleBinding` `UPDATED` watch event -- not delete-then-create -- so there is no window in which the user has no binding. The generic `role_bindings` REST resource remains create/delete-only publicly (`data-model.spec.md`); the in-place role change is an internal mutation performed by the access facade / service layer, and the control plane's Role Bridge handles the `UPDATED` event by reconciling to the client-role union (GTW-ACC-02, `openshell-gateway-keycloak.spec.md`). The reconcile is union-based and reads live bindings, so it remains correct even if an implementation instead converges by adjusting individual bindings.
 
 Promoting a user to `owner`, or demoting a user from `owner`, SHALL require the caller to be a `gateway:owner` (GTW-ACC-08). Demoting an owner SHALL be rejected if that owner is the last remaining owner (GTW-ACC-07). Changing to a role the user already holds SHALL be a no-op success (GTW-ACC-10).
+
+A change to the `user` tier SHALL make no control-plane call. It SHALL change the role, record the `default` workspace membership as `pending`, and answer with `default_workspace` `status` `pending` (GTW-ACC-19). A change away from the `user` tier SHALL stop tracking the membership.
 
 #### Scenario: GTW-ACC-05.01 -- Promote a user to admin
 
@@ -647,6 +652,8 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 
 `--role` SHALL accept `owner`, `admin`, or `user` (mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer`). The commands SHALL use the generated SDK and SHALL surface the same authorization and protection outcomes as the REST API -- a `403` (unauthorized management, including a non-owner touching the Owner tier) or `409` (last-owner protection) SHALL produce a non-zero exit with a clear message rather than a silent success. These commands assign only the role given by `--role`; assigning or removing the Owner tier requires the caller to be an owner (GTW-ACC-08).
 
+`list`, `create`, and `update gatewayAccess` SHALL print the full API response as JSON, so each access item shows its `default_workspace` state (`pending`, `ready`, or `failed` with `reason` and `message`) when the API returns one (GTW-ACC-03, GTW-ACC-19). A CLI caller follows a pending membership by running `hsctl list gatewayAccess --gateway-id <id> --search <username>` again.
+
 #### Scenario: GTW-ACC-13.01 -- Grant then revoke access via hsctl
 
 - GIVEN the caller administers gw-1
@@ -661,6 +668,209 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 - WHEN the caller runs `hsctl delete gatewayAccess <A-user-id> --gateway-id gw-1`
 - THEN the command SHALL exit non-zero with a message that the last owner cannot be removed (`409`)
 
+#### Scenario: GTW-ACC-13.03 -- CLI output shows the default-workspace state
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- WHEN the caller runs `hsctl create gatewayAccess --gateway-id gw-1 --user dana --role user`
+- THEN the printed JSON SHALL include `default_workspace` with `status` `pending`
+- AND when HyperShell cannot add dana yet, `hsctl list gatewayAccess --gateway-id gw-1 --search dana` SHALL print `default_workspace` with `status` `failed`, its `reason`, and its `message`
+
+---
+
+### Requirement: GTW-ACC-17 -- Bounded Response Time and Dependency Calls
+
+The access facade endpoints (GTW-ACC-03, GTW-ACC-04, GTW-ACC-05, GTW-ACC-06, GTW-ACC-09, and GTW-ACC-16) SHALL answer each request no later than 1 second after the dependency deadline of that request, while the API server database answers. With the default deadline, this response bound is 13 seconds after the access facade starts to handle the request. This bound SHALL hold for every caller type (a person, a PlatformServiceAccount, or a `platform:admin`) and for every state of the control plane, Keycloak, and the gateway. The bound stays inside the route timeouts in front of the API server that this repository deploys, so that a slow dependency gives the answer for an unavailable dependency and not a route timeout (`504`): 15 seconds, the default route timeout of the Envoy proxy that serves the Kind Gateway API routes (`deploy/kind/httproutes.yaml`), and 30 seconds, the default timeout of the OpenShift router.
+
+**Dependency deadline.** The API server SHALL set one dependency deadline for each access facade request. The deadline is 12 seconds after the access facade starts to handle the request by default. The setting `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` of the API server replaces the default with a Go duration (for example `10s`) from 1 second to 28 seconds, so that the answer bound stays inside the 30 second OpenShift router timeout. A set but invalid value (not a duration, or outside that range) SHALL stop the start of the API server with an error that names the setting. A deployment SHALL keep the deadline plus 1 second inside the route timeout in front of its API server. Every call that the request makes to the control plane SHALL end at this deadline at the latest. These calls are the directory projection read (GTW-ACC-09), the realm validation of a grant target (GTW-ACC-04), the directory subject resolution of `user` rows (GTW-BOOT-08), and the workspace-visibility lookup (GTW-BOOT-08). No request calls `AddMember`: the default-workspace membership worker makes that call after the RoleBinding commits (GTW-ACC-19). A longer timeout of a client SHALL NOT extend the deadline. When the deadline ends a call, the request SHALL give the answer for an unavailable dependency:
+
+| Request | Call that the deadline ends | Answer |
+| --- | --- | --- |
+| List without `workspace` | Workspace-visibility lookup | `200` with every row. `workspace_visibility` has `status` `unavailable`, `code` `workspace_visibility_unavailable`, and the timeout message (GTW-BOOT-08.03, GTW-BOOT-10) |
+| List without `workspace` | Directory subject resolution of `user` rows | `200` with every row. `workspace_visibility` has `status` `unavailable` and `code` `service-unavailable` (GTW-BOOT-10) |
+| List with `workspace` | Either call | A retryable `503` (GTW-BOOT-08.04) |
+| Grant to a directory identity | Realm validation of the target | `503` with `code` `service-unavailable`. No `User` record is pre-provisioned and no RoleBinding is written |
+| Directory search | Directory projection read | `503` with `code` `service-unavailable` |
+
+**Independent requests.** A request SHALL NOT make another request wait for its control-plane calls. While a request waits for a control-plane call, it SHALL NOT hold the gateway's access-management lock or any database lock that another access facade request, or another request of the same caller, needs. A grant SHALL make its realm validation before it takes the lock. Under the lock, it SHALL read the target's tier, apply the owner-tier rule (GTW-ACC-08) and last-owner protection (GTW-ACC-07) to that tier, write the RoleBinding, and record the default-workspace membership in the same transaction. A role change (GTW-ACC-05) SHALL do all of its work under the lock and SHALL make no control-plane call. Because neither request calls the gateway, the tier that a request reads under the lock SHALL always be the tier that it applies, and a concurrent access change SHALL NOT make a grant or role change answer `409`.
+
+**Call timing.** The API server SHALL log each control-plane call of an access facade request at `INFO` in one record when the call ends. The record SHALL carry the call (`realm_validation`, `subject_resolution`, `add_member`, `workspace_visibility`, or `directory_search`), the gateway ID, the duration of the call in milliseconds (`duration_ms`), the part of the dependency deadline that was left when the call started (`budget_left_ms`), and the outcome (`ok`, `deadline_exceeded`, `canceled`, or `error`). The record SHALL NOT carry a username, subject, token, or other identity data. With the control-plane records of GTW-ACC-18, these records show which hop of a slow request used its deadline.
+
+**Dependency calls.** The number of dependency calls of a request SHALL NOT grow with the number of grants on the gateway, and SHALL NOT depend on the caller type:
+
+- A list SHALL make one directory subject resolution for each 100 `user` rows of people, because the control plane resolves at most 100 usernames in one call, and at most one workspace-visibility lookup. A list with up to 100 such rows SHALL make at most one directory subject resolution. It SHALL read the subjects of all PlatformServiceAccount rows in one database query.
+- A grant SHALL make at most one realm validation and no `AddMember` call.
+- A role change SHALL make no control-plane call.
+- One attempt of the default-workspace membership worker (GTW-ACC-19) SHALL make at most one directory subject resolution and at most one `AddMember` call.
+- The number of database statements of a list SHALL NOT grow with the number of grants on the gateway.
+
+**Verification:** Test. API server integration tests SHALL use a control-plane fake that blocks each call until the call's context ends, a recording fake that counts control-plane calls, and a counter of database statements per request. They SHALL run each scenario below that has a caller with a PlatformServiceAccount caller and with a person. Tests MAY shorten the dependency deadline; the response bound is then the shortened deadline plus 1 second.
+
+#### Scenario: GTW-ACC-17.01 -- List answers when the workspace lookup does not
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND the control plane does not answer the workspace-visibility lookup for gw-1
+- WHEN the PlatformServiceAccount that owns gw-1 lists access on gw-1 without a `workspace` filter
+- THEN the API SHALL answer `200` within 13 seconds with every row
+- AND `workspace_visibility` SHALL have `status` `unavailable` and `code` `workspace_visibility_unavailable`
+
+#### Scenario: GTW-ACC-17.02 -- Grant answers when AddMember does not
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND the control plane does not answer `AddMember` for gw-1
+- WHEN an owner of gw-1 grants user B the `user` tier
+- THEN the API SHALL answer within 13 seconds with the grant item, and `default_workspace` SHALL have `status` `pending`
+- AND user B SHALL have the `user` tier on gw-1
+- AND the request SHALL make no `AddMember` call
+
+#### Scenario: GTW-ACC-17.03 -- Filtered list fails fast
+
+- GIVEN the control plane does not answer the workspace-visibility lookup for gw-1
+- WHEN a caller lists access on gw-1 with a `workspace` filter
+- THEN the API SHALL answer with a retryable `503` within 13 seconds
+
+#### Scenario: GTW-ACC-17.04 -- A waiting AddMember call does not delay requests
+
+- GIVEN the default-workspace membership worker waits for an `AddMember` call on gw-1 that the control plane does not answer
+- WHEN an owner of gw-1 grants user C the `user` tier on gw-1
+- AND another caller lists access on gw-1
+- THEN both requests SHALL answer without waiting for that `AddMember` call
+
+#### Scenario: GTW-ACC-17.05 -- Dependency calls do not grow with the grants
+
+- GIVEN gw-1 has one person and one PlatformServiceAccount at the `user` tier
+- AND gw-2 has 20 people and 20 PlatformServiceAccounts at the `user` tier
+- WHEN a caller lists access on gw-1 and on gw-2
+- THEN each list SHALL make one directory subject resolution and one workspace-visibility lookup
+- AND both lists SHALL make the same number of database statements
+
+#### Scenario: GTW-ACC-17.06 -- Role change answers when AddMember does not
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND user B has the `admin` tier on gw-1
+- AND neither the directory nor `AddMember` answers for gw-1
+- WHEN an owner of gw-1 changes the role of user B to `user`
+- THEN the API SHALL answer within 13 seconds with the grant item, and `default_workspace` SHALL have `status` `pending`
+- AND user B SHALL have the `user` tier on gw-1
+- AND the request SHALL make no directory subject resolution and no `AddMember` call
+
+Source: the asynchronous membership model of GTW-ACC-19 and the role change of GTW-ACC-05.
+
+#### Scenario: GTW-ACC-17.07 -- The dependency deadline is configurable
+
+- GIVEN `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` is not set
+- WHEN the API server starts
+- THEN the dependency deadline SHALL be 12 seconds
+- WHEN `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` is `10s`
+- THEN the dependency deadline SHALL be 10 seconds
+- WHEN `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE` is `twelve`, `0s`, or `29s`
+- THEN the API server SHALL NOT start, and its error SHALL name `HYPERSHELL_ACCESS_DEPENDENCY_DEADLINE`
+
+#### Scenario: GTW-ACC-17.08 -- Each control-plane call is logged with its duration
+
+- GIVEN the control plane does not answer `AddMember` for gw-1
+- WHEN an owner of gw-1 grants user B the `user` tier
+- THEN the API server SHALL log one `INFO` record with call `realm_validation` for the grant
+- WHEN the default-workspace membership worker tries to add user B to the `default` workspace of gw-1
+- THEN the API server SHALL log one `INFO` record with call `subject_resolution` and one with call `add_member`, the ID of gw-1, `duration_ms`, `budget_left_ms`, and outcome `deadline_exceeded`
+- AND no record SHALL contain the username or the subject of user B
+
+---
+
+### Requirement: GTW-ACC-18 -- Control-Plane Calls Do Not Wait for Reconcilers
+
+The control plane SHALL serve the calls of the access facade and of the default-workspace membership worker (GTW-ACC-19) on every replica, concurrently with its reconcilers and with each other. These calls are the directory projection read, the realm validation of a grant target, the directory subject resolution, `AddMember`, and the workspace-visibility lookup. Such a call SHALL NOT wait for a reconcile pass, for a leader-election Lease (`platform-service-accounts.spec.md`, PLAT-PSA-29), or for a lock that a reconciler or another call holds while it calls Keycloak or a gateway. Calls MAY wait for a refresh of the shared Keycloak administrator token. That refresh SHALL end within 5 seconds, so that it cannot use up the dependency deadline of GTW-ACC-17 or the attempt timeout of GTW-ACC-19.
+
+Every Keycloak call and gateway call that the control plane makes to serve such a call SHALL end no later than the deadline of the incoming call.
+
+**Hop timing.** The control plane SHALL log each `AddMember` call and each workspace-visibility lookup at `INFO` in one record when the call ends. The record SHALL carry the call (`add_member` or `workspace_visibility`), the gateway ID, the total duration (`total_ms`), the part of the incoming deadline that was left when the call started (`budget_left_ms`), the duration of each hop in milliseconds, and the outcome (`ok`, `deadline_exceeded`, `canceled`, or `error`) with the failure reason of GTW-BOOT-09 when there is one. The hops are: finding the gateway bootstrap admin (`admin_ms`, a Kubernetes Secret read and a Keycloak client lookup), getting the bootstrap admin's access token (`token_ms`, with `token_cached` when the call reused a cached token), and the gateway call (`gateway_ms`). A hop that the call did not reach has the value `-1`. Each refresh of the shared Keycloak administrator token SHALL be logged at `INFO` with the time that the caller waited for the token lock (`wait_ms`) and the duration of the refresh (`refresh_ms`), with the outcome (`ok`, `deadline_exceeded`, `canceled`, or `error`). When the deadline or the caller ends the wait for the token lock before a refresh, the control plane SHALL log that at `INFO` with `wait_ms` and the outcome. These records SHALL NOT carry a token, secret, subject, or other identity data.
+
+**Verification:** Test. Control-plane tests SHALL use a Keycloak fake and a gateway fake that block until the request context ends.
+
+#### Scenario: GTW-ACC-18.01 -- A busy reconciler does not delay a workspace call
+
+- GIVEN the control plane runs a full pass of the PlatformServiceAccount identity reconciler
+- AND Keycloak answers the calls of that pass slowly
+- WHEN the API server sends a workspace-visibility lookup for gw-1
+- THEN the control plane SHALL answer the lookup without waiting for the pass to end
+
+#### Scenario: GTW-ACC-18.02 -- The incoming deadline ends the outgoing calls
+
+- GIVEN gw-1 does not answer
+- WHEN the default-workspace membership worker sends `AddMember` for gw-1 with a deadline
+- THEN the control plane SHALL end its call to gw-1 no later than that deadline
+
+#### Scenario: GTW-ACC-18.03 -- Each gateway call is logged with its hops
+
+- GIVEN gw-1 has a bootstrap admin
+- WHEN the API server sends `AddMember` and then a workspace-visibility lookup for gw-1
+- THEN the control plane SHALL log one `INFO` record for each call with `admin_ms`, `token_ms`, and `gateway_ms`
+- AND the second record SHALL have `token_cached` true
+- WHEN gw-1 does not answer and the deadline of an `AddMember` call ends
+- THEN the record SHALL have outcome `deadline_exceeded`, and `gateway_ms` SHALL show the wait
+- AND no record SHALL contain the subject, the bootstrap admin's credential, or an access token
+
+---
+
+### Requirement: GTW-ACC-19 -- Asynchronous Default-Workspace Membership
+
+A grant of the `user` tier (GTW-ACC-04) and a role change to the `user` tier (GTW-ACC-05) SHALL NOT wait for the gateway. Adding the grantee to the reserved `default` workspace (`default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-03) SHALL happen after the RoleBinding commits, in a background worker of the API server.
+
+**Root cause.** In the Kind e2e runs of #1381, the OpenShell gateway answered `AddMember` in about 10.8 seconds when the gateway was just created (cold), while the HyperShell hops of the call took about 1.2 seconds (finding the bootstrap admin) and 8 milliseconds (the access token). A grant that waited for `AddMember` used most of its 12 second dependency deadline (GTW-ACC-17), and a grant that ran out of it answered `503` or a route timeout (`504`) although the person had done nothing wrong.
+
+**Tracking.** HyperShell SHALL track the `default` workspace membership of each `user`-tier grant on a gateway that has a completed `DefaultWorkspaceBootstrapReady` condition (GTW-BOOT-02), unless the grant set `skip_default_workspace_bootstrap`. The grant or role change SHALL record the membership as `pending` in the same database transaction as the RoleBinding, so the worker never sees a membership whose RoleBinding did not commit. It SHALL answer at once with `default_workspace` `status` `pending` (GTW-ACC-03). A grant to a person who already has the `user` tier SHALL keep the tracked state. A revoke (GTW-ACC-06) or a change away from the `user` tier SHALL stop tracking the membership and SHALL NOT remove the OpenShell member (GTW-BOOT-05).
+
+**Worker.** The worker SHALL run on every API server replica and SHALL look for due memberships every 2 seconds. It SHALL claim each due membership with a lease of 2 minutes, so one membership is not worked on by two replicas at once and a replica that stops leaves the membership due again. One attempt SHALL resolve the grantee's subject (GTW-BOOT-08) and call `AddMember` (GTW-BOOT-03) with the operation ID of the grant request as its correlation ID, and SHALL end after 30 seconds at the latest. Each attempt that calls `AddMember` SHALL write the audit record of GTW-BOOT-07. An attempt that fails before `AddMember` (for example, an unresolved subject) SHALL be logged at `WARN` with the gateway ID, the attempt number, and the reason, without identity data. The worker SHALL be idempotent: an existing member counts as success (GTW-BOOT-03.03).
+
+- When the attempt succeeds, the state SHALL become `ready`.
+- When the attempt fails, the state SHALL become `failed`, with a stable `reason` and a human-readable `message`. The reason is the error code of the bootstrap call (for example `default_workspace_bootstrap_failed`, with the failure message of GTW-BOOT-09), `subject_unresolved` when the directory does not resolve the subject, `gateway_oidc_not_ready` when the gateway OIDC client is not ready, or `gateway_lookup_failed` or `access_lookup_failed` when HyperShell cannot read its own state. A failed membership SHALL be retried with exponential backoff from 2 seconds up to 5 minutes for as long as the grant stays at the `user` tier.
+- When the grant is no longer at the `user` tier, or the gateway no longer exists, the worker SHALL stop tracking the membership and make no `AddMember` call.
+
+A result of an attempt SHALL NOT overwrite a newer grant, role change, or revoke of the same person on the gateway.
+
+**Verification:** Test. API server integration tests with a control-plane fake, and the e2e phases that use a `user`-tier grant, which SHALL wait until `default_workspace` has `status` `ready` before they use the `default` workspace.
+
+#### Scenario: GTW-ACC-19.01 -- A grant on a cold gateway answers at once
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- AND gw-1 takes 11 seconds or longer to answer `AddMember`
+- WHEN an owner of gw-1 grants user B the `user` tier
+- THEN the API SHALL answer without waiting for gw-1, with the grant item and `default_workspace` `status` `pending`
+- AND user B SHALL have the `user` tier on gw-1
+- AND the request SHALL make no `AddMember` call
+
+#### Scenario: GTW-ACC-19.02 -- A role change to the user tier records a pending membership
+
+- GIVEN user B has the `admin` tier on gw-1
+- WHEN an owner of gw-1 changes the role of user B to `user`
+- THEN the API SHALL answer with `default_workspace` `status` `pending`
+- AND the request SHALL make no control-plane call
+
+#### Scenario: GTW-ACC-19.03 -- The worker adds the member later and the status moves to ready
+
+- GIVEN user B's `default` workspace membership on gw-1 is `pending`
+- WHEN gw-1 answers `AddMember`
+- THEN the worker SHALL add user B to the `default` workspace of gw-1 with the operation ID of the grant request as its correlation ID
+- AND the access list SHALL show `default_workspace` `status` `ready` for user B
+- AND an audit record of the attempt SHALL exist (GTW-BOOT-07)
+
+#### Scenario: GTW-ACC-19.04 -- A gateway that stays down gives failed with a reason and is retried
+
+- GIVEN user B's `default` workspace membership on gw-1 is `pending`
+- AND gw-1 does not answer `AddMember`
+- WHEN the worker's attempt ends
+- THEN the access list SHALL show `default_workspace` with `status` `failed`, a `reason`, and a `message`
+- AND the worker SHALL try again after the backoff
+- WHEN gw-1 answers again
+- THEN the next attempt SHALL add the member and the status SHALL become `ready`
+
+#### Scenario: GTW-ACC-19.05 -- Leaving the user tier stops the tracking
+
+- GIVEN user B's `default` workspace membership on gw-1 is tracked
+- WHEN an owner of gw-1 revokes user B's access, or changes it to `admin`
+- THEN HyperShell SHALL stop tracking the membership
+- AND the worker SHALL make no `AddMember` call for user B on gw-1
+- AND HyperShell SHALL NOT remove user B from the `default` workspace (GTW-BOOT-05)
+
 ---
 
 ### Requirement: GTW-ACC-14 -- Verification
@@ -669,7 +879,7 @@ The API server SHALL include integration tests covering: enriched access list wi
 
 The access-list tests SHALL cover a renamed PlatformServiceAccount (current `name`, search by the new name, search by client ID, and sort by `name`), the `type` filter with correct `total` and paging, `client_id` present on PlatformServiceAccount rows and absent on rows of people, and `can_view_service_account` for an owner of the account, a non-owner, and a `platform:admin` (GTW-ACC-03.09). The lookup tests SHALL cover GTW-ACC-16: found, not found, malformed, already has access, disabled, and a caller without access-management authority denied.
 
-The access-list tests SHALL cover the gateway-scoped `workspaces` array, including all attached workspaces for a `user` row and the empty array used for owner and admin rows. The grant tests SHALL cover the `skip_default_workspace_bootstrap` payload and its role-dependent behavior.
+The access-list tests SHALL cover the gateway-scoped `workspaces` array, including all attached workspaces for a `user` row and the empty array used for owner and admin rows. The grant tests SHALL cover the `skip_default_workspace_bootstrap` payload and its role-dependent behavior. The grant, role-change, and revoke tests SHALL cover the tracked `default_workspace` state of GTW-ACC-19: `pending` after the request, `ready` after a worker attempt that succeeds, `failed` with a reason and a retry after one that fails, and no tracking after a revoke or a change away from the `user` tier.
 
 The control plane SHALL include tests covering the `gateway:owner` and `gateway:admin` bridge mappings and reconcile-to-union on create, update, and delete (including demotion stripping `openshell-admin` while retaining `openshell-user`), and the periodic directory-projection refresh. The control-plane tests SHALL additionally cover the confirmed-revocation guard (GTW-ACC-15): a delete event whose first `ListRoleBindings` returns empty but whose confirming read returns a surviving binding asserts no `RemoveClientRole` for the still-backed role(s) and a requeue; a delete event whose reads are consistently empty asserts both client roles are revoked; a demotion with a surviving viewer binding asserts `openshell-admin` removed and `openshell-user` kept with no extra confirmation; and a confirming read that errors asserts a retryable error with no revoke.
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/provisioner/v1"
+	"github.com/openshift-online/hypershell/components/control-plane/internal/ctxlock"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/serviceaccountkeycloak"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -134,17 +135,21 @@ func (m *Manager) Configured() bool {
 	return m != nil && m.provider != nil && m.provider.Configured() && m.kube != nil && m.openShell != nil
 }
 
-func (m *Manager) AddMember(ctx context.Context, request MemberRequest) error {
+func (m *Manager) AddMember(ctx context.Context, request MemberRequest) (err error) {
 	if !m.Configured() {
 		return errors.New("default-workspace bootstrap manager is not configured")
 	}
 	if err := validateMemberRequest(request); err != nil {
 		return err
 	}
-	target, accessToken, err := m.gatewayAccess(ctx, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
+	timing := startCallTiming(ctx, "add_member", request.GatewayID)
+	defer func() { timing.log(ctx, err) }()
+	target, accessToken, err := m.gatewayAccess(ctx, timing, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
 	if err != nil {
 		return err
 	}
+	gatewayStarted := time.Now()
+	defer timing.recordGateway(gatewayStarted)
 	if err := m.openShell.AddMember(ctx, target, accessToken, request.Subject, request.Role); err != nil {
 		if status.Code(err) == codes.AlreadyExists {
 			return nil
@@ -190,18 +195,22 @@ func (m *Manager) ListWorkspaceMemberships(ctx context.Context, request Visibili
 	return visibility.Memberships, nil
 }
 
-func (m *Manager) ListWorkspaceVisibility(ctx context.Context, request VisibilityRequest) (WorkspaceVisibility, error) {
+func (m *Manager) ListWorkspaceVisibility(ctx context.Context, request VisibilityRequest) (_ WorkspaceVisibility, err error) {
 	if !m.Configured() {
 		return WorkspaceVisibility{}, errors.New("default-workspace bootstrap manager is not configured")
 	}
 	if err := validateVisibilityRequest(request); err != nil {
 		return WorkspaceVisibility{}, err
 	}
-	target, accessToken, err := m.gatewayAccess(ctx, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
+	timing := startCallTiming(ctx, "workspace_visibility", request.GatewayID)
+	defer func() { timing.log(ctx, err) }()
+	target, accessToken, err := m.gatewayAccess(ctx, timing, request.AdminSpec, request.GatewayClusterID, request.Endpoint)
 	if err != nil {
 		return WorkspaceVisibility{}, err
 	}
+	gatewayStarted := time.Now()
 	visibility, err := m.openShell.ListWorkspaceVisibility(ctx, target, accessToken)
+	timing.recordGateway(gatewayStarted)
 	if err != nil {
 		return WorkspaceVisibility{}, gatewayCallError(fmt.Errorf("list gateway workspace memberships: %w", err))
 	}
@@ -221,9 +230,20 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	if err := validateAdminSpec(spec); err != nil {
 		return nil, err
 	}
-	lock, _ := m.locks.LoadOrStore(spec.GatewayID, &sync.Mutex{})
-	mutex := lock.(*sync.Mutex)
-	mutex.Lock()
+	// Fast path: an existing admin whose credential matches the live client
+	// needs no write, so it takes no lock. Calls of the access facade then
+	// never wait for another call that holds the gateway's lock while it calls
+	// Keycloak (GTW-ACC-18). Only a create or a repair takes the lock.
+	if admin, ok, err := m.existingAdmin(ctx, spec); err != nil || ok {
+		return admin, err
+	}
+	// A create or repair holds the lock while it calls Keycloak; a call that
+	// waits for it still ends at its own deadline (GTW-ACC-18).
+	lock, _ := m.locks.LoadOrStore(spec.GatewayID, &ctxlock.Mutex{})
+	mutex := lock.(*ctxlock.Mutex)
+	if err := mutex.Lock(ctx); err != nil {
+		return nil, fmt.Errorf("wait for the gateway bootstrap admin: %w", err)
+	}
 	defer mutex.Unlock()
 
 	admin, err := m.readAdmin(ctx, spec.GatewayNamespace)
@@ -272,6 +292,25 @@ func (m *Manager) ensureAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAd
 	}
 	m.recordAdminEvent(ctx, spec.GatewayNamespace, spec.GatewayID, "BootstrapAdminCreated", corev1.EventTypeNormal, "HyperShell created the gateway bootstrap admin")
 	return admin, nil
+}
+
+// existingAdmin returns the stored admin when its credential matches the live
+// Keycloak client. ok is false when the admin must be created or repaired.
+func (m *Manager) existingAdmin(ctx context.Context, spec AdminSpec) (*bootstrapAdmin, bool, error) {
+	admin, err := m.readAdmin(ctx, spec.GatewayNamespace)
+	if err != nil || admin == nil {
+		return nil, false, err
+	}
+	liveClient, err := m.provider.GetManagedClient(
+		ctx, BootstrapAdminClientIDPrefix+spec.GatewayID, spec.GatewayID, BootstrapAdminServiceAccountID,
+	)
+	if err != nil {
+		return nil, false, fmt.Errorf("check existing gateway bootstrap admin: %w", err)
+	}
+	if liveClient == nil || admin.ClientID != liveClient.ClientID || admin.ClientUUID != liveClient.UUID {
+		return nil, false, nil
+	}
+	return admin, true, nil
 }
 
 func (m *Manager) recordAdminEvent(ctx context.Context, namespace, gatewayID, reason, eventType, message string) {

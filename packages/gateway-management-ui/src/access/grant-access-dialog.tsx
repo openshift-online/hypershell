@@ -33,9 +33,13 @@ import { useEffect, useId, useState } from "react";
 import { useIntl } from "react-intl";
 
 import {
+  defaultGatewayAccessListRequest,
+  gatewayAccessPageSizes,
   GatewayOperationError,
   type GatewayAccessCapabilities,
   type GatewayAccessGrantInput,
+  type GatewayAccessGrantRecord,
+  type GatewayAccessListRequest,
   type GatewayAccessRole,
   type GatewayDirectoryUser,
   type GatewayGrantablePlatformServiceAccount,
@@ -44,7 +48,9 @@ import { useGatewayUi } from "../gateway-ui-provider";
 import { messages } from "../messages";
 import { useDebouncedValue } from "../shared/use-debounced-value";
 import {
+  accessDefaultWorkspaceRefreshMilliseconds,
   accessDirectoryQueryKey,
+  accessListQueryKey,
   accessListQueryRoot,
   accessSearchDebounceMilliseconds,
   accessServiceAccountLookupQueryKey,
@@ -59,6 +65,10 @@ import {
   roleLabel,
   serviceAccountGrantErrorMessage,
 } from "./access-role";
+import {
+  defaultWorkspaceGrantResult,
+  isDefaultWorkspacePending,
+} from "./default-workspace-status";
 import {
   PlatformServiceAccountFinder,
   type ServiceAccountLookupView,
@@ -240,8 +250,51 @@ type SubjectChoice = "person" | "platform-service-account";
 /** The subject a grant succeeded for, kept for the result step. */
 interface GrantedSubject {
   addToDefault: boolean;
+  /** The grant response, which carries the first membership state. */
+  record: GatewayAccessGrantRecord;
   serviceAccountName?: string;
   subject: string | undefined;
+}
+
+/**
+ * Follows the default-workspace membership of a granted `user` row while it is
+ * `pending`, so the grant result follows the state (WEB-ACC-05). It reads one
+ * access list page searched by the grantee's username, the newest grant first,
+ * and stops when the state is `ready` or `failed`.
+ */
+function useGrantedMembership(
+  gatewayId: string,
+  granted: GrantedSubject | undefined,
+) {
+  const { gateways } = useGatewayUi();
+  const record = granted?.record;
+  const request: GatewayAccessListRequest = {
+    ...defaultGatewayAccessListRequest,
+    search: record?.username ?? "",
+    size: gatewayAccessPageSizes[0],
+  };
+  const follow = useQuery({
+    enabled: record !== undefined && isDefaultWorkspacePending(record),
+    queryFn: ({ signal }) =>
+      gateways.listGatewayAccess(gatewayId, request, signal),
+    queryKey: accessListQueryKey(gatewayId, request),
+    // Stop on a read error or when the row is gone or no longer pending; the
+    // access list keeps following the row (WEB-ACC-05).
+    refetchInterval: (query) =>
+      query.state.status === "error" ||
+      query.state.data?.items.some(
+        (item) =>
+          item.userId === record?.userId && isDefaultWorkspacePending(item),
+      ) === false
+        ? false
+        : accessDefaultWorkspaceRefreshMilliseconds,
+    retry: false,
+  });
+  const current = follow.data?.items.find(
+    (item) => item.userId === record?.userId,
+  );
+  // Until the row is read again, the grant response gives the state.
+  return current ? current.defaultWorkspace : record?.defaultWorkspace;
 }
 
 /**
@@ -391,7 +444,7 @@ export function GrantAccessDialog({
         }
         // The grant uses the ID that the lookup returned; it is never derived
         // from the client ID (WEB-ACC-12, WEB-ACC-13).
-        await gateways.grantGatewayAccess(gatewayId, {
+        const record = await gateways.grantGatewayAccess(gatewayId, {
           ...base,
           serviceAccountId: grantableAccount.id,
         });
@@ -399,6 +452,7 @@ export function GrantAccessDialog({
         // lookup cache, which reports has_access once it refetches.
         return {
           addToDefault,
+          record,
           serviceAccountName: grantableAccount.name,
           subject: accountSubject,
         };
@@ -413,8 +467,8 @@ export function GrantAccessDialog({
         ...(selected.subject ? { subject: selected.subject } : {}),
         username: selected.username,
       };
-      await gateways.grantGatewayAccess(gatewayId, input);
-      return { addToDefault, subject: selected.subject };
+      const record = await gateways.grantGatewayAccess(gatewayId, input);
+      return { addToDefault, record, subject: selected.subject };
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({
@@ -426,17 +480,12 @@ export function GrantAccessDialog({
     },
     retry: false,
   });
-  const workspaceFailure =
-    mutation.error instanceof GatewayOperationError &&
-    mutation.error.code === "default-workspace-bootstrap-failed"
-      ? mutation.error
-      : undefined;
-
   // After a successful "user" grant, swap the form for the workspace-access
   // command (the directory selection still holds the resolved subject).
   const grantedForWorkspace =
     mutation.isSuccess && role === "user" ? mutation.data : undefined;
   const showWorkspaceStep = grantedForWorkspace !== undefined;
+  const membership = useGrantedMembership(gatewayId, grantedForWorkspace);
 
   const close = () => {
     mutation.reset();
@@ -456,15 +505,15 @@ export function GrantAccessDialog({
     setSubjectChoice(choice);
   };
 
-  const failureTitle = workspaceFailure
-    ? intl.formatMessage(messages.defaultWorkspaceBootstrapError)
-    : isServiceAccount
-      ? serviceAccountGrantErrorMessage(
-          intl.formatMessage,
-          mutation.error,
-          grantableAccount?.name ?? "",
-        )
-      : actionErrorMessage(intl.formatMessage, mutation.error);
+  // A grant never fails because of the default workspace: HyperShell adds the
+  // member after the grant commits (GTW-ACC-19, WEB-ACC-05).
+  const failureTitle = isServiceAccount
+    ? serviceAccountGrantErrorMessage(
+        intl.formatMessage,
+        mutation.error,
+        grantableAccount?.name ?? "",
+      )
+    : actionErrorMessage(intl.formatMessage, mutation.error);
 
   return (
     <Modal
@@ -484,9 +533,11 @@ export function GrantAccessDialog({
       <ModalBody>
         {grantedForWorkspace ? (
           <WorkspaceAccessCommand
-            isDefaultWorkspaceMembershipSkipped={
-              !grantedForWorkspace.addToDefault
-            }
+            result={defaultWorkspaceGrantResult(intl.formatMessage, {
+              isSkipped: !grantedForWorkspace.addToDefault,
+              serviceAccountName: grantedForWorkspace.serviceAccountName,
+              state: membership,
+            })}
             serviceAccountName={grantedForWorkspace.serviceAccountName}
             subject={grantedForWorkspace.subject}
           />
@@ -603,31 +654,7 @@ export function GrantAccessDialog({
               </StackItem>
             ) : null}
             {mutation.isError ? (
-              <Alert
-                actionLinks={
-                  workspaceFailure &&
-                  mutation.variables &&
-                  hasSubject &&
-                  role === "user" ? (
-                    <AlertActionLink
-                      onClick={() => {
-                        setAddToDefaultWorkspace(false);
-                        mutation.mutate(false);
-                      }}
-                      type="button"
-                    >
-                      {intl.formatMessage(
-                        messages.retryWithoutDefaultWorkspace,
-                      )}
-                    </AlertActionLink>
-                  ) : undefined
-                }
-                isInline
-                title={failureTitle}
-                variant="danger"
-              >
-                {workspaceFailure?.detail}
-              </Alert>
+              <Alert isInline title={failureTitle} variant="danger" />
             ) : null}
           </Form>
         )}

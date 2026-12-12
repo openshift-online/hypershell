@@ -121,8 +121,13 @@ func renderStructured(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(body, &value); err != nil {
 		return nil, fmt.Errorf("API returned invalid JSON: %w", err)
 	}
+	// default_workspace reports the automatic default-workspace membership
+	// (OSG-SACC-13); the note covers an account without one, such as an
+	// openshell-user account that opted out.
 	if object, ok := value.(map[string]any); ok {
-		object["workspace_membership_note"] = WorkspaceMembershipNote
+		if _, tracked := object["default_workspace"]; !tracked {
+			object["workspace_membership_note"] = WorkspaceMembershipNote
+		}
 	}
 	var rendered bytes.Buffer
 	encoder := json.NewEncoder(&rendered)

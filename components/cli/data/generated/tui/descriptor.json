@@ -6814,7 +6814,7 @@
             "name": "skip_default_workspace_bootstrap",
             "type": "boolean",
             "required": false,
-            "description": "Skip adding an openshell-user service account to the gateway's OpenShell default workspace",
+            "description": "Skip adding an openshell-user service account to the gateway's OpenShell default workspace. Without it, the account is added in the background after it is created; default_workspace reports the progress",
             "default": false
           }
         ]

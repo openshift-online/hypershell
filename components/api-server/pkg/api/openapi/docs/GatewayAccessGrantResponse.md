@@ -15,6 +15,7 @@ Name | Type | Description | Notes
 **CanViewServiceAccount** | Pointer to **bool** | True when the caller may read the PlatformServiceAccount (an owner of the account, a platform admin, or the account itself); absent for people | [optional]
 **GrantedAt** | **time.Time** |  |
 **Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
+**DefaultWorkspace** | Pointer to [**GatewayAccessDefaultWorkspace**](GatewayAccessDefaultWorkspace.md) |  | [optional]
 
 ## Methods
 
@@ -299,6 +300,31 @@ and a boolean to check if the value has been set.
 
 SetWorkspaces sets Workspaces field to given value.
 
+
+### GetDefaultWorkspace
+
+`func (o *GatewayAccessGrantResponse) GetDefaultWorkspace() GatewayAccessDefaultWorkspace`
+
+GetDefaultWorkspace returns the DefaultWorkspace field if non-nil, zero value otherwise.
+
+### GetDefaultWorkspaceOk
+
+`func (o *GatewayAccessGrantResponse) GetDefaultWorkspaceOk() (*GatewayAccessDefaultWorkspace, bool)`
+
+GetDefaultWorkspaceOk returns a tuple with the DefaultWorkspace field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetDefaultWorkspace
+
+`func (o *GatewayAccessGrantResponse) SetDefaultWorkspace(v GatewayAccessDefaultWorkspace)`
+
+SetDefaultWorkspace sets DefaultWorkspace field to given value.
+
+### HasDefaultWorkspace
+
+`func (o *GatewayAccessGrantResponse) HasDefaultWorkspace() bool`
+
+HasDefaultWorkspace returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
