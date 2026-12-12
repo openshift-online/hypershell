@@ -804,7 +804,11 @@ describe("ServiceAccountsPage", () => {
   // Verifies: OSG-SACC-11.04
   it("loads repeatable setup and confirms revoke and delete separately", async () => {
     const user = userEvent.setup();
-    const userAccount = { ...account, role: "openshell-user" as const };
+    const userAccount: OpenShellGatewayServiceAccountRecord = {
+      ...account,
+      defaultWorkspace: { status: "ready" },
+      role: "openshell-user",
+    };
     mocks.list.mockResolvedValue(page([userAccount]));
     mocks.get.mockResolvedValue({ connection, serviceAccount: userAccount });
     renderPage();

@@ -713,6 +713,8 @@ The console SHALL add a **Workspaces** column after **OpenShell role**. For an `
 
 When the service-account list reports `workspace_visibility.status` `unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-08.03), the table SHALL still render every row. `openshell-user` rows SHALL show **Unavailable** in the **Workspaces** column, and `openshell-admin` rows SHALL still show **All workspaces**. An inline warning titled **Workspace memberships can't be shown right now** SHALL appear above the table with a **Retry** action. Its body SHALL be the server's `workspace_visibility.message`, or the localized fallback **The list is accurate, but the Workspaces column can't be filled in. Try again in a moment.** when the server gives none. This is the same treatment the User access tab uses (WEB-ACC-02). This state has no approved mockup.
 
+An `openshell-user` row whose service-account representation carries `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04) SHALL show the membership state under its workspaces in the **Workspaces** column, with the same status treatment and text as the User access tab (WEB-ACC-05): **Adding to the default workspace...** while `pending`, **Added to the default workspace** when `ready`, and **Not added to the default workspace** when `failed`, followed by the server's reason (or the localized fallback) and **HyperShell retries automatically.** The state comes from the database, so it SHALL also show when the column reads **Unavailable**. A row without `default_workspace` SHALL show no membership state. While any row on the page is `pending`, the table SHALL refresh the page at the same interval it uses for transitional statuses, and it SHALL stop when no row is `pending` or transitional. This state has no approved mockup.
+
 The console SHALL add a **Setup** column between **Service account name** and **OpenShell role**. Each row SHALL use a code icon that opens that account's setup instructions. The icon SHALL have a tooltip and screen-reader label such as **Open setup instructions for ci-pipeline**.
 
 #### Scenario: WEB-GLIS-18.01 -- Table uses PatternFly expandable rows
@@ -763,6 +765,15 @@ The console SHALL add a **Setup** column between **Service account name** and **
 - WHEN the table renders
 - THEN pagination controls SHALL appear at both the top and bottom
 
+#### Scenario: WEB-GLIS-18.08 -- Rows show the default-workspace state
+
+- GIVEN the service-account list contains `openshell-user` rows whose `default_workspace` is `pending`, `failed` with a message, and absent
+- WHEN the Gateway service accounts table renders
+- THEN the pending row SHALL show **Adding to the default workspace...**
+- AND the failed row SHALL show **Not added to the default workspace** and the server's message followed by **HyperShell retries automatically.**
+- AND the row without `default_workspace` SHALL show no membership state
+- AND the table SHALL refresh while a row is `pending` and stop when none is
+
 ---
 
 ### Requirement: WEB-GLIS-19 -- Service Account Setup Modal
@@ -777,11 +788,21 @@ The Gateway service accounts setup modal SHALL use one concise warning for the o
 
 The console SHALL use the same code icon and command-modal pattern as User access. It SHALL use the approved multiline `CommandBlock` treatment for workspace-access and access-token commands.
 
-For a successful `openshell-user` creation with automatic membership, the setup modal SHALL state **Service account created. It can now use the default workspace.** and include the shared-workspace note. For an opted-out creation, the setup modal SHALL state **Service account created without default-workspace access.** The setup modal SHALL keep the OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the service account to another workspace.
+HyperShell adds a created `openshell-user` account to the default workspace after creation answers, and the service-account representation reports the state as `default_workspace` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-04). The default-workspace result of the setup modal SHALL follow that state and SHALL NOT say that the account can use the default workspace before the state is `ready`:
 
-A failed creation SHALL show the existing localized operation error and SHALL NOT present the service account as created or ready. The setup modal SHALL NOT add pending, ready, or failed membership status badges.
+| State | Result text |
+|-------|-------------|
+| `pending` | **Service account created. Adding it to the default workspace...** and the shared-workspace note |
+| `ready` | **Service account created. It can now use the default workspace.** and the shared-workspace note |
+| `failed` | **Service account created. HyperShell could not add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.** The reason is the server's `default_workspace.message`, or the localized fallback |
+| Opted out at creation | **Service account created without default-workspace access.** |
+| Absent (not tracked) | **HyperShell does not track default-workspace access for this service account.** and the advanced-command note |
 
-When creation fails with `default_workspace_bootstrap_failed`, `default_workspace_bootstrap_unavailable`, or `default_workspace_bootstrap_cleanup_failed` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the create form SHALL instead show an alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`. The alert SHALL be a danger alert for `default_workspace_bootstrap_failed` and `default_workspace_bootstrap_unavailable`, which are definite failures. It SHALL be a warning alert for `default_workspace_bootstrap_cleanup_failed`, because the outcome is uncertain: the account may still exist. When the failed request had the checkbox checked and the role is `openshell-user`, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resubmit the form with `skip_default_workspace_bootstrap: true`. The console SHALL NOT offer that action for `default_workspace_bootstrap_cleanup_failed`, because the partly created account may still exist and the server message asks the user to check the list first.
+While the created account is `pending`, the setup modal SHALL read the account with the service-account get operation every 3 seconds and show the state it returns. It SHALL stop when the state is `ready` or `failed`, when a read fails, or when the modal closes. The one-time client secret SHALL stay in the creation result and SHALL NOT enter the read's cached data. The setup modal for an existing account SHALL show the result for the account's current state. These states have no approved mockup.
+
+The setup modal SHALL keep the OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the service account to another workspace.
+
+A failed creation SHALL show the existing localized operation error and SHALL NOT present the service account as created or ready. Creation no longer fails because of the default workspace (GTW-BOOT-04), so the create form SHALL NOT show a default-workspace failure alert or offer a retry without the default workspace.
 
 The console SHALL collapse **Request an access token** by default because it is an optional automation step. It SHALL explain that the JWT is a short-lived credential used by automation while the client secret remains protected in the caller's secret manager.
 
@@ -842,20 +863,23 @@ For an existing service account, the console SHALL show setup instructions witho
 - THEN the create request SHALL include `skip_default_workspace_bootstrap: true`
 - AND a successful setup modal SHALL state **Service account created without default-workspace access.**
 
-#### Scenario: WEB-GLIS-19.09 -- Default-workspace failure explains the reason and offers a retry without it
+#### Scenario: WEB-GLIS-19.11 -- Setup result follows a pending membership until it is ready
 
 - GIVEN a user creates an `openshell-user` service account with **Automatically add this service account to the default workspace** checked
-- WHEN creation fails with `default_workspace_bootstrap_failed`
-- THEN the form SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
-- AND the alert SHALL offer **Retry without adding to the default workspace**
-- AND choosing it SHALL resubmit with `skip_default_workspace_bootstrap: true`
+- AND creation answers with `default_workspace.status` `pending`
+- WHEN the setup modal opens
+- THEN it SHALL state **Service account created. Adding it to the default workspace...**
+- AND it SHALL NOT say that the account can use the default workspace
+- AND it SHALL read the account every 3 seconds
+- AND when a read returns `ready` it SHALL state **Service account created. It can now use the default workspace.** and stop reading
+- AND the one-time client secret SHALL still be shown and SHALL NOT be in cached query data
 
-#### Scenario: WEB-GLIS-19.10 -- Cleanup failure does not offer a retry
+#### Scenario: WEB-GLIS-19.12 -- Failed membership shows the reason and the retry
 
-- GIVEN a service-account creation failed with `default_workspace_bootstrap_cleanup_failed`
-- WHEN the create form shows the error
-- THEN it SHALL show a warning alert titled **Could not add to the default workspace** with the server's message as its body
-- AND it SHALL NOT offer **Retry without adding to the default workspace**
+- GIVEN a created `openshell-user` service account whose `default_workspace` is `failed` with the message `OpenShell is not reachable.`
+- WHEN the setup modal shows the default-workspace result
+- THEN it SHALL state **Service account created. HyperShell could not add it to the default workspace yet. Reason: OpenShell is not reachable. HyperShell retries automatically.**
+- AND it SHALL NOT read the account again
 
 ---
 

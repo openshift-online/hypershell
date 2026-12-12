@@ -8,6 +8,7 @@ import type {
   GatewayOperations,
   GatewayRecord,
   GatewayUiNavigation,
+  OpenShellGatewayServiceAccountRecord,
   PolicyMode,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
@@ -177,6 +178,79 @@ function withDanaGrant(
   };
 }
 
+const releaseBot: OpenShellGatewayServiceAccountRecord = {
+  clientId: "hs-gsa-Kx7Pq2",
+  createdAt: "2026-12-12T09:00:00Z",
+  createdByUserId: "u-ada",
+  expiresAt: "2027-03-12T09:00:00Z",
+  gatewayId: "payments-gateway",
+  id: "Kx7Pq2",
+  name: "release-bot",
+  role: "openshell-user",
+  status: "ready",
+  subject: "service-account-hs-gsa-kx7pq2",
+  updatedAt: "2026-12-12T09:00:00Z",
+  workspaces: [],
+};
+
+/**
+ * Operations where creating the openshell-user account release-bot answers
+ * `pending`, and reading it or listing the service accounts then reports
+ * `status` (GTW-BOOT-04, WEB-GLIS-18, WEB-GLIS-19).
+ */
+function withReleaseBot(
+  operations: GatewayOperations,
+  status: GatewayAccessDefaultWorkspace["status"],
+): GatewayOperations {
+  const current = {
+    ...releaseBot,
+    defaultWorkspace: defaultWorkspaceStates[status],
+  };
+  return {
+    ...operations,
+    createOpenShellGatewayServiceAccount: () =>
+      Promise.resolve({
+        credential: {
+          accessTokenLifetimeSeconds: 300,
+          audience: "openshell-payments-gateway",
+          clientId: releaseBot.clientId,
+          clientSecret: "storybook-placeholder-secret",
+          gatewayEndpoint: "https://payments-gateway.example.com:443",
+          gatewayName: "payments-gateway",
+          issuer: "https://sso.example.com/realms/openshell",
+          tokenEndpoint:
+            "https://sso.example.com/realms/openshell/protocol/openid-connect/token",
+        },
+        serviceAccount: {
+          ...releaseBot,
+          defaultWorkspace: defaultWorkspaceStates.pending,
+        },
+      }),
+    getOpenShellGatewayServiceAccount: () =>
+      Promise.resolve({
+        connection: {
+          accessTokenLifetimeSeconds: 300,
+          audience: "openshell-payments-gateway",
+          clientId: releaseBot.clientId,
+          gatewayEndpoint: "https://payments-gateway.example.com:443",
+          gatewayName: "payments-gateway",
+          issuer: "https://sso.example.com/realms/openshell",
+          tokenEndpoint:
+            "https://sso.example.com/realms/openshell/protocol/openid-connect/token",
+        },
+        serviceAccount: current,
+      }),
+    listOpenShellGatewayServiceAccounts: async (gatewayId, request, signal) => {
+      const page = await operations.listOpenShellGatewayServiceAccounts(
+        gatewayId,
+        request,
+        signal,
+      );
+      return { ...page, items: [current], total: 1 };
+    },
+  };
+}
+
 const ownedServiceAccounts = [
   {
     clientId: "hs-psa-Rp1Lx8",
@@ -316,6 +390,7 @@ const gatewayOperations = {
       page: 1,
       size: 20,
       total: 0,
+      workspaceVisibility: { status: "available" },
     }),
 } as unknown as GatewayOperations;
 
@@ -479,6 +554,7 @@ function GatewayDetailProductionPreview({
   defaultWorkspace,
   globalMode = "audit",
   initialPolicyName,
+  serviceAccountDefaultWorkspace,
 }: {
   activeTab:
     "details" | "connection" | "user-access" | "service-accounts" | "policies";
@@ -487,6 +563,11 @@ function GatewayDetailProductionPreview({
   defaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
   globalMode?: PolicyMode;
   initialPolicyName?: string;
+  /**
+   * The default-workspace state of the created service account release-bot
+   * after its creation answers `pending`.
+   */
+  serviceAccountDefaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
 }) {
   // A fresh client per story keeps one story's policy data out of another.
   const [queryClient] = useState(
@@ -503,10 +584,14 @@ function GatewayDetailProductionPreview({
       getGatewayEffectivePolicies: () =>
         Promise.resolve(effectivePolicies(globalMode)),
     };
-    return defaultWorkspace === undefined
-      ? base
-      : withDanaGrant(base, defaultWorkspace);
-  }, [defaultWorkspace, globalMode]);
+    const granted =
+      defaultWorkspace === undefined
+        ? base
+        : withDanaGrant(base, defaultWorkspace);
+    return serviceAccountDefaultWorkspace === undefined
+      ? granted
+      : withReleaseBot(granted, serviceAccountDefaultWorkspace);
+  }, [defaultWorkspace, globalMode, serviceAccountDefaultWorkspace]);
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
@@ -680,6 +765,78 @@ export const GrantAccessDefaultWorkspaceFailed: Story = {
     const result = await grantDanaUserRole(context);
     await expect(
       await result.findByText(/HyperShell retries automatically\./u),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * Creates the openshell-user account release-bot and returns the setup
+ * dialog (WEB-GLIS-19).
+ */
+async function createReleaseBot({ canvasElement }: PlayContext) {
+  const canvas = within(canvasElement);
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(
+    await canvas.findByRole("button", {
+      name: "Create gateway service account",
+    }),
+  );
+  const dialog = within(
+    await body.findByRole("dialog", {
+      name: "Create gateway service account",
+    }),
+  );
+  await userEvent.type(
+    dialog.getByRole("textbox", { name: "Service account name" }),
+    "release-bot",
+  );
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Create gateway service account" }),
+  );
+  return within(
+    await body.findByRole("dialog", { name: "Set up release-bot" }),
+  );
+}
+
+export const ServiceAccountDefaultWorkspacePending: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "pending",
+  },
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await expect(
+      await setup.findByText(
+        "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const ServiceAccountDefaultWorkspaceReady: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "ready",
+  },
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await expect(
+      await setup.findByText(
+        "Service account created. It can now use the default workspace. The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const ServiceAccountDefaultWorkspaceFailed: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "failed",
+  },
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await expect(
+      await setup.findByText(/could not add it to the default workspace yet/u),
     ).toBeVisible();
   },
 };
