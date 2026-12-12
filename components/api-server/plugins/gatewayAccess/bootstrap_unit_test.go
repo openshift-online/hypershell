@@ -362,8 +362,8 @@ func TestDefaultWorkspaceWorkerRecordsFailureAndRetries(t *testing.T) {
 		membership.message != "The gateway is unavailable" || membership.attempts != 1 {
 		t.Fatalf("membership = %#v, want failed with the reason after one attempt", membership)
 	}
-	if membership.retryAfter != defaultWorkspaceFirstRetry {
-		t.Fatalf("retry after = %s, want %s", membership.retryAfter, defaultWorkspaceFirstRetry)
+	if membership.retryAfter != defaultWorkspaceBootstrap.FirstRetry {
+		t.Fatalf("retry after = %s, want %s", membership.retryAfter, defaultWorkspaceBootstrap.FirstRetry)
 	}
 	item, _ := deps.service.(*service).grantItem(context.Background(), "gateway-id", "target", accessViewer{})
 	if item.DefaultWorkspace == nil || item.DefaultWorkspace.Status != DefaultWorkspaceFailed ||

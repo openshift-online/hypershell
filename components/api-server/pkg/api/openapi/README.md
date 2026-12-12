@@ -260,6 +260,7 @@ Class | Method | HTTP request | Description
  - [OpenShellGatewayServiceAccountCreateRequest](docs/OpenShellGatewayServiceAccountCreateRequest.md)
  - [OpenShellGatewayServiceAccountCreateResponse](docs/OpenShellGatewayServiceAccountCreateResponse.md)
  - [OpenShellGatewayServiceAccountCredential](docs/OpenShellGatewayServiceAccountCredential.md)
+ - [OpenShellGatewayServiceAccountDefaultWorkspace](docs/OpenShellGatewayServiceAccountDefaultWorkspace.md)
  - [OpenShellGatewayServiceAccountExpirationPolicy](docs/OpenShellGatewayServiceAccountExpirationPolicy.md)
  - [OpenShellGatewayServiceAccountGetResponse](docs/OpenShellGatewayServiceAccountGetResponse.md)
  - [OpenShellGatewayServiceAccountList](docs/OpenShellGatewayServiceAccountList.md)

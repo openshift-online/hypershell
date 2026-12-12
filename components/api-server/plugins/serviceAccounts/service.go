@@ -331,17 +331,6 @@ func (s *service) Create(ctx context.Context, gatewayID, userID string, input Cr
 
 	account.KeycloakClientUUID = provisioned.ClientUUID
 	account.Subject = provisioned.Subject
-	if input.Role == RoleUser && !input.SkipDefaultWorkspaceBootstrap {
-		if problem := s.bootstrapDefaultWorkspace(ctx, gateway, oidc, provisioned.Subject); problem != nil {
-			if err := s.cleanupUndeliveredAccount(ctx, account, userID, problem.Code); err != nil {
-				return nil, &APIError{
-					Status: http.StatusInternalServerError, Code: "default_workspace_bootstrap_cleanup_failed",
-					Message: problem.Message + " HyperShell could not finish cleaning up the service account. Check the Service Accounts list before trying again.",
-				}
-			}
-			return nil, problem
-		}
-	}
 	account.Status = StatusReady
 	account.LastError = nil
 	if err := s.audit(ctx, account, userID, "create", "succeeded"); err != nil {
@@ -356,6 +345,16 @@ func (s *service) Create(ctx context.Context, gatewayID, userID string, input Cr
 		_ = s.provisioner.DeleteServiceAccount(ctx, provisioned.ClientUUID, account.GatewayID, account.ID)
 		return nil, internalProblem()
 	}
+	// The default-workspace membership is asynchronous (GTW-BOOT-04): record
+	// it as pending in this transaction and answer now. The worker adds the
+	// member after the account commits, so no OpenShell call holds the request.
+	if tracksDefaultWorkspace(input, gateway) {
+		if err := s.dao.enqueueDefaultWorkspace(ctx, account.ID, gatewayID, logger.GetOperationID(ctx)); err != nil {
+			_ = s.cleanupUndeliveredAccount(ctx, account, userID, reasonEnqueueFailed)
+			return nil, internalProblem()
+		}
+		account.DefaultWorkspace = &defaultWorkspaceBootstrap.MembershipState{Status: defaultWorkspaceBootstrap.MembershipPending}
+	}
 	connection := connectionFor(account, gateway, oidc)
 	return &CreateResult{Account: account, Credential: Credential{Connection: connection, ClientSecret: provisioned.ClientSecret}}, nil
 }
@@ -368,6 +367,9 @@ func (s *service) Get(ctx context.Context, gatewayID, id, userID string) (*OpenS
 	gateway, oidc, problem := s.gateway(ctx, gatewayID, true)
 	if problem != nil {
 		return nil, Connection{}, problem
+	}
+	if err := s.attachDefaultWorkspace(ctx, account); err != nil {
+		return nil, Connection{}, internalProblem()
 	}
 	return account, connectionFor(account, gateway, oidc), nil
 }
@@ -392,8 +394,13 @@ func (s *service) List(ctx context.Context, gatewayID, userID string, options Li
 	if err != nil {
 		return nil, 0, Access{}, none, internalProblem()
 	}
+	pointers := make([]*OpenShellGatewayServiceAccount, len(accounts))
 	for index := range accounts {
 		accounts[index].Workspaces = []string{}
+		pointers[index] = &accounts[index]
+	}
+	if err := s.attachDefaultWorkspace(ctx, pointers...); err != nil {
+		return nil, 0, Access{}, none, internalProblem()
 	}
 	visibility := defaultWorkspaceBootstrap.AvailableVisibility()
 	if len(accounts) > 0 {
@@ -1205,30 +1212,6 @@ func serviceAccountSpec(account *OpenShellGatewayServiceAccount, gateway *gatewa
 		Role: account.Role, ExpectedIssuer: oidc.Issuer,
 		AccessTokenLifetimeSeconds: AccessTokenLifetimeSeconds,
 	}
-}
-
-func (s *service) bootstrapDefaultWorkspace(ctx context.Context, gateway *gateways.Gateway, oidc GatewayOIDC, subject string) *APIError {
-	if !gateways.IsProvisioningConditionComplete(
-		gateway.ProvisioningConditions, gateways.ConditionDefaultWorkspaceBootstrapReady,
-	) {
-		return nil
-	}
-	if s.bootstrap == nil {
-		return &APIError{Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_unavailable", Message: "Default-workspace bootstrap is unavailable"}
-	}
-	endpoint := ""
-	if gateway.RouteAddress != nil {
-		endpoint = gatewayEndpoint(*gateway.RouteAddress)
-	}
-	problem := s.bootstrap.Bootstrap(ctx, defaultWorkspaceBootstrap.Input{
-		GatewayID: gateway.ID, GatewayNamespace: gateway.Namespace, GatewayEndpoint: endpoint,
-		GatewayClusterID: gateway.ClusterId, Issuer: oidc.Issuer, GatewayClientID: oidc.ClientID, Subject: subject,
-		SubjectType: defaultWorkspaceBootstrap.SubjectTypeServiceAccount, Role: "user",
-	})
-	if problem == nil {
-		return nil
-	}
-	return &APIError{Status: problem.Status, Code: problem.Code, Message: problem.Message}
 }
 
 func (s *service) enrichWorkspaceVisibility(ctx context.Context, gateway *gateways.Gateway, oidc GatewayOIDC, accounts []OpenShellGatewayServiceAccount) *APIError {

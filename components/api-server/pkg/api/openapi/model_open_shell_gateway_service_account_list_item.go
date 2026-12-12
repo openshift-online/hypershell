@@ -33,12 +33,13 @@ type OpenShellGatewayServiceAccountListItem struct {
 	ClientId        string                               `json:"client_id"`
 	Subject         string                               `json:"subject"`
 	// Gateway-scoped workspace names for openshell-user rows; empty for openshell-admin rows and when workspace_visibility is unavailable
-	Workspaces []string       `json:"workspaces"`
-	ExpiresAt  time.Time      `json:"expires_at"`
-	RevokedAt  NullableTime   `json:"revoked_at,omitempty"`
-	LastError  NullableString `json:"last_error,omitempty"`
-	CreatedAt  time.Time      `json:"created_at"`
-	UpdatedAt  time.Time      `json:"updated_at"`
+	Workspaces       []string                                        `json:"workspaces"`
+	DefaultWorkspace *OpenShellGatewayServiceAccountDefaultWorkspace `json:"default_workspace,omitempty"`
+	ExpiresAt        time.Time                                       `json:"expires_at"`
+	RevokedAt        NullableTime                                    `json:"revoked_at,omitempty"`
+	LastError        NullableString                                  `json:"last_error,omitempty"`
+	CreatedAt        time.Time                                       `json:"created_at"`
+	UpdatedAt        time.Time                                       `json:"updated_at"`
 }
 
 type _OpenShellGatewayServiceAccountListItem OpenShellGatewayServiceAccountListItem
@@ -356,6 +357,38 @@ func (o *OpenShellGatewayServiceAccountListItem) SetWorkspaces(v []string) {
 	o.Workspaces = v
 }
 
+// GetDefaultWorkspace returns the DefaultWorkspace field value if set, zero value otherwise.
+func (o *OpenShellGatewayServiceAccountListItem) GetDefaultWorkspace() OpenShellGatewayServiceAccountDefaultWorkspace {
+	if o == nil || IsNil(o.DefaultWorkspace) {
+		var ret OpenShellGatewayServiceAccountDefaultWorkspace
+		return ret
+	}
+	return *o.DefaultWorkspace
+}
+
+// GetDefaultWorkspaceOk returns a tuple with the DefaultWorkspace field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *OpenShellGatewayServiceAccountListItem) GetDefaultWorkspaceOk() (*OpenShellGatewayServiceAccountDefaultWorkspace, bool) {
+	if o == nil || IsNil(o.DefaultWorkspace) {
+		return nil, false
+	}
+	return o.DefaultWorkspace, true
+}
+
+// HasDefaultWorkspace returns a boolean if a field has been set.
+func (o *OpenShellGatewayServiceAccountListItem) HasDefaultWorkspace() bool {
+	if o != nil && !IsNil(o.DefaultWorkspace) {
+		return true
+	}
+
+	return false
+}
+
+// SetDefaultWorkspace gets a reference to the given OpenShellGatewayServiceAccountDefaultWorkspace and assigns it to the DefaultWorkspace field.
+func (o *OpenShellGatewayServiceAccountListItem) SetDefaultWorkspace(v OpenShellGatewayServiceAccountDefaultWorkspace) {
+	o.DefaultWorkspace = &v
+}
+
 // GetExpiresAt returns the ExpiresAt field value
 func (o *OpenShellGatewayServiceAccountListItem) GetExpiresAt() time.Time {
 	if o == nil {
@@ -537,6 +570,9 @@ func (o OpenShellGatewayServiceAccountListItem) ToMap() (map[string]interface{},
 	toSerialize["client_id"] = o.ClientId
 	toSerialize["subject"] = o.Subject
 	toSerialize["workspaces"] = o.Workspaces
+	if !IsNil(o.DefaultWorkspace) {
+		toSerialize["default_workspace"] = o.DefaultWorkspace
+	}
 	toSerialize["expires_at"] = o.ExpiresAt
 	if o.RevokedAt.IsSet() {
 		toSerialize["revoked_at"] = o.RevokedAt.Get()

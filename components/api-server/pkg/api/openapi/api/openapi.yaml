@@ -6793,8 +6793,9 @@ components:
           type: string
         skip_default_workspace_bootstrap:
           default: false
-          description: Skip adding an openshell-user service account to the gateway's
-            OpenShell default workspace
+          description: "Skip adding an openshell-user service account to the gateway's\
+            \ OpenShell default workspace. Without it, the account is added in the\
+            \ background after it is created; default_workspace reports the progress"
           type: boolean
       required:
       - name
@@ -6818,6 +6819,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
       properties:
         id:
@@ -6849,6 +6854,8 @@ components:
           items:
             type: string
           type: array
+        default_workspace:
+          $ref: "#/components/schemas/OpenShellGatewayServiceAccountDefaultWorkspace"
         expires_at:
           format: date-time
           type: string
@@ -6973,6 +6980,33 @@ components:
       - issuer
       - token_endpoint
       type: object
+    OpenShellGatewayServiceAccountDefaultWorkspace:
+      description: "The state of the reserved default workspace membership of an openshell-user\
+        \ service account. Creation answers with status pending; a background worker\
+        \ then adds the account to the default workspace and moves the status to ready,\
+        \ or to failed with a reason, and retries a failed membership with backoff.\
+        \ Absent for openshell-admin accounts, for an account created with skip_default_workspace_bootstrap,\
+        \ and for a gateway that is not enrolled in the bootstrap."
+      example:
+        reason: reason
+        message: message
+        status: pending
+      properties:
+        status:
+          enum:
+          - pending
+          - ready
+          - failed
+          type: string
+        reason:
+          description: "Stable machine-readable reason, present when status is failed"
+          type: string
+        message:
+          description: "Human-readable reason, present when status is failed"
+          type: string
+      required:
+      - status
+      type: object
     OpenShellGatewayServiceAccountGetResponse:
       allOf:
       - $ref: "#/components/schemas/OpenShellGatewayServiceAccountListItem"
@@ -7009,6 +7043,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
     OpenShellGatewayServiceAccountCreateResponse:
       allOf:
@@ -7047,6 +7085,10 @@ components:
         - workspaces
         - workspaces
         last_error: last_error
+        default_workspace:
+          reason: reason
+          message: message
+          status: pending
         status: provisioning
     OpenShellGatewayServiceAccountExpirationPolicy:
       example:
@@ -7134,6 +7176,10 @@ components:
           - workspaces
           - workspaces
           last_error: last_error
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           status: provisioning
         - role: null
           subject: subject
@@ -7152,6 +7198,10 @@ components:
           - workspaces
           - workspaces
           last_error: last_error
+          default_workspace:
+            reason: reason
+            message: message
+            status: pending
           status: provisioning
       properties:
         page:

@@ -9,7 +9,7 @@ Name | Type | Description | Notes
 **CredentialType** | Pointer to **string** |  | [optional] [default to "client_secret"]
 **Role** | Pointer to [**OpenShellGatewayServiceAccountRole**](OpenShellGatewayServiceAccountRole.md) |  | [optional]
 **ExpiresAt** | Pointer to **time.Time** |  | [optional]
-**SkipDefaultWorkspaceBootstrap** | Pointer to **bool** | Skip adding an openshell-user service account to the gateway&#39;s OpenShell default workspace | [optional] [default to false]
+**SkipDefaultWorkspaceBootstrap** | Pointer to **bool** | Skip adding an openshell-user service account to the gateway&#39;s OpenShell default workspace. Without it, the account is added in the background after it is created; default_workspace reports the progress | [optional] [default to false]
 
 ## Methods
 

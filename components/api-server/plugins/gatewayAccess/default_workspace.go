@@ -20,9 +20,9 @@ import (
 // as pending and answers; a background worker adds the member after the
 // RoleBinding commits.
 const (
-	DefaultWorkspacePending = "pending"
-	DefaultWorkspaceReady   = "ready"
-	DefaultWorkspaceFailed  = "failed"
+	DefaultWorkspacePending = defaultWorkspaceBootstrap.MembershipPending
+	DefaultWorkspaceReady   = defaultWorkspaceBootstrap.MembershipReady
+	DefaultWorkspaceFailed  = defaultWorkspaceBootstrap.MembershipFailed
 )
 
 // Reason codes of a failed default-workspace membership attempt. A failure of
@@ -33,23 +33,15 @@ const (
 	reasonGatewayLookupFailed  = "gateway_lookup_failed"
 	reasonGatewayOIDCNotReady  = "gateway_oidc_not_ready"
 	reasonSubjectUnresolved    = "subject_unresolved"
-	reasonBootstrapUnavailable = "default_workspace_bootstrap_unavailable"
+	reasonBootstrapUnavailable = defaultWorkspaceBootstrap.ReasonBootstrapUnavailable
 )
 
+// The worker timing is shared with the service-account worker
+// (defaultWorkspaceBootstrap.WorkerInterval and the rest).
 const (
-	// defaultWorkspaceInterval is how often the worker looks for due rows.
-	defaultWorkspaceInterval = 2 * time.Second
-	// defaultWorkspaceBatch is the most rows that one pass claims.
-	defaultWorkspaceBatch = 10
-	// defaultWorkspaceLease is how long a claimed row stays hidden from other
-	// passes and replicas. It is longer than one attempt, so a row is never
-	// worked on twice at once; a worker that stops mid-attempt leaves the row
-	// due again after the lease.
-	defaultWorkspaceLease = 2 * time.Minute
-	// defaultWorkspaceFirstRetry and defaultWorkspaceMaxRetry bound the
-	// exponential backoff between failed attempts.
-	defaultWorkspaceFirstRetry = 2 * time.Second
-	defaultWorkspaceMaxRetry   = 5 * time.Minute
+	defaultWorkspaceInterval = defaultWorkspaceBootstrap.WorkerInterval
+	defaultWorkspaceBatch    = defaultWorkspaceBootstrap.WorkerBatch
+	defaultWorkspaceLease    = defaultWorkspaceBootstrap.WorkerLease
 )
 
 // defaultWorkspaceAttemptTimeout bounds one attempt: subject resolution and
@@ -68,14 +60,9 @@ func SetDefaultWorkspaceAttemptTimeoutForTest(timeout time.Duration) func() {
 }
 
 // DefaultWorkspaceState is the default-workspace membership state of one
-// user-tier grant (GTW-ACC-03, GTW-ACC-19). Reason and Message are set when
-// Status is failed. The JSON tags are the response shape; the presenter
-// converts GrantItem directly.
-type DefaultWorkspaceState struct {
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-}
+// user-tier grant (GTW-ACC-03, GTW-ACC-19). It is the same shape as the
+// default_workspace state of a service account (GTW-BOOT-04).
+type DefaultWorkspaceState = defaultWorkspaceBootstrap.MembershipState
 
 // defaultWorkspaceStateFromRow returns the state of a row, or nil when the
 // grant has no tracked membership or is no longer at the user tier.
@@ -195,18 +182,10 @@ type defaultWorkspaceOutcome struct {
 }
 
 // defaultWorkspaceRetryAfter is the backoff after the attempts-th failed
-// attempt: it doubles from defaultWorkspaceFirstRetry up to
-// defaultWorkspaceMaxRetry. The worker retries for as long as the grant is at
-// the user tier (GTW-ACC-19).
+// attempt. The worker retries for as long as the grant is at the user tier
+// (GTW-ACC-19).
 func defaultWorkspaceRetryAfter(attempts int) time.Duration {
-	retry := defaultWorkspaceFirstRetry
-	for i := 1; i < attempts && retry < defaultWorkspaceMaxRetry; i++ {
-		retry *= 2
-	}
-	if retry > defaultWorkspaceMaxRetry {
-		retry = defaultWorkspaceMaxRetry
-	}
-	return retry
+	return defaultWorkspaceBootstrap.RetryAfter(attempts)
 }
 
 // tracksDefaultWorkspace reports whether HyperShell tracks the

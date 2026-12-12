@@ -34,7 +34,7 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/sandboxTemplates"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/secretSources"
-	_ "github.com/openshift-online/hypershell/components/api-server/plugins/serviceAccounts"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/serviceAccounts"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/workspaceMemberships"
 	_ "github.com/openshift-online/rh-trex-ai/components/api-server/plugins/events"
@@ -83,6 +83,10 @@ func main() {
 		// member afterwards, with retry and backoff (GTW-ACC-19). Replicas share
 		// the work through row leases (serve-only).
 		gatewayAccess.StartDefaultWorkspaceReconciler(context.Background(), pkgenv.Environment())
+		// The same model covers an openshell-user service account: Create
+		// commits the account and answers with its credential, and this worker
+		// adds the account's subject to the default workspace (GTW-BOOT-04).
+		serviceAccounts.StartDefaultWorkspaceReconciler(context.Background(), pkgenv.Environment())
 		return nil
 	}
 	rootCmd.AddCommand(

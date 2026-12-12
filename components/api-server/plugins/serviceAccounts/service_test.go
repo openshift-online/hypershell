@@ -92,104 +92,6 @@ func TestGatewayEndpointNormalizesGRPCSchemesForOpenShell(t *testing.T) {
 	}
 }
 
-func TestCreateBootstrapsDefaultWorkspaceForOpenShellUsersOnly(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		role string
-		want bool
-	}{
-		{name: "user", role: RoleUser, want: true},
-		{name: "admin", role: RoleAdmin, want: false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			dao := newMemoryDAO()
-			kc := &fakeKeycloak{configured: true}
-			bindings := testBindings("creator", "gateway:owner")
-			bootstrap := &fakeDefaultWorkspaceBootstrap{}
-			svc := NewService(dao, fakeGateway{gateway: testGateway()}, bindings, kc, bootstrap, db.NewNoOpLockFactory())
-			svc.(*service).now = func() time.Time { return time.Now().UTC() }
-
-			result, problem := svc.Create(t.Context(), "gateway-id", "creator", CreateInput{Name: "bot-" + test.name, Role: test.role})
-			if problem != nil {
-				t.Fatalf("Create() problem = %#v", problem)
-			}
-			if called := bootstrap.input != (defaultWorkspaceBootstrap.Input{}); called != test.want {
-				t.Fatalf("bootstrap called = %v, want %v; input = %#v", called, test.want, bootstrap.input)
-			}
-			if test.want {
-				if bootstrap.input.GatewayID != "gateway-id" || bootstrap.input.GatewayNamespace != testGateway().Namespace ||
-					bootstrap.input.GatewayEndpoint != "https://gateway.example:443" ||
-					bootstrap.input.GatewayClusterID != "aws-spoke" ||
-					bootstrap.input.Issuer != "https://issuer.example/realms/hypershell" ||
-					bootstrap.input.GatewayClientID != "gateway-client" || bootstrap.input.Subject != "subject-id" ||
-					bootstrap.input.SubjectType != defaultWorkspaceBootstrap.SubjectTypeServiceAccount ||
-					bootstrap.input.Role != "user" || result.Account.Status != StatusReady {
-					t.Fatalf("bootstrap input = %#v, account = %#v", bootstrap.input, result.Account)
-				}
-			}
-		})
-	}
-}
-
-func TestCreateCleansUpWhenDefaultWorkspaceBootstrapFails(t *testing.T) {
-	dao := newMemoryDAO()
-	kc := &fakeKeycloak{configured: true}
-	bindings := testBindings("creator", "gateway:owner")
-	bootstrap := &fakeDefaultWorkspaceBootstrap{problem: &defaultWorkspaceBootstrap.APIError{
-		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "failed",
-	}}
-	svc := NewService(dao, fakeGateway{gateway: testGateway()}, bindings, kc, bootstrap, db.NewNoOpLockFactory())
-
-	_, problem := svc.Create(t.Context(), "gateway-id", "creator", CreateInput{Name: "bot", Role: RoleUser})
-	if problem == nil || problem.Status != http.StatusServiceUnavailable || problem.Code != "default_workspace_bootstrap_failed" {
-		t.Fatalf("Create() problem = %#v", problem)
-	}
-	if len(dao.items) != 0 {
-		t.Fatalf("persisted accounts after bootstrap failure = %#v", dao.items)
-	}
-	if kc.lastSpec.ClientID == "" {
-		t.Fatal("Keycloak was not provisioned before bootstrap")
-	}
-}
-
-func TestCreateCanSkipDefaultWorkspaceBootstrap(t *testing.T) {
-	dao := newMemoryDAO()
-	kc := &fakeKeycloak{configured: true}
-	bindings := testBindings("creator", "gateway:owner")
-	bootstrap := &fakeDefaultWorkspaceBootstrap{problem: &defaultWorkspaceBootstrap.APIError{
-		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "failed",
-	}}
-	svc := NewService(dao, fakeGateway{gateway: testGateway()}, bindings, kc, bootstrap, db.NewNoOpLockFactory())
-	svc.(*service).now = func() time.Time { return time.Now().UTC() }
-
-	result, problem := svc.Create(t.Context(), "gateway-id", "creator", CreateInput{
-		Name: "bot", Role: RoleUser, SkipDefaultWorkspaceBootstrap: true,
-	})
-	if problem != nil {
-		t.Fatalf("Create() problem = %#v", problem)
-	}
-	if bootstrap.input != (defaultWorkspaceBootstrap.Input{}) {
-		t.Fatalf("bootstrap input = %#v, want no call", bootstrap.input)
-	}
-	if result.Account.Status != StatusReady {
-		t.Fatalf("account status = %q, want %q", result.Account.Status, StatusReady)
-	}
-}
-
-func TestCreateReportsIncompleteCleanupAfterBootstrapFailure(t *testing.T) {
-	dao := newMemoryDAO()
-	kc := &fakeKeycloak{configured: true, deleteErr: errors.New("private Keycloak error")}
-	bootstrap := &fakeDefaultWorkspaceBootstrap{problem: &defaultWorkspaceBootstrap.APIError{
-		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "Gateway rejected the membership.",
-	}}
-	svc := NewService(dao, fakeGateway{gateway: testGateway()}, testBindings("creator", "gateway:owner"), kc, bootstrap, db.NewNoOpLockFactory())
-	result, problem := svc.Create(t.Context(), "gateway-id", "creator", CreateInput{Name: "bot", Role: RoleUser})
-	if result != nil || problem == nil || problem.Status != http.StatusInternalServerError ||
-		problem.Code != "default_workspace_bootstrap_cleanup_failed" || strings.Contains(problem.Message, "private Keycloak error") {
-		t.Fatalf("Create() result = %#v, problem = %#v", result, problem)
-	}
-}
-
 func TestListShowsAccountsWhenWorkspaceLookupFails(t *testing.T) {
 	dao := newMemoryDAO()
 	now := time.Now().UTC()
@@ -265,30 +167,6 @@ func TestListEnrichesWorkspaceVisibilityForUserAccountsOnly(t *testing.T) {
 	}
 	if got := workspacesByName["unassigned"]; len(got) != 0 {
 		t.Fatalf("unassigned user workspaces = %#v, want none", got)
-	}
-}
-
-func TestCreateSkipsDefaultWorkspaceBootstrapForLegacyGateway(t *testing.T) {
-	dao := newMemoryDAO()
-	kc := &fakeKeycloak{configured: true}
-	bindings := testBindings("creator", "gateway:owner")
-	bootstrap := &fakeDefaultWorkspaceBootstrap{problem: &defaultWorkspaceBootstrap.APIError{
-		Status: http.StatusServiceUnavailable, Code: "default_workspace_bootstrap_failed", Message: "failed",
-	}}
-	gateway := testGateway()
-	gateway.ProvisioningConditions = nil
-	svc := NewService(dao, fakeGateway{gateway: gateway}, bindings, kc, bootstrap, db.NewNoOpLockFactory())
-	svc.(*service).now = func() time.Time { return time.Now().UTC() }
-
-	result, problem := svc.Create(t.Context(), "gateway-id", "creator", CreateInput{Name: "bot", Role: RoleUser})
-	if problem != nil {
-		t.Fatalf("Create() problem = %#v", problem)
-	}
-	if bootstrap.input != (defaultWorkspaceBootstrap.Input{}) {
-		t.Fatalf("bootstrap input = %#v, want no call", bootstrap.input)
-	}
-	if result.Account.Status != StatusReady {
-		t.Fatalf("account status = %q, want %q", result.Account.Status, StatusReady)
 	}
 }
 
@@ -1668,6 +1546,10 @@ type memoryDAO struct {
 	// live rows. It lets tests model a stale scan snapshot that disagrees with the
 	// committed row a locked reconciliation re-reads.
 	reconcileSnapshots []OpenShellGatewayServiceAccount
+	// memberships holds the default-workspace membership rows by account ID
+	// (default_workspace_test.go). enqueueErr, when set, fails the enqueue.
+	memberships map[string]*memoryMembership
+	enqueueErr  error
 }
 
 func newMemoryDAO() *memoryDAO {
