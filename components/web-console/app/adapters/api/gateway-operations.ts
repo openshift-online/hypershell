@@ -1,5 +1,6 @@
 import type {
   GatewayAccessCapabilities,
+  GatewayAccessDefaultWorkspace,
   GatewayAccessGrantRecord,
   GatewayAccessPage,
   GatewayAccessRole,
@@ -283,9 +284,36 @@ type ApiServiceAccountRecord =
   | OpenShellGatewayServiceAccountGetResponse
   | OpenShellGatewayServiceAccountListItem;
 
+/**
+ * Maps the tracked default-workspace membership (GTW-ACC-19). An unrecognized
+ * status is left out, so the console never presents it as ready.
+ */
+function toAccessDefaultWorkspace(
+  value: ApiGatewayAccessListItem["default_workspace"],
+): GatewayAccessDefaultWorkspace | undefined {
+  switch (value?.status) {
+    case "pending":
+      return { status: "pending" };
+    case "ready":
+      return { status: "ready" };
+    case "failed": {
+      const message = optionalString(value.message);
+      const reason = optionalString(value.reason);
+      return {
+        ...(message ? { message } : {}),
+        ...(reason ? { reason } : {}),
+        status: "failed",
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
 function toAccessGrantRecord(
   item: ApiGatewayAccessListItem,
 ): GatewayAccessGrantRecord {
+  const defaultWorkspace = toAccessDefaultWorkspace(item.default_workspace);
   const email = optionalString(item.email);
   const name = optionalString(item.name);
   const serviceAccountId = optionalString(item.service_account_id);
@@ -300,6 +328,7 @@ function toAccessGrantRecord(
           serviceAccountId,
         }
       : {}),
+    ...(defaultWorkspace ? { defaultWorkspace } : {}),
     ...(email ? { email } : {}),
     grantedAt: item.granted_at,
     ...(name ? { name } : {}),

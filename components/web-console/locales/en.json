@@ -2199,6 +2199,18 @@
     "defaultMessage": "Automatically add this account to the default workspace",
     "description": "Checkbox that controls default-workspace membership for a platform service account."
   },
+  "app.gateway.access.defaultWorkspace.failed": {
+    "defaultMessage": "Not added to the default workspace",
+    "description": "Access row status when HyperShell could not add the user to the default workspace yet."
+  },
+  "app.gateway.access.defaultWorkspace.failedDetail": {
+    "defaultMessage": "{reason} HyperShell retries automatically.",
+    "description": "Detail under a failed default-workspace status; reason is the server's explanation."
+  },
+  "app.gateway.access.defaultWorkspace.failedReasonFallback": {
+    "defaultMessage": "The gateway did not accept the request.",
+    "description": "Reason shown for a failed default-workspace membership when the server gives none."
+  },
   "app.gateway.access.defaultWorkspace.help": {
     "defaultMessage": "The default workspace is shared with other gateway users.",
     "description": "Explains the shared default workspace."
@@ -2206,6 +2218,14 @@
   "app.gateway.access.defaultWorkspace.label": {
     "defaultMessage": "Automatically add this user to the default workspace",
     "description": "Checkbox that controls default-workspace membership."
+  },
+  "app.gateway.access.defaultWorkspace.pending": {
+    "defaultMessage": "Adding to the default workspace...",
+    "description": "Access row status while HyperShell adds the user to the default workspace."
+  },
+  "app.gateway.access.defaultWorkspace.ready": {
+    "defaultMessage": "Added to the default workspace",
+    "description": "Access row status after HyperShell added the user to the default workspace."
   },
   "app.gateway.access.description": {
     "defaultMessage": "Manage which people and platform service accounts can access this gateway and at what gateway role.",
@@ -2251,6 +2271,10 @@
     "defaultMessage": "Grant access",
     "description": "Confirm button for granting access."
   },
+  "app.gateway.access.grant.accountResult": {
+    "defaultMessage": "Access granted to the account {name}.",
+    "description": "Result shown after a platform service account user grant on a gateway where HyperShell does not track default-workspace membership."
+  },
   "app.gateway.access.grant.defaultWorkspace": {
     "defaultMessage": "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
     "description": "Result shown after granting user access with default-workspace membership."
@@ -2258,6 +2282,26 @@
   "app.gateway.access.grant.defaultWorkspaceAccount": {
     "defaultMessage": "Access granted. The account {name} can now use the default workspace. The default workspace is shared with other gateway users.",
     "description": "Result shown after granting a platform service account user access with default-workspace membership."
+  },
+  "app.gateway.access.grant.defaultWorkspaceFailed": {
+    "defaultMessage": "Access granted. HyperShell could not add this user to the default workspace yet. Reason: {reason} HyperShell retries automatically.",
+    "description": "Result shown after a user grant when adding the user to the default workspace failed; reason is the server's explanation."
+  },
+  "app.gateway.access.grant.defaultWorkspaceFailedAccount": {
+    "defaultMessage": "Access granted. HyperShell could not add the account {name} to the default workspace yet. Reason: {reason} HyperShell retries automatically.",
+    "description": "Result shown after a platform service account user grant when adding the account to the default workspace failed; reason is the server's explanation."
+  },
+  "app.gateway.access.grant.defaultWorkspacePending": {
+    "defaultMessage": "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+    "description": "Result shown after a user grant while HyperShell is still adding the user to the default workspace."
+  },
+  "app.gateway.access.grant.defaultWorkspacePendingAccount": {
+    "defaultMessage": "Access granted. Adding the account {name} to the default workspace... The default workspace is shared with other gateway users.",
+    "description": "Result shown after a platform service account user grant while HyperShell is still adding the account to the default workspace."
+  },
+  "app.gateway.access.grant.result": {
+    "defaultMessage": "Access granted.",
+    "description": "Result shown after a user grant on a gateway where HyperShell does not track default-workspace membership."
   },
   "app.gateway.access.grant.success": {
     "defaultMessage": "Access granted",

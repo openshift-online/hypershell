@@ -267,6 +267,16 @@ export const defaultOpenShellGatewayServiceAccountListRequest: Readonly<OpenShel
 
 export type GatewayAccessRole = "admin" | "owner" | "user";
 
+/**
+ * The state of a user row's default-workspace membership, which HyperShell
+ * adds after the grant commits (GTW-ACC-19). `failed` carries the server's
+ * reason; HyperShell retries it.
+ */
+export type GatewayAccessDefaultWorkspace =
+  | { status: "pending" }
+  | { status: "ready" }
+  | { message?: string; reason?: string; status: "failed" };
+
 export interface GatewayAccessGrantRecord {
   /**
    * Whether the caller may open the platform service account (an owner, a
@@ -276,6 +286,12 @@ export interface GatewayAccessGrantRecord {
   canViewServiceAccount?: boolean;
   /** The platform service account's client ID; absent for people. */
   clientId?: string;
+  /**
+   * The default-workspace membership state of a `user` row. Absent when
+   * HyperShell does not track it: owner and admin rows, a grant that skipped
+   * the default workspace, or a gateway without the bootstrap (GTW-ACC-03).
+   */
+  defaultWorkspace?: GatewayAccessDefaultWorkspace;
   email?: string;
   grantedAt: string;
   name?: string;

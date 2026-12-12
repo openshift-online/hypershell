@@ -2035,6 +2035,56 @@ export const messages = defineMessages({
     description:
       "Result shown after granting user access with default-workspace membership.",
   },
+  accessGrantDefaultWorkspacePendingResult: {
+    id: "app.gateway.access.grant.defaultWorkspacePending",
+    defaultMessage:
+      "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after a user grant while HyperShell is still adding the user to the default workspace.",
+  },
+  accessGrantDefaultWorkspaceFailedResult: {
+    id: "app.gateway.access.grant.defaultWorkspaceFailed",
+    defaultMessage:
+      "Access granted. HyperShell could not add this user to the default workspace yet. Reason: {reason} HyperShell retries automatically.",
+    description:
+      "Result shown after a user grant when adding the user to the default workspace failed; reason is the server's explanation.",
+  },
+  accessGrantResult: {
+    id: "app.gateway.access.grant.result",
+    defaultMessage: "Access granted.",
+    description:
+      "Result shown after a user grant on a gateway where HyperShell does not track default-workspace membership.",
+  },
+  accessDefaultWorkspacePending: {
+    id: "app.gateway.access.defaultWorkspace.pending",
+    defaultMessage: "Adding to the default workspace...",
+    description:
+      "Access row status while HyperShell adds the user to the default workspace.",
+  },
+  accessDefaultWorkspaceReady: {
+    id: "app.gateway.access.defaultWorkspace.ready",
+    defaultMessage: "Added to the default workspace",
+    description:
+      "Access row status after HyperShell added the user to the default workspace.",
+  },
+  accessDefaultWorkspaceFailed: {
+    id: "app.gateway.access.defaultWorkspace.failed",
+    defaultMessage: "Not added to the default workspace",
+    description:
+      "Access row status when HyperShell could not add the user to the default workspace yet.",
+  },
+  accessDefaultWorkspaceFailedDetail: {
+    id: "app.gateway.access.defaultWorkspace.failedDetail",
+    defaultMessage: "{reason} HyperShell retries automatically.",
+    description:
+      "Detail under a failed default-workspace status; reason is the server's explanation.",
+  },
+  accessDefaultWorkspaceFailedReasonFallback: {
+    id: "app.gateway.access.defaultWorkspace.failedReasonFallback",
+    defaultMessage: "The gateway did not accept the request.",
+    description:
+      "Reason shown for a failed default-workspace membership when the server gives none.",
+  },
   accessGrantWithoutDefaultWorkspaceResult: {
     id: "app.gateway.access.grant.withoutDefaultWorkspace",
     defaultMessage: "Access granted without default-workspace access.",
@@ -2123,6 +2173,26 @@ export const messages = defineMessages({
       "Access granted. The account {name} can now use the default workspace. The default workspace is shared with other gateway users.",
     description:
       "Result shown after granting a platform service account user access with default-workspace membership.",
+  },
+  accessGrantDefaultWorkspacePendingAccountResult: {
+    id: "app.gateway.access.grant.defaultWorkspacePendingAccount",
+    defaultMessage:
+      "Access granted. Adding the account {name} to the default workspace... The default workspace is shared with other gateway users.",
+    description:
+      "Result shown after a platform service account user grant while HyperShell is still adding the account to the default workspace.",
+  },
+  accessGrantDefaultWorkspaceFailedAccountResult: {
+    id: "app.gateway.access.grant.defaultWorkspaceFailedAccount",
+    defaultMessage:
+      "Access granted. HyperShell could not add the account {name} to the default workspace yet. Reason: {reason} HyperShell retries automatically.",
+    description:
+      "Result shown after a platform service account user grant when adding the account to the default workspace failed; reason is the server's explanation.",
+  },
+  accessGrantAccountResult: {
+    id: "app.gateway.access.grant.accountResult",
+    defaultMessage: "Access granted to the account {name}.",
+    description:
+      "Result shown after a platform service account user grant on a gateway where HyperShell does not track default-workspace membership.",
   },
   accessGrantWithoutDefaultWorkspaceAccountResult: {
     id: "app.gateway.access.grant.withoutDefaultWorkspaceAccount",
