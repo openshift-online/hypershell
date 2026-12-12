@@ -418,8 +418,7 @@ export type GatewayFailureKind =
   "cancelled" | "conflict" | "denied" | "not-found" | "unavailable" | "unknown";
 
 export type GatewayFailureCode =
-  | "role-not-allowed"
-  | "service-account-name-exists";
+  "role-not-allowed" | "service-account-name-exists";
 
 export class GatewayOperationError extends Error {
   readonly code?: GatewayFailureCode;
