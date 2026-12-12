@@ -141,6 +141,7 @@ function useCreatedAccount(
         ))
         ? false
         : serviceAccountDefaultWorkspaceRefreshMilliseconds,
+    refetchOnWindowFocus: false,
     retry: false,
   });
   // Until the account is read again, the creation response gives the state.

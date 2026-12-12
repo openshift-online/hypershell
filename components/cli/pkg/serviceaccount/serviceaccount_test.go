@@ -162,7 +162,7 @@ func TestRequestDoesNotExposeUnstructuredResponseBody(t *testing.T) {
 	}
 }
 
-// Verifies: GTW-BOOT-04.05
+// Verifies: OSG-SACC-13
 func TestWriteStructuredKeepsDefaultWorkspaceState(t *testing.T) {
 	body := []byte(`{"id":"sa-1","role":"openshell-user","status":"ready",` +
 		`"default_workspace":{"status":"failed","reason":"default_workspace_bootstrap_failed",` +
@@ -180,5 +180,8 @@ func TestWriteStructuredKeepsDefaultWorkspaceState(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("WriteStructured() output lacks %s:\n%s", want, out.String())
 		}
+	}
+	if strings.Contains(out.String(), "workspace_membership_note") {
+		t.Errorf("WriteStructured() adds the membership note to an account with default_workspace:\n%s", out.String())
 	}
 }
