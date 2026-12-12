@@ -4,7 +4,7 @@ agent: agents/spec-implementation.md
 description: "Draft the spec change and open the work item's pull request"
 role: coder
 slug: fullsend-spec-implementation
-image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:578b69ae7313fcdec62fdd11946bd98e8637359d63c757f8e98e6ec6179cc1db
+image: quay.io/redhat-user-workloads/hcm-eng-prod-tenant/hypershell-main/hypershell-fullsend-sandbox-main@sha256:bcec6e701a54942cd6d1b9bf5df4bf929ae6e1ba47c5f5bb4144165f57c78d14
 policy: policies/base.yaml
 providers:
   - vertex-ai
