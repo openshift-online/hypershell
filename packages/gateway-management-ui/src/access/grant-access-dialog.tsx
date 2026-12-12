@@ -278,7 +278,10 @@ function useGrantedMembership(
     queryFn: ({ signal }) =>
       gateways.listGatewayAccess(gatewayId, request, signal),
     queryKey: accessListQueryKey(gatewayId, request),
+    // Stop on a read error or when the row is gone or no longer pending; the
+    // access list keeps following the row (WEB-ACC-05).
     refetchInterval: (query) =>
+      query.state.status === "error" ||
       query.state.data?.items.some(
         (item) =>
           item.userId === record?.userId && isDefaultWorkspacePending(item),

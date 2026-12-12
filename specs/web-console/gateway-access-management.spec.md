@@ -4,7 +4,7 @@
 **Status:** Draft
 **Applies to:** `packages/gateway-management-ui` (gateway detail pages, application ports, probes), `components/web-console` (host routes, API adapter, composition root, BFF)
 **Parent:** `web-console/architecture.spec.md` -- console stack and trust boundaries
-**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1253](https://github.com/openshift-online/hypershell/issues/1253) - platform service accounts in gateway access; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, client ID lookup (GTW-ACC-16), and last-owner protection this surface consumes; `platform/platform-service-accounts.spec.md` (PLAT-PSA-06, PLAT-PSA-09, PLAT-PSA-10) -- platform service account visibility, grants, and default-workspace membership; `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- the platform service accounts area that account names link to; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02)
+**Related:** [Issue #976](https://github.com/openshift-online/hypershell/issues/976) - default-workspace UI feedback and opt-out; [Issue #1381](https://github.com/openshift-online/hypershell/issues/1381) - asynchronous default-workspace membership (GTW-ACC-19) and its status in the console; [Issue #1253](https://github.com/openshift-online/hypershell/issues/1253) - platform service accounts in gateway access; `platform/gateway-access-management.spec.md` -- the access API, roles, directory search, client ID lookup (GTW-ACC-16), and last-owner protection this surface consumes; `platform/platform-service-accounts.spec.md` (PLAT-PSA-06, PLAT-PSA-09, PLAT-PSA-10) -- platform service account visibility, grants, and default-workspace membership; `web-console/platform-service-accounts.spec.md` (WEB-PSA) -- the platform service accounts area that account names link to; `platform/default-workspace-membership-bootstrap.spec.md` -- default-workspace membership and visibility; `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/patternfly.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02)
 **Design reference:** `specs/web-console/mockups/gateways/gateway-detail.stories.tsx` -- `UserAccess`, `UserAccessWorkspaceFilter`, and `AddUsers` (design intent, not a contract). The platform service account states are in this interactive mockup (design intent, not a contract):
 
 ```markdown
@@ -37,6 +37,8 @@ Every value, list, and count on this tab comes from the API (UIS-PERF-02). The c
 | --- | --- | --- |
 | Access table rows and total, including platform service account rows | `GET /api/hypershell/v1/gateways/{gateway_id}/access` (`page`, `size`, `search`, `role`, `type`, `workspace`, `sort`, `order`; `total`) (GTW-ACC-03) | 20 by default; options 10, 20, 50, 100 |
 | Platform service account marker, client ID, and name link | `service_account_id`, `client_id`, and `can_view_service_account` on each access row (GTW-ACC-03) | Not applicable |
+| Default-workspace membership status of each `user` row | `default_workspace` on each access row (GTW-ACC-03, GTW-ACC-19); the current page is refetched every 3 seconds while a row on it is `pending` | Not applicable |
+| Default-workspace state in the grant result | `default_workspace` in the grant response (GTW-ACC-04), then, only while it is `pending`, the access list searched by the grantee's username (WEB-ACC-05) | 10 |
 | Person candidates in the Grant access dialog | `GET .../gateways/{gateway_id}/access/directory?search=` (GTW-ACC-09) | Server-capped result set |
 | Platform service account options in the Grant access dialog | `GET /api/hypershell/v1/platform_service_accounts` (`search`, `sort=name`, `order=asc`, `size=20`): the accounts the caller can see under PLAT-PSA-06 | 20; no further pages are fetched |
 | Found account, its status, and whether it already has access | `GET .../gateways/{gateway_id}/access/service_account?client_id=` (GTW-ACC-16) | One account |
@@ -186,9 +188,18 @@ Assigning a role to a newly selected subject (a person, or a platform service ac
 
 When the selected role is **User**, the dialog SHALL show a checkbox labeled **Automatically add this user to the default workspace**; for a platform service account the label SHALL say "account" instead of "user", because a platform service account granted the user tier is added to the default workspace under the same rule as a person (PLAT-PSA-10). The checkbox SHALL default to checked and helper copy SHALL explain that the default workspace is shared with other gateway users. When unchecked, the grant request SHALL set `skip_default_workspace_bootstrap` to `true`. The checkbox SHALL be hidden for **Admin** and **Owner**.
 
-After a successful **User** grant with the checkbox checked, the result SHALL state **Access granted. This user can now use the default workspace.** and include the shared-workspace note. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** For a platform service account, the result SHALL name the account and say "account" instead of "user" in the same messages. The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created.
+**Default-workspace membership state.** HyperShell adds a `user` grantee to the default workspace after the grant commits, so a grant answers before the member is added (`platform/gateway-access-management.spec.md`, GTW-ACC-19). The grant response and each access row carry the state in `default_workspace` (`pending`, `ready`, or `failed`, with `reason` and `message` when `failed`; GTW-ACC-03). The console SHALL NOT say that the default workspace is usable while the state is `pending`. After a successful **User** grant, the result SHALL follow the state:
 
-When the grant fails with `default_workspace_bootstrap_failed` or `default_workspace_bootstrap_unavailable` (`platform/default-workspace-membership-bootstrap.spec.md`, GTW-BOOT-10), the dialog SHALL instead show a danger alert titled **Could not add to the default workspace**. Its body SHALL be the server's `message`, which explains the reason. When the failed request had the checkbox checked and the role is **User**, the alert SHALL offer a **Retry without adding to the default workspace** action. That action SHALL uncheck the checkbox and resend the grant with `skip_default_workspace_bootstrap: true`. A failed bootstrap creates no binding, so the retry is safe.
+| `default_workspace` | Result |
+| --- | --- |
+| `pending` | **Access granted. Adding this user to the default workspace...** and the shared-workspace note |
+| `ready` | **Access granted. This user can now use the default workspace.** and the shared-workspace note |
+| `failed` | **Access granted. HyperShell could not add this user to the default workspace yet.** followed by the server's `message` as the reason (or a localized fallback when there is none) and **HyperShell retries automatically.** The result SHALL NOT ask the user to act, because HyperShell retries a failed membership (GTW-ACC-19) |
+| Absent (the gateway has no completed default-workspace bootstrap, or the API server predates GTW-ACC-19) | **Access granted.** with no claim about the default workspace |
+
+While the state is `pending`, the dialog SHALL read the access list again every 3 seconds, with one request searched by the grantee's username (`size=10`, newest grant first), and SHALL update the result from the grantee's row. It SHALL stop reading when the row is `ready` or `failed`, when the row is not in the result, when the read fails, or when the dialog closes. After a successful **User** grant with the checkbox unchecked, the result SHALL state **Access granted without default-workspace access.** For a platform service account, the result SHALL name the account and say "account" instead of "user" in the same messages. The result SHALL keep the manual OpenShell workspace-member command in a secondary, collapsed advanced section and explain that the command is needed only when automatic membership was skipped or when adding the user to another workspace. A failed grant SHALL show the existing localized operation error and SHALL NOT present the grant as created. A grant does not fail because of the default workspace (GTW-ACC-19), so the dialog SHALL NOT offer a default-workspace retry.
+
+**Row status.** In the **Workspaces** cell of a `user` row (WEB-ACC-02), the console SHALL show the row's `default_workspace` state under the workspace list with the shared inline status treatment (an icon and text, never color alone): **Adding to the default workspace...** for `pending`, **Added to the default workspace** for `ready`, and **Not added to the default workspace** for `failed`, followed by the reason and **HyperShell retries automatically.** A row without `default_workspace` SHALL show no status. While any row on the current page is `pending`, the access list query SHALL refetch the current page every 3 seconds, and it SHALL stop when no row on the page is `pending` (TanStack Query `refetchInterval`). The status comes from the list response; the console SHALL NOT issue a request per row (UIS-PERF-02). A role change to **User** answers with a `pending` membership (GTW-ACC-05), so the refreshed row shows the state and the list follows it in the same way.
 
 Changing an existing grant's role SHALL use the inline role control in that row (WEB-ACC-02), offering the same role set the caller may assign. Selecting a different role SHALL change the user's access (GTW-ACC-05). The change SHALL reflect in the row on success.
 
@@ -210,14 +221,42 @@ Role submissions SHALL disable their confirm/select control while in flight and 
 - THEN the grant request SHALL include `skip_default_workspace_bootstrap: true`
 - AND a successful result SHALL state **Access granted without default-workspace access.**
 
-#### Scenario: WEB-ACC-05.07 -- Default-workspace failure explains the reason and offers a retry without it
+#### Scenario: WEB-ACC-05.08 -- Each user row shows its default-workspace state
 
-- GIVEN an owner grants `dana` the **User** role with **Automatically add this user to the default workspace** checked
-- WHEN the grant fails with `default_workspace_bootstrap_failed`
-- THEN the dialog SHALL show a danger alert titled **Could not add to the default workspace** with the server's message as its body
-- AND the alert SHALL offer **Retry without adding to the default workspace**
-- AND choosing it SHALL resend the grant with `skip_default_workspace_bootstrap: true`
-- AND a successful result SHALL state **Access granted without default-workspace access.**
+- GIVEN the access list has a `user` row with `default_workspace` `pending`, one with `ready`, one with `failed` and a `message`, and one with `failed` and no `message`
+- WHEN the access list is shown
+- THEN the rows SHALL show **Adding to the default workspace...**, **Added to the default workspace**, and **Not added to the default workspace** twice
+- AND each failed row SHALL show its reason (the server's `message`, or the localized fallback) followed by **HyperShell retries automatically.**
+- AND a `default_workspace` status the console does not know SHALL show no status
+
+#### Scenario: WEB-ACC-05.09 -- The access list follows a pending membership until it settles
+
+- GIVEN the access list shows `dana` with `default_workspace` `pending`
+- WHEN the next read returns `dana` with `ready`
+- THEN the row SHALL show **Added to the default workspace** without a user action
+- AND the access list SHALL stop refetching because no row is `pending`
+
+#### Scenario: WEB-ACC-05.10 -- The grant result follows the membership from pending to ready
+
+- GIVEN an owner grants `dana` the **User** role with the default-workspace checkbox checked
+- WHEN the grant answers with `default_workspace` `pending`
+- THEN the result SHALL state **Access granted. Adding this user to the default workspace...** and SHALL NOT say that `dana` can use the default workspace
+- AND the dialog SHALL read the access list searched by `dana`
+- AND when that read returns `ready`, the result SHALL state **Access granted. This user can now use the default workspace.**
+- AND a grant that answers with `ready` SHALL show the ready result without that read
+
+#### Scenario: WEB-ACC-05.11 -- A failed membership gives the reason and says HyperShell retries
+
+- GIVEN an owner granted `dana` the **User** role and the grant answered `pending`
+- WHEN the access list returns `dana` with `default_workspace` `failed` and a `message`
+- THEN the result SHALL state that access was granted, that HyperShell could not add this user to the default workspace yet, the `message` as the reason, and **HyperShell retries automatically.**
+- AND the dialog SHALL offer no retry action
+
+#### Scenario: WEB-ACC-05.12 -- An untracked membership makes no default-workspace claim
+
+- GIVEN a gateway without a completed default-workspace bootstrap
+- WHEN an owner grants `dana` the **User** role and the grant answers without `default_workspace`
+- THEN the result SHALL state **Access granted.** and SHALL NOT say that `dana` can use the default workspace
 
 #### Scenario: WEB-ACC-05.02 -- Admin does not see the Owner option
 
@@ -326,9 +365,9 @@ The API adapter SHALL map the access endpoints (GTW-ACC-03 through GTW-ACC-09, a
 
 ### Requirement: WEB-ACC-10 -- Server-State Freshness and Localization
 
-The access list SHALL load through TanStack Query keyed by gateway id and the active search/role/type/workspace/sort/pagination parameters, with cancellation via request signals. Mutations (grant, change, revoke) SHALL invalidate the access list on success so the table reflects server state. The query SHALL only run while the tab is active. The platform service account options and the client ID lookup of WEB-ACC-12 SHALL be keyed by gateway id and the search text or client ID, SHALL run only while the Grant access dialog shows the Platform service account choice, and SHALL be discarded when the dialog closes, so a reopened dialog shows the current account status and access.
+The access list SHALL load through TanStack Query keyed by gateway id and the active search/role/type/workspace/sort/pagination parameters, with cancellation via request signals. Mutations (grant, change, revoke) SHALL invalidate the access list on success so the table reflects server state. The query SHALL only run while the tab is active. While a row on the current page has a `pending` default-workspace membership, the query SHALL refetch every 3 seconds and SHALL stop when none is `pending` (WEB-ACC-05). The platform service account options and the client ID lookup of WEB-ACC-12 SHALL be keyed by gateway id and the search text or client ID, SHALL run only while the Grant access dialog shows the Platform service account choice, and SHALL be discarded when the dialog closes, so a reopened dialog shows the current account status and access.
 
-All user-visible strings (tab label, column headers, filter labels and options, the search placeholder, **Grant access**, the subject choice, the "Service account" marker, role names and descriptions, account finder labels, helper text, and unavailable reasons, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
+All user-visible strings (tab label, column headers, filter labels and options, the search placeholder, **Grant access**, the subject choice, the "Service account" marker, role names and descriptions, default-workspace statuses and grant results, account finder labels, helper text, and unavailable reasons, confirmations, and error/empty/no-results states) SHALL be defined with `defineMessages` and extracted into the web-console locale catalog. User-supplied display names used as fallbacks SHALL be passed through localized presentation helpers, not concatenated into English strings.
 
 #### Scenario: WEB-ACC-10.01 -- Mutations refresh the list
 
@@ -340,11 +379,11 @@ All user-visible strings (tab label, column headers, filter labels and options, 
 
 ### Requirement: WEB-ACC-11 -- Verification
 
-The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, including the **Workspaces** column; sole-owner disabled controls; owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role list grant in the Grant access dialog, including the owner-only Owner option, user-only default-workspace checkbox, request payload, and result copy; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
+The gateway management UI package SHALL include unit/component tests (running the use cases against in-memory/fake adapters) covering: table rendering, including the **Workspaces** column; sole-owner disabled controls; owner rows disabled for non-owner callers; search and role filtering across the three tiers; the directory typeahead including a never-signed-in candidate; the radio role list grant in the Grant access dialog, including the owner-only Owner option, user-only default-workspace checkbox, request payload, and result copy for each default-workspace state (`pending`, `ready`, `failed`, absent); the default-workspace status of each row and the refresh that stops when no row is `pending`; inline role change; remove-access confirmation; viewer read-only presentation; and probe emission (one started + one terminal per operation, including `denied`/`conflicted`).
 
 The tests SHALL also cover platform service accounts: the row marker, client ID, and the name link shown only when `can_view_service_account` is `true`; the subject type filter request parameter; the Person and Platform service account choice and its reset; owned-account options, including disabled options with their reasons; a pasted client ID that is found, found but already has access, found but not grantable, and not found; the lookup on selecting an owned account; a grant that sends the looked-up `id` as `service_account_id` and no `username`; the account wording of the default-workspace checkbox and result; a `409` grant response; and the platform service account remove confirmation.
 
-The production API adapter SHALL have contract tests mapping the access endpoints, the client ID lookup, and their error codes to domain types. Storybook/fixtures SHALL include an access list with two owners, an admin, a user, and two platform service accounts (one the caller can open and one it cannot), and Grant access dialog stories for the platform service account states named in the design reference.
+The production API adapter SHALL have contract tests mapping the access endpoints, the client ID lookup, `default_workspace` (including an unknown status), and their error codes to domain types. Storybook/fixtures SHALL include an access list with two owners, an admin, a user, and two platform service accounts (one the caller can open and one it cannot), Grant access dialog stories for the platform service account states named in the design reference, and one Grant access result story each for the `pending`, `ready`, and `failed` default-workspace states (WEB-ACC-05).
 
 #### Scenario: WEB-ACC-11.01 -- CI exercises last-owner protection and probes in the UI
 
@@ -431,12 +470,11 @@ The console SHALL NOT derive a PlatformServiceAccount ID from a client ID, for e
 
 Confirming the Grant access dialog for a platform service account SHALL send `POST .../gateways/{gateway_id}/access` (GTW-ACC-04) with `service_account_id` set to the `id` from the lookup of WEB-ACC-12, the selected `role`, and `skip_default_workspace_bootstrap` per WEB-ACC-05. The request SHALL NOT contain `username` or `subject`. The confirm action SHALL be disabled while the request is in flight.
 
-On success the dialog SHALL show the result of WEB-ACC-05 with the account wording, and the access list SHALL be refreshed (WEB-ACC-10), so the account appears with its marker (WEB-ACC-02).
+On success the dialog SHALL show the result of WEB-ACC-05 with the account wording, following the account's `default_workspace` state, and the access list SHALL be refreshed (WEB-ACC-10), so the account appears with its marker (WEB-ACC-02).
 
 On failure the dialog SHALL stay open, keep the selected account and role, and SHALL NOT present the grant as created:
 
 - `409` for an account that became not ready or disabled after the lookup (PLAT-PSA-09) SHALL show a localized error that says the account is not ready or is disabled and that an owner of the account must make it ready first.
-- A default-workspace failure (`default_workspace_bootstrap_failed` or `default_workspace_bootstrap_unavailable`) SHALL use the alert and the retry without the default workspace of WEB-ACC-05.
 - `404` for an account that no longer exists SHALL show a localized error that the account was not found.
 - `403` SHALL use the denied treatment of WEB-ACC-07.
 
@@ -445,7 +483,7 @@ On failure the dialog SHALL stay open, keep the selected account and role, and S
 - GIVEN the lookup of the pasted client ID of `ml-training-scheduler` returned `id` `psa-8Tr5`
 - WHEN the owner selects **User**, keeps the default-workspace checkbox checked, and confirms
 - THEN the request body SHALL be `service_account_id` `psa-8Tr5`, `role` `user`, and `skip_default_workspace_bootstrap` `false`, with no `username`
-- AND the result SHALL say that access was granted and that the account can now use the default workspace
+- AND when the account's `default_workspace` is `ready`, the result SHALL say that access was granted and that the account can now use the default workspace
 - AND the refreshed access list SHALL show `ml-training-scheduler` with the "Service account" label
 
 #### Scenario: WEB-ACC-13.02 -- Account disabled after the lookup

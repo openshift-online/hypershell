@@ -652,6 +652,8 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 
 `--role` SHALL accept `owner`, `admin`, or `user` (mapping to `gateway:owner`, `gateway:admin`, `gateway:viewer`). The commands SHALL use the generated SDK and SHALL surface the same authorization and protection outcomes as the REST API -- a `403` (unauthorized management, including a non-owner touching the Owner tier) or `409` (last-owner protection) SHALL produce a non-zero exit with a clear message rather than a silent success. These commands assign only the role given by `--role`; assigning or removing the Owner tier requires the caller to be an owner (GTW-ACC-08).
 
+`list`, `create`, and `update gatewayAccess` SHALL print the full API response as JSON, so each access item shows its `default_workspace` state (`pending`, `ready`, or `failed` with `reason` and `message`) when the API returns one (GTW-ACC-03, GTW-ACC-19). A CLI caller follows a pending membership by running `hsctl list gatewayAccess --gateway-id <id> --search <username>` again.
+
 #### Scenario: GTW-ACC-13.01 -- Grant then revoke access via hsctl
 
 - GIVEN the caller administers gw-1
@@ -665,6 +667,13 @@ The directory search (GTW-ACC-09) is a deliberate exception to the CLI mirror: i
 - GIVEN user A is the only owner of gw-1
 - WHEN the caller runs `hsctl delete gatewayAccess <A-user-id> --gateway-id gw-1`
 - THEN the command SHALL exit non-zero with a message that the last owner cannot be removed (`409`)
+
+#### Scenario: GTW-ACC-13.03 -- CLI output shows the default-workspace state
+
+- GIVEN gw-1 has a completed `DefaultWorkspaceBootstrapReady` condition
+- WHEN the caller runs `hsctl create gatewayAccess --gateway-id gw-1 --user dana --role user`
+- THEN the printed JSON SHALL include `default_workspace` with `status` `pending`
+- AND when HyperShell cannot add dana yet, `hsctl list gatewayAccess --gateway-id gw-1 --search dana` SHALL print `default_workspace` with `status` `failed`, its `reason`, and its `message`
 
 ---
 

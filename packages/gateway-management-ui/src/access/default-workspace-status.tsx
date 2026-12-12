@@ -8,15 +8,19 @@ import type {
 import { GatewayStatus } from "../gateways/gateway-status";
 import { messages } from "../messages";
 
-/** The server's reason for a failed membership, or a localized fallback. */
+/**
+ * The server's reason for a failed membership, or a localized fallback. Some
+ * server messages have no final period ("gateway OIDC client is not ready"),
+ * so one is added before the retry sentence that follows.
+ */
 function failedReason(
   formatMessage: IntlShape["formatMessage"],
   state: Extract<GatewayAccessDefaultWorkspace, { status: "failed" }>,
 ): string {
-  return (
+  const reason =
     state.message ??
-    formatMessage(messages.accessDefaultWorkspaceFailedReasonFallback)
-  );
+    formatMessage(messages.accessDefaultWorkspaceFailedReasonFallback);
+  return /[.!?]$/u.test(reason) ? reason : `${reason}.`;
 }
 
 /**

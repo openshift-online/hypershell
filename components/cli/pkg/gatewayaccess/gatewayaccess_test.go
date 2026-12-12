@@ -102,3 +102,24 @@ func TestPaths(t *testing.T) {
 		t.Errorf("ItemPath escaping = %q", got)
 	}
 }
+
+// Verifies: GTW-ACC-13.03
+func TestWriteJSON_KeepsDefaultWorkspaceState(t *testing.T) {
+	body := []byte(`{"user_id":"u-dana","username":"dana","role":"user",` +
+		`"default_workspace":{"status":"failed","reason":"gateway_oidc_not_ready",` +
+		`"message":"gateway OIDC client is not ready"}}`)
+	var out strings.Builder
+	if err := WriteJSON(&out, body); err != nil {
+		t.Fatalf("WriteJSON() error = %v", err)
+	}
+	for _, want := range []string{
+		`"default_workspace": {`,
+		`"status": "failed"`,
+		`"reason": "gateway_oidc_not_ready"`,
+		`"message": "gateway OIDC client is not ready"`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("WriteJSON() output lacks %s:\n%s", want, out.String())
+		}
+	}
+}

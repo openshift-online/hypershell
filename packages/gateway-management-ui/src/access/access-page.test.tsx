@@ -476,6 +476,7 @@ describe("AccessPage", () => {
     });
   });
 
+  // Verifies: WEB-ACC-05.12
   it("shows the workspace-access command after granting the user role", async () => {
     const user1 = userEvent.setup();
     mocks.search.mockResolvedValue([
@@ -505,12 +506,12 @@ describe("AccessPage", () => {
         username: "dana",
       });
     });
-    // The dialog stays open with the default-workspace result and a collapsed
-    // advanced command for adding the user to another workspace.
+    // The dialog stays open with the result and a collapsed advanced command
+    // for adding the user to another workspace. The grant response tracks no
+    // membership, so the result makes no default-workspace claim.
     const resultDialog = screen.getByRole("dialog", { name: "Access granted" });
-    expect(resultDialog.textContent).toContain(
-      "This user can now use the default workspace.",
-    );
+    expect(within(resultDialog).getByText("Access granted.")).toBeTruthy();
+    expect(resultDialog.textContent).not.toContain("can now use");
     const collapsedCommand = within(resultDialog).getByText(
       /openshell workspace member add/u,
     );
@@ -556,16 +557,64 @@ describe("AccessPage", () => {
     ).toBeTruthy();
   });
 
-  it.each(["before submission", "after a bootstrap failure"])(
-    "allows a user grant to opt out of default-workspace membership %s",
-    async (when) => {
+  // Verifies: WEB-ACC-05.06
+  it("allows a user grant to opt out of default-workspace membership", async () => {
+    const user1 = userEvent.setup();
+    mocks.search.mockResolvedValue([
+      { name: "Dana Scully", subject: "sub-dana", username: "dana" },
+    ]);
+    renderPage();
+    await screen.findByText("Olivia Owner");
+
+    await user1.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = screen.getByRole("dialog", { name: "Grant access" });
+    await user1.click(
+      within(dialog).getByRole("combobox", {
+        name: "Search the identity directory",
+      }),
+    );
+    await user1.click(await screen.findByText(/Dana Scully/u));
+    await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
+    const defaultWorkspace = within(dialog).getByRole("checkbox", {
+      name: "Automatically add this user to the default workspace",
+    });
+    expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
+    await user1.click(defaultWorkspace);
+    await user1.click(
+      within(dialog).getByRole("button", { name: "Grant access" }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
+        role: "user",
+        skipDefaultWorkspaceBootstrap: true,
+        subject: "sub-dana",
+        username: "dana",
+      });
+    });
+    expect(
+      screen.getByText("Access granted without default-workspace access."),
+    ).toBeTruthy();
+  });
+
+  describe("default-workspace membership state", () => {
+    const dana: GatewayAccessGrantRecord = {
+      grantedAt: "2026-12-01T09:00:00Z",
+      name: "Dana Scully",
+      role: "user",
+      roleBindingId: "rb-dana",
+      userId: "u-dana",
+      username: "dana",
+      workspaces: [],
+    };
+
+    async function grantDana() {
       const user1 = userEvent.setup();
       mocks.search.mockResolvedValue([
         { name: "Dana Scully", subject: "sub-dana", username: "dana" },
       ]);
       renderPage();
       await screen.findByText("Olivia Owner");
-
       await user1.click(screen.getByRole("button", { name: "Grant access" }));
       const dialog = screen.getByRole("dialog", { name: "Grant access" });
       await user1.click(
@@ -575,55 +624,201 @@ describe("AccessPage", () => {
       );
       await user1.click(await screen.findByText(/Dana Scully/u));
       await user1.click(within(dialog).getByRole("radio", { name: /User/u }));
-      const defaultWorkspace = within(dialog).getByRole("checkbox", {
-        name: "Automatically add this user to the default workspace",
-      });
-      expect((defaultWorkspace as HTMLInputElement).checked).toBe(true);
-      const grantButton = within(dialog).getByRole("button", {
-        name: "Grant access",
-      });
-      if (when === "after a bootstrap failure") {
-        const detail =
-          "The OpenShell gateway rejected the request to add this identity to the default workspace.";
-        mocks.grant.mockRejectedValueOnce(
-          new GatewayOperationError("unavailable", {
-            code: "default-workspace-bootstrap-failed",
-            detail,
-          }),
-        );
-        await user1.click(grantButton);
-        expect(await within(dialog).findByText(detail)).toBeTruthy();
-        expect(mocks.grant).toHaveBeenCalledWith(
-          "gateway-1",
-          expect.objectContaining({
-            username: "dana",
-            skipDefaultWorkspaceBootstrap: false,
-          }),
-        );
-        await user1.click(
-          within(dialog).getByRole("button", {
-            name: "Retry without adding to the default workspace",
-          }),
-        );
-        expect(mocks.grant).toHaveBeenCalledTimes(2);
-      } else {
-        await user1.click(defaultWorkspace);
-        await user1.click(grantButton);
-      }
+      await user1.click(
+        within(dialog).getByRole("button", { name: "Grant access" }),
+      );
+      return screen.findByRole("dialog", { name: "Access granted" });
+    }
 
-      await waitFor(() => {
-        expect(mocks.grant).toHaveBeenCalledWith("gateway-1", {
-          role: "user",
-          skipDefaultWorkspaceBootstrap: true,
-          subject: "sub-dana",
-          username: "dana",
-        });
-      });
+    // Verifies: WEB-ACC-05.08
+    it("shows each row's default-workspace state", async () => {
+      mocks.list.mockResolvedValue(
+        accessPage(
+          [
+            creator,
+            { ...user, defaultWorkspace: { status: "ready" } },
+            { ...dana, defaultWorkspace: { status: "pending" } },
+            {
+              ...securityScanner,
+              defaultWorkspace: {
+                message: "gateway OIDC client is not ready",
+                reason: "gateway_oidc_not_ready",
+                status: "failed",
+              },
+            },
+            {
+              ...user,
+              defaultWorkspace: { status: "failed" },
+              name: "Fay Fallback",
+              roleBindingId: "rb-fay",
+              userId: "u-fay",
+              username: "fay",
+            },
+          ],
+          ownerCapabilities,
+        ),
+      );
+      renderPage();
+
       expect(
-        screen.getByText("Access granted without default-workspace access."),
+        await screen.findByText("Added to the default workspace"),
       ).toBeTruthy();
-    },
-  );
+      expect(
+        screen.getByText("Adding to the default workspace..."),
+      ).toBeTruthy();
+      expect(
+        screen.getAllByText("Not added to the default workspace"),
+      ).toHaveLength(2);
+      expect(
+        screen.getByText(
+          "gateway OIDC client is not ready. HyperShell retries automatically.",
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          "The gateway did not accept the request. HyperShell retries automatically.",
+        ),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-05.09
+    it(
+      "refreshes the access list until no row is pending",
+      async () => {
+        mocks.list
+          .mockResolvedValueOnce(
+            accessPage(
+              [creator, { ...dana, defaultWorkspace: { status: "pending" } }],
+              ownerCapabilities,
+            ),
+          )
+          .mockResolvedValue(
+            accessPage(
+              [creator, { ...dana, defaultWorkspace: { status: "ready" } }],
+              ownerCapabilities,
+            ),
+          );
+        renderPage();
+
+        expect(
+          await screen.findByText("Adding to the default workspace..."),
+        ).toBeTruthy();
+        expect(
+          await screen.findByText(
+            "Added to the default workspace",
+            undefined,
+            { timeout: 5_000 },
+          ),
+        ).toBeTruthy();
+        const calls = mocks.list.mock.calls.length;
+        await new Promise((resolve) => setTimeout(resolve, 3_500));
+        expect(mocks.list.mock.calls.length).toBe(calls);
+      },
+      15_000,
+    );
+
+    // Verifies: WEB-ACC-05.10
+    it("says the user is being added while the membership is pending, then ready", async () => {
+      let resolveFollow: (page: GatewayAccessPage) => void = () => undefined;
+      mocks.grant.mockResolvedValue({
+        ...dana,
+        defaultWorkspace: { status: "pending" },
+      });
+      mocks.list.mockImplementation(
+        (_gatewayId: string, request: { search: string }) =>
+          request.search === "dana"
+            ? new Promise<GatewayAccessPage>((resolve) => {
+                resolveFollow = resolve;
+              })
+            : Promise.resolve(accessPage([creator], ownerCapabilities)),
+      );
+
+      const result = await grantDana();
+      expect(
+        within(result).getByText(
+          "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+      expect(result.textContent).not.toContain("can now use");
+      await waitFor(() => {
+        expect(mocks.list).toHaveBeenCalledWith(
+          "gateway-1",
+          expect.objectContaining({ search: "dana", size: 10 }),
+          expect.any(AbortSignal),
+        );
+      });
+
+      resolveFollow(
+        accessPage(
+          [{ ...dana, defaultWorkspace: { status: "ready" } }],
+          ownerCapabilities,
+        ),
+      );
+      expect(
+        await within(result).findByText(
+          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+    });
+
+    // Verifies: WEB-ACC-05.11
+    it("explains a failed membership and says HyperShell retries", async () => {
+      mocks.grant.mockResolvedValue({
+        ...dana,
+        defaultWorkspace: { status: "pending" },
+      });
+      mocks.list.mockImplementation(
+        (_gatewayId: string, request: { search: string }) =>
+          Promise.resolve(
+            request.search === "dana"
+              ? accessPage(
+                  [
+                    {
+                      ...dana,
+                      defaultWorkspace: {
+                        message: "The gateway refused the member.",
+                        reason: "default_workspace_bootstrap_failed",
+                        status: "failed",
+                      },
+                    },
+                  ],
+                  ownerCapabilities,
+                )
+              : accessPage([creator], ownerCapabilities),
+          ),
+      );
+
+      const result = await grantDana();
+      expect(
+        await within(result).findByText(
+          "Access granted. HyperShell could not add this user to the default workspace yet. Reason: The gateway refused the member. HyperShell retries automatically.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(result).queryByRole("button", { name: /Retry/u }),
+      ).toBeNull();
+    });
+
+    // Verifies: WEB-ACC-05.10
+    it("shows a ready grant response without reading the list again", async () => {
+      mocks.grant.mockResolvedValue({
+        ...dana,
+        defaultWorkspace: { status: "ready" },
+      });
+
+      const result = await grantDana();
+      expect(
+        within(result).getByText(
+          "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+        ),
+      ).toBeTruthy();
+      expect(mocks.list).not.toHaveBeenCalledWith(
+        "gateway-1",
+        expect.objectContaining({ search: "dana" }),
+        expect.any(AbortSignal),
+      );
+    });
+  });
 
   it("re-opens the workspace-access command from a row icon", async () => {
     const user1 = userEvent.setup();
@@ -1136,6 +1331,10 @@ describe("AccessPage", () => {
 
     // Verifies: WEB-ACC-13.01
     it("grants with the looked-up ID and shows the account result", async () => {
+      mocks.grant.mockResolvedValue({
+        ...securityScanner,
+        defaultWorkspace: { status: "ready" },
+      });
       mocks.lookup.mockResolvedValue({
         hasAccess: false,
         id: "psa-8Tr5",
@@ -1174,6 +1373,10 @@ describe("AccessPage", () => {
 
     // Verifies: WEB-ACC-13.01
     it("keeps the account result when the lookup refetches after the grant", async () => {
+      mocks.grant.mockResolvedValue({
+        ...securityScanner,
+        defaultWorkspace: { status: "ready" },
+      });
       mocks.lookup.mockResolvedValue({
         hasAccess: false,
         id: "psa-8Tr5",

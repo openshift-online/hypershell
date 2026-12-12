@@ -1402,6 +1402,85 @@ describe("gateway access platform service account adapter", () => {
     expect(page.items[1]).not.toHaveProperty("canViewServiceAccount");
   });
 
+  // Verifies: WEB-ACC-05.08
+  it("maps the default-workspace membership state of user rows", async () => {
+    const row = {
+      granted_at: "2026-12-01T09:00:00Z",
+      name: "Dana Scully",
+      role: "user" as const,
+      user_id: "u-dana",
+      username: "dana",
+      workspaces: [],
+    };
+    gatewayAccessApi.list.mockResolvedValue({
+      capabilities: { can_manage_access: true, can_manage_owners: true },
+      items: [
+        {
+          ...row,
+          default_workspace: { status: "pending" },
+          role_binding_id: "rb-pending",
+        },
+        {
+          ...row,
+          default_workspace: { status: "ready" },
+          role_binding_id: "rb-ready",
+        },
+        {
+          ...row,
+          default_workspace: {
+            message: " The gateway refused the member. ",
+            reason: "default_workspace_bootstrap_failed",
+            status: "failed",
+          },
+          role_binding_id: "rb-failed",
+        },
+        {
+          ...row,
+          default_workspace: { message: " ", status: "failed" },
+          role_binding_id: "rb-failed-bare",
+        },
+        {
+          ...row,
+          // A status this console does not know is never shown as ready.
+          default_workspace: { status: "retrying" as "pending" },
+          role_binding_id: "rb-unknown",
+        },
+        { ...row, role_binding_id: "rb-untracked" },
+      ],
+      page: 1,
+      size: 20,
+      total: 6,
+      workspace_visibility: { status: "available" },
+      workspaces: [],
+    });
+
+    const page = await controlPlane.listGatewayAccess(
+      "gateway-1",
+      {
+        order: "desc",
+        page: 1,
+        search: "dana",
+        size: 20,
+        sort: "granted_at",
+      },
+      context,
+    );
+
+    expect(page.items.map((item) => item.defaultWorkspace)).toEqual([
+      { status: "pending" },
+      { status: "ready" },
+      {
+        message: "The gateway refused the member.",
+        reason: "default_workspace_bootstrap_failed",
+        status: "failed",
+      },
+      { status: "failed" },
+      undefined,
+      undefined,
+    ]);
+    expect(page.items[5]).not.toHaveProperty("defaultWorkspace");
+  });
+
   // Verifies: WEB-ACC-13.01
   it("grants a platform service account by ID without a username", async () => {
     gatewayAccessApi.create.mockResolvedValue({

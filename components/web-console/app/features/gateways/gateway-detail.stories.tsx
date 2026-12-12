@@ -1,5 +1,6 @@
 import type {
   EffectivePolicy,
+  GatewayAccessDefaultWorkspace,
   GatewayAccessGrantRecord,
   GatewayAccessListRequest,
   GatewayAccessServiceAccountLookup,
@@ -114,6 +115,38 @@ const accessGrants: readonly GatewayAccessGrantRecord[] = [
     workspaces: ["default"],
   }),
 ];
+
+// The default-workspace membership that HyperShell adds after a grant of the
+// user role (WEB-ACC-05, GTW-ACC-19). The grant answers `pending`; the access
+// list then reports the state that each story shows.
+const defaultWorkspaceStates: Readonly<
+  Record<
+    GatewayAccessDefaultWorkspace["status"],
+    GatewayAccessDefaultWorkspace
+  >
+> = {
+  failed: {
+    message:
+      "The OpenShell gateway did not answer the request to add this identity to the default workspace.",
+    reason: "default_workspace_bootstrap_failed",
+    status: "failed",
+  },
+  pending: { status: "pending" },
+  ready: { status: "ready" },
+};
+
+function danaGrant(
+  defaultWorkspace: GatewayAccessDefaultWorkspace,
+): GatewayAccessGrantRecord {
+  return grant({
+    defaultWorkspace,
+    name: "Dana Scully",
+    role: "user",
+    roleBindingId: "rb-dana",
+    userId: "u-dana",
+    username: "dana",
+  });
+}
 
 const ownedServiceAccounts = [
   {
@@ -414,12 +447,15 @@ const serviceAccountCreator = {
 function GatewayDetailProductionPreview({
   activeTab,
   createdByServiceAccount = false,
+  defaultWorkspace,
   globalMode = "audit",
   initialPolicyName,
 }: {
   activeTab:
     "details" | "connection" | "user-access" | "service-accounts" | "policies";
   createdByServiceAccount?: boolean;
+  /** The default-workspace state the access list reports after a grant. */
+  defaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
   globalMode?: PolicyMode;
   initialPolicyName?: string;
 }) {
@@ -432,14 +468,38 @@ function GatewayDetailProductionPreview({
         },
       }),
   );
-  const operations = useMemo(
-    () => ({
+  const operations = useMemo(() => {
+    const base = {
       ...gatewayOperations,
       getGatewayEffectivePolicies: () =>
         Promise.resolve(effectivePolicies(globalMode)),
-    }),
-    [globalMode],
-  );
+    };
+    if (defaultWorkspace === undefined) {
+      return base;
+    }
+    // Dana joins the access list once the story grants the user role.
+    const story = { isGranted: false };
+    const dana = danaGrant(defaultWorkspaceStates[defaultWorkspace]);
+    return {
+      ...base,
+      grantGatewayAccess: () => {
+        story.isGranted = true;
+        return Promise.resolve(danaGrant(defaultWorkspaceStates.pending));
+      },
+      listGatewayAccess: async (
+        gatewayId: string,
+        request: GatewayAccessListRequest,
+      ) => {
+        const page = await base.listGatewayAccess(gatewayId, request);
+        if (!story.isGranted || request.type === "service_account") {
+          return page;
+        }
+        const items =
+          request.search === "dana" ? [dana] : [dana, ...page.items];
+        return { ...page, items, total: items.length };
+      },
+    };
+  }, [defaultWorkspace, globalMode]);
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
@@ -567,6 +627,52 @@ export const AddUsers: Story = {
     const { dialog } = await openGrantAccess(context);
     await expect(
       dialog.getByRole("combobox", { name: "Search the identity directory" }),
+    ).toBeVisible();
+  },
+};
+
+/** Grants Dana the user role and returns the result dialog (WEB-ACC-05). */
+async function grantDanaUserRole(context: PlayContext) {
+  const { body, dialog } = await openGrantAccess(context);
+  await userEvent.click(
+    dialog.getByRole("combobox", { name: "Search the identity directory" }),
+  );
+  await userEvent.click(await body.findByText(/Dana Scully/u));
+  await userEvent.click(dialog.getByRole("radio", { name: /User/u }));
+  await userEvent.click(dialog.getByRole("button", { name: "Grant access" }));
+  return within(await body.findByRole("dialog", { name: "Access granted" }));
+}
+
+export const GrantAccessDefaultWorkspacePending: Story = {
+  args: { activeTab: "user-access", defaultWorkspace: "pending" },
+  play: async (context) => {
+    const result = await grantDanaUserRole(context);
+    await expect(
+      await result.findByText(
+        "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessDefaultWorkspaceReady: Story = {
+  args: { activeTab: "user-access", defaultWorkspace: "ready" },
+  play: async (context) => {
+    const result = await grantDanaUserRole(context);
+    await expect(
+      await result.findByText(
+        "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessDefaultWorkspaceFailed: Story = {
+  args: { activeTab: "user-access", defaultWorkspace: "failed" },
+  play: async (context) => {
+    const result = await grantDanaUserRole(context);
+    await expect(
+      await result.findByText(/HyperShell retries automatically\./u),
     ).toBeVisible();
   },
 };
