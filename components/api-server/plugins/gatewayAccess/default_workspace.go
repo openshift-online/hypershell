@@ -262,7 +262,9 @@ func (s *service) applyDefaultWorkspace(ctx context.Context, gatewayID, userID s
 // member succeeds (GTW-BOOT-03).
 func (s *service) reconcileDefaultWorkspaces(ctx context.Context) (int, error) {
 	token := api.NewID()
-	claims, err := s.dao.claimDefaultWorkspaces(ctx, defaultWorkspaceBatch, defaultWorkspaceLease, token)
+	claimCtx, cancelClaim := context.WithTimeout(ctx, defaultWorkspaceBootstrap.WorkerWriteTimeout)
+	claims, err := s.dao.claimDefaultWorkspaces(claimCtx, defaultWorkspaceBatch, defaultWorkspaceLease, token)
+	cancelClaim()
 	if err != nil {
 		return 0, fmt.Errorf("claim default-workspace memberships: %w", err)
 	}
@@ -298,19 +300,23 @@ func (s *service) reconcileDefaultWorkspace(ctx context.Context, claim defaultWo
 		ctx = context.WithValue(ctx, logger.OpIDKey, claim.CorrelationID)
 	}
 	outcome := s.attemptDefaultWorkspace(ctx, claim)
+	// The outcome is recorded with a fresh bound, so an attempt that
+	// used its whole timeout is still recorded.
+	writeCtx, cancel := context.WithTimeout(ctx, defaultWorkspaceBootstrap.WorkerWriteTimeout)
+	defer cancel()
 	var err error
 	switch {
 	case outcome.drop:
-		err = s.dao.dropClaimedDefaultWorkspace(ctx, claim.ID, token)
+		err = s.dao.dropClaimedDefaultWorkspace(writeCtx, claim.ID, token)
 	case outcome.ready:
-		err = s.dao.finishDefaultWorkspace(ctx, claim.ID, token, outcome)
+		err = s.dao.finishDefaultWorkspace(writeCtx, claim.ID, token, outcome)
 		if err == nil {
 			slog.InfoContext(ctx, "Default-workspace member added",
 				"gateway_id", claim.GatewayID, "attempt", claim.Attempts+1)
 		}
 	default:
 		outcome.retryAfter = defaultWorkspaceRetryAfter(claim.Attempts + 1)
-		err = s.dao.finishDefaultWorkspace(ctx, claim.ID, token, outcome)
+		err = s.dao.finishDefaultWorkspace(writeCtx, claim.ID, token, outcome)
 		if err == nil {
 			slog.WarnContext(ctx, "Default-workspace member not added; will retry",
 				"gateway_id", claim.GatewayID, "attempt", claim.Attempts+1,

@@ -466,3 +466,36 @@ func TestListShowsDefaultWorkspaceOnlyForOpenShellUsers(t *testing.T) {
 		}
 	}
 }
+
+// Verifies: GTW-BOOT-04.08
+func TestRoleUpdateAndRevokeResponsesCarryDefaultWorkspace(t *testing.T) {
+	dao := newMemoryDAO()
+	now := time.Now().UTC()
+	account := &OpenShellGatewayServiceAccount{
+		GatewayID: "gateway-id", Name: "bot", CreatedByUserID: "creator", Status: StatusReady,
+		Role: RoleUser, CredentialType: CredentialTypeClientSecret, KeycloakClientID: "client-id",
+		KeycloakClientUUID: "client-uuid", Subject: "subject-id", ExpiresAt: now.Add(time.Hour),
+	}
+	dao.seed(account)
+	if err := dao.enqueueDefaultWorkspace(t.Context(), account.ID, "gateway-id", ""); err != nil {
+		t.Fatal(err)
+	}
+	svc := newDefaultWorkspaceTestService(dao, &fakeKeycloak{configured: true}, &fakeDefaultWorkspaceBootstrap{}, fakeGateway{gateway: testGateway()})
+
+	description := "deploy the main branch"
+	updated, _, problem := svc.UpdateRole(t.Context(), "gateway-id", account.ID, "creator", RoleUpdateInput{Role: RoleUser, Description: &description})
+	if problem != nil {
+		t.Fatalf("UpdateRole() problem = %#v", problem)
+	}
+	if updated.DefaultWorkspace == nil || updated.DefaultWorkspace.Status != defaultWorkspaceBootstrap.MembershipPending {
+		t.Fatalf("role-update default workspace = %#v, want pending", updated.DefaultWorkspace)
+	}
+
+	revoked, _, problem := svc.Revoke(t.Context(), "gateway-id", account.ID, "creator")
+	if problem != nil {
+		t.Fatalf("Revoke() problem = %#v", problem)
+	}
+	if revoked.DefaultWorkspace != nil {
+		t.Fatalf("revoke default workspace = %#v, want none", revoked.DefaultWorkspace)
+	}
+}

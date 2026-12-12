@@ -460,12 +460,8 @@ describe("ServiceAccountsPage", () => {
     renderPage();
 
     expect(await screen.findByText("pending-bot")).toBeTruthy();
-    expect(
-      screen.getByText("Adding to the default workspace..."),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("Not added to the default workspace"),
-    ).toBeTruthy();
+    expect(screen.getByText("Adding to the default workspace...")).toBeTruthy();
+    expect(screen.getByText("Not added to the default workspace")).toBeTruthy();
     expect(
       screen.getByText(
         "OpenShell is not reachable. HyperShell retries automatically.",

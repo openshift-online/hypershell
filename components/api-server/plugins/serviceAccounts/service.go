@@ -426,7 +426,17 @@ func (s *service) List(ctx context.Context, gatewayID, userID string, options Li
 	return accounts, total, access, visibility, nil
 }
 
+// Revoke revokes an account and answers with its representation, which
+// carries default_workspace like every other representation (GTW-BOOT-04).
 func (s *service) Revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {
+	account, complete, problem := s.revoke(ctx, gatewayID, id, userID)
+	if problem == nil {
+		s.attachMutatedDefaultWorkspace(ctx, account)
+	}
+	return account, complete, problem
+}
+
+func (s *service) revoke(ctx context.Context, gatewayID, id, userID string) (*OpenShellGatewayServiceAccount, bool, *APIError) {
 	if _, problem := s.visibleAccount(ctx, gatewayID, id, userID); problem != nil {
 		return nil, false, problem
 	}
@@ -505,8 +515,17 @@ func (s *service) Revoke(ctx context.Context, gatewayID, id, userID string) (*Op
 // desired state is persisted before the Keycloak call so a crash between the
 // two is converged by the ordinary drift sweep. The returned bool reports
 // synchronous convergence: true yields a 200, false a 202 with the account in
-// a state the background reconciler will settle.
+// a state the background reconciler will settle. The returned account carries
+// default_workspace like every other representation (GTW-BOOT-04).
 func (s *service) UpdateRole(ctx context.Context, gatewayID, id, userID string, input RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError) {
+	account, complete, problem := s.updateRole(ctx, gatewayID, id, userID, input)
+	if problem == nil {
+		s.attachMutatedDefaultWorkspace(ctx, account)
+	}
+	return account, complete, problem
+}
+
+func (s *service) updateRole(ctx context.Context, gatewayID, id, userID string, input RoleUpdateInput) (*OpenShellGatewayServiceAccount, bool, *APIError) {
 	if _, problem := s.visibleAccount(ctx, gatewayID, id, userID); problem != nil {
 		return nil, false, problem
 	}

@@ -264,13 +264,29 @@ func (s *service) attachDefaultWorkspace(ctx context.Context, accounts ...*OpenS
 	return nil
 }
 
+// attachMutatedDefaultWorkspace sets the default_workspace state of an
+// account that a role update or a revocation returns. The change is already
+// stored, so a failed read of the state does not fail the request: the
+// account is returned without the state, and the failure is logged.
+func (s *service) attachMutatedDefaultWorkspace(ctx context.Context, account *OpenShellGatewayServiceAccount) {
+	if account == nil {
+		return
+	}
+	if err := s.attachDefaultWorkspace(ctx, account); err != nil {
+		slog.WarnContext(ctx, "Reading the default-workspace state of a changed service account failed",
+			"gateway_id", account.GatewayID, "service_account_id", account.ID, "error", err)
+	}
+}
+
 // reconcileDefaultWorkspaces runs one worker pass: it claims the due rows and
 // attempts each, at most WorkerBatch at a time, and returns how many rows it
 // claimed. Every attempt is idempotent: AddMember of an existing member
 // succeeds (GTW-BOOT-03).
 func (s *service) reconcileDefaultWorkspaces(ctx context.Context) (int, error) {
 	token := api.NewID()
-	claims, err := s.dao.claimDefaultWorkspaces(ctx, defaultWorkspaceBootstrap.WorkerBatch, defaultWorkspaceBootstrap.WorkerLease, token)
+	claimCtx, cancelClaim := context.WithTimeout(ctx, defaultWorkspaceBootstrap.WorkerWriteTimeout)
+	claims, err := s.dao.claimDefaultWorkspaces(claimCtx, defaultWorkspaceBootstrap.WorkerBatch, defaultWorkspaceBootstrap.WorkerLease, token)
+	cancelClaim()
 	if err != nil {
 		return 0, fmt.Errorf("claim service-account default-workspace memberships: %w", err)
 	}
@@ -306,19 +322,23 @@ func (s *service) reconcileDefaultWorkspace(ctx context.Context, claim defaultWo
 		ctx = context.WithValue(ctx, logger.OpIDKey, claim.CorrelationID)
 	}
 	outcome := s.attemptDefaultWorkspace(ctx, claim)
+	// The outcome is recorded with a fresh bound, so an attempt that
+	// used its whole timeout is still recorded.
+	writeCtx, cancel := context.WithTimeout(ctx, defaultWorkspaceBootstrap.WorkerWriteTimeout)
+	defer cancel()
 	var err error
 	switch {
 	case outcome.drop:
-		err = s.dao.dropDefaultWorkspace(ctx, claim.ID, token)
+		err = s.dao.dropDefaultWorkspace(writeCtx, claim.ID, token)
 	case outcome.ready:
-		err = s.dao.finishDefaultWorkspace(ctx, claim.ID, token, outcome)
+		err = s.dao.finishDefaultWorkspace(writeCtx, claim.ID, token, outcome)
 		if err == nil {
 			slog.InfoContext(ctx, "Service account added to the default workspace",
 				"gateway_id", claim.GatewayID, "service_account_id", claim.ServiceAccountID, "attempt", claim.Attempts+1)
 		}
 	default:
 		outcome.retryAfter = defaultWorkspaceBootstrap.RetryAfter(claim.Attempts + 1)
-		err = s.dao.finishDefaultWorkspace(ctx, claim.ID, token, outcome)
+		err = s.dao.finishDefaultWorkspace(writeCtx, claim.ID, token, outcome)
 		if err == nil {
 			slog.WarnContext(ctx, "Service account not added to the default workspace; will retry",
 				"gateway_id", claim.GatewayID, "service_account_id", claim.ServiceAccountID, "attempt", claim.Attempts+1,

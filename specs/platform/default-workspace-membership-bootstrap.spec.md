@@ -166,7 +166,7 @@ The creation request SHALL NOT call `AddMember`. It SHALL commit the ready accou
 
 A default-workspace membership worker of the API server SHALL make the `AddMember` call after the account commits. It SHALL follow the grant worker of `gateway-access-management.spec.md`, GTW-ACC-19, in timing, claiming, leases, and backoff: it looks for due memberships every 2 seconds, claims at most 10 at a time so that two replicas never work on the same membership, ends each attempt after 30 seconds, and waits 2 seconds after the first failed attempt, doubling up to 5 minutes. A successful call, or OpenShell reporting that the subject is already a member, SHALL move the state to `ready`. Any other outcome SHALL move the state to `failed` with a stable `reason` and a human-readable `message` (GTW-BOOT-10), and the worker SHALL retry. The worker SHALL stop tracking the membership, without a further call, when the account is deleted, revoked, or expired, when its role is no longer `openshell-user`, or when its gateway is deleted. Deleting an account SHALL remove its membership record.
 
-The service-account representation (create response, get response, and list item) SHALL carry the state as `default_workspace`, with the same shape as on a gateway-access row: `status` (`pending`, `ready`, or `failed`), and `reason` and `message` when `status` is `failed`. `default_workspace` SHALL be absent for an `openshell-admin` account, for an account created with `skip_default_workspace_bootstrap`, for an account on a gateway without a completed `DefaultWorkspaceBootstrapReady` condition, and for an account that is revoked, expired, or being deleted. The list SHALL read the states of a page in one query.
+The service-account representation (create response, get response, list item, role-update response, and revoke response) SHALL carry the state as `default_workspace`, with the same shape as on a gateway-access row: `status` (`pending`, `ready`, or `failed`), and `reason` and `message` when `status` is `failed`. `default_workspace` SHALL be absent for an `openshell-admin` account, for an account created with `skip_default_workspace_bootstrap`, for an account on a gateway without a completed `DefaultWorkspaceBootstrapReady` condition, for an account that is revoked or being revoked, expired, being deleted, or in the `error` state, and for an account that has no membership record. The list SHALL read the states of a page in one query. A role-update or revoke response that cannot read the state after its change commits SHALL answer without `default_workspace` and log the failure rather than fail the committed change.
 
 #### Scenario: GTW-BOOT-04.01 -- openshell-user service account is added to default
 
@@ -220,6 +220,14 @@ The service-account representation (create response, get response, and list item
 - WHEN the worker attempts the membership of an `openshell-user` service account
 - THEN the account SHALL show `default_workspace` `status` `failed` with `reason` `default_workspace_bootstrap_unavailable`
 - AND the account SHALL stay `ready`
+
+#### Scenario: GTW-BOOT-04.08 -- Role-update and revoke responses carry the state
+
+- GIVEN an `openshell-user` service account has `default_workspace` `status` `pending`
+- WHEN a caller changes only its description through the role-update API
+- THEN the role-update response SHALL carry `default_workspace` `status` `pending`
+- AND WHEN the caller revokes the account
+- THEN the revoke response SHALL carry no `default_workspace`
 
 ### Requirement: GTW-BOOT-05 -- One-Shot Semantics
 

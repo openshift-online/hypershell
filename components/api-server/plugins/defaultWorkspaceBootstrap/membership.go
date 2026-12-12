@@ -37,6 +37,11 @@ const (
 	// on twice at once; a worker that stops mid-attempt leaves the row due
 	// again after the lease.
 	WorkerLease = 2 * time.Minute
+	// WorkerWriteTimeout bounds each claim and each result write of a
+	// worker, so a hung database connection cannot stop the worker on its
+	// replica. A write that times out leaves the row claimed, and it is due
+	// again after the lease.
+	WorkerWriteTimeout = 10 * time.Second
 	// FirstRetry and MaxRetry bound the exponential backoff between failed
 	// attempts.
 	FirstRetry = 2 * time.Second
