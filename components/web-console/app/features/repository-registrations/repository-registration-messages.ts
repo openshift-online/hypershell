@@ -1,0 +1,893 @@
+import { defineMessages } from "react-intl";
+
+/**
+ * Copy of the repository registrations area (WEB-REPO-10). The file content,
+ * the entry, the commit message, and the links are data of PLAT-DATA-45 and
+ * are never localized.
+ */
+export const repositoryRegistrationMessages = defineMessages({
+  navEntry: {
+    id: "app.repositories.nav.entry",
+    defaultMessage: "Repositories",
+    description: "Primary navigation entry for repository registrations.",
+  },
+  pageTitle: {
+    id: "app.repositories.page.title",
+    defaultMessage: "Repositories",
+    description:
+      "Browser title and heading of the repository registrations collection page.",
+  },
+  pageDescription: {
+    id: "app.repositories.page.description",
+    defaultMessage:
+      "See repository registrations and guide each one to Verified.",
+    description:
+      "Browser metadata description of the repository registrations collection page.",
+  },
+  detailPageTitle: {
+    id: "app.repositories.page.detailTitle",
+    defaultMessage: "Repository registration",
+    description: "Browser title of the repository registration detail page.",
+  },
+  detailPageDescription: {
+    id: "app.repositories.page.detailDescription",
+    defaultMessage:
+      "See the verification state of a repository registration and what to do next.",
+    description:
+      "Browser metadata description of the repository registration detail page.",
+  },
+  breadcrumbLoading: {
+    id: "app.repositories.breadcrumb.loading",
+    defaultMessage: "Loading registration",
+    description: "Last breadcrumb item while the registration loads.",
+  },
+  breadcrumbNotFound: {
+    id: "app.repositories.breadcrumb.notFound",
+    defaultMessage: "Registration not found",
+    description: "Last breadcrumb item when the registration does not exist.",
+  },
+  breadcrumbUnavailable: {
+    id: "app.repositories.breadcrumb.unavailable",
+    defaultMessage: "Registration",
+    description:
+      "Last breadcrumb item when the registration could not be loaded.",
+  },
+  accessCheckingSession: {
+    id: "app.repositories.access.checkingSession",
+    defaultMessage: "Checking your access",
+    description: "Accessible name of the spinner while the session loads.",
+  },
+  accessDeniedTitle: {
+    id: "app.repositories.access.deniedTitle",
+    defaultMessage: "You do not have access to repository registrations",
+    description:
+      "Title of the access-denied state of the repository registrations area.",
+  },
+  accessDeniedBody: {
+    id: "app.repositories.access.deniedBody",
+    defaultMessage:
+      "Gateway creators and platform admins can see repository registrations. Ask a platform admin for access.",
+    description:
+      "Body of the access-denied state of the repository registrations area.",
+  },
+  accessDeniedGatewaysLink: {
+    id: "app.repositories.access.deniedGatewaysLink",
+    defaultMessage: "Go to gateways",
+    description: "Link from the access-denied state to the gateway list.",
+  },
+  intro: {
+    id: "app.repositories.list.intro",
+    defaultMessage:
+      "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply.",
+    description: "Intro text of the repository registrations collection page.",
+  },
+  refresh: {
+    id: "app.repositories.list.refresh",
+    defaultMessage: "Refresh repository registrations",
+    description: "Accessible name of the collection refresh control.",
+  },
+  tableLabel: {
+    id: "app.repositories.list.tableLabel",
+    defaultMessage: "Repository registrations",
+    description: "Accessible name of the registrations table.",
+  },
+  columnName: {
+    id: "app.repositories.list.column.name",
+    defaultMessage: "Name",
+    description: "Registrations table column header.",
+  },
+  columnRepository: {
+    id: "app.repositories.list.column.repository",
+    defaultMessage: "Repository",
+    description: "Registrations table column header.",
+  },
+  columnState: {
+    id: "app.repositories.list.column.state",
+    defaultMessage: "State",
+    description: "Registrations table column header.",
+  },
+  columnReason: {
+    id: "app.repositories.list.column.reason",
+    defaultMessage: "Reason",
+    description: "Registrations table column header.",
+  },
+  columnRegistrant: {
+    id: "app.repositories.list.column.registrant",
+    defaultMessage: "Registrant",
+    description: "Registrations table column header.",
+  },
+  columnCreated: {
+    id: "app.repositories.list.column.created",
+    defaultMessage: "Created",
+    description: "Registrations table column header.",
+  },
+  columnActions: {
+    id: "app.repositories.list.column.actions",
+    defaultMessage: "Actions",
+    description: "Accessible name of the table actions column.",
+  },
+  searchLabel: {
+    id: "app.repositories.list.searchLabel",
+    defaultMessage: "Search by name or URL",
+    description:
+      "Accessible name and placeholder of the registrations search input.",
+  },
+  stateFilterLabel: {
+    id: "app.repositories.list.stateFilterLabel",
+    defaultMessage: "Filter by state",
+    description: "Accessible name of the state filter.",
+  },
+  stateFilterAll: {
+    id: "app.repositories.list.stateFilterAll",
+    defaultMessage: "All states",
+    description: "State filter option that shows every state.",
+  },
+  chipState: {
+    id: "app.repositories.list.chipState",
+    defaultMessage: "State",
+    description: "Category name of the state filter chip.",
+  },
+  activeFilters: {
+    id: "app.repositories.list.activeFilters",
+    defaultMessage: "Active filters",
+    description: "Accessible name of the active filter chips group.",
+  },
+  removeFilter: {
+    id: "app.repositories.list.removeFilter",
+    defaultMessage: "Remove filter {value}",
+    description: "Accessible name of the control that removes one filter chip.",
+  },
+  clearAllFilters: {
+    id: "app.repositories.list.clearAllFilters",
+    defaultMessage: "Clear all filters",
+    description: "Action that clears the search and every filter.",
+  },
+  resultsCountContext: {
+    id: "app.repositories.list.resultsCountContext",
+    defaultMessage: "registrations",
+    description: "Context word of the pagination results count.",
+  },
+  loading: {
+    id: "app.repositories.list.loading",
+    defaultMessage: "Loading repository registrations",
+    description: "Title and spinner name while the list loads.",
+  },
+  emptyTitle: {
+    id: "app.repositories.list.emptyTitle",
+    defaultMessage: "No repository is registered",
+    description: "Title of the empty collection state.",
+  },
+  emptyBody: {
+    id: "app.repositories.list.emptyBody",
+    defaultMessage:
+      "A registration is created with hsctl apply and a Repository manifest.",
+    description: "Body of the empty collection state.",
+  },
+  noResultsTitle: {
+    id: "app.repositories.list.noResultsTitle",
+    defaultMessage: "No registration matches",
+    description: "Title of the filtered empty state.",
+  },
+  noResultsBody: {
+    id: "app.repositories.list.noResultsBody",
+    defaultMessage:
+      "Change the search or the state filter, or clear all filters.",
+    description: "Body of the filtered empty state.",
+  },
+  loadErrorTitle: {
+    id: "app.repositories.list.loadErrorTitle",
+    defaultMessage: "The registrations could not be loaded",
+    description: "Title of the collection load error alert.",
+  },
+  loadErrorBody: {
+    id: "app.repositories.list.loadErrorBody",
+    defaultMessage:
+      "Try again. If the problem continues, ask a platform admin.",
+    description: "Body of the collection load error alert.",
+  },
+  retry: {
+    id: "app.repositories.retry",
+    defaultMessage: "Try again",
+    description: "Retry action of a load error.",
+  },
+  unknownValue: {
+    id: "app.repositories.value.unknown",
+    defaultMessage: "Unknown",
+    description: "Shown for a value that is not known.",
+  },
+  noneValue: {
+    id: "app.repositories.value.none",
+    defaultMessage: "None",
+    description: "Shown for an empty value.",
+  },
+  neverValue: {
+    id: "app.repositories.value.never",
+    defaultMessage: "Never",
+    description: "Shown when a registration never verified.",
+  },
+  registrantNone: {
+    id: "app.repositories.value.registrantNone",
+    defaultMessage: "None (created before verification)",
+    description: "Shown when a registration has no registrant.",
+  },
+  stateUnknown: {
+    id: "app.repositories.state.unknown",
+    defaultMessage: "Unknown",
+    description: "Fallback label of an unknown verification state.",
+  },
+  statePending: {
+    id: "app.repositories.state.pending",
+    defaultMessage: "Pending",
+    description: "Verification state label.",
+  },
+  stateVerified: {
+    id: "app.repositories.state.verified",
+    defaultMessage: "Verified",
+    description: "Verification state label.",
+  },
+  stateUnverified: {
+    id: "app.repositories.state.unverified",
+    defaultMessage: "Unverified",
+    description: "Verification state label.",
+  },
+  stateSuperseded: {
+    id: "app.repositories.state.superseded",
+    defaultMessage: "Superseded",
+    description: "Verification state label.",
+  },
+  stateExpired: {
+    id: "app.repositories.state.expired",
+    defaultMessage: "Expired",
+    description: "Verification state label.",
+  },
+  reasonAwaitingProofLabel: {
+    id: "app.repositories.reason.awaitingProof.label",
+    defaultMessage: "Awaiting proof",
+    description: "Short label of the verification reason AwaitingProof.",
+  },
+  reasonAwaitingProofExplanation: {
+    id: "app.repositories.reason.awaitingProof.explanation",
+    defaultMessage:
+      "HyperShell has not found the registration file on the default branch yet.",
+    description:
+      "One-sentence explanation of the verification reason AwaitingProof.",
+  },
+  reasonRegistrationFileMissingLabel: {
+    id: "app.repositories.reason.registrationFileMissing.label",
+    defaultMessage: "File missing",
+    description:
+      "Short label of the verification reason RegistrationFileMissing.",
+  },
+  reasonRegistrationFileMissingExplanation: {
+    id: "app.repositories.reason.registrationFileMissing.explanation",
+    defaultMessage:
+      "The default branch has no .hypershell/registration.yaml file.",
+    description:
+      "One-sentence explanation of the verification reason RegistrationFileMissing.",
+  },
+  reasonInvalidRegistrationFileLabel: {
+    id: "app.repositories.reason.invalidRegistrationFile.label",
+    defaultMessage: "Invalid file",
+    description:
+      "Short label of the verification reason InvalidRegistrationFile.",
+  },
+  reasonInvalidRegistrationFileExplanation: {
+    id: "app.repositories.reason.invalidRegistrationFile.explanation",
+    defaultMessage:
+      "The registration file on the default branch is not a valid registration file.",
+    description:
+      "One-sentence explanation of the verification reason InvalidRegistrationFile.",
+  },
+  reasonRegistrationEntryMismatchLabel: {
+    id: "app.repositories.reason.registrationEntryMismatch.label",
+    defaultMessage: "Entry mismatch",
+    description:
+      "Short label of the verification reason RegistrationEntryMismatch.",
+  },
+  reasonRegistrationEntryMismatchExplanation: {
+    id: "app.repositories.reason.registrationEntryMismatch.explanation",
+    defaultMessage:
+      "The registration file has no entry that matches this instance, repository ID, and challenge.",
+    description:
+      "One-sentence explanation of the verification reason RegistrationEntryMismatch.",
+  },
+  reasonNoValidOwnerLabel: {
+    id: "app.repositories.reason.noValidOwner.label",
+    defaultMessage: "No valid owner",
+    description: "Short label of the verification reason NoValidOwner.",
+  },
+  reasonNoValidOwnerExplanation: {
+    id: "app.repositories.reason.noValidOwner.explanation",
+    defaultMessage:
+      "None of the owners that the registration file lists can own this registration.",
+    description:
+      "One-sentence explanation of the verification reason NoValidOwner.",
+  },
+  reasonVerifiedLabel: {
+    id: "app.repositories.reason.verified.label",
+    defaultMessage: "Verified",
+    description: "Short label of the verification reason Verified.",
+  },
+  reasonVerifiedExplanation: {
+    id: "app.repositories.reason.verified.explanation",
+    defaultMessage: "The repository verified this registration.",
+    description:
+      "One-sentence explanation of the verification reason Verified.",
+  },
+  reasonRepositoryHostNotSupportedLabel: {
+    id: "app.repositories.reason.repositoryHostNotSupported.label",
+    defaultMessage: "Host not supported",
+    description:
+      "Short label of the verification reason RepositoryHostNotSupported.",
+  },
+  reasonRepositoryHostNotSupportedExplanation: {
+    id: "app.repositories.reason.repositoryHostNotSupported.explanation",
+    defaultMessage: "Only repositories on github.com can verify.",
+    description:
+      "One-sentence explanation of the verification reason RepositoryHostNotSupported.",
+  },
+  reasonRepositoryNotPublicLabel: {
+    id: "app.repositories.reason.repositoryNotPublic.label",
+    defaultMessage: "Not public",
+    description: "Short label of the verification reason RepositoryNotPublic.",
+  },
+  reasonRepositoryNotPublicExplanation: {
+    id: "app.repositories.reason.repositoryNotPublic.explanation",
+    defaultMessage:
+      "The repository is not public or cannot be read anonymously.",
+    description:
+      "One-sentence explanation of the verification reason RepositoryNotPublic.",
+  },
+  reasonRepositoryNotFoundLabel: {
+    id: "app.repositories.reason.repositoryNotFound.label",
+    defaultMessage: "Not found",
+    description: "Short label of the verification reason RepositoryNotFound.",
+  },
+  reasonRepositoryNotFoundExplanation: {
+    id: "app.repositories.reason.repositoryNotFound.explanation",
+    defaultMessage:
+      "The forge does not find the repository by its recorded ID.",
+    description:
+      "One-sentence explanation of the verification reason RepositoryNotFound.",
+  },
+  reasonRepositoryUrlNotCanonicalLabel: {
+    id: "app.repositories.reason.repositoryUrlNotCanonical.label",
+    defaultMessage: "URL changed",
+    description:
+      "Short label of the verification reason RepositoryUrlNotCanonical.",
+  },
+  reasonRepositoryUrlNotCanonicalExplanation: {
+    id: "app.repositories.reason.repositoryUrlNotCanonical.explanation",
+    defaultMessage:
+      "The repository was renamed or moved, so its URL is no longer current.",
+    description:
+      "One-sentence explanation of the verification reason RepositoryUrlNotCanonical.",
+  },
+  reasonRepositoryOwnerChangedLabel: {
+    id: "app.repositories.reason.repositoryOwnerChanged.label",
+    defaultMessage: "Owner changed",
+    description:
+      "Short label of the verification reason RepositoryOwnerChanged.",
+  },
+  reasonRepositoryOwnerChangedExplanation: {
+    id: "app.repositories.reason.repositoryOwnerChanged.explanation",
+    defaultMessage: "The repository moved to another owner.",
+    description:
+      "One-sentence explanation of the verification reason RepositoryOwnerChanged.",
+  },
+  reasonRepositoryAlreadyVerifiedLabel: {
+    id: "app.repositories.reason.repositoryAlreadyVerified.label",
+    defaultMessage: "Already verified",
+    description:
+      "Short label of the verification reason RepositoryAlreadyVerified.",
+  },
+  reasonRepositoryAlreadyVerifiedExplanation: {
+    id: "app.repositories.reason.repositoryAlreadyVerified.explanation",
+    defaultMessage: "Another registration of this repository is Verified.",
+    description:
+      "One-sentence explanation of the verification reason RepositoryAlreadyVerified.",
+  },
+  reasonPendingExpiredLabel: {
+    id: "app.repositories.reason.pendingExpired.label",
+    defaultMessage: "Expired",
+    description: "Short label of the verification reason PendingExpired.",
+  },
+  reasonPendingExpiredExplanation: {
+    id: "app.repositories.reason.pendingExpired.explanation",
+    defaultMessage: "The registration stayed Pending for 14 days.",
+    description:
+      "One-sentence explanation of the verification reason PendingExpired.",
+  },
+  reasonUnknownExplanation: {
+    id: "app.repositories.reason.unknown.explanation",
+    defaultMessage: "The console does not know this reason.",
+    description:
+      "Explanation of a verification reason that the console does not know.",
+  },
+  reasonNoneLabel: {
+    id: "app.repositories.reason.none.label",
+    defaultMessage: "Unknown",
+    description: "Shown when a registration has no verification reason.",
+  },
+  detailRefresh: {
+    id: "app.repositories.detail.refresh",
+    defaultMessage: "Refresh registration {name}",
+    description: "Accessible name of the detail refresh control.",
+  },
+  detailLoading: {
+    id: "app.repositories.detail.loading",
+    defaultMessage: "Loading registration",
+    description: "Spinner name while the registration loads.",
+  },
+  notFoundTitle: {
+    id: "app.repositories.detail.notFoundTitle",
+    defaultMessage: "Registration not found",
+    description: "Title of the not-found state.",
+  },
+  notFoundBody: {
+    id: "app.repositories.detail.notFoundBody",
+    defaultMessage: "The registration does not exist or was deleted.",
+    description: "Body of the not-found state.",
+  },
+  notFoundLink: {
+    id: "app.repositories.detail.notFoundLink",
+    defaultMessage: "Go to repositories",
+    description: "Link from the not-found state to the collection page.",
+  },
+  detailLoadErrorTitle: {
+    id: "app.repositories.detail.loadErrorTitle",
+    defaultMessage: "The registration could not be loaded",
+    description: "Title of the detail load error alert.",
+  },
+  detailsTitle: {
+    id: "app.repositories.detail.detailsTitle",
+    defaultMessage: "Details",
+    description: "Heading of the Details section.",
+  },
+  verificationTitle: {
+    id: "app.repositories.detail.verificationTitle",
+    defaultMessage: "Verification",
+    description: "Heading of the Verification section.",
+  },
+  fieldRepositoryUrl: {
+    id: "app.repositories.detail.field.repositoryUrl",
+    defaultMessage: "Repository URL",
+    description: "Details item label.",
+  },
+  fieldForgeRepository: {
+    id: "app.repositories.detail.field.forgeRepository",
+    defaultMessage: "Forge repository",
+    description: "Details item label.",
+  },
+  forgeRepositoryUnread: {
+    id: "app.repositories.detail.field.forgeRepositoryUnread",
+    defaultMessage: "Unknown. HyperShell has not read the repository yet.",
+    description: "Shown when the forge identity is not known.",
+  },
+  fieldDefaultBranch: {
+    id: "app.repositories.detail.field.defaultBranch",
+    defaultMessage: "Default branch",
+    description: "Details item label.",
+  },
+  fieldProvider: {
+    id: "app.repositories.detail.field.provider",
+    defaultMessage: "Provider",
+    description: "Details item label.",
+  },
+  fieldRegistrant: {
+    id: "app.repositories.detail.field.registrant",
+    defaultMessage: "Registrant",
+    description: "Details item label.",
+  },
+  fieldOwners: {
+    id: "app.repositories.detail.field.owners",
+    defaultMessage: "Owners",
+    description: "Details item label.",
+  },
+  ownersFromFile: {
+    id: "app.repositories.detail.field.ownersFromFile",
+    defaultMessage:
+      "The owners come from the registration file once it verifies.",
+    description: "Shown when a registration has no owners.",
+  },
+  fieldCreated: {
+    id: "app.repositories.detail.field.created",
+    defaultMessage: "Created",
+    description: "Details item label.",
+  },
+  fieldVerified: {
+    id: "app.repositories.detail.field.verified",
+    defaultMessage: "Verified",
+    description: "Details item label.",
+  },
+  fieldVerifiedCommit: {
+    id: "app.repositories.detail.field.verifiedCommit",
+    defaultMessage: "Verified commit",
+    description: "Details item label.",
+  },
+  verifiedCommitDescription: {
+    id: "app.repositories.detail.field.verifiedCommitDescription",
+    defaultMessage: "Full commit {sha}",
+    description: "Accessible description of the shortened verified commit.",
+  },
+  fieldImport: {
+    id: "app.repositories.detail.field.import",
+    defaultMessage: "Import",
+    description: "Details item label.",
+  },
+  importVerifiedCommit: {
+    id: "app.repositories.detail.import.verifiedCommit",
+    defaultMessage: "Imports from the verified commit",
+    description: "Import value for import_source verified_commit.",
+  },
+  importLegacy: {
+    id: "app.repositories.detail.import.legacy",
+    defaultMessage: "Imports as before verification",
+    description: "Import value for import_source legacy.",
+  },
+  importNone: {
+    id: "app.repositories.detail.import.none",
+    defaultMessage: "Imports nothing",
+    description: "Import value for import_source none.",
+  },
+  importBlocked: {
+    id: "app.repositories.detail.import.blocked",
+    defaultMessage: "Does not import",
+    description: "Import value when import_allowed is false.",
+  },
+  fieldExpires: {
+    id: "app.repositories.detail.field.expires",
+    defaultMessage: "Expires",
+    description: "Details item label.",
+  },
+  fieldLastRequest: {
+    id: "app.repositories.detail.field.lastRequest",
+    defaultMessage: "Last verification request",
+    description: "Details item label.",
+  },
+  externalLinkName: {
+    id: "app.repositories.detail.externalLink",
+    defaultMessage: "{label} (opens in a new tab)",
+    description: "Accessible name of a link that opens in a new tab.",
+  },
+  repositoryLinkName: {
+    id: "app.repositories.detail.repositoryLink",
+    defaultMessage: "Repository {name} (opens in a new tab)",
+    description: "Accessible name of the repository URL link.",
+  },
+  observeTitle: {
+    id: "app.repositories.alert.observeTitle",
+    defaultMessage: "Verification is not enforced on this instance.",
+    description: "Title of the observe mode alert.",
+  },
+  observeBody: {
+    id: "app.repositories.alert.observeBody",
+    defaultMessage: "In the mode enforce, HyperShell would block:",
+    description: "Lead-in of the list of what enforce would block.",
+  },
+  observeNothing: {
+    id: "app.repositories.alert.observeNothing",
+    defaultMessage:
+      "In the mode enforce, this registration would block nothing.",
+    description: "Observe alert body when enforce_would_block is empty.",
+  },
+  blockRepositoryNotVerified: {
+    id: "app.repositories.alert.block.repositoryNotVerified",
+    defaultMessage:
+      "the import of this registration and the CI trusts that use it, because it is not Verified",
+    description: "Meaning of enforce_would_block repository_not_verified.",
+  },
+  blockRepositoryHostNotSupported: {
+    id: "app.repositories.alert.block.repositoryHostNotSupported",
+    defaultMessage:
+      "this registration, because HyperShell does not support the host of its URL",
+    description:
+      "Meaning of enforce_would_block repository_host_not_supported.",
+  },
+  blockRepositoryNotPublic: {
+    id: "app.repositories.alert.block.repositoryNotPublic",
+    defaultMessage:
+      "this registration, because the repository is not public or does not exist",
+    description: "Meaning of enforce_would_block repository_not_public.",
+  },
+  blockRepositoryUrlNotCanonical: {
+    id: "app.repositories.alert.block.repositoryUrlNotCanonical",
+    defaultMessage:
+      "this registration, because its URL is not the current URL of the repository",
+    description: "Meaning of enforce_would_block repository_url_not_canonical.",
+  },
+  blockRepositoryPendingLimit: {
+    id: "app.repositories.alert.block.repositoryPendingLimit",
+    defaultMessage:
+      "the creation of this registration, because its registrant already has 10 Pending registrations",
+    description: "Meaning of enforce_would_block repository_pending_limit.",
+  },
+  enforceTitle: {
+    id: "app.repositories.alert.enforceTitle",
+    defaultMessage: "This registration is not Verified",
+    description: "Title of the enforce mode alert.",
+  },
+  enforceBody: {
+    id: "app.repositories.alert.enforceBody",
+    defaultMessage:
+      "It imports nothing except during its grace import, and the CI token broker refuses its CI trusts and imported accounts.",
+    description: "Body of the enforce mode alert.",
+  },
+  enforceExpires: {
+    id: "app.repositories.alert.enforceExpires",
+    defaultMessage: "A Pending registration expires at {time}.",
+    description: "Expiry sentence of the enforce mode alert.",
+  },
+  closedSupersededTitle: {
+    id: "app.repositories.alert.closedSupersededTitle",
+    defaultMessage: "This registration was superseded",
+    description: "Title of the Superseded alert.",
+  },
+  closedSupersededBody: {
+    id: "app.repositories.alert.closedSupersededBody",
+    defaultMessage:
+      "Another registration of this repository verified first. This registration can no longer verify.",
+    description: "Body of the Superseded alert.",
+  },
+  closedExpiredTitle: {
+    id: "app.repositories.alert.closedExpiredTitle",
+    defaultMessage: "This registration expired",
+    description: "Title of the Expired alert.",
+  },
+  closedExpiredBody: {
+    id: "app.repositories.alert.closedExpiredBody",
+    defaultMessage:
+      "It stayed Pending for 14 days. A new registration starts again.",
+    description: "Body of the Expired alert.",
+  },
+  stepAddFile: {
+    id: "app.repositories.guidance.stepAddFile",
+    defaultMessage: "Copy the file content.",
+    description: "Step 1 of the add-the-file guidance.",
+  },
+  stepOpenNewFile: {
+    id: "app.repositories.guidance.stepOpenNewFile",
+    defaultMessage:
+      "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
+    description: "Step 2 of the add-the-file guidance.",
+  },
+  stepVerify: {
+    id: "app.repositories.guidance.stepVerify",
+    defaultMessage: "Request a verification.",
+    description: "Step 3 of the add-the-file guidance.",
+  },
+  openNewFile: {
+    id: "app.repositories.guidance.openNewFile",
+    defaultMessage: "Create the file on GitHub",
+    description: "Link button that opens the new-file page.",
+  },
+  openEditFile: {
+    id: "app.repositories.guidance.openEditFile",
+    defaultMessage: "Edit the file on GitHub",
+    description: "Link button that opens the edit page.",
+  },
+  forkNote: {
+    id: "app.repositories.guidance.forkNote",
+    defaultMessage:
+      "If you cannot push to the repository, GitHub proposes the change as a pull request from your fork. It verifies the registration only when it is merged.",
+    description: "Note about the new-file link for a user without push access.",
+  },
+  ownersNote: {
+    id: "app.repositories.guidance.ownersNote",
+    defaultMessage:
+      "The users that the entry lists become the owners of this registration. Before you commit it, you can change the list to 1 to 20 HyperShell usernames.",
+    description: "Owners note of the registration guidance.",
+  },
+  existingFileToggle: {
+    id: "app.repositories.guidance.existingFileToggle",
+    defaultMessage: "The repository already has a registration file",
+    description: "Toggle of the expandable section for an existing file.",
+  },
+  editText: {
+    id: "app.repositories.guidance.editText",
+    defaultMessage:
+      "Put the entry into spec.registrations. Entries for other HyperShell instances stay, and an earlier entry for this instance is replaced.",
+    description: "How to edit an existing registration file.",
+  },
+  invalidFileText: {
+    id: "app.repositories.guidance.invalidFileText",
+    defaultMessage: "The whole file must be a valid registration file.",
+    description: "Extra edit text for InvalidRegistrationFile.",
+  },
+  noValidOwnerText: {
+    id: "app.repositories.guidance.noValidOwnerText",
+    defaultMessage:
+      "None of the listed owners can own this registration. The list needs HyperShell usernames of people.",
+    description: "Extra edit text for NoValidOwner.",
+  },
+  validFileToggle: {
+    id: "app.repositories.guidance.validFileToggle",
+    defaultMessage: "Example of a valid file",
+    description: "Toggle of the expandable section with a valid file.",
+  },
+  copyFileContent: {
+    id: "app.repositories.guidance.copyFileContent",
+    defaultMessage: "Copy the file content",
+    description: "Accessible name of the file content copy action.",
+  },
+  copyEntry: {
+    id: "app.repositories.guidance.copyEntry",
+    defaultMessage: "Copy the entry",
+    description: "Accessible name of the entry copy action.",
+  },
+  hiddenText: {
+    id: "app.repositories.guidance.hiddenText",
+    defaultMessage:
+      "Only the registrant and the owners see the file content of this registration.",
+    description: "Guidance text of the Hidden kind.",
+  },
+  notReadYetText: {
+    id: "app.repositories.guidance.notReadYetText",
+    defaultMessage:
+      "HyperShell has not read the repository yet, so the file content cannot be complete. Request a verification to read the repository.",
+    description: "Guidance text of the Not read yet kind.",
+  },
+  disabledText: {
+    id: "app.repositories.guidance.disabledText",
+    defaultMessage: "Verification is disabled on this instance.",
+    description: "Guidance text of the Disabled kind.",
+  },
+  verifiedText: {
+    id: "app.repositories.guidance.verifiedText",
+    defaultMessage: "The repository verified this registration.",
+    description: "Guidance text of the Verified kind.",
+  },
+  verifiedOwners: {
+    id: "app.repositories.guidance.verifiedOwners",
+    defaultMessage: "Owners: {owners}",
+    description: "Owners of a Verified registration.",
+  },
+  verifiedCommit: {
+    id: "app.repositories.guidance.verifiedCommit",
+    defaultMessage: "Verified commit: {sha}",
+    description: "Verified commit of a Verified registration.",
+  },
+  nextStepRepositoryHostNotSupported: {
+    id: "app.repositories.guidance.nextStep.repositoryHostNotSupported",
+    defaultMessage: "Only repositories on github.com can verify.",
+    description:
+      "Next step of the Repository problem guidance for RepositoryHostNotSupported.",
+  },
+  nextStepRepositoryNotPublic: {
+    id: "app.repositories.guidance.nextStep.repositoryNotPublic",
+    defaultMessage:
+      "Only a public repository can verify. Make the repository public, then request a verification.",
+    description:
+      "Next step of the Repository problem guidance for RepositoryNotPublic.",
+  },
+  nextStepRepositoryNotFound: {
+    id: "app.repositories.guidance.nextStep.repositoryNotFound",
+    defaultMessage:
+      "The forge does not find the repository by its recorded ID. Delete this registration, and register the repository again.",
+    description:
+      "Next step of the Repository problem guidance for RepositoryNotFound.",
+  },
+  nextStepRepositoryUrlNotCanonical: {
+    id: "app.repositories.guidance.nextStep.repositoryUrlNotCanonical",
+    defaultMessage:
+      "The repository was renamed or moved. Register it with its current URL.",
+    description:
+      "Next step of the Repository problem guidance for RepositoryUrlNotCanonical.",
+  },
+  nextStepRepositoryOwnerChanged: {
+    id: "app.repositories.guidance.nextStep.repositoryOwnerChanged",
+    defaultMessage:
+      "The repository moved to another owner. The new owner registers it again.",
+    description:
+      "Next step of the Repository problem guidance for RepositoryOwnerChanged.",
+  },
+  nextStepRepositoryAlreadyVerified: {
+    id: "app.repositories.guidance.nextStep.repositoryAlreadyVerified",
+    defaultMessage:
+      "Another registration of the repository is Verified. This one cannot verify while that one exists.",
+    description:
+      "Next step of the Repository problem guidance for RepositoryAlreadyVerified.",
+  },
+  pullRequestOpen: {
+    id: "app.repositories.pullRequest.open",
+    defaultMessage:
+      "Pull request {number} is open and adds the registration file.",
+    description: "Inline status of an open pull request.",
+  },
+  pullRequestLink: {
+    id: "app.repositories.pullRequest.link",
+    defaultMessage: "Open pull request {number} (opens in a new tab)",
+    description: "Accessible name of the pull request link.",
+  },
+  pullRequestTitle: {
+    id: "app.repositories.pullRequest.title",
+    defaultMessage: "Title",
+    description: "Label of the pull request title.",
+  },
+  pullRequestAuthor: {
+    id: "app.repositories.pullRequest.author",
+    defaultMessage: "Author",
+    description: "Label of the pull request author.",
+  },
+  pullRequestMerge: {
+    id: "app.repositories.pullRequest.merge",
+    defaultMessage:
+      "Merging it into the default branch verifies the registration at the next check. The pull request alone does not.",
+    description: "What a pull request does.",
+  },
+  verifyNow: {
+    id: "app.repositories.verify.action",
+    defaultMessage: "Verify now",
+    description: "Verify now button.",
+  },
+  verifyHourNote: {
+    id: "app.repositories.verify.hourNote",
+    defaultMessage:
+      "Without a request, verification can take up to one hour after the file is committed.",
+    description: "Note next to Verify now.",
+  },
+  verifyAccepted: {
+    id: "app.repositories.verify.accepted",
+    defaultMessage:
+      "Verification requested. The result appears on this page within seconds.",
+    description: "Live message after an accepted verification request.",
+  },
+  verifyWait: {
+    id: "app.repositories.verify.wait",
+    defaultMessage:
+      "Next check possible in {seconds, plural, one {# second} other {# seconds}}",
+    description: "Countdown while Verify now is disabled.",
+  },
+  verifyWaitStarted: {
+    id: "app.repositories.verify.waitStarted",
+    defaultMessage:
+      "The next check is possible in {seconds, plural, one {# second} other {# seconds}}.",
+    description: "Live announcement when the wait starts.",
+  },
+  verifyAvailable: {
+    id: "app.repositories.verify.available",
+    defaultMessage: "You can request a verification again.",
+    description: "Live announcement when Verify now is available again.",
+  },
+  verifyClosed: {
+    id: "app.repositories.verify.closed",
+    defaultMessage: "This registration can no longer verify.",
+    description: "Message after a 409 response.",
+  },
+  verifyUnavailable: {
+    id: "app.repositories.verify.unavailable",
+    defaultMessage: "Verification is disabled on this instance.",
+    description: "Message after a 503 response.",
+  },
+  verifyDenied: {
+    id: "app.repositories.verify.denied",
+    defaultMessage:
+      "Only the registrant, an owner, or a platform admin can request a verification.",
+    description: "Message after a 403 response.",
+  },
+  verifyFailed: {
+    id: "app.repositories.verify.failed",
+    defaultMessage: "The verification request failed. Try again.",
+    description: "Message after another failure.",
+  },
+});

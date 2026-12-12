@@ -27,6 +27,9 @@ const { checkAccessMock, getPolicyMock, inPageCheckAccessMock } = vi.hoisted(
 const { getPlatformServiceAccountMock } = vi.hoisted(() => ({
   getPlatformServiceAccountMock: vi.fn(),
 }));
+const { getRepositoryRegistrationMock } = vi.hoisted(() => ({
+  getRepositoryRegistrationMock: vi.fn(),
+}));
 const navigateToGatewayLabel = "Navigate to gateway";
 const openPoliciesLabel = "Open policies";
 const policyListHeading = "Policy list";
@@ -42,6 +45,12 @@ vi.mock("../../composition/platform-policy-composition", () => ({
 vi.mock("../../composition/platform-service-account-composition", () => ({
   platformServiceAccountOperations: {
     getPlatformServiceAccount: getPlatformServiceAccountMock,
+  },
+}));
+
+vi.mock("../../composition/repository-registration-composition", () => ({
+  repositoryRegistrationOperations: {
+    getRepositoryRegistration: getRepositoryRegistrationMock,
   },
 }));
 
@@ -138,6 +147,10 @@ describe("ApplicationShell", () => {
       id: "account-1",
       name: "fleet-bot",
     });
+    getRepositoryRegistrationMock.mockResolvedValue({
+      id: "repository-1",
+      name: "app-registration",
+    });
   });
 
   // Verifies: WEB-PSA-01.01
@@ -165,11 +178,96 @@ describe("ApplicationShell", () => {
     expect(names.indexOf("Platform service accounts")).toBe(
       names.indexOf("OpenShell Gateways") + 1,
     );
-    expect(names.indexOf("Dashboard")).toBe(
+    expect(names.indexOf("Repositories")).toBe(
       names.indexOf("Platform service accounts") + 1,
     );
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(await within(breadcrumb).findByText("fleet-bot")).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-01.01
+  it("shows repositories to a gateway creator after platform service accounts", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["gateway:creator"],
+    });
+    renderShell("/repositories/repository-1");
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    const primaryNavigation = screen.getByRole("navigation", {
+      name: "Primary navigation",
+    });
+    const entry = await within(primaryNavigation).findByRole("link", {
+      name: "Repositories",
+    });
+    expect(entry.getAttribute("href")).toBe("/repositories");
+    expect(entry.className).toContain("pf-m-current");
+    const names = within(primaryNavigation)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(names.indexOf("Repositories")).toBe(
+      names.indexOf("Platform service accounts") + 1,
+    );
+    expect(names.indexOf("Dashboard")).toBe(names.indexOf("Repositories") + 1);
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumb = await within(breadcrumb).findByText("app-registration");
+    expect(crumb).toBeTruthy();
+    expect(getRepositoryRegistrationMock).toHaveBeenCalledWith(
+      "repository-1",
+      expect.anything(),
+    );
+  });
+
+  // Verifies: WEB-REPO-01
+  it("shows repositories to a platform admin", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["platform:admin"],
+    });
+    renderShell();
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    expect(
+      await screen.findByRole("link", { name: "Repositories" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-01
+  it("shows repositories in no-auth development mode", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: false,
+      authenticated: false,
+      roles: [],
+    });
+    renderShell();
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    expect(
+      await screen.findByRole("link", { name: "Repositories" }),
+    ).toBeTruthy();
+  });
+
+  // Verifies: WEB-REPO-01.02
+  it("hides repositories from a user with neither role", async () => {
+    const user = userEvent.setup();
+    getSessionMock.mockResolvedValue({
+      authEnabled: true,
+      authenticated: true,
+      roles: ["dashboard:viewer"],
+    });
+    renderShell("/repositories/repository-1");
+
+    await user.click(screen.getByRole("button", { name: "Toggle navigation" }));
+    await waitFor(() => {
+      expect(getSessionMock).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole("link", { name: "Repositories" })).toBeNull();
+    expect(getRepositoryRegistrationMock).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-PSA-02

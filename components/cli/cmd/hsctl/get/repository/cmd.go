@@ -3,13 +3,13 @@ package repository
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/dump"
+	"github.com/openshift-online/hypershell/components/cli/pkg/repoverify"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -17,9 +17,12 @@ var Cmd = &cobra.Command{
 	Use:     "repository ID",
 	Aliases: []string{"repositories"},
 	Short:   "Get a repository by ID",
-	Long:    "Get a repository by ID and display its details, including the read-only status",
-	Args:    cobra.ExactArgs(1),
-	RunE:    run,
+	Long: "Get a repository by ID and display its details, including the read-only status.\n\n" +
+		"Standard output is the JSON object of the repository. The registration guidance follows on\n" +
+		"standard error: the verification state, and how to commit the registration file and request\n" +
+		"a verification (hsctl verify repository).",
+	Args: cobra.ExactArgs(1),
+	RunE: run,
 }
 
 func run(cmd *cobra.Command, argv []string) error {
@@ -51,5 +54,13 @@ func run(cmd *cobra.Command, argv []string) error {
 		return fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
 	}
 
-	return dump.Pretty(os.Stdout, body)
+	if err := dump.Pretty(cmd.OutOrStdout(), body); err != nil {
+		return err
+	}
+	// Standard output stays one JSON document; the guidance goes to standard
+	// error and does not change the exit status (CLI-RVER-01).
+	if err := repoverify.WriteGuidance(cmd.ErrOrStderr(), body, repoverify.SignedInUsername(cfg)); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "The registration guidance is not available: %v\n", err)
+	}
+	return nil
 }

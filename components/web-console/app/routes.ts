@@ -30,6 +30,8 @@ export default [
       routes.platformServiceAccountDetail,
       "./routes/platform-service-account.tsx",
     ),
+    route(routes.repositories, "./routes/repositories.tsx"),
+    route(routes.repositoryDetail, "./routes/repository.tsx"),
     // Public docs routes (WEB-UDOC-01). Each is its own lazily loaded route
     // module, so docs code adds nothing to other route bundles.
     route(routes.docs, "./routes/docs.tsx"),

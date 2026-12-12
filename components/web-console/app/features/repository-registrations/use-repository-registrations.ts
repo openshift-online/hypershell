@@ -1,0 +1,261 @@
+import { useDebouncedValue } from "@openshift-online/hypershell-gateway-management-ui";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+
+import {
+  defaultRepositoryVerifyWaitSeconds,
+  type RepositoryRegistration,
+  type RepositoryRegistrationListRequest,
+  type RepositoryRegistrationOperations,
+} from "../../application/repository-registrations/repository-registration-types";
+import { repositoryRegistrationOperations } from "../../composition/repository-registration-composition";
+import {
+  repositoryRegistrationError,
+  retryRepositoryRegistrationQuery,
+} from "./repository-registration-errors";
+import { repositoryRegistrationQueryKeys } from "./repository-registration-query-keys";
+
+/** Search input coalesces for 300 ms (WEB-REPO-03). */
+export const repositoryRegistrationSearchDebounceMilliseconds = 300;
+/** Detail stale time (WEB-REPO-08). */
+export const repositoryRegistrationDetailStaleMilliseconds = 5_000;
+/** Refetch interval and limit after an accepted request (WEB-REPO-07). */
+export const repositoryVerifyPollMilliseconds = 5_000;
+export const repositoryVerifyPollLimitMilliseconds = 60_000;
+
+/**
+ * The application operations the area uses. Defaults to the composition root;
+ * tests and Storybook supply fake operations.
+ */
+export const RepositoryRegistrationOperationsContext =
+  createContext<RepositoryRegistrationOperations>(
+    repositoryRegistrationOperations,
+  );
+
+export function useRepositoryRegistrationOperations() {
+  return useContext(RepositoryRegistrationOperationsContext);
+}
+
+/**
+ * One page of the registration list (WEB-REPO-03, WEB-REPO-08): server-side
+ * search, filter, sort, and paging; previous rows stay while the next page
+ * loads; superseded requests are cancelled through the abort signal.
+ */
+export function useRepositoryRegistrationList(
+  request: RepositoryRegistrationListRequest,
+) {
+  const operations = useRepositoryRegistrationOperations();
+  const search = useDebouncedValue(
+    request.search,
+    repositoryRegistrationSearchDebounceMilliseconds,
+  );
+  const effectiveRequest: RepositoryRegistrationListRequest = {
+    ...request,
+    search,
+  };
+  const query = useQuery({
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      operations.listRepositoryRegistrations(effectiveRequest, signal),
+    queryKey: repositoryRegistrationQueryKeys.list(effectiveRequest),
+    retry: retryRepositoryRegistrationQuery,
+  });
+  return { query, request: effectiveRequest };
+}
+
+/** The fields whose change ends the refetch after a request (WEB-REPO-07). */
+function verificationSignature(
+  repository: RepositoryRegistration | undefined,
+): string {
+  if (repository === undefined) {
+    return "";
+  }
+  return JSON.stringify([
+    repository.verificationState,
+    repository.verificationReason,
+    repository.verifiedCommitSha,
+    repository.pullRequest?.number ?? null,
+    repository.pullRequest?.url ?? null,
+  ]);
+}
+
+interface PollWindow {
+  baseline: string;
+  until: number;
+}
+
+/**
+ * The registration (WEB-REPO-08): 5-second stale time, refetch on window
+ * focus, and the bounded refetch after an accepted verification request. The
+ * refetch stops on unmount, after 60 seconds, or when the state, reason,
+ * verified commit, or pull request changes.
+ */
+export function useRepositoryRegistration(repositoryId: string) {
+  const operations = useRepositoryRegistrationOperations();
+  const [poll, setPoll] = useState<PollWindow>();
+  const query = useQuery({
+    queryFn: ({ signal }) =>
+      operations.getRepositoryRegistration(repositoryId, signal),
+    queryKey: repositoryRegistrationQueryKeys.detail(repositoryId),
+    refetchInterval: (current) =>
+      poll !== undefined &&
+      Date.now() < poll.until &&
+      verificationSignature(current.state.data) === poll.baseline
+        ? repositoryVerifyPollMilliseconds
+        : false,
+    refetchOnWindowFocus: true,
+    retry: retryRepositoryRegistrationQuery,
+    staleTime: repositoryRegistrationDetailStaleMilliseconds,
+  });
+  const startPolling = useCallback(
+    (baseline: RepositoryRegistration | undefined) => {
+      setPoll({
+        baseline: verificationSignature(baseline),
+        until: Date.now() + repositoryVerifyPollLimitMilliseconds,
+      });
+    },
+    [],
+  );
+  return { query, startPolling };
+}
+
+export type VerifyNowMessage =
+  "accepted" | "closed" | "denied" | "failed" | "unavailable";
+
+export interface VerifyNowState {
+  /** The last announced change of availability, for the live region. */
+  announcement: "available" | "wait-started" | undefined;
+  isPending: boolean;
+  message: VerifyNowMessage | undefined;
+  request: () => void;
+  /** Whole seconds until the next check is possible; 0 when available. */
+  waitSeconds: number;
+  /** Seconds at the start of the current wait. */
+  waitStartSeconds: number;
+}
+
+/**
+ * The Verify now workflow (WEB-REPO-07, WEB-REPO-08). It is never retried
+ * automatically. A `202` invalidates the detail and list queries, starts the
+ * bounded refetch, and waits 60 seconds; a `429` waits for `Retry-After`.
+ */
+export function useVerifyNow(
+  repository: RepositoryRegistration | undefined,
+  onAccepted: (baseline: RepositoryRegistration | undefined) => void,
+): VerifyNowState {
+  const operations = useRepositoryRegistrationOperations();
+  const queryClient = useQueryClient();
+  const [message, setMessage] = useState<VerifyNowMessage>();
+  const [waitUntil, setWaitUntil] = useState<number>();
+  const [waitStartSeconds, setWaitStartSeconds] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [announcement, setAnnouncement] =
+    useState<VerifyNowState["announcement"]>();
+  const repositoryId = repository?.id ?? "";
+
+  const startWait = (seconds: number) => {
+    const start = Date.now();
+    setNow(start);
+    setWaitStartSeconds(seconds);
+    setWaitUntil(start + seconds * 1000);
+    setAnnouncement("wait-started");
+  };
+
+  const mutation = useMutation({
+    mutationFn: () => operations.requestRepositoryVerification(repositoryId),
+    onError: (error) => {
+      const typed = repositoryRegistrationError(error);
+      switch (typed?.kind) {
+        case "rate-limited":
+          setMessage(undefined);
+          startWait(
+            typed.retryAfterSeconds ?? defaultRepositoryVerifyWaitSeconds,
+          );
+          return;
+        case "conflicted":
+          setMessage("closed");
+          break;
+        case "unavailable":
+          if (typed.statusCode !== 503) {
+            // Any other failure: the button is available again for a retry.
+            setMessage("failed");
+            return;
+          }
+          setMessage("unavailable");
+          break;
+        case "denied":
+          setMessage("denied");
+          return;
+        default:
+          setMessage("failed");
+          return;
+      }
+      void queryClient.invalidateQueries({
+        queryKey: repositoryRegistrationQueryKeys.detail(repositoryId),
+      });
+    },
+    onSuccess: () => {
+      setMessage("accepted");
+      startWait(defaultRepositoryVerifyWaitSeconds);
+      onAccepted(repository);
+      void queryClient.invalidateQueries({
+        queryKey: repositoryRegistrationQueryKeys.detail(repositoryId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: repositoryRegistrationQueryKeys.lists(),
+      });
+    },
+    retry: false,
+  });
+
+  // Counts down in whole seconds; the live region announces only the start
+  // and the end of the wait, never each second (WEB-REPO-07).
+  useEffect(() => {
+    if (waitUntil === undefined) {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= waitUntil) {
+        window.clearInterval(timer);
+        setWaitUntil(undefined);
+        setAnnouncement("available");
+      }
+    }, 1_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [waitUntil]);
+
+  const waitSeconds =
+    waitUntil === undefined
+      ? 0
+      : Math.max(0, Math.ceil((waitUntil - now) / 1000));
+
+  return {
+    announcement,
+    isPending: mutation.isPending,
+    message,
+    request: () => {
+      if (mutation.isPending || waitSeconds > 0 || repositoryId === "") {
+        return;
+      }
+      setMessage(undefined);
+      mutation.mutate();
+    },
+    waitSeconds,
+    waitStartSeconds,
+  };
+}

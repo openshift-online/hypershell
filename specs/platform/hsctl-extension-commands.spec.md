@@ -27,7 +27,12 @@ Not in scope: the behavior and generation of `hsctl tui` (see
 [`hsctl-terminal-ui.spec.md`](hsctl-terminal-ui.spec.md)), the semantics of the
 Extension API endpoints themselves (see [`data-model.spec.md`](data-model.spec.md)),
 and the `hsctl apply` reconcile loop, which already handles every Extension kind
-including `Repository`.
+including `Repository`. The `Repository` registration guidance that `hsctl get
+repository` and `hsctl apply` write, the `hsctl verify repository` command, the
+`CITrust` refusal for an unregistered repository, and the default columns of `hsctl
+list repositories` are in
+[`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md)
+(CLI-RVER).
 
 ## Requirements
 

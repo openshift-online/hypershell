@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/openshift-online/hypershell/components/cli/pkg/config"
 	"github.com/openshift-online/hypershell/components/cli/pkg/connection"
 	"github.com/openshift-online/hypershell/components/cli/pkg/kustomize"
+	"github.com/openshift-online/hypershell/components/cli/pkg/repoverify"
 	"github.com/openshift-online/hypershell/components/cli/pkg/urls"
 )
 
@@ -94,12 +96,22 @@ func run(cmd *cobra.Command, argv []string) error {
 	defer conn.Close()
 
 	results := []map[string]interface{}{}
+	// apply writes to the process's standard output and error, as before.
+	var stdout, stderr io.Writer = os.Stdout, os.Stderr
+	// The guidance of a Repository goes to standard output in the text output,
+	// and to standard error with -o json so that standard output stays one JSON
+	// document (CLI-RVER-01).
+	guidanceOut := stdout
+	if args.outputFmt == "json" {
+		guidanceOut = stderr
+	}
+	username := repoverify.SignedInUsername(cfg)
 
 	var hasError bool
 	for _, resource := range resources {
 		// Validate supported kind
 		if !isSupportedKind(resource.Kind) {
-			fmt.Fprintf(os.Stderr, "Skipping unsupported kind: %s/%s\n", resource.Kind, getName(resource))
+			fmt.Fprintf(stderr, "Skipping unsupported kind: %s/%s\n", resource.Kind, getName(resource))
 			continue
 		}
 
@@ -111,25 +123,26 @@ func run(cmd *cobra.Command, argv []string) error {
 			}
 			results = append(results, result)
 			if args.outputFmt != "json" {
-				fmt.Printf("%s/%s (dry run)\n", strings.ToLower(resource.Kind), getName(resource))
+				fmt.Fprintf(stdout, "%s/%s (dry run)\n", strings.ToLower(resource.Kind), getName(resource))
 			}
 			continue
 		}
 
-		result, err := applyResource(conn, resource)
+		result, written, err := applyResource(conn, resource)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error applying %s/%s: %v\n", resource.Kind, getName(resource), err)
+			fmt.Fprintf(stderr, "Error applying %s/%s: %v\n", resource.Kind, getName(resource), err)
 			hasError = true
 			continue
 		}
 		results = append(results, result)
 
 		if args.outputFmt != "json" {
-			fmt.Printf("%s/%s %s\n",
+			fmt.Fprintf(stdout, "%s/%s %s\n",
 				strings.ToLower(resource.Kind),
 				getName(resource),
 				result["status"])
 		}
+		writeAfterResult(stderr, guidanceOut, resource.Kind, written, result["status"] == "created", username, repoverify.ConnectionModeLookup(conn))
 	}
 
 	if args.outputFmt == "json" {
@@ -137,7 +150,7 @@ func run(cmd *cobra.Command, argv []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(output))
+		fmt.Fprintln(stdout, string(output))
 	}
 
 	if hasError {
@@ -329,12 +342,31 @@ func isSupportedKind(kind string) bool {
 	return supportedKinds[kind]
 }
 
-func applyResource(conn *connection.Connection, resource Resource) (map[string]interface{}, error) {
+// writeAfterResult writes what follows the result line of a written resource:
+// the registration guidance of a Repository (CLI-RVER-01), and the advisory of
+// a CITrust that the mode enforce would block (CLI-RVER-03). created is true
+// when the write created the resource. Neither one changes the exit status.
+func writeAfterResult(stderr, guidanceOut io.Writer, kind string, written []byte, created bool, username string, lookup repoverify.ModeLookup) {
+	switch kind {
+	case "Repository":
+		if err := repoverify.WriteGuidance(guidanceOut, written, username); err != nil {
+			fmt.Fprintf(stderr, "The registration guidance is not available: %v\n", err)
+		}
+	case "CITrust":
+		if err := repoverify.WriteCITrustAdvisory(stderr, written, created, lookup); err != nil {
+			fmt.Fprintf(stderr, "The CI trust advisory is not available: %v\n", err)
+		}
+	}
+}
+
+// applyResource creates or updates resource. It returns the result line fields
+// and the response body of the write.
+func applyResource(conn *connection.Connection, resource Resource) (map[string]interface{}, []byte, error) {
 	kind := resource.Kind
 	name := getName(resource)
 
 	if name == "" {
-		return nil, fmt.Errorf("resource missing metadata.name")
+		return nil, nil, fmt.Errorf("resource missing metadata.name")
 	}
 
 	// Map kind to API path
@@ -369,13 +401,13 @@ func applyResource(conn *connection.Connection, resource Resource) (map[string]i
 	case "PlatformGatewayPolicy":
 		basePath = urls.PlatformGatewayPoliciesPath
 	default:
-		return nil, fmt.Errorf("unsupported kind: %s", kind)
+		return nil, nil, fmt.Errorf("unsupported kind: %s", kind)
 	}
 
 	// Check if resource exists
 	existing, err := getResourceByName(conn, basePath, name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Merge spec into resource body
@@ -396,49 +428,49 @@ func applyResource(conn *connection.Connection, resource Resource) (map[string]i
 
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	var status string
+	var (
+		resp   *http.Response
+		status string
+	)
 	if existing == nil {
-		// Create
-		resp, err := conn.Post(basePath, bytes.NewReader(bodyJSON))
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != 200 && resp.StatusCode != 201 {
-			respBody, _ := io.ReadAll(resp.Body)
-			return nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(respBody))
-		}
+		resp, err = conn.Post(basePath, bytes.NewReader(bodyJSON))
 		status = "created"
 	} else {
-		// Update
 		existingID, ok := existing["id"].(string)
 		if !ok {
-			return nil, fmt.Errorf("existing resource has no id")
+			return nil, nil, fmt.Errorf("existing resource has no id")
 		}
-
-		updatePath := basePath + "/" + existingID
-		resp, err := conn.Patch(updatePath, bytes.NewReader(bodyJSON))
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != 200 {
-			respBody, _ := io.ReadAll(resp.Body)
-			return nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(respBody))
-		}
+		resp, err = conn.Patch(basePath+"/"+existingID, bytes.NewReader(bodyJSON))
 		status = "configured"
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, nil, fmt.Errorf("can't read response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK && (existing != nil || resp.StatusCode != http.StatusCreated) {
+		// A CITrust for a repository without a Verified registration is
+		// refused in the mode enforce; say how to register it (CLI-RVER-03).
+		if kind == "CITrust" {
+			if explained := repoverify.ExplainCITrustWrite(resp.StatusCode, respBody, bodyJSON); explained != nil {
+				return nil, nil, explained
+			}
+		}
+		return nil, nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(respBody))
 	}
 
 	return map[string]interface{}{
 		"kind":   kind,
 		"name":   name,
 		"status": status,
-	}, nil
+	}, respBody, nil
 }
 
 func getResourceByName(conn *connection.Connection, basePath, name string) (map[string]interface{}, error) {

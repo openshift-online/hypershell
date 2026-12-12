@@ -21,6 +21,7 @@ func subcommand(parent *cobra.Command, name string) *cobra.Command {
 
 // main.go and the registration files wire hand-maintained commands into the
 // generated command tree; the generator never rewrites them, so guard them.
+// Verifies: CLI-RVER-05
 func TestCommandTree(t *testing.T) {
 	for _, path := range [][]string{
 		{"tui"}, {"login"}, {"logout"}, {"whoami"}, {"apply"}, {"revoke", "serviceAccount"},
@@ -35,8 +36,9 @@ func TestCommandTree(t *testing.T) {
 		{"regenerate", "platformServiceAccountSecret"}, {"disable", "platformServiceAccount"}, {"enable", "platformServiceAccount"},
 		{"list", "platformServiceAccountOwners"}, {"create", "platformServiceAccountOwner"}, {"delete", "platformServiceAccountOwner"},
 		{"list", "platformServiceAccountGateways"},
-		// Repository is read-only from the CLI: hand-written get and list only.
-		{"get", "repository"}, {"list", "repositories"},
+		// Repository: hand-written get and list, and the hand-written verify verb
+		// (CLI-RVER-02, CLI-EXT-01).
+		{"get", "repository"}, {"list", "repositories"}, {"verify", "repository"},
 	} {
 		cmd := root
 		for _, name := range path {

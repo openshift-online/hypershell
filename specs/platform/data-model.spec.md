@@ -2550,6 +2550,234 @@ with none of the settings `HYPERSHELL_REPOSITORY_VERIFICATION`,
 
 ---
 
+### Requirement: PLAT-DATA-45 -- Registration Guidance
+
+`hsctl` (`hsctl-repository-verification.spec.md`, CLI-RVER) and the web console
+(`web-console/repository-registrations.spec.md`, WEB-REPO) SHALL guide a registration
+that is not `Verified` to `Verified` with the same guidance. This requirement defines
+that guidance, so that both clients show the same file content and the same links.
+Each client SHALL build the guidance only from the REST representation of the
+`Repository` (PLAT-DATA-10, PLAT-DATA-38) and the username of the signed-in user. The
+API server adds no field for it. HyperShell never commits to a repository and never
+opens a pull request (PLAT-DATA-38): the guidance lets a maintainer of the repository
+do it.
+
+**Guidance kind.** A client SHALL choose the guidance kind by the first row of this
+table that holds:
+
+| Step | Condition | Guidance kind |
+| --- | --- | --- |
+| 1 | `verification_state` is `Verified` | **Verified.** No file guidance. Show the owners, `verified_at`, and `verified_commit_sha`. |
+| 2 | `verification_state` is `Superseded` or `Expired` | **Closed.** No file guidance and no verification request. A `Superseded` registration lost to another registration of the repository that verified first. An `Expired` registration stayed `Pending` for 14 days; a new registration starts again. |
+| 3 | `instance_url` is empty | **Disabled.** Verification is disabled on this instance (PLAT-DATA-44, "Verification disabled"). No file guidance and no verification request. |
+| 4 | `verification_reason` is `RepositoryHostNotSupported`, `RepositoryNotPublic`, `RepositoryNotFound`, `RepositoryOwnerChanged`, or `RepositoryAlreadyVerified`, or it is `RepositoryUrlNotCanonical` and `forge_repository_id` is empty | **Repository problem.** No file guidance, because no file change can verify the registration. Show the next step of the table "Next steps" below. |
+| 5 | The representation has no `challenge` | **Hidden.** Only the registrant and the owners see the file content (PLAT-DATA-41). Say so, and show no file content and no link. |
+| 6 | `forge_repository_id`, `forge_full_name`, or `forge_default_branch` is empty | **Not read yet.** HyperShell has not read the repository yet, so the file content cannot be complete. Offer the verification request, which makes the control plane read the repository (PLAT-DATA-43). |
+| 7 | `verification_reason` is `InvalidRegistrationFile`, `RegistrationEntryMismatch`, or `NoValidOwner` | **Change the file.** The default branch has the file, and its content does not verify this registration. Show the entry and the edit link below. |
+| 8 | Any other case (`AwaitingProof`, `RegistrationFileMissing`, or a reason that the client does not know) | **Add the file.** Show the file content and the new-file link below. For `AwaitingProof`, no read has shown whether the file exists, so also show the entry and the edit link for a repository that already has the file, for example for another HyperShell instance. |
+
+**Next steps.** For the guidance kind Repository problem, a client SHALL give this next
+step:
+
+| `verification_reason` | Next step |
+| --- | --- |
+| `RepositoryHostNotSupported` | Only repositories on `github.com` can verify (PLAT-DATA-37). |
+| `RepositoryNotPublic` | Only a public repository can verify (PLAT-DATA-37). Make the repository public, then request a verification. |
+| `RepositoryNotFound` | The forge does not find the repository by its recorded ID. Delete this registration, and register the repository again. |
+| `RepositoryUrlNotCanonical` | The repository was renamed or moved. Register it with its current URL: `https://github.com/<forge_full_name>` when `forge_full_name` is set. |
+| `RepositoryOwnerChanged` | The repository moved to another owner. The new owner registers it again. |
+| `RepositoryAlreadyVerified` | Another registration of the repository is `Verified`. This one cannot verify while that one exists. |
+
+**Owners of the entry.** The `owners` of the entry SHALL be the `owners` of the
+registration when it has owners; otherwise the `registrant` when it is not empty;
+otherwise the username of the signed-in user (a registration created before
+verification, `data-model.transitional.spec.md`, PLAT-DATT-01). The guidance SHALL say
+that the users that the entry lists become the owners of the registration
+(PLAT-DATA-38), and that the maintainers may change the list to 1 to 20 HyperShell
+usernames before they commit it.
+
+**File content.** The file content SHALL be these lines, in UTF-8, each one ended by a
+line feed (U+000A), with no other character:
+
+```yaml
+apiVersion: hypershell.redhat.io/v1
+kind: RepositoryRegistration
+spec:
+  registrations:
+    - instance: "<instance_url>"
+      repository_id: <forge_repository_id>
+      challenge: "<challenge>"
+      owners: ["<owner 1>", "<owner 2>"]
+```
+
+- `<forge_repository_id>` is the decimal digits of `forge_repository_id`.
+- `<instance_url>`, `<challenge>`, and each owner are YAML double-quoted scalars. The
+  client SHALL write `\` as `\\`, `"` as `\"`, and each character from U+0000 to
+  U+001F, from U+007F to U+009F, U+2028, and U+2029 as `\u` followed by four uppercase
+  hexadecimal digits. It SHALL write every other character as itself. Thus every value
+  is a YAML string, as PLAT-DATA-39 requires, also a username such as `123` or `true`.
+- The owners are a flow sequence in the order of "Owners of the entry", separated by
+  a comma and one space.
+
+The **entry** is the last four lines of the file content, from `    - instance:` to the
+end. A maintainer puts it into `spec.registrations` of a file that exists.
+
+**Commit message.** The commit message SHALL be
+`Register with HyperShell instance <instance_url> (<challenge_id>)`. It becomes
+content of the repository, so it is not localized, and both clients SHALL use it byte
+for byte. When a user who cannot push to the default branch commits through the link,
+GitHub proposes a pull request whose default title is this commit message, so the title
+names `challenge_id` and the control plane's pull request search finds the pull request
+(PLAT-DATA-38 `challenge_id`; `control-plane.spec.md`, CTRL-CORE-06, "Pull request
+search").
+
+**Encoding.** `Encode(v)` SHALL be the UTF-8 bytes of `v`, where each byte other than
+an RFC 3986 unreserved character (`A` to `Z`, `a` to `z`, `0` to `9`, `-`, `.`, `_`,
+`~`) is written as `%` and two uppercase hexadecimal digits. `Path(v)` SHALL be the
+`/`-separated segments of `v`, each one written with `Encode`, joined with `/`.
+
+**New-file link.** The new-file link SHALL be:
+
+```text
+https://github.com/<Path(forge_full_name)>/new/<Path(forge_default_branch)>?filename=<Encode(".hypershell/registration.yaml")>&value=<Encode(file content)>&message=<Encode(commit message)>
+```
+
+It opens the GitHub page that creates `.hypershell/registration.yaml` on the
+forge-reported default branch with the file content and the commit message filled
+in. A maintainer commits it. A user who cannot push to the repository can propose the
+change instead: GitHub then opens a pull request from a fork, under that user's
+identity, which verifies the registration only when it is merged.
+
+**Edit link.** The edit link SHALL be
+`https://github.com/<Path(forge_full_name)>/edit/<Path(forge_default_branch)>/.hypershell/registration.yaml`.
+It opens the existing file on the forge-reported default branch. The client SHALL
+show the entry with it, and SHALL say that the entry goes into `spec.registrations`,
+that the entries for other HyperShell instances stay, and that an earlier entry for
+this instance is replaced. For `InvalidRegistrationFile` it SHALL also say that the
+whole file must be valid (PLAT-DATA-39), and show the file content as an example of a
+valid file. For `NoValidOwner` it SHALL say that none of the listed owners can own the
+registration, and that the list needs HyperShell usernames of people.
+
+**Pull request.** When `pull_request` is not `null`, the client SHALL show that pull
+request `number` is open and adds the registration file, with a link to
+`pull_request.url`, and SHALL show `title` and `author` as plain text. It SHALL say that
+merging the pull request into the default branch verifies the registration at the next
+check, and that the pull request alone does not. A browser client SHALL render `title`
+and `author` as text nodes. A terminal client SHALL write each character of them that
+is a Unicode control character (general category `Cc`) or a bidirectional formatting
+character (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) as U+FFFD. When
+`pull_request` is `null` or absent, the client SHALL show no pull request and no
+placeholder for one.
+
+**Verification request.** For a `Pending` or `Unverified` registration with a
+non-empty `instance_url`, the client SHALL offer the verification request of
+PLAT-DATA-43 to the callers that PLAT-DATA-41 allows. It SHALL say that, without a
+request, verification can take up to one hour after the file is committed, because the
+control plane checks every registration at its hourly drift re-check
+(`control-plane.spec.md`, CTRL-CORE-06). When the API server refuses a request with
+`429 repository_verify_rate_limited`, the client SHALL say when the next request is
+possible, in whole seconds from the `Retry-After` header.
+
+**Mode.** In the verification mode `observe` (PLAT-DATA-44), the guidance is advisory.
+The client SHALL say that verification is not enforced on this instance, SHALL show
+the values of `enforce_would_block` as what the mode `enforce` would block, and SHALL
+NOT present a state, a reason, or the guidance as an error. In the mode `enforce`, the
+client SHALL say what the state blocks: a registration that is not `Verified` imports
+nothing except during its grace import (`import_allowed`), and the CI token broker
+refuses its trusts and imported accounts. For a `Pending` registration it SHALL show
+`pending_expires_at` when it is set.
+
+**Golden cases.** The repository SHALL have one shared set of golden cases, in
+`tests/fixtures/registration-guidance/golden.json`. Each case
+holds a REST representation of a `Repository`, the username of the signed-in user, and
+the expected guidance kind, file content, entry, new-file link, and edit link. The
+`hsctl` tests and the web console tests SHALL check every case against their own
+guidance builder. The API server tests SHALL parse the file content of each case as a
+registration file (PLAT-DATA-39) and SHALL find an entry that matches the case's
+`Repository`. The cases SHALL cover at least: one owner; two owners; owners from
+`owners`, from `registrant`, and from the signed-in user; an owner that contains `"`,
+`\`, and a non-ASCII character; an owner `123`; a default branch that contains `/`;
+and each row of the table "Guidance kind".
+
+#### Scenario: PLAT-DATA-45.01 -- A new registration gets the add-the-file guidance
+
+- GIVEN the `Pending` `Repository` R1 with `verification_reason` `AwaitingProof`, `instance_url` `https://api.hyp0.infra.hypershell.app`, `forge_repository_id` `123456789`, `forge_full_name` `acme/app`, `forge_default_branch` `main`, `challenge_id` `hsreg-r1`, `registrant` `user-a`, empty `owners`, and the challenge `hsrc_abc` (shortened for the example)
+- WHEN user-a reads R1 in `hsctl` or in the web console
+- THEN the guidance kind SHALL be Add the file
+- AND the file content SHALL be:
+
+  ```yaml
+  apiVersion: hypershell.redhat.io/v1
+  kind: RepositoryRegistration
+  spec:
+    registrations:
+      - instance: "https://api.hyp0.infra.hypershell.app"
+        repository_id: 123456789
+        challenge: "hsrc_abc"
+        owners: ["user-a"]
+  ```
+
+- AND the new-file link SHALL be `https://github.com/acme/app/new/main?filename=.hypershell%2Fregistration.yaml&value=apiVersion%3A%20hypershell.redhat.io%2Fv1%0Akind%3A%20RepositoryRegistration%0Aspec%3A%0A%20%20registrations%3A%0A%20%20%20%20-%20instance%3A%20%22https%3A%2F%2Fapi.hyp0.infra.hypershell.app%22%0A%20%20%20%20%20%20repository_id%3A%20123456789%0A%20%20%20%20%20%20challenge%3A%20%22hsrc_abc%22%0A%20%20%20%20%20%20owners%3A%20%5B%22user-a%22%5D%0A&message=Register%20with%20HyperShell%20instance%20https%3A%2F%2Fapi.hyp0.infra.hypershell.app%20%28hsreg-r1%29`
+- AND the entry and the edit link `https://github.com/acme/app/edit/main/.hypershell/registration.yaml` SHALL also be shown, for a repository that already has the file
+
+#### Scenario: PLAT-DATA-45.02 -- A file with a wrong entry gets the change-the-file guidance
+
+- GIVEN the `Unverified` `Repository` R1 with `verification_reason` `RegistrationEntryMismatch`, `owners` `[maint-1, maint-2]`, `forge_full_name` `acme/app`, and `forge_default_branch` `release/2.x`
+- WHEN maint-1 reads R1
+- THEN the guidance kind SHALL be Change the file
+- AND the entry SHALL end with the line `      owners: ["maint-1", "maint-2"]`
+- AND the edit link SHALL be `https://github.com/acme/app/edit/release/2.x/.hypershell/registration.yaml`
+- AND no new-file link SHALL be shown
+
+#### Scenario: PLAT-DATA-45.03 -- A caller who cannot see the challenge gets no file content
+
+- GIVEN the `Pending` `Repository` R1 with `registrant` `user-a`
+- WHEN user-b, a `gateway:creator`, reads R1, and the representation has no `challenge`
+- THEN the guidance kind SHALL be Hidden
+- AND the client SHALL say that only the registrant and the owners see the file content
+- AND it SHALL show the state and the reason, and no file content, no entry, and no link
+
+#### Scenario: PLAT-DATA-45.04 -- A repository problem gets a next step and no file guidance
+
+- GIVEN the `Pending` `Repository` R1 with `verification_reason` `RepositoryNotPublic`, and the `Unverified` `Repository` R2 with `verification_reason` `RepositoryOwnerChanged`
+- WHEN the registrant of each one reads it
+- THEN the guidance kind of each one SHALL be Repository problem
+- AND R1 SHALL get the next step that only a public repository can verify, and R2 the next step that the new owner registers the repository again
+- AND neither one SHALL show file content or a link
+
+#### Scenario: PLAT-DATA-45.05 -- Observe shows the guidance as advisory
+
+- GIVEN an instance in the verification mode `observe`, and the `Pending` `Repository` R1 with `verification_reason` `RegistrationFileMissing` and `enforce_would_block` `[repository_not_verified]`
+- WHEN the registrant reads R1
+- THEN the client SHALL say that verification is not enforced on this instance, and that the mode `enforce` would block `repository_not_verified`
+- AND it SHALL show the add-the-file guidance
+- AND no part of it SHALL be presented as an error
+
+#### Scenario: PLAT-DATA-45.06 -- An open pull request is shown as plain text
+
+- GIVEN the `Pending` `Repository` R1 whose `pull_request` has `number` `42`, `url` `https://github.com/acme/app/pull/42`, `title` `Add <b>file</b>` followed by the characters U+001B and U+202E, and `author` `octo-dev`
+- WHEN the registrant reads R1
+- THEN the client SHALL show that pull request 42 is open, with a link to `https://github.com/acme/app/pull/42`
+- AND the web console SHALL show the title as the literal text `Add <b>file</b>` with no bold text
+- AND `hsctl` SHALL write U+FFFD in place of U+001B and U+202E
+- AND for the `Pending` `Repository` R2 with `pull_request` `null`, the client SHALL show no pull request
+
+#### Scenario: PLAT-DATA-45.07 -- The golden file content verifies
+
+- GIVEN the shared golden cases
+- WHEN the API server tests parse the file content of each case as a registration file
+- THEN each file SHALL be valid, and its entry SHALL match the case's `Repository`
+- AND the `hsctl` tests and the web console tests SHALL produce the expected file content, entry, new-file link, and edit link of each case, byte for byte
+
+#### Scenario: PLAT-DATA-45.08 -- A registration that HyperShell has not read yet
+
+- GIVEN an instance in the verification mode `observe`, and the `Pending` `Repository` R1 with `verification_reason` `AwaitingProof` and no forge identity, because the forge was not available at create
+- WHEN the registrant reads R1
+- THEN the guidance kind SHALL be Not read yet
+- AND the client SHALL offer the verification request, and SHALL show no file content and no link
+
+---
+
 ### Requirement: PLAT-DATA-11 -- Declarative `.hypershell` Import
 
 The declarative import SHALL be performed by a single component, the
@@ -3961,11 +4189,12 @@ The gateway access facade is a gateway-scoped, enriched projection over the `rol
 
 | REST API | `hsctl` Command | Status |
 |---|---|---|
-| `GET /api/hypershell/ext/repositories` | `hsctl list repositories` | 🔲 planned |
-| `GET /api/hypershell/ext/repositories/{id}` | `hsctl get repository <id>` | 🔲 planned |
+| `GET /api/hypershell/ext/repositories` | `hsctl list repositories` | ✅ implemented |
+| `GET /api/hypershell/ext/repositories/{id}` | `hsctl get repository <id>` | ✅ implemented, with the registration guidance of PLAT-DATA-45 ([`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md), CLI-RVER-01) |
 | `POST /api/hypershell/ext/repositories` | `hsctl create repository --name <n> --url <url> --provider <p> [--secret-source-id <s>] [--default-branch <b>] [--import-path <path>]` | 🔲 planned |
 | `PATCH /api/hypershell/ext/repositories/{id}` | `hsctl update repository <id> --secret-source-id <s>` | 🔲 planned |
 | `DELETE /api/hypershell/ext/repositories/{id}` | `hsctl delete repository <id>` | 🔲 planned |
+| `POST /api/hypershell/ext/repositories/{id}/verify` | `hsctl verify repository <id>` | ✅ implemented ([`hsctl-repository-verification.spec.md`](hsctl-repository-verification.spec.md), CLI-RVER-02) |
 
 The Extension kind resource commands above (including `hsctl list repositories`
 and `hsctl get repository <id>`, where `get` renders the read-only `status`) are
