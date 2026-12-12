@@ -156,12 +156,10 @@ func (s *E2ESuite) exerciseDeveloperSandbox(t *testing.T) {
 	}, tok.AccessToken)
 
 	name := fmt.Sprintf("dev-%06d", time.Now().UnixNano()%1000000)
-	var out string
-	if out, err = s.cli(t, developerLocal, "sandbox", "create", "--from", s.sandboxImage, "--name", name); err != nil {
-		s.Logf("developer sandbox create returned an error (continuing to poll): %v\n%s", err, out)
-	}
+	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
+	createOut := s.createSandboxUntilAccepted(t, developerLocal, name, sandboxTimeout)
 	s.Require().NoError(s.waitPodRunning(ctx, sandboxPodNamespace(s.primaryWorkspaceMode, s.primary.Namespace, "default"), sandboxPodName(s.primaryWorkspaceMode, "default", name),
-		durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)), "developer may create sandbox as workspace user")
+		sandboxTimeout), "developer may create sandbox as workspace user (last create output: %s)", createOut)
 	s.deleteSandboxAndWaitForCount(t, developerLocal, name, s.primary.ID, 0)
 }
 
@@ -378,14 +376,13 @@ func (s *E2ESuite) exerciseDefaultWorkspaceServiceAccount(t *testing.T) {
 	}, token)
 
 	name := fmt.Sprintf("sa-workspace-%06d", time.Now().UnixNano()%1000000)
-	if out, cliErr := s.cli(t, local, "sandbox", "create", "--from", s.sandboxImage, "--name", name); cliErr != nil {
-		s.Logf("service-account sandbox create returned an error (continuing to poll): %v\n%s", cliErr, out)
-	}
+	sandboxTimeout := durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)
+	createOut := s.createSandboxUntilAccepted(t, local, name, sandboxTimeout)
 	s.Require().NoError(s.waitPodRunning(ctx,
 		sandboxPodNamespace(s.primaryWorkspaceMode, s.primary.Namespace, "default"),
 		sandboxPodName(s.primaryWorkspaceMode, "default", name),
-		durationSecondsEnv("E2E_SANDBOX_TIMEOUT", 120*time.Second)),
-		"openshell-user service account may create a sandbox in the default workspace")
+		sandboxTimeout),
+		"openshell-user service account may create a sandbox in the default workspace (last create output: %s)", createOut)
 	s.deleteSandboxAndWaitForCount(t, local, name, s.primary.ID, 0)
 }
 
