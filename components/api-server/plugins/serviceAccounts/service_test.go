@@ -1550,6 +1550,9 @@ type memoryDAO struct {
 	// (default_workspace_test.go). enqueueErr, when set, fails the enqueue.
 	memberships map[string]*memoryMembership
 	enqueueErr  error
+	// aborted models the request transaction that a failed enqueue aborts:
+	// every later Update fails, as it does in PostgreSQL.
+	aborted bool
 }
 
 func newMemoryDAO() *memoryDAO {
@@ -1600,6 +1603,9 @@ func (d *memoryDAO) Create(_ context.Context, account *OpenShellGatewayServiceAc
 func (d *memoryDAO) Update(_ context.Context, account *OpenShellGatewayServiceAccount) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.aborted {
+		return errors.New("current transaction is aborted")
+	}
 	account.UpdatedAt = time.Now().UTC()
 	copy := *account
 	d.items[account.ID] = &copy

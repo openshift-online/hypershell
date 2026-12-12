@@ -350,7 +350,13 @@ func (s *service) Create(ctx context.Context, gatewayID, userID string, input Cr
 	// member after the account commits, so no OpenShell call holds the request.
 	if tracksDefaultWorkspace(input, gateway) {
 		if err := s.dao.enqueueDefaultWorkspace(ctx, account.ID, gatewayID, logger.GetOperationID(ctx)); err != nil {
-			_ = s.cleanupUndeliveredAccount(ctx, account, userID, reasonEnqueueFailed)
+			// The failed insert aborts the request transaction, so the 500
+			// rolls back the account row and its audit event. Only the
+			// Keycloak client lives outside the transaction: delete it here.
+			slog.ErrorContext(ctx, "Recording the default-workspace membership failed", "gateway_id", gatewayID, "service_account_id", account.ID, "reason", reasonEnqueueFailed, "error", err)
+			if cleanupErr := s.provisioner.DeleteServiceAccount(ctx, provisioned.ClientUUID, account.GatewayID, account.ID); cleanupErr != nil {
+				slog.ErrorContext(ctx, "Deleting the Keycloak client of an unrecorded service account failed; the orphan sweep removes it", "gateway_id", gatewayID, "service_account_id", account.ID, "error", cleanupErr)
+			}
 			return nil, internalProblem()
 		}
 		account.DefaultWorkspace = &defaultWorkspaceBootstrap.MembershipState{Status: defaultWorkspaceBootstrap.MembershipPending}

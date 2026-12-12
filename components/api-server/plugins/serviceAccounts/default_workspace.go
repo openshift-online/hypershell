@@ -225,14 +225,26 @@ func tracksDefaultWorkspace(input CreateInput, gateway *gateways.Gateway) bool {
 		)
 }
 
-// attachDefaultWorkspace sets the default_workspace state of each
-// openshell-user account that has a tracked membership. Other accounts carry
-// no state.
+// wantsDefaultWorkspace reports whether an account still needs its tracked
+// default-workspace member: an openshell-user account that is not revoked,
+// expired, or being deleted (GTW-BOOT-04).
+func wantsDefaultWorkspace(account *OpenShellGatewayServiceAccount, now time.Time) bool {
+	switch account.Status {
+	case StatusProvisioning, StatusReady, StatusDegraded:
+	default:
+		return false
+	}
+	return account.Role == RoleUser && account.ExpiresAt.After(now)
+}
+
+// attachDefaultWorkspace sets the default_workspace state of each account
+// that still needs its tracked membership. Other accounts carry no state.
 func (s *service) attachDefaultWorkspace(ctx context.Context, accounts ...*OpenShellGatewayServiceAccount) error {
+	now := s.now()
 	ids := make([]string, 0, len(accounts))
 	for _, account := range accounts {
 		account.DefaultWorkspace = nil
-		if account.Role == RoleUser {
+		if wantsDefaultWorkspace(account, now) {
 			ids = append(ids, account.ID)
 		}
 	}
@@ -244,7 +256,7 @@ func (s *service) attachDefaultWorkspace(ctx context.Context, accounts ...*OpenS
 		return err
 	}
 	for _, account := range accounts {
-		if state, ok := states[account.ID]; ok && account.Role == RoleUser {
+		if state, ok := states[account.ID]; ok && wantsDefaultWorkspace(account, now) {
 			state := state
 			account.DefaultWorkspace = &state
 		}
@@ -335,12 +347,10 @@ func (s *service) attemptDefaultWorkspace(ctx context.Context, claim defaultWork
 		return defaultWorkspaceOutcome{reason: reasonAccountLookupFailed, message: "unable to read the service account"}
 	}
 	switch {
-	case account.Role != RoleUser:
+	case !wantsDefaultWorkspace(account, s.now()):
 		return defaultWorkspaceOutcome{drop: true}
 	case account.Status == StatusProvisioning:
 		return defaultWorkspaceOutcome{reason: reasonAccountNotReady, message: "the service account is still being created"}
-	case account.Status != StatusReady && account.Status != StatusDegraded:
-		return defaultWorkspaceOutcome{drop: true}
 	case account.Subject == "":
 		return defaultWorkspaceOutcome{reason: reasonSubjectUnresolved, message: "the service account has no subject"}
 	}

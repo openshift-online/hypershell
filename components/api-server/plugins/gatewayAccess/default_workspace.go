@@ -3,6 +3,7 @@ package gatewayAccess
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -281,13 +282,13 @@ func (s *service) reconcileDefaultWorkspaces(ctx context.Context) (int, error) {
 			errs <- s.reconcileDefaultWorkspace(ctx, claim, token)
 		}(claim)
 	}
-	var firstErr error
+	var all []error
 	for range claims {
-		if err := <-errs; err != nil && firstErr == nil {
-			firstErr = err
+		if err := <-errs; err != nil {
+			all = append(all, err)
 		}
 	}
-	return len(claims), firstErr
+	return len(claims), errors.Join(all...)
 }
 
 // reconcileDefaultWorkspace makes one attempt for a claimed row and records

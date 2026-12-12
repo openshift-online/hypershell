@@ -33,6 +33,7 @@ func (d *memoryDAO) enqueueDefaultWorkspace(_ context.Context, accountID, gatewa
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.enqueueErr != nil {
+		d.aborted = true
 		return d.enqueueErr
 	}
 	if d.memberships == nil {
@@ -312,8 +313,13 @@ func TestCreateCleansUpWhenTheMembershipCannotBeRecorded(t *testing.T) {
 	if result != nil || problem == nil || problem.Status != http.StatusInternalServerError || problem.Code != "internal_error" {
 		t.Fatalf("Create() = %#v, %#v; want an internal error", result, problem)
 	}
-	if len(dao.items) != 0 || len(kc.deletedUUIDs) != 1 {
-		t.Fatalf("accounts = %#v, Keycloak deletes = %v; want the provisioned account removed", dao.items, kc.deletedUUIDs)
+	// The failed insert aborted the request transaction, so the 500 rolls
+	// back the account row; the Keycloak client must still be deleted.
+	if len(kc.deletedUUIDs) != 1 {
+		t.Fatalf("Keycloak deletes = %v; want the provisioned client deleted", kc.deletedUUIDs)
+	}
+	if len(dao.memberships) != 0 {
+		t.Fatalf("memberships = %#v; want none recorded", dao.memberships)
 	}
 }
 
@@ -325,6 +331,7 @@ func TestDefaultWorkspaceWorkerDropsAMembershipThatIsNoLongerNeeded(t *testing.T
 		gateway GatewayLookup
 	}{
 		{name: "revoked", change: func(dao *memoryDAO, id string) { dao.items[id].Status = StatusRevoked }},
+		{name: "expired", change: func(dao *memoryDAO, id string) { dao.items[id].ExpiresAt = time.Now().Add(-time.Minute) }},
 		{name: "deleted", change: func(dao *memoryDAO, id string) { delete(dao.items, id) }},
 		{name: "role changed to admin", change: func(dao *memoryDAO, id string) { dao.items[id].Role = RoleAdmin }},
 		{name: "gateway deleted", gateway: fakeGateway{serviceErr: trexerrors.NotFound("gateway not found")}},
@@ -429,8 +436,10 @@ func TestListShowsDefaultWorkspaceOnlyForOpenShellUsers(t *testing.T) {
 	user := &OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "user", CreatedByUserID: "creator", Status: StatusReady, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-user", ExpiresAt: now.Add(time.Hour)}
 	admin := &OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "admin", CreatedByUserID: "creator", Status: StatusReady, Role: RoleAdmin, CredentialType: CredentialTypeClientSecret, Subject: "sub-admin", ExpiresAt: now.Add(time.Hour)}
 	untracked := &OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "untracked", CreatedByUserID: "creator", Status: StatusReady, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-untracked", ExpiresAt: now.Add(time.Hour)}
-	dao.seed(user, admin, untracked)
-	for _, account := range []*OpenShellGatewayServiceAccount{user, admin} {
+	revoked := &OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "revoked", CreatedByUserID: "creator", Status: StatusRevoked, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-revoked", ExpiresAt: now.Add(time.Hour)}
+	expired := &OpenShellGatewayServiceAccount{GatewayID: "gateway-id", Name: "expired", CreatedByUserID: "creator", Status: StatusReady, Role: RoleUser, CredentialType: CredentialTypeClientSecret, Subject: "sub-expired", ExpiresAt: now.Add(-time.Minute)}
+	dao.seed(user, admin, untracked, revoked, expired)
+	for _, account := range []*OpenShellGatewayServiceAccount{user, admin, revoked, expired} {
 		if err := dao.enqueueDefaultWorkspace(t.Context(), account.ID, "gateway-id", ""); err != nil {
 			t.Fatal(err)
 		}
@@ -440,6 +449,9 @@ func TestListShowsDefaultWorkspaceOnlyForOpenShellUsers(t *testing.T) {
 	items, _, _, _, problem := svc.List(t.Context(), "gateway-id", "creator", ListOptions{Page: 1, Size: 20, Sort: "created_at", Order: "asc"})
 	if problem != nil {
 		t.Fatalf("List() problem = %#v", problem)
+	}
+	if len(items) != 5 {
+		t.Fatalf("List() returned %d accounts, want 5", len(items))
 	}
 	for _, item := range items {
 		switch item.Name {
