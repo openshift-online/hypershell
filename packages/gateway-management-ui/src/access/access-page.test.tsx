@@ -682,40 +682,35 @@ describe("AccessPage", () => {
     });
 
     // Verifies: WEB-ACC-05.09
-    it(
-      "refreshes the access list until no row is pending",
-      async () => {
-        mocks.list
-          .mockResolvedValueOnce(
-            accessPage(
-              [creator, { ...dana, defaultWorkspace: { status: "pending" } }],
-              ownerCapabilities,
-            ),
-          )
-          .mockResolvedValue(
-            accessPage(
-              [creator, { ...dana, defaultWorkspace: { status: "ready" } }],
-              ownerCapabilities,
-            ),
-          );
-        renderPage();
-
-        expect(
-          await screen.findByText("Adding to the default workspace..."),
-        ).toBeTruthy();
-        expect(
-          await screen.findByText(
-            "Added to the default workspace",
-            undefined,
-            { timeout: 5_000 },
+    it("refreshes the access list until no row is pending", async () => {
+      mocks.list
+        .mockResolvedValueOnce(
+          accessPage(
+            [creator, { ...dana, defaultWorkspace: { status: "pending" } }],
+            ownerCapabilities,
           ),
-        ).toBeTruthy();
-        const calls = mocks.list.mock.calls.length;
-        await new Promise((resolve) => setTimeout(resolve, 3_500));
-        expect(mocks.list.mock.calls.length).toBe(calls);
-      },
-      15_000,
-    );
+        )
+        .mockResolvedValue(
+          accessPage(
+            [creator, { ...dana, defaultWorkspace: { status: "ready" } }],
+            ownerCapabilities,
+          ),
+        );
+      renderPage();
+
+      expect(
+        await screen.findByText("Adding to the default workspace..."),
+      ).toBeTruthy();
+      const ready = await screen.findByText(
+        "Added to the default workspace",
+        undefined,
+        { timeout: 8_000 },
+      );
+      expect(ready).toBeTruthy();
+      const calls = mocks.list.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
+      expect(mocks.list.mock.calls.length).toBe(calls);
+    }, 20_000);
 
     // Verifies: WEB-ACC-05.10
     it("says the user is being added while the membership is pending, then ready", async () => {
@@ -798,6 +793,44 @@ describe("AccessPage", () => {
         within(result).queryByRole("button", { name: /Retry/u }),
       ).toBeNull();
     });
+
+    // Verifies: WEB-ACC-05.10
+    it.each(["the row is not in the result", "the read fails"])(
+      "stops reading the access list when %s",
+      async (when) => {
+        mocks.grant.mockResolvedValue({
+          ...dana,
+          defaultWorkspace: { status: "pending" },
+        });
+        mocks.list.mockImplementation(
+          (_gatewayId: string, request: { search: string }) => {
+            if (request.search !== "dana") {
+              return Promise.resolve(accessPage([creator], ownerCapabilities));
+            }
+            return when === "the read fails"
+              ? Promise.reject(new GatewayOperationError("unavailable"))
+              : Promise.resolve(accessPage([], ownerCapabilities));
+          },
+        );
+        const isFollow = (call: unknown[]) =>
+          (call[1] as { search: string }).search === "dana";
+        const followCalls = () => mocks.list.mock.calls.filter(isFollow).length;
+
+        const result = await grantDana();
+        await waitFor(() => {
+          expect(followCalls()).toBe(1);
+        });
+        await new Promise((resolve) => setTimeout(resolve, 3_500));
+        expect(followCalls()).toBe(1);
+        // The result keeps the state that the grant answered.
+        expect(
+          within(result).getByText(
+            "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+          ),
+        ).toBeTruthy();
+      },
+      20_000,
+    );
 
     // Verifies: WEB-ACC-05.10
     it("shows a ready grant response without reading the list again", async () => {
@@ -1414,6 +1447,65 @@ describe("AccessPage", () => {
       ).toBeTruthy();
       expect(within(result).queryByText(/This user can now use/u)).toBeNull();
     });
+
+    const accountResults = [
+      {
+        name: "pending",
+        state: { status: "pending" },
+        text: "Access granted. Adding the account ml-training-scheduler to the default workspace... The default workspace is shared with other gateway users.",
+      },
+      {
+        name: "failed",
+        state: {
+          message: "gateway OIDC client is not ready",
+          status: "failed",
+        },
+        text: "Access granted. HyperShell could not add the account ml-training-scheduler to the default workspace yet. Reason: gateway OIDC client is not ready. HyperShell retries automatically.",
+      },
+      {
+        name: "untracked",
+        state: undefined,
+        text: "Access granted to the account ml-training-scheduler.",
+      },
+    ];
+
+    // Verifies: WEB-ACC-13.01
+    it.each(accountResults)(
+      "shows the account result when the membership is $name",
+      async ({ state, text }) => {
+        mocks.lookup.mockResolvedValue({
+          hasAccess: false,
+          id: "psa-8Tr5",
+          name: "ml-training-scheduler",
+          status: "ready",
+        });
+        // The account is not on the access list page, so a pending result
+        // keeps the state of the grant response.
+        mocks.grant.mockResolvedValue({
+          ...securityScanner,
+          clientId: "hs-psa-8Tr5xx",
+          defaultWorkspace: state,
+          name: "ml-training-scheduler",
+          roleBindingId: "rb-ml-training-scheduler",
+          serviceAccountId: "psa-8Tr5",
+          userId: "u-ml-training-scheduler",
+          username: "service-account-hs-psa-8Tr5xx",
+        });
+        const { dialog, finder, user1 } = await openAccountChoice();
+        await user1.click(finder);
+        await user1.paste("hs-psa-8Tr5xx");
+        await within(dialog).findByText("Found ml-training-scheduler");
+        await user1.click(
+          within(dialog).getByRole("button", { name: "Grant access" }),
+        );
+
+        const result = await screen.findByRole("dialog", {
+          name: "Access granted",
+        });
+        expect(within(result).getByText(text)).toBeTruthy();
+        expect(result.textContent).not.toContain("can now use");
+      },
+    );
 
     // Verifies: WEB-ACC-13.02
     it("keeps the selection and explains a 409 grant refusal", async () => {

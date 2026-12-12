@@ -120,10 +120,7 @@ const accessGrants: readonly GatewayAccessGrantRecord[] = [
 // user role (WEB-ACC-05, GTW-ACC-19). The grant answers `pending`; the access
 // list then reports the state that each story shows.
 const defaultWorkspaceStates: Readonly<
-  Record<
-    GatewayAccessDefaultWorkspace["status"],
-    GatewayAccessDefaultWorkspace
-  >
+  Record<GatewayAccessDefaultWorkspace["status"], GatewayAccessDefaultWorkspace>
 > = {
   failed: {
     message:
@@ -146,6 +143,38 @@ function danaGrant(
     userId: "u-dana",
     username: "dana",
   });
+}
+
+/**
+ * Operations where granting Dana the user role answers `pending` and the
+ * access list then reports `status` for Dana (WEB-ACC-05).
+ */
+function withDanaGrant(
+  operations: GatewayOperations,
+  status: GatewayAccessDefaultWorkspace["status"],
+): GatewayOperations {
+  // Dana joins the access list once the story grants the user role.
+  let isGranted = false;
+  const dana = danaGrant(defaultWorkspaceStates[status]);
+  return {
+    ...operations,
+    grantGatewayAccess: () => {
+      isGranted = true;
+      return Promise.resolve(danaGrant(defaultWorkspaceStates.pending));
+    },
+    listGatewayAccess: async (gatewayId, request, signal) => {
+      const page = await operations.listGatewayAccess(
+        gatewayId,
+        request,
+        signal,
+      );
+      if (!isGranted || request.type === "service_account") {
+        return page;
+      }
+      const items = request.search === "dana" ? [dana] : [dana, ...page.items];
+      return { ...page, items, total: items.length };
+    },
+  };
 }
 
 const ownedServiceAccounts = [
@@ -474,31 +503,9 @@ function GatewayDetailProductionPreview({
       getGatewayEffectivePolicies: () =>
         Promise.resolve(effectivePolicies(globalMode)),
     };
-    if (defaultWorkspace === undefined) {
-      return base;
-    }
-    // Dana joins the access list once the story grants the user role.
-    const story = { isGranted: false };
-    const dana = danaGrant(defaultWorkspaceStates[defaultWorkspace]);
-    return {
-      ...base,
-      grantGatewayAccess: () => {
-        story.isGranted = true;
-        return Promise.resolve(danaGrant(defaultWorkspaceStates.pending));
-      },
-      listGatewayAccess: async (
-        gatewayId: string,
-        request: GatewayAccessListRequest,
-      ) => {
-        const page = await base.listGatewayAccess(gatewayId, request);
-        if (!story.isGranted || request.type === "service_account") {
-          return page;
-        }
-        const items =
-          request.search === "dana" ? [dana] : [dana, ...page.items];
-        return { ...page, items, total: items.length };
-      },
-    };
+    return defaultWorkspace === undefined
+      ? base
+      : withDanaGrant(base, defaultWorkspace);
   }, [defaultWorkspace, globalMode]);
   return (
     <IntlProvider locale="en">

@@ -2204,12 +2204,12 @@
     "description": "Access row status when HyperShell could not add the user to the default workspace yet."
   },
   "app.gateway.access.defaultWorkspace.failedDetail": {
-    "defaultMessage": "{reason} HyperShell retries automatically.",
+    "defaultMessage": "{reason}. HyperShell retries automatically.",
     "description": "Detail under a failed default-workspace status; reason is the server's explanation."
   },
   "app.gateway.access.defaultWorkspace.failedReasonFallback": {
-    "defaultMessage": "The gateway did not accept the request.",
-    "description": "Reason shown for a failed default-workspace membership when the server gives none."
+    "defaultMessage": "The gateway did not accept the request",
+    "description": "Reason shown for a failed default-workspace membership when the server gives none; the surrounding message adds the final punctuation."
   },
   "app.gateway.access.defaultWorkspace.help": {
     "defaultMessage": "The default workspace is shared with other gateway users.",
@@ -2284,11 +2284,11 @@
     "description": "Result shown after granting a platform service account user access with default-workspace membership."
   },
   "app.gateway.access.grant.defaultWorkspaceFailed": {
-    "defaultMessage": "Access granted. HyperShell could not add this user to the default workspace yet. Reason: {reason} HyperShell retries automatically.",
+    "defaultMessage": "Access granted. HyperShell could not add this user to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
     "description": "Result shown after a user grant when adding the user to the default workspace failed; reason is the server's explanation."
   },
   "app.gateway.access.grant.defaultWorkspaceFailedAccount": {
-    "defaultMessage": "Access granted. HyperShell could not add the account {name} to the default workspace yet. Reason: {reason} HyperShell retries automatically.",
+    "defaultMessage": "Access granted. HyperShell could not add the account {name} to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
     "description": "Result shown after a platform service account user grant when adding the account to the default workspace failed; reason is the server's explanation."
   },
   "app.gateway.access.grant.defaultWorkspacePending": {
