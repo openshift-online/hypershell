@@ -25,7 +25,8 @@ import (
 
 // psaIdentityITRequireVar makes the integration test fail instead of skip when
 // its environment is missing. CI sets it (scripts/kind/psa-identity-it.sh, run
-// by `make e2e` on Kind), so a broken setup cannot pass as a skip.
+// by `make kind-realm-it` in the Kind E2E job), so a broken setup cannot pass
+// as a skip.
 const psaIdentityITRequireVar = "HYPERSHELL_REQUIRE_PSA_IDENTITY_IT"
 
 // TestIntegrationImportedClientsAuthenticateOnlyWithTheirOwnServiceAccount
@@ -37,7 +38,8 @@ const psaIdentityITRequireVar = "HYPERSHELL_REQUIRE_PSA_IDENTITY_IT"
 // HYPERSHELL_PSA_IDENTITY_IT_API_SERVER_SERVICE_ACCOUNT (<namespace>/<name>),
 // when set, names the API server's ServiceAccount, whose token must be refused.
 // `make kind-psa-identity-it` prepares a Kind cluster and runs it; the Kind
-// E2E job runs it through `make e2e`.
+// E2E job runs it through `make kind-realm-it` before the e2e suites start
+// (E2E-CORE-25.20).
 //
 // KEYCLOAK_INTEGRATION_URL only has to reach Keycloak (for example a
 // port-forward). The test reads the realm issuer from the discovery document
