@@ -332,7 +332,7 @@ func WatchGateways(ctx context.Context, conn *grpc.ClientConn, queue *GatewayRec
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -720,7 +720,7 @@ func WatchRoleBindings(ctx context.Context, conn *grpc.ClientConn, handler Handl
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -885,7 +885,7 @@ func WatchAgentRuntimes(ctx context.Context, conn *grpc.ClientConn, handler Hand
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -1070,7 +1070,7 @@ func WatchCIProviders(ctx context.Context, conn *grpc.ClientConn, handler Handle
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 
@@ -1242,7 +1242,7 @@ func WatchCITrusts(ctx context.Context, conn *grpc.ClientConn, handler Handler[*
 				return err
 			}
 			runCancel()
-			<-streamErr
+			<-streamErr //nolint:errcheck // The receiver error is caused by our cancellation.
 			return err
 		}
 

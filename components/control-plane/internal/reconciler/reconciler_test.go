@@ -851,7 +851,7 @@ func TestWatchGateways_KeycloakRetryPreservesGatedPayload(t *testing.T) {
 			t.Fatalf("WatchGateways returned before the Keycloak retry succeeded: %v", err)
 		case <-deadline.C:
 			cancel()
-			<-watchErr
+			<-watchErr //nolint:errcheck // Drain the canceled watcher before failing the test.
 			mockKC.mu.Lock()
 			lookupCalls := mockKC.uuidLookupCalls
 			putCalls := mockKC.putCalled

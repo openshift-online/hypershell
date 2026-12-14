@@ -1,6 +1,6 @@
 CONTAINER_ENGINE?=$(shell command -v podman 2>/dev/null || echo docker)
 LEFTHOOK_CMD=go tool lefthook
-GOLANGCI_LINT_VERSION=v2.12.2
+GOLANGCI_LINT_VERSION=v2.16.0
 GOLANGCI_LINT_PACKAGE=github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 DEPENDENCY_MIN_AGE_DAYS=14
 PNPM_MIN_VERSION=11.15.1
