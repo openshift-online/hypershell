@@ -21,14 +21,6 @@ HAND_MAINTAINED=(
   cmd/hsctl/main.go
   go.mod
   go.sum
-  # The generator derives list columns by taking id + the first four
-  # alphabetically-sorted schema fields + created_at. Once ManagedCluster gained
-  # the `capabilities` field it sorts ahead of `name` and pushes `name` out of
-  # that four-field window, dropping the cluster's primary human-readable column.
-  # We hand-maintain this one list command to keep both `name` and `capabilities`
-  # (see the --columns default below) until the generator supports a column
-  # override.
-  cmd/hsctl/list/managedClusters/cmd.go
   # The generator derives a create command's flags from the resource schema's
   # writable fields. dedicated_route is create-only: it lives on the
   # GatewayCreateRequest schema and is readOnly on the Gateway response schema,

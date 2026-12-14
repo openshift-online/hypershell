@@ -15,6 +15,7 @@ import type { PlatformServiceAccount } from "../../application/platform-service-
 import { platformServiceAccountActionAvailability } from "./platform-service-account-actions";
 import type { PlatformServiceAccountDialogRequest } from "./platform-service-account-dialogs";
 import { platformServiceAccountListMessages as messages } from "./platform-service-accounts-list-messages";
+import { platformServiceAccountsMessages as sharedMessages } from "./platform-service-accounts-messages";
 
 /** Row action menu with the actions of WEB-PSA-08, Delete last. */
 export function PlatformServiceAccountRowActions({
@@ -50,6 +51,15 @@ export function PlatformServiceAccountRowActions({
   );
   const reasonUnless = (available: boolean) =>
     available ? undefined : unavailableReason;
+  // A repository-managed account explains Edit, Delete, and Regenerate secret
+  // by its origin, not by its status (WEB-PSA-25).
+  const repositoryReason = (
+    available: boolean,
+    reason: typeof sharedMessages.repositoryManagedReason,
+  ) =>
+    availability.repositoryManaged
+      ? intl.formatMessage(reason)
+      : reasonUnless(available);
   const toggleDescription = !availability.canToggle
     ? unavailableReason
     : availability.enableCancelsPendingDisable
@@ -86,7 +96,10 @@ export function PlatformServiceAccountRowActions({
     >
       <DropdownList>
         <DropdownItem
-          description={reasonUnless(availability.canEdit)}
+          description={repositoryReason(
+            availability.canEdit,
+            sharedMessages.repositoryManagedReason,
+          )}
           isAriaDisabled={!availability.canEdit}
           onClick={() => {
             request({ account, kind: "edit" });
@@ -102,7 +115,10 @@ export function PlatformServiceAccountRowActions({
           {intl.formatMessage(messages.actionManageOwners)}
         </DropdownItem>
         <DropdownItem
-          description={reasonUnless(availability.canRegenerate)}
+          description={repositoryReason(
+            availability.canRegenerate,
+            sharedMessages.repositoryNoSecretReason,
+          )}
           isAriaDisabled={!availability.canRegenerate}
           onClick={() => {
             request({ account, kind: "regenerate" });
@@ -129,7 +145,10 @@ export function PlatformServiceAccountRowActions({
         </DropdownItem>
         <Divider component="li" />
         <DropdownItem
-          description={reasonUnless(availability.canDelete)}
+          description={repositoryReason(
+            availability.canDelete,
+            sharedMessages.repositoryManagedReason,
+          )}
           isAriaDisabled={!availability.canDelete}
           isDanger
           onClick={() => {

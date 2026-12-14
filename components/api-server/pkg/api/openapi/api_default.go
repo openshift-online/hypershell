@@ -36,7 +36,7 @@ func (r ApiAddPlatformServiceAccountOwnerRequest) Execute() (*PlatformServiceAcc
 /*
 AddPlatformServiceAccountOwner Add an owner
 
-Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409.
+Adding a user who is already an owner succeeds and changes nothing. An owner must be a human user. An account has at most 20 owners; adding a new owner to a full account is rejected with 409. An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -1823,7 +1823,7 @@ func (r ApiCreatePlatformServiceAccountRequest) Execute() (*PlatformServiceAccou
 /*
 CreatePlatformServiceAccount Create a platform service account
 
-Create the account and its Keycloak client in one request. The client secret is returned once, in this response only.
+Create the account and its Keycloak client in one request. The client secret is returned once, in this response only. A body that contains the key federated_credentials, with any value including null or an empty array, is refused with 403 federated_credentials_import_only before authorization and before the rest of the body is validated (PLAT-PSA-24).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreatePlatformServiceAccountRequest
@@ -1902,6 +1902,17 @@ func (a *DefaultAPIService) CreatePlatformServiceAccountExecute(r ApiCreatePlatf
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -2316,6 +2327,17 @@ func (a *DefaultAPIService) CreateRepositoryExecute(r ApiCreateRepositoryRequest
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 422 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -2327,7 +2349,29 @@ func (a *DefaultAPIService) CreateRepositoryExecute(r ApiCreateRepositoryRequest
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 429 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -3992,7 +4036,7 @@ func (r ApiDeletePlatformServiceAccountRequest) Execute() (*PlatformServiceAccou
 /*
 DeletePlatformServiceAccount Delete a platform service account
 
-Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13).
+Rejected with 409 while the account is the only owner of a gateway. The refusal lists the solely owned gateways the caller can access and counts the others (PLAT-PSA-13). An imported account is refused with 409 service_account_managed_by_repository (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -12908,7 +12952,7 @@ func (r ApiRegeneratePlatformServiceAccountSecretRequest) Execute() (*PlatformSe
 /*
 RegeneratePlatformServiceAccountSecret Replace the client secret
 
-The old secret stops working at once. The new secret is returned once, in this response only.
+The old secret stops working at once. The new secret is returned once, in this response only. An imported account has no client secret and is refused with 409 service_account_federation_only, with no Keycloak call (PLAT-PSA-04).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -13216,7 +13260,7 @@ func (r ApiRemovePlatformServiceAccountOwnerRequest) Execute() (*http.Response, 
 /*
 RemovePlatformServiceAccountOwner Remove an owner
 
-Rejected with 409 when the user is the only remaining owner.
+Rejected with 409 when the user is the only remaining owner, and with 409 service_account_managed_by_repository for an imported account, whose owners come from its .hypershell declaration (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -15270,7 +15314,7 @@ func (r ApiUpdatePlatformServiceAccountRequest) Execute() (*PlatformServiceAccou
 /*
 UpdatePlatformServiceAccount Change the name, description or cost center
 
-Only the fields present in the body change. An empty description or cost center clears the stored value.
+Only the fields present in the body change. An empty description or cost center clears the stored value. A body that contains the key federated_credentials, with any value, is refused with 403 federated_credentials_import_only for every caller, before authorization and before the account is read, so an unknown or invisible account also gets 403 (PLAT-PSA-24). An imported account is refused with 409 service_account_managed_by_repository after authorization (PLAT-PSA-23).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param id The id of record
@@ -15352,6 +15396,17 @@ func (a *DefaultAPIService) UpdatePlatformServiceAccountExecute(r ApiUpdatePlatf
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -16420,6 +16475,183 @@ func (a *DefaultAPIService) UploadSecretSourceMaterialExecute(r ApiUploadSecretS
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 500 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiVerifyRepositoryRequest struct {
+	ctx        context.Context
+	ApiService *DefaultAPIService
+	id         string
+	body       *map[string]interface{}
+}
+
+func (r ApiVerifyRepositoryRequest) Body(body map[string]interface{}) ApiVerifyRepositoryRequest {
+	r.body = &body
+	return r
+}
+
+func (r ApiVerifyRepositoryRequest) Execute() (*Repository, *http.Response, error) {
+	return r.ApiService.VerifyRepositoryExecute(r)
+}
+
+/*
+VerifyRepository Request a verification of a repository registration
+
+Asks the control plane to read the repository now (PLAT-DATA-43). The request body is empty or an empty object.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param id The id of record
+	@return ApiVerifyRepositoryRequest
+*/
+func (a *DefaultAPIService) VerifyRepository(ctx context.Context, id string) ApiVerifyRepositoryRequest {
+	return ApiVerifyRepositoryRequest{
+		ApiService: a,
+		ctx:        ctx,
+		id:         id,
+	}
+}
+
+// Execute executes the request
+//
+//	@return Repository
+func (a *DefaultAPIService) VerifyRepositoryExecute(r ApiVerifyRepositoryRequest) (*Repository, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodPost
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *Repository
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.VerifyRepository")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/api/hypershell/ext/repositories/{id}/verify"
+	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.body
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 429 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v Error
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
 			var v Error
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

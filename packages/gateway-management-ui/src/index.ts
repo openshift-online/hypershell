@@ -6,7 +6,10 @@ export {
 } from "./gateway-ui-provider";
 export type {
   GatewayAccessCapabilities,
+  GatewayAccessDefaultWorkspace,
   GatewayAccessGrantInput,
+  GatewayAccessServiceAccountLookup,
+  GatewayAccessSubjectType,
   GatewayAccessGrantRecord,
   GatewayAccessListRequest,
   GatewayAccessPage,
@@ -17,6 +20,8 @@ export type {
   GatewayDirectoryUser,
   GatewayFailureCode,
   GatewayFailureKind,
+  GatewayGrantablePlatformServiceAccount,
+  GatewayGrantablePlatformServiceAccountPage,
   GatewayInvocationContext,
   GatewayListRequest,
   GatewayOperations,
@@ -26,6 +31,7 @@ export type {
   GatewayPlacementAvailabilityItem,
   GatewayPlacementIntent,
   GatewayPlacementOptions,
+  GatewayPlatformServiceAccountStatus,
   GatewayProvisionInput,
   ProvisioningCondition,
   ProvisioningConditionStatus,
@@ -58,6 +64,8 @@ export {
   gatewayAccessPageSizes,
   gatewayListPageSizes,
   GatewayOperationError,
+  grantablePlatformServiceAccountPageSize,
+  grantablePlatformServiceAccountStatuses,
   openShellGatewayServiceAccountPageSizes,
 } from "./application/gateway-types";
 export {
@@ -201,6 +209,12 @@ export {
 } from "./shared/resource-table";
 export { ResourceRefreshButton } from "./shared/resource-refresh-button";
 export { AlertModalHeader } from "./shared/alert-modal-header";
+export { modalMenuAppendTo } from "./shared/modal-menu";
+export {
+  useDialogTypeahead,
+  type DialogTypeaheadOption,
+  type DialogTypeaheadOptionKind,
+} from "./shared/dialog-typeahead";
 export { useDebouncedValue } from "./shared/use-debounced-value";
 export { SecretValueField } from "./shared/secret-value-field";
 

@@ -2,6 +2,7 @@ package gateways
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
@@ -26,6 +27,13 @@ type gatewayListDao struct {
 }
 
 func newGatewayListService(sessionFactory *db.SessionFactory) services.GenericService {
+	// created_by is not a gateways column: OrderBy below maps it to the creator
+	// join. The generic list service only accepts sorting by the model's real
+	// columns, so register it as an extra sortable name for this Kind.
+	if err := services.RegisterOrderByFields("Gateway", "created_by"); err != nil {
+		slog.Error("Could not register gateway orderBy fields; sorting by created_by will be rejected", "error", err)
+	}
+
 	// Wrap with the shared search-column validator so an unknown search column is a
 	// clean 400 before it reaches SQL, never a transaction-poisoning 500 /
 	// SQLSTATE 25P02. Gateways use a bespoke list DAO (the creator join) rather

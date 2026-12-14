@@ -10,7 +10,11 @@ Name | Type | Description | Notes
 **CostCenter** | Pointer to **NullableString** |  | [optional]
 **Status** | **string** |  |
 **UserId** | Pointer to **NullableString** | The HyperShell user that represents this account in role bindings and gateway ownership | [optional]
-**CreatedByUserId** | **string** |  |
+**CreatedByUserId** | **NullableString** | The user who created the account over REST; null for an imported account | [readonly]
+**RepositoryId** | **NullableString** | The importing Repository of an imported account (PLAT-PSA-23); null for a REST-created account | [readonly]
+**SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. A change of it alone does not increment generation. | [optional] [readonly]
+**RepositoryUrl** | **NullableString** | The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists | [readonly]
+**FederatedCredentials** | [**[]PlatformServiceAccountFederatedCredential**](PlatformServiceAccountFederatedCredential.md) | The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account&#39;s .hypershell declaration can set them (PLAT-PSA-24). | [readonly]
 **ClientId** | **string** |  |
 **Subject** | **string** |  |
 **SecretGeneratedAt** | Pointer to **NullableTime** |  | [optional]
@@ -19,12 +23,13 @@ Name | Type | Description | Notes
 **CreatedAt** | **time.Time** |  |
 **UpdatedAt** | **time.Time** |  |
 **Owners** | Pointer to [**[]PlatformServiceAccountOwner**](PlatformServiceAccountOwner.md) | The current owners in owner order, at most 20. Present on list items and on the single-account response; the other responses omit it. | [optional]
+**Conditions** | [**[]PlatformServiceAccountCondition**](PlatformServiceAccountCondition.md) | The observed state the control plane reports for an imported account, at most one condition of each type (PLAT-PSA-29); empty for a REST-created account. | [readonly]
 
 ## Methods
 
 ### NewPlatformServiceAccount
 
-`func NewPlatformServiceAccount(id string, name string, status string, createdByUserId string, clientId string, subject string, createdAt time.Time, updatedAt time.Time, ) *PlatformServiceAccount`
+`func NewPlatformServiceAccount(id string, name string, status string, createdByUserId NullableString, repositoryId NullableString, repositoryUrl NullableString, federatedCredentials []PlatformServiceAccountFederatedCredential, clientId string, subject string, createdAt time.Time, updatedAt time.Time, conditions []PlatformServiceAccountCondition, ) *PlatformServiceAccount`
 
 NewPlatformServiceAccount instantiates a new PlatformServiceAccount object
 This constructor will assign default values to properties that have it defined,
@@ -222,6 +227,131 @@ and a boolean to check if the value has been set.
 `func (o *PlatformServiceAccount) SetCreatedByUserId(v string)`
 
 SetCreatedByUserId sets CreatedByUserId field to given value.
+
+
+### SetCreatedByUserIdNil
+
+`func (o *PlatformServiceAccount) SetCreatedByUserIdNil(b bool)`
+
+ SetCreatedByUserIdNil sets the value for CreatedByUserId to be an explicit nil
+
+### UnsetCreatedByUserId
+`func (o *PlatformServiceAccount) UnsetCreatedByUserId()`
+
+UnsetCreatedByUserId ensures that no value is present for CreatedByUserId, not even an explicit nil
+### GetRepositoryId
+
+`func (o *PlatformServiceAccount) GetRepositoryId() string`
+
+GetRepositoryId returns the RepositoryId field if non-nil, zero value otherwise.
+
+### GetRepositoryIdOk
+
+`func (o *PlatformServiceAccount) GetRepositoryIdOk() (*string, bool)`
+
+GetRepositoryIdOk returns a tuple with the RepositoryId field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetRepositoryId
+
+`func (o *PlatformServiceAccount) SetRepositoryId(v string)`
+
+SetRepositoryId sets RepositoryId field to given value.
+
+
+### SetRepositoryIdNil
+
+`func (o *PlatformServiceAccount) SetRepositoryIdNil(b bool)`
+
+ SetRepositoryIdNil sets the value for RepositoryId to be an explicit nil
+
+### UnsetRepositoryId
+`func (o *PlatformServiceAccount) UnsetRepositoryId()`
+
+UnsetRepositoryId ensures that no value is present for RepositoryId, not even an explicit nil
+### GetSourceCommitSha
+
+`func (o *PlatformServiceAccount) GetSourceCommitSha() string`
+
+GetSourceCommitSha returns the SourceCommitSha field if non-nil, zero value otherwise.
+
+### GetSourceCommitShaOk
+
+`func (o *PlatformServiceAccount) GetSourceCommitShaOk() (*string, bool)`
+
+GetSourceCommitShaOk returns a tuple with the SourceCommitSha field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourceCommitSha
+
+`func (o *PlatformServiceAccount) SetSourceCommitSha(v string)`
+
+SetSourceCommitSha sets SourceCommitSha field to given value.
+
+### HasSourceCommitSha
+
+`func (o *PlatformServiceAccount) HasSourceCommitSha() bool`
+
+HasSourceCommitSha returns a boolean if a field has been set.
+
+### SetSourceCommitShaNil
+
+`func (o *PlatformServiceAccount) SetSourceCommitShaNil(b bool)`
+
+ SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+
+### UnsetSourceCommitSha
+`func (o *PlatformServiceAccount) UnsetSourceCommitSha()`
+
+UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+### GetRepositoryUrl
+
+`func (o *PlatformServiceAccount) GetRepositoryUrl() string`
+
+GetRepositoryUrl returns the RepositoryUrl field if non-nil, zero value otherwise.
+
+### GetRepositoryUrlOk
+
+`func (o *PlatformServiceAccount) GetRepositoryUrlOk() (*string, bool)`
+
+GetRepositoryUrlOk returns a tuple with the RepositoryUrl field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetRepositoryUrl
+
+`func (o *PlatformServiceAccount) SetRepositoryUrl(v string)`
+
+SetRepositoryUrl sets RepositoryUrl field to given value.
+
+
+### SetRepositoryUrlNil
+
+`func (o *PlatformServiceAccount) SetRepositoryUrlNil(b bool)`
+
+ SetRepositoryUrlNil sets the value for RepositoryUrl to be an explicit nil
+
+### UnsetRepositoryUrl
+`func (o *PlatformServiceAccount) UnsetRepositoryUrl()`
+
+UnsetRepositoryUrl ensures that no value is present for RepositoryUrl, not even an explicit nil
+### GetFederatedCredentials
+
+`func (o *PlatformServiceAccount) GetFederatedCredentials() []PlatformServiceAccountFederatedCredential`
+
+GetFederatedCredentials returns the FederatedCredentials field if non-nil, zero value otherwise.
+
+### GetFederatedCredentialsOk
+
+`func (o *PlatformServiceAccount) GetFederatedCredentialsOk() (*[]PlatformServiceAccountFederatedCredential, bool)`
+
+GetFederatedCredentialsOk returns a tuple with the FederatedCredentials field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetFederatedCredentials
+
+`func (o *PlatformServiceAccount) SetFederatedCredentials(v []PlatformServiceAccountFederatedCredential)`
+
+SetFederatedCredentials sets FederatedCredentials field to given value.
 
 
 ### GetClientId
@@ -433,6 +563,26 @@ SetOwners sets Owners field to given value.
 `func (o *PlatformServiceAccount) HasOwners() bool`
 
 HasOwners returns a boolean if a field has been set.
+
+### GetConditions
+
+`func (o *PlatformServiceAccount) GetConditions() []PlatformServiceAccountCondition`
+
+GetConditions returns the Conditions field if non-nil, zero value otherwise.
+
+### GetConditionsOk
+
+`func (o *PlatformServiceAccount) GetConditionsOk() (*[]PlatformServiceAccountCondition, bool)`
+
+GetConditionsOk returns a tuple with the Conditions field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetConditions
+
+`func (o *PlatformServiceAccount) SetConditions(v []PlatformServiceAccountCondition)`
+
+SetConditions sets Conditions field to given value.
+
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

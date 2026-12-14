@@ -228,7 +228,7 @@ func TestAddOwnerByUsername(t *testing.T) {
 	// service-account prefix, even when the realm lists that username.
 	legacyUser := w.human("psa-add-legacy-bot", false)
 	legacy := &psa.PlatformServiceAccount{
-		Name: "add-legacy-bot", Status: psa.StatusReady, UserID: &legacyUser, CreatedByUserID: owner,
+		Name: "add-legacy-bot", Status: psa.StatusReady, UserID: &legacyUser, CreatedByUserID: &owner,
 		KeycloakClientID: "hs-psa-legacy-" + legacyUser, Subject: "subject-legacy",
 	}
 	Expect(w.session().Create(legacy).Error).NotTo(HaveOccurred())

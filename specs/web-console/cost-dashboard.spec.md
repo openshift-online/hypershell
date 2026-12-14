@@ -330,7 +330,10 @@ propagation as WEB-USE-02.
 
 ### Requirement: WEB-COST-02 -- Access by view
 
-The `/dashboard/cost` route SHALL use `RequireAuthenticatedDashboard`. The
+The `/dashboard/cost` route SHALL use the shared route permission gate
+(WEB-AUTH-05) with the any-signed-in-user access rule. Its area is the Cost
+dashboard, its signed-out explanation says a HyperShell account is needed to view
+this dashboard, and it has no No role state. The
 platform-view routes (`summary`, `breakdown`, `gateways`) SHALL require
 `platform:admin`; other callers SHALL receive the standard forbidden response. The
 `me/*` routes SHALL be available to every authenticated user and SHALL follow the

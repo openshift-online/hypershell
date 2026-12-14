@@ -48,6 +48,7 @@ import type { PromotionData } from "../../domain/promotion";
 import type { TopologyData } from "../../domain/topology";
 import { messages } from "../../messages";
 import { AgentSdlcView, ShippedSection } from "./agent-sdlc/agent-sdlc-view";
+import { DashboardVersion } from "./dashboard-version";
 import { deliveryMessages } from "./delivery/delivery-messages";
 import { DeliveryTab } from "./delivery/delivery-view";
 import { E2eRunView } from "./e2e-run/e2e-run-view";
@@ -163,9 +164,13 @@ export function App(): React.ReactElement {
     <Masthead className={styles.masthead}>
       <MastheadMain>
         <MastheadBrand>
-          <Content component="h1">
-            <FormattedMessage {...messages.appTitle} />
-          </Content>
+          {/* The title, with the dashboard's own version to its right (SDLC-VIS-07). */}
+          <div className={styles.brand}>
+            <Content component="h1">
+              <FormattedMessage {...messages.appTitle} />
+            </Content>
+            <DashboardVersion />
+          </div>
         </MastheadBrand>
       </MastheadMain>
       <MastheadContent>

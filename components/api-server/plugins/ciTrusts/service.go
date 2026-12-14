@@ -2,8 +2,13 @@ package ciTrusts
 
 import (
 	"context"
+	stderrors "errors"
 
+	"gorm.io/gorm"
+
+	"github.com/openshift-online/hypershell/components/api-server/pkg/cisubject"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -26,6 +31,17 @@ func conflictForDuplicateName(err error, name string) *errors.ServiceError {
 
 const ciTrustEventSource = "CITrusts"
 
+// The values of repository_registration (PLAT-DATA-42).
+const (
+	RegistrationVerified      = "verified"
+	RegistrationNotVerified   = "repository_not_verified"
+	RegistrationNotRegistered = "repository_not_registered"
+)
+
+// NotRegisteredReasonPrefix starts the reason of a write that the repository
+// lookup refuses in the verification mode enforce (PLAT-DATA-42).
+const NotRegisteredReasonPrefix = "repository_not_registered: "
+
 type CITrustService interface {
 	Get(ctx context.Context, id string) (*CITrust, *errors.ServiceError)
 	Create(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError)
@@ -37,6 +53,9 @@ type CITrustService interface {
 	// when the gateway is unowned, found=false when no live gateway has that id). It
 	// backs the imported CITrust tenancy gate (SEC-RBAC-26).
 	GatewayRepositoryID(ctx context.Context, gatewayID string) (repositoryID *string, found bool, svcErr *errors.ServiceError)
+	// Annotate fills the read-time fields repository_registration and
+	// enforce_would_block (PLAT-DATA-42).
+	Annotate(ctx context.Context, items ...*CITrust) *errors.ServiceError
 }
 
 func NewCITrustService(dao CITrustDao, events services.EventService) CITrustService {
@@ -55,6 +74,9 @@ func (s *sqlCITrustService) Get(ctx context.Context, id string) (*CITrust, *erro
 	if err != nil {
 		return nil, services.HandleGetError("CITrust", "id", id, err)
 	}
+	if svcErr := s.Annotate(ctx, item); svcErr != nil {
+		return nil, svcErr
+	}
 	return item, nil
 }
 
@@ -68,14 +90,10 @@ func (s *sqlCITrustService) validate(ctx context.Context, ciTrust *CITrust) *err
 	if ciTrust.Role == "" {
 		return errors.Validation("role is required")
 	}
-	exists, err := s.dao.CIProviderExists(ctx, ciTrust.CIProviderID)
-	if err != nil {
-		return errors.GeneralError("unable to validate ci_provider_id: %s", err)
+	if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
+		return svcErr
 	}
-	if !exists {
-		return errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
-	}
-	exists, err = s.dao.GatewayExists(ctx, ciTrust.GatewayID)
+	exists, err := s.dao.GatewayExists(ctx, ciTrust.GatewayID)
 	if err != nil {
 		return errors.GeneralError("unable to validate gateway_id: %s", err)
 	}
@@ -85,8 +103,123 @@ func (s *sqlCITrustService) validate(ctx context.Context, ciTrust *CITrust) *err
 	return nil
 }
 
+// validateSubject checks the trust's subject against the forge of its referenced
+// CIProvider (PLAT-DATA-25 "Subject validation"). It runs before every create and
+// update write, so a rejected write changes nothing. The message names the
+// offending key and never echoes a credential.
+func (s *sqlCITrustService) validateSubject(ctx context.Context, ciTrust *CITrust) *errors.ServiceError {
+	forge, found, err := s.dao.CIProviderForge(ctx, ciTrust.CIProviderID)
+	if err != nil {
+		return errors.GeneralError("unable to validate ci_provider_id: %s", err)
+	}
+	if !found {
+		return errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
+	}
+	if err := cisubject.Validate(forge, ciTrust.Subject()); err != nil {
+		return errors.Validation("%s", err.Error())
+	}
+	return nil
+}
+
+// subjectChanged reports whether an update changes the stored subject or
+// ci_provider_id, the inputs of PLAT-DATA-25 subject validation. A trust that
+// is not stored yet counts as changed, so it is validated.
+func (s *sqlCITrustService) subjectChanged(ctx context.Context, ciTrust *CITrust) (*CITrust, bool, *errors.ServiceError) {
+	current, err := s.dao.Get(ctx, ciTrust.ID)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, true, nil
+		}
+		return nil, false, errors.GeneralError("unable to load CITrust: %s", err)
+	}
+	return current, current.CIProviderID != ciTrust.CIProviderID || !current.Subject().Equal(ciTrust.Subject()), nil
+}
+
+// subjectRepositoryPath is the repository path that the subject names: the
+// project path for the forge gitlab, the repository otherwise (PLAT-DATA-42).
+func subjectRepositoryPath(forge string, ciTrust *CITrust) string {
+	var path *string
+	if forge == "gitlab" {
+		path = ciTrust.SubjectProjectPath
+	} else {
+		path = ciTrust.SubjectRepository
+	}
+	if path == nil {
+		return ""
+	}
+	return *path
+}
+
+// lookupRepository is the repository lookup of PLAT-DATA-42. It sets
+// ciTrust.RegisteredRepositoryID to the Verified Repository that the subject
+// names, or to "" when there is none. In the mode enforce, none refuses the
+// write with a 400 whose reason starts with repository_not_registered.
+func (s *sqlCITrustService) lookupRepository(ctx context.Context, ciTrust *CITrust) *errors.ServiceError {
+	forge, found, err := s.dao.CIProviderForge(ctx, ciTrust.CIProviderID)
+	if err != nil {
+		return errors.GeneralError("unable to resolve ci_provider_id: %s", err)
+	}
+	if !found {
+		return errors.Validation("ci_provider_id %q does not reference an existing CIProvider", ciTrust.CIProviderID)
+	}
+	path := subjectRepositoryPath(forge, ciTrust)
+	repositoryID, err := s.dao.VerifiedRepositoryID(ctx, forge, path)
+	if err != nil {
+		return errors.GeneralError("unable to look up the registered repository: %s", err)
+	}
+	if repositoryID == "" && repoverify.Current().Enforce() {
+		return errors.Validation("%s%s has no Verified repository registration for the provider %s", NotRegisteredReasonPrefix, path, forge)
+	}
+	ciTrust.RegisteredRepositoryID = repositoryID
+	return nil
+}
+
+// Annotate fills the read-time fields repository_registration and
+// enforce_would_block of each trust (PLAT-DATA-42).
+func (s *sqlCITrustService) Annotate(ctx context.Context, items ...*CITrust) *errors.ServiceError {
+	var ids []string
+	for _, item := range items {
+		if item != nil && item.RegisteredRepositoryID != "" {
+			ids = append(ids, item.RegisteredRepositoryID)
+		}
+	}
+	states, err := s.dao.RepositoryStates(ctx, ids)
+	if err != nil {
+		return errors.GeneralError("unable to resolve the registered repositories: %s", err)
+	}
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		item.RepositoryRegistration = registrationOf(item.RegisteredRepositoryID, states)
+		item.EnforceWouldBlock = []string{}
+		if item.RepositoryRegistration != RegistrationVerified {
+			item.EnforceWouldBlock = []string{item.RepositoryRegistration}
+		}
+	}
+	return nil
+}
+
+func registrationOf(repositoryID string, states map[string]string) string {
+	if repositoryID == "" {
+		return RegistrationNotRegistered
+	}
+	state, ok := states[repositoryID]
+	switch {
+	case !ok:
+		return RegistrationNotRegistered
+	case state == repoverify.StateVerified:
+		return RegistrationVerified
+	default:
+		return RegistrationNotVerified
+	}
+}
+
 func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError) {
 	if svcErr := s.validate(ctx, ciTrust); svcErr != nil {
+		return nil, svcErr
+	}
+	if svcErr := s.lookupRepository(ctx, ciTrust); svcErr != nil {
 		return nil, svcErr
 	}
 	item, err := s.dao.Create(ctx, ciTrust)
@@ -103,10 +236,36 @@ func (s *sqlCITrustService) Create(ctx context.Context, ciTrust *CITrust) (*CITr
 	}); evErr != nil {
 		return nil, services.HandleCreateError("CITrust", evErr)
 	}
+	if svcErr := s.Annotate(ctx, item); svcErr != nil {
+		return nil, svcErr
+	}
 	return item, nil
 }
 
 func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CITrust, *errors.ServiceError) {
+	// Validate the merged result of the update (PLAT-DATA-25) before writing,
+	// but only when the update changes the subject or ci_provider_id. A write
+	// that leaves both alone (the control plane's status-only write, or a PATCH
+	// of role) is not a subject write, so a row stored before subject
+	// validation stays writable and can be corrected or have its status set.
+	// The same condition gates the repository lookup (PLAT-DATA-42): an update
+	// that changes neither keeps the stored link, and a client value of
+	// registered_repository_id is ignored.
+	current, changed, svcErr := s.subjectChanged(ctx, ciTrust)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	if current != nil {
+		ciTrust.RegisteredRepositoryID = current.RegisteredRepositoryID
+	}
+	if changed {
+		if svcErr := s.validateSubject(ctx, ciTrust); svcErr != nil {
+			return nil, svcErr
+		}
+		if svcErr := s.lookupRepository(ctx, ciTrust); svcErr != nil {
+			return nil, svcErr
+		}
+	}
 	item, err := s.dao.Replace(ctx, ciTrust)
 	if err != nil {
 		if svcErr := conflictForDuplicateName(err, ciTrust.Name); svcErr != nil {
@@ -114,12 +273,21 @@ func (s *sqlCITrustService) Replace(ctx context.Context, ciTrust *CITrust) (*CIT
 		}
 		return nil, errors.GeneralError("unable to update CITrust: %s", err)
 	}
+	if changed {
+		if err := s.dao.SetRegisteredRepository(ctx, item.ID, ciTrust.RegisteredRepositoryID); err != nil {
+			return nil, errors.GeneralError("unable to update CITrust: %s", err)
+		}
+		item.RegisteredRepositoryID = ciTrust.RegisteredRepositoryID
+	}
 	if _, evErr := s.events.Create(ctx, &api.Event{
 		Source:    ciTrustEventSource,
 		SourceID:  item.ID,
 		EventType: api.UpdateEventType,
 	}); evErr != nil {
 		return nil, services.HandleUpdateError("CITrust", evErr)
+	}
+	if svcErr := s.Annotate(ctx, item); svcErr != nil {
+		return nil, svcErr
 	}
 	return item, nil
 }

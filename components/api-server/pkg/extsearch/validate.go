@@ -19,6 +19,13 @@
 // trusting an upstream walker to visit every column identifier. Any operand shape
 // it cannot fully enumerate (an identifier hidden in an IN array, an unrecognized
 // node type) is rejected with a 400 rather than passed through to SQL.
+//
+// Extension Kinds (`/api/hypershell/ext/`) get a stricter rule (STD-API-04):
+// `search` and `orderBy` accept only the Kind's searchable fields, the columns
+// whose value the REST representation returns, declared with RegisterKind (see
+// kinds.go). Every other identifier, including a column that the representation
+// does not return, is refused with a 400, so search cannot be used as an oracle
+// for a hidden value. Core `/v1` Kinds keep the unknown-column check.
 package extsearch
 
 import (
@@ -31,6 +38,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
 )
 
 // columnCache memoizes the parsed column set per model type so the schema is
@@ -45,6 +53,9 @@ var columnCache sync.Map // reflect.Type -> map[string]bool
 // overrides (for example ci_provider_id) and the embedded api.Meta columns (id,
 // created_at, updated_at, deleted_at) are all honored.
 //
+// This is the core `/v1` Kind rule (SDLC-CONF-13). An extension Kind uses the
+// stricter searchable-field rule of STD-API-04 instead (see Kind).
+//
 // An empty search is valid (returns nil). Qualified identifiers (table.column and
 // JSON `->` paths) are left to the shared join-resolution layer, which already
 // reports an unknown related resource as a 400; this function guards the bare
@@ -54,29 +65,55 @@ func ValidateSearchColumns(search string, model interface{}) *errors.ServiceErro
 	if search == "" {
 		return nil
 	}
+	cols, serr := columnSet(model)
+	if serr != nil {
+		return serr
+	}
+	disallowed := disallowedFields(model)
+	// A disallowed column is refused in every letter case, bare or qualified
+	// (table.column). PostgreSQL folds an unquoted identifier to lower case, so
+	// "CHALLENGE" names the same column as "challenge", while the upstream
+	// disallowed check is an exact, case-sensitive lookup (PLAT-DATA-41,
+	// "Challenge visibility").
+	deny := func(field string) bool { return disallowed[identifierColumn(field)] }
+	return validateSearch(search, func(field string) bool {
+		// Only validate bare column references against this model's columns.
+		// Qualified identifiers (table.column) and JSON paths are handled by the
+		// upstream join resolution.
+		if strings.Contains(field, ".") || strings.Contains(field, "->") {
+			return true
+		}
+		return cols[strings.ToLower(field)]
+	}, deny)
+}
 
+// validateSearch parses a non-empty TSL search expression and calls accept for
+// every identifier in every operand position. It returns a clean 400 if the
+// expression is malformed, if it contains an operand shape that cannot be fully
+// enumerated, if deny (when not nil) refuses any identifier, or if accept
+// refuses any identifier. The 400 names the refused identifiers as the client
+// wrote them, once each per column. A denied identifier is reported before an
+// unknown one.
+func validateSearch(search string, accept, deny func(field string) bool) *errors.ServiceError {
 	tree, err := tsl.ParseTSL(search)
 	if err != nil {
 		return errors.BadRequest("invalid search filter: %s", search)
 	}
 
-	cols, serr := columnSet(model)
-	if serr != nil {
-		return serr
-	}
-
-	var invalid []string
+	var invalid, denied []string
 	seen := map[string]bool{}
+	deniedSeen := map[string]bool{}
 	collect := func(field string) {
-		// Only validate bare column references against this model's columns.
-		// Qualified identifiers (table.column) and JSON paths are handled by the
-		// upstream join resolution.
-		if strings.Contains(field, ".") || strings.Contains(field, "->") {
+		if deny != nil && deny(field) {
+			if col := identifierColumn(field); !deniedSeen[col] {
+				deniedSeen[col] = true
+				denied = append(denied, field)
+			}
 			return
 		}
-		col := strings.ToLower(field)
-		if !cols[col] && !seen[col] {
-			seen[col] = true
+		key := strings.ToLower(field)
+		if !accept(field) && !seen[key] {
+			seen[key] = true
 			invalid = append(invalid, field)
 		}
 	}
@@ -88,10 +125,77 @@ func ValidateSearchColumns(search string, model interface{}) *errors.ServiceErro
 	if err := checkNode(tree, collect); err != nil {
 		return errors.BadRequest("invalid search filter: %s", err.Error())
 	}
+	if len(denied) > 0 {
+		return errors.BadRequest("%s is not a valid field name", strings.Join(denied, ", "))
+	}
 	if len(invalid) > 0 {
-		return errors.BadRequest("unknown search column(s): %s", strings.Join(invalid, ", "))
+		return errors.BadRequest("unknown search field(s): %s", strings.Join(invalid, ", "))
 	}
 	return nil
+}
+
+// ValidateOrderBy refuses an orderBy term that names a disallowed column of
+// model in any letter case, bare or qualified (table.column), before the
+// upstream order-by parser sees it (PLAT-DATA-41, "Challenge visibility").
+// The upstream parser also checks the term; this check does not depend on it.
+func ValidateOrderBy(orderBy []string, model interface{}) *errors.ServiceError {
+	disallowed := disallowedFields(model)
+	if len(disallowed) == 0 {
+		return nil
+	}
+	for _, term := range orderBy {
+		for _, part := range strings.Split(term, ",") {
+			fields := strings.Fields(part)
+			if len(fields) == 0 {
+				continue
+			}
+			if disallowed[identifierColumn(fields[0])] {
+				return errors.BadRequest("%s is not a sortable field", fields[0])
+			}
+		}
+	}
+	return nil
+}
+
+// identifierColumn is the lower-case column part of a search or sort
+// identifier: the name after the last "." of a qualified identifier, with a
+// JSON path ("->") and surrounding quotes and spaces removed.
+func identifierColumn(field string) string {
+	name := field
+	if i := strings.Index(name, "->"); i >= 0 {
+		name = name[:i]
+	}
+	name = strings.TrimSpace(name)
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.ToLower(strings.Trim(name, "\"`[] \t"))
+}
+
+// disallowedFields is the lower-case set of the columns that a list of the
+// Kind of model may not search or sort by: the upstream
+// services.SearchDisallowedFields entry of the Kind, keyed by the Go type
+// name of the model as the upstream generic service keys it.
+func disallowedFields(model interface{}) map[string]bool {
+	t := reflect.TypeOf(model)
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil {
+		return nil
+	}
+	entry := services.SearchDisallowedFields[t.Name()]
+	if len(entry) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(entry))
+	for k, v := range entry {
+		out[strings.ToLower(k)] = true
+		if v != "" {
+			out[strings.ToLower(v)] = true
+		}
+	}
+	return out
 }
 
 // checkNode walks a parsed TSL node, invoking collect for every column

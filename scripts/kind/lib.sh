@@ -396,8 +396,9 @@ ${existing}"
 # Kind CoreDNS is a single busy replica and is restarted mid-kind-up to add
 # *.hypershell.localhost hosts. The Go resolver then times out on
 # postgres.external-cloud-db.svc.cluster.local (CI: "dial tcp: lookup ...:
-# i/o timeout") even with ndots:2, while the same name still matches the
-# verify-full certificate SAN. hostAliases keeps that SAN and skips kube-dns.
+# i/o timeout"), while the same name still matches the verify-full
+# certificate SAN. (Until OSG-DBS-01.03 the Kind controller patch dropped the
+# base ndots:2, so these lookups also went through the node search domains.) hostAliases keeps that SAN and skips kube-dns.
 # kubectl set image (CI swap) preserves hostAliases; a later kustomize apply
 # of the Deployment would wipe them, so callers must run this after the last
 # apply of that Deployment.
@@ -431,6 +432,16 @@ EOF
 # hypershell-gateway-database-admin Secret.
 pin_controller_gateway_db_hosts() {
   pin_stand_in_postgres_hosts hypershell-controller "$@"
+}
+
+# The API server keeps its own database on the same stand-in server
+# (deploy/kind/database-external). database/sql keeps only two idle
+# connections, so under parallel e2e load the API dials new connections often,
+# and each dial looked the FQDN up through Kind CoreDNS. A stalled lookup held
+# a request for 7-8 s before its first query, enough to push gateway-access
+# requests past Envoy's 15 s route timeout (HTTP 504 in P2.5).
+pin_api_server_db_hosts() {
+  pin_stand_in_postgres_hosts hypershell-api-server "$@"
 }
 
 # The web console BFF reaches the same server with the

@@ -213,6 +213,44 @@ components:
                 idp_alias:
                   type: string
                   description: The Keycloak IdP alias the control plane created or adopted
+                conditions:
+                  type: array
+                  description: >-
+                    Status conditions that the control plane writes, at most one
+                    of each type, for example BrokerOnlyExchange (PLAT-DATA-24,
+                    PLAT-CITR-21). Read-only; a condition holds no secret or token.
+                  items:
+                    $ref: '#/components/schemas/CIProviderCondition'
+    CIProviderCondition:
+      type: object
+      readOnly: true
+      required:
+        - type
+        - status
+        - reason
+        - message
+        - last_transition_time
+      properties:
+        type:
+          type: string
+          description: The condition type, for example BrokerOnlyExchange
+        status:
+          type: string
+          description: Whether the condition holds
+          enum:
+            - 'True'
+            - 'False'
+            - Unknown
+        reason:
+          type: string
+          description: A machine-readable reason, for example Restricted or PublicRequester
+        message:
+          type: string
+          description: A human-readable description of the condition
+        last_transition_time:
+          type: string
+          format: date-time
+          description: When the status last changed
     CIProviderList:
       allOf:
         - $ref: 'openapi.yaml#/components/schemas/List'

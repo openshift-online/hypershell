@@ -360,7 +360,8 @@ func (r *CITrustReconciler) federationSpec(id string, provider *pb.CIProvider, t
 			ProjectPath:     trust.GetSubjectProjectPath(),
 			Environment:     trust.GetSubjectEnvironment(),
 			Ref:             trust.GetSubjectRef(),
-			RefProtected:    trust.GetSubjectRefProtected(),
+			RefProtected:    trust.SubjectRefProtected,
+			WorkflowRef:     trust.GetSubjectWorkflowRef(),
 		},
 	}
 }

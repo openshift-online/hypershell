@@ -57,6 +57,7 @@ const account = {
   createdAt: "2026-11-01T00:00:00Z",
   createdByUserId: "user-1",
   description: "Fleet automation",
+  federatedCredentials: [],
   id: "psa-1",
   name: "fleet-bot",
   owners: [owner],
@@ -290,6 +291,7 @@ describe("platform service account API adapter", () => {
         createdAt: "",
         createdByUserId: "",
         disabledAt: "2026-11-03T00:00:00Z",
+        federatedCredentials: [],
         id: "psa-2",
         name: "",
         owners: [],
@@ -945,6 +947,136 @@ describe("policy transport", () => {
       code: "unknown_error",
       reason: "HTTP 502",
       statusCode: 502,
+    });
+  });
+});
+
+describe("repository-managed platform service accounts", () => {
+  const apiRepositoryAccount = {
+    ...apiAccount,
+    federated_credentials: [
+      {
+        name: "fullsend-main",
+        provider: "github-actions",
+        subject: {
+          environment: "production",
+          job_kind: "deploy",
+          repository: "openshift-online/hypershell",
+        },
+      },
+      {
+        name: "gl-main",
+        provider: "gitlab-ci",
+        subject: { project_path: "acme/app", ref_protected: true },
+      },
+    ],
+    repository_id: "repo-1",
+    repository_url: "https://github.com/openshift-online/hypershell",
+    secret_generated_at: null,
+  };
+
+  // Verifies: WEB-PSA-25, WEB-PSA-25.08
+  it("maps the repository and the federated credentials", async () => {
+    const { adapter } = setup(json(200, apiRepositoryAccount));
+
+    const detail = await adapter.getAccount("psa-1", context);
+
+    expect(detail.repositoryId).toBe("repo-1");
+    expect(detail.repositoryUrl).toBe(
+      "https://github.com/openshift-online/hypershell",
+    );
+    expect(detail.federatedCredentials).toStrictEqual([
+      {
+        name: "fullsend-main",
+        provider: "github-actions",
+        subject: [
+          { key: "environment", value: "production" },
+          { key: "job_kind", value: "deploy" },
+          { key: "repository", value: "openshift-online/hypershell" },
+        ],
+      },
+      {
+        name: "gl-main",
+        provider: "gitlab-ci",
+        subject: [
+          { key: "project_path", value: "acme/app" },
+          { key: "ref_protected", value: true },
+        ],
+      },
+    ]);
+  });
+
+  // Verifies: WEB-PSA-25.04
+  it("keeps a repository-managed account without a repository URL", async () => {
+    const { adapter } = setup(
+      json(200, { ...apiRepositoryAccount, repository_url: null }),
+    );
+
+    const detail = await adapter.getAccount("psa-1", context);
+
+    expect(detail.repositoryId).toBe("repo-1");
+    expect("repositoryUrl" in detail).toBe(false);
+  });
+
+  // Verifies: WEB-PSA-25.06
+  it("maps a REST-created account without repository fields", async () => {
+    const { adapter } = setup(
+      json(200, {
+        ...apiAccount,
+        federated_credentials: [],
+        repository_id: null,
+        repository_url: null,
+      }),
+    );
+
+    const detail = await adapter.getAccount("psa-1", context);
+
+    expect("repositoryId" in detail).toBe(false);
+    expect("repositoryUrl" in detail).toBe(false);
+    expect(detail.federatedCredentials).toStrictEqual([]);
+  });
+
+  // Verifies: WEB-PSA-25
+  it("never sends federated credentials on create or update", async () => {
+    const { adapter, request } = setup(
+      json(201, {
+        ...apiAccount,
+        credential: { ...apiConnection, client_secret: "pss_value" },
+      }),
+      json(200, apiAccount),
+    );
+
+    await adapter.createAccount(
+      { costCenter: "", description: "", name: "fleet-bot" },
+      context,
+    );
+    await adapter.updateAccount("psa-1", { description: "x" }, context);
+
+    expect(request(0).body).not.toHaveProperty("federated_credentials");
+    expect(request(1).body).toEqual({ description: "x" });
+  });
+
+  // Verifies: WEB-PSA-25.05
+  it("maps the repository refusals to conflicted with their codes", async () => {
+    const { adapter } = setup(
+      apiError(409, "service_account_managed_by_repository"),
+      apiError(409, "service_account_federation_only"),
+    );
+
+    const managed = await failure(
+      adapter.updateAccount("psa-1", { name: "other" }, context),
+    );
+    const federationOnly = await failure(
+      adapter.regenerateSecret("psa-1", context),
+    );
+
+    expect(managed).toMatchObject({
+      code: "service_account_managed_by_repository",
+      kind: "conflicted",
+    });
+    expect(federationOnly).toMatchObject({
+      code: "service_account_federation_only",
+      kind: "conflicted",
     });
   });
 });

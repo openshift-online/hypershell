@@ -356,6 +356,14 @@ bundle with no deployments SHALL NOT get an entry. Activating an entry SHALL
 select or clear that bundle exactly like its freight-bar card, so the deployed
 bundles stay one click away while the bar is hidden.
 
+Directly to the right of the page title, before the tabs, the masthead SHALL
+show the dashboard's own version in small, muted text: only the short source
+commit SHA it was built from. Hovering the SHA SHALL show a tooltip with the
+full SHA and the date and time the server was compiled, in the browser's time
+zone. The server SHALL report both at `GET /api/version`. The image build SHALL
+stamp the compile time when the pipeline passes none. A build with no stamp
+SHALL show `unknown`, and its tooltip SHALL leave out the time.
+
 #### Scenario: SDLC-VIS-07.01 -- Freight selection drives both tabs
 
 - GIVEN the operator selects a bundle in the freight bar on the Agent SDLC tab
@@ -384,6 +392,14 @@ bundles stay one click away while the bar is hidden.
 - WHEN the dashboard is loaded with the freight bar hidden
 - THEN the masthead SHALL show one entry, for the deployed bundle, with the count 3
 - AND activating that entry SHALL select the bundle
+
+#### Scenario: SDLC-VIS-07.05 -- Dashboard version in the masthead
+
+- GIVEN the dashboard server was compiled from commit
+  `3ad06c50e891ff75d87258f7b20bbde0d147e4c7` at 2026-12-10T07:22:58Z
+- WHEN the dashboard is loaded
+- THEN the masthead SHALL show `3ad06c5` to the right of the page title
+- AND hovering it SHALL show the full commit SHA and that compile time
 
 ### Requirement: SDLC-VIS-08 -- Aging Work-In-Progress Board
 

@@ -263,6 +263,18 @@ replaced this way, Build and Policy check SHALL be Not needed with the reason
 Policy check SHALL be Not needed with the reason "No component changed", and
 the change SHALL ride with its first bundle.
 
+**Group policy check.** Konflux also runs one policy check on the commit's
+group Snapshot, the Snapshot a release is cut from. Its check run's last name
+segment is `pr group`. A per-component Snapshot holds the newly built image and
+the latest earlier image of every other component, so its policy check can fail
+on another component's older image while the group check passes. When the
+commit has a finished group policy check (not `cancelled`, `skipped`, or
+`stale`), the Policy check stage, the train's policy step (FLT-DLV-22), and
+whether the commit's check runs are settled (FLT-DLV-12) SHALL follow the
+newest such run instead of the per-component policy checks. Until it finishes,
+the per-component rule above SHALL apply, and a queued or running group check
+SHALL NOT hold the stage.
+
 Builds and policy checks of outside-bundle components SHALL still show in the
 Build and Policy check stages and in the change panel, marked "Ships outside
 the bundle" there. They SHALL NOT decide bundle containment (FLT-DLV-06).
@@ -310,6 +322,15 @@ extra call for them.
 - THEN C's Build cell SHALL read Passed with "Rebuilt in <D's short sha>"
 - AND C's Policy check and Release SHALL follow D's api-server and cli policy checks and bundles
 
+#### Scenario: FLT-DLV-05.05 -- The group policy check decides
+
+- GIVEN a change whose commit built the agent component successfully
+- AND the commit's agent policy check concluded `failure` because its Snapshot held another component's older image
+- AND the commit's `pr group` policy check concluded `neutral`
+- WHEN the row renders
+- THEN the Policy check cell SHALL read Passed
+- AND the change's check runs SHALL count as settled
+
 ### Requirement: FLT-DLV-06 -- Release from the shared bundle source
 
 The delivery source SHALL take locked bundles, their aliases, revisions,
@@ -356,7 +377,10 @@ position: its first bundle is the oldest bundle whose revision is the change or
 a later commit on the application repository's linear `main` history.
 
 A change's Release stage SHALL be Passed when a locked or pending bundle
-contains it, showing the first bundle's alias and publication time. When the
+contains it, showing the first bundle's alias and publication time. A
+bundle's publication time is when its tag was pushed to the registry. When the
+registry does not list the tag, it is the Snapshot time in the tag name, which
+can be earlier than the policy check before it. When the
 change's Policy check has passed and no bundle contains it yet, the Release
 stage SHALL be Running and SHALL be labelled "Releasing (inferred)", because
 the Konflux managed release is not observable. When every component the change
@@ -1157,8 +1181,11 @@ Each step SHALL state the stage name, its state as text, and one time
 whenever one can be associated: the finish time for a Passed step (with its
 start time and duration when known), the elapsed time and start time for a
 Running or Waiting step, the expected time for the next step (FLT-DLV-10), and
-the arrival time or range for an environment group not reached yet. A Not
-needed step SHALL state why instead of a time. The step's icon and color SHALL
+the arrival time or range for an environment group not reached yet. A step
+without its own start time starts when the closest earlier step with a finish
+time finished. When the step finished before that time, its start is unknown,
+and a Passed step SHALL show only its finish time, never a range that ends
+before it starts. A Not needed step SHALL state why instead of a time. The step's icon and color SHALL
 follow the state (FLT-DLV-04) and SHALL never be the only carrier of it.
 
 The Release step SHALL show the bundle's identicon and alias next to its time
@@ -1202,6 +1229,13 @@ SHALL be omitted. The percent SHALL be exposed to assistive technology.
 - WHEN C's panel renders
 - THEN E SHALL appear once, on the Int step, as a link that opens the Fleet Map with E selected
 - AND the panel SHALL NOT repeat the environments in a separate list
+
+#### Scenario: FLT-DLV-19.05 -- Release finished before the policy check
+
+- GIVEN change C's policy check finished at 14:15
+- AND C's first bundle has publication time 14:13
+- WHEN C's panel renders
+- THEN the Release step SHALL read Passed at 14:13 with no start time and no duration
 
 ### Requirement: FLT-DLV-20 -- Where to look
 
@@ -1569,3 +1603,70 @@ with no merge queue configured, so parity is unchanged.
 - WHEN the Pipeline now panel renders
 - THEN a Merge queue table SHALL show "#10" as a link, its title, "Checking", and "3 min"
 - AND an empty merge queue SHALL read "No pull requests in the merge queue."
+
+### Requirement: FLT-DLV-27 -- Release details
+
+The Release step of a change panel's stepper SHALL offer a **Release details**
+popup that follows the change from its builds to its published bundle, one row
+per step, with each step's typical duration. It is shown on demand only: the
+stepper and the Release cell do not change. The popup SHALL open and close like
+the Where to look popup (FLT-DLV-20), and SHALL be offered whatever the Release
+stage's state, when the change has at least one row.
+
+**Rows.** The BFF SHALL supply the rows per change as `releaseSteps`, read from
+the check runs on the change's own commit and the change's first bundle. It
+SHALL make no extra call. In order:
+
+| Kind | One row per | State and times | Blocks the release |
+| --- | --- | --- | --- |
+| `build` | component build check run (FLT-DLV-05) | the check run's | yes |
+| `image-policy` | policy check of a component built on the commit, newest run per component | the check run's | only when the commit has no group policy check |
+| `group-policy` | the newest group policy check run (`pr group`, FLT-DLV-05) | the check run's | yes |
+| `managed-release` | change, once it has a Release stage that is not Not needed | Passed when the change has a first bundle; otherwise the Release stage's state. Starts when the Release stage starts; finishes at the first bundle's publication | yes |
+
+The `managed-release` row SHALL name the first bundle when there is one. A
+row for a step the dashboard infers SHALL say so: the Konflux managed release
+has no source the dashboard can read (Data reachability).
+
+**Estimates.** Each row SHALL carry its phase's estimate and slowest values
+(FLT-DLV-09), absent when the phase has fewer than 3 runs:
+
+| Kind | Phase |
+| --- | --- |
+| `build` | the component's Build phase |
+| `image-policy` | the component's Policy check phase |
+| `group-policy` | the Group policy check phase: one run per commit with a passed group policy check, from the commit's latest passed component build completion to the group check's completion |
+| `managed-release` | the Release phase |
+
+**Display.** Each row SHALL show its state, its label (the component's short
+name, "Group policy check", or "Konflux release"), its start and finish clock
+times, its duration when finished or its elapsed time while running, and
+"usually <estimate>". A running row whose elapsed time passes its slowest value
+plus the overdue margin SHALL be marked Overdue (FLT-DLV-04). An `image-policy`
+row that does not block the release SHALL read "Does not block the release".
+Each row with a check run URL SHALL link to it.
+
+The approved mockup (FLT-DLV-16) has no Release details popup. It is opened on
+demand, so the states' parity is unchanged.
+
+#### Scenario: FLT-DLV-27.01 -- Rows from check runs and the bundle
+
+- GIVEN a change whose commit built agent and cli, with an agent policy check that failed, a cli policy check that passed, and a passed group policy check
+- AND the change's first bundle was published after the group check passed
+- WHEN the BFF builds the payload
+- THEN the change's release steps SHALL be build agent, build cli, image-policy agent, image-policy cli, group-policy, and managed-release, in that order
+- AND the image-policy rows SHALL not block the release
+- AND the managed-release row SHALL be Passed, name the bundle, and finish at the bundle's publication
+
+#### Scenario: FLT-DLV-27.02 -- Group policy check estimate
+
+- GIVEN three commits each with a passed group policy check 4 minutes after their latest component build completed
+- WHEN the BFF builds the payload
+- THEN a change's group-policy row SHALL carry an estimate of 4 minutes
+
+#### Scenario: FLT-DLV-27.03 -- Popup on demand
+
+- GIVEN a change whose release steps include a running group policy check that started 3 minutes ago and usually takes 2 minutes
+- WHEN the operator opens Release details from the Release step
+- THEN the popup SHALL list the change's release steps with their states
+- AND the group policy row SHALL read 3 min elapsed and "usually 2 min"

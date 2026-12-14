@@ -344,6 +344,13 @@ export const platformServiceAccountDialogMessages = defineMessages({
       "A disabled account cannot get new tokens. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and client secret stay unchanged, so you can enable it again without a new secret.",
     description: "Body of the disable confirmation.",
   },
+  disableRepositoryBody: {
+    id: "app.platformServiceAccounts.dialog.disableRepositoryBody",
+    defaultMessage:
+      "A disabled account cannot get new tokens. CI runs of the declaring repository get no new tokens for it. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and federated credentials stay unchanged. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    description:
+      "Body of the disable confirmation for a repository-managed account.",
+  },
   disableConfirm: {
     id: "app.platformServiceAccounts.dialog.disableConfirm",
     defaultMessage: "Disable",
@@ -393,6 +400,13 @@ export const platformServiceAccountDialogMessages = defineMessages({
     id: "app.platformServiceAccounts.dialog.enabledToastBody",
     defaultMessage: "It can get tokens again with its existing client secret.",
     description: "Success toast body after an enable.",
+  },
+  enabledRepositoryToastBody: {
+    id: "app.platformServiceAccounts.dialog.enabledRepositoryToastBody",
+    defaultMessage:
+      "CI runs that match its federated credentials can get tokens again.",
+    description:
+      "Success toast body after enabling a repository-managed account.",
   },
   enableAcceptedTitle: {
     id: "app.platformServiceAccounts.dialog.enableAcceptedTitle",

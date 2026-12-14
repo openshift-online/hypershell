@@ -20,6 +20,7 @@ func ConvertCITrust(r openapi.CITrust) *CITrust {
 		SubjectRef:          r.Subject.Ref,
 		SubjectEnvironment:  r.Subject.Environment,
 		SubjectRefProtected: r.Subject.RefProtected,
+		SubjectWorkflowRef:  r.Subject.WorkflowRef,
 		Role:                r.Role,
 	}
 	if r.CreatedAt != nil {
@@ -51,9 +52,14 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 			Ref:          t.SubjectRef,
 			Environment:  t.SubjectEnvironment,
 			RefProtected: t.SubjectRefProtected,
+			WorkflowRef:  t.SubjectWorkflowRef,
 		},
-		Role:         t.Role,
-		RepositoryId: t.RepositoryID,
+		Role:                   t.Role,
+		RepositoryId:           t.RepositoryID,
+		SourceCommitSha:        *openapi.NewNullableString(t.SourceCommitSha),
+		RegisteredRepositoryId: openapi.PtrString(t.RegisteredRepositoryID),
+		RepositoryRegistration: openapi.PtrString(t.RepositoryRegistration),
+		EnforceWouldBlock:      enforceWouldBlock(t),
 	}
 	if t.StatusExchangeEndpoint != nil || t.StatusWorkspace != nil || t.StatusWorkflowHint != nil {
 		result.Status = &openapi.CITrustAllOfStatus{
@@ -63,4 +69,12 @@ func PresentCITrust(t *CITrust) openapi.CITrust {
 		}
 	}
 	return result
+}
+
+// enforceWouldBlock is never null: an empty list when the trust is verified.
+func enforceWouldBlock(t *CITrust) []string {
+	if t.EnforceWouldBlock == nil {
+		return []string{}
+	}
+	return t.EnforceWouldBlock
 }

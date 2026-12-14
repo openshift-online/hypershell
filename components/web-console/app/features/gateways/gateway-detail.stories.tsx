@@ -1,12 +1,18 @@
 import type {
   EffectivePolicy,
+  GatewayAccessDefaultWorkspace,
+  GatewayAccessGrantRecord,
+  GatewayAccessListRequest,
+  GatewayAccessServiceAccountLookup,
   GatewayEffectivePolicies,
   GatewayOperations,
   GatewayRecord,
   GatewayUiNavigation,
+  OpenShellGatewayServiceAccountRecord,
   PolicyMode,
 } from "@openshift-online/hypershell-gateway-management-ui";
 import {
+  GatewayOperationError,
   GatewayPage,
   GatewayUiProvider,
 } from "@openshift-online/hypershell-gateway-management-ui";
@@ -14,6 +20,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { IntlProvider } from "react-intl";
+import { expect, userEvent, within } from "storybook/test";
 
 const gateway: GatewayRecord = {
   activeSandboxCount: 3,
@@ -48,24 +55,325 @@ const gateway: GatewayRecord = {
   status: "Healthy",
 };
 
+function grant(
+  record: Omit<GatewayAccessGrantRecord, "grantedAt" | "workspaces"> &
+    Partial<Pick<GatewayAccessGrantRecord, "workspaces">>,
+): GatewayAccessGrantRecord {
+  return { grantedAt: "2026-11-04T10:20:00Z", workspaces: [], ...record };
+}
+
+// Two owners, an admin, a user, and two platform service accounts: one the
+// caller can open and one it cannot (WEB-ACC-11).
+const accessGrants: readonly GatewayAccessGrantRecord[] = [
+  grant({
+    name: "Kim Developer",
+    role: "owner",
+    roleBindingId: "rb-kim",
+    userId: "u-kim",
+    username: "kim-developer",
+  }),
+  grant({
+    name: "Ada Lovelace",
+    role: "owner",
+    roleBindingId: "rb-ada",
+    userId: "u-ada",
+    username: "ada.lovelace",
+  }),
+  grant({
+    name: "Jordan Automation",
+    role: "admin",
+    roleBindingId: "rb-jordan",
+    userId: "u-jordan",
+    username: "jordan-automation",
+  }),
+  grant({
+    name: "Lin Chen",
+    role: "user",
+    roleBindingId: "rb-lin",
+    userId: "u-lin",
+    username: "lin.chen",
+    workspaces: ["default", "billing"],
+  }),
+  grant({
+    canViewServiceAccount: true,
+    clientId: "hs-psa-35GtY7",
+    name: "fleet-bot",
+    role: "admin",
+    roleBindingId: "rb-fleet-bot",
+    serviceAccountId: "35GtY7",
+    userId: "u-fleet-bot",
+    username: "service-account-hs-psa-35GtY7",
+  }),
+  grant({
+    canViewServiceAccount: false,
+    clientId: "hs-psa-9Wq4Lm",
+    name: "security-scanner",
+    role: "user",
+    roleBindingId: "rb-security-scanner",
+    serviceAccountId: "9Wq4Lm",
+    userId: "u-security-scanner",
+    username: "service-account-hs-psa-9Wq4Lm",
+    workspaces: ["default"],
+  }),
+];
+
+// The default-workspace membership that HyperShell adds after a grant of the
+// user role (WEB-ACC-05, GTW-ACC-19). The grant answers `pending`; the access
+// list then reports the state that each story shows.
+const defaultWorkspaceStates: Readonly<
+  Record<GatewayAccessDefaultWorkspace["status"], GatewayAccessDefaultWorkspace>
+> = {
+  failed: {
+    message:
+      "The OpenShell gateway did not answer the request to add this identity to the default workspace.",
+    reason: "default_workspace_bootstrap_failed",
+    status: "failed",
+  },
+  pending: { status: "pending" },
+  ready: { status: "ready" },
+};
+
+function danaGrant(
+  defaultWorkspace: GatewayAccessDefaultWorkspace,
+): GatewayAccessGrantRecord {
+  return grant({
+    defaultWorkspace,
+    name: "Dana Scully",
+    role: "user",
+    roleBindingId: "rb-dana",
+    userId: "u-dana",
+    username: "dana",
+  });
+}
+
+/**
+ * Operations where granting Dana the user role answers `pending` and the
+ * access list then reports `status` for Dana (WEB-ACC-05).
+ */
+function withDanaGrant(
+  operations: GatewayOperations,
+  status: GatewayAccessDefaultWorkspace["status"],
+): GatewayOperations {
+  // Dana joins the access list once the story grants the user role.
+  let isGranted = false;
+  const dana = danaGrant(defaultWorkspaceStates[status]);
+  return {
+    ...operations,
+    grantGatewayAccess: () => {
+      isGranted = true;
+      return Promise.resolve(danaGrant(defaultWorkspaceStates.pending));
+    },
+    listGatewayAccess: async (gatewayId, request, signal) => {
+      const page = await operations.listGatewayAccess(
+        gatewayId,
+        request,
+        signal,
+      );
+      if (!isGranted || request.type === "service_account") {
+        return page;
+      }
+      const items = request.search === "dana" ? [dana] : [dana, ...page.items];
+      return { ...page, items, total: items.length };
+    },
+  };
+}
+
+const releaseBot: OpenShellGatewayServiceAccountRecord = {
+  clientId: "hs-gsa-Kx7Pq2",
+  createdAt: "2026-12-12T09:00:00Z",
+  createdByUserId: "u-ada",
+  expiresAt: "2027-03-12T09:00:00Z",
+  gatewayId: "payments-gateway",
+  id: "Kx7Pq2",
+  name: "release-bot",
+  role: "openshell-user",
+  status: "ready",
+  subject: "service-account-hs-gsa-kx7pq2",
+  updatedAt: "2026-12-12T09:00:00Z",
+  workspaces: [],
+};
+
+/**
+ * Operations where creating the openshell-user account release-bot answers
+ * `pending`, and reading it or listing the service accounts then reports
+ * `status` (GTW-BOOT-04, WEB-GLIS-18, WEB-GLIS-19).
+ */
+function withReleaseBot(
+  operations: GatewayOperations,
+  status: GatewayAccessDefaultWorkspace["status"],
+): GatewayOperations {
+  const current = {
+    ...releaseBot,
+    defaultWorkspace: defaultWorkspaceStates[status],
+  };
+  return {
+    ...operations,
+    createOpenShellGatewayServiceAccount: () =>
+      Promise.resolve({
+        credential: {
+          accessTokenLifetimeSeconds: 300,
+          audience: "openshell-payments-gateway",
+          clientId: releaseBot.clientId,
+          clientSecret: "storybook-placeholder-secret",
+          gatewayEndpoint: "https://payments-gateway.example.com:443",
+          gatewayName: "payments-gateway",
+          issuer: "https://sso.example.com/realms/openshell",
+          tokenEndpoint:
+            "https://sso.example.com/realms/openshell/protocol/openid-connect/token",
+        },
+        serviceAccount: {
+          ...releaseBot,
+          defaultWorkspace: defaultWorkspaceStates.pending,
+        },
+      }),
+    getOpenShellGatewayServiceAccount: () =>
+      Promise.resolve({
+        connection: {
+          accessTokenLifetimeSeconds: 300,
+          audience: "openshell-payments-gateway",
+          clientId: releaseBot.clientId,
+          gatewayEndpoint: "https://payments-gateway.example.com:443",
+          gatewayName: "payments-gateway",
+          issuer: "https://sso.example.com/realms/openshell",
+          tokenEndpoint:
+            "https://sso.example.com/realms/openshell/protocol/openid-connect/token",
+        },
+        serviceAccount: current,
+      }),
+    listOpenShellGatewayServiceAccounts: async (gatewayId, request, signal) => {
+      const page = await operations.listOpenShellGatewayServiceAccounts(
+        gatewayId,
+        request,
+        signal,
+      );
+      return { ...page, items: [current], total: 1 };
+    },
+  };
+}
+
+const ownedServiceAccounts = [
+  {
+    clientId: "hs-psa-Rp1Lx8",
+    id: "Rp1Lx8",
+    name: "release-pipeline",
+    status: "ready",
+    subject: "4f1c2b7e-release-pipeline",
+  },
+  {
+    clientId: "hs-psa-Ne4Qz2",
+    id: "Ne4Qz2",
+    name: "nightly-eval-runner",
+    status: "ready",
+  },
+  {
+    clientId: "hs-psa-35GtY7",
+    id: "35GtY7",
+    name: "fleet-bot",
+    status: "ready",
+  },
+  {
+    clientId: "hs-psa-Pc2Wm9",
+    id: "Pc2Wm9",
+    name: "payments-ci",
+    status: "disabled",
+  },
+  {
+    clientId: "hs-psa-Dp3Vk5",
+    id: "Dp3Vk5",
+    name: "docs-preview-bot",
+    status: "provisioning",
+  },
+] as const;
+
+// What the client ID lookup returns on this gateway (GTW-ACC-16).
+const serviceAccountLookups: Readonly<
+  Record<string, GatewayAccessServiceAccountLookup>
+> = {
+  "hs-psa-35GtY7": {
+    hasAccess: true,
+    id: "35GtY7",
+    name: "fleet-bot",
+    role: "admin",
+    status: "ready",
+  },
+  "hs-psa-9Wq4Lm": {
+    hasAccess: true,
+    id: "9Wq4Lm",
+    name: "security-scanner",
+    role: "user",
+    status: "ready",
+  },
+  "hs-psa-Ml7Tr5": {
+    hasAccess: false,
+    id: "Ml7Tr5",
+    name: "ml-training-scheduler",
+    status: "ready",
+  },
+  "hs-psa-Ne4Qz2": {
+    hasAccess: false,
+    id: "Ne4Qz2",
+    name: "nightly-eval-runner",
+    status: "ready",
+  },
+  "hs-psa-Rp1Lx8": {
+    hasAccess: false,
+    id: "Rp1Lx8",
+    name: "release-pipeline",
+    status: "ready",
+  },
+};
+
 const gatewayOperations = {
+  findGrantablePlatformServiceAccounts: (search: string) => {
+    const items = ownedServiceAccounts.filter((account) =>
+      account.name.includes(search.toLowerCase()),
+    );
+    return Promise.resolve({ items, total: items.length });
+  },
+  getPlatformServiceAccountSubject: () =>
+    Promise.resolve("5a1c9e20-7b3d-4f6a-9c21-0d4e8b7f3a10"),
+  grantGatewayAccess: () => Promise.resolve(accessGrants[0]),
+  lookupGatewayAccessServiceAccount: (_gatewayId: string, clientId: string) => {
+    const lookup = serviceAccountLookups[clientId];
+    return lookup
+      ? Promise.resolve(lookup)
+      : Promise.reject(new GatewayOperationError("not-found"));
+  },
+  revokeGatewayAccess: () => Promise.resolve(),
+  searchGatewayDirectory: () =>
+    Promise.resolve([
+      { name: "Dana Scully", subject: "sub-dana", username: "dana" },
+    ]),
   getGatewayPlacement: () =>
     Promise.resolve({
       id: "cluster-ibm-public",
       name: "Cluster East",
       status: "Ready",
     }),
-  listGatewayAccess: () =>
-    Promise.resolve({
+  listGatewayAccess: (
+    _gatewayId: string,
+    request: GatewayAccessListRequest,
+  ) => {
+    const items = accessGrants.filter(
+      (item) =>
+        request.type === undefined ||
+        (request.type === "service_account") ===
+          (item.serviceAccountId !== undefined),
+    );
+    return Promise.resolve({
       capabilities: {
+        callerRole: "owner",
         canManageAccess: true,
         canManageOwners: true,
       },
-      items: [],
+      items,
       page: 1,
       size: 20,
-      total: 0,
-    }),
+      total: items.length,
+      workspaceVisibility: { status: "available" },
+      workspaces: ["billing", "default"],
+    });
+  },
   listOpenShellGatewayServiceAccounts: () =>
     Promise.resolve({
       capabilities: {
@@ -82,6 +390,7 @@ const gatewayOperations = {
       page: 1,
       size: 20,
       total: 0,
+      workspaceVisibility: { status: "available" },
     }),
 } as unknown as GatewayOperations;
 
@@ -228,19 +537,37 @@ const navigation: GatewayUiNavigation = {
   createHref: "/gateways/new",
   detailHref: (gatewayId) => `/gateways/${gatewayId}`,
   navigate: () => undefined,
+  platformServiceAccountDetailHref: (id) => `/platform-service-accounts/${id}`,
+  platformServiceAccountsHref: "/platform-service-accounts",
 };
 
 const currentUser = { subject: "ada.lovelace", username: "ada.lovelace" };
 
+const serviceAccountCreator = {
+  createdBy: "fleet-bot",
+  createdByServiceAccountId: "35GtY7",
+} as const;
+
 function GatewayDetailProductionPreview({
   activeTab,
+  createdByServiceAccount = false,
+  defaultWorkspace,
   globalMode = "audit",
   initialPolicyName,
+  serviceAccountDefaultWorkspace,
 }: {
   activeTab:
     "details" | "connection" | "user-access" | "service-accounts" | "policies";
+  createdByServiceAccount?: boolean;
+  /** The default-workspace state the access list reports after a grant. */
+  defaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
   globalMode?: PolicyMode;
   initialPolicyName?: string;
+  /**
+   * The default-workspace state of the created service account release-bot
+   * after its creation answers `pending`.
+   */
+  serviceAccountDefaultWorkspace?: GatewayAccessDefaultWorkspace["status"];
 }) {
   // A fresh client per story keeps one story's policy data out of another.
   const [queryClient] = useState(
@@ -251,14 +578,20 @@ function GatewayDetailProductionPreview({
         },
       }),
   );
-  const operations = useMemo(
-    () => ({
+  const operations = useMemo(() => {
+    const base = {
       ...gatewayOperations,
       getGatewayEffectivePolicies: () =>
         Promise.resolve(effectivePolicies(globalMode)),
-    }),
-    [globalMode],
-  );
+    };
+    const granted =
+      defaultWorkspace === undefined
+        ? base
+        : withDanaGrant(base, defaultWorkspace);
+    return serviceAccountDefaultWorkspace === undefined
+      ? granted
+      : withReleaseBot(granted, serviceAccountDefaultWorkspace);
+  }, [defaultWorkspace, globalMode, serviceAccountDefaultWorkspace]);
   return (
     <IntlProvider locale="en">
       <QueryClientProvider client={queryClient}>
@@ -269,7 +602,11 @@ function GatewayDetailProductionPreview({
         >
           <GatewayPage
             activeTab={activeTab}
-            gateway={gateway}
+            gateway={
+              createdByServiceAccount
+                ? { ...gateway, ...serviceAccountCreator }
+                : gateway
+            }
             gatewayId={gateway.id}
             initialPolicyName={initialPolicyName}
           />
@@ -320,5 +657,255 @@ export const PolicyDetailsDrawer: Story = {
     activeTab: "policies",
     globalMode: "audit",
     initialPolicyName: "gpu-sandbox-cap",
+  },
+};
+
+export const DetailsCreatedByServiceAccount: Story = {
+  args: { activeTab: "details", createdByServiceAccount: true },
+};
+
+type PlayContext = Parameters<NonNullable<Story["play"]>>[0];
+
+async function openGrantAccess({ canvasElement }: PlayContext) {
+  const canvas = within(canvasElement);
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(
+    await canvas.findByRole("button", { name: "Grant access" }),
+  );
+  const dialog = within(
+    await body.findByRole("dialog", { name: "Grant access" }),
+  );
+  return { body, dialog };
+}
+
+async function openServiceAccountChoice(context: PlayContext) {
+  const { body, dialog } = await openGrantAccess(context);
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Platform service account" }),
+  );
+  const finder = dialog.getByRole("combobox", {
+    name: "Find a platform service account",
+  });
+  return { body, dialog, finder };
+}
+
+async function pasteClientId(context: PlayContext, clientId: string) {
+  const { dialog, finder } = await openServiceAccountChoice(context);
+  await userEvent.click(finder);
+  await userEvent.paste(clientId);
+  return dialog;
+}
+
+export const UserAccessServiceAccountFilter: Story = {
+  args: { activeTab: "user-access" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Filter by type" }),
+    );
+    await userEvent.click(
+      await body.findByRole("option", { name: "Platform service accounts" }),
+    );
+    await expect(
+      await canvas.findByRole("link", { name: "fleet-bot" }),
+    ).toBeVisible();
+  },
+};
+
+export const AddUsers: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const { dialog } = await openGrantAccess(context);
+    await expect(
+      dialog.getByRole("combobox", { name: "Search the identity directory" }),
+    ).toBeVisible();
+  },
+};
+
+/** Grants Dana the user role and returns the result dialog (WEB-ACC-05). */
+async function grantDanaUserRole(context: PlayContext) {
+  const { body, dialog } = await openGrantAccess(context);
+  await userEvent.click(
+    dialog.getByRole("combobox", { name: "Search the identity directory" }),
+  );
+  await userEvent.click(await body.findByText(/Dana Scully/u));
+  await userEvent.click(dialog.getByRole("radio", { name: /User/u }));
+  await userEvent.click(dialog.getByRole("button", { name: "Grant access" }));
+  return within(await body.findByRole("dialog", { name: "Access granted" }));
+}
+
+export const GrantAccessDefaultWorkspacePending: Story = {
+  args: { activeTab: "user-access", defaultWorkspace: "pending" },
+  play: async (context) => {
+    const result = await grantDanaUserRole(context);
+    await expect(
+      await result.findByText(
+        "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessDefaultWorkspaceReady: Story = {
+  args: { activeTab: "user-access", defaultWorkspace: "ready" },
+  play: async (context) => {
+    const result = await grantDanaUserRole(context);
+    await expect(
+      await result.findByText(
+        "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessDefaultWorkspaceFailed: Story = {
+  args: { activeTab: "user-access", defaultWorkspace: "failed" },
+  play: async (context) => {
+    const result = await grantDanaUserRole(context);
+    await expect(
+      await result.findByText(/HyperShell retries automatically\./u),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * Creates the openshell-user account release-bot and returns the setup
+ * dialog (WEB-GLIS-19).
+ */
+async function createReleaseBot({ canvasElement }: PlayContext) {
+  const canvas = within(canvasElement);
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(
+    await canvas.findByRole("button", {
+      name: "Create gateway service account",
+    }),
+  );
+  const dialog = within(
+    await body.findByRole("dialog", {
+      name: "Create gateway service account",
+    }),
+  );
+  await userEvent.type(
+    dialog.getByRole("textbox", { name: "Service account name" }),
+    "release-bot",
+  );
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Create gateway service account" }),
+  );
+  return within(
+    await body.findByRole("dialog", { name: "Set up release-bot" }),
+  );
+}
+
+export const ServiceAccountDefaultWorkspacePending: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "pending",
+  },
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await expect(
+      await setup.findByText(
+        "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const ServiceAccountDefaultWorkspaceReady: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "ready",
+  },
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await expect(
+      await setup.findByText(
+        "Service account created. It can now use the default workspace. The default workspace is shared with other gateway users.",
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const ServiceAccountDefaultWorkspaceFailed: Story = {
+  args: {
+    activeTab: "service-accounts",
+    serviceAccountDefaultWorkspace: "failed",
+  },
+  play: async (context) => {
+    const setup = await createReleaseBot(context);
+    await expect(
+      await setup.findByText(/could not add it to the default workspace yet/u),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessToServiceAccount: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const { body, finder } = await openServiceAccountChoice(context);
+    await userEvent.click(finder);
+    await expect(
+      await body.findByRole("option", { name: /payments-ci/u }),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessServiceAccountSelected: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const { body, dialog, finder } = await openServiceAccountChoice(context);
+    await userEvent.click(finder);
+    await userEvent.click(
+      await body.findByRole("option", { name: /release-pipeline/u }),
+    );
+    await expect(
+      await dialog.findByText("Client ID hs-psa-Rp1Lx8"),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessPastedClientId: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const dialog = await pasteClientId(context, "hs-psa-Ml7Tr5");
+    await expect(
+      await dialog.findByText("Found ml-training-scheduler"),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessPastedClientIdUnavailable: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const dialog = await pasteClientId(context, "hs-psa-9Wq4Lm");
+    await expect(
+      await dialog.findByText(/already has access to this gateway/u),
+    ).toBeVisible();
+  },
+};
+
+export const GrantAccessClientIdNotFound: Story = {
+  args: { activeTab: "user-access" },
+  play: async (context) => {
+    const dialog = await pasteClientId(context, "hs-psa-8Kq2WzRt5YbN");
+    await expect(
+      await dialog.findByText(/No platform service account has the client ID/u),
+    ).toBeVisible();
+  },
+};
+
+export const RemoveServiceAccountAccess: Story = {
+  args: { activeTab: "user-access" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Remove access: fleet-bot" }),
+    );
+    await expect(
+      await body.findByRole("dialog", { name: "Remove access for fleet-bot?" }),
+    ).toBeVisible();
   },
 };

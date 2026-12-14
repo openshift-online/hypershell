@@ -2,7 +2,11 @@ package ciProviders
 
 import (
 	"context"
+	stderrors "errors"
 	"strings"
+	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/dberr"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
@@ -21,7 +25,12 @@ var supportedForges = map[string]bool{
 type CIProviderService interface {
 	Get(ctx context.Context, id string) (*CIProvider, *errors.ServiceError)
 	Create(ctx context.Context, ciProvider *CIProvider) (*CIProvider, *errors.ServiceError)
+	// Replace writes the spec of a CIProvider. It never writes the status
+	// columns (status_idp_alias, conditions).
 	Replace(ctx context.Context, ciProvider *CIProvider) (*CIProvider, *errors.ServiceError)
+	// UpdateStatus applies a gRPC UpdateCIProvider write under a row lock and
+	// writes only the columns it changes (PLAT-DATA-24).
+	UpdateStatus(ctx context.Context, id string, update CIProviderStatusUpdate) (*CIProvider, *errors.ServiceError)
 	Delete(ctx context.Context, id string) *errors.ServiceError
 	All(ctx context.Context) (CIProviderList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (CIProviderList, *errors.ServiceError)
@@ -129,6 +138,74 @@ func (s *sqlCIProviderService) Replace(ctx context.Context, ciProvider *CIProvid
 	return item, nil
 }
 
+// CIProviderStatusUpdate is one gRPC UpdateCIProvider write. A nil field and
+// an empty Conditions list leave the stored value unchanged.
+type CIProviderStatusUpdate struct {
+	JwksUrl        *string
+	StatusIdpAlias *string
+	// Conditions are upserted by type into the stored conditions.
+	Conditions []Condition
+}
+
+// statusUpdateColumns applies update to current, the row read under the row
+// lock, and returns the columns that changed with their new values; it
+// returns no columns when nothing changed. Only jwks_url, status_idp_alias,
+// and conditions can be returned, so the write never touches idp_alias or
+// another spec column. An invalid condition is a validation error; a stored
+// conditions value that does not parse is a general error.
+func statusUpdateColumns(current *CIProvider, update CIProviderStatusUpdate, now time.Time) (map[string]interface{}, error) {
+	columns := map[string]interface{}{}
+	if update.JwksUrl != nil && current.JwksUrl != *update.JwksUrl {
+		current.JwksUrl = *update.JwksUrl
+		columns["jwks_url"] = current.JwksUrl
+	}
+	if update.StatusIdpAlias != nil && (current.StatusIdpAlias == nil || *current.StatusIdpAlias != *update.StatusIdpAlias) {
+		alias := *update.StatusIdpAlias
+		current.StatusIdpAlias = &alias
+		columns["status_idp_alias"] = alias
+	}
+	if len(update.Conditions) > 0 {
+		merged, changed, err := mergeConditionsColumn(current.Conditions, update.Conditions, now)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			current.Conditions = merged
+			columns["conditions"] = merged
+		}
+	}
+	return columns, nil
+}
+
+func (s *sqlCIProviderService) UpdateStatus(ctx context.Context, id string, update CIProviderStatusUpdate) (*CIProvider, *errors.ServiceError) {
+	now := time.Now().UTC()
+	item, changed, err := s.dao.UpdateLocked(ctx, id, func(current *CIProvider) (map[string]interface{}, error) {
+		return statusUpdateColumns(current, update, now)
+	})
+	if err != nil {
+		var svcErr *errors.ServiceError
+		if stderrors.As(err, &svcErr) {
+			return nil, svcErr
+		}
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, services.HandleGetError("CIProvider", "id", id, err)
+		}
+		return nil, errors.GeneralError("unable to update CIProvider status: %s", err)
+	}
+	if !changed {
+		// A write that changes nothing makes no update and sends no event.
+		return item, nil
+	}
+	if _, evErr := s.events.Create(ctx, &api.Event{
+		Source:    ciProviderEventSource,
+		SourceID:  item.ID,
+		EventType: api.UpdateEventType,
+	}); evErr != nil {
+		return nil, services.HandleUpdateError("CIProvider", evErr)
+	}
+	return item, nil
+}
+
 func (s *sqlCIProviderService) Delete(ctx context.Context, id string) *errors.ServiceError {
 	refs, err := s.dao.ReferencingCITrustIDs(ctx, id)
 	if err != nil {
@@ -136,6 +213,16 @@ func (s *sqlCIProviderService) Delete(ctx context.Context, id string) *errors.Se
 	}
 	if len(refs) > 0 {
 		return errors.Conflict("CIProvider %s is still referenced by CITrust(s): %s", id, strings.Join(refs, ", "))
+	}
+	// A federated credential of a platform service account references the
+	// provider too; deleting it would leave the credential unusable
+	// (PLAT-CITR-05).
+	accounts, err := s.dao.ReferencingServiceAccountIDs(ctx, id)
+	if err != nil {
+		return errors.GeneralError("unable to check CIProvider references: %s", err)
+	}
+	if len(accounts) > 0 {
+		return errors.Conflict("CIProvider %s is still referenced by federated credentials of platform service account(s): %s", id, strings.Join(accounts, ", "))
 	}
 	if err := s.dao.Delete(ctx, id); err != nil {
 		return errors.GeneralError("unable to delete CIProvider: %s", err)

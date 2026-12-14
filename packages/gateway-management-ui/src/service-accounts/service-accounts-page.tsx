@@ -20,6 +20,7 @@ import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { accessListQueryKey } from "../access/access-data";
+import { DefaultWorkspaceStatus } from "../access/default-workspace-status";
 import {
   defaultGatewayAccessListRequest,
   defaultOpenShellGatewayServiceAccountListRequest,
@@ -40,6 +41,7 @@ import {
   type ResourceTableState,
   type ResourceTableStateChangeReason,
 } from "../shared/resource-table";
+import { PlatformServiceAccountsLink } from "../shared/host-link";
 import { ResourceRefreshButton } from "../shared/resource-refresh-button";
 import { WorkspaceList } from "../shared/workspace-list";
 import { WorkspaceVisibilityAlert } from "../shared/workspace-visibility-alert";
@@ -327,17 +329,32 @@ export function ServiceAccountsPage({
       {
         id: "workspaces",
         label: intl.formatMessage(messages.accessWorkspacesColumn),
-        render: ({ role, workspaces }) =>
-          role === "openshell-admin" ? (
-            intl.formatMessage(messages.adminWorkspaceAccess)
-          ) : page?.workspaceVisibility.status === "unavailable" ? (
-            intl.formatMessage(messages.workspacesUnavailable)
+        render: ({ defaultWorkspace, role, workspaces }) => {
+          if (role === "openshell-admin") {
+            return intl.formatMessage(messages.adminWorkspaceAccess);
+          }
+          const workspaceList =
+            page?.workspaceVisibility.status === "unavailable" ? (
+              intl.formatMessage(messages.workspacesUnavailable)
+            ) : (
+              <WorkspaceList
+                emptyLabel={intl.formatMessage(messages.noWorkspaces)}
+                workspaces={workspaces}
+              />
+            );
+          // The membership state comes from the database, so it shows even
+          // when workspace memberships cannot be read (WEB-GLIS-18).
+          return defaultWorkspace ? (
+            <Stack hasGutter>
+              <StackItem>{workspaceList}</StackItem>
+              <StackItem>
+                <DefaultWorkspaceStatus state={defaultWorkspace} />
+              </StackItem>
+            </Stack>
           ) : (
-            <WorkspaceList
-              emptyLabel={intl.formatMessage(messages.noWorkspaces)}
-              workspaces={workspaces}
-            />
-          ),
+            workspaceList
+          );
+        },
         width: 50,
       },
     ];
@@ -354,7 +371,13 @@ export function ServiceAccountsPage({
               {intl.formatMessage(messages.serviceAccountsHeading)}
             </Title>
             <Content component="p">
-              {intl.formatMessage(messages.serviceAccountsDescription)}
+              {intl.formatMessage(messages.serviceAccountsDescription, {
+                link: (chunks) => (
+                  <PlatformServiceAccountsLink>
+                    {chunks}
+                  </PlatformServiceAccountsLink>
+                ),
+              })}
             </Content>
           </FlexItem>
           <FlexItem>

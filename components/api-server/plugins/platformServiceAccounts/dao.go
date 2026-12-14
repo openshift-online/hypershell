@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -71,11 +72,29 @@ type Dao interface {
 	// with a nil error when the user was not an owner; lastOwner is true when
 	// the removal was refused.
 	RemoveOwner(ctx context.Context, accountID, userID string) (removed bool, lastOwner bool, err error)
+	// FederatedCredentials returns the federated credentials of the accounts
+	// keyed by account ID, each ordered by name, in one query (PLAT-PSA-24).
+	FederatedCredentials(ctx context.Context, accountIDs ...string) (map[string][]FederatedCredential, error)
+	// RepositoryURLs returns the url of each non-deleted Repository among
+	// repositoryIDs, keyed by ID, in one query (PLAT-PSA-24).
+	RepositoryURLs(ctx context.Context, repositoryIDs ...string) (map[string]string, error)
 }
 
-type sqlDao struct{ sessionFactory *db.SessionFactory }
+type sqlDao struct {
+	sessionFactory *db.SessionFactory
+	// events receives a change event of each imported account write, for
+	// WatchImportedPlatformServiceAccounts (PLAT-PSA-29). Nil publishes
+	// nothing.
+	events EventPublisher
+}
 
 func NewDao(factory *db.SessionFactory) Dao { return &sqlDao{sessionFactory: factory} }
+
+// NewDaoWithEvents is NewDao that records a change event of each imported
+// account write (PLAT-PSA-29).
+func NewDaoWithEvents(factory *db.SessionFactory, events EventPublisher) Dao {
+	return &sqlDao{sessionFactory: factory, events: events}
+}
 
 func (d *sqlDao) session(ctx context.Context) *gorm.DB { return (*d.sessionFactory).New(ctx) }
 
@@ -90,19 +109,29 @@ func (d *sqlDao) NameExists(ctx context.Context, name, exceptID string) (bool, e
 }
 
 func (d *sqlDao) Create(ctx context.Context, account *PlatformServiceAccount) error {
+	if account.Generation < 1 {
+		account.Generation = 1
+	}
+	if account.Conditions == nil {
+		account.Conditions = Conditions{}
+	}
 	if err := d.session(ctx).Omit(clause.Associations).Create(account).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return err
 	}
-	return nil
+	return publishImported(ctx, d.events, account, api.CreateEventType)
 }
 
+// Update saves the record except its conditions, which only
+// ReportPlatformServiceAccountIdentity writes (PLAT-PSA-29). A caller that
+// changes a declared field, disabled_at, or the status to deleting
+// increments Generation first.
 func (d *sqlDao) Update(ctx context.Context, account *PlatformServiceAccount) error {
-	if err := d.session(ctx).Omit(clause.Associations).Save(account).Error; err != nil {
+	if err := d.session(ctx).Omit(clause.Associations, "conditions").Save(account).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return err
 	}
-	return nil
+	return publishImported(ctx, d.events, account, api.UpdateEventType)
 }
 
 func (d *sqlDao) Get(ctx context.Context, id string) (*PlatformServiceAccount, error) {
@@ -184,7 +213,7 @@ func (d *sqlDao) SoftDelete(ctx context.Context, account *PlatformServiceAccount
 		db.MarkForRollback(ctx, err)
 		return err
 	}
-	return nil
+	return publishImported(ctx, d.events, account, api.DeleteEventType)
 }
 
 // AccountGateway is one gateway on which an account user holds a role.
@@ -394,4 +423,12 @@ func (d *sqlDao) RemoveOwner(ctx context.Context, accountID, userID string) (boo
 		return false, false, err
 	}
 	return false, isOwner, nil
+}
+
+func (d *sqlDao) FederatedCredentials(ctx context.Context, accountIDs ...string) (map[string][]FederatedCredential, error) {
+	return loadFederatedCredentials(d.session(ctx), accountIDs...)
+}
+
+func (d *sqlDao) RepositoryURLs(ctx context.Context, repositoryIDs ...string) (map[string]string, error) {
+	return loadRepositoryURLs(d.session(ctx), repositoryIDs...)
 }

@@ -12,8 +12,10 @@ Name | Type | Description | Notes
 **Role** | [**GatewayAccessRole**](GatewayAccessRole.md) |  |
 **ServiceAccountId** | Pointer to **string** | Set when the grant belongs to a PlatformServiceAccount | [optional]
 **ClientId** | Pointer to **string** | The client ID of the PlatformServiceAccount; absent for people | [optional]
+**CanViewServiceAccount** | Pointer to **bool** | True when the caller may read the PlatformServiceAccount (an owner of the account, a platform admin, or the account itself); absent for people | [optional]
 **GrantedAt** | **time.Time** |  |
 **Workspaces** | **[]string** | Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable |
+**DefaultWorkspace** | Pointer to [**GatewayAccessDefaultWorkspace**](GatewayAccessDefaultWorkspace.md) |  | [optional]
 
 ## Methods
 
@@ -234,6 +236,31 @@ SetClientId sets ClientId field to given value.
 
 HasClientId returns a boolean if a field has been set.
 
+### GetCanViewServiceAccount
+
+`func (o *GatewayAccessGrantResponse) GetCanViewServiceAccount() bool`
+
+GetCanViewServiceAccount returns the CanViewServiceAccount field if non-nil, zero value otherwise.
+
+### GetCanViewServiceAccountOk
+
+`func (o *GatewayAccessGrantResponse) GetCanViewServiceAccountOk() (*bool, bool)`
+
+GetCanViewServiceAccountOk returns a tuple with the CanViewServiceAccount field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetCanViewServiceAccount
+
+`func (o *GatewayAccessGrantResponse) SetCanViewServiceAccount(v bool)`
+
+SetCanViewServiceAccount sets CanViewServiceAccount field to given value.
+
+### HasCanViewServiceAccount
+
+`func (o *GatewayAccessGrantResponse) HasCanViewServiceAccount() bool`
+
+HasCanViewServiceAccount returns a boolean if a field has been set.
+
 ### GetGrantedAt
 
 `func (o *GatewayAccessGrantResponse) GetGrantedAt() time.Time`
@@ -273,6 +300,31 @@ and a boolean to check if the value has been set.
 
 SetWorkspaces sets Workspaces field to given value.
 
+
+### GetDefaultWorkspace
+
+`func (o *GatewayAccessGrantResponse) GetDefaultWorkspace() GatewayAccessDefaultWorkspace`
+
+GetDefaultWorkspace returns the DefaultWorkspace field if non-nil, zero value otherwise.
+
+### GetDefaultWorkspaceOk
+
+`func (o *GatewayAccessGrantResponse) GetDefaultWorkspaceOk() (*GatewayAccessDefaultWorkspace, bool)`
+
+GetDefaultWorkspaceOk returns a tuple with the DefaultWorkspace field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetDefaultWorkspace
+
+`func (o *GatewayAccessGrantResponse) SetDefaultWorkspace(v GatewayAccessDefaultWorkspace)`
+
+SetDefaultWorkspace sets DefaultWorkspace field to given value.
+
+### HasDefaultWorkspace
+
+`func (o *GatewayAccessGrantResponse) HasDefaultWorkspace() bool`
+
+HasDefaultWorkspace returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

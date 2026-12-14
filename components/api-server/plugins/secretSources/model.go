@@ -19,6 +19,12 @@ type SecretSource struct {
 	// REST API or hsctl apply, which are never pruned by the import. It is
 	// read-only in the client contract (set server-side, never by a client).
 	RepositoryId *string `json:"repository_id"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this resource (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourceCommitSha *string `json:"source_commit_sha"`
 }
 
 type SecretSourceList []*SecretSource

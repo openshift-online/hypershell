@@ -23,10 +23,10 @@ var _ MappedNullable = &PlatformServiceAccountSoleGatewayOwnerError{}
 type PlatformServiceAccountSoleGatewayOwnerError struct {
 	Code   string `json:"code"`
 	Reason string `json:"reason"`
-	// IDs of the solely owned gateways that the caller can access, sorted by ID
-	GatewayIds []string `json:"gateway_ids"`
-	// Number of solely owned gateways that the caller cannot access
-	HiddenCount int64 `json:"hidden_count"`
+	// IDs of the solely owned gateways that the caller can access, sorted by ID. Always present when code is service_account_sole_gateway_owner.
+	GatewayIds []string `json:"gateway_ids,omitempty"`
+	// Number of solely owned gateways that the caller cannot access. Always present when code is service_account_sole_gateway_owner.
+	HiddenCount *int64 `json:"hidden_count,omitempty"`
 }
 
 type _PlatformServiceAccountSoleGatewayOwnerError PlatformServiceAccountSoleGatewayOwnerError
@@ -35,12 +35,10 @@ type _PlatformServiceAccountSoleGatewayOwnerError PlatformServiceAccountSoleGate
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewPlatformServiceAccountSoleGatewayOwnerError(code string, reason string, gatewayIds []string, hiddenCount int64) *PlatformServiceAccountSoleGatewayOwnerError {
+func NewPlatformServiceAccountSoleGatewayOwnerError(code string, reason string) *PlatformServiceAccountSoleGatewayOwnerError {
 	this := PlatformServiceAccountSoleGatewayOwnerError{}
 	this.Code = code
 	this.Reason = reason
-	this.GatewayIds = gatewayIds
-	this.HiddenCount = hiddenCount
 	return &this
 }
 
@@ -100,52 +98,68 @@ func (o *PlatformServiceAccountSoleGatewayOwnerError) SetReason(v string) {
 	o.Reason = v
 }
 
-// GetGatewayIds returns the GatewayIds field value
+// GetGatewayIds returns the GatewayIds field value if set, zero value otherwise.
 func (o *PlatformServiceAccountSoleGatewayOwnerError) GetGatewayIds() []string {
-	if o == nil {
+	if o == nil || IsNil(o.GatewayIds) {
 		var ret []string
 		return ret
 	}
-
 	return o.GatewayIds
 }
 
-// GetGatewayIdsOk returns a tuple with the GatewayIds field value
+// GetGatewayIdsOk returns a tuple with the GatewayIds field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *PlatformServiceAccountSoleGatewayOwnerError) GetGatewayIdsOk() ([]string, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.GatewayIds) {
 		return nil, false
 	}
 	return o.GatewayIds, true
 }
 
-// SetGatewayIds sets field value
+// HasGatewayIds returns a boolean if a field has been set.
+func (o *PlatformServiceAccountSoleGatewayOwnerError) HasGatewayIds() bool {
+	if o != nil && !IsNil(o.GatewayIds) {
+		return true
+	}
+
+	return false
+}
+
+// SetGatewayIds gets a reference to the given []string and assigns it to the GatewayIds field.
 func (o *PlatformServiceAccountSoleGatewayOwnerError) SetGatewayIds(v []string) {
 	o.GatewayIds = v
 }
 
-// GetHiddenCount returns the HiddenCount field value
+// GetHiddenCount returns the HiddenCount field value if set, zero value otherwise.
 func (o *PlatformServiceAccountSoleGatewayOwnerError) GetHiddenCount() int64 {
-	if o == nil {
+	if o == nil || IsNil(o.HiddenCount) {
 		var ret int64
 		return ret
 	}
-
-	return o.HiddenCount
+	return *o.HiddenCount
 }
 
-// GetHiddenCountOk returns a tuple with the HiddenCount field value
+// GetHiddenCountOk returns a tuple with the HiddenCount field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *PlatformServiceAccountSoleGatewayOwnerError) GetHiddenCountOk() (*int64, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.HiddenCount) {
 		return nil, false
 	}
-	return &o.HiddenCount, true
+	return o.HiddenCount, true
 }
 
-// SetHiddenCount sets field value
+// HasHiddenCount returns a boolean if a field has been set.
+func (o *PlatformServiceAccountSoleGatewayOwnerError) HasHiddenCount() bool {
+	if o != nil && !IsNil(o.HiddenCount) {
+		return true
+	}
+
+	return false
+}
+
+// SetHiddenCount gets a reference to the given int64 and assigns it to the HiddenCount field.
 func (o *PlatformServiceAccountSoleGatewayOwnerError) SetHiddenCount(v int64) {
-	o.HiddenCount = v
+	o.HiddenCount = &v
 }
 
 func (o PlatformServiceAccountSoleGatewayOwnerError) MarshalJSON() ([]byte, error) {
@@ -160,8 +174,12 @@ func (o PlatformServiceAccountSoleGatewayOwnerError) ToMap() (map[string]interfa
 	toSerialize := map[string]interface{}{}
 	toSerialize["code"] = o.Code
 	toSerialize["reason"] = o.Reason
-	toSerialize["gateway_ids"] = o.GatewayIds
-	toSerialize["hidden_count"] = o.HiddenCount
+	if !IsNil(o.GatewayIds) {
+		toSerialize["gateway_ids"] = o.GatewayIds
+	}
+	if !IsNil(o.HiddenCount) {
+		toSerialize["hidden_count"] = o.HiddenCount
+	}
 	return toSerialize, nil
 }
 
@@ -172,8 +190,6 @@ func (o *PlatformServiceAccountSoleGatewayOwnerError) UnmarshalJSON(data []byte)
 	requiredProperties := []string{
 		"code",
 		"reason",
-		"gateway_ids",
-		"hidden_count",
 	}
 
 	allProperties := make(map[string]interface{})

@@ -24,6 +24,10 @@ import {
   type MenuToggleElement,
 } from "@patternfly/react-core";
 import { TimesIcon } from "@patternfly/react-icons";
+import {
+  useDialogTypeahead,
+  type DialogTypeaheadOption,
+} from "@openshift-online/hypershell-gateway-management-ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useIntl, type IntlShape } from "react-intl";
@@ -37,7 +41,10 @@ import {
   type PlatformServiceAccountDirectoryUser,
   type PlatformServiceAccountOwner,
 } from "../../application/platform-service-accounts/platform-service-account-types";
-import { platformServiceAccountError } from "./platform-service-account-errors";
+import {
+  platformServiceAccountError,
+  platformServiceAccountManagedByRepositoryCode,
+} from "./platform-service-account-errors";
 import { platformServiceAccountOwnerMessages as messages } from "./platform-service-account-owner-messages";
 import { platformServiceAccountQueryKeys } from "./platform-service-account-query-keys";
 import {
@@ -53,6 +60,7 @@ import { useForgetPlatformServiceAccount } from "./use-platform-service-account-
 
 const loadingValue = "__loading__";
 const noResultsValue = "__no-results__";
+const personInputId = "platform-service-account-owner-person";
 
 /** The display name of a person: the name, or the username without one. */
 export function platformServiceAccountPersonName(person: {
@@ -94,6 +102,11 @@ function addOwnerFailure(intl: IntlShape, error: unknown): OwnerFailure {
             accountGone: true,
           });
     case "conflicted":
+      if (failure.code === platformServiceAccountManagedByRepositoryCode) {
+        return result(
+          intl.formatMessage(sharedMessages.repositoryManagedRefusal),
+        );
+      }
       return failure.code === "service_account_owner_limit"
         ? result(
             intl.formatMessage(messages.ownerLimitError, {
@@ -148,6 +161,22 @@ function DirectoryTypeahead({
     setIsOpen(false);
   };
 
+  const typeaheadOptions: DialogTypeaheadOption[] = showLoading
+    ? [{ key: loadingValue, kind: "status" }]
+    : showNoResults
+      ? [{ key: noResultsValue, kind: "status" }]
+      : candidates.map((candidate) => ({ key: candidate.username }));
+  // The shared dialog typeahead behavior (WEB-UIEX-09, WEB-PSA-23): keyboard
+  // selection, and the menu rendered next to the dialog, where screen readers
+  // can reach the people it lists and the dialog does not clip them.
+  const typeahead = useDialogTypeahead({
+    inputId: personInputId,
+    isOpen,
+    onChoose: choose,
+    onOpenChange: setIsOpen,
+    options: typeaheadOptions,
+  });
+
   const toggle = (toggleRef: React.Ref<MenuToggleElement>) => (
     <MenuToggle
       aria-label={intl.formatMessage(messages.personLabel)}
@@ -162,8 +191,9 @@ function DirectoryTypeahead({
       <TextInputGroup isPlain>
         <TextInputGroupMain
           aria-label={intl.formatMessage(messages.personLabel)}
-          id="platform-service-account-owner-person"
+          inputId={personInputId}
           inputProps={{
+            ...typeahead.inputProps,
             "aria-autocomplete": "list",
             "aria-busy": isSearchPending || query.isFetching,
             autoComplete: "off",
@@ -208,27 +238,27 @@ function DirectoryTypeahead({
     <Stack hasGutter>
       <StackItem>
         <Select
+          {...typeahead.selectProps}
           id="platform-service-account-owner-select"
           isOpen={isOpen}
           maxMenuHeight="min(20rem, 40vh)"
-          onOpenChange={setIsOpen}
-          onSelect={(_event, value) => {
-            if (typeof value === "string") {
-              choose(value);
-            }
-          }}
-          popperProps={{ preventOverflow: true }}
           selected={selected?.username}
           toggle={toggle}
           variant="typeahead"
         >
-          <SelectList>
+          <SelectList id={typeahead.listId}>
             {showLoading ? (
-              <SelectOption isAriaDisabled key="loading" value={loadingValue}>
+              <SelectOption
+                {...typeahead.optionProps(0)}
+                isAriaDisabled
+                key="loading"
+                value={loadingValue}
+              >
                 {intl.formatMessage(messages.directoryLoading)}
               </SelectOption>
             ) : showNoResults ? (
               <SelectOption
+                {...typeahead.optionProps(0)}
                 isAriaDisabled
                 key="no-results"
                 value={noResultsValue}
@@ -236,8 +266,9 @@ function DirectoryTypeahead({
                 {intl.formatMessage(messages.directoryNoResults)}
               </SelectOption>
             ) : (
-              candidates.map((candidate) => (
+              candidates.map((candidate, index) => (
                 <SelectOption
+                  {...typeahead.optionProps(index)}
                   description={candidate.username}
                   key={candidate.username}
                   value={candidate.username}
@@ -299,6 +330,12 @@ export function AddPlatformServiceAccountOwnerDialog({
             queryKey: platformServiceAccountQueryKeys.owners(account.id),
           });
         }
+        if (code === platformServiceAccountManagedByRepositoryCode) {
+          // Refresh the account and its owners (WEB-PSA-25).
+          void queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.detail(account.id),
+          });
+        }
         if (mapped.accountGone) {
           void queryClient.invalidateQueries({
             queryKey: platformServiceAccountQueryKeys.lists(),
@@ -350,7 +387,7 @@ export function AddPlatformServiceAccountOwnerDialog({
           }}
         >
           <FormGroup
-            fieldId="platform-service-account-owner-person"
+            fieldId={personInputId}
             isRequired
             label={intl.formatMessage(messages.personLabel)}
           >
@@ -414,6 +451,9 @@ function removeOwnerFailure(intl: IntlShape, error: unknown): string {
   if (failure?.code === "service_account_last_owner") {
     return intl.formatMessage(messages.lastOwnerError);
   }
+  if (failure?.code === platformServiceAccountManagedByRepositoryCode) {
+    return intl.formatMessage(sharedMessages.repositoryManagedRefusal);
+  }
   if (failure?.kind === "not-found") {
     return intl.formatMessage(sharedMessages.accountGone);
   }
@@ -461,6 +501,18 @@ export function RemovePlatformServiceAccountOwnerDialog({
         void queryClient.invalidateQueries({
           queryKey: platformServiceAccountQueryKeys.owners(account.id),
         });
+      } else if (
+        failure?.code === platformServiceAccountManagedByRepositoryCode
+      ) {
+        // Refresh the account, its owners, and the list (WEB-PSA-25).
+        void Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.lists(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: platformServiceAccountQueryKeys.detail(account.id),
+          }),
+        ]);
       } else if (failure?.kind === "not-found") {
         // The API answers `404` both for a deleted account and for a person
         // who is no longer an owner, so refresh the account (whose key

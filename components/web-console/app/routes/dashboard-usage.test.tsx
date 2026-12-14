@@ -77,7 +77,8 @@ describe("DashboardUsageRoute", () => {
     expect(await screen.findByTestId("usage-dashboard-page")).toBeTruthy();
   });
 
-  it("denies an unauthenticated session", async () => {
+  // Verifies: WEB-AUTH-05.04
+  it("shows the Signed out state for an unauthenticated session", async () => {
     getSessionMock.mockReturnValue({
       data: { authenticated: false, authEnabled: true, roles: [] },
       isLoading: false,
@@ -86,7 +87,9 @@ describe("DashboardUsageRoute", () => {
     renderRoute();
 
     expect(
-      await screen.findByRole("heading", { name: "Access denied" }),
+      await screen.findByRole("heading", {
+        name: "Log in to view the Usage dashboard",
+      }),
     ).toBeTruthy();
     expect(screen.queryByTestId("usage-dashboard-page")).toBeNull();
   });

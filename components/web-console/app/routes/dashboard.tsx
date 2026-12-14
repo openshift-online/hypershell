@@ -10,7 +10,7 @@ export const meta = createPageMeta(
 
 export default function DashboardRoute() {
   return (
-    <RequireAuthenticatedDashboard>
+    <RequireAuthenticatedDashboard dashboard="operational">
       <OperationalDashboardPage />
     </RequireAuthenticatedDashboard>
   );

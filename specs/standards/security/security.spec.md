@@ -159,6 +159,90 @@ Gateways are scoped by per-gateway RBAC RoleBindings (`gateway:owner`, `gateway:
 - THEN the query SHALL NOT return that gateway
 - AND direct access by ID SHALL return 404 (not 403) to avoid revealing existence
 
+### Requirement: SEC-STD-05 -- Cryptographic Guardrails
+
+These rules keep cryptography safe and easy to change. They also keep the
+post-quantum key exchange that current runtimes turn on by default. This supports
+the Red Hat Product Security Standard for post-quantum cryptography (PSS.PQC).
+
+**Scope:** Go, TypeScript, JavaScript, Python, and shell code that ships in a
+HyperShell image, runs in a deployment or release pipeline, or is an operator
+procedure. Test code, generated code, and Kind-only development scripts are out of
+scope. `make check` enforces rules 2, 3, 5, 6, and 7 with
+`scripts/check_crypto_guardrails.py`.
+
+**1. Use established implementations**
+
+Code SHALL use cryptographic primitives from an established implementation: for
+example, the Go standard library, OpenSSL (through `node:crypto`, Python, or the
+`openssl` command), or browser Web Crypto. Code SHALL NOT implement its own
+cryptographic primitives.
+
+**2. Do not pin key-exchange groups or cipher suites**
+
+A Go `tls.Config` SHALL leave `CurvePreferences` and `CipherSuites` unset. Node TLS
+options SHALL NOT set `ecdhCurve` or `ciphers`. The runtime defaults then apply.
+With Go 1.24 or later and OpenSSL 3.5 or later, these defaults include the hybrid
+post-quantum key-exchange group `X25519MLKEM768`.
+
+**3. Keep TLS 1.2 as the lowest version and TLS 1.3 available**
+
+TLS clients and servers SHALL NOT negotiate a version older than TLS 1.2. Code
+SHALL NOT set a maximum TLS version.
+
+**4. Verify certificates**
+
+A TLS client SHALL verify the server certificate, unless a setting whose name
+contains `insecure` turns verification off. Exception: gateway workloads connect
+to their own database with `sslmode=require`
+([`openshell-gateway-database.spec.md`](../../platform/openshell-gateway-database.spec.md),
+OSG-DBS-04).
+
+**5. Generate secrets with a secure random generator**
+
+Keys, tokens, passwords, nonces, and session IDs SHALL come from a
+cryptographically secure pseudorandom number generator (CSPRNG). Examples: Go
+`crypto/rand`, Node `randomBytes` or `randomUUID`, browser
+`crypto.getRandomValues`, and Python `secrets`. Code SHALL NOT use `math/rand` or
+`Math.random` for these values.
+
+**6. Encrypt with AES-256-GCM**
+
+Symmetric encryption SHALL use AES-256 in Galois/Counter Mode (AES-256-GCM), with
+a new random nonce for each message.
+
+**7. Do not use broken algorithms**
+
+Code SHALL NOT use MD5, SHA-1, DES, 3DES, or RC4.
+
+Rules 6 and 7 apply to algorithms that HyperShell code selects. They do not apply
+to TLS cipher suites that the runtime negotiates under rule 2.
+
+**8. Name each algorithm in one place**
+
+Code that signs data, verifies signatures, or derives keys SHOULD name each
+algorithm in one place, so a change to a post-quantum algorithm is one local edit.
+When a protocol or external service fixes the algorithm (for example, `RS256` in
+[`hsctl-release.spec.md`](../../platform/hsctl-release.spec.md) CLI-REL-05, or
+PKCE `S256`), code SHALL use that algorithm. A verifier SHALL accept only the
+algorithms that it expects.
+
+#### Scenario: SEC-STD-05.01 -- A pinned TLS setting fails the policy check
+
+- GIVEN a production Go file that sets `CurvePreferences`, `CipherSuites`, or
+  `MaxVersion` in a `tls.Config`, or a production TypeScript file that sets
+  `ecdhCurve`, `ciphers`, or `maxVersion`
+- WHEN `make check` runs
+- THEN `scripts/check_crypto_guardrails.py` SHALL fail
+- AND it SHALL print the file and line of each violation
+
+#### Scenario: SEC-STD-05.02 -- hsctl does not send credentials to an untrusted server
+
+- GIVEN `hsctl` run without `--insecure`
+- WHEN the server presents a certificate that does not chain to a trusted root
+- THEN the request SHALL fail
+- AND `hsctl` SHALL NOT send the request or its credentials to that server
+
 ## Security Checklist
 
 **Secrets:**
@@ -169,6 +253,14 @@ Gateways are scoped by per-gateway RBAC RoleBindings (`gateway:owner`, `gateway:
 - [ ] Secret store access is single-directional: API server write-only, control plane read-only; no `ExternalSecret`/ESO resolution; no raw credential `Secret` rendered for provider material
 - [ ] Agent credentials realized as OpenShell providers; rotation ownership split by strategy (OpenShell owns its native strategies and the control plane never mints/refreshes/rotates those; a bounded control-plane GitHub rotator owns the `app-installation-token` GitHub App credential); `SecretPending` gates provider creation
 - [ ] Agent-secret, gateway-provider, and application-secret planes kept separate; agent-secret reads are cluster-local (no hub/global store); writer scoped to `secret/data/hypershell/secret-sources/*`
+
+**Cryptography:**
+- [ ] Only established crypto implementations; no custom primitives
+- [ ] No pinned key-exchange groups, cipher suites, or maximum TLS version (`make check` enforces)
+- [ ] TLS 1.2 or newer; certificate verification on unless an `insecure` setting turns it off
+- [ ] Secrets from a CSPRNG; no `math/rand` or `Math.random`
+- [ ] AES-256-GCM only; no MD5, SHA-1, DES, 3DES, or RC4
+- [ ] Each signing, verification, and key-derivation algorithm is named in one place; verifiers accept only expected algorithms
 
 **Input:**
 - [ ] All user input validated

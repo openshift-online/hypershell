@@ -61,6 +61,7 @@ import { GatewayStatus } from "../gateways/gateway-status";
 import { AccessPage } from "../access/access-page";
 import { type ResourceTableStateChangeReason } from "../shared/resource-table";
 import { ServiceAccountsPage } from "../service-accounts/service-accounts-page";
+import { GatewayCreatedBy } from "../shared/service-account-marker";
 import { type ServiceAccountLeaveGuard } from "../service-accounts/service-account-create-dialog";
 import {
   isServiceAccountExpiringSoon,
@@ -562,11 +563,12 @@ export function GatewayPage({
                               <FormattedMessage {...messages.createdBy} />
                             </DescriptionListTerm>
                             <DescriptionListDescription>
-                              {connection.createdBy?.trim() ? (
-                                connection.createdBy
-                              ) : (
-                                <FormattedMessage {...messages.notAvailable} />
-                              )}
+                              <GatewayCreatedBy
+                                createdBy={connection.createdBy}
+                                createdByServiceAccountId={
+                                  connection.createdByServiceAccountId
+                                }
+                              />
                             </DescriptionListDescription>
                           </DescriptionListGroup>
                         </DescriptionList>

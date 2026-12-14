@@ -193,7 +193,10 @@ components:
                   description: Optional deployment environment constraint
                 ref_protected:
                   type: boolean
-                  description: 'GitLab: require a protected ref'
+                  description: 'GitHub/GitLab: require the ref_protected claim to equal this value'
+                workflow_ref:
+                  type: string
+                  description: 'GitHub: require the job_workflow_ref claim (e.g. owner/repo/.github/workflows/ci.yml@refs/heads/main)'
             role:
               type: string
               description: The gateway role granted to the federated CI session
@@ -201,6 +204,25 @@ components:
               type: string
               readOnly: true
               description: Repository that owns this CITrust through the control-plane .hypershell import. Null for trusts created directly through the REST API or hsctl apply. Set server-side; read-only in the client contract.
+            source_commit_sha:
+              type: string
+              nullable: true
+              readOnly: true
+              description: The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, "Source commit"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract.
+            registered_repository_id:
+              type: string
+              readOnly: true
+              description: The Repository registration of the repository that the subject names, recorded at create and at a subject or ci_provider_id change (PLAT-DATA-42). Empty when no registration was found.
+            repository_registration:
+              type: string
+              readOnly: true
+              description: verified, repository_not_verified, or repository_not_registered; computed at read time
+            enforce_would_block:
+              type: array
+              readOnly: true
+              items:
+                type: string
+              description: What the verification mode enforce blocks for this CITrust; computed at read time
             status:
               type: object
               readOnly: true
@@ -239,6 +261,8 @@ components:
               type: string
             ref_protected:
               type: boolean
+            workflow_ref:
+              type: string
         role:
           type: string
   parameters:

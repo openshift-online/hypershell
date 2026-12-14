@@ -31,10 +31,13 @@ type GatewayAccessGrantResponse struct {
 	// Set when the grant belongs to a PlatformServiceAccount
 	ServiceAccountId *string `json:"service_account_id,omitempty"`
 	// The client ID of the PlatformServiceAccount; absent for people
-	ClientId  *string   `json:"client_id,omitempty"`
-	GrantedAt time.Time `json:"granted_at"`
+	ClientId *string `json:"client_id,omitempty"`
+	// True when the caller may read the PlatformServiceAccount (an owner of the account, a platform admin, or the account itself); absent for people
+	CanViewServiceAccount *bool     `json:"can_view_service_account,omitempty"`
+	GrantedAt             time.Time `json:"granted_at"`
 	// Gateway-scoped workspace names for user rows; empty for admin rows and when workspace_visibility is unavailable
-	Workspaces []string `json:"workspaces"`
+	Workspaces       []string                       `json:"workspaces"`
+	DefaultWorkspace *GatewayAccessDefaultWorkspace `json:"default_workspace,omitempty"`
 }
 
 type _GatewayAccessGrantResponse GatewayAccessGrantResponse
@@ -308,6 +311,38 @@ func (o *GatewayAccessGrantResponse) SetClientId(v string) {
 	o.ClientId = &v
 }
 
+// GetCanViewServiceAccount returns the CanViewServiceAccount field value if set, zero value otherwise.
+func (o *GatewayAccessGrantResponse) GetCanViewServiceAccount() bool {
+	if o == nil || IsNil(o.CanViewServiceAccount) {
+		var ret bool
+		return ret
+	}
+	return *o.CanViewServiceAccount
+}
+
+// GetCanViewServiceAccountOk returns a tuple with the CanViewServiceAccount field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessGrantResponse) GetCanViewServiceAccountOk() (*bool, bool) {
+	if o == nil || IsNil(o.CanViewServiceAccount) {
+		return nil, false
+	}
+	return o.CanViewServiceAccount, true
+}
+
+// HasCanViewServiceAccount returns a boolean if a field has been set.
+func (o *GatewayAccessGrantResponse) HasCanViewServiceAccount() bool {
+	if o != nil && !IsNil(o.CanViewServiceAccount) {
+		return true
+	}
+
+	return false
+}
+
+// SetCanViewServiceAccount gets a reference to the given bool and assigns it to the CanViewServiceAccount field.
+func (o *GatewayAccessGrantResponse) SetCanViewServiceAccount(v bool) {
+	o.CanViewServiceAccount = &v
+}
+
 // GetGrantedAt returns the GrantedAt field value
 func (o *GatewayAccessGrantResponse) GetGrantedAt() time.Time {
 	if o == nil {
@@ -356,6 +391,38 @@ func (o *GatewayAccessGrantResponse) SetWorkspaces(v []string) {
 	o.Workspaces = v
 }
 
+// GetDefaultWorkspace returns the DefaultWorkspace field value if set, zero value otherwise.
+func (o *GatewayAccessGrantResponse) GetDefaultWorkspace() GatewayAccessDefaultWorkspace {
+	if o == nil || IsNil(o.DefaultWorkspace) {
+		var ret GatewayAccessDefaultWorkspace
+		return ret
+	}
+	return *o.DefaultWorkspace
+}
+
+// GetDefaultWorkspaceOk returns a tuple with the DefaultWorkspace field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayAccessGrantResponse) GetDefaultWorkspaceOk() (*GatewayAccessDefaultWorkspace, bool) {
+	if o == nil || IsNil(o.DefaultWorkspace) {
+		return nil, false
+	}
+	return o.DefaultWorkspace, true
+}
+
+// HasDefaultWorkspace returns a boolean if a field has been set.
+func (o *GatewayAccessGrantResponse) HasDefaultWorkspace() bool {
+	if o != nil && !IsNil(o.DefaultWorkspace) {
+		return true
+	}
+
+	return false
+}
+
+// SetDefaultWorkspace gets a reference to the given GatewayAccessDefaultWorkspace and assigns it to the DefaultWorkspace field.
+func (o *GatewayAccessGrantResponse) SetDefaultWorkspace(v GatewayAccessDefaultWorkspace) {
+	o.DefaultWorkspace = &v
+}
+
 func (o GatewayAccessGrantResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -382,8 +449,14 @@ func (o GatewayAccessGrantResponse) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.ClientId) {
 		toSerialize["client_id"] = o.ClientId
 	}
+	if !IsNil(o.CanViewServiceAccount) {
+		toSerialize["can_view_service_account"] = o.CanViewServiceAccount
+	}
 	toSerialize["granted_at"] = o.GrantedAt
 	toSerialize["workspaces"] = o.Workspaces
+	if !IsNil(o.DefaultWorkspace) {
+		toSerialize["default_workspace"] = o.DefaultWorkspace
+	}
 	return toSerialize, nil
 }
 

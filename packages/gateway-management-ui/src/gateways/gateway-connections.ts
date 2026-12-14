@@ -12,6 +12,7 @@ export interface GatewayConnection {
   consoleUrl?: string;
   createdAt?: string;
   createdBy?: string;
+  createdByServiceAccountId?: string;
   endpoint?: string;
   gatewayVersion?: string;
   id: string;

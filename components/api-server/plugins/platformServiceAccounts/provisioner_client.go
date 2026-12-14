@@ -29,6 +29,9 @@ type ProvisioningSpec struct {
 	CreatorUserID              string
 	ExpectedIssuer             string
 	AccessTokenLifetimeSeconds int
+	// Imported marks an account that the .hypershell import creates. Its
+	// client gets no client secret (PLAT-PSA-23, PLAT-PSA-28).
+	Imported bool
 }
 
 // Provisioned carries the provider identifiers and the one-time secret.
@@ -77,7 +80,7 @@ func (p *controlPlaneProvisioner) Provision(ctx context.Context, spec Provisioni
 		ClientId: spec.ClientID, DisplayName: spec.DisplayName, ServiceAccountId: spec.ServiceAccountID,
 		CreatorUserId: spec.CreatorUserID, ExpectedIssuer: spec.ExpectedIssuer,
 		AccessTokenLifetimeSeconds: int32(spec.AccessTokenLifetimeSeconds),
-	}})
+	}, Imported: spec.Imported})
 	if err != nil {
 		return nil, mapProvisionerError(err)
 	}

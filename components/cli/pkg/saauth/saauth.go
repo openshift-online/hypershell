@@ -53,7 +53,10 @@ const (
 
 // ErrCredentialsRejected is returned when the token endpoint refuses the
 // client ID and client secret.
-var ErrCredentialsRejected = errors.New("the issuer rejected the client credentials: the client secret is wrong or was regenerated, or the service account is disabled or deleted")
+// hsctl cannot tell the causes apart before it has a token, so the message
+// names all of them, including an imported account, which has no client
+// secret (PLAT-PSA-16).
+var ErrCredentialsRejected = errors.New("the issuer rejected the client credentials: the client secret is wrong or was regenerated, the service account is disabled or deleted, or the client ID belongs to an imported account, which has no client secret (CI that acts as an imported account gets its tokens from the CI token broker)")
 
 // ErrScopeNotAllowed means the issuer does not offer the requested scope to
 // this client.

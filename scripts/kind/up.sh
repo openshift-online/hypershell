@@ -405,6 +405,10 @@ spec:
             - postgres
             - -c
             - ssl=on
+            # The long e2e suite runs multiple gateways concurrently, each
+            # with its own pool on this shared development database server.
+            - -c
+            - max_connections=200
             - -c
             - ssl_cert_file=/tls/tls.crt
             - -c
@@ -651,6 +655,8 @@ restore_swaps_after_reconcile
 # which CI lost to CoreDNS i/o timeouts after the *.hypershell.localhost
 # CoreDNS restart.
 pin_controller_gateway_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
+# The API server's own database is on the same stand-in server.
+pin_api_server_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"
 # The web console BFF connects to its session database on the same server with
 # verify-full, so it gets the same pin (and the same reason to run it here).
 pin_web_console_session_db_hosts "${EXTERNAL_PG_NS}" "${EXTERNAL_PG_HOST}"

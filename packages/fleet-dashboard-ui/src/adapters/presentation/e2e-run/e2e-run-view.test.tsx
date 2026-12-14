@@ -112,6 +112,7 @@ function makeApi(
     getSdlcAgents: vi.fn(),
     getE2eRuns: vi.fn(),
     getDelivery: vi.fn(),
+    getVersion: vi.fn(),
     getE2eRun: vi.fn().mockResolvedValue(plane(runDetail)),
     getE2eDiagnostics: vi
       .fn()

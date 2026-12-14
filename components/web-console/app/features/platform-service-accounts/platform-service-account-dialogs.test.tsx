@@ -50,6 +50,7 @@ function account(
     createdAt: "2026-11-02T10:00:00Z",
     createdByUserId: "user-a",
     description: "Fleet automation",
+    federatedCredentials: [],
     id: "psa-1",
     name: "fleet-bot",
     owners: [],
@@ -534,5 +535,142 @@ describe("delete", () => {
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+});
+
+describe("repository-managed accounts", () => {
+  const repositoryAccount = account({
+    federatedCredentials: [
+      {
+        name: "fullsend-main",
+        provider: "github-actions",
+        subject: [{ key: "repository", value: "openshift-online/hypershell" }],
+      },
+    ],
+    name: "fullsend-hosted",
+    repositoryId: "repo-1",
+    repositoryUrl: "https://github.com/openshift-online/hypershell",
+  });
+
+  function managedRefusal() {
+    return new PlatformServiceAccountOperationError("conflicted", {
+      code: "service_account_managed_by_repository",
+      statusCode: 409,
+    });
+  }
+
+  // Verifies: WEB-PSA-25.07, WEB-PSA-14
+  it("uses the repository content in the Disable modal", async () => {
+    operations.disablePlatformServiceAccount.mockResolvedValue({
+      account: repositoryAccount,
+      outcome: "applied",
+    });
+    renderDialogs({ account: repositoryAccount, kind: "disable" });
+
+    const modal = screen.getByRole("dialog");
+    expect(
+      within(modal).getByText(
+        /CI runs of the declaring repository get no new tokens for it/u,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(modal).getByText(
+        /Its owners, gateway access, and federated credentials stay unchanged/u,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(modal).getByText(
+        /The repository import does not enable it again/u,
+      ),
+    ).toBeTruthy();
+    expect(modal.textContent).not.toMatch(/secret/u);
+    await userEvent.click(
+      within(modal).getByRole("button", { name: "Disable" }),
+    );
+    expect(await screen.findByText("fullsend-hosted is disabled")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-25.06, WEB-PSA-14
+  it("keeps the client secret statement for a REST-created account", () => {
+    renderDialogs({ account: account(), kind: "disable" });
+
+    expect(screen.getByText(/client secret stay unchanged/u)).toBeTruthy();
+    expect(screen.queryByText(/federated credentials/u)).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-25.05
+  it("explains a managed refusal of an edit and refreshes the account", async () => {
+    operations.updatePlatformServiceAccount.mockRejectedValue(managedRefusal());
+    const { onClose, queryClient } = renderDialogs({
+      account: account(),
+      kind: "edit",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Description" }),
+      " updated",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(
+        /This account is managed by its repository, so this change is not allowed here/u,
+      ),
+    ).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-25.05
+  it("explains a managed refusal of a delete", async () => {
+    operations.listPlatformServiceAccountGateways.mockResolvedValue(
+      gatewayPage([], 0, 0),
+    );
+    operations.deletePlatformServiceAccount.mockRejectedValue(managedRefusal());
+    const { onClose, queryClient } = renderDialogs({
+      account: account(),
+      kind: "delete",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete" }),
+    );
+
+    expect(
+      await screen.findByText(/This account is managed by its repository/u),
+    ).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  // Verifies: WEB-PSA-25
+  it("explains a federation-only refusal of a regenerate", async () => {
+    operations.regeneratePlatformServiceAccountSecret.mockRejectedValue(
+      new PlatformServiceAccountOperationError("conflicted", {
+        code: "service_account_federation_only",
+        statusCode: 409,
+      }),
+    );
+    const { queryClient } = renderDialogs({
+      account: account(),
+      kind: "regenerate",
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Regenerate secret" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "This account is managed by its repository and has no client secret. CI uses its federated credentials.",
+      ),
+    ).toBeTruthy();
+    expect(invalidate).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { name: /New client secret/u }),
+    ).toBeNull();
   });
 });

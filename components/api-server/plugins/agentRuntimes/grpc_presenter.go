@@ -37,6 +37,7 @@ func agentRuntimeToProto(ar *AgentRuntime, sources []SecretSourceView, ws *Works
 		Parameters:          ar.Parameters,
 		Status:              ar.Status,
 		StatusMessage:       ar.StatusMessage,
+		SourceCommitSha:     ar.SourceCommitSha,
 	}
 	for _, s := range sources {
 		p.SecretSources = append(p.SecretSources, &pb.SecretSource{

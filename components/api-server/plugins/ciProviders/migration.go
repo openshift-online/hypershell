@@ -140,3 +140,28 @@ func migrationAddIdpAlias() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddConditions adds the read-only status conditions column
+// (PLAT-DATA-24, PLAT-CITR-21). Like migrationAddIdpAlias it runs under a NEW
+// migration ID so it reaches upgraded hubs (the #862 lesson), with raw ALTER
+// TABLE instead of AutoMigrate (SDLC-CONF-02). The column is NOT NULL with the
+// empty-list default, so a pre-existing provider reads as having no conditions.
+// A fresh CreateTable builds the same column from the model tag, so a fresh and
+// an upgraded schema converge. Idempotent (IF NOT EXISTS), safe to re-run.
+func migrationAddConditions() *gormigrate.Migration {
+	return &gormigrate.Migration{
+		ID: "2026121014300001",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_providers
+					ADD COLUMN IF NOT EXISTS conditions jsonb NOT NULL DEFAULT '[]'
+			`).Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec(`
+				ALTER TABLE ci_providers
+					DROP COLUMN IF EXISTS conditions
+			`).Error
+		},
+	}
+}

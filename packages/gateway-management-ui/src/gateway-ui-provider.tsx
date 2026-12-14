@@ -20,6 +20,10 @@ export interface GatewayUiNavigation {
     href: string,
     options?: GatewayNavigationOptions,
   ) => Promise<void> | void;
+  /** The host's platform service accounts area (WEB-PSA-02). When absent,
+   * references to it render as plain text. */
+  platformServiceAccountDetailHref?: (serviceAccountId: string) => string;
+  platformServiceAccountsHref?: string;
 }
 
 /** The signed-in user, supplied by the host so the package can recognize a

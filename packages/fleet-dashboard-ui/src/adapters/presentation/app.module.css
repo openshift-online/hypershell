@@ -84,3 +84,11 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+
+/* The page title with the dashboard version to its right, on the title's
+   baseline (SDLC-VIS-07). */
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pf-t--global--spacer--sm);
+}

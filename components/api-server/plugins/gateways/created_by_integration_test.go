@@ -47,7 +47,7 @@ func TestGatewayCreatedByResolvesPlatformServiceAccounts(t *testing.T) {
 	accountUser, err := userService.UpsertByUsername(ctx, rbac.PlatformServiceAccountUsernamePrefix+accountID, nil, &firstName)
 	Expect(err).NotTo(HaveOccurred())
 	account := &psa.PlatformServiceAccount{
-		Name: firstName, Status: psa.StatusReady, UserID: &accountUser, CreatedByUserID: alice,
+		Name: firstName, Status: psa.StatusReady, UserID: &accountUser, CreatedByUserID: &alice,
 		KeycloakClientID: "hs-psa-" + accountID, Subject: "subject-" + accountID,
 	}
 	account.ID = accountID

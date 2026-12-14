@@ -1657,7 +1657,7 @@ func (s *E2ESuite) pollActiveSandboxCount(t *testing.T, gatewayID string, want i
 	err := harness.Poll(t.Context(), 5*time.Second, timeout, func(ctx context.Context) (bool, error) {
 		gw, err := s.admin.Gateways().Get(ctx, gatewayID)
 		if err != nil {
-			return false, nil
+			return false, fmt.Errorf("get gateway %s active_sandbox_count: %w", gatewayID, err)
 		}
 		return gw.ActiveSandboxCount == want, nil
 	})

@@ -6,14 +6,14 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **Code** | **string** |  |
 **Reason** | **string** |  |
-**GatewayIds** | **[]string** | IDs of the solely owned gateways that the caller can access, sorted by ID |
-**HiddenCount** | **int64** | Number of solely owned gateways that the caller cannot access |
+**GatewayIds** | Pointer to **[]string** | IDs of the solely owned gateways that the caller can access, sorted by ID. Always present when code is service_account_sole_gateway_owner. | [optional]
+**HiddenCount** | Pointer to **int64** | Number of solely owned gateways that the caller cannot access. Always present when code is service_account_sole_gateway_owner. | [optional]
 
 ## Methods
 
 ### NewPlatformServiceAccountSoleGatewayOwnerError
 
-`func NewPlatformServiceAccountSoleGatewayOwnerError(code string, reason string, gatewayIds []string, hiddenCount int64, ) *PlatformServiceAccountSoleGatewayOwnerError`
+`func NewPlatformServiceAccountSoleGatewayOwnerError(code string, reason string, ) *PlatformServiceAccountSoleGatewayOwnerError`
 
 NewPlatformServiceAccountSoleGatewayOwnerError instantiates a new PlatformServiceAccountSoleGatewayOwnerError object
 This constructor will assign default values to properties that have it defined,
@@ -87,6 +87,11 @@ and a boolean to check if the value has been set.
 
 SetGatewayIds sets GatewayIds field to given value.
 
+### HasGatewayIds
+
+`func (o *PlatformServiceAccountSoleGatewayOwnerError) HasGatewayIds() bool`
+
+HasGatewayIds returns a boolean if a field has been set.
 
 ### GetHiddenCount
 
@@ -107,6 +112,11 @@ and a boolean to check if the value has been set.
 
 SetHiddenCount sets HiddenCount field to given value.
 
+### HasHiddenCount
+
+`func (o *PlatformServiceAccountSoleGatewayOwnerError) HasHiddenCount() bool`
+
+HasHiddenCount returns a boolean if a field has been set.
 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)

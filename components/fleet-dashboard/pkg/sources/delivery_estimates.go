@@ -100,6 +100,9 @@ func phaseSamples(in deliveryInput, pl placement, groups []envGroup) map[string]
 				add(policyPhase(p.component), bEnd, end)
 			}
 		}
+		if gStart, gEnd, ok := groupPolicySample(buildEnd, policies); ok {
+			add(groupPolicyPhase, gStart, gEnd)
+		}
 	}
 
 	// Release and GitOps update: one run per bundle. A group: one run per

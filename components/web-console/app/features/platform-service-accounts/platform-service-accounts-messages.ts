@@ -122,6 +122,47 @@ export const platformServiceAccountsMessages = defineMessages({
     description:
       "Message shown when an operation returns 404 because the account was deleted.",
   },
+  repositoryManagedReason: {
+    id: "app.platformServiceAccounts.repository.managedReason",
+    defaultMessage:
+      "Managed by its repository. Change the account in the repository declaration.",
+    description:
+      "Reason Edit and Delete are disabled for a repository-managed account.",
+  },
+  repositoryNoSecretReason: {
+    id: "app.platformServiceAccounts.repository.noSecretReason",
+    defaultMessage:
+      "This account has no client secret. CI uses its federated credentials.",
+    description:
+      "Reason Regenerate secret is disabled for a repository-managed account.",
+  },
+  repositoryOwnersReason: {
+    id: "app.platformServiceAccounts.repository.ownersReason",
+    defaultMessage:
+      "The owners come from the repository declaration. Change them there.",
+    description:
+      "Reason Add owner and Remove owner are disabled for a repository-managed account.",
+  },
+  repositoryManagedRefusal: {
+    id: "app.platformServiceAccounts.repository.managedRefusal",
+    defaultMessage:
+      "This account is managed by its repository, so this change is not allowed here. Change it in the repository declaration.",
+    description:
+      "Message when the API returns 409 service_account_managed_by_repository.",
+  },
+  repositoryFederationOnlyRefusal: {
+    id: "app.platformServiceAccounts.repository.federationOnlyRefusal",
+    defaultMessage:
+      "This account is managed by its repository and has no client secret. CI uses its federated credentials.",
+    description:
+      "Message when regenerate returns 409 service_account_federation_only.",
+  },
+  repositoryRefusalTitle: {
+    id: "app.platformServiceAccounts.repository.refusalTitle",
+    defaultMessage: "Nothing was changed",
+    description:
+      "Title of the dialog alert when the API refuses a change to a repository-managed account.",
+  },
   notifications: {
     id: "app.platformServiceAccounts.toast.region",
     defaultMessage: "Platform service account notifications",
@@ -132,25 +173,30 @@ export const platformServiceAccountsMessages = defineMessages({
     defaultMessage: "Close notification",
     description: "Accessible name of the control that closes a toast.",
   },
-  accessCheckingSession: {
-    id: "app.platformServiceAccounts.access.loading",
-    defaultMessage: "Checking access to platform service accounts",
-    description: "Screen reader label of the spinner while the session loads.",
+  accessArea: {
+    id: "app.platformServiceAccounts.access.area",
+    defaultMessage: "platform service accounts",
+    description:
+      "Area name in the access gate sentences of the platform service account routes, as in 'You don't have access to platform service accounts'.",
   },
-  accessDeniedTitle: {
-    id: "app.platformServiceAccounts.access.deniedTitle",
-    defaultMessage: "You cannot use platform service accounts",
-    description: "Title of the access-denied state.",
-  },
-  accessDeniedBody: {
-    id: "app.platformServiceAccounts.access.deniedBody",
+  accessSignedOutBody: {
+    id: "app.platformServiceAccounts.access.signedOutBody",
     defaultMessage:
-      "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
-    description: "Body of the access-denied state.",
+      "Platform service accounts are available to gateway creators and platform administrators.",
+    description:
+      "Shown to a signed-out user on a platform service account route, before the Log in action.",
   },
-  accessDeniedGatewaysLink: {
+  accessNoRoleBody: {
+    id: "app.platformServiceAccounts.access.noRoleBody",
+    defaultMessage:
+      "They're available to gateway creators and platform administrators. Ask a platform administrator for access. For automation on one gateway, use that gateway's service accounts.",
+    description:
+      "Shown to a signed-in user without gateway:creator or platform:admin on a platform service account route.",
+  },
+  accessGatewaysLink: {
     id: "app.platformServiceAccounts.access.gatewaysLink",
     defaultMessage: "Go to gateways",
-    description: "Link from the access-denied state to the gateway list.",
+    description:
+      "Link from the access gate's No role state to the gateway list.",
   },
 });

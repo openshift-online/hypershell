@@ -2,6 +2,7 @@ package agentWorkspaces
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"google.golang.org/grpc"
@@ -123,6 +124,15 @@ func init() {
 	presenters.RegisterPath(&AgentWorkspace{}, "agent_workspaces")
 	presenters.RegisterKind(AgentWorkspace{}, "AgentWorkspace")
 	presenters.RegisterKind(&AgentWorkspace{}, "AgentWorkspace")
+
+	// Search and orderBy accept only the columns that the REST representation
+	// returns (STD-API-04).
+	if err := extsearch.RegisterKind(func(m *AgentWorkspace) (interface{}, error) { return PresentAgentWorkspace(m), nil },
+		"id", "created_at", "updated_at", "agent_runtime_id", "gateway_id", "name",
+		"status",
+	); err != nil {
+		slog.Error("Could not register AgentWorkspace searchable fields; every search and orderBy field will be refused", "error", err)
+	}
 
 	db.RegisterMigration(migration())
 }

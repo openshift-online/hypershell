@@ -19,6 +19,12 @@ type grantItemResponse struct {
 	ServiceAccountID *string `json:"service_account_id,omitempty"`
 	// ClientID is the account's client ID; absent for people (GTW-ACC-03).
 	ClientID *string `json:"client_id,omitempty"`
+	// CanViewServiceAccount tells whether the caller may read the account;
+	// absent for people (GTW-ACC-03).
+	CanViewServiceAccount *bool `json:"can_view_service_account,omitempty"`
+	// DefaultWorkspace is the default-workspace membership state of a
+	// user-tier grant; absent when none is tracked (GTW-ACC-19).
+	DefaultWorkspace *DefaultWorkspaceState `json:"default_workspace,omitempty"`
 }
 
 type capabilitiesResponse struct {

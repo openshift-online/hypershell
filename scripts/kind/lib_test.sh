@@ -87,17 +87,22 @@ pin_fn_defined() { declare -F pin_controller_gateway_db_hosts >/dev/null; }
 assert_ok "pin_controller_gateway_db_hosts is defined" pin_fn_defined
 web_console_pin_fn_defined() { declare -F pin_web_console_session_db_hosts >/dev/null; }
 assert_ok "pin_web_console_session_db_hosts is defined" web_console_pin_fn_defined
+api_server_pin_fn_defined() { declare -F pin_api_server_db_hosts >/dev/null; }
+assert_ok "pin_api_server_db_hosts is defined" api_server_pin_fn_defined
 session_db_fn_defined() { declare -F ensure_console_session_database >/dev/null; }
 assert_ok "kind lib sources the console session database helper" session_db_fn_defined
 
-# Both pins patch hostAliases on their own Deployment through the shared helper.
+# Every pin patches hostAliases on their own Deployment through the shared helper.
 _pin_calls=""
 kube() { _pin_calls+="$*"$'\n'; if [[ "$1" == "get" ]]; then printf '10.96.0.42'; fi; }
 pin_controller_gateway_db_hosts >/dev/null
 pin_web_console_session_db_hosts >/dev/null
+pin_api_server_db_hosts >/dev/null
 unset -f kube
 assert_ok "controller pin patches hypershell-controller" grep -q 'patch deployment hypershell-controller' <<<"${_pin_calls}"
 assert_ok "web console pin patches hypershell-web-console" grep -q 'patch deployment hypershell-web-console' <<<"${_pin_calls}"
+assert_ok "API server pin patches hypershell-api-server" grep -q 'patch deployment hypershell-api-server' <<<"${_pin_calls}"
+assert_ok "kind-up pins the API server database host" grep -q 'pin_api_server_db_hosts' "${REPO_ROOT}/scripts/kind/up.sh"
 assert_ok "pins carry the stand-in ClusterIP" grep -q 'ip: "10.96.0.42"' <<<"${_pin_calls}"
 
 # Coverage build arguments follow KIND_COVERAGE.

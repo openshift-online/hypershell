@@ -1643,6 +1643,58 @@
     "defaultMessage": "Usage summary",
     "description": "Title for the operational dashboard usage summary widget."
   },
+  "app.dashboardAccess.area.adoption": {
+    "defaultMessage": "the Adoption dashboard",
+    "description": "Area name in the access gate sentences of the Adoption dashboard, as in 'You don't have access to the Adoption dashboard'."
+  },
+  "app.dashboardAccess.area.cost": {
+    "defaultMessage": "the Cost dashboard",
+    "description": "Area name in the access gate sentences of the Cost dashboard, as in 'Log in to view the Cost dashboard'."
+  },
+  "app.dashboardAccess.area.inventory": {
+    "defaultMessage": "the Platform inventory dashboard",
+    "description": "Area name in the access gate sentences of the Platform inventory dashboard, as in 'Checking access to the Platform inventory dashboard'."
+  },
+  "app.dashboardAccess.area.metrics": {
+    "defaultMessage": "gateway metrics",
+    "description": "Area name in the access gate sentences of the gateway metrics page, as in 'You don't have access to gateway metrics'."
+  },
+  "app.dashboardAccess.area.operational": {
+    "defaultMessage": "the operational dashboard",
+    "description": "Area name in the access gate sentences of the operational dashboard, as in 'Log in to view the operational dashboard'."
+  },
+  "app.dashboardAccess.area.provisioning": {
+    "defaultMessage": "the Provisioning dashboard",
+    "description": "Area name in the access gate sentences of the Provisioning dashboard, as in 'Checking access to the Provisioning dashboard'."
+  },
+  "app.dashboardAccess.area.reliability": {
+    "defaultMessage": "the Reliability dashboard",
+    "description": "Area name in the access gate sentences of the Reliability dashboard, as in 'You don't have access to the Reliability dashboard'."
+  },
+  "app.dashboardAccess.area.usage": {
+    "defaultMessage": "the Usage dashboard",
+    "description": "Area name in the access gate sentences of the Usage dashboard, as in 'Log in to view the Usage dashboard'."
+  },
+  "app.dashboardAccess.metrics.noRoleBody": {
+    "defaultMessage": "They're available to platform administrators and dashboard viewers. Ask a platform administrator for the dashboard:viewer role.",
+    "description": "Shown to a signed-in user without the dashboard:viewer or platform:admin role on the gateway metrics page."
+  },
+  "app.dashboardAccess.operator.goToOperationalDashboard": {
+    "defaultMessage": "Go to the operational dashboard",
+    "description": "Link from a dashboard the user can't open to the operational dashboard, which every signed-in user can open."
+  },
+  "app.dashboardAccess.operator.noRoleBody": {
+    "defaultMessage": "It's available to platform administrators and dashboard viewers. Ask a platform administrator for the dashboard:viewer role.",
+    "description": "Shown to a signed-in user without the dashboard:viewer or platform:admin role on a dashboard that needs one of them."
+  },
+  "app.dashboardAccess.operator.signedOutBody": {
+    "defaultMessage": "This dashboard is available to platform administrators and dashboard viewers.",
+    "description": "Shown to a signed-out user on a dashboard that needs the dashboard:viewer or platform:admin role."
+  },
+  "app.dashboardAccess.signedIn.signedOutBody": {
+    "defaultMessage": "You need a HyperShell account to view this dashboard.",
+    "description": "Shown to a signed-out user on a dashboard that every signed-in user can open."
+  },
   "app.docs.backToDocs": {
     "defaultMessage": "All documentation",
     "description": "Link from a docs page back to the docs home"
@@ -2175,10 +2227,6 @@
     "defaultMessage": "A gateway must keep at least one owner. Assign another owner before demoting or removing this one.",
     "description": "Error shown when the server rejects a last-owner mutation."
   },
-  "app.gateway.access.addUsers": {
-    "defaultMessage": "Add users",
-    "description": "Button that opens the directory picker."
-  },
   "app.gateway.access.changeRole.label": {
     "defaultMessage": "Change gateway role",
     "description": "Accessible label for the inline gateway-role control."
@@ -2199,6 +2247,22 @@
     "defaultMessage": "Workspaces",
     "description": "Access table column for OpenShell workspace memberships."
   },
+  "app.gateway.access.defaultWorkspace.accountLabel": {
+    "defaultMessage": "Automatically add this account to the default workspace",
+    "description": "Checkbox that controls default-workspace membership for a platform service account."
+  },
+  "app.gateway.access.defaultWorkspace.failed": {
+    "defaultMessage": "Not added to the default workspace",
+    "description": "Access or service-account row status when HyperShell could not add the member to the default workspace yet."
+  },
+  "app.gateway.access.defaultWorkspace.failedDetail": {
+    "defaultMessage": "{reason}. HyperShell retries automatically.",
+    "description": "Detail under a failed default-workspace status; reason is the server's explanation."
+  },
+  "app.gateway.access.defaultWorkspace.failedReasonFallback": {
+    "defaultMessage": "The gateway did not accept the request",
+    "description": "Reason shown for a failed default-workspace membership when the server gives none; the surrounding message adds the final punctuation."
+  },
   "app.gateway.access.defaultWorkspace.help": {
     "defaultMessage": "The default workspace is shared with other gateway users.",
     "description": "Explains the shared default workspace."
@@ -2207,8 +2271,16 @@
     "defaultMessage": "Automatically add this user to the default workspace",
     "description": "Checkbox that controls default-workspace membership."
   },
+  "app.gateway.access.defaultWorkspace.pending": {
+    "defaultMessage": "Adding to the default workspace...",
+    "description": "Access or service-account row status while HyperShell adds the member to the default workspace."
+  },
+  "app.gateway.access.defaultWorkspace.ready": {
+    "defaultMessage": "Added to the default workspace",
+    "description": "Access or service-account row status after HyperShell added the member to the default workspace."
+  },
   "app.gateway.access.description": {
-    "defaultMessage": "Manage who can access this gateway and at what gateway role.",
+    "defaultMessage": "Manage which people and platform service accounts can access this gateway and at what gateway role.",
     "description": "Description under the Manage access heading."
   },
   "app.gateway.access.directory.clear": {
@@ -2243,13 +2315,45 @@
     "defaultMessage": "Find people...",
     "description": "Placeholder and label for the access list search input."
   },
+  "app.gateway.access.findSubjects": {
+    "defaultMessage": "Find people or service accounts...",
+    "description": "Placeholder and accessible name for the access list search, which matches people and platform service accounts."
+  },
   "app.gateway.access.grant": {
     "defaultMessage": "Grant access",
     "description": "Confirm button for granting access."
   },
+  "app.gateway.access.grant.accountResult": {
+    "defaultMessage": "Access granted to the account {name}.",
+    "description": "Result shown after a platform service account user grant on a gateway where HyperShell does not track default-workspace membership."
+  },
   "app.gateway.access.grant.defaultWorkspace": {
     "defaultMessage": "Access granted. This user can now use the default workspace. The default workspace is shared with other gateway users.",
     "description": "Result shown after granting user access with default-workspace membership."
+  },
+  "app.gateway.access.grant.defaultWorkspaceAccount": {
+    "defaultMessage": "Access granted. The account {name} can now use the default workspace. The default workspace is shared with other gateway users.",
+    "description": "Result shown after granting a platform service account user access with default-workspace membership."
+  },
+  "app.gateway.access.grant.defaultWorkspaceFailed": {
+    "defaultMessage": "Access granted. HyperShell could not add this user to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    "description": "Result shown after a user grant when adding the user to the default workspace failed; reason is the server's explanation."
+  },
+  "app.gateway.access.grant.defaultWorkspaceFailedAccount": {
+    "defaultMessage": "Access granted. HyperShell could not add the account {name} to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    "description": "Result shown after a platform service account user grant when adding the account to the default workspace failed; reason is the server's explanation."
+  },
+  "app.gateway.access.grant.defaultWorkspacePending": {
+    "defaultMessage": "Access granted. Adding this user to the default workspace... The default workspace is shared with other gateway users.",
+    "description": "Result shown after a user grant while HyperShell is still adding the user to the default workspace."
+  },
+  "app.gateway.access.grant.defaultWorkspacePendingAccount": {
+    "defaultMessage": "Access granted. Adding the account {name} to the default workspace... The default workspace is shared with other gateway users.",
+    "description": "Result shown after a platform service account user grant while HyperShell is still adding the account to the default workspace."
+  },
+  "app.gateway.access.grant.result": {
+    "defaultMessage": "Access granted.",
+    "description": "Result shown after a user grant on a gateway where HyperShell does not track default-workspace membership."
   },
   "app.gateway.access.grant.success": {
     "defaultMessage": "Access granted",
@@ -2258,6 +2362,18 @@
   "app.gateway.access.grant.withoutDefaultWorkspace": {
     "defaultMessage": "Access granted without default-workspace access.",
     "description": "Result shown after opting out of default-workspace membership."
+  },
+  "app.gateway.access.grant.withoutDefaultWorkspaceAccount": {
+    "defaultMessage": "Access granted to the account {name} without default-workspace access.",
+    "description": "Result shown after granting a platform service account access without default-workspace membership."
+  },
+  "app.gateway.access.grantAccess.open": {
+    "defaultMessage": "Grant access",
+    "description": "Toolbar button that opens the Grant access dialog for a person or a platform service account."
+  },
+  "app.gateway.access.grantAccess.title": {
+    "defaultMessage": "Grant access",
+    "description": "Title of the Grant access dialog."
   },
   "app.gateway.access.grantError.notFound": {
     "defaultMessage": "That user was not found in the identity directory.",
@@ -2310,6 +2426,14 @@
   "app.gateway.access.remove.body": {
     "defaultMessage": "This revokes the user's access to the gateway.",
     "description": "Body of the remove-access confirmation."
+  },
+  "app.gateway.access.remove.serviceAccountBody": {
+    "defaultMessage": "{name} is a platform service account. Automation that uses it will no longer be able to manage or use this gateway.",
+    "description": "First paragraph of the remove-access confirmation for a platform service account."
+  },
+  "app.gateway.access.remove.serviceAccountKeepsAccount": {
+    "defaultMessage": "The account itself isn't changed, and it keeps its access to other gateways.",
+    "description": "Second paragraph of the remove-access confirmation for a platform service account."
   },
   "app.gateway.access.remove.title": {
     "defaultMessage": "Remove access for {userName}?",
@@ -2367,9 +2491,129 @@
     "defaultMessage": "Change your own gateway role?",
     "description": "Title of the confirmation modal shown when a user changes their own access role."
   },
+  "app.gateway.access.serviceAccountFinder.clear": {
+    "defaultMessage": "Clear platform service account search",
+    "description": "Accessible label for clearing the finder input."
+  },
+  "app.gateway.access.serviceAccountFinder.error": {
+    "defaultMessage": "Platform service accounts could not be loaded",
+    "description": "Error title when the finder cannot list accounts."
+  },
+  "app.gateway.access.serviceAccountFinder.help": {
+    "defaultMessage": "The list shows the platform service accounts you own (every account, for a platform admin). To add another team's account, paste its full client ID.",
+    "description": "Helper text of the platform service account finder."
+  },
+  "app.gateway.access.serviceAccountFinder.label": {
+    "defaultMessage": "Find a platform service account",
+    "description": "Label of the platform service account finder."
+  },
+  "app.gateway.access.serviceAccountFinder.loading": {
+    "defaultMessage": "Searching platform service accounts...",
+    "description": "Loading option of the platform service account finder."
+  },
+  "app.gateway.access.serviceAccountFinder.more": {
+    "defaultMessage": "More accounts match. Refine your search to see them.",
+    "description": "Shown after the finder options when more accounts match than are listed."
+  },
+  "app.gateway.access.serviceAccountFinder.noResults": {
+    "defaultMessage": "No matching platform service accounts. To add another team's account, paste its full client ID.",
+    "description": "No-results option of the platform service account finder."
+  },
+  "app.gateway.access.serviceAccountFinder.options": {
+    "defaultMessage": "Platform service accounts",
+    "description": "Accessible name of the finder option list."
+  },
+  "app.gateway.access.serviceAccountFinder.placeholder": {
+    "defaultMessage": "Find by name or paste a client ID",
+    "description": "Placeholder of the platform service account finder."
+  },
+  "app.gateway.access.serviceAccountGrant.conflict": {
+    "defaultMessage": "{name} is not ready or is disabled. An owner of the account must make it ready before it can be granted access.",
+    "description": "Error when the grant API refuses a platform service account that is not ready or is disabled."
+  },
+  "app.gateway.access.serviceAccountGrant.notFound": {
+    "defaultMessage": "The platform service account was not found.",
+    "description": "Error when the platform service account no longer exists at grant time."
+  },
+  "app.gateway.access.serviceAccountLookup.checking": {
+    "defaultMessage": "Checking the account...",
+    "description": "Helper text while the console checks a platform service account on this gateway."
+  },
+  "app.gateway.access.serviceAccountLookup.error": {
+    "defaultMessage": "The account could not be checked.",
+    "description": "Helper text when the client ID lookup fails."
+  },
+  "app.gateway.access.serviceAccountLookup.found": {
+    "defaultMessage": "Found {name}",
+    "description": "Helper text when a pasted client ID finds a grantable account."
+  },
+  "app.gateway.access.serviceAccountLookup.hasAccess": {
+    "defaultMessage": "Found {name}. It already has access to this gateway ({role}). To change its role, use the access list.",
+    "description": "Helper text when the found platform service account already has a role on this gateway."
+  },
+  "app.gateway.access.serviceAccountLookup.notFound": {
+    "defaultMessage": "No platform service account has the client ID {clientId}. Check the ID with the account's owner.",
+    "description": "Helper text when no platform service account has the client ID."
+  },
+  "app.gateway.access.serviceAccountLookup.selected": {
+    "defaultMessage": "Client ID {clientId}",
+    "description": "Helper text that shows the client ID of the selected platform service account."
+  },
+  "app.gateway.access.serviceAccountLookup.unavailable": {
+    "defaultMessage": "Found {name}. {reason}",
+    "description": "Helper text when the found platform service account cannot be granted; reason is a status reason."
+  },
+  "app.gateway.access.serviceAccountMarker": {
+    "defaultMessage": "Service account",
+    "description": "Compact label after a name that identifies a platform service account, in the access list and in Created by."
+  },
+  "app.gateway.access.serviceAccountUnavailable.deleting": {
+    "defaultMessage": "Being deleted - it cannot be granted access",
+    "description": "Why a platform service account that is being deleted cannot be granted."
+  },
+  "app.gateway.access.serviceAccountUnavailable.disabled": {
+    "defaultMessage": "Disabled - enable it before granting access",
+    "description": "Why a disabled platform service account cannot be granted."
+  },
+  "app.gateway.access.serviceAccountUnavailable.error": {
+    "defaultMessage": "Failed - an owner must fix it before granting access",
+    "description": "Why a platform service account in the error status cannot be granted."
+  },
+  "app.gateway.access.serviceAccountUnavailable.provisioning": {
+    "defaultMessage": "Provisioning - grant access when it is ready",
+    "description": "Why a provisioning platform service account cannot be granted access yet."
+  },
+  "app.gateway.access.subjectChoice.label": {
+    "defaultMessage": "Grant access to",
+    "description": "Accessible name of the choice between a person and a platform service account."
+  },
+  "app.gateway.access.subjectChoice.person": {
+    "defaultMessage": "Person",
+    "description": "Subject choice that grants access to a person."
+  },
+  "app.gateway.access.subjectChoice.platformServiceAccount": {
+    "defaultMessage": "Platform service account",
+    "description": "Subject choice that grants access to a platform service account."
+  },
   "app.gateway.access.tab": {
     "defaultMessage": "Manage access",
     "description": "Label for the gateway detail Manage access tab."
+  },
+  "app.gateway.access.typeFilter.all": {
+    "defaultMessage": "All types",
+    "description": "Type filter option that shows people and service accounts."
+  },
+  "app.gateway.access.typeFilter.label": {
+    "defaultMessage": "Filter by type",
+    "description": "Accessible label for the filter that shows people, platform service accounts, or both."
+  },
+  "app.gateway.access.typeFilter.people": {
+    "defaultMessage": "People",
+    "description": "Type filter option that shows only people."
+  },
+  "app.gateway.access.typeFilter.serviceAccounts": {
+    "defaultMessage": "Platform service accounts",
+    "description": "Type filter option that shows only platform service accounts."
   },
   "app.gateway.access.viewerReadOnly": {
     "defaultMessage": "You have read-only access to this list.",
@@ -2382,6 +2626,10 @@
   "app.gateway.access.workspaceFilter.label": {
     "defaultMessage": "Filter by workspace",
     "description": "Accessible label for the workspace filter."
+  },
+  "app.gateway.access.workspaceGrant.accountSubjectUnavailable": {
+    "defaultMessage": "The workspace command is not available for this account. An owner of the account can find its subject on the account page.",
+    "description": "Shown in place of the workspace command when a platform service account's subject cannot be read."
   },
   "app.gateway.access.workspaceGrant.availableWorkspaces": {
     "defaultMessage": "Available workspaces: {workspaces}",
@@ -2588,7 +2836,7 @@
     "description": "Heading for the automation entry point card."
   },
   "app.gateway.connection.automateThisGatewayDescription": {
-    "defaultMessage": "CI/CD pipelines and bots should use service accounts.",
+    "defaultMessage": "CI/CD pipelines and bots should use gateway service accounts.",
     "description": "Description for the automation entry point card."
   },
   "app.gateway.connection.beforeYouBegin": {
@@ -2752,12 +3000,12 @@
     "description": "Label for the default gateway detail Connection tab."
   },
   "app.gateway.connection.tabsLabel": {
-    "defaultMessage": "Gateway details, connection, user access, service accounts, and policies",
+    "defaultMessage": "Gateway details, connection, user access, gateway service accounts, and policies",
     "description": "Accessible label for the gateway detail tabs."
   },
   "app.gateway.connection.viewServiceAccounts": {
-    "defaultMessage": "View service accounts",
-    "description": "Link to the service accounts tab from the automation card."
+    "defaultMessage": "View gateway service accounts",
+    "description": "Link to the Gateway service accounts tab from the automation card."
   },
   "app.gateway.connection.waitingForProvisioning": {
     "defaultMessage": "Waiting for gateway provisioning...",
@@ -2782,14 +3030,6 @@
   "app.gateway.copyEndpoint": {
     "defaultMessage": "Copy gateway endpoint for {gatewayName}",
     "description": "Accessible label for copying a specific gateway's network endpoint."
-  },
-  "app.gateway.defaultWorkspace.bootstrapError": {
-    "defaultMessage": "Could not add to the default workspace",
-    "description": "Error title when a user or service account cannot be added to the default workspace."
-  },
-  "app.gateway.defaultWorkspace.retryWithout": {
-    "defaultMessage": "Retry without adding to the default workspace",
-    "description": "Action to retry a failed user grant or service-account creation and skip the default workspace membership step."
   },
   "app.gateway.delete": {
     "defaultMessage": "Delete gateway",
@@ -2848,8 +3088,8 @@
     "description": "Action that opens all gateway sandboxes in a new tab."
   },
   "app.gateway.detail.attention.serviceAccountExpiring.action": {
-    "defaultMessage": "Review service accounts",
-    "description": "Action that opens the service-accounts tab."
+    "defaultMessage": "Review gateway service accounts",
+    "description": "Action that opens the Gateway service accounts tab."
   },
   "app.gateway.detail.attention.serviceAccountExpiring.body": {
     "defaultMessage": "Review and rotate credentials before automation access stops.",
@@ -2860,8 +3100,8 @@
     "description": "Guidance shown on the service-accounts tab for accounts expiring within seven days."
   },
   "app.gateway.detail.attention.serviceAccountExpiring.title": {
-    "defaultMessage": "{count, plural, one {# service account expires} other {# service accounts expire}} within 7 days",
-    "description": "Title for service accounts expiring within seven days."
+    "defaultMessage": "{count, plural, one {# gateway service account expires} other {# gateway service accounts expire}} within 7 days",
+    "description": "Title for gateway service accounts expiring within seven days."
   },
   "app.gateway.details.description": {
     "defaultMessage": "Review the gateway's current state and configuration.",
@@ -3268,11 +3508,11 @@
     "description": "Recovery guidance when copying service-account setup data fails."
   },
   "app.gateway.serviceAccounts.create": {
-    "defaultMessage": "Create service account",
-    "description": "Action that creates a gateway service account."
+    "defaultMessage": "Create gateway service account",
+    "description": "Action and dialog title that create a gateway service account."
   },
   "app.gateway.serviceAccounts.createDenied": {
-    "defaultMessage": "You do not have permission to create a service account for this gateway.",
+    "defaultMessage": "You do not have permission to create a gateway service account for this gateway.",
     "description": "Explanation for a disabled service-account create action."
   },
   "app.gateway.serviceAccounts.createError.body": {
@@ -3292,12 +3532,20 @@
     "description": "Title when one-time credential delivery fails ambiguously."
   },
   "app.gateway.serviceAccounts.creating": {
-    "defaultMessage": "Creating service account",
-    "description": "Progress text while a service account is created."
+    "defaultMessage": "Creating gateway service account",
+    "description": "Progress text while a gateway service account is created."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.failed": {
+    "defaultMessage": "Service account created. HyperShell could not add it to the default workspace yet. Reason: {reason}. HyperShell retries automatically.",
+    "description": "Result shown for an openshell-user service account when adding it to the default workspace failed; reason is the server's explanation."
   },
   "app.gateway.serviceAccounts.defaultWorkspace.label": {
     "defaultMessage": "Automatically add this service account to the default workspace",
     "description": "Checkbox that controls default-workspace membership for an openshell-user service account."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.pending": {
+    "defaultMessage": "Service account created. Adding it to the default workspace... The default workspace is shared with other gateway users.",
+    "description": "Result shown after creating an openshell-user service account while HyperShell is still adding it to the default workspace."
   },
   "app.gateway.serviceAccounts.defaultWorkspace.result": {
     "defaultMessage": "Service account created. It can now use the default workspace. The default workspace is shared with other gateway users.",
@@ -3310,6 +3558,10 @@
   "app.gateway.serviceAccounts.defaultWorkspace.title": {
     "defaultMessage": "Default workspace access",
     "description": "Heading for service-account default-workspace setup."
+  },
+  "app.gateway.serviceAccounts.defaultWorkspace.untracked": {
+    "defaultMessage": "HyperShell does not track default-workspace access for this service account. Run the advanced command only when you want to add it to a workspace.",
+    "description": "Result shown for an openshell-user service account whose default-workspace membership HyperShell does not track."
   },
   "app.gateway.serviceAccounts.delete": {
     "defaultMessage": "Delete service account",
@@ -3328,8 +3580,8 @@
     "description": "Progress text while a service account is deleted."
   },
   "app.gateway.serviceAccounts.description": {
-    "defaultMessage": "Use service accounts for automation. Each account exchanges client credentials for short-lived JWTs that work only with this gateway.",
-    "description": "Introductory text for gateway service accounts."
+    "defaultMessage": "Use gateway service accounts for automation on this gateway. Each account exchanges client credentials for short-lived JWTs that work only with this gateway. For automation that spans gateways, use a <link>platform service account</link> and grant it access on the User access tab.",
+    "description": "Introductory text for gateway service accounts. The link tag wraps the words that open the platform service accounts area."
   },
   "app.gateway.serviceAccounts.editRole.action": {
     "defaultMessage": "Edit role",
@@ -3364,12 +3616,12 @@
     "description": "Title of the service-account role edit dialog."
   },
   "app.gateway.serviceAccounts.empty.body": {
-    "defaultMessage": "Create a service account when automation needs this gateway.",
-    "description": "Guidance for a gateway with no service accounts."
+    "defaultMessage": "Create a gateway service account when automation needs this gateway.",
+    "description": "Guidance for a gateway with no gateway service accounts."
   },
   "app.gateway.serviceAccounts.empty.title": {
-    "defaultMessage": "No service accounts",
-    "description": "Heading for a gateway with no service accounts."
+    "defaultMessage": "No gateway service accounts",
+    "description": "Heading for a gateway with no gateway service accounts."
   },
   "app.gateway.serviceAccounts.expiration": {
     "defaultMessage": "Expiration",
@@ -3396,7 +3648,7 @@
     "description": "Label and placeholder for service-account search."
   },
   "app.gateway.serviceAccounts.heading": {
-    "defaultMessage": "Service accounts",
+    "defaultMessage": "Gateway service accounts",
     "description": "Heading for gateway-scoped service-account management."
   },
   "app.gateway.serviceAccounts.loadError.body": {
@@ -3404,7 +3656,7 @@
     "description": "Recovery guidance for a service-account collection error."
   },
   "app.gateway.serviceAccounts.loadError.title": {
-    "defaultMessage": "Service accounts could not be loaded",
+    "defaultMessage": "Gateway service accounts could not be loaded",
     "description": "Title for a service-account collection error."
   },
   "app.gateway.serviceAccounts.loadingOne": {
@@ -3424,11 +3676,11 @@
     "description": "Title when a service-account name is already in use."
   },
   "app.gateway.serviceAccounts.noAccess.body": {
-    "defaultMessage": "Service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
+    "defaultMessage": "Gateway service accounts require an owner, admin, or user role on this gateway. Platform administrators also need a gateway role. Ask a gateway owner to grant you access, or add yourself on the User access tab.",
     "description": "Explains which gateway roles can view service accounts and how to get one."
   },
   "app.gateway.serviceAccounts.noAccess.title": {
-    "defaultMessage": "You do not have access to this gateway's service accounts",
+    "defaultMessage": "You do not have access to the gateway service accounts on this gateway",
     "description": "Title shown when the caller has no role on the gateway, so the service-account list is not available to them."
   },
   "app.gateway.serviceAccounts.noResults.body": {
@@ -3436,16 +3688,16 @@
     "description": "Recovery guidance for service-account filters with no matches."
   },
   "app.gateway.serviceAccounts.noResults.title": {
-    "defaultMessage": "No matching service accounts",
+    "defaultMessage": "No matching gateway service accounts",
     "description": "Heading when service-account filters have no matches."
   },
   "app.gateway.serviceAccounts.ownScope": {
-    "defaultMessage": "This list contains only service accounts that you created.",
+    "defaultMessage": "This list contains only gateway service accounts that you created.",
     "description": "Explains creator-scoped service-account visibility."
   },
   "app.gateway.serviceAccounts.refresh": {
-    "defaultMessage": "Refresh service accounts",
-    "description": "Accessible label for refreshing service accounts."
+    "defaultMessage": "Refresh gateway service accounts",
+    "description": "Accessible label for refreshing gateway service accounts."
   },
   "app.gateway.serviceAccounts.revoke": {
     "defaultMessage": "Revoke service account",
@@ -3592,7 +3844,7 @@
     "description": "Explains the service-account subject identifier."
   },
   "app.gateway.serviceAccounts.tab": {
-    "defaultMessage": "Service accounts",
+    "defaultMessage": "Gateway service accounts",
     "description": "Label for the gateway detail service-accounts tab."
   },
   "app.gateway.serviceAccounts.viewDetails": {
@@ -3959,14 +4211,6 @@
     "defaultMessage": "Notifications",
     "description": "Accessible label for transient application notifications."
   },
-  "app.page.dashboard.accessDenied.body": {
-    "defaultMessage": "The operational dashboard is available only to HyperShell administrators.",
-    "description": "Recovery guidance shown when a signed-in user lacks the admin role for the dashboard."
-  },
-  "app.page.dashboard.accessDenied.title": {
-    "defaultMessage": "Access denied",
-    "description": "Heading shown when a signed-in user lacks the admin role for the dashboard."
-  },
   "app.page.dashboard.description": {
     "defaultMessage": "Operational metrics dashboard for HyperShell adoption and provisioned resources.",
     "description": "Browser metadata description for the operational dashboard page."
@@ -4227,25 +4471,49 @@
     "defaultMessage": "Gateway phase metrics dashboard showing running, provisioning, degraded, and failed gateway counts.",
     "description": "Browser metadata description for the gateway metrics page."
   },
-  "app.platformPolicies.access.checking": {
-    "defaultMessage": "Checking access",
-    "description": "Accessible label while the console checks platform policy admin access."
+  "app.permissionGate.checking": {
+    "defaultMessage": "Checking access to {area}",
+    "description": "Accessible name of the spinner while the console checks whether the user can open a route. {area} is the protected area, for example 'the Reliability dashboard'."
   },
-  "app.platformPolicies.access.errorTitle": {
-    "defaultMessage": "Could not check your access",
-    "description": "Title when the access check failed for another reason."
+  "app.permissionGate.failed.body": {
+    "defaultMessage": "HyperShell couldn't confirm your access to {area}. Try again, or refresh the page if it keeps happening.",
+    "description": "Body shown when the access check failed. {area} is the protected area, for example 'platform policies'."
   },
-  "app.platformPolicies.access.notAuthorizedBody": {
-    "defaultMessage": "Platform policies are managed by platform policy administrators. Ask a platform administrator for the platform-policy:admin role.",
-    "description": "Body of the not-authorized state on a platform policy admin route."
+  "app.permissionGate.failed.title": {
+    "defaultMessage": "Couldn't check your access",
+    "description": "Heading shown when the session request or the route's access check failed."
   },
-  "app.platformPolicies.access.notAuthorizedTitle": {
-    "defaultMessage": "You do not have access to platform policies",
-    "description": "Title of the not-authorized state on a platform policy admin route."
-  },
-  "app.platformPolicies.access.retry": {
+  "app.permissionGate.failed.tryAgain": {
     "defaultMessage": "Try again",
-    "description": "Button that retries the access check."
+    "description": "Button that repeats the failed access check."
+  },
+  "app.permissionGate.noRole.title": {
+    "defaultMessage": "You don't have access to {area}",
+    "description": "Heading shown when a signed-in user does not have the role a route needs. {area} is the protected area, for example 'platform service accounts'."
+  },
+  "app.permissionGate.signedOut.logIn": {
+    "defaultMessage": "Log in",
+    "description": "Action that opens the HyperShell login and returns the user to the current page."
+  },
+  "app.permissionGate.signedOut.title": {
+    "defaultMessage": "Log in to view {area}",
+    "description": "Heading shown when authentication is enabled and the user is not signed in. {area} is the protected area, for example 'the Usage dashboard'."
+  },
+  "app.platformPolicies.access.area": {
+    "defaultMessage": "platform policies",
+    "description": "Area name in the access gate sentences of the platform policy routes, as in 'You don't have access to platform policies'."
+  },
+  "app.platformPolicies.access.goToGateways": {
+    "defaultMessage": "Go to gateways",
+    "description": "Link from the platform policy access gate to the gateway list."
+  },
+  "app.platformPolicies.access.noRoleBody": {
+    "defaultMessage": "Ask a platform administrator for the platform-policy:admin role.",
+    "description": "Shown to a signed-in user without platform policy access on a platform policy route."
+  },
+  "app.platformPolicies.access.signedOutBody": {
+    "defaultMessage": "Platform policies are available to platform administrators.",
+    "description": "Shown to a signed-out user on a platform policy route, before the Log in action."
   },
   "app.platformPolicies.action.builtInCannotDelete": {
     "defaultMessage": "Built-in policies cannot be deleted.",
@@ -5479,21 +5747,21 @@
     "defaultMessage": "The change was not saved",
     "description": "Alert title when a policy write fails for another reason."
   },
-  "app.platformServiceAccounts.access.deniedBody": {
-    "defaultMessage": "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
-    "description": "Body of the access-denied state."
-  },
-  "app.platformServiceAccounts.access.deniedTitle": {
-    "defaultMessage": "You cannot use platform service accounts",
-    "description": "Title of the access-denied state."
+  "app.platformServiceAccounts.access.area": {
+    "defaultMessage": "platform service accounts",
+    "description": "Area name in the access gate sentences of the platform service account routes, as in 'You don't have access to platform service accounts'."
   },
   "app.platformServiceAccounts.access.gatewaysLink": {
     "defaultMessage": "Go to gateways",
-    "description": "Link from the access-denied state to the gateway list."
+    "description": "Link from the access gate's No role state to the gateway list."
   },
-  "app.platformServiceAccounts.access.loading": {
-    "defaultMessage": "Checking access to platform service accounts",
-    "description": "Screen reader label of the spinner while the session loads."
+  "app.platformServiceAccounts.access.noRoleBody": {
+    "defaultMessage": "They're available to gateway creators and platform administrators. Ask a platform administrator for access. For automation on one gateway, use that gateway's service accounts.",
+    "description": "Shown to a signed-in user without gateway:creator or platform:admin on a platform service account route."
+  },
+  "app.platformServiceAccounts.access.signedOutBody": {
+    "defaultMessage": "Platform service accounts are available to gateway creators and platform administrators.",
+    "description": "Shown to a signed-out user on a platform service account route, before the Log in action."
   },
   "app.platformServiceAccounts.breadcrumb.loading": {
     "defaultMessage": "Loading platform service account",
@@ -5531,6 +5799,10 @@
     "defaultMessage": "It cannot get new tokens. Its gateway access, owners, and client secret are kept, so enabling it needs no new secret.",
     "description": "Body of the info alert of a disabled account."
   },
+  "app.platformServiceAccounts.detail.alertDisabledRepositoryBody": {
+    "defaultMessage": "It cannot get new tokens. Its gateway access, owners, and federated credentials are kept. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    "description": "Body of the info alert of a disabled repository-managed account."
+  },
   "app.platformServiceAccounts.detail.alertDisabledTitle": {
     "defaultMessage": "{accountName} is disabled",
     "description": "Title of the info alert of a disabled account."
@@ -5546,6 +5818,10 @@
   "app.platformServiceAccounts.detail.alertProvisioningBody": {
     "defaultMessage": "HyperShell is setting up the account's identity. Connection details appear when it is ready.",
     "description": "Body of the info alert of a provisioning account."
+  },
+  "app.platformServiceAccounts.detail.alertProvisioningRepositoryBody": {
+    "defaultMessage": "HyperShell is setting up the account's identity. When it is ready, CI runs that match its federated credentials can get tokens.",
+    "description": "Body of the info alert of a provisioning repository-managed account."
   },
   "app.platformServiceAccounts.detail.alertProvisioningTitle": {
     "defaultMessage": "Setting up {accountName}",
@@ -5647,6 +5923,38 @@
     "defaultMessage": "Cancels the disable that is still being applied.",
     "description": "Description of Enable while a disable is pending."
   },
+  "app.platformServiceAccounts.detail.federatedColumnName": {
+    "defaultMessage": "Name",
+    "description": "Column header: federated credential name."
+  },
+  "app.platformServiceAccounts.detail.federatedColumnProvider": {
+    "defaultMessage": "Provider",
+    "description": "Column header: federated credential provider."
+  },
+  "app.platformServiceAccounts.detail.federatedColumnSubject": {
+    "defaultMessage": "Subject",
+    "description": "Column header: the claims a CI token must match for the credential."
+  },
+  "app.platformServiceAccounts.detail.federatedEmptyBody": {
+    "defaultMessage": "No CI run can act as this account until the repository declaration lists a federated credential.",
+    "description": "Body of the empty Federated credentials section."
+  },
+  "app.platformServiceAccounts.detail.federatedEmptyTitle": {
+    "defaultMessage": "No federated credentials",
+    "description": "Title of the empty Federated credentials section."
+  },
+  "app.platformServiceAccounts.detail.federatedIntro": {
+    "defaultMessage": "CI runs of the declaring repository whose tokens match one of these credentials get short-lived tokens for this account from the HyperShell CI token broker. No client secret exists.",
+    "description": "Introduction of the Federated credentials section."
+  },
+  "app.platformServiceAccounts.detail.federatedTableLabel": {
+    "defaultMessage": "Federated credentials of {accountName}",
+    "description": "Accessible name of the federated credentials table."
+  },
+  "app.platformServiceAccounts.detail.federatedTitle": {
+    "defaultMessage": "Federated credentials",
+    "description": "Heading of the Federated credentials section."
+  },
   "app.platformServiceAccounts.detail.headingLoading": {
     "defaultMessage": "Loading platform service account name",
     "description": "Screen reader label of the heading skeleton while loading."
@@ -5674,6 +5982,10 @@
   "app.platformServiceAccounts.detail.managementScope": {
     "defaultMessage": "Management scope",
     "description": "Term for the token scope used for management."
+  },
+  "app.platformServiceAccounts.detail.noClientSecret": {
+    "defaultMessage": "This account has no client secret",
+    "description": "Secret generated value for a repository-managed account, which has no client secret."
   },
   "app.platformServiceAccounts.detail.notFoundBody": {
     "defaultMessage": "The account may have been deleted, or you may not be one of its owners. Only owners and platform admins can see a platform service account.",
@@ -5719,6 +6031,22 @@
     "defaultMessage": "Regenerate secret",
     "description": "Actions menu item that regenerates the client secret."
   },
+  "app.platformServiceAccounts.detail.repositoryAlertBody": {
+    "defaultMessage": "The account is declared in the repository {repository} and is changed there. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    "description": "Body of the repository alert. {repository} is a link to the repository."
+  },
+  "app.platformServiceAccounts.detail.repositoryAlertTitle": {
+    "defaultMessage": "{accountName} is managed by a repository",
+    "description": "Title of the info alert of a repository-managed account."
+  },
+  "app.platformServiceAccounts.detail.repositoryAlertUnknownBody": {
+    "defaultMessage": "The account is declared in a repository and is changed there, but the repository is unknown. Its owners come from that declaration, and it has no client secret. Its owners and platform admins can still disable and enable it.",
+    "description": "Body of the repository alert when the repository URL is unknown."
+  },
+  "app.platformServiceAccounts.detail.repositoryLinkLabel": {
+    "defaultMessage": "Repository {repository} (opens in a new tab)",
+    "description": "Accessible name of the external link to the declaring repository."
+  },
   "app.platformServiceAccounts.detail.retry": {
     "defaultMessage": "Retry",
     "description": "Action that requests a failed query again."
@@ -5730,6 +6058,42 @@
   "app.platformServiceAccounts.detail.status": {
     "defaultMessage": "Status",
     "description": "Term for the account status."
+  },
+  "app.platformServiceAccounts.detail.subjectEntry": {
+    "defaultMessage": "{label}: {value}",
+    "description": "One line of the Subject cell: a claim label and the value it must match."
+  },
+  "app.platformServiceAccounts.detail.subjectEnvironment": {
+    "defaultMessage": "Environment",
+    "description": "Claim label of the federated credential subject key environment."
+  },
+  "app.platformServiceAccounts.detail.subjectNo": {
+    "defaultMessage": "No",
+    "description": "Value of a false boolean subject claim, such as Protected ref."
+  },
+  "app.platformServiceAccounts.detail.subjectProjectPath": {
+    "defaultMessage": "Project path",
+    "description": "Claim label of the federated credential subject key project_path."
+  },
+  "app.platformServiceAccounts.detail.subjectRef": {
+    "defaultMessage": "Ref",
+    "description": "Claim label of the federated credential subject key ref."
+  },
+  "app.platformServiceAccounts.detail.subjectRefProtected": {
+    "defaultMessage": "Protected ref",
+    "description": "Claim label of the federated credential subject key ref_protected."
+  },
+  "app.platformServiceAccounts.detail.subjectRepository": {
+    "defaultMessage": "Repository",
+    "description": "Claim label of the federated credential subject key repository."
+  },
+  "app.platformServiceAccounts.detail.subjectWorkflowRef": {
+    "defaultMessage": "Workflow ref",
+    "description": "Claim label of the federated credential subject key workflow_ref."
+  },
+  "app.platformServiceAccounts.detail.subjectYes": {
+    "defaultMessage": "Yes",
+    "description": "Value of a true boolean subject claim, such as Protected ref."
   },
   "app.platformServiceAccounts.detail.tabDetails": {
     "defaultMessage": "Details",
@@ -5959,6 +6323,10 @@
     "defaultMessage": "Disable",
     "description": "Primary confirm action of the disable confirmation."
   },
+  "app.platformServiceAccounts.dialog.disableRepositoryBody": {
+    "defaultMessage": "A disabled account cannot get new tokens. CI runs of the declaring repository get no new tokens for it. Tokens issued earlier keep working on gateways until they expire, and its gateways keep running. Its owners, gateway access, and federated credentials stay unchanged. The repository import does not enable it again, so only an owner or a platform admin can enable it.",
+    "description": "Body of the disable confirmation for a repository-managed account."
+  },
   "app.platformServiceAccounts.dialog.disableTitle": {
     "defaultMessage": "Disable {name}?",
     "description": "Title of the disable confirmation."
@@ -6014,6 +6382,10 @@
   "app.platformServiceAccounts.dialog.enableFailedTitle": {
     "defaultMessage": "{name} could not be enabled",
     "description": "Danger toast title when an enable fails."
+  },
+  "app.platformServiceAccounts.dialog.enabledRepositoryToastBody": {
+    "defaultMessage": "CI runs that match its federated credentials can get tokens again.",
+    "description": "Success toast body after enabling a repository-managed account."
   },
   "app.platformServiceAccounts.dialog.enabledToastBody": {
     "defaultMessage": "It can get tokens again with its existing client secret.",
@@ -6623,6 +6995,10 @@
     "defaultMessage": "Removing owner",
     "description": "Progress text of the Remove owner confirm action."
   },
+  "app.platformServiceAccounts.owners.repositoryDescription": {
+    "defaultMessage": "The owners come from the repository declaration and change only there. Owners can disable and enable the account. Owning an account gives no access to its gateways.",
+    "description": "Description of the Owners tab section for a repository-managed account."
+  },
   "app.platformServiceAccounts.owners.retry": {
     "defaultMessage": "Retry",
     "description": "Action that requests the owners again."
@@ -6666,6 +7042,30 @@
   "app.platformServiceAccounts.page.title": {
     "defaultMessage": "Platform service accounts",
     "description": "Browser title and heading of the collection page."
+  },
+  "app.platformServiceAccounts.repository.federationOnlyRefusal": {
+    "defaultMessage": "This account is managed by its repository and has no client secret. CI uses its federated credentials.",
+    "description": "Message when regenerate returns 409 service_account_federation_only."
+  },
+  "app.platformServiceAccounts.repository.managedReason": {
+    "defaultMessage": "Managed by its repository. Change the account in the repository declaration.",
+    "description": "Reason Edit and Delete are disabled for a repository-managed account."
+  },
+  "app.platformServiceAccounts.repository.managedRefusal": {
+    "defaultMessage": "This account is managed by its repository, so this change is not allowed here. Change it in the repository declaration.",
+    "description": "Message when the API returns 409 service_account_managed_by_repository."
+  },
+  "app.platformServiceAccounts.repository.noSecretReason": {
+    "defaultMessage": "This account has no client secret. CI uses its federated credentials.",
+    "description": "Reason Regenerate secret is disabled for a repository-managed account."
+  },
+  "app.platformServiceAccounts.repository.ownersReason": {
+    "defaultMessage": "The owners come from the repository declaration. Change them there.",
+    "description": "Reason Add owner and Remove owner are disabled for a repository-managed account."
+  },
+  "app.platformServiceAccounts.repository.refusalTitle": {
+    "defaultMessage": "Nothing was changed",
+    "description": "Title of the dialog alert when the API refuses a change to a repository-managed account."
   },
   "app.platformServiceAccounts.status.applyingChange": {
     "defaultMessage": "Applying change",
@@ -6859,9 +7259,641 @@
     "defaultMessage": "HyperShell",
     "description": "HyperShell product name."
   },
-  "app.session.loading.ariaLabel": {
-    "defaultMessage": "Loading session",
-    "description": "Accessible label for the session loading spinner."
+  "app.repositories.access.checkingSession": {
+    "defaultMessage": "Checking your access",
+    "description": "Accessible name of the spinner while the session loads."
+  },
+  "app.repositories.access.deniedBody": {
+    "defaultMessage": "Gateway creators and platform admins can see repository registrations. Ask a platform admin for access.",
+    "description": "Body of the access-denied state of the repository registrations area."
+  },
+  "app.repositories.access.deniedGatewaysLink": {
+    "defaultMessage": "Go to gateways",
+    "description": "Link from the access-denied state to the gateway list."
+  },
+  "app.repositories.access.deniedTitle": {
+    "defaultMessage": "You do not have access to repository registrations",
+    "description": "Title of the access-denied state of the repository registrations area."
+  },
+  "app.repositories.alert.block.repositoryHostNotSupported": {
+    "defaultMessage": "this registration, because HyperShell does not support the host of its URL",
+    "description": "Meaning of enforce_would_block repository_host_not_supported."
+  },
+  "app.repositories.alert.block.repositoryNotPublic": {
+    "defaultMessage": "this registration, because the repository is not public or does not exist",
+    "description": "Meaning of enforce_would_block repository_not_public."
+  },
+  "app.repositories.alert.block.repositoryNotVerified": {
+    "defaultMessage": "the import of this registration and the CI trusts that use it, because it is not Verified",
+    "description": "Meaning of enforce_would_block repository_not_verified."
+  },
+  "app.repositories.alert.block.repositoryPendingLimit": {
+    "defaultMessage": "the creation of this registration, because its registrant already has 10 Pending registrations",
+    "description": "Meaning of enforce_would_block repository_pending_limit."
+  },
+  "app.repositories.alert.block.repositoryUrlNotCanonical": {
+    "defaultMessage": "this registration, because its URL is not the current URL of the repository",
+    "description": "Meaning of enforce_would_block repository_url_not_canonical."
+  },
+  "app.repositories.alert.closedExpiredBody": {
+    "defaultMessage": "It stayed Pending for 14 days. A new registration starts again.",
+    "description": "Body of the Expired alert."
+  },
+  "app.repositories.alert.closedExpiredTitle": {
+    "defaultMessage": "This registration expired",
+    "description": "Title of the Expired alert."
+  },
+  "app.repositories.alert.closedSupersededBody": {
+    "defaultMessage": "Another registration of this repository verified first. This registration can no longer verify.",
+    "description": "Body of the Superseded alert."
+  },
+  "app.repositories.alert.closedSupersededTitle": {
+    "defaultMessage": "This registration was superseded",
+    "description": "Title of the Superseded alert."
+  },
+  "app.repositories.alert.enforceBody": {
+    "defaultMessage": "It imports nothing except during its grace import, and the CI token broker refuses its CI trusts and imported accounts.",
+    "description": "Body of the enforce mode alert."
+  },
+  "app.repositories.alert.enforceExpires": {
+    "defaultMessage": "A Pending registration expires at {time}.",
+    "description": "Expiry sentence of the enforce mode alert."
+  },
+  "app.repositories.alert.enforceTitle": {
+    "defaultMessage": "This registration is not Verified",
+    "description": "Title of the enforce mode alert."
+  },
+  "app.repositories.alert.observeBody": {
+    "defaultMessage": "In the mode enforce, HyperShell would block:",
+    "description": "Lead-in of the list of what enforce would block."
+  },
+  "app.repositories.alert.observeNothing": {
+    "defaultMessage": "In the mode enforce, this registration would block nothing.",
+    "description": "Observe alert body when enforce_would_block is empty."
+  },
+  "app.repositories.alert.observeTitle": {
+    "defaultMessage": "Verification is not enforced on this instance.",
+    "description": "Title of the observe mode alert."
+  },
+  "app.repositories.breadcrumb.loading": {
+    "defaultMessage": "Loading registration",
+    "description": "Last breadcrumb item while the registration loads."
+  },
+  "app.repositories.breadcrumb.notFound": {
+    "defaultMessage": "Registration not found",
+    "description": "Last breadcrumb item when the registration does not exist."
+  },
+  "app.repositories.breadcrumb.unavailable": {
+    "defaultMessage": "Registration",
+    "description": "Last breadcrumb item when the registration could not be loaded."
+  },
+  "app.repositories.detail.detailsTitle": {
+    "defaultMessage": "Details",
+    "description": "Heading of the Details section."
+  },
+  "app.repositories.detail.externalLink": {
+    "defaultMessage": "{label} (opens in a new tab)",
+    "description": "Accessible name of a link that opens in a new tab."
+  },
+  "app.repositories.detail.field.created": {
+    "defaultMessage": "Created",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.defaultBranch": {
+    "defaultMessage": "Default branch",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.expires": {
+    "defaultMessage": "Expires",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.forgeRepository": {
+    "defaultMessage": "Forge repository",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.forgeRepositoryUnread": {
+    "defaultMessage": "Unknown. HyperShell has not read the repository yet.",
+    "description": "Shown when the forge identity is not known."
+  },
+  "app.repositories.detail.field.import": {
+    "defaultMessage": "Import",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.lastRequest": {
+    "defaultMessage": "Last verification request",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.owners": {
+    "defaultMessage": "Owners",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.ownersFromFile": {
+    "defaultMessage": "The owners come from the registration file once it verifies.",
+    "description": "Shown when a registration has no owners."
+  },
+  "app.repositories.detail.field.provider": {
+    "defaultMessage": "Provider",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.registrant": {
+    "defaultMessage": "Registrant",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.repositoryUrl": {
+    "defaultMessage": "Repository URL",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.verified": {
+    "defaultMessage": "Verified",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.verifiedCommit": {
+    "defaultMessage": "Verified commit",
+    "description": "Details item label."
+  },
+  "app.repositories.detail.field.verifiedCommitDescription": {
+    "defaultMessage": "Full commit {sha}",
+    "description": "Accessible description of the shortened verified commit."
+  },
+  "app.repositories.detail.import.blocked": {
+    "defaultMessage": "Does not import",
+    "description": "Import value when import_allowed is false."
+  },
+  "app.repositories.detail.import.legacy": {
+    "defaultMessage": "Imports as before verification",
+    "description": "Import value for import_source legacy."
+  },
+  "app.repositories.detail.import.none": {
+    "defaultMessage": "Imports nothing",
+    "description": "Import value for import_source none."
+  },
+  "app.repositories.detail.import.verifiedCommit": {
+    "defaultMessage": "Imports from the verified commit",
+    "description": "Import value for import_source verified_commit."
+  },
+  "app.repositories.detail.loadErrorTitle": {
+    "defaultMessage": "The registration could not be loaded",
+    "description": "Title of the detail load error alert."
+  },
+  "app.repositories.detail.loading": {
+    "defaultMessage": "Loading registration",
+    "description": "Spinner name while the registration loads."
+  },
+  "app.repositories.detail.notFoundBody": {
+    "defaultMessage": "The registration does not exist or was deleted.",
+    "description": "Body of the not-found state."
+  },
+  "app.repositories.detail.notFoundLink": {
+    "defaultMessage": "Go to repositories",
+    "description": "Link from the not-found state to the collection page."
+  },
+  "app.repositories.detail.notFoundTitle": {
+    "defaultMessage": "Registration not found",
+    "description": "Title of the not-found state."
+  },
+  "app.repositories.detail.refresh": {
+    "defaultMessage": "Refresh registration {name}",
+    "description": "Accessible name of the detail refresh control."
+  },
+  "app.repositories.detail.verificationTitle": {
+    "defaultMessage": "Verification",
+    "description": "Heading of the Verification section."
+  },
+  "app.repositories.guidance.copyEntry": {
+    "defaultMessage": "Copy the entry",
+    "description": "Accessible name of the entry copy action."
+  },
+  "app.repositories.guidance.copyFileContent": {
+    "defaultMessage": "Copy the file content",
+    "description": "Accessible name of the file content copy action."
+  },
+  "app.repositories.guidance.disabledText": {
+    "defaultMessage": "Verification is disabled on this instance.",
+    "description": "Guidance text of the Disabled kind."
+  },
+  "app.repositories.guidance.editText": {
+    "defaultMessage": "Put the entry into spec.registrations. Entries for other HyperShell instances stay, and an earlier entry for this instance is replaced.",
+    "description": "How to edit an existing registration file."
+  },
+  "app.repositories.guidance.existingFileToggle": {
+    "defaultMessage": "The repository already has a registration file",
+    "description": "Toggle of the expandable section for an existing file."
+  },
+  "app.repositories.guidance.forkNote": {
+    "defaultMessage": "If you cannot push to the repository, GitHub proposes the change as a pull request from your fork. It verifies the registration only when it is merged.",
+    "description": "Note about the new-file link for a user without push access."
+  },
+  "app.repositories.guidance.hiddenText": {
+    "defaultMessage": "Only the registrant and the owners see the file content of this registration.",
+    "description": "Guidance text of the Hidden kind."
+  },
+  "app.repositories.guidance.invalidFileText": {
+    "defaultMessage": "The whole file must be a valid registration file.",
+    "description": "Extra edit text for InvalidRegistrationFile."
+  },
+  "app.repositories.guidance.nextStep.repositoryAlreadyVerified": {
+    "defaultMessage": "Another registration of the repository is Verified. This one cannot verify while that one exists.",
+    "description": "Next step of the Repository problem guidance for RepositoryAlreadyVerified."
+  },
+  "app.repositories.guidance.nextStep.repositoryHostNotSupported": {
+    "defaultMessage": "Only repositories on github.com can verify.",
+    "description": "Next step of the Repository problem guidance for RepositoryHostNotSupported."
+  },
+  "app.repositories.guidance.nextStep.repositoryNotFound": {
+    "defaultMessage": "The forge does not find the repository by its recorded ID. Delete this registration, and register the repository again.",
+    "description": "Next step of the Repository problem guidance for RepositoryNotFound."
+  },
+  "app.repositories.guidance.nextStep.repositoryNotPublic": {
+    "defaultMessage": "Only a public repository can verify. Make the repository public, then request a verification.",
+    "description": "Next step of the Repository problem guidance for RepositoryNotPublic."
+  },
+  "app.repositories.guidance.nextStep.repositoryOwnerChanged": {
+    "defaultMessage": "The repository moved to another owner. The new owner registers it again.",
+    "description": "Next step of the Repository problem guidance for RepositoryOwnerChanged."
+  },
+  "app.repositories.guidance.nextStep.repositoryUrlNotCanonical": {
+    "defaultMessage": "The repository was renamed or moved. Register it with its current URL.",
+    "description": "Next step of the Repository problem guidance for RepositoryUrlNotCanonical."
+  },
+  "app.repositories.guidance.noValidOwnerText": {
+    "defaultMessage": "None of the listed owners can own this registration. The list needs HyperShell usernames of people.",
+    "description": "Extra edit text for NoValidOwner."
+  },
+  "app.repositories.guidance.notReadYetText": {
+    "defaultMessage": "HyperShell has not read the repository yet, so the file content cannot be complete. Request a verification to read the repository.",
+    "description": "Guidance text of the Not read yet kind."
+  },
+  "app.repositories.guidance.openEditFile": {
+    "defaultMessage": "Edit the file on GitHub",
+    "description": "Link button that opens the edit page."
+  },
+  "app.repositories.guidance.openNewFile": {
+    "defaultMessage": "Create the file on GitHub",
+    "description": "Link button that opens the new-file page."
+  },
+  "app.repositories.guidance.ownersNote": {
+    "defaultMessage": "The users that the entry lists become the owners of this registration. Before you commit it, you can change the list to 1 to 20 HyperShell usernames.",
+    "description": "Owners note of the registration guidance."
+  },
+  "app.repositories.guidance.stepAddFile": {
+    "defaultMessage": "Copy the file content.",
+    "description": "Step 1 of the add-the-file guidance."
+  },
+  "app.repositories.guidance.stepOpenNewFile": {
+    "defaultMessage": "Create .hypershell/registration.yaml on the default branch with this content, and commit it.",
+    "description": "Step 2 of the add-the-file guidance."
+  },
+  "app.repositories.guidance.stepVerify": {
+    "defaultMessage": "Request a verification.",
+    "description": "Step 3 of the add-the-file guidance."
+  },
+  "app.repositories.guidance.validFileToggle": {
+    "defaultMessage": "Example of a valid file",
+    "description": "Toggle of the expandable section with a valid file."
+  },
+  "app.repositories.guidance.verifiedCommit": {
+    "defaultMessage": "Verified commit: {sha}",
+    "description": "Verified commit of a Verified registration."
+  },
+  "app.repositories.guidance.verifiedOwners": {
+    "defaultMessage": "Owners: {owners}",
+    "description": "Owners of a Verified registration."
+  },
+  "app.repositories.guidance.verifiedText": {
+    "defaultMessage": "The repository verified this registration.",
+    "description": "Guidance text of the Verified kind."
+  },
+  "app.repositories.list.activeFilters": {
+    "defaultMessage": "Active filters",
+    "description": "Accessible name of the active filter chips group."
+  },
+  "app.repositories.list.chipState": {
+    "defaultMessage": "State",
+    "description": "Category name of the state filter chip."
+  },
+  "app.repositories.list.clearAllFilters": {
+    "defaultMessage": "Clear all filters",
+    "description": "Action that clears the search and every filter."
+  },
+  "app.repositories.list.column.actions": {
+    "defaultMessage": "Actions",
+    "description": "Accessible name of the table actions column."
+  },
+  "app.repositories.list.column.created": {
+    "defaultMessage": "Created",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.column.name": {
+    "defaultMessage": "Name",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.column.reason": {
+    "defaultMessage": "Reason",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.column.registrant": {
+    "defaultMessage": "Registrant",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.column.repository": {
+    "defaultMessage": "Repository",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.column.state": {
+    "defaultMessage": "State",
+    "description": "Registrations table column header."
+  },
+  "app.repositories.list.emptyBody": {
+    "defaultMessage": "A registration is created with hsctl apply and a Repository manifest.",
+    "description": "Body of the empty collection state."
+  },
+  "app.repositories.list.emptyTitle": {
+    "defaultMessage": "No repository is registered",
+    "description": "Title of the empty collection state."
+  },
+  "app.repositories.list.intro": {
+    "defaultMessage": "A registration connects a repository to HyperShell. The repository proves that it controls the registration by committing a registration file. Registrations are created with hsctl apply.",
+    "description": "Intro text of the repository registrations collection page."
+  },
+  "app.repositories.list.loadErrorBody": {
+    "defaultMessage": "Try again. If the problem continues, ask a platform admin.",
+    "description": "Body of the collection load error alert."
+  },
+  "app.repositories.list.loadErrorTitle": {
+    "defaultMessage": "The registrations could not be loaded",
+    "description": "Title of the collection load error alert."
+  },
+  "app.repositories.list.loading": {
+    "defaultMessage": "Loading repository registrations",
+    "description": "Title and spinner name while the list loads."
+  },
+  "app.repositories.list.noResultsBody": {
+    "defaultMessage": "Change the search or the state filter, or clear all filters.",
+    "description": "Body of the filtered empty state."
+  },
+  "app.repositories.list.noResultsTitle": {
+    "defaultMessage": "No registration matches",
+    "description": "Title of the filtered empty state."
+  },
+  "app.repositories.list.refresh": {
+    "defaultMessage": "Refresh repository registrations",
+    "description": "Accessible name of the collection refresh control."
+  },
+  "app.repositories.list.removeFilter": {
+    "defaultMessage": "Remove filter {value}",
+    "description": "Accessible name of the control that removes one filter chip."
+  },
+  "app.repositories.list.resultsCountContext": {
+    "defaultMessage": "registrations",
+    "description": "Context word of the pagination results count."
+  },
+  "app.repositories.list.searchLabel": {
+    "defaultMessage": "Search by name or URL",
+    "description": "Accessible name and placeholder of the registrations search input."
+  },
+  "app.repositories.list.stateFilterAll": {
+    "defaultMessage": "All states",
+    "description": "State filter option that shows every state."
+  },
+  "app.repositories.list.stateFilterLabel": {
+    "defaultMessage": "Filter by state",
+    "description": "Accessible name of the state filter."
+  },
+  "app.repositories.list.tableLabel": {
+    "defaultMessage": "Repository registrations",
+    "description": "Accessible name of the registrations table."
+  },
+  "app.repositories.nav.entry": {
+    "defaultMessage": "Repositories",
+    "description": "Primary navigation entry for repository registrations."
+  },
+  "app.repositories.page.description": {
+    "defaultMessage": "See repository registrations and guide each one to Verified.",
+    "description": "Browser metadata description of the repository registrations collection page."
+  },
+  "app.repositories.page.detailDescription": {
+    "defaultMessage": "See the verification state of a repository registration and what to do next.",
+    "description": "Browser metadata description of the repository registration detail page."
+  },
+  "app.repositories.page.detailTitle": {
+    "defaultMessage": "Repository registration",
+    "description": "Browser title of the repository registration detail page."
+  },
+  "app.repositories.page.title": {
+    "defaultMessage": "Repositories",
+    "description": "Browser title and heading of the repository registrations collection page."
+  },
+  "app.repositories.pullRequest.author": {
+    "defaultMessage": "Author",
+    "description": "Label of the pull request author."
+  },
+  "app.repositories.pullRequest.merge": {
+    "defaultMessage": "Merging it into the default branch verifies the registration at the next check. The pull request alone does not.",
+    "description": "What a pull request does."
+  },
+  "app.repositories.pullRequest.open": {
+    "defaultMessage": "Pull request {number} is open and adds the registration file.",
+    "description": "Inline status of an open pull request."
+  },
+  "app.repositories.pullRequest.title": {
+    "defaultMessage": "Title",
+    "description": "Label of the pull request title."
+  },
+  "app.repositories.reason.awaitingProof.explanation": {
+    "defaultMessage": "HyperShell has not found the registration file on the default branch yet.",
+    "description": "One-sentence explanation of the verification reason AwaitingProof."
+  },
+  "app.repositories.reason.awaitingProof.label": {
+    "defaultMessage": "Awaiting proof",
+    "description": "Short label of the verification reason AwaitingProof."
+  },
+  "app.repositories.reason.invalidRegistrationFile.explanation": {
+    "defaultMessage": "The registration file on the default branch is not a valid registration file.",
+    "description": "One-sentence explanation of the verification reason InvalidRegistrationFile."
+  },
+  "app.repositories.reason.invalidRegistrationFile.label": {
+    "defaultMessage": "Invalid file",
+    "description": "Short label of the verification reason InvalidRegistrationFile."
+  },
+  "app.repositories.reason.noValidOwner.explanation": {
+    "defaultMessage": "None of the owners that the registration file lists can own this registration.",
+    "description": "One-sentence explanation of the verification reason NoValidOwner."
+  },
+  "app.repositories.reason.noValidOwner.label": {
+    "defaultMessage": "No valid owner",
+    "description": "Short label of the verification reason NoValidOwner."
+  },
+  "app.repositories.reason.none.label": {
+    "defaultMessage": "Unknown",
+    "description": "Shown when a registration has no verification reason."
+  },
+  "app.repositories.reason.pendingExpired.explanation": {
+    "defaultMessage": "The registration stayed Pending for 14 days.",
+    "description": "One-sentence explanation of the verification reason PendingExpired."
+  },
+  "app.repositories.reason.pendingExpired.label": {
+    "defaultMessage": "Expired",
+    "description": "Short label of the verification reason PendingExpired."
+  },
+  "app.repositories.reason.registrationEntryMismatch.explanation": {
+    "defaultMessage": "The registration file has no entry that matches this instance, repository ID, and challenge.",
+    "description": "One-sentence explanation of the verification reason RegistrationEntryMismatch."
+  },
+  "app.repositories.reason.registrationEntryMismatch.label": {
+    "defaultMessage": "Entry mismatch",
+    "description": "Short label of the verification reason RegistrationEntryMismatch."
+  },
+  "app.repositories.reason.registrationFileMissing.explanation": {
+    "defaultMessage": "The default branch has no .hypershell/registration.yaml file.",
+    "description": "One-sentence explanation of the verification reason RegistrationFileMissing."
+  },
+  "app.repositories.reason.registrationFileMissing.label": {
+    "defaultMessage": "File missing",
+    "description": "Short label of the verification reason RegistrationFileMissing."
+  },
+  "app.repositories.reason.repositoryAlreadyVerified.explanation": {
+    "defaultMessage": "Another registration of this repository is Verified.",
+    "description": "One-sentence explanation of the verification reason RepositoryAlreadyVerified."
+  },
+  "app.repositories.reason.repositoryAlreadyVerified.label": {
+    "defaultMessage": "Already verified",
+    "description": "Short label of the verification reason RepositoryAlreadyVerified."
+  },
+  "app.repositories.reason.repositoryHostNotSupported.explanation": {
+    "defaultMessage": "Only repositories on github.com can verify.",
+    "description": "One-sentence explanation of the verification reason RepositoryHostNotSupported."
+  },
+  "app.repositories.reason.repositoryHostNotSupported.label": {
+    "defaultMessage": "Host not supported",
+    "description": "Short label of the verification reason RepositoryHostNotSupported."
+  },
+  "app.repositories.reason.repositoryNotFound.explanation": {
+    "defaultMessage": "The forge does not find the repository by its recorded ID.",
+    "description": "One-sentence explanation of the verification reason RepositoryNotFound."
+  },
+  "app.repositories.reason.repositoryNotFound.label": {
+    "defaultMessage": "Not found",
+    "description": "Short label of the verification reason RepositoryNotFound."
+  },
+  "app.repositories.reason.repositoryNotPublic.explanation": {
+    "defaultMessage": "The repository is not public or cannot be read anonymously.",
+    "description": "One-sentence explanation of the verification reason RepositoryNotPublic."
+  },
+  "app.repositories.reason.repositoryNotPublic.label": {
+    "defaultMessage": "Not public",
+    "description": "Short label of the verification reason RepositoryNotPublic."
+  },
+  "app.repositories.reason.repositoryOwnerChanged.explanation": {
+    "defaultMessage": "The repository moved to another owner.",
+    "description": "One-sentence explanation of the verification reason RepositoryOwnerChanged."
+  },
+  "app.repositories.reason.repositoryOwnerChanged.label": {
+    "defaultMessage": "Owner changed",
+    "description": "Short label of the verification reason RepositoryOwnerChanged."
+  },
+  "app.repositories.reason.repositoryUrlNotCanonical.explanation": {
+    "defaultMessage": "The repository was renamed or moved, so its URL is no longer current.",
+    "description": "One-sentence explanation of the verification reason RepositoryUrlNotCanonical."
+  },
+  "app.repositories.reason.repositoryUrlNotCanonical.label": {
+    "defaultMessage": "URL changed",
+    "description": "Short label of the verification reason RepositoryUrlNotCanonical."
+  },
+  "app.repositories.reason.unknown.explanation": {
+    "defaultMessage": "The console does not know this reason.",
+    "description": "Explanation of a verification reason that the console does not know."
+  },
+  "app.repositories.reason.verified.explanation": {
+    "defaultMessage": "The repository verified this registration.",
+    "description": "One-sentence explanation of the verification reason Verified."
+  },
+  "app.repositories.reason.verified.label": {
+    "defaultMessage": "Verified",
+    "description": "Short label of the verification reason Verified."
+  },
+  "app.repositories.retry": {
+    "defaultMessage": "Try again",
+    "description": "Retry action of a load error."
+  },
+  "app.repositories.state.expired": {
+    "defaultMessage": "Expired",
+    "description": "Verification state label."
+  },
+  "app.repositories.state.pending": {
+    "defaultMessage": "Pending",
+    "description": "Verification state label."
+  },
+  "app.repositories.state.superseded": {
+    "defaultMessage": "Superseded",
+    "description": "Verification state label."
+  },
+  "app.repositories.state.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "Fallback label of an unknown verification state."
+  },
+  "app.repositories.state.unverified": {
+    "defaultMessage": "Unverified",
+    "description": "Verification state label."
+  },
+  "app.repositories.state.verified": {
+    "defaultMessage": "Verified",
+    "description": "Verification state label."
+  },
+  "app.repositories.value.never": {
+    "defaultMessage": "Never",
+    "description": "Shown when a registration never verified."
+  },
+  "app.repositories.value.none": {
+    "defaultMessage": "None",
+    "description": "Shown for an empty value."
+  },
+  "app.repositories.value.registrantNone": {
+    "defaultMessage": "None (created before verification)",
+    "description": "Shown when a registration has no registrant."
+  },
+  "app.repositories.value.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "Shown for a value that is not known."
+  },
+  "app.repositories.verify.accepted": {
+    "defaultMessage": "Verification requested. The result appears on this page within seconds.",
+    "description": "Live message after an accepted verification request."
+  },
+  "app.repositories.verify.action": {
+    "defaultMessage": "Verify now",
+    "description": "Verify now button."
+  },
+  "app.repositories.verify.available": {
+    "defaultMessage": "You can request a verification again.",
+    "description": "Live announcement when Verify now is available again."
+  },
+  "app.repositories.verify.closed": {
+    "defaultMessage": "This registration can no longer verify.",
+    "description": "Message after a 409 response."
+  },
+  "app.repositories.verify.denied": {
+    "defaultMessage": "Only the registrant, an owner, or a platform admin can request a verification.",
+    "description": "Message after a 403 response."
+  },
+  "app.repositories.verify.failed": {
+    "defaultMessage": "The verification request failed. Try again.",
+    "description": "Message after another failure."
+  },
+  "app.repositories.verify.hourNote": {
+    "defaultMessage": "Without a request, verification can take up to one hour after the file is committed.",
+    "description": "Note next to Verify now."
+  },
+  "app.repositories.verify.unavailable": {
+    "defaultMessage": "Verification is disabled on this instance.",
+    "description": "Message after a 503 response."
+  },
+  "app.repositories.verify.wait": {
+    "defaultMessage": "Next check possible in {seconds, plural, one {# second} other {# seconds}}",
+    "description": "Countdown while Verify now is disabled."
+  },
+  "app.repositories.verify.waitStarted": {
+    "defaultMessage": "The next check is possible in {seconds, plural, one {# second} other {# seconds}}.",
+    "description": "Live announcement when the wait starts."
   },
   "app.session.unavailable.body": {
     "defaultMessage": "HyperShell cannot verify your session right now. The console retries automatically, or you can retry now.",

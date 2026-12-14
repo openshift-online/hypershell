@@ -74,7 +74,7 @@ describe("platform service account routes", () => {
   });
 
   // Verifies: WEB-PSA-01.03
-  it("renders the access-denied state for a user with neither role", async () => {
+  it("renders the No role state for a user with neither role", async () => {
     getSession.mockResolvedValue({
       authEnabled: true,
       authenticated: true,
@@ -84,7 +84,7 @@ describe("platform service account routes", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "You cannot use platform service accounts",
+        name: "You don't have access to platform service accounts",
       }),
     ).toBeTruthy();
     expect(
@@ -104,7 +104,7 @@ describe("platform service account routes", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "You cannot use platform service accounts",
+        name: "You don't have access to platform service accounts",
       }),
     ).toBeTruthy();
     expect(operations.getPlatformServiceAccount).not.toHaveBeenCalled();
@@ -124,9 +124,24 @@ describe("platform service account routes", () => {
     });
     expect(
       screen.queryByRole("heading", {
-        name: "You cannot use platform service accounts",
+        name: "You don't have access to platform service accounts",
       }),
     ).toBeNull();
+  });
+
+  // Verifies: WEB-PSA-01.05, WEB-AUTH-05.02
+  it("shows Access check failed and requests no accounts when the session request fails", async () => {
+    getSession.mockRejectedValue(new Error("session request failed"));
+    renderRoute("/platform-service-accounts");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Couldn't check your access",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(operations.listPlatformServiceAccounts).not.toHaveBeenCalled();
   });
 
   // Verifies: WEB-PSA-01.04
