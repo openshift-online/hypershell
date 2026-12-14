@@ -93,6 +93,8 @@ const resourceCommands = {
     "platformPolicySettings",
     "serviceAccount",
   ],
+  // CLI-RVER-02: the verification request of a repository registration.
+  verify: ["repository"],
 } as const;
 
 const leafCommands = [

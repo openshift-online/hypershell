@@ -1,0 +1,333 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it, vi } from "vitest";
+
+import { buildRegistrationGuidance } from "../../application/repository-registrations/registration-guidance";
+import {
+  RepositoryRegistrationOperationError,
+  type RepositoryRegistrationListRequest,
+} from "../../application/repository-registrations/repository-registration-types";
+import { createPolicyTransport } from "./policy-transport";
+import {
+  createRepositoryRegistrationControlPlaneAdapter,
+  repositoryListQuery,
+  repositoryRegistrationFailureKindForStatus,
+  toRepositoryRegistration,
+} from "./repository-registrations";
+
+const base = "/api/hypershell/ext/repositories";
+const context = { correlationId: "correlation-1" };
+
+const apiRepository = {
+  challenge: "hsrc_abc",
+  challenge_id: "hsreg-r1",
+  created_at: "2026-12-01T00:00:00Z",
+  enforce_would_block: ["repository_not_verified"],
+  forge_default_branch: "main",
+  forge_full_name: "acme/app",
+  forge_owner_id: 42,
+  forge_repository_id: "123456789",
+  href: "/api/hypershell/ext/repositories/r1",
+  id: "r1",
+  import_allowed: false,
+  import_source: "none",
+  instance_url: "https://api.hyp0.infra.hypershell.app",
+  kind: "Repository",
+  name: "app",
+  owners: [],
+  pending_expires_at: "2026-12-25T06:00:00Z",
+  provider: "github",
+  pull_request: {
+    author: "user-a",
+    number: 7,
+    title: "<b>Register</b>",
+    url: "https://github.com/acme/app/pull/7",
+  },
+  registrant: "user-a",
+  url: "https://github.com/acme/app",
+  verification_mode: "enforce",
+  verification_reason: "AwaitingProof",
+  verification_requested_at: null,
+  verification_state: "Pending",
+  verified_at: null,
+  verified_commit_sha: "",
+};
+
+const listRequest: RepositoryRegistrationListRequest = {
+  order: "desc",
+  page: 1,
+  search: "",
+  size: 20,
+  sort: "created_at",
+};
+
+function json(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Response {
+  return new Response(JSON.stringify(body), {
+    headers: { "content-type": "application/json", ...headers },
+    status,
+  });
+}
+
+function setup(...responses: (Error | Response)[]) {
+  const fetchImplementation = vi.fn<typeof globalThis.fetch>(() => {
+    const next = responses.shift();
+    if (next === undefined) {
+      return Promise.reject(new Error("unexpected request"));
+    }
+    return next instanceof Response
+      ? Promise.resolve(next)
+      : Promise.reject(next);
+  });
+  const adapter = createRepositoryRegistrationControlPlaneAdapter(() =>
+    createPolicyTransport(fetchImplementation),
+  );
+  const request = (index = 0) => {
+    const [input, init] = fetchImplementation.mock.calls[index] ?? [];
+    return {
+      method: init?.method,
+      url: typeof input === "string" ? input : "",
+    };
+  };
+  return { adapter, request };
+}
+
+async function failure(task: Promise<unknown>) {
+  try {
+    await task;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a failure");
+}
+
+interface GoldenCase {
+  expected: Record<string, unknown>;
+  name: string;
+  repository: unknown;
+  username: string;
+}
+
+const goldenPath = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../../../tests/fixtures/registration-guidance/golden.json",
+);
+
+describe("registration guidance golden cases", () => {
+  // Verifies: PLAT-DATA-45, WEB-REPO-06, WEB-REPO-10
+  const golden = JSON.parse(readFileSync(goldenPath, "utf8")) as {
+    cases: GoldenCase[];
+  };
+
+  it("has cases", () => {
+    expect(golden.cases.length).toBeGreaterThan(0);
+  });
+
+  it.each(golden.cases.map((entry) => [entry.name, entry] as const))(
+    "%s",
+    (_name, entry) => {
+      const guidance = buildRegistrationGuidance(
+        toRepositoryRegistration(entry.repository),
+        entry.username,
+      );
+      const actual: Record<string, unknown> = {
+        commit_message: guidance.commitMessage,
+        edit_link: guidance.editLink,
+        entry: guidance.entry,
+        file_content: guidance.fileContent,
+        kind: guidance.kind,
+        new_file_link: guidance.newFileLink,
+      };
+      for (const [key, value] of Object.entries(entry.expected)) {
+        expect(actual[key], key).toBe(value);
+      }
+    },
+  );
+});
+
+describe("repository registration adapter", () => {
+  // Verifies: WEB-REPO-03, WEB-REPO-04
+  it("maps a Repository and keeps pull request text as data", () => {
+    const repository = toRepositoryRegistration(apiRepository);
+    expect(repository).toMatchObject({
+      challenge: "hsrc_abc",
+      enforceWouldBlock: ["repository_not_verified"],
+      forgeOwnerId: "42",
+      forgeRepositoryId: "123456789",
+      importAllowed: false,
+      pendingExpiresAt: "2026-12-25T06:00:00Z",
+      pullRequest: {
+        author: "user-a",
+        number: 7,
+        title: "<b>Register</b>",
+        url: "https://github.com/acme/app/pull/7",
+      },
+      verificationState: "Pending",
+    });
+    expect(repository.verifiedAt).toBeUndefined();
+    expect(repository.verificationRequestedAt).toBeUndefined();
+  });
+
+  it("tolerates a pull request without title and author", () => {
+    const repository = toRepositoryRegistration({
+      ...apiRepository,
+      challenge: null,
+      pull_request: { number: 3, url: "https://github.com/acme/app/pull/3" },
+    });
+    expect(repository.challenge).toBeUndefined();
+    expect(repository.pullRequest).toEqual({
+      author: "",
+      number: 3,
+      title: "",
+      url: "https://github.com/acme/app/pull/3",
+    });
+    expect(
+      toRepositoryRegistration({ ...apiRepository, pull_request: null })
+        .pullRequest,
+    ).toBeUndefined();
+  });
+
+  // Verifies: WEB-REPO-03
+  it("builds the list query with an escaped TSL search", () => {
+    const query = repositoryListQuery({
+      ...listRequest,
+      order: "asc",
+      search: "  my_app's%  ",
+      sort: "name",
+      state: "Pending",
+    });
+    expect(query.get("orderBy")).toBe("name asc");
+    expect(query.get("page")).toBe("1");
+    expect(query.get("size")).toBe("20");
+    expect(query.get("search")).toBe(
+      "(name ilike '%my\\_app''s\\%%' or url ilike '%my\\_app''s\\%%') and verification_state = 'Pending'",
+    );
+    expect(query.toString()).not.toContain("challenge");
+    expect(repositoryListQuery(listRequest).has("search")).toBe(false);
+  });
+
+  it("keeps the longest list URL under 2 KiB", () => {
+    const query = repositoryListQuery({
+      ...listRequest,
+      page: 999999999,
+      search: "%_'\\".repeat(20),
+      size: 100,
+      state: "Superseded",
+    });
+    expect(`${base}?${query.toString()}`.length).toBeLessThan(2048);
+    // Each character of a three-byte UTF-8 search is nine URL characters.
+    const wide = repositoryListQuery({
+      ...listRequest,
+      page: 999999999,
+      search: "\u20ac".repeat(60),
+      size: 100,
+      state: "Superseded",
+    });
+    expect(`${base}?${wide.toString()}`.length).toBeLessThan(2048);
+  });
+
+  it("reads one registration and a page", async () => {
+    const { adapter, request } = setup(
+      json(200, apiRepository),
+      json(200, { items: [apiRepository], page: 2, size: 10, total: 11 }),
+    );
+    const repository = await adapter.getRepository("r 1", context);
+    expect(repository).toMatchObject({ id: "r1" });
+    expect(request(0)).toEqual({ method: "GET", url: `${base}/r%201` });
+    const page = await adapter.listRepositories(
+      { ...listRequest, page: 2, size: 10 },
+      context,
+    );
+    expect(page).toMatchObject({ page: 2, size: 10, total: 11 });
+    expect(page.items).toHaveLength(1);
+    expect(request(1).url).toBe(
+      `${base}?orderBy=created_at+desc&page=2&size=10`,
+    );
+  });
+
+  // Verifies: WEB-REPO-07, WEB-REPO-08
+  it("posts a verification request", async () => {
+    const { adapter, request } = setup(json(202, apiRepository));
+    await adapter.requestVerification("r1", context);
+    expect(request()).toEqual({ method: "POST", url: `${base}/r1/verify` });
+  });
+
+  // Verifies: WEB-REPO-09.01
+  it("maps 429 with Retry-After to a rate-limited failure", async () => {
+    const rateLimited = {
+      code: "HYPERSHELL-429",
+      kind: "Error",
+      operation_id: "op-1",
+      reason: "repository_verify_rate_limited: wait",
+    };
+    const { adapter } = setup(
+      json(429, rateLimited, { "Retry-After": "40" }),
+      json(429, rateLimited),
+    );
+    const first = await failure(adapter.requestVerification("r1", context));
+    expect(first).toBeInstanceOf(RepositoryRegistrationOperationError);
+    expect(first).toMatchObject({
+      code: "repository_verify_rate_limited",
+      kind: "rate-limited",
+      operationId: "op-1",
+      retryAfterSeconds: 40,
+      statusCode: 429,
+    });
+    const second = await failure(adapter.requestVerification("r1", context));
+    expect(second).toMatchObject({ retryAfterSeconds: 60 });
+  });
+
+  // Verifies: WEB-REPO-07, WEB-REPO-09
+  it.each([
+    [403, "HYPERSHELL-403", "denied", "HYPERSHELL-403"],
+    [404, "HYPERSHELL-404", "not-found", "HYPERSHELL-404"],
+    [
+      409,
+      "repository_registration_closed: the registration is Superseded",
+      "conflicted",
+      "repository_registration_closed",
+    ],
+    [
+      503,
+      "repository_verification_unavailable: verification is disabled",
+      "unavailable",
+      "repository_verification_unavailable",
+    ],
+  ] as const)(
+    "maps a %i verification failure with its API error code",
+    async (status, reason, kind, code) => {
+      const { adapter } = setup(
+        json(status, { code: `HYPERSHELL-${String(status)}`, reason }),
+      );
+      await expect(
+        failure(adapter.requestVerification("r1", context)),
+      ).resolves.toMatchObject({ code, kind, statusCode: status });
+    },
+  );
+
+  it("maps a network failure to unavailable without a response", async () => {
+    const { adapter } = setup(new TypeError("Failed to fetch"));
+    await expect(
+      failure(adapter.getRepository("r1", context)),
+    ).resolves.toMatchObject({ kind: "unavailable", noResponse: true });
+  });
+
+  it.each([
+    [400, "invalid"],
+    [401, "denied"],
+    [403, "denied"],
+    [404, "not-found"],
+    [409, "conflicted"],
+    [422, "invalid"],
+    [429, "rate-limited"],
+    [503, "unavailable"],
+    [418, "unknown"],
+  ] as const)("maps status %i to %s", (status, kind) => {
+    expect(repositoryRegistrationFailureKindForStatus(status)).toBe(kind);
+  });
+});

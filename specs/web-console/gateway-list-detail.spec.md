@@ -38,6 +38,10 @@ The navigation SHALL show three primary destinations:
 2. **Gateways**: `/gateways` (gateway list)
 3. **Dashboard**: `/dashboard` (operational dashboard)
 
+Role-gated entries that other specifications define appear between Gateways and
+Dashboard, in this order: Platform service accounts (`platform-service-accounts.spec.md`,
+WEB-PSA-01), then Repositories (`repository-registrations.spec.md`, WEB-REPO-01).
+
 The active destination SHALL be marked with PatternFly's current navigation-item state. The active item SHALL be derived from the current route: gateway list, create, and detail routes SHALL be treated as the **Gateways** section; all dashboard routes SHALL be treated as the **Dashboard** section.
 
 On narrow viewports, the console SHALL use PatternFly's managed sidebar toggle rather than removing navigation.
