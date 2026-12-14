@@ -40,7 +40,8 @@ var (
 	// that names the kubernetes identity provider or the jwt.credential.issuer
 	// attribute. The refusal is a known outcome, not a failed read
 	// (PLAT-PSA-29, Kubernetes identity provider).
-	ErrIdentityProviderMissing = errors.New("keycloak refused the client: the realm identity provider \"kubernetes\" (jwt.credential.issuer) is missing or invalid")
+	ErrIdentityProviderMissing = errors.New("keycloak refused the client: the realm identity provider \"" +
+		KubernetesIdentityProviderAlias + "\" (jwt.credential.issuer) is missing or invalid")
 	// ErrOriginMismatch means an existing client has the other origin. No
 	// operation converts an account to the other origin (PLAT-PSA-23).
 	ErrOriginMismatch = errors.New("the existing client has the other platform service-account origin")

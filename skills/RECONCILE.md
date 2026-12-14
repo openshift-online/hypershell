@@ -50,6 +50,21 @@ skills/
 
 ## Reconciliation State
 
+### Issue #1404 -- control plane converges imported clients without reading the kubernetes identity provider (implemented, PR #1405)
+
+Scoped reconciliation of the PLAT-PSA-29 identity-provider amendment in
+`platform/platform-service-accounts.spec.md` (PLAT-PSA-29.15, PLAT-PSA-29.21,
+PLAT-PSA-25.09, PLAT-PSA-18) and its deployment configuration.
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| PLAT-PSA-29 (no identity-provider read) | Present | `components/control-plane/internal/serviceaccountkeycloak/imported_client.go` (no `identity-provider` request; `identityProviderRefusal` maps a Keycloak 400 that names the provider to `ErrIdentityProviderMissing`), `imported_contract.go` (port without `KubernetesIdentityProviderExists`) |
+| PLAT-PSA-29.15 | Present | `internal/psaidentity/steps.go` (`IdentityProviderMissing` from the refused write, `IdentityProviderMissingMessage`), `internal/serviceaccountprovisioner/platform_server.go` (`FailedPrecondition` from the converge step); tests `psaidentity/reconciler_test.go` `TestIdentityProviderMissing`, `serviceaccountprovisioner/platform_imported_test.go` |
+| PLAT-PSA-29.21 | Present | `serviceaccountkeycloak/imported_client_test.go` `TestImportedIdentityPortMakesNoIdentityProviderRequest` and the refusal tests; `deploy/base/keycloak/keycloak.yaml` (no `view-identity-providers`) |
+| PLAT-PSA-29.21 (real Keycloak) | Present | `scripts/kind/psa-identity-it.sh` fails when the administrator client holds an identity-provider role, before the realm is changed (not run locally: no Kind cluster in the sandbox) |
+| PLAT-PSA-25.09 | Deferred | Needs the CI token broker (`POST /api/hypershell/v1/ci/token`, PLAT-CITR-17), which is not implemented; the `psa.federated_assertion_refused` fact and `hypershell_psa_federated_assertion_refused_total{error}` counter land with the broker |
+| PLAT-PSA-18 (broker `invalid_client` test) | Deferred | Same broker prerequisite; `scripts/kind/ci-broker-it.sh` does not exist yet |
+
 ### HYPERSHELL-573 -- Console user docs, runbooks, and browser hsctl terminal (implemented, issue #1182, PR #1186)
 
 Scoped reconciliation of `web-console/user-documentation.spec.md` (WEB-UDOC-01..13),

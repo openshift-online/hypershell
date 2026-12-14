@@ -237,9 +237,7 @@ func importedStepError(ctx context.Context, accountID string, err error) error {
 		return status.Error(codes.Unavailable, "imported platform service-account provisioning failed")
 	}
 	switch step.Reason {
-	case psaidentity.ReasonIdentityProviderMissing:
-		return status.Error(codes.FailedPrecondition, step.Message)
-	case psaidentity.ReasonNamespaceUnavailable, psaidentity.ReasonServiceAccountConflict:
+	case psaidentity.ReasonIdentityProviderMissing, psaidentity.ReasonNamespaceUnavailable, psaidentity.ReasonServiceAccountConflict:
 		return status.Error(codes.FailedPrecondition, step.Message)
 	case psaidentity.ReasonKeycloakClientPending:
 		if errors.Is(err, serviceaccountkeycloak.ErrOriginMismatch) {

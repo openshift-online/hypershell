@@ -348,9 +348,11 @@ Example realm import excerpt
   plane makes no request to an identity-provider endpoint of the Keycloak
   admin API. The realm of this repository (`deploy/base/keycloak/keycloak.yaml`)
   grants none. A realm that still grants `view-identity-providers` for this
-  feature can remove it. A spoke that runs CI federation still needs the roles
-  of PLAT-CITR-14 (`specs/platform/ci-trust-ext-api.spec.md`) for that
-  feature.
+  feature can remove it. Remove the role only after every hub control plane
+  runs a release that no longer reads the provider, and grant it again before
+  you roll a control plane back to an earlier release. A spoke that runs CI
+  federation still needs the roles of PLAT-CITR-14
+  (`specs/platform/ci-trust-ext-api.spec.md`) for that feature.
 
 ## Test against a real Keycloak
 

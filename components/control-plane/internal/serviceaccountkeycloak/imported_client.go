@@ -70,8 +70,11 @@ func telemetryScopeMappers() []managedProtocolMapper {
 
 // identityProviderRefusal reports whether a 400 Bad Request body of a client
 // write names the kubernetes identity provider or the jwt.credential.issuer
-// attribute. Keycloak reports such a refusal as a JSON error; the body is
-// matched as text, so that a change of the error field names keeps working.
+// attribute (PLAT-PSA-29). The body is matched as text, so that a change of the
+// JSON error field names keeps working. Keycloak 26.7 does not validate the
+// issuer alias when it stores a federated-jwt client, so there a missing
+// provider fails closed at the first federated exchange instead; this branch
+// keeps a Keycloak that refuses the write on the defined outcome.
 func identityProviderRefusal(status int, body []byte) bool {
 	if status != http.StatusBadRequest {
 		return false
@@ -83,7 +86,7 @@ func identityProviderRefusal(status int, body []byte) bool {
 	if !strings.Contains(text, KubernetesIdentityProviderAlias) {
 		return false
 	}
-	for _, name := range []string{"identity provider", "identity-provider", "identityprovider", "idp"} {
+	for _, name := range []string{"identity provider", "identity-provider", "identityprovider"} {
 		if strings.Contains(text, name) {
 			return true
 		}

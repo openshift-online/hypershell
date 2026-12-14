@@ -583,7 +583,7 @@ func TestConvergeImportedClientRefusedForTheKubernetesIdentityProvider(t *testin
 	for _, body := range []string{
 		`{"error":"invalid_input","error_description":"Identity provider 'kubernetes' not found"}`,
 		`{"errorMessage":"Invalid value of jwt.credential.issuer"}`,
-		`{"error":"unknown kubernetes idp"}`,
+		`{"error":"unknown identityProvider kubernetes"}`,
 	} {
 		t.Run(body, func(t *testing.T) {
 			f := newImportedKeycloak(t)
@@ -665,6 +665,7 @@ func TestIdentityProviderRefusal(t *testing.T) {
 		{http.StatusBadRequest, `{"errorMessage":"invalid jwt.credential.issuer"}`, true},
 		{http.StatusBadRequest, `{"error":"identity provider not found"}`, false},
 		{http.StatusBadRequest, `{"error":"kubernetes"}`, false},
+		{http.StatusBadRequest, `{"error":"kubernetes idp"}`, false},
 		{http.StatusConflict, `{"error":"jwt.credential.issuer"}`, false},
 		{http.StatusInternalServerError, `{"error":"identity provider kubernetes"}`, false},
 	}
