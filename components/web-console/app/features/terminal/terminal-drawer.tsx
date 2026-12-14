@@ -66,7 +66,11 @@ export function TerminalDrawer({ children }: { children: ReactNode }) {
   }
 
   useBeforeUnloadGuard(
-    isOpen && (inputFocused || input.length > 0 || snapshot.running !== null),
+    isOpen &&
+      (inputFocused ||
+        input.length > 0 ||
+        snapshot.hereDocument !== null ||
+        snapshot.running !== null),
   );
 
   const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -113,6 +117,7 @@ export function TerminalDrawer({ children }: { children: ReactNode }) {
                 controlsId={panelId}
                 dock={layout.dock}
                 focusOnMount
+                hereDocument={snapshot.hereDocument}
                 history={snapshot.history}
                 initialFocusRef={initialFocusRef}
                 input={input}
@@ -124,6 +129,8 @@ export function TerminalDrawer({ children }: { children: ReactNode }) {
                 onInputChange={setInput}
                 onInputFocusChange={setInputFocused}
                 onInterrupt={store.interrupt}
+                onPaste={store.paste}
+                onRecall={store.recall}
                 onResize={layout.resize}
                 onRetry={store.retryLoad}
                 onSubmit={store.submit}

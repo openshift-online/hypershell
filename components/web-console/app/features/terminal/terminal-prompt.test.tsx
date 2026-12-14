@@ -3,14 +3,31 @@ import { createRef, useRef, useState } from "react";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
 
+import { planPaste } from "../../application/terminal/here-document";
 import { analyzeCommandLine } from "../../application/terminal/hsctl-command-line";
 import { englishMessages } from "../../i18n/catalog";
 import { TerminalPrompt, type TerminalPromptProps } from "./terminal-prompt";
+import type { TerminalPaste, TerminalPasteOutcome } from "./terminal-store";
+
+/** The store's paste outcome at the `$` prompt with no here-document. */
+function pasteAsLine(paste: TerminalPaste): TerminalPasteOutcome {
+  const plan = planPaste(
+    paste.value,
+    paste.selectionStart,
+    paste.selectionEnd,
+    paste.text,
+    null,
+  );
+  return plan.kind === "line"
+    ? { cursor: plan.cursor, kind: "edit", value: plan.value }
+    : { kind: "refused" };
+}
 
 function renderPrompt(overrides: Partial<TerminalPromptProps> = {}) {
   const props: TerminalPromptProps = {
     acceptsCommands: true,
-    commandHistory: ["list gateways"],
+    commandHistory: [{ hereDocument: null, line: "list gateways" }],
+    hereDocument: null,
     inputRef: createRef<HTMLInputElement>(),
     isRunning: false,
     onCancel: vi.fn(),
@@ -18,6 +35,8 @@ function renderPrompt(overrides: Partial<TerminalPromptProps> = {}) {
     onClear: vi.fn(),
     onFocusChange: vi.fn(),
     onInterrupt: vi.fn(),
+    onPaste: vi.fn(pasteAsLine),
+    onRecall: vi.fn(),
     onSubmit: vi.fn(() => true),
     value: "describe gateway g1",
     ...overrides,
@@ -48,6 +67,7 @@ function StatefulPrompt({
       <TerminalPrompt
         acceptsCommands
         commandHistory={[]}
+        hereDocument={null}
         inputRef={inputRef}
         isRunning={false}
         onCancel={vi.fn()}
@@ -55,6 +75,8 @@ function StatefulPrompt({
         onClear={vi.fn()}
         onFocusChange={vi.fn()}
         onInterrupt={vi.fn()}
+        onPaste={pasteAsLine}
+        onRecall={vi.fn()}
         onSubmit={onSubmit}
         value={value}
       />
@@ -215,6 +237,7 @@ describe("TerminalPrompt", () => {
         "--placement-exclude-selector",
         "runtime/kata",
       ],
+      hereDocument: null,
       kind: "run",
     });
 

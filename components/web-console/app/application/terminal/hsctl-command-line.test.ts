@@ -14,6 +14,7 @@ describe("splitCommandLine", () => {
         `list gateways --search "name like 'prod%'" a\\ b 'it''s' "x\\"y" ""`,
       ),
     ).toEqual({
+      hereDocument: null,
       kind: "words",
       words: [
         "list",
@@ -31,6 +32,7 @@ describe("splitCommandLine", () => {
   // Verifies: WEB-TERM-04
   it("keeps backslashes inside single quotes and before ordinary characters in double quotes", () => {
     expect(splitCommandLine(`'a\\b' "c\\d" "\\$" \\|`)).toEqual({
+      hereDocument: null,
       kind: "words",
       words: ["a\\b", "c\\d", "$", "|"],
     });
@@ -38,8 +40,14 @@ describe("splitCommandLine", () => {
 
   // Verifies: WEB-TERM-04
   it("collapses whitespace and returns no words for a blank line", () => {
-    expect(splitCommandLine("  \t ")).toEqual({ kind: "words", words: [] });
+    expect(splitCommandLine("  \t ")).toEqual({
+      hereDocument: null,
+      hereDocument: null,
+      kind: "words",
+      words: [],
+    });
     expect(splitCommandLine(" get   gateway\tg1 ")).toEqual({
+      hereDocument: null,
       kind: "words",
       words: ["get", "gateway", "g1"],
     });
@@ -63,6 +71,7 @@ describe("splitCommandLine", () => {
   // Verifies: WEB-TERM-04
   it("treats quoted or escaped operators as text", () => {
     expect(splitCommandLine(`get gateway '|;&<>' "a|b" \\; '$(x)'`)).toEqual({
+      hereDocument: null,
       kind: "words",
       words: ["get", "gateway", "|;&<>", "a|b", ";", "$(x)"],
     });
@@ -81,15 +90,23 @@ describe("analyzeCommandLine", () => {
   it("drops an optional leading hsctl word", () => {
     expect(analyzeCommandLine("hsctl list gateways")).toEqual({
       argv: ["list", "gateways"],
+      hereDocument: null,
       kind: "run",
     });
     expect(analyzeCommandLine("list gateways")).toEqual({
       argv: ["list", "gateways"],
+      hereDocument: null,
       kind: "run",
     });
-    expect(analyzeCommandLine("hsctl")).toEqual({ argv: [], kind: "run" });
+    expect(analyzeCommandLine("hsctl")).toEqual({
+      argv: [],
+      hereDocument: null,
+      hereDocument: null,
+      kind: "run",
+    });
     expect(analyzeCommandLine("hsctl --help")).toEqual({
       argv: ["--help"],
+      hereDocument: null,
       kind: "run",
     });
   });
@@ -99,6 +116,7 @@ describe("analyzeCommandLine", () => {
     for (const command of hsctlTopLevelCommands) {
       expect(analyzeCommandLine(command)).toEqual({
         argv: [command],
+        hereDocument: null,
         kind: "run",
       });
     }

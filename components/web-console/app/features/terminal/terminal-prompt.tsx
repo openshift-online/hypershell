@@ -7,6 +7,7 @@ import {
 import {
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
@@ -20,18 +21,24 @@ import {
   deleteToLineStart,
   deleteWordBefore,
   initialCommandRecall,
-  insertAtSelection,
-  pastedTextAsOneLine,
   recallCommand,
   type LineEditState,
 } from "../../application/terminal/line-editing";
 import { terminalMessages } from "./terminal-messages";
+import type {
+  TerminalHereDocumentState,
+  TerminalPaste,
+  TerminalPasteOutcome,
+  TerminalRecallEntry,
+} from "./terminal-store";
 import styles from "./terminal.module.css";
 
 export interface TerminalPromptProps {
   /** False while the runtime loads: Enter does not run a command. */
   acceptsCommands: boolean;
-  commandHistory: readonly string[];
+  commandHistory: readonly TerminalRecallEntry[];
+  /** The here-document being collected or recalled (WEB-TERM-15). */
+  hereDocument: TerminalHereDocumentState | null;
   inputRef: RefObject<HTMLInputElement | null>;
   isRunning: boolean;
   onCancel: () => void;
@@ -39,6 +46,10 @@ export interface TerminalPromptProps {
   onClear: () => void;
   onFocusChange: (focused: boolean) => void;
   onInterrupt: (line: string) => void;
+  /** Pastes text with a line break; the outcome says what the input shows. */
+  onPaste: (paste: TerminalPaste) => TerminalPasteOutcome;
+  /** ArrowUp/ArrowDown showed this entry, or the unsent draft (null). */
+  onRecall: (entry: TerminalRecallEntry | null) => void;
   /** Returns false when the line was not accepted (a command is running). */
   onSubmit: (line: string) => boolean;
   value: string;
@@ -46,6 +57,64 @@ export interface TerminalPromptProps {
 
 /** Shell prompt symbol; a symbol, not translatable text. */
 const promptSymbol = "$";
+/** Shell continuation prompt symbol (WEB-TERM-15); not translatable text. */
+const continuationSymbol = ">";
+
+/**
+ * The lines above the input: at the continuation prompt the command line and
+ * the body lines; for a recalled command the body and the delimiter line.
+ * They render as text (WEB-TERM-12).
+ */
+function PendingBlock({
+  hereDocument,
+}: {
+  hereDocument: TerminalHereDocumentState;
+}) {
+  const intl = useIntl();
+  const lines: { symbol: string; text: string }[] =
+    hereDocument.kind === "collecting"
+      ? [
+          { symbol: promptSymbol, text: hereDocument.commandLine },
+          ...hereDocument.bodyLines.map((text) => ({
+            symbol: continuationSymbol,
+            text,
+          })),
+        ]
+      : [...hereDocument.body.bodyLines, hereDocument.body.delimiter].map(
+          (text) => ({ symbol: continuationSymbol, text }),
+        );
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const lineCount = lines.length;
+  useLayoutEffect(() => {
+    // Keep the newest line in view as the block grows.
+    endRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [lineCount]);
+  return (
+    <div
+      aria-label={intl.formatMessage(terminalMessages.pendingBlockLabel)}
+      className={styles.pendingBlock}
+      role="region"
+      // A scrollable block must be reachable by keyboard to scroll it (WCAG
+      // 2.1.1); jsx-a11y treats the region role as non-interactive.
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+    >
+      {lines.map((line, index) => (
+        <div
+          className={styles.line}
+          // The block only grows or is replaced, so positions are stable.
+          key={index}
+          ref={index === lines.length - 1 ? endRef : undefined}
+        >
+          <span aria-hidden="true" className={styles.prompt}>
+            {line.symbol}
+          </span>
+          {line.text}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function hasOnlyCtrl(event: KeyboardEvent): boolean {
   return event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
@@ -75,6 +144,7 @@ const readOnlyBlockedCtrlKeys: ReadonlySet<string> = new Set([
 export function TerminalPrompt({
   acceptsCommands,
   commandHistory,
+  hereDocument,
   inputRef,
   isRunning,
   onCancel,
@@ -82,12 +152,19 @@ export function TerminalPrompt({
   onClear,
   onFocusChange,
   onInterrupt,
+  onPaste: onPasteText,
+  onRecall,
   onSubmit,
   value,
 }: TerminalPromptProps) {
   const intl = useIntl();
   const helpId = useId();
   const [recall, setRecall] = useState(initialCommandRecall);
+  const recallLines = useMemo(
+    () => commandHistory.map((entry) => entry.line),
+    [commandHistory],
+  );
+  const collecting = hereDocument?.kind === "collecting";
   const pendingCursorRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
@@ -210,8 +287,13 @@ export function TerminalPrompt({
       (event.key === "ArrowUp" || event.key === "ArrowDown") &&
       hasNoModifier(event)
     ) {
+      if (collecting) {
+        // Recall does nothing at the continuation prompt (WEB-TERM-05).
+        event.preventDefault();
+        return;
+      }
       const recalled = recallCommand(
-        commandHistory,
+        recallLines,
         recall,
         value,
         event.key === "ArrowUp" ? "older" : "newer",
@@ -219,6 +301,11 @@ export function TerminalPrompt({
       if (recalled !== null) {
         event.preventDefault();
         setRecall(recalled.state);
+        onRecall(
+          recalled.state.index === null
+            ? null
+            : (commandHistory[recalled.state.index] ?? null),
+        );
         setLine(input, {
           cursor: recalled.value.length,
           value: recalled.value,
@@ -229,7 +316,9 @@ export function TerminalPrompt({
 
   // The input holds one line, and the browser drops or replaces the line
   // breaks of a pasted multi-line command. A copied command with backslash
-  // continuations is joined as a shell would join it, so it runs as written.
+  // continuations is joined as a shell would join it, so it runs as written;
+  // the lines after a line that opens a here-document become its lines
+  // (WEB-TERM-04, WEB-TERM-15). A paste never runs a command.
   const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
     const text = event.clipboardData.getData("text/plain");
     if (!acceptsCommands || !/[\r\n]/u.test(text)) {
@@ -237,22 +326,42 @@ export function TerminalPrompt({
     }
     event.preventDefault();
     const input = event.currentTarget;
-    edit(
-      input,
-      insertAtSelection(
-        value,
-        input.selectionStart ?? value.length,
-        input.selectionEnd ?? value.length,
-        pastedTextAsOneLine(text),
-      ),
-    );
+    const outcome = onPasteText({
+      selectionEnd: input.selectionEnd ?? value.length,
+      selectionStart: input.selectionStart ?? value.length,
+      text,
+      value,
+    });
+    if (outcome.kind === "edit") {
+      edit(input, { cursor: outcome.cursor, value: outcome.value });
+    }
   };
+
+  let help: string;
+  if (isRunning) {
+    help = intl.formatMessage(terminalMessages.running);
+  } else if (!acceptsCommands) {
+    help = intl.formatMessage(terminalMessages.inputNotReady);
+  } else if (hereDocument?.kind === "collecting") {
+    help = intl.formatMessage(terminalMessages.hereDocumentHelp, {
+      delimiter: hereDocument.delimiter,
+    });
+  } else if (hereDocument?.kind === "recalled") {
+    help = intl.formatMessage(terminalMessages.recalledHereDocumentHelp, {
+      delimiter: hereDocument.body.delimiter,
+    });
+  } else {
+    help = intl.formatMessage(terminalMessages.inputHelp);
+  }
 
   return (
     <div className={styles.promptRow}>
+      {hereDocument === null ? null : (
+        <PendingBlock hereDocument={hereDocument} />
+      )}
       <InputGroup>
         <InputGroupText aria-hidden="true" className={styles.input}>
-          {promptSymbol}
+          {collecting ? continuationSymbol : promptSymbol}
         </InputGroupText>
         <InputGroupItem isFill>
           <TextInput
@@ -282,13 +391,7 @@ export function TerminalPrompt({
         </InputGroupItem>
       </InputGroup>
       <p className={styles.hint} id={helpId}>
-        {intl.formatMessage(
-          isRunning
-            ? terminalMessages.running
-            : acceptsCommands
-              ? terminalMessages.inputHelp
-              : terminalMessages.inputNotReady,
-        )}
+        {help}
       </p>
     </div>
   );
