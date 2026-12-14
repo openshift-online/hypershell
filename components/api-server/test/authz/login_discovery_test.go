@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
 	"github.com/openshift-online/hypershell/components/api-server/test"
-	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 )
 
 // Verifies: SEC-OIDC-12.01
@@ -24,7 +24,12 @@ func TestPublicLoginDiscoveryWithRBAC(t *testing.T) {
 	serverConfig.BindAddress = "127.0.0.1:0"
 	cfg.Auth, cfg.Server = &auth, &serverConfig
 	env.Config = &cfg
-	candidate := pkgserver.NewDefaultAPIServer(&env, []byte(`{}`))
+	// The production chain (pkg/apiserver), so the HyperShell pre-auth
+	// middleware runs as it does in cmd/hypershell serve.
+	candidate, err := apiserver.New(&env, []byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
 	listener, err := candidate.Listen()
 	if err != nil {
 		t.Fatal(err)

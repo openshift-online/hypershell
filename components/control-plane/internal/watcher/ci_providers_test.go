@@ -3,6 +3,7 @@ package watcher
 import (
 	"context"
 	"net"
+	"reflect"
 	"testing"
 
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
@@ -140,5 +141,46 @@ func TestSeedCIProviders_ListErrorPropagates(t *testing.T) {
 	}
 	if len(sink.events) != 0 {
 		t.Fatalf("no providers should be enqueued on a list error, got %d", len(sink.events))
+	}
+}
+
+type recordingCPPruner struct {
+	calls []map[string]struct{}
+}
+
+func (p *recordingCPPruner) PruneCIProviders(_ context.Context, present map[string]struct{}) {
+	p.calls = append(p.calls, present)
+}
+
+// After a complete seed the pruner gets exactly the listed IDs, and the
+// events still reach the queue.
+func TestSeedAndPruneCIProviders_GivesListedIDs(t *testing.T) {
+	srv := &listCIProviderServer{items: []*pb.CIProvider{cpWithID("cp-1"), cpWithID("cp-2")}}
+	client := pb.NewCIProviderServiceClient(newCIProviderWatchConn(t, srv))
+	sink := &recordingCPSink{}
+	pruner := &recordingCPPruner{}
+	if err := seedAndPruneCIProviders(context.Background(), client, sink, pruner); err != nil {
+		t.Fatalf("seedAndPruneCIProviders: %v", err)
+	}
+	if len(sink.events) != 2 {
+		t.Fatalf("enqueued %d events, want 2", len(sink.events))
+	}
+	want := []map[string]struct{}{{"cp-1": {}, "cp-2": {}}}
+	if !reflect.DeepEqual(pruner.calls, want) {
+		t.Fatalf("pruner calls = %v, want %v", pruner.calls, want)
+	}
+}
+
+// A failed seed LIST never reaches the pruner: absence is trusted only after
+// a complete list.
+func TestSeedAndPruneCIProviders_ListErrorSkipsPrune(t *testing.T) {
+	srv := &listCIProviderServer{listErr: status.Error(codes.Unavailable, "boom")}
+	client := pb.NewCIProviderServiceClient(newCIProviderWatchConn(t, srv))
+	pruner := &recordingCPPruner{}
+	if err := seedAndPruneCIProviders(context.Background(), client, &recordingCPSink{}, pruner); err == nil {
+		t.Fatal("seedAndPruneCIProviders should propagate a list error")
+	}
+	if len(pruner.calls) != 0 {
+		t.Fatalf("pruner called %d times after a list error", len(pruner.calls))
 	}
 }

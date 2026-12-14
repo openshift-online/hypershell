@@ -1,9 +1,14 @@
 package reconciler
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +16,8 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/keycloak"
 	"github.com/openshift-online/hypershell/components/control-plane/internal/watcher"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -276,7 +283,7 @@ func TestBrokerOnlyExchange_ReadFailureIsUnknown(t *testing.T) {
 func TestBrokerOnlyExchange_EmptyAliasIsUnknown(t *testing.T) {
 	server, fake := newFakeExchangeKeycloak(t)
 	kc := keycloak.NewClient(server.URL, exRealm, "admin", "secret")
-	got := brokerOnlyExchangeCondition(t.Context(), kc, keycloak.TokenExchangeModeFGAPv1, defaultCIFederationClientID, "")
+	got, _ := brokerOnlyExchangeCondition(t.Context(), kc, keycloak.TokenExchangeModeFGAPv1, defaultCIFederationClientID, "")
 	assertCondition(t, got, "Unknown", "CheckFailed", "identity provider alias is not resolved")
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -304,5 +311,169 @@ func TestBrokerOnlyExchange_NoWriteWhenUnchanged(t *testing.T) {
 	reconcileBrokerCheck(t, r, githubActionsProvider(stale))
 	if len(svc.updates) != 1 {
 		t.Fatalf("UpdateCIProvider calls = %d for a changed message, want 1", len(svc.updates))
+	}
+}
+
+type recordingBrokerProbe struct {
+	facts   []BrokerOnlyExchangeFact
+	removed []string
+}
+
+func (p *recordingBrokerProbe) BrokerOnlyExchange(_ context.Context, fact BrokerOnlyExchangeFact) {
+	p.facts = append(p.facts, fact)
+}
+
+func (p *recordingBrokerProbe) BrokerOnlyExchangeRemoved(_ context.Context, provider string) {
+	p.removed = append(p.removed, provider)
+}
+
+// Each check publishes one fact with the provider name, the status, the
+// reason, and the extra client IDs; a deleted provider is removed.
+// Verifies: PLAT-CITR-21.06
+func TestBrokerOnlyExchange_PublishesFact(t *testing.T) {
+	server, fake := newFakeExchangeKeycloak(t)
+	svc := &recordingCIProviderSvc{}
+	r := brokerCheckReconciler(server, svc)
+	probe := &recordingBrokerProbe{}
+	r.SetBrokerOnlyExchangeProbe(probe)
+
+	provider := githubActionsProvider()
+	provider.Name = "github-actions"
+	reconcileBrokerCheck(t, r, provider)
+	fake.policyClients["e2e-policy"] = []string{exE2EUUID}
+	reconcileBrokerCheck(t, r, provider)
+
+	want := []BrokerOnlyExchangeFact{
+		{Provider: "github-actions", Status: "True", Reason: "Restricted"},
+		{Provider: "github-actions", Status: "False", Reason: "ExtraRequester", ExtraClientIDs: []string{"hypershell-e2e"}},
+	}
+	if !reflect.DeepEqual(probe.facts, want) {
+		t.Fatalf("facts = %+v, want %+v", probe.facts, want)
+	}
+
+	// Production delete events carry only the ID (the API server sends no
+	// payload for a delete), so the series is removed by ID.
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventDeleted, ResourceID: "prov-1"}); err != nil {
+		t.Fatalf("Handle delete: %v", err)
+	}
+	if !reflect.DeepEqual(probe.removed, []string{"github-actions"}) {
+		t.Fatalf("removed = %v", probe.removed)
+	}
+}
+
+// A stale upsert of a deleted provider, whose status write answers NotFound,
+// publishes no fact, so the series removed by the delete is not added again;
+// a series the ID still has is removed. Any other write error keeps the fact
+// and fails the reconcile.
+// Verifies: PLAT-CITR-21.06, PLAT-CITR-21.07
+func TestBrokerOnlyExchange_StaleUpsertOfDeletedProvider(t *testing.T) {
+	server, _ := newFakeExchangeKeycloak(t)
+	svc := &recordingCIProviderSvc{}
+	r := brokerCheckReconciler(server, svc)
+	probe := &recordingBrokerProbe{}
+	r.SetBrokerOnlyExchangeProbe(probe)
+	provider := githubActionsProvider()
+	provider.Name = "github-actions"
+
+	reconcileBrokerCheck(t, r, provider)
+	if len(probe.facts) != 1 {
+		t.Fatalf("facts = %+v, want one", probe.facts)
+	}
+	current := writtenCondition(t, svc)
+	if err := r.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventDeleted, ResourceID: "prov-1"}); err != nil {
+		t.Fatalf("Handle delete: %v", err)
+	}
+
+	// A stale upsert of the converged provider needs no status write, so no
+	// API call can answer NotFound: it still publishes no fact.
+	converged := githubActionsProvider(current)
+	converged.Name = "github-actions"
+	reconcileBrokerCheck(t, r, converged)
+	if len(svc.updates) != 1 {
+		t.Fatalf("UpdateCIProvider calls = %d for a converged provider, want the first only", len(svc.updates))
+	}
+	if len(probe.facts) != 1 {
+		t.Fatalf("facts = %+v after a stale converged upsert, want the first only", probe.facts)
+	}
+
+	// The stale upsert after the delete: no fact, no second removal, no retry.
+	svc.err = status.Error(codes.NotFound, "not found")
+	reconcileBrokerCheck(t, r, provider)
+	if len(probe.facts) != 1 {
+		t.Fatalf("facts = %+v after a stale upsert, want the first only", probe.facts)
+	}
+	if !reflect.DeepEqual(probe.removed, []string{"github-actions"}) {
+		t.Fatalf("removed = %v, want one removal", probe.removed)
+	}
+
+	// A tracked series of an ID whose status write answers NotFound is removed.
+	r2 := brokerCheckReconciler(server, &recordingCIProviderSvc{})
+	probe2 := &recordingBrokerProbe{}
+	r2.SetBrokerOnlyExchangeProbe(probe2)
+	reconcileBrokerCheck(t, r2, provider)
+	r2.ciProviderSvc = &recordingCIProviderSvc{err: status.Error(codes.NotFound, "not found")}
+	reconcileBrokerCheck(t, r2, provider)
+	if len(probe2.facts) != 1 || !reflect.DeepEqual(probe2.removed, []string{"github-actions"}) {
+		t.Fatalf("facts = %+v, removed = %v, want one fact and its removal", probe2.facts, probe2.removed)
+	}
+
+	// Another write error: the fact is published and the reconcile fails.
+	r3 := brokerCheckReconciler(server, &recordingCIProviderSvc{err: status.Error(codes.Unavailable, "down")})
+	probe3 := &recordingBrokerProbe{}
+	r3.SetBrokerOnlyExchangeProbe(probe3)
+	if err := r3.Handle(t.Context(), watcher.Event[*pb.CIProvider]{Type: watcher.EventUpdated, ResourceID: "prov-1", Resource: provider}); err == nil {
+		t.Fatal("Handle succeeded with an unavailable API server, want an error")
+	}
+	if len(probe3.facts) != 1 || len(probe3.removed) != 0 {
+		t.Fatalf("facts = %+v, removed = %v, want one fact and no removal", probe3.facts, probe3.removed)
+	}
+}
+
+// The deleted-ID set is capped; the oldest ID is forgotten first.
+func TestBrokerOnlyExchange_DeletedIDsAreCapped(t *testing.T) {
+	r := &CIProviderReconciler{}
+	for i := range maxDeletedIDs + 1 {
+		r.markDeletedLocked(fmt.Sprintf("prov-%d", i))
+	}
+	r.markDeletedLocked("prov-1") // already known: no change
+	if len(r.deletedIDs) != maxDeletedIDs || len(r.deletedOrder) != maxDeletedIDs {
+		t.Fatalf("remembered %d IDs (%d in order), want %d", len(r.deletedIDs), len(r.deletedOrder), maxDeletedIDs)
+	}
+	if _, ok := r.deletedIDs["prov-0"]; ok {
+		t.Fatal("the oldest deleted ID was kept")
+	}
+	if _, ok := r.deletedIDs[fmt.Sprintf("prov-%d", maxDeletedIDs)]; !ok {
+		t.Fatal("the newest deleted ID was dropped")
+	}
+}
+
+// The observer logs one ci.broker_only_exchange record naming the extra
+// clients and sets the gauge to 0 when the check does not pass.
+// Verifies: PLAT-CITR-21.06
+func TestBrokerOnlyExchangeObserver(t *testing.T) {
+	var buf bytes.Buffer
+	gauge := map[string]bool{}
+	o := BrokerOnlyExchangeObserver{
+		Logger: slog.New(slog.NewJSONHandler(&buf, nil)),
+		Record: func(provider string, restricted bool) { gauge[provider] = restricted },
+		Remove: func(provider string) { delete(gauge, provider) },
+	}
+	o.BrokerOnlyExchange(t.Context(), BrokerOnlyExchangeFact{Provider: "github-actions", Status: "False", Reason: "ExtraRequester", ExtraClientIDs: []string{"hypershell-e2e"}})
+	if restricted, ok := gauge["github-actions"]; !ok || restricted {
+		t.Fatalf("gauge = %v, want github-actions=false", gauge)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+		t.Fatalf("log record: %v (%q)", err, buf.String())
+	}
+	if rec["event"] != "ci.broker_only_exchange" || rec["provider"] != "github-actions" || rec["reason"] != "ExtraRequester" {
+		t.Fatalf("record = %v", rec)
+	}
+	if !strings.Contains(buf.String(), "hypershell-e2e") {
+		t.Fatalf("record does not name the extra client: %s", buf.String())
+	}
+	o.BrokerOnlyExchangeRemoved(t.Context(), "github-actions")
+	if len(gauge) != 0 {
+		t.Fatalf("gauge after remove = %v", gauge)
 	}
 }

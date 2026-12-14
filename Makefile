@@ -725,6 +725,15 @@ kind-grpc-tls-smoke:
 kind-psa-identity-it:
 	@scripts/kind/psa-identity-it.sh
 
+# Kind-backed integration test of the CI token broker's PlatformServiceAccount
+# path (PLAT-CITR-23.02): two imported accounts under one identity provider
+# alias, forge-identity mismatch, replay, and lifetime against the Kind API
+# server and Keycloak. It changes the platform's Keycloak realm (a test identity
+# provider and account clients), so run it through kind-realm-it.
+.PHONY: kind-ci-broker-it
+kind-ci-broker-it:
+	@scripts/kind/ci-broker-it.sh
+
 # Every Kind integration test that changes the platform's Keycloak realm
 # (identity providers, or clients and their service-account users). The Kind
 # E2E job runs this target as its own step, which must finish before
@@ -735,6 +744,7 @@ kind-psa-identity-it:
 .PHONY: kind-realm-it
 kind-realm-it:
 	@$(MAKE) --no-print-directory kind-psa-identity-it
+	@$(MAKE) --no-print-directory kind-ci-broker-it
 
 # ============================================================================
 # OpenShift cluster lifecycle - shell logic lives in scripts/cluster/

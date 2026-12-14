@@ -59,6 +59,14 @@ var (
 	psaNamespaceDrift                  metric.Int64Gauge
 )
 
+// ciBrokerOnlyExchangeValues holds the last broker-only exchange result per
+// CIProvider name (PLAT-CITR-21). The observable gauge reports one series per
+// entry, so removing an entry removes the series of a deleted provider.
+var ciBrokerOnlyExchangeValues = struct {
+	sync.Mutex
+	byProvider map[string]int64
+}{byProvider: make(map[string]int64)}
+
 // Reconciliation outcome taxonomy (OBS-CRM-06). These are the single source of
 // truth for all reconciliation outcome metrics.
 const (
@@ -430,7 +438,50 @@ func registerMetrics() error {
 		"hypershell.psa.namespace_drift",
 		metric.WithDescription("Platform service-account namespace self-check drift per check (1 drift, 0 match)"),
 	)
+	if err != nil {
+		return err
+	}
+
+	// Broker-only exchange check (PLAT-CITR-21). Bounded: one series per
+	// CIProvider name, removed when the provider is deleted.
+	// The callback reads ciBrokerOnlyExchangeValues, so no handle is kept.
+	_, err = meter.Int64ObservableGauge(
+		"hypershell.ci.broker_only_exchange",
+		metric.WithDescription("CI broker-only exchange check per CIProvider (1 when only the confidential federation client can exchange, else 0)"),
+		metric.WithInt64Callback(observeCIBrokerOnlyExchange),
+	)
 	return err
+}
+
+func observeCIBrokerOnlyExchange(_ context.Context, observer metric.Int64Observer) error {
+	ciBrokerOnlyExchangeValues.Lock()
+	defer ciBrokerOnlyExchangeValues.Unlock()
+	for provider, value := range ciBrokerOnlyExchangeValues.byProvider {
+		observer.Observe(value, metric.WithAttributes(attribute.String("provider", provider)))
+	}
+	return nil
+}
+
+// RecordCIBrokerOnlyExchange sets the broker-only exchange gauge of one
+// CIProvider: 1 when the BrokerOnlyExchange condition is True, else 0.
+func RecordCIBrokerOnlyExchange(provider string, restricted bool) {
+	if provider == "" {
+		return
+	}
+	var value int64
+	if restricted {
+		value = 1
+	}
+	ciBrokerOnlyExchangeValues.Lock()
+	ciBrokerOnlyExchangeValues.byProvider[provider] = value
+	ciBrokerOnlyExchangeValues.Unlock()
+}
+
+// RemoveCIBrokerOnlyExchange removes the gauge series of a deleted CIProvider.
+func RemoveCIBrokerOnlyExchange(provider string) {
+	ciBrokerOnlyExchangeValues.Lock()
+	delete(ciBrokerOnlyExchangeValues.byProvider, provider)
+	ciBrokerOnlyExchangeValues.Unlock()
 }
 
 // RegisterClusterIdentityInfo exports this control plane's managed-cluster name,
