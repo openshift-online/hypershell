@@ -2,15 +2,16 @@
 
 **ID prefix:** WEB-REPO
 
-**Date:** 2026-12-11
+**Date:** 2026-12-14
 **Status:** Draft
 **Applies to:** `components/web-console` (host routes, primary navigation, the repository registrations feature, API adapter, composition root, terminal command paths), `packages/gateway-management-ui` (shared resource table, status, and command components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
-**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository`, PLAT-DATA-38 verification states, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-06 collection states precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
+**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository`, PLAT-DATA-38 verification states, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance, PLAT-DATA-46 delete and imported resources); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-06 collection states precedent, WEB-PSA-08 disabled action precedent, WEB-PSA-15 delete result precedent, WEB-PSA-23 focus after a delete precedent); `web-console/architecture.spec.md` (WEB-UIEX-03 gateway delete precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-20 danger confirmation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** none. No approved mockup exists for this area, so this specification is written from the work item text and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this area.
 
 - **Collection:** Default, Empty, Filtered empty, Loading, Load error, No access.
 - **Detail:** Add the file, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Loading, Not found.
+- **Delete:** Allowed, Not allowed, No imported resources, Imported resources, Linked CI trusts in observe, Impact unknown, Impact loading, Impact load error, Deleting, In use, Denied, Already deleted, Incomplete, Request failed, No response, Deleted.
 
 ---
 
@@ -23,13 +24,19 @@ branch (PLAT-DATA-38, PLAT-DATA-39). Every `CITrust` of an instance in the mode
 `enforce` needs a `Verified` registration (PLAT-DATA-42). This specification defines
 the web console area that shows registrations and guides a registration to
 `Verified`: a primary navigation entry, a collection page, and a detail page with the
-registration guidance of PLAT-DATA-45 and a request to verify now.
+registration guidance of PLAT-DATA-45 and a request to verify now. It also lets a
+user who may delete a registration delete it, after a confirmation that states what
+the delete removes (WEB-REPO-14 to WEB-REPO-16): a wrong URL, a repository that moved
+or was deleted, an expired or test registration, or an abusive registration that a
+platform admin removes. A `Pending` registration keeps no other user from registering
+the repository (PLAT-DATA-10), but its registrant can withdraw it.
 
 The area is a presentation and workflow layer over the `Repository` API. It adds no
-authorization logic; the API server is authoritative. Registrations are created with
-`hsctl apply` (CLI-RVER-01). The console does not create, change, or delete a
-registration, and it makes no request to a forge: it builds the GitHub links from the
-`Repository` representation (PLAT-DATA-45).
+authorization logic; the API server is authoritative, and the delete rule of
+WEB-REPO-14 only decides which actions the console shows. Registrations are created with
+`hsctl apply` (CLI-RVER-01). The console does not create or change a registration, and
+it makes no request to a forge: it builds the GitHub links from the `Repository`
+representation (PLAT-DATA-45).
 
 ## Terminology
 
@@ -39,6 +46,10 @@ registration, and it makes no request to a forge: it builds the GitHub links fro
 - **Owner** is a user that the registration file lists (`owners`, PLAT-DATA-38).
 - **Registration file** is `.hypershell/registration.yaml` (PLAT-DATA-39).
 - **Verify now** is the verification request of PLAT-DATA-43.
+- **Delete** is the delete of a registration (PLAT-DATA-41), which also removes the
+  resources that the registration imported (PLAT-DATA-46).
+- **Imported resource** is a resource whose `repository_id` names the registration
+  (PLAT-DATA-11).
 
 ## Data Sources
 
@@ -50,7 +61,9 @@ Every value, list, and count in this area comes from the `Repository` API (UIS-P
 | Registration detail, state, reason, mode, guidance inputs, and pull request | `GET /api/hypershell/ext/repositories/{id}` | Not applicable |
 | Owners | `owners` embedded in the detail response (at most 20, PLAT-DATA-39) | Not paged; bounded by the owner maximum |
 | Verify now | `POST /api/hypershell/ext/repositories/{id}/verify` (`202`, `429` with `Retry-After`, `409`, `503`, `403`, `404`) | Not applicable |
-| Navigation, access gate, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
+| What a delete removes: the imported resource total, the counts by Kind, the gateway and platform service account names, and the linked CI trust count | `imported_resources` of `GET /api/hypershell/ext/repositories/{id}`, computed by the API server (PLAT-DATA-46) | Not paged; at most 10 names for each named Kind, with the server counts for the rest |
+| Delete | `DELETE /api/hypershell/ext/repositories/{id}` (`204`, `409` `repository_in_use`, `403`, `404`, `503` `repository_delete_incomplete`) | Not applicable |
+| Navigation, access gate, Verify now availability, delete action availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`), the session username, and `registrant` and `owners` of the registration | Not applicable |
 
 ## Requirements
 
@@ -152,6 +165,8 @@ these columns, in this order:
 | Registrant | `registrant` | A localized "none" value, for a registration created before verification |
 | Created | `created_at`, as a localized date | Unknown |
 
+The table SHALL end with the unlabeled action column of WEB-REPO-14.
+
 The table SHALL request one page of the list from the API, and SHALL render pagination
 controls above and below the table with shared state.
 
@@ -214,7 +229,8 @@ for retained rows, focus after clearing filters, and a page after the last page:
 
 The detail page SHALL use the detail page layout (`patterns/detail-page.md`). The header
 SHALL show the registration `name` as the page heading, its state through WEB-REPO-05,
-and a refresh control that refetches the registration. The page SHALL have no tabs. It
+a refresh control that refetches the registration, and the delete button of WEB-REPO-14
+for a user who may delete the registration. The page SHALL have no tabs. It
 SHALL show, in this order, the mode and state alert of WEB-REPO-06, a Verification
 section (WEB-REPO-06, WEB-REPO-07), and a Details section.
 
@@ -326,7 +342,7 @@ kind Hidden.
 | Change the file | The reason explanation and the edit text of PLAT-DATA-45 ("Edit link"); the entry in the shared read-only command block, with a copy action; a link button that opens the edit link in a new tab; Verify now. For `InvalidRegistrationFile`, a collapsed expandable section with the file content as an example of a valid file. The owners note. |
 | Hidden | Text that says only the registrant and the owners see the file content. No content and no link. Verify now when WEB-REPO-07 allows it. |
 | Not read yet | Text that HyperShell has not read the repository yet, and Verify now. |
-| Repository problem | The next step of PLAT-DATA-45 ("Next steps"). For `RepositoryUrlNotCanonical` with a `forge_full_name`, the current URL as an external link. Verify now. No file content and no GitHub link. |
+| Repository problem | The next step of PLAT-DATA-45 ("Next steps"). For `RepositoryUrlNotCanonical` with a `forge_full_name`, the current URL as an external link. For `RepositoryNotFound`, the delete action of WEB-REPO-14 for a user who may delete the registration. Verify now. No file content and no GitHub link. |
 | Disabled | Text that verification is disabled on this instance. No Verify now. |
 | Closed | No content other than the alert above. No Verify now. |
 | Verified | Text that the repository verified the registration, with the owners and the verified commit. No file content and no Verify now. |
@@ -453,6 +469,18 @@ request cancellation through abort signals.
 - A failed query SHALL be retried at most once, and SHALL NOT be retried after `403` or
   `404`.
 - The verification request SHALL NOT be retried automatically.
+- The delete request SHALL NOT be retried automatically.
+- The delete confirmation SHALL read `imported_resources` from the detail query of the
+  registration, with the stale time above, and SHALL load the detail when the query has
+  no fresh data.
+- A `204` or `404` result of a delete SHALL remove the detail query of the registration
+  and SHALL invalidate the list queries (`repository-registration-query-keys.ts`), so
+  that no page shows the deleted registration. On the detail page the console SHALL
+  remove the detail query only after it navigates away, so that the page does not
+  refetch the deleted registration.
+- A `403`, `409` `repository_in_use`, `503` `repository_delete_incomplete`, or no
+  response result SHALL refetch the detail query of the registration; a `403` and no
+  response SHALL also invalidate the list queries.
 
 #### Scenario: WEB-REPO-08.01 -- Leaving the page stops the refetch
 
@@ -466,22 +494,43 @@ request cancellation through abort signals.
 
 The area's workflows SHALL be application-owned operations on an application port
 named in domain language: `listRepositoryRegistrations`, `getRepositoryRegistration`,
-and `requestRepositoryVerification`. The guidance function of WEB-REPO-06 SHALL be part
-of the application core. React, TanStack Query, routing, the generated SDK, and the BFF
+`requestRepositoryVerification`, and `deleteRepositoryRegistration`. The guidance
+function of WEB-REPO-06, the delete rule of WEB-REPO-14, and the typed confirmation match
+of WEB-REPO-15 SHALL be part of the application core. React, TanStack Query, routing, the generated SDK, and the BFF
 SHALL stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
 The host API adapter SHALL map the `Repository` endpoints to domain types, including
-every field that PLAT-DATA-45 uses and `pull_request` with `number`, `url`, `title`, and
-`author`. It SHALL map transport errors to typed operation errors: `403` to denied, `404`
-to not found, `409` to conflicted with the API error code, `429` to rate limited with the
-`Retry-After` seconds, and `503` to unavailable with the API error code.
+every field that PLAT-DATA-45 uses, `pull_request` with `number`, `url`, `title`, and
+`author`, and `imported_resources` with each field of PLAT-DATA-46, or none when the
+response does not carry it. It SHALL map transport errors to typed operation errors:
+`403` to denied, `404` to not found, `409` to conflicted with the API error code, `429`
+to rate limited with the `Retry-After` seconds, and `503` to unavailable with the API
+error code. The API error code is the prefix of `reason` before the first `:` (for
+example `repository_in_use`). For `repository_in_use` and `repository_delete_incomplete`
+the error SHALL also carry the text of `reason` after the prefix, with leading
+whitespace removed, as its detail.
 
 Every operation SHALL run through the shared use-case executor, so that each invocation
 publishes exactly one started fact and one terminal fact, and each API attempt publishes
 its dependency facts, through the fan-out probe port
 (`standards/ui/domain-observability.spec.md`). A `429` SHALL give a terminal fact that is
-not `succeeded` and that carries the typed refusal `rate_limited`. New action values
-SHALL be added to the action catalog and kept in agreement with the probe schema. No
+not `succeeded` and that carries the typed refusal `rate_limited`.
+
+The delete workflow SHALL publish these facts through the same port:
+
+- when a delete confirmation opens, one `repository-registration.delete-requested` fact
+  with the entry point (`row`, `detail`, or `guidance`) and whether the typed
+  confirmation applies;
+- when the user confirms, the started fact of the `delete` operation; and
+- for each delete operation, one terminal fact: `succeeded`; or not `succeeded` with a
+  typed refusal from the bounded list `in_use` (`409` `repository_in_use`), `denied`
+  (`403`), `already_deleted` (`404`), and `delete_incomplete` (`503`
+  `repository_delete_incomplete`); or `failed` with its failure kind.
+
+New action values, including `delete`, and the new fact SHALL be added to the action
+catalog and the probe catalog, and kept in agreement with the probe schema. No probe
+SHALL contain a registration name, a repository path or URL, the typed entry, the name
+of an imported resource, or the text of an API `reason`. No
 probe, log, error, URL, browser storage entry, or query key SHALL contain a challenge,
 the file content, the entry, the new-file link, a pull request title, or a pull request
 author. No `console.*` call or vendor telemetry SHALL appear in production code.
@@ -511,10 +560,13 @@ The web console's bounded terminal command paths SHALL include `verify repositor
 
 All user-visible text in the area, including the navigation entry, titles, intro text,
 column headers, filter labels, state and reason labels and explanations, guidance text,
-alerts, button labels, and empty, loading, and error states, SHALL be React Intl message
+alerts, button labels, the delete confirmation, the Kind labels of its impact, its
+results and toasts, and empty, loading, and error states, SHALL be React Intl message
 descriptors extracted into the web-console locale catalog
 (`standards/ui/content-localization.spec.md`). Registration names, repository names, and
-usernames SHALL be passed to messages as values. The file content, the entry, the commit
+usernames SHALL be passed to messages as values, and so SHALL the counts, the names
+of imported resources, and the repository path of the delete confirmation, with ICU
+plural forms for each count. The file content, the entry, the commit
 message, and the links are data of PLAT-DATA-45 and SHALL NOT be localized.
 
 The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec.md`):
@@ -530,8 +582,22 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
 - The ordered steps of the guidance SHALL be an ordered list.
 - The expandable sections SHALL be operable with the keyboard and SHALL expose their
   expanded state.
+- When the delete confirmation opens, focus SHALL move into the modal: to the text
+  field of the typed confirmation when it applies, and otherwise to Cancel. When the
+  modal closes without a delete, focus SHALL return to the control that opened it: the
+  row action menu toggle, the detail page delete button, or the guidance delete action
+  (`patterns/destructive-action.md`, WEB-PSA-23).
+- After a delete from the collection page, focus SHALL move to the page heading when the
+  list refetch removes the row (WEB-PSA-23). After a delete from the detail page, focus
+  SHALL move to the heading of the collection page (UIS-A11Y-03).
+- The text field of the typed confirmation SHALL have a visible label, and the
+  repository path to type SHALL be part of its accessible description. The inline alert
+  of a delete result SHALL be announced when it appears. A toast SHALL use a live region
+  and SHALL NOT take focus.
 
-At narrow widths the steps, the command blocks, and the buttons SHALL stack. A command
+At narrow widths the steps, the command blocks, the buttons, and the actions of the
+delete confirmation SHALL stack, and the confirmation SHALL stay inside the viewport,
+with a long repository path or resource name wrapped, not cut off. A command
 block SHALL NOT insert characters or wrap a line in a way that changes the copied text;
 when a line is wider than the block, the block SHALL scroll horizontally and its scroll
 region SHALL be reachable with the keyboard.
@@ -560,20 +626,32 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   `challenge`, and with and without `pull_request`, including a title with markup;
 - the detail states (loading, not found, load error, access denied);
 - each response row of Verify now, the countdown, the refetch and its stop conditions,
-  and the availability of the button by user and state; and
-- probe emission, including the `429` refusal, and the absence of the challenge from
-  probes, URLs, and query keys.
+  and the availability of the button by user and state;
+- the delete rule of WEB-REPO-14 for an owner, a `platform:admin`, the registrant with
+  and without owners, another user, a username that differs only in letter case, and
+  no-auth development mode, and the delete action on the row, on the detail page, and in
+  the `RepositoryNotFound` guidance;
+- the delete confirmation for each row of the table "Impact" of WEB-REPO-15, including
+  more names than shown, both verification modes, the typed confirmation match
+  (letter case and surrounding whitespace), focus on open and close, and the submitting
+  state;
+- each response row of WEB-REPO-16, including the cache changes, the navigation and
+  toast from the detail page, and focus after a delete; and
+- probe emission, including the `429` refusal, the delete facts and refusals, the
+  absence of the challenge from probes, URLs, and query keys, and the absence of names,
+  paths, and reason text from the delete facts.
 
 The host API adapter SHALL have contract tests for every endpoint, field, and error code
 in this specification, and SHALL show that the longest search gives a request URL shorter
 than 2 KiB (UIS-PERF-02 rule 1).
 
-The collection page and the detail page SHALL have production Storybook stories for the
-states named in the design reference, and SHALL pass the web-console checks, including
+The collection page, the detail page, and the delete confirmation SHALL have
+production Storybook stories for the states named in the design reference, and SHALL pass the web-console checks, including
 accessibility and `make check-forbidden-dom-injection`. The collection page SHALL have a
 high-volume test with a fixture of 500 registrations that asserts one list request with
 `size=20` on cold load, at most 20 rows transferred, and a longest request URL shorter
-than 2 KiB.
+than 2 KiB. The browser end-to-end suite of the console SHALL have one test in which an
+owner of a registration deletes it from the collection page, and the row disappears.
 
 #### Scenario: WEB-REPO-11.01 -- The collection page stays bounded with 500 registrations
 
@@ -581,3 +659,245 @@ than 2 KiB.
 - WHEN the collection page cold-loads with the default page size
 - THEN the console SHALL issue one list request with `size=20`
 - AND it SHALL transfer at most 20 registrations
+
+---
+
+### Requirement: WEB-REPO-14 -- Delete Action Availability and Placement
+
+The area SHALL offer a delete action for a registration to a user who may delete it. The
+console SHALL decide with one application function that has no React dependency and
+that implements the delete rule of PLAT-DATA-41. The function returns true when:
+
+- the console runs in no-auth development mode;
+- the session realm roles include `platform:admin`;
+- the session username is not empty and is in `owners` of the registration, compared
+  exactly; or
+- the session username is not empty, equals `registrant`, and `owners` is empty.
+
+The access port of the area (WEB-REPO-09) SHALL provide the session facts to this
+function. React components SHALL NOT compute the rule. The console SHALL take
+`registrant` and `owners` from the registration representation of the list row or of
+the detail.
+
+**Hidden when not allowed.** For a user for whom the function returns false, the
+console SHALL NOT show the delete action, in the same way as Verify now (WEB-REPO-07).
+The API gives no per-registration delete capability, and the user cannot change the
+rule from the console, so a disabled action would offer nothing. Hiding the action
+SHALL NOT be the authorization boundary: the console SHALL show a `403` as a denied
+result (WEB-REPO-16), and SHALL never hide it.
+
+**Collection page.** The table SHALL end with an unlabeled action column
+(`patterns/collection-table.md`). For a row whose registration the user may delete, the
+cell SHALL hold a row action menu (PatternFly action cell with a kebab toggle) with one
+item, Delete. The toggle SHALL have an accessible name that names the registration. For
+a row whose registration the user may not delete, the cell SHALL be empty. The column
+SHALL NOT be sortable.
+
+**Detail page.** The header actions of the detail page (WEB-REPO-04) SHALL hold, after
+the refresh control, a delete button with the PatternFly secondary danger treatment
+(`variant="secondary"` with `isDanger`), only for a user who may delete the
+registration. The danger primary treatment is kept for the confirm action of
+WEB-REPO-15 (`patterns/destructive-action.md`). The button SHALL NOT show while the
+detail is loading, not found, failed to load, or denied.
+
+**RepositoryNotFound guidance.** For a registration whose `verification_reason` is
+`RepositoryNotFound`, the next step of the guidance kind Repository problem (WEB-REPO-06,
+PLAT-DATA-45 "Next steps") says to delete the registration and register the repository
+again. For a user who may delete the registration, the next step SHALL include a delete
+action, a link-styled button, that opens the confirmation of WEB-REPO-15. For any other
+user it SHALL show the next step as text only.
+
+Each entry point SHALL open the same confirmation (WEB-REPO-15) and SHALL give the same
+results (WEB-REPO-16), as WEB-UIEX-03 requires for gateways.
+
+The API allows a delete without `gateway:creator` (PLAT-DATA-41, "Delete without
+`gateway:creator`"), but the area keeps the access gate of WEB-REPO-01. Thus an owner
+who holds neither `gateway:creator` nor `platform:admin` does not see the area, and so
+does not see the delete action.
+
+#### Scenario: WEB-REPO-14.01 -- An owner sees the delete action on the row and the detail page
+
+- GIVEN the `Verified` registration `tools` with `owners` `[maint-1]` and `registrant` `user-a`
+- WHEN maint-1, who holds `gateway:creator`, opens the collection page and then the detail page of `tools`
+- THEN the row of `tools` SHALL have a row action menu whose toggle names `tools`, with a Delete item
+- AND the detail page header SHALL show the delete button after the refresh control
+
+#### Scenario: WEB-REPO-14.02 -- A platform admin who is not an owner sees the delete action
+
+- GIVEN the `Verified` registration `tools` with `owners` `[maint-1]`
+- WHEN user-p, who holds `platform:admin` and is not in `owners`, opens the collection page and the detail page
+- THEN the row of `tools` and the detail page SHALL show the delete action
+
+#### Scenario: WEB-REPO-14.03 -- The registrant loses the action when the registration gets owners
+
+- GIVEN the `Pending` registration R1 with `registrant` `user-a` and no `owners`
+- WHEN user-a opens the collection page
+- THEN the row of R1 SHALL show the delete action
+- AND after R1 is `Verified` with `owners` `[maint-1]`, and user-a is not in `owners`, the row and the detail page of R1 SHALL show no delete action to user-a
+
+#### Scenario: WEB-REPO-14.04 -- Any other user sees no delete action
+
+- GIVEN the `Pending` registration R1 with `registrant` `user-a` and no `owners`, and the `Verified` registration `tools` with `owners` `[maint-1]`
+- WHEN user-b, a `gateway:creator` who is neither a registrant nor an owner, opens the collection page and each detail page
+- THEN the rows of R1 and `tools` SHALL have empty action cells
+- AND neither detail page SHALL show a delete button
+
+#### Scenario: WEB-REPO-14.05 -- The RepositoryNotFound guidance links to the delete action
+
+- GIVEN the `Unverified` registration R1 with `verification_reason` `RepositoryNotFound` and `owners` `[maint-1]`
+- WHEN maint-1 opens the detail page of R1
+- THEN the next step SHALL say to delete the registration and register the repository again, with a delete action that opens the confirmation of WEB-REPO-15
+- AND when user-b, who may not delete R1, opens the page, the next step SHALL be text with no delete action
+
+---
+
+### Requirement: WEB-REPO-15 -- Delete Confirmation
+
+The delete action SHALL open a confirmation modal that follows the destructive action
+pattern (`patterns/destructive-action.md`, WEB-GLIS-20): a small PatternFly `Modal` with
+the shared `AlertModalHeader` of `packages/gateway-management-ui` (a warning icon to the
+left of the title), a confirm action with the danger treatment that names the action,
+and Cancel as the safe action with the link treatment. The console SHALL compose this
+modal from these existing components, as the gateway and platform service account
+deletes do (WEB-UIEX-03, WEB-PSA-15), and SHALL NOT add a new shared modal component.
+
+**Content.** The title SHALL name the registration (`name`). The body SHALL show:
+
+1. the repository: the value of the Repository column of WEB-REPO-03 (`forge_full_name`,
+   or the path of `url` without the leading `/`), and the verification state through
+   WEB-REPO-05;
+2. that the delete cannot be undone, and that to use the repository again a user
+   registers it again and the repository verifies the new registration;
+3. what the delete removes, from `imported_resources` of the registration
+   (PLAT-DATA-46), as the table "Impact" below states; and
+4. for the typed confirmation, its instruction and its text field (below).
+
+**Impact.** The console SHALL read `imported_resources` from the detail query of the
+registration (WEB-REPO-08). When the modal opens from a row, the console SHALL load the
+detail, or use it from the cache when it is fresh.
+
+| Condition | Content |
+| --- | --- |
+| The detail is loading | A named spinner in place of the impact. The confirm action is disabled. |
+| The detail request failed | An inline danger alert that says the console could not load what the delete removes, with a retry action. The confirm action is disabled. |
+| `imported_resources` is absent from the detail | Text that says the console cannot tell which imported resources the delete removes. The typed confirmation applies. |
+| `total` is `0` | Text that says that no resource was imported from this repository, so the delete removes only the registration. |
+| `total` is more than `0` | Text with `total` that says these resources imported from the repository are removed. A list of each Kind in `counts` with its count and its localized Kind label. The names in `gateways`, with the text that each gateway is removed from its cluster with its sandboxes. The names in `platform_service_accounts`, with the text that CI jobs that use these platform service accounts stop working. When a count is larger than the number of names, the text that says how many more there are. |
+| `registered_ci_trusts` is more than `0` | In the mode `enforce`: text with the count that says that these CI trusts, which are linked to this registration, are refused and stop working. In the mode `observe`: text with the count that says these CI trusts keep working now and that the mode `enforce` would refuse them (PLAT-DATA-42, PLAT-DATA-46 "Other effects"). |
+
+The impact SHALL be a list that assistive technology reads in full; the names SHALL be
+text nodes.
+
+**Typed confirmation.** When `total` is more than `0`, or `imported_resources` is
+absent, the delete removes more than the registration, so the confirmation SHALL ask the
+user to type the repository path, the value of item 1 above, before the confirm action
+is enabled. The modal SHALL show the repository path as selectable text, and a text
+field with a visible label that tells the user to type it. The entry matches when it
+equals the repository path exactly, letter case included, after the console removes
+leading and trailing whitespace. Until it matches, the confirm action SHALL be disabled
+and SHALL stay focusable (`aria-disabled`), with the instruction as its accessible
+description (WEB-PSA-08). The console SHALL NOT pre-fill the field. When `total` is `0`,
+the modal SHALL have no text field, and the confirm action SHALL be enabled. Source:
+the work item of this change prescribes the typed confirmation for a delete that removes
+imported resources; it extends `patterns/destructive-action.md`, which explains
+"dependent resources or irreversible consequences" and keeps a specific confirm action.
+
+**Submitting.** While the delete request is in flight, the confirm action SHALL show its
+loading state, the console SHALL NOT accept another submission, and the modal SHALL NOT
+close (WEB-UIEX-03). Cancel and the close control SHALL be disabled during that time.
+
+#### Scenario: WEB-REPO-15.01 -- A registration with imported resources needs the typed name
+
+- GIVEN an instance in the mode `enforce`, and the `Verified` registration `hs` for `openshift-online/hypershell` with `imported_resources` `total` `3`, `counts` `{"CITrust": 1, "Gateway": 1, "PlatformServiceAccount": 1}`, `gateways` `["gw-a"]`, `platform_service_accounts` `["fullsend-hosted"]`, and `registered_ci_trusts` `0`
+- WHEN an owner of `hs` opens its delete confirmation
+- THEN the modal SHALL say that the 3 resources imported from this repository are removed, list 1 CI trust, 1 gateway, and 1 platform service account, name `gw-a` as removed with its sandboxes, and say that CI jobs that use `fullsend-hosted` stop working
+- AND the confirm action SHALL be disabled until the user types `openshift-online/hypershell`
+- AND typing `OpenShift-Online/HyperShell` SHALL NOT enable it
+
+#### Scenario: WEB-REPO-15.02 -- A registration with no imported resources has one confirm action
+
+- GIVEN the `Pending` registration R1 for `acme/app` with `imported_resources` `total` `0` and `registered_ci_trusts` `0`
+- WHEN its registrant opens the delete confirmation
+- THEN the modal SHALL name R1, show `acme/app` and the Pending state, and say that the delete removes only the registration
+- AND the modal SHALL have no text field, and the confirm action SHALL be enabled
+
+#### Scenario: WEB-REPO-15.03 -- The confirmation from a row loads the impact first
+
+- GIVEN the collection page, and the registration R1 whose detail is not in the cache
+- WHEN the user chooses Delete in the row action menu of R1
+- THEN the modal SHALL show a named spinner in place of the impact, with the confirm action disabled, until the detail of R1 loads
+- AND when the detail request fails, the modal SHALL show the danger alert with a retry action, and the confirm action SHALL stay disabled
+
+#### Scenario: WEB-REPO-15.04 -- Linked CI trusts in observe
+
+- GIVEN an instance in the mode `observe`, and the `Verified` registration R1 with `imported_resources` `total` `0` and `registered_ci_trusts` `2`
+- WHEN an owner opens the delete confirmation of R1
+- THEN the modal SHALL say that 2 CI trusts keep working now and that the mode `enforce` would refuse them
+- AND the modal SHALL have no text field
+
+---
+
+### Requirement: WEB-REPO-16 -- Delete Result
+
+The console SHALL send the delete request (`DELETE /api/hypershell/ext/repositories/{id}`)
+when the user chooses the enabled confirm action, and SHALL handle each response as
+follows. In every row other than `204` and `404`, the modal SHALL stay open, SHALL keep
+the typed entry, and SHALL show the result in an inline alert at the top of the modal
+body.
+
+| Response | Result |
+| --- | --- |
+| `204 No Content` | Close the modal. Remove the detail query of the registration and invalidate the list queries (WEB-REPO-08). Show a success toast that names the registration, and, when `imported_resources.total` was more than `0`, says that its imported resources were removed (`patterns/operation-result.md`). From the collection page, the row disappears after the list refetch. From the detail page, the console SHALL open the collection page and show the toast there. |
+| `409` `repository_in_use` | A warning alert that says the registration was not deleted because it is in use, and that nothing changed. The alert SHALL show the text of the API `reason` after the prefix as its detail, which names each blocking agent runtime (by name and ID) or platform service account (PLAT-DATA-46), and SHALL say to remove those agent runtimes, or to give those gateways another owner, before the delete. The confirm action SHALL be disabled, and Cancel becomes the only action. The console SHALL refetch the registration. |
+| `403 Forbidden` | A danger alert with the denied message, which says that the owners of the registration and platform admins can delete it, and its registrant while it has no owners, and that nothing changed. The confirm action SHALL be disabled. The console SHALL refetch the registration and the list, so that the delete action follows the current owners. |
+| `404 Not Found` | The registration no longer exists or is not visible to the user. Close the modal, remove the detail query, invalidate the list queries, and show an info toast that says the registration was already deleted. From the detail page, the console SHALL open the collection page and show the toast there. |
+| `503` `repository_delete_incomplete` | A danger alert that says the registration was not deleted and that the delete possibly removed some of its imported resources, with the text of the API `reason` after the prefix as its detail. The confirm action SHALL become a retry. The console SHALL refetch the registration, so that the impact shows what remains. |
+| Any other failure, including a `409` or `503` with another API error code or with none | A danger alert that says the request failed and that the registration was not deleted. The confirm action SHALL become a retry. |
+| No response (network failure or timeout) | A warning alert that says the registration may have been deleted. The console SHALL refetch the registration and the list. The confirm action SHALL stay available; a retry of a delete that was applied gets the `404` row. |
+
+The console SHALL render each API `reason` only as React text, never as markup, and SHALL
+build no link from it. The `204` and `404` toasts SHALL use the live toast alert group of
+the area, SHALL close manually, SHALL time out, and SHALL NOT take focus. The console
+SHALL pass the toast to the collection page through navigation state, and SHALL clear
+that state when the toast is dismissed (`patterns/operation-result.md`, WEB-PSA-15).
+
+#### Scenario: WEB-REPO-16.01 -- An owner deletes a registration from the collection page
+
+- GIVEN the `Verified` registration `tools` with `owners` `[maint-1]` and `imported_resources` `total` `0`
+- WHEN maint-1 chooses Delete in the row action menu of `tools`, confirms, and the API returns `204 No Content`
+- THEN the modal SHALL close, and a success toast SHALL name `tools`
+- AND the list SHALL be refetched, and the row of `tools` SHALL disappear
+
+#### Scenario: WEB-REPO-16.02 -- A delete from the detail page returns to the collection page
+
+- GIVEN the detail page of the `Pending` registration R1 of user-a, which has no owners and no imported resource
+- WHEN user-a confirms the delete, and the API returns `204 No Content`
+- THEN the console SHALL open `/repositories` and show the success toast that names R1 there
+- AND the console SHALL NOT request the detail of R1 again
+
+#### Scenario: WEB-REPO-16.03 -- A registration in use is not deleted
+
+- GIVEN the registration R1, and the `AgentRuntime` `reviewer` with the ID `ar-1` whose `repository_id` names R1
+- WHEN an owner of R1 confirms the delete, and the API returns `409` whose `reason` is `repository_in_use: R1 is referenced by agent runtimes reviewer (ar-1).`
+- THEN the modal SHALL stay open with a warning alert that says R1 was not deleted because it is in use, with the text `R1 is referenced by agent runtimes reviewer (ar-1).`
+- AND the confirm action SHALL be disabled, and the row of R1 SHALL stay
+
+#### Scenario: WEB-REPO-16.04 -- An already deleted registration refreshes the list
+
+- GIVEN the collection page shows the registration R1, and another user deleted R1
+- WHEN the registrant of R1 confirms its delete, and the API returns `404 Not Found`
+- THEN the modal SHALL close, and an info toast SHALL say that R1 was already deleted
+- AND the list SHALL be refetched
+
+#### Scenario: WEB-REPO-16.05 -- An incomplete delete can be retried
+
+- GIVEN the registration R1 with imported resources, and the typed repository path entered
+- WHEN the user confirms, and the API returns `503` whose `reason` starts with `repository_delete_incomplete:`
+- THEN the modal SHALL show a danger alert that says R1 was not deleted and that the delete possibly removed some imported resources, with the reason text
+- AND the confirm action SHALL become a retry, the typed entry SHALL be kept, and the console SHALL refetch R1
+- AND when the BFF returns `503` with the code `session_store_unavailable`, the alert SHALL say that the request failed, and SHALL NOT say that the delete possibly removed imported resources
+
+#### Scenario: WEB-REPO-16.06 -- A reason with markup is text
+
+- WHEN the delete returns `409` whose `reason` is `repository_in_use: R1 is referenced by agent runtimes <b>x</b> (ar-1).`
+- THEN the alert SHALL show the literal text `<b>x</b>`, and the page SHALL contain no `b` element from it

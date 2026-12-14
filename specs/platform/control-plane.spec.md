@@ -578,7 +578,8 @@ server computes `import_source` from the verification mode of the instance
 `import_path` say (PLAT-DATA-10, "Import source"). For `legacy` it SHALL read the
 `import_path` subtree at `default_branch`, as before verification. From a `Repository`
 whose `import_allowed` is `false` it SHALL create, change, and prune nothing; only the
-delete of the `Repository` prunes its resources. The API server computes
+delete of the `Repository` prunes its resources, and the API server removes them as
+part of that delete ([`data-model.spec.md`](./data-model.spec.md), PLAT-DATA-46). The API server computes
 `import_source` at read time, so it can change with no `Repository` event, for example
 after the API server restarts in another mode or when the import holder of a
 repository is deleted. The reconciler SHALL take the current `import_source` from the
@@ -817,6 +818,17 @@ cases, which name the API-server outcome that the fake returns:
 - the import follows `import_source` in both verification modes, and with none of the
   forge settings it imports as before verification (CTRL-CORE-06.09, CTRL-CORE-06.22,
   CTRL-CORE-06.23).
+
+**Deleted Repository.** The API server removes the resources that a `Repository`
+imported as part of its delete ([`data-model.spec.md`](./data-model.spec.md),
+PLAT-DATA-46), so the reconciler SHALL NOT prune for a deleted `Repository`. On the
+delete event of a `Repository`, and when a watch re-seed or a periodic drift re-check no
+longer lists it, the reconciler SHALL drop its state for that `Repository`, and SHALL
+make no forge read, no report, and no API write for it. A pass that was in progress when
+the delete started can have an import write refused, because the API server serializes
+the delete with the import writes (PLAT-DATA-46, "Import writes"). The reconciler SHALL
+end that pass without a retry and without a `status` write, and SHALL NOT log the
+refusal as an import failure.
 
 Reconciliation SHALL converge, not create-and-skip, and SHALL be idempotent
 against unchanged repository state: a re-run over an unchanged `Repository` SHALL
@@ -1138,6 +1150,13 @@ The authorization contract is specified in
 - WHEN a verification pass for R1 runs
 - THEN the control plane SHALL send the report of C1 with `registration_file` present and empty, never a truncated file
 - AND the API server SHALL find the file invalid, so R1 gets `verification_reason` `InvalidRegistrationFile`
+
+#### Scenario: CTRL-CORE-06.34 -- A deleted Repository gets no control-plane write
+
+- GIVEN the `Verified` `Repository` R1, which imported the `SandboxTemplate` `st-1`, and an import pass of R1 is in progress
+- WHEN an owner deletes R1, and the API server removes `st-1` and R1 (PLAT-DATA-46)
+- THEN the control plane SHALL make no prune, no import write, no report, and no forge read for R1 after the delete event
+- AND an import write of the pass in progress that the API server refuses because R1 was deleted SHALL end the pass without a retry and without a `status` write
 
 ### Requirement: CTRL-CORE-14 -- Import Writer Maps Gateway Placement
 
