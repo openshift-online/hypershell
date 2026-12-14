@@ -54,7 +54,18 @@ response of its write, and SHALL write no guidance with `--dry-run` or for a
    new-file link or the edit link, exactly as PLAT-DATA-45 defines them.
 4. The open pull request of PLAT-DATA-45 ("Pull request"), when `pull_request` is not
    `null`.
-5. For a `Pending` or `Unverified` registration with a non-empty `instance_url`, the
+5. The last check of PLAT-DATA-45 ("Last check"), for a registration that is not
+   `Superseded` or `Expired` and has a non-empty `instance_url`: a line that starts
+   with `Last check:` and gives `last_checked_at` in RFC 3339 form, or says that
+   HyperShell has not checked the repository yet. For `ForgeUnavailable` and
+   `ForgeCredentialRejected` the following lines SHALL give the reason,
+   `last_check_message`, that the state and the reason come from the last check that
+   read the repository, and that HyperShell tries again at the next check; for
+   `ForgeCredentialRejected` also that the forge rejected the HyperShell forge
+   credential and that a platform operator needs to replace it. While a verification
+   request is unanswered (PLAT-DATA-43), a line SHALL say that HyperShell has not
+   answered the request of `verification_requested_at` yet.
+6. For a `Pending` or `Unverified` registration with a non-empty `instance_url`, the
    command `hsctl verify repository <id>`, and that verification can otherwise take up
    to one hour after the file is committed.
 
@@ -62,7 +73,8 @@ response of its write, and SHALL write no guidance with `--dry-run` or for a
 its own line with no prefix or indentation added, between an empty line before and
 after, so that a user can copy them unchanged. It SHALL write each link on its own
 line with nothing else on that line. It SHALL write the pull request `title` and
-`author` with the character replacement of PLAT-DATA-45 ("Pull request").
+`author`, and `last_check_message`, with the character replacement of PLAT-DATA-45
+("Pull request").
 
 `hsctl` SHALL take the username of the signed-in user for PLAT-DATA-45 ("Owners of the
 entry") from the `preferred_username` claim of the stored token, as `hsctl whoami`
@@ -132,6 +144,15 @@ the verification mode `observe`, no line of the guidance SHALL start with `Error
 - THEN the guidance of R1 SHALL have the file content with the owner `user-a`
 - AND the guidance of R2 SHALL be the guidance kind Hidden, with no file content and no link
 
+#### Scenario: CLI-RVER-01.08 -- A failed check is shown with the time of the check
+
+- GIVEN an instance in the verification mode `observe`, and the `Pending` `Repository` R1 of PLAT-DATA-45.09
+- WHEN user-a runs `hsctl get repository <R1 id>`
+- THEN standard output SHALL be the JSON object of R1, with `last_checked_at`, `last_check_reason`, and `last_check_message`
+- AND the guidance on standard error SHALL have the line `Last check: 2026-12-14T20:54:02Z` (in the form of `last_checked_at`), followed by lines that say HyperShell could not read the repository, give `last_check_message`, say that the forge rejected the HyperShell forge credential, and say that HyperShell tries again at the next check
+- AND the guidance SHALL still contain the file content and the new-file link of the guidance kind Add the file
+- AND no line SHALL start with `Error` or `Warning`, and the command SHALL exit `0`
+
 ### Requirement: CLI-RVER-02 -- Verification Request Command
 
 `hsctl` SHALL have the command `hsctl verify repository <id>` (alias `hsctl verify
@@ -147,7 +168,7 @@ The command SHALL handle each response of PLAT-DATA-43 as follows:
 
 | Response | Standard output | Standard error | Exit status |
 | --- | --- | --- | --- |
-| `202 Accepted` | The JSON object of the `Repository` | That the verification was requested, that the result appears in the `Repository` within seconds, the command `hsctl get repository <id>`, and that verification can otherwise take up to one hour after the file is committed | `0` |
+| `202 Accepted` | The JSON object of the `Repository` | That the verification was requested, that the result appears in the `Repository` within seconds, also when HyperShell cannot read the repository (the last check of PLAT-DATA-45), the command `hsctl get repository <id>`, and that verification can otherwise take up to one hour after the file is committed | `0` |
 | `429 Too Many Requests` (`repository_verify_rate_limited`) | Nothing | When the next request is possible, as the whole seconds of the `Retry-After` header, or 60 seconds when the header is absent or not a non-negative integer | Non-zero |
 | `409 Conflict` (`repository_registration_closed`) | Nothing | That the registration is `Superseded` or `Expired` and cannot verify, and that a new registration is needed | Non-zero |
 | `503 Service Unavailable` (`repository_verification_unavailable`) | Nothing | That verification is disabled on this instance | Non-zero |
@@ -295,6 +316,9 @@ The CLI unit tests SHALL cover, against a fake API server:
   PLAT-DATA-45, in `observe` and in `enforce`, with and without `challenge`, and with
   and without `pull_request`, including the character replacement of the pull request
   title and author;
+- the last check line for each `last_check_reason` of PLAT-DATA-38, for a `null`
+  `last_checked_at`, and for an unanswered verification request, including the
+  character replacement of `last_check_message`;
 - standard output of `hsctl get repository` and of `hsctl apply -o json` as one JSON
   document;
 - each response row of CLI-RVER-02;

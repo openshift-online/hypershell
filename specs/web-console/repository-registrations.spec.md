@@ -10,7 +10,7 @@
 **Design reference:** none. No approved mockup exists for this area, so this specification is written from the work item text and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this area.
 
 - **Collection:** Default, Empty, Filtered empty, Loading, Load error, No access.
-- **Detail:** Add the file, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Loading, Not found.
+- **Detail:** Add the file, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Not checked yet, Last check failed, Forge credential rejected, Request not answered yet, Loading, Not found.
 
 ---
 
@@ -47,7 +47,7 @@ Every value, list, and count in this area comes from the `Repository` API (UIS-P
 | View element | Source | Page size |
 | --- | --- | --- |
 | Registration collection rows and total | `GET /api/hypershell/ext/repositories` (`page`, `size`, `search`, `orderBy`; `total`) | 20 by default; options 10, 20, 50, 100 |
-| Registration detail, state, reason, mode, guidance inputs, and pull request | `GET /api/hypershell/ext/repositories/{id}` | Not applicable |
+| Registration detail, state, reason, mode, guidance inputs, pull request, last check (`last_checked_at`, `last_check_reason`, `last_check_message`), and the answer to a verification request (`verification_requested_at`, `verification_request_answered_at`) | `GET /api/hypershell/ext/repositories/{id}` | Not applicable |
 | Owners | `owners` embedded in the detail response (at most 20, PLAT-DATA-39) | Not paged; bounded by the owner maximum |
 | Verify now | `POST /api/hypershell/ext/repositories/{id}/verify` (`202`, `429` with `Retry-After`, `409`, `503`, `403`, `404`) | Not applicable |
 | Navigation, access gate, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
@@ -234,6 +234,7 @@ The Details section SHALL be a description list with these items:
 | Import | Whether the registration imports (`import_allowed`), and from where: the verified commit, as before verification, or nothing (`import_source`) | Unknown |
 | Expires | `pending_expires_at`, as a localized date and time, only for a `Pending` registration in the mode `enforce` | Not shown |
 | Last verification request | `verification_requested_at`, as a localized date and time | A localized "none" value |
+| Last check | `last_checked_at`, as a localized date and time, with the localized label of `last_check_reason` (WEB-REPO-05) | A localized value that says HyperShell has not checked the repository yet |
 
 The external link SHALL have an accessible name that is its visible text, the `url`, which
 names the repository, followed by the words that say it opens in a new tab, and SHALL use
@@ -284,6 +285,16 @@ fields"). An unknown reason SHALL show the raw value as text, with an explanatio
 the console does not know the reason. The explanation of `RepositoryNotPublic` SHALL say
 that the repository is not public or cannot be read anonymously.
 
+The console SHALL also have a localized short label and a one-sentence explanation for
+each `last_check_reason` of PLAT-DATA-38: `Observed` (HyperShell read the repository),
+`ForgeUnavailable` (HyperShell could not read the repository, and tries again at the
+next check), and `ForgeCredentialRejected` (the forge rejected the HyperShell forge
+credential, HyperShell could not read the repository without it, and a platform
+operator needs to replace the credential). An unknown `last_check_reason` SHALL show the
+raw value as text, with the explanation that the console does not know the outcome, and
+SHALL NOT be shown as a successful check. The mapping SHALL be in the same place as the
+mapping of `verification_reason`.
+
 #### Scenario: WEB-REPO-05.01 -- An unknown state is not shown as healthy
 
 - GIVEN a registration whose `verification_state` is `Paused` and whose `verification_reason` is `SomethingNew`
@@ -317,6 +328,23 @@ kind Hidden.
 - for a `Superseded` or `Expired` registration in either mode: an `info` alert with the
   Closed explanation of PLAT-DATA-45;
 - for a `Verified` registration: no alert.
+
+**Last check.** At the top of the Verification section, for every guidance kind other
+than Disabled and Closed, the section SHALL show the last check of PLAT-DATA-45 ("Last
+check") as an inline status (`patterns/inline-status.md`):
+
+| Condition | Presentation |
+| --- | --- |
+| `last_checked_at` is `null` | `pending` appearance, with text that HyperShell has not checked the repository yet |
+| `last_check_reason` is `Observed` | Text with the localized time of `last_checked_at`, with no status icon |
+| `last_check_reason` is `ForgeUnavailable` or `ForgeCredentialRejected` | `warning` appearance, with the label and the explanation of `last_check_reason` (WEB-REPO-05), the localized time of `last_checked_at`, `last_check_message` as text, and text that the state and the reason above come from the last check that read the repository |
+| Any other `last_check_reason` | `unknown` appearance, with the raw value as text and the localized time of `last_checked_at` |
+
+A failed check SHALL use the `warning` appearance in both verification modes, and never
+the `danger` appearance, because it is a fault of the read and not a state of the
+registration (PLAT-DATA-45, "Last check"). It SHALL NOT replace the mode and state alert
+above, and SHALL NOT change the guidance kind or the section content below. The console
+SHALL render `last_check_message` only as React text.
 
 **Section content by guidance kind.**
 
@@ -373,6 +401,16 @@ placeholder.
 - THEN the section SHALL say that only the registrant and the owners see the file content
 - AND the page SHALL show no command block, no GitHub link other than the Repository URL, and no Verify now
 
+#### Scenario: WEB-REPO-06.05 -- A failed check is shown above the unchanged guidance
+
+- GIVEN the registration R1 of PLAT-DATA-45.09 on an instance in the mode `observe`
+- WHEN user-a opens the detail page of R1
+- THEN the Verification section SHALL start with a `warning` inline status that says HyperShell could not read the repository at the time of `last_checked_at`, that the forge rejected the HyperShell forge credential and a platform operator needs to replace it, and shows `last_check_message` as text
+- AND it SHALL say that the state and the reason come from the last check that read the repository
+- AND the mode and state alert SHALL still be the `info` alert of `observe`, the page SHALL show no `danger` alert or status, and the section SHALL still show the Add the file guidance
+- AND the Details section SHALL show Last check with the time of `last_checked_at`
+- AND for the registration R2 with `last_checked_at` `null`, the section SHALL say that HyperShell has not checked the repository yet
+
 ---
 
 ### Requirement: WEB-REPO-07 -- Verify Now
@@ -392,12 +430,23 @@ selection. The console SHALL handle the response as follows:
 
 | Response | Result |
 | --- | --- |
-| `202 Accepted` | A success message in a live region that says the verification was requested and that the result appears on this page within seconds. The console SHALL refetch the registration every 5 seconds for at most 60 seconds, and SHALL stop earlier when `verification_state`, `verification_reason`, `verified_commit_sha`, or `pull_request` changes. The button SHALL be disabled for 60 seconds. |
+| `202 Accepted` | A success message in a live region that says the verification was requested and that the result appears on this page within seconds. The console SHALL refetch the registration every 5 seconds for at most 60 seconds, and SHALL stop earlier when the request is answered: `verification_request_answered_at` is not earlier than the `verification_requested_at` of the `202` response (PLAT-DATA-43). The button SHALL be disabled for 60 seconds. |
 | `429 Too Many Requests` | The button SHALL be disabled for the number of seconds of the `Retry-After` header, or 60 seconds when the header is absent or not a non-negative integer. |
 | `409 Conflict` (`repository_registration_closed`) | A message that the registration can no longer verify; the console SHALL refetch the registration. |
 | `503 Service Unavailable` (`repository_verification_unavailable`) | A message that verification is disabled on this instance; the console SHALL refetch the registration. |
 | `403 Forbidden` | A denied message that names who may request a verification. |
 | Any other failure, including a `409` or `503` with another API error code | A danger message that the request failed, with the button enabled again for a retry. |
+
+**Answer.** When the refetch finds the request answered, a live region SHALL announce
+the outcome once: that the registration is verified, that the check read the repository
+and the registration is not verified yet (with the label of `verification_reason`), or
+that HyperShell could not read the repository (with the label of `last_check_reason`).
+The section SHALL show the outcome through the last check above and the guidance. When
+the refetch ends after 60 seconds and the request is still unanswered, the section
+SHALL say that HyperShell has not answered the request yet and that the page shows the
+result when it arrives; the detail query keeps its freshness rules (WEB-REPO-08). After
+any answer, also a failed check, Verify now SHALL be available again when the 60-second
+limit ends, as after every accepted request.
 
 While the button is disabled after a `202` or a `429`, the section SHALL show when the
 next check is possible, as whole seconds that count down, and the button SHALL be
@@ -435,6 +484,23 @@ second.
 - AND it SHALL NOT say that verification is disabled on this instance
 - AND the Verify now button SHALL be enabled again for a retry
 
+#### Scenario: WEB-REPO-07.05 -- A request whose check fails is answered on the page
+
+- GIVEN the `Pending` registration R1 of user-a with `verification_reason` `RegistrationFileMissing`, and the forge cannot be read for R1
+- WHEN user-a selects Verify now, the API returns `202 Accepted` with `verification_requested_at` 20:53:27Z, and a refetch returns R1 with `verification_request_answered_at` 20:53:29Z and `last_check_reason` `ForgeUnavailable`
+- THEN the console SHALL stop the refetch
+- AND a live region SHALL announce once that HyperShell could not read the repository
+- AND the section SHALL show the `warning` inline status of the failed check with the time 20:53:29Z, and the reason `RegistrationFileMissing` as the reason of the last check that read the repository
+- AND Verify now SHALL be enabled again 60 seconds after the request
+
+#### Scenario: WEB-REPO-07.06 -- A request that is not answered within a minute
+
+- GIVEN the `Pending` registration R1 of user-a
+- WHEN user-a selects Verify now, the API returns `202 Accepted`, and no refetch in 60 seconds returns R1 with the request answered
+- THEN the console SHALL stop the refetch after 60 seconds
+- AND the section SHALL say that HyperShell has not answered the request yet
+- AND Verify now SHALL be enabled again
+
 ---
 
 ### Requirement: WEB-REPO-08 -- Server-State Freshness
@@ -471,8 +537,9 @@ of the application core. React, TanStack Query, routing, the generated SDK, and 
 SHALL stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
 The host API adapter SHALL map the `Repository` endpoints to domain types, including
-every field that PLAT-DATA-45 uses and `pull_request` with `number`, `url`, `title`, and
-`author`. It SHALL map transport errors to typed operation errors: `403` to denied, `404`
+every field that PLAT-DATA-45 uses, `pull_request` with `number`, `url`, `title`, and
+`author`, `last_checked_at`, `last_check_reason`, `last_check_message`, and
+`verification_request_answered_at`. It SHALL map transport errors to typed operation errors: `403` to denied, `404`
 to not found, `409` to conflicted with the API error code, `429` to rate limited with the
 `Retry-After` seconds, and `503` to unavailable with the API error code.
 
@@ -560,7 +627,11 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   `challenge`, and with and without `pull_request`, including a title with markup;
 - the detail states (loading, not found, load error, access denied);
 - each response row of Verify now, the countdown, the refetch and its stop conditions,
-  and the availability of the button by user and state; and
+  the announced answer (verified, not verified, failed check), the unanswered request,
+  and the availability of the button by user and state;
+- the last check for each row of WEB-REPO-06 ("Last check"), in `observe` and in
+  `enforce`, including an unknown `last_check_reason` and a `last_check_message` with
+  markup, which SHALL appear as text; and
 - probe emission, including the `429` refusal, and the absence of the challenge from
   probes, URLs, and query keys.
 
