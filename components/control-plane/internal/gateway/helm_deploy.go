@@ -20,49 +20,7 @@ func deployGatewayViaHelm(
 	hasVaultCA bool,
 	additionalCA string,
 ) error {
-	// Build Helm values from gateway configuration
-	valuesBuilder := &helm.ValuesBuilder{
-		Gateway: helm.GatewayConfig{
-			Image:               nsConfig.Gateway.Image,
-			SupervisorImage:     nsConfig.Gateway.SupervisorImage,
-			SandboxRuntimeImage: nsConfig.Gateway.SandboxRuntimeImage,
-			ServerDnsNames:      nsConfig.Gateway.ServerDnsNames,
-			OIDC: helm.OIDCConfig{
-				Issuer:      nsConfig.Gateway.OIDC.Issuer,
-				Audience:    nsConfig.Gateway.OIDC.Audience,
-				RolesClaim:  nsConfig.Gateway.OIDC.RolesClaim,
-				AdminRole:   nsConfig.Gateway.OIDC.AdminRole,
-				UserRole:    nsConfig.Gateway.OIDC.UserRole,
-				ScopesClaim: nsConfig.Gateway.OIDC.ScopesClaim,
-			},
-			Route: helm.RouteConfig{
-				Host: nsConfig.Gateway.Route.Host,
-			},
-			CredentialDriver: convertCredentialDriver(nsConfig.Gateway.CredentialDriver, nsConfig.Name),
-			WorkspaceMode:    nsConfig.Gateway.WorkspaceMode,
-		},
-		Namespace:                   nsConfig.Name,
-		HasCertManager:              opts.HasCertManager,
-		IsOpenShift:                 opts.IsOpenShift,
-		GatewayAPIGatewayName:       getGatewayAPIGatewayName(),
-		GatewayAPIGatewayNamespace:  getGatewayAPIGatewayNamespace(),
-		IngressBaseDomain:           opts.IngressBaseDomain,
-		HasTrustedCA:                hasTrustedCA,
-		AdditionalCAConfigMapName:   additionalCA,
-		HasVaultCA:                  hasVaultCA,
-		Resources:                   opts.GatewayResources,
-		SandboxRuntimeClass:         opts.SandboxRuntimeClass,
-		AllowedPodLabels:            opts.AllowedPodLabels,
-		OperatorWorkspace:           opts.OperatorWorkspace,
-		OperatorNamespaceLabelKey:   opts.OperatorNamespaceLabelKey,
-		OperatorSandboxRuntimeClass: opts.OperatorSandboxRuntimeClass,
-		PolicyInterceptor:           opts.PolicyInterceptor,
-		AppListener:                 opts.AppListener,
-
-		MutationAdmissionLimitPerCaller: opts.MutationAdmissionLimitPerCaller,
-	}
-
-	values, err := valuesBuilder.Build()
+	values, err := newValuesBuilder(nsConfig, opts, hasTrustedCA, hasVaultCA, additionalCA).Build()
 	if err != nil {
 		return fmt.Errorf("build helm values: %w", err)
 	}
@@ -209,4 +167,59 @@ func getEnv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// newValuesBuilder maps a gateway's namespace configuration and the
+// control-plane reconcile options to the Helm values builder. It is the only
+// place deployment-wide settings (for example GATEWAY_WORKSPACE_STORAGE_CLASS,
+// OSG-CORE-22) reach the chart values, so a setting dropped here would be
+// silently ignored on every gateway.
+func newValuesBuilder(
+	nsConfig NamespaceConfig,
+	opts ReconcileOpts,
+	hasTrustedCA bool,
+	hasVaultCA bool,
+	additionalCA string,
+) *helm.ValuesBuilder {
+	return &helm.ValuesBuilder{
+		Gateway: helm.GatewayConfig{
+			Image:               nsConfig.Gateway.Image,
+			SupervisorImage:     nsConfig.Gateway.SupervisorImage,
+			SandboxRuntimeImage: nsConfig.Gateway.SandboxRuntimeImage,
+			ServerDnsNames:      nsConfig.Gateway.ServerDnsNames,
+			OIDC: helm.OIDCConfig{
+				Issuer:      nsConfig.Gateway.OIDC.Issuer,
+				Audience:    nsConfig.Gateway.OIDC.Audience,
+				RolesClaim:  nsConfig.Gateway.OIDC.RolesClaim,
+				AdminRole:   nsConfig.Gateway.OIDC.AdminRole,
+				UserRole:    nsConfig.Gateway.OIDC.UserRole,
+				ScopesClaim: nsConfig.Gateway.OIDC.ScopesClaim,
+			},
+			Route: helm.RouteConfig{
+				Host: nsConfig.Gateway.Route.Host,
+			},
+			CredentialDriver: convertCredentialDriver(nsConfig.Gateway.CredentialDriver, nsConfig.Name),
+			WorkspaceMode:    nsConfig.Gateway.WorkspaceMode,
+		},
+		Namespace:                   nsConfig.Name,
+		HasCertManager:              opts.HasCertManager,
+		IsOpenShift:                 opts.IsOpenShift,
+		GatewayAPIGatewayName:       getGatewayAPIGatewayName(),
+		GatewayAPIGatewayNamespace:  getGatewayAPIGatewayNamespace(),
+		IngressBaseDomain:           opts.IngressBaseDomain,
+		HasTrustedCA:                hasTrustedCA,
+		AdditionalCAConfigMapName:   additionalCA,
+		HasVaultCA:                  hasVaultCA,
+		Resources:                   opts.GatewayResources,
+		SandboxRuntimeClass:         opts.SandboxRuntimeClass,
+		WorkspaceStorageClass:       opts.WorkspaceStorageClass,
+		AllowedPodLabels:            opts.AllowedPodLabels,
+		OperatorWorkspace:           opts.OperatorWorkspace,
+		OperatorNamespaceLabelKey:   opts.OperatorNamespaceLabelKey,
+		OperatorSandboxRuntimeClass: opts.OperatorSandboxRuntimeClass,
+		PolicyInterceptor:           opts.PolicyInterceptor,
+		AppListener:                 opts.AppListener,
+
+		MutationAdmissionLimitPerCaller: opts.MutationAdmissionLimitPerCaller,
+	}
 }

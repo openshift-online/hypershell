@@ -75,6 +75,13 @@ spec:
           #     GATEWAY_API_BASE_DOMAIN; enabling without it fails the gateway
           #     reconcile closed. Off by default. See
           #     docs/runbooks/gateway-app-listener.md.
+          #   GATEWAY_WORKSPACE_STORAGE_CLASS  the StorageClass of every new
+          #     sandbox workspace PVC, for every gateway on this control plane
+          #     (OSG-CORE-22), e.g. a WaitForFirstConsumer class so a sandbox
+          #     pod is scheduled before its volume binds. Must be a DNS-1123
+          #     subdomain or the controller fails to start. Reaches a gateway at
+          #     its next Helm upgrade; existing workspace PVCs keep their class.
+          #     Unset uses the cluster default StorageClass.
           env:
             - name: HYPERSHELL_GRPC_SERVER_ADDR
               value: "hypershell-api-server:9000"

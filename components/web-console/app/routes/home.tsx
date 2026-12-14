@@ -13,7 +13,7 @@ export const meta = createPageMeta(
 export default function HomeRoute() {
   if (isDashboardHost(globalThis.location.hostname)) {
     return (
-      <RequireDashboardAdmin>
+      <RequireDashboardAdmin dashboard="operational">
         <OperationalDashboardPage />
       </RequireDashboardAdmin>
     );

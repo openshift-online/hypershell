@@ -50,6 +50,26 @@ skills/
 
 ## Reconciliation State
 
+### OSG-CORE-22 -- Sandbox workspace StorageClass (done, issue #1412, PR #1413)
+
+Scoped reconciliation of `specs/platform/openshell-gateway.spec.md` OSG-CORE-22
+(and its rows in the control-plane settings and Helm values tables). The optional
+`GATEWAY_WORKSPACE_STORAGE_CLASS` setting follows the `GATEWAY_SANDBOX_RUNTIME_CLASS`
+pattern: cluster-wide, omitted from chart values when unset, fail-fast validation.
+
+| ID | Requirement | Status | Evidence |
+|----|-------------|--------|----------|
+| OSG-CORE-22 (setting) | Optional DNS-1123 subdomain; invalid value fails startup naming the setting | Present | control-plane `internal/config/config.go` (`ParseWorkspaceStorageClass`, `WorkspaceStorageClass`); test `internal/config/config_test.go` `TestLoadWorkspaceStorageClass` (OSG-CORE-22.03) |
+| OSG-CORE-22 (values) | `server.workspaceStorageClass` set only when configured, every workspace mode; `server.dataStorageClass` never set | Present | `internal/helm/values.go`, `internal/gateway/helm_deploy.go` (`newValuesBuilder`), `internal/reconciler/reconciler.go` (`SetWorkspaceStorageClass`), `cmd/hypershell-controller/main.go`; tests `internal/helm/values_test.go` `TestBuild_WorkspaceStorageClass`, `TestBuild_WorkspaceStorageClassRendersInChart`, `internal/gateway/helm_deploy_test.go` `TestNewValuesBuilder_WorkspaceStorageClass` (OSG-CORE-22.01/.02, chart render skipped without helm) |
+| OSG-CORE-22.04 | New claims get the new class after the next Helm upgrade; existing claims keep theirs | Present (by construction) | Kubernetes PVC `storageClassName` is immutable; the driver reads `workspace_storage_class` only for new claims. Claim-level behavior has no automated e2e. |
+
+No web-console change. The hyp0 gitops rollout
+(`GATEWAY_WORKSPACE_STORAGE_CLASS=ibmc-vpc-block-metro-10iops-tier`) is a
+maintainer step in `hypershell-gitops`.
+
+**Last analyzed**: 2026-12-14 (scoped reconciliation of branch
+implementer/spec-1412-workspace-storage-class).
+
 ### HYPERSHELL-573 -- Console user docs, runbooks, and browser hsctl terminal (implemented, issue #1182, PR #1186)
 
 Scoped reconciliation of `web-console/user-documentation.spec.md` (WEB-UDOC-01..13),
@@ -998,6 +1018,7 @@ Local-dev lifecycle (`make openshift-up` / `down` / component swaps) is implemen
 | G16 | Separation from Agent Config | Present | - | - | - |
 | G17 | SSH Payload Delivery | Retired | OSG-CORE-17 retired; agent configuration is out of scope (OSG-CORE-16) | - | - |
 | G18 | Per-Tenant Gateway API Resource | Missing | Code creates GRPCRoute only; no per-tenant K8s Gateway | - | W8 |
+| G22 | Sandbox Workspace StorageClass (OSG-CORE-22) | Present | - | `internal/config/config.go`, `internal/helm/values.go` | - |
 
 ### openshell-gateway-database.spec.md
 
@@ -2259,6 +2280,7 @@ label-selected pod informer.
 
 | Date | Commit | Action | Coverage | Notes |
 |------|--------|--------|----------|-------|
+| 2026-12-11 | `implementer/spec-1351-unify-route-access-gates` (PR #1364) | #1351: unify route access gates, approve `permission-gate` | WEB-AUTH-05 Missing -> Present; WEB-OPS-04, WEB-COST-02, WEB-USE-03, REL-DASH-04, ADO-DASH-01, OBS-GMD-07, WEB-PADM-01, WEB-PSA-01, FR-002a/FR-002b, PLAT-INV-06 Present (refined) | Scoped `--spec` reconciliation. New shared gate `app/features/shell/permission-gate.tsx` (Checking, Access check failed, Signed out, No role, Allowed; fails closed) and `session-permission-gate.tsx` (session-role rules, Log in returns to the current path and query). The 15 gated routes use it: the dashboard gate no longer fails open on a session error, the platform service account gate gained the Access check failed state, and provisioning and inventory mount their metrics query only once allowed while keeping the redirect to `/dashboard`. Story `Production/Shell/Permission gate`; `permission-gate` is approved. Spec-review resolved gap: PLAT-INV-06 and PLAT-INV-06.02 now state the dashboard-operator rule. |
 | 2026-12-11 | `implementer/spec-1369-ext-search-deny-by-default` (PR #1370) | #1369: ext search and orderBy deny by default | STD-API-04 and SDLC-CONF-13.09 Missing -> Present | Scoped `--spec` reconciliation of `standards/platform/api-conventions.spec.md` and `standards/sdlc/kind-conformance.spec.md`. Each ext plugin declares its searchable fields with `extsearch.RegisterKind` next to its presenter; the shared `extsearch` list service refuses every other identifier in `search` and `orderBy` (field names case-insensitive, lower-case own-table qualifier only) with `unknown search field(s)` / `unknown orderBy field(s)` before the query. An ext model with no registration fails closed (`rbac.IsExtKind`). Hidden today: `deleted_at` on every ext Kind, `agent_runtimes.status_message`, stored `platform_gateway_policies.status`. `test/extconformance` proves each declared field against the presenter with no database; `test/authz/ext_search_fields_test.go` covers the HTTP scenarios. Client inventory unchanged: hsctl `name = '<name>'`, console `orderBy=name asc`, TUI default sort `name`. |
 | 2026-12-08 | `implementer/spec-1253-psa-gateway-access-created-by` (PR #1282) | #1253: platform service accounts in gateway access and "Created by"; Gateway service accounts naming | GTW-ACC-03.09 Missing -> Present; WEB-ACC-02..06, 09..13 and WEB-GLIS-02, 09, 12, 16, 20, 28 Partial/Missing -> Present | Scoped `--spec` reconciliation of `web-console/gateway-access-management.spec.md`, `web-console/gateway-list-detail.spec.md`, and `platform/gateway-access-management.spec.md`. API: `can_view_service_account` is computed in the list query (`CASE` over platform admin, account owner, or the account itself) and on grant and change-role responses; OpenAPI, the openapi-generator output (hand-mirrored: no Java in the agent sandbox, so the parity check is CI), Go/TS SDKs, and the TUI descriptor regenerated. Console: Grant access dialog with the Person / Platform service account choice, account finder and client ID lookup, server-side subject type filter, account rows and remove wording, "Created by" marker, Gateway service accounts rename, and the Remove access confirm now uses PatternFly `variant="danger"` (`isDanger` on a primary button rendered as plain primary; WEB-GLIS-20.04). Not in production before this change and still out of scope: access table sorting and the Need automation access card (WEB-GLIS-16), and the provisioning alert on the Gateway service accounts tab (WEB-GLIS-17). |
 | 2026-12-08 | `implementer/spec-1252-platform-service-accounts-console` (PR #1273) | #1252: web console Platform service accounts area | WEB-PSA-01 to WEB-PSA-24 Missing -> Present | Scoped `--spec` reconciliation of `web-console/platform-service-accounts.spec.md`. New host feature (`app/features/platform-service-accounts/`), application port and probe catalog (`app/application/platform-service-accounts/`), API adapter over the shared JSON transport (status-aware for `200`/`202`/`201`/`204` outcomes and the `409 service_account_sole_gateway_owner` body), routes `/platform-service-accounts` and `/platform-service-accounts/:accountId`, primary navigation entry gated on `gateway:creator` or `platform:admin` (open in no-auth development mode), and the optional BFF setting `COST_CENTER_LOOKUP_URL` exposed as `cost_center_lookup_url` (WEB-DPLY-02; unset by default). `packages/gateway-management-ui` now exports `ResourceTable`, `ResourceRefreshButton`, `AlertModalHeader`, `useDebouncedValue`, `SecretValueField`, and a `GatewayStatus` appearance override; `disabled` maps to the inactive treatment. Spec-review resolved gaps added as WEB-PSA-01.04, WEB-PSA-14.03, WEB-PSA-15.05, and WEB-PSA-20.04. |

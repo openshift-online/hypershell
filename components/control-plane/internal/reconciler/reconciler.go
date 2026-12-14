@@ -119,6 +119,10 @@ type GatewayReconciler struct {
 	// mutation admission cap rendered into every gateway (OSG-CORE-20); zero
 	// keeps OpenShell's default.
 	mutationAdmissionLimitPerCaller uint32
+	// workspaceStorageClass is the StorageClass of every new sandbox workspace
+	// claim (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22); empty uses the
+	// cluster default StorageClass.
+	workspaceStorageClass string
 	// policyInterceptor, when set, renders the policy interceptor sidecar into
 	// every gateway's Helm values (OSG-CORE-19).
 	policyInterceptor PolicyInterceptorProvider
@@ -850,6 +854,7 @@ func (r *GatewayReconciler) Handle(ctx context.Context, event watcher.Event[*pb.
 		IngressBaseDomain:           r.ingressBaseDomain,
 		GatewayResources:            r.gatewayResources,
 		SandboxRuntimeClass:         r.sandboxRuntimeClass,
+		WorkspaceStorageClass:       r.workspaceStorageClass,
 		AllowedPodLabels:            r.allowedPodLabels,
 		OperatorWorkspace:           r.operatorWorkspace,
 		OperatorNamespaceLabelKey:   r.operatorNamespaceLabelKey,
@@ -1714,4 +1719,12 @@ func lastProvisioningPassFailed(gw *pb.Gateway) bool {
 // OpenShell's default.
 func (r *GatewayReconciler) SetMutationAdmissionLimitPerCaller(limit uint32) {
 	r.mutationAdmissionLimitPerCaller = limit
+}
+
+// SetWorkspaceStorageClass sets the StorageClass rendered as
+// server.workspaceStorageClass into every gateway's Helm values, in every
+// workspace mode (GATEWAY_WORKSPACE_STORAGE_CLASS, OSG-CORE-22). Empty omits the
+// key, so new sandbox workspace claims use the cluster default StorageClass.
+func (r *GatewayReconciler) SetWorkspaceStorageClass(class string) {
+	r.workspaceStorageClass = class
 }

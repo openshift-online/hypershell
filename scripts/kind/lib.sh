@@ -396,8 +396,9 @@ ${existing}"
 # Kind CoreDNS is a single busy replica and is restarted mid-kind-up to add
 # *.hypershell.localhost hosts. The Go resolver then times out on
 # postgres.external-cloud-db.svc.cluster.local (CI: "dial tcp: lookup ...:
-# i/o timeout") even with ndots:2, while the same name still matches the
-# verify-full certificate SAN. hostAliases keeps that SAN and skips kube-dns.
+# i/o timeout"), while the same name still matches the verify-full
+# certificate SAN. (Until OSG-DBS-01.03 the Kind controller patch dropped the
+# base ndots:2, so these lookups also went through the node search domains.) hostAliases keeps that SAN and skips kube-dns.
 # kubectl set image (CI swap) preserves hostAliases; a later kustomize apply
 # of the Deployment would wipe them, so callers must run this after the last
 # apply of that Deployment.

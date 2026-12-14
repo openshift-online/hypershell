@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openshift-online/hypershell/components/api-server/plugins/defaultWorkspaceBootstrap"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -32,6 +33,17 @@ type ServiceAccountDao interface {
 	ListDrift(context.Context, time.Time, int) ([]OpenShellGatewayServiceAccount, error)
 	SoftDelete(context.Context, *OpenShellGatewayServiceAccount) error
 	CreateAudit(context.Context, *AuditEvent) error
+	defaultWorkspaceDao
+}
+
+// defaultWorkspaceDao stores the asynchronous default-workspace membership of
+// openshell-user service accounts (GTW-BOOT-04). See default_workspace.go.
+type defaultWorkspaceDao interface {
+	enqueueDefaultWorkspace(ctx context.Context, accountID, gatewayID, correlationID string) error
+	defaultWorkspaceStates(ctx context.Context, accountIDs []string) (map[string]defaultWorkspaceBootstrap.MembershipState, error)
+	claimDefaultWorkspaces(ctx context.Context, limit int, lease time.Duration, token string) ([]defaultWorkspaceClaim, error)
+	finishDefaultWorkspace(ctx context.Context, id, token string, outcome defaultWorkspaceOutcome) error
+	dropDefaultWorkspace(ctx context.Context, id, token string) error
 }
 
 type sqlServiceAccountDao struct{ sessionFactory *db.SessionFactory }
@@ -212,6 +224,14 @@ func (d *sqlServiceAccountDao) ListDrift(ctx context.Context, now time.Time, lim
 
 func (d *sqlServiceAccountDao) SoftDelete(ctx context.Context, account *OpenShellGatewayServiceAccount) error {
 	if err := d.session(ctx).Delete(account).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return err
+	}
+	// The default-workspace membership of a deleted account is no longer
+	// tracked; HyperShell does not remove the OpenShell member (GTW-BOOT-05).
+	if err := d.session(ctx).Exec(
+		`DELETE FROM service_account_default_workspace_memberships WHERE service_account_id = ?`, account.ID,
+	).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return err
 	}

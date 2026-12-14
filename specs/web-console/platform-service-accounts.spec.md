@@ -4,7 +4,7 @@
 
 **Date:** 2026-12-08
 **Status:** Draft
-**Applies to:** `components/web-console` (host routes, primary navigation, the platform service accounts feature, API adapter, composition root, BFF runtime configuration), `packages/gateway-management-ui` (shared resource table, status, command, and secret components that this area reuses through the package's public exports)
+**Applies to:** `components/web-console` (host routes, primary navigation, the platform service accounts feature, API adapter, composition root, BFF runtime configuration), `packages/gateway-management-ui` (shared resource table, status, command, secret, and dialog typeahead components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
 **Related:** `platform/platform-service-accounts.spec.md` (PLAT-PSA) -- the PlatformServiceAccount API, owners, gateways, delete refusal, and cost center rules this surface consumes; `platform/openshell-gateway-service-accounts.spec.md` -- gateway-scoped service accounts, the comparison point for this area; `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation, WEB-GLIS-21 tab loading); `web-console/gateway-access-management.spec.md` (WEB-ACC directory picker and self-change confirmation precedents); `web-console/architecture.spec.md` (WEB-UIEX-05 one-time credential handling, WEB-DATA-02 validated search parameters, WEB-DPLY-02 runtime configuration); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/interaction.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** interactive mockup (design intent, not a contract). The story names below are the state vocabulary for this area.
@@ -75,9 +75,17 @@ The work item author approved these departures from the issue text and the patte
 
 The primary navigation SHALL show a Platform service accounts entry to a signed-in user whose session realm roles include `gateway:creator` or `platform:admin`. The entry SHALL appear in the primary navigation list directly after the gateway destinations and before Dashboard (WEB-GLIS-01). It SHALL link to `/platform-service-accounts` and SHALL be marked current on every route under `/platform-service-accounts`.
 
-For a user with neither role, the entry SHALL be hidden, and a direct navigation to any route under `/platform-service-accounts` SHALL render the full-page access-denied state of the permission gate pattern (`patterns/permission-gate.md`) in place of account data. The access-denied state SHALL explain who can use platform service accounts, SHALL point to a platform admin for help, SHALL point to gateway service accounts for automation on one gateway, and SHALL offer a link to the gateway list. While the session is loading, the route SHALL show the permission gate's loading state.
+For a user with neither role, the entry SHALL be hidden. Every route under `/platform-service-accounts` SHALL use the shared route permission gate (`web-console/architecture.spec.md` WEB-AUTH-05, `patterns/permission-gate.md`) in place of account data, with these values:
 
-In no-auth development mode the console has no session roles and needs no sign-in, so the entry SHALL appear and the routes SHALL render, as the dashboard access gate does (`features/dashboard/require-dashboard-admin.tsx`, `features/docs/use-docs-session.ts`). The API server decides what the caller may do.
+- **Access rule:** a signed-in user whose session realm roles include `gateway:creator` or `platform:admin`.
+- **Area:** platform service accounts.
+- **Signed-out explanation:** platform service accounts are available to gateway creators and platform administrators.
+- **No-role explanation:** the user doesn't have access to platform service accounts; they are available to gateway creators and platform administrators; ask a platform administrator for access; for automation on one gateway, use that gateway's service accounts.
+- **Next action:** a link to the gateway list.
+
+While the session is loading, the route SHALL show the gate's Checking state. When the session request fails, the route SHALL show the gate's Access check failed state and SHALL NOT render account data.
+
+In no-auth development mode the console has no session roles and needs no sign-in, so the entry SHALL appear and the routes SHALL render, as the dashboard routes do (WEB-AUTH-05, `features/docs/use-docs-session.ts`). The API server decides what the caller may do.
 
 Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL remain the enforcement point (PLAT-PSA-06), and the console SHALL treat a `403` as a denied operation (WEB-PSA-22).
 
@@ -99,7 +107,7 @@ Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL r
 - GIVEN a signed-in user whose session roles include neither `gateway:creator` nor `platform:admin`
 - WHEN the console renders the primary navigation
 - THEN the Platform service accounts entry SHALL NOT appear
-- AND a direct navigation to `/platform-service-accounts` SHALL render the access-denied state with a link to the gateway list
+- AND a direct navigation to `/platform-service-accounts` SHALL render the gate's No role state with a link to the gateway list
 - AND the console SHALL NOT request the account list
 
 #### Scenario: WEB-PSA-01.04 -- No-auth development mode
@@ -108,6 +116,13 @@ Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL r
 - WHEN the console renders the primary navigation
 - THEN the Platform service accounts entry SHALL appear
 - AND `/platform-service-accounts` SHALL render the collection page
+
+#### Scenario: WEB-PSA-01.05 -- Session request fails
+
+- GIVEN a user opens `/platform-service-accounts`
+- WHEN the session request fails
+- THEN the gate SHALL show the Access check failed state with a Try again action
+- AND the console SHALL NOT render the collection page or request the account list
 
 ---
 
@@ -276,7 +291,7 @@ The collection page SHALL present these states (`foundations/state-coverage.md`,
 | Empty | The list is empty and no search or filter is active | A small empty state that explains when to create a platform service account (automation such as CI that provisions gateways or works across gateways, and keeps working when people change teams), with the create action |
 | Filtered empty | The list is empty and a search or filter is active | A small empty state that says no accounts match, notes that the cost center matches the exact value, and offers to clear all filters; the toolbar stays visible |
 | Load error | The list request failed | An inline danger alert that says the accounts could not be loaded and that the accounts are not affected, with a retry action; the header stays visible |
-| Access denied | WEB-PSA-01 | The permission gate's access-denied state |
+| Access gate | WEB-PSA-01 | The shared route permission gate's Checking, Access check failed, Signed out, or No role state (WEB-AUTH-05) |
 
 Empty states SHALL use the small variant without an icon, to match the shared resource table. Retained rows SHALL stay visible while a later page, sort, or filter request is in flight.
 
@@ -732,7 +747,7 @@ The page SHALL present these states:
 | Not found | The account request returns `404` | A full-page empty state that says the account may have been deleted or the user may not be one of its owners, that only owners and platform admins can see a platform service account, and that offers a link back to the collection page |
 | Denied | The account request returns `403` | A full-page state with the denied-operation message (WEB-PSA-22) and a link back to the collection page; no retry, because a `403` is not retried |
 | Load error | The account request fails otherwise | An inline danger alert with a retry action |
-| Access denied | WEB-PSA-01 | The permission gate's access-denied state |
+| Access gate | WEB-PSA-01 | The shared route permission gate's Checking, Access check failed, Signed out, or No role state (WEB-AUTH-05) |
 
 These full-page states apply only while no account data is loaded. When a background refetch fails after the account has loaded (for example the refetch after a regenerate, or the 5-second poll of a transitional account), the page SHALL keep the loaded account, its tabs, and any open dialog, and SHALL show an inline warning alert above the tabs: the not found text for a `404`, the denied-operation message without a retry for a `403`, or a retry action for any other failure. An open one-time secret dialog SHALL NOT close because of a refetch failure (WEB-PSA-11).
 
@@ -855,7 +870,7 @@ The tab SHALL show loading, load error with retry, and refresh states like the o
 
 ### Requirement: WEB-PSA-19 -- Add and Remove Owners
 
-**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
+**Add owner** SHALL open a small modal titled with the account name. The modal SHALL have a required Person field: a PatternFly typeahead over the owner directory (`GET .../owners/directory?search=`, PLAT-PSA-21), modeled on the Add users picker (WEB-ACC-04). The typeahead SHALL debounce input by 250 milliseconds, cancel superseded requests, send the text as a literal, and show loading, no results, and error with retry states. It SHALL accept at most 128 characters, and the API adapter SHALL apply the same limit, so the directory request URL is shorter than 2 KiB (UIS-PERF-02 rule 1). It SHALL list candidates by name and username, including people who never signed in. The Person field is a dialog typeahead picker and SHALL meet `web-console/architecture.spec.md` WEB-UIEX-09, using the shared picker behavior of the gateway management UI package (WEB-PSA-23). Helper text SHALL say what owners can do, that owning gives no access to the gateways, and that service accounts cannot be owners. The submit action SHALL be disabled until a person is selected.
 
 On submit, the console SHALL send `POST .../owners` with `{"username": "<selected username>"}` (PLAT-PSA-22) and map the response:
 
@@ -1027,7 +1042,7 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
 - Status SHALL never be shown by color or icon alone.
 - Toasts SHALL use a live region and SHALL NOT take focus.
 - Form errors SHALL be associated with their fields, and the error summary SHALL link to the invalid fields.
-- A typeahead or menu inside a modal, such as the Person field of Add owner (WEB-PSA-19), SHALL keep its options reachable by assistive technologies and unclipped while the modal is open. An open modal hides the rest of the page from assistive technologies, so the options SHALL NOT render in that hidden content, and the modal's scrolling content SHALL NOT cut them off. `modalMenuAppendTo` from the gateway management UI package places such a menu next to the dialog, inside the modal.
+- A typeahead inside a modal, such as the Person field of Add owner (WEB-PSA-19), SHALL meet the dialog typeahead picker behavior of `web-console/architecture.spec.md` WEB-UIEX-09. Its options SHALL stay reachable by assistive technologies and SHALL NOT be cut off while the modal is open and changes. The user SHALL be able to move through the options with ArrowUp and ArrowDown, select one with Enter, and close the menu with Escape without closing the modal, and a screen reader SHALL announce the focused option. The area SHALL use the shared picker hook or component and `modalMenuAppendTo` that the gateway management UI package exports.
 
 At narrow widths, the tables SHALL use the responsive table treatment with each row's action menu kept available, and commands and copyable values SHALL remain usable without page-level horizontal overflow (`foundations/responsive-behavior.md`).
 
@@ -1050,6 +1065,17 @@ At narrow widths, the tables SHALL use the responsive table treatment with each 
 - WHEN the user searches the Person field for `da` and the directory returns `Dana Diaz`
 - THEN `Dana Diaz` SHALL be exposed to assistive technologies as an option
 - AND a screen reader SHALL be able to reach and select it
+
+#### Scenario: WEB-PSA-23.04 -- Add an owner with the keyboard only
+
+- GIVEN the Add owner modal of `fleet-bot` is open and focus is in the Person field
+- WHEN the user types `da`, the directory returns `Dana Diaz`, and the user presses ArrowDown
+- THEN `Dana Diaz` SHALL be the focused option and SHALL be announced with the username
+- WHEN the user presses Enter
+- THEN `Dana Diaz` SHALL be selected, the menu SHALL close, and the submit action SHALL be enabled
+- AND the modal SHALL stay open, with no `POST .../owners` request sent
+- WHEN the user opens the menu again and presses Escape
+- THEN the menu SHALL close and the modal SHALL stay open with `Dana Diaz` selected
 
 ---
 
@@ -1155,7 +1181,8 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 - the secret dialog, including reveal, copy success and failure, regenerated text, and the absence of the secret from the query cache, URL, and probes;
 - edit, regenerate, disable and enable with `200` and `202`, and the three delete outcomes with the `409 service_account_sole_gateway_owner` backstop;
 - repository-managed accounts (WEB-PSA-25): action availability, the Federated credentials section with and without credentials, the Subject presentation including `ref_protected` and an unknown key, the repository alert with and without `repository_url`, the repository-managed Disable modal, Enable toast, disabled and provisioning alerts, and Owners tab description, a REST-created account without change, the absence of any control that sends `federated_credentials`, and the `409 service_account_federation_only` and `409 service_account_managed_by_repository` responses;
-- the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways; and
+- the detail page states and status alerts, the Details tab during provisioning, the Owners tab with the last owner, the owner maximum, add, and self-removal, and the Gateways tab with a hidden count, sole ownership, and no gateways;
+- the Person field of Add owner as WEB-UIEX-09 requires: options that stay exposed to assistive technologies after the modal renders again with the menu open, ArrowUp and ArrowDown with `aria-activedescendant`, selection with Enter, skipped status options, Escape that closes the menu before the modal, Tab that closes the menu without a selection change, and Enter that never submits the modal; and
 - probe emission: one started and one terminal fact per operation, including denied and conflicted.
 
 The host API adapter SHALL have contract tests for every endpoint and error code in this specification. The BFF SHALL have configuration tests for `COST_CENTER_LOOKUP_URL` (unset, valid, and invalid values).

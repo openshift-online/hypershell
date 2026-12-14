@@ -124,6 +124,8 @@ The control plane's gRPC watch streams (`WatchGateways`, `WatchManagedClusters`,
 
 Health and OpenAPI HTTP paths SHALL also bypass JWT: `/healthcheck`, `/metrics`, `/api/hypershell/v1/openapi`, `/openapi`.
 
+The framework compares `--auth-bypass-paths` entries by prefix. The CI token broker SHALL therefore NOT be listed there; its exact-match exemption is defined in `security/rbac-enforcement.spec.md` (SEC-RBAC-11).
+
 ---
 
 ## Web Console BFF OIDC

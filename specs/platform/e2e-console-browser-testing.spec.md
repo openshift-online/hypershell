@@ -23,7 +23,14 @@ not implement browser interactions or assertions.
   `E2E_*` variables and the helpers the console files share.
 - `components/web-console/e2e-live/directory-picker.ts` picks a person in a
   directory picker, searching again when the directory briefly returns no one;
-  `e2e/directory-picker.spec.ts` tests it.
+  `e2e/directory-picker.spec.ts` tests it. The helper passes only after it
+  selects the one option for that person; it has no other way to pass. When
+  that option does not appear within its bounded wait, the failure message
+  SHALL say what the picker showed on the last search: the people it listed,
+  its loading or no-results state, its error alert, or the locator error (for
+  example, more than one option for the person). A search that showed the
+  person but could not select the option SHALL fail with that cause rather
+  than be counted as a search that showed no one.
 - Playwright and Chromium use the versions already pinned by the web-console
   workspace. There is no second browser CLI. Container mode (below) uses the
   Playwright image whose tag matches that pinned version, so its Chromium is
@@ -105,9 +112,12 @@ The suite must:
     current secret stops working, and that the new-secret dialog shows the same
     client ID and says the previous secret stopped working (WEB-PSA-13.01,
     WEB-PSA-13.02, WEB-PSA-11.04). Later steps use the new secret.
-15. On the **Owners** tab, add the second realm user as an owner, verify the
-    toast and the owner row, then remove that owner and verify the row is gone
-    (WEB-PSA-18, WEB-PSA-19).
+15. Wait until the account's owner directory search returns the second realm
+    user (`E2E_DIRECTORY_TIMEOUT`). Then, on the **Owners** tab, find that user
+    in the **Add owner** picker and add the user as an owner, verify the toast
+    and the owner row, then remove that owner and verify the row is gone
+    (WEB-PSA-18, WEB-PSA-19, PLAT-PSA-21). The user SHALL be chosen in the
+    picker; the test SHALL NOT add the owner through the API.
 16. On the gateway's **User access** tab, open **Grant access**, choose
     **Platform service account**, paste the account's client ID, verify the
     finder reports the account as found, and grant the `user` role. Verify the
@@ -284,4 +294,6 @@ except in container mode.
 The root `test:e2e:all` script establishes Kind with Jaeger first and then runs
 the mocked Chromium, live console, and live tracing suites sequentially.
 CI runs the short console suite concurrently with the non-browser OpenShell e2e
-suite, then runs live distributed-trace verification.
+suite, then runs live distributed-trace verification. Kind integration tests
+that change the platform's Keycloak realm do not run while the console suite
+runs (`e2e-testing.spec.md`, E2E-CORE-25.20).
