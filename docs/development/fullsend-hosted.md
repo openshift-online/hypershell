@@ -23,12 +23,15 @@ that person's local dispatcher, and the hosted workflow ignores them.
 | Trigger | What happens |
 |---------|--------------|
 | A label is added to an eligible issue | `fullsend dispatch` routes the event; matched agents run |
-| A PR update, `Checks`/`Tests` completion, or push to `main` | `refresh-code-state.py` converges code-stage labels (conflicts, CI failures). Agents run only from the resulting label events. |
+| A PR update, `Checks`/`Tests` completion, or push to `main` | `refresh-code-state.py` converges code-stage labels (conflicts, CI failures). The same run then starts the agents that the item's current labels require. |
 | Every 30 minutes | A sweep re-routes every eligible item, retrying crashed or lost runs |
 | Manual run (`workflow_dispatch`) | One item (optionally forcing one agent), or a sweep when `issue_number` is blank |
 
 Runs for one item are serialized: an active run always finishes, and later
-events queue behind it. After a failed attempt, the sweep waits 30 minutes,
+events queue behind it. GitHub keeps only the newest pending run, so every run
+starts the agents that the item's current labels require, whichever event
+started it. An attempt claim on the item stops a second run from starting an
+agent that is already in progress. After a failed attempt, the sweep waits 30 minutes,
 then 60, then 120, and so on before retrying. After three consecutive failures
 of the same agent without a phase change, the item is labeled
 `agent/blocked` with links to the failed runs. Remove the label after fixing
