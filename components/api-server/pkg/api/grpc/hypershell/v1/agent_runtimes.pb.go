@@ -70,8 +70,14 @@ type AgentRuntime struct {
 	WorkspaceMemberships []*WorkspaceMembership `protobuf:"bytes,19,rep,name=workspace_memberships,json=workspaceMemberships,proto3" json:"workspace_memberships,omitempty"`
 	// inference_route is the workspace's single InferenceRoute (0..1).
 	InferenceRoute *InferenceRoute `protobuf:"bytes,20,opt,name=inference_route,json=inferenceRoute,proto3,oneof" json:"inference_route,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,21,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AgentRuntime) Reset() {
@@ -242,6 +248,13 @@ func (x *AgentRuntime) GetInferenceRoute() *InferenceRoute {
 		return x.InferenceRoute
 	}
 	return nil
+}
+
+func (x *AgentRuntime) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
+	}
+	return ""
 }
 
 type WatchAgentRuntimesRequest struct {
@@ -965,7 +978,7 @@ var File_hypershell_v1_agent_runtimes_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\n" +
-	"\"hypershell/v1/agent_runtimes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\x1a\"hypershell/v1/secret_sources.proto\x1a%hypershell/v1/provider_bindings.proto\x1a$hypershell/v1/inference_routes.proto\x1a)hypershell/v1/workspace_memberships.proto\"\x88\t\n" +
+	"\"hypershell/v1/agent_runtimes.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\x1a\"hypershell/v1/secret_sources.proto\x1a%hypershell/v1/provider_bindings.proto\x1a$hypershell/v1/inference_routes.proto\x1a)hypershell/v1/workspace_memberships.proto\"\xcf\t\n" +
 	"\fAgentRuntime\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -992,7 +1005,8 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\x11provider_bindings\x18\x12 \x03(\v2\x1e.hypershell.v1.ProviderBindingR\x10providerBindings\x12W\n" +
 	"\x15workspace_memberships\x18\x13 \x03(\v2\".hypershell.v1.WorkspaceMembershipR\x14workspaceMemberships\x12K\n" +
 	"\x0finference_route\x18\x14 \x01(\v2\x1d.hypershell.v1.InferenceRouteH\n" +
-	"R\x0einferenceRoute\x88\x01\x01B\x10\n" +
+	"R\x0einferenceRoute\x88\x01\x01\x12/\n" +
+	"\x11source_commit_sha\x18\x15 \x01(\tH\vR\x0fsourceCommitSha\x88\x01\x01B\x10\n" +
 	"\x0e_repository_idB\x0e\n" +
 	"\f_descriptionB\a\n" +
 	"\x05_cronB\x14\n" +
@@ -1003,7 +1017,8 @@ const file_hypershell_v1_agent_runtimes_proto_rawDesc = "" +
 	"\a_statusB\x11\n" +
 	"\x0f_status_messageB\x11\n" +
 	"\x0f_workspace_nameB\x12\n" +
-	"\x10_inference_route\"N\n" +
+	"\x10_inference_routeB\x14\n" +
+	"\x12_source_commit_sha\"N\n" +
 	"\x19WatchAgentRuntimesRequest\x12\"\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tH\x00R\tclusterId\x88\x01\x01B\r\n" +

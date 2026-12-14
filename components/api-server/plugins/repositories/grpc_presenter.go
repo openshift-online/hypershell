@@ -50,9 +50,21 @@ func repositoryToProto(r *Repository, v view) *pb.Repository {
 		out.EnforceWouldBlock = v.status.EnforceWouldBlock
 	}
 	if r.PullRequestNumber != nil && r.PullRequestUrl != nil && v.stateOf(r) != repoverify.StateVerified {
-		out.PullRequest = &pb.RepositoryPullRequest{Number: *r.PullRequestNumber, Url: *r.PullRequestUrl}
+		out.PullRequest = &pb.RepositoryPullRequest{
+			Number: *r.PullRequestNumber,
+			Url:    *r.PullRequestUrl,
+			Title:  derefString(r.PullRequestTitle),
+			Author: derefString(r.PullRequestAuthor),
+		}
 	}
 	return out
+}
+
+func derefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 func timestampOrNil(t *time.Time) *timestamppb.Timestamp {

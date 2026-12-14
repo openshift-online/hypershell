@@ -239,7 +239,7 @@ func newPSAHarness(t *testing.T, docs ...string) *psaHarness {
 func (h *psaHarness) pass() {
 	h.t.Helper()
 	writes := len(h.repos.statusWrites)
-	if err := h.r.reconcileRepository(context.Background(), h.repo, false); err != nil {
+	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{}); err != nil {
 		h.t.Fatalf("reconcile error = %v", err)
 	}
 	if len(h.repos.statusWrites) > writes {
@@ -292,7 +292,7 @@ func TestPSAImport_DeclaresOwnCIIdentity(t *testing.T) {
 	// skips the read, and a forced full read finds nothing to change.
 	writes := h.writer.writes()
 	h.pass()
-	if err := h.r.reconcileRepository(context.Background(), h.repo, true); err != nil {
+	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{force: true}); err != nil {
 		t.Fatalf("forced reconcile error = %v", err)
 	}
 	if h.writer.writes() != writes || len(h.repos.statusWrites) != 0 {
@@ -346,7 +346,7 @@ func TestPSAImport_DisabledAccountStaysDisabled(t *testing.T) {
 	h.pass()
 	// An owner disables the account; the import runs again, unchanged and changed.
 	h.writer.byName("fullsend-hosted").Status = psaStatusDisabled
-	if err := h.r.reconcileRepository(context.Background(), h.repo, true); err != nil {
+	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{force: true}); err != nil {
 		t.Fatalf("forced reconcile error = %v", err)
 	}
 	h.setDocs(psaManifest("fullsend-hosted", "jsell-rh, user-b"))
@@ -571,9 +571,12 @@ func TestPSAImport_DuplicateRepositoryDoesNotStopHolder(t *testing.T) {
 // Verifies: PLAT-DATA-44.10, PLAT-PSA-27, PLAT-DATT-01.05
 func TestPSAImport_RefusedRepositoryImportsAndPrunesNothing(t *testing.T) {
 	h := newPSAHarness(t, psaManifest("fullsend-hosted", "jsell-rh"))
+	// A Pending registration that is not the import holder: it is read, so
+	// each declared account is reported. A Superseded or Expired registration
+	// gets no forge read at all (CTRL-CORE-06, "Verification reads").
 	h.repo.ImportSource = "none"
 	h.repo.ImportAllowed = false
-	h.repo.VerificationState = "Superseded"
+	h.repo.VerificationState = "Pending"
 	h.writer.seed("r1", "old-bot", "ready")
 	oldTrust := ResourceRef{Kind: "CITrust", Name: "old-trust", ID: "ct-1"}
 	h.writer.owned["r1"] = map[ResourceRef]RenderedResource{oldTrust: {Kind: "CITrust", Name: "old-trust"}}
@@ -626,7 +629,7 @@ func TestPSAImport_EmptyOptionalFieldMakesNoUpdate(t *testing.T) {
 	if account := h.writer.byName("fullsend-hosted"); account == nil || account.Description != nil {
 		t.Fatalf("account = %+v, want it created with no description", account)
 	}
-	if err := h.r.reconcileRepository(context.Background(), h.repo, true); err != nil {
+	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{force: true}); err != nil {
 		t.Fatalf("forced reconcile error = %v", err)
 	}
 	if len(h.writer.updates) != 0 {
@@ -839,7 +842,7 @@ func TestPSAImport_StatusUnchangedWhenContentUnreadable(t *testing.T) {
 	before := h.repo.GetStatus()
 	h.fetcher.fsys = inMemFS(t, map[string]string{"/kustomization.yaml": "resources: [missing.yaml]\n"})
 	delete(h.writer.createErr, "ci-bot")
-	if err := h.r.reconcileRepository(context.Background(), h.repo, false); err == nil {
+	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{}); err == nil {
 		t.Fatal("reconcile of an unrenderable subtree returned no error")
 	}
 	if len(h.repos.statusWrites) != 1 || h.repo.GetStatus() != before {
@@ -852,7 +855,7 @@ func TestPSAImport_ListFailureLeavesStatus(t *testing.T) {
 	h := newPSAHarness(t, psaManifest("ci-bot", "user-a"))
 	h.repo.Status = strPtrTest("PlatformServiceAccount/ci-bot: name_taken: taken")
 	h.writer.listErr = status.Error(codes.Unavailable, "realm directory unavailable")
-	if err := h.r.reconcileRepository(context.Background(), h.repo, false); err == nil {
+	if err := h.r.reconcileRepository(context.Background(), h.repo, passOptions{}); err == nil {
 		t.Fatal("reconcile returned no error for a failed account list")
 	}
 	if len(h.repos.statusWrites) != 0 {

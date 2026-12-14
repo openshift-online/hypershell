@@ -404,6 +404,8 @@ func (s *importService) Create(ctx context.Context, decl importDeclaration) (*Pl
 	account := &PlatformServiceAccount{
 		Name: decl.Name, Description: decl.Description, CostCenter: decl.CostCenter,
 		Status: StatusProvisioning, RepositoryID: &repositoryID,
+		// PLAT-DATA-11 source commit, from the import metadata only.
+		SourceCommitSha: rbac.ImportSourceCommit(ctx, nil),
 	}
 	account.ID = api.NewID()
 	account.KeycloakClientID = "hs-psa-" + account.ID
@@ -537,8 +539,20 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 	if problem != nil {
 		return nil, problem
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit
+	// (nil for a legacy import). It is not a declared field, so it is kept out
+	// of declarationEqual and a change of it alone does not increment the
+	// generation (PLAT-PSA-29).
+	commit := rbac.ImportSourceCommit(ctx, account.SourceCommitSha)
 	if declarationEqual(current, decl, owners) {
-		return current, nil
+		if equalOptional(account.SourceCommitSha, commit) {
+			return current, nil
+		}
+		if err := s.data.setSourceCommit(ctx, account, commit); err != nil {
+			slog.ErrorContext(ctx, "imported account source commit could not be updated", "service_account_id", account.ID, "error", err)
+			return nil, importInternal()
+		}
+		return s.reload(ctx, account.ID)
 	}
 	ownerIDs, problem := s.ownerUserIDs(ctx, owners)
 	if problem != nil {
@@ -546,6 +560,7 @@ func (s *importService) Update(ctx context.Context, id string, decl importDeclar
 	}
 	account.Description = decl.Description
 	account.CostCenter = decl.CostCenter
+	account.SourceCommitSha = commit
 	if err := s.data.replaceDeclared(ctx, account, ownerIDs, decl.FederatedCredentials); err != nil {
 		slog.ErrorContext(ctx, "imported account could not be updated", "service_account_id", account.ID, "error", err)
 		return nil, importInternal()

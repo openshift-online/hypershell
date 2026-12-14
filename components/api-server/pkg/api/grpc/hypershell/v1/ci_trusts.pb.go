@@ -53,8 +53,14 @@ type CITrust struct {
 	RegisteredRepositoryId string   `protobuf:"bytes,17,opt,name=registered_repository_id,json=registeredRepositoryId,proto3" json:"registered_repository_id,omitempty"`
 	RepositoryRegistration string   `protobuf:"bytes,18,opt,name=repository_registration,json=repositoryRegistration,proto3" json:"repository_registration,omitempty"`
 	EnforceWouldBlock      []string `protobuf:"bytes,19,rep,name=enforce_would_block,json=enforceWouldBlock,proto3" json:"enforce_would_block,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,20,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CITrust) Reset() {
@@ -218,6 +224,13 @@ func (x *CITrust) GetEnforceWouldBlock() []string {
 		return x.EnforceWouldBlock
 	}
 	return nil
+}
+
+func (x *CITrust) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
+	}
+	return ""
 }
 
 type GetCITrustRequest struct {
@@ -947,7 +960,7 @@ var File_hypershell_v1_ci_trusts_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\n" +
-	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xec\b\n" +
+	"\x1dhypershell/v1/ci_trusts.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xb3\t\n" +
 	"\aCITrust\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12$\n" +
 	"\x0eci_provider_id\x18\x02 \x01(\tR\fciProviderId\x12\x1d\n" +
@@ -971,7 +984,8 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"R\x12subjectWorkflowRef\x88\x01\x01\x128\n" +
 	"\x18registered_repository_id\x18\x11 \x01(\tR\x16registeredRepositoryId\x127\n" +
 	"\x17repository_registration\x18\x12 \x01(\tR\x16repositoryRegistration\x12.\n" +
-	"\x13enforce_would_block\x18\x13 \x03(\tR\x11enforceWouldBlockB\x15\n" +
+	"\x13enforce_would_block\x18\x13 \x03(\tR\x11enforceWouldBlock\x12/\n" +
+	"\x11source_commit_sha\x18\x14 \x01(\tH\vR\x0fsourceCommitSha\x88\x01\x01B\x15\n" +
 	"\x13_subject_repositoryB\x17\n" +
 	"\x15_subject_project_pathB\x0e\n" +
 	"\f_subject_refB\x16\n" +
@@ -982,7 +996,8 @@ const file_hypershell_v1_ci_trusts_proto_rawDesc = "" +
 	"\x11_status_workspaceB\x17\n" +
 	"\x15_status_workflow_hintB\x10\n" +
 	"\x0e_repository_idB\x17\n" +
-	"\x15_subject_workflow_ref\"#\n" +
+	"\x15_subject_workflow_refB\x14\n" +
+	"\x12_source_commit_sha\"#\n" +
 	"\x11GetCITrustRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"G\n" +
 	"\x12GetCITrustResponse\x121\n" +

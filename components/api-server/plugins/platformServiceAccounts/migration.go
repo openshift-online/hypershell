@@ -111,3 +111,20 @@ func migrationIdentityLifecycle() *gormigrate.Migration {
 		},
 	}
 }
+
+// migrationAddSourceCommit adds the nullable source_commit_sha column (PLAT-DATA-11,
+// "Source commit"): the 40-hex commit from which the declarative .hypershell import
+// last created or changed the account. It is additive: existing rows have no source
+// commit. Raw ALTER TABLE is used instead of AutoMigrate, as for repository_id.
+func migrationAddSourceCommit() *gormigrate.Migration {
+	const accounts = "platform_service_accounts"
+	return &gormigrate.Migration{
+		ID: "2026121112000008",
+		Migrate: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE " + accounts + " ADD COLUMN IF NOT EXISTS source_commit_sha text").Error
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Exec("ALTER TABLE " + accounts + " DROP COLUMN IF EXISTS source_commit_sha").Error
+		},
+	}
+}

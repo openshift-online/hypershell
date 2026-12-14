@@ -14,6 +14,7 @@ Name | Type | Description | Notes
 **GatewayId** | **string** |  |
 **SandboxTemplateId** | Pointer to **string** |  | [optional]
 **RepositoryId** | Pointer to **string** | Optional reference to a Repository the runtime scans | [optional]
+**SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. | [optional] [readonly]
 **Selector** | Pointer to **[]string** | Labels selecting repository work items to scan (match-any); requires repository_id | [optional]
 **Description** | Pointer to **string** |  | [optional]
 **Cron** | Pointer to **string** | Cron expression for scheduling the agent coordinator | [optional]
@@ -282,6 +283,41 @@ SetRepositoryId sets RepositoryId field to given value.
 
 HasRepositoryId returns a boolean if a field has been set.
 
+### GetSourceCommitSha
+
+`func (o *AgentRuntime) GetSourceCommitSha() string`
+
+GetSourceCommitSha returns the SourceCommitSha field if non-nil, zero value otherwise.
+
+### GetSourceCommitShaOk
+
+`func (o *AgentRuntime) GetSourceCommitShaOk() (*string, bool)`
+
+GetSourceCommitShaOk returns a tuple with the SourceCommitSha field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourceCommitSha
+
+`func (o *AgentRuntime) SetSourceCommitSha(v string)`
+
+SetSourceCommitSha sets SourceCommitSha field to given value.
+
+### HasSourceCommitSha
+
+`func (o *AgentRuntime) HasSourceCommitSha() bool`
+
+HasSourceCommitSha returns a boolean if a field has been set.
+
+### SetSourceCommitShaNil
+
+`func (o *AgentRuntime) SetSourceCommitShaNil(b bool)`
+
+ SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+
+### UnsetSourceCommitSha
+`func (o *AgentRuntime) UnsetSourceCommitSha()`
+
+UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
 ### GetSelector
 
 `func (o *AgentRuntime) GetSelector() []string`

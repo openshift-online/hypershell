@@ -165,3 +165,28 @@ func (f *RegistrationFile) MatchEntry(instanceURL, forgeRepositoryID, challenge 
 	}
 	return nil, false
 }
+
+// HasEntryFor reports whether the file has an entry whose repository_id equals
+// forgeRepositoryID as a decimal value and whose challenge equals challenge,
+// compared in constant time. It does not check the instance or the owners: it
+// decides only which pull request is shown (PLAT-DATA-40, "Pull request
+// detection"), never a verification.
+func (f *RegistrationFile) HasEntryFor(forgeRepositoryID, challenge string) bool {
+	if f == nil || challenge == "" {
+		return false
+	}
+	recorded, err := strconv.ParseUint(forgeRepositoryID, 10, 64)
+	if err != nil {
+		return false
+	}
+	found := false
+	for i := range f.Entries {
+		e := &f.Entries[i]
+		idOK := e.RepositoryID == recorded
+		challengeOK := subtle.ConstantTimeCompare([]byte(e.Challenge), []byte(challenge)) == 1
+		if idOK && challengeOK {
+			found = true
+		}
+	}
+	return found
+}

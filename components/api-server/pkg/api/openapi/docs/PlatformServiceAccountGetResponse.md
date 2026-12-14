@@ -12,6 +12,7 @@ Name | Type | Description | Notes
 **UserId** | Pointer to **NullableString** | The HyperShell user that represents this account in role bindings and gateway ownership | [optional]
 **CreatedByUserId** | **NullableString** | The user who created the account over REST; null for an imported account | [readonly]
 **RepositoryId** | **NullableString** | The importing Repository of an imported account (PLAT-PSA-23); null for a REST-created account | [readonly]
+**SourceCommitSha** | Pointer to **NullableString** | The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \&quot;Source commit\&quot;). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. A change of it alone does not increment generation. | [optional] [readonly]
 **RepositoryUrl** | **NullableString** | The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists | [readonly]
 **FederatedCredentials** | [**[]PlatformServiceAccountFederatedCredential**](PlatformServiceAccountFederatedCredential.md) | The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account&#39;s .hypershell declaration can set them (PLAT-PSA-24). | [readonly]
 **ClientId** | **string** |  |
@@ -269,6 +270,41 @@ SetRepositoryId sets RepositoryId field to given value.
 `func (o *PlatformServiceAccountGetResponse) UnsetRepositoryId()`
 
 UnsetRepositoryId ensures that no value is present for RepositoryId, not even an explicit nil
+### GetSourceCommitSha
+
+`func (o *PlatformServiceAccountGetResponse) GetSourceCommitSha() string`
+
+GetSourceCommitSha returns the SourceCommitSha field if non-nil, zero value otherwise.
+
+### GetSourceCommitShaOk
+
+`func (o *PlatformServiceAccountGetResponse) GetSourceCommitShaOk() (*string, bool)`
+
+GetSourceCommitShaOk returns a tuple with the SourceCommitSha field if it's non-nil, zero value otherwise
+and a boolean to check if the value has been set.
+
+### SetSourceCommitSha
+
+`func (o *PlatformServiceAccountGetResponse) SetSourceCommitSha(v string)`
+
+SetSourceCommitSha sets SourceCommitSha field to given value.
+
+### HasSourceCommitSha
+
+`func (o *PlatformServiceAccountGetResponse) HasSourceCommitSha() bool`
+
+HasSourceCommitSha returns a boolean if a field has been set.
+
+### SetSourceCommitShaNil
+
+`func (o *PlatformServiceAccountGetResponse) SetSourceCommitShaNil(b bool)`
+
+ SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+
+### UnsetSourceCommitSha
+`func (o *PlatformServiceAccountGetResponse) UnsetSourceCommitSha()`
+
+UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
 ### GetRepositoryUrl
 
 `func (o *PlatformServiceAccountGetResponse) GetRepositoryUrl() string`

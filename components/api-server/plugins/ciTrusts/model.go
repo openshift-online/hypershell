@@ -35,7 +35,13 @@ type CITrust struct {
 	// created directly over REST or hsctl apply, and carries the owning
 	// Repository id for an imported trust so prune is scoped per-Repository. It is
 	// set server-side from trusted metadata, never from a client request body.
-	RepositoryID           *string `json:"repository_id" gorm:"column:repository_id;index"`
+	RepositoryID *string `json:"repository_id" gorm:"column:repository_id;index"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this resource (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// resource created directly through the REST API or hsctl apply.
+	SourceCommitSha        *string `json:"source_commit_sha" gorm:"column:source_commit_sha"`
 	StatusExchangeEndpoint *string `json:"status_exchange_endpoint"`
 	StatusWorkspace        *string `json:"status_workspace"`
 	StatusWorkflowHint     *string `json:"status_workflow_hint"`

@@ -316,7 +316,8 @@ func (d *sqlRepositoryDao) RequestVerification(ctx context.Context, id string, n
 var verificationColumns = []string{
 	"verification_state", "verification_reason", "owners", "forge_repository_id",
 	"forge_owner_id", "forge_full_name", "forge_default_branch", "verified_at",
-	"verified_commit_sha", "pull_request_number", "pull_request_url", "updated_at",
+	"verified_commit_sha", "pull_request_number", "pull_request_url", "pull_request_title",
+	"pull_request_author", "updated_at",
 }
 
 func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, apply ObservationApply) (ObservationResult, error) {
@@ -367,6 +368,7 @@ func (d *sqlRepositoryDao) ApplyObservation(ctx context.Context, id string, appl
 				if err := tx.Model(&Repository{}).Where("id = ?", o.ID).Updates(map[string]interface{}{
 					"verification_state": repoverify.StateSuperseded, "verification_reason": repoverify.ReasonSuperseded,
 					"pull_request_number": nil, "pull_request_url": nil,
+					"pull_request_title": nil, "pull_request_author": nil,
 				}).Error; err != nil {
 					return err
 				}
@@ -483,6 +485,7 @@ func (d *sqlRepositoryDao) expireOne(ctx context.Context, id string, emit func(c
 			Updates(map[string]interface{}{
 				"verification_state": repoverify.StateExpired, "verification_reason": repoverify.ReasonExpired,
 				"pull_request_number": nil, "pull_request_url": nil,
+				"pull_request_title": nil, "pull_request_author": nil,
 			})
 	}, emit)
 }

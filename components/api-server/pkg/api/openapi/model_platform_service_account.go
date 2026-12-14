@@ -33,6 +33,8 @@ type PlatformServiceAccount struct {
 	CreatedByUserId NullableString `json:"created_by_user_id"`
 	// The importing Repository of an imported account (PLAT-PSA-23); null for a REST-created account
 	RepositoryId NullableString `json:"repository_id"`
+	// The 40-hex commit from which the declarative .hypershell import last created or changed this resource (PLAT-DATA-11, \"Source commit\"). Null for a resource created directly through the REST API or hsctl apply. Set server-side from the import metadata only; read-only in the client contract. A change of it alone does not increment generation.
+	SourceCommitSha NullableString `json:"source_commit_sha,omitempty"`
 	// The url of the importing Repository, read at response time; null when repository_id is null or the Repository no longer exists
 	RepositoryUrl NullableString `json:"repository_url"`
 	// The federated credentials of an imported account, ordered by name; empty for a REST-created account. Only the account's .hypershell declaration can set them (PLAT-PSA-24).
@@ -332,6 +334,49 @@ func (o *PlatformServiceAccount) GetRepositoryIdOk() (*string, bool) {
 // SetRepositoryId sets field value
 func (o *PlatformServiceAccount) SetRepositoryId(v string) {
 	o.RepositoryId.Set(&v)
+}
+
+// GetSourceCommitSha returns the SourceCommitSha field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *PlatformServiceAccount) GetSourceCommitSha() string {
+	if o == nil || IsNil(o.SourceCommitSha.Get()) {
+		var ret string
+		return ret
+	}
+	return *o.SourceCommitSha.Get()
+}
+
+// GetSourceCommitShaOk returns a tuple with the SourceCommitSha field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *PlatformServiceAccount) GetSourceCommitShaOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.SourceCommitSha.Get(), o.SourceCommitSha.IsSet()
+}
+
+// HasSourceCommitSha returns a boolean if a field has been set.
+func (o *PlatformServiceAccount) HasSourceCommitSha() bool {
+	if o != nil && o.SourceCommitSha.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetSourceCommitSha gets a reference to the given NullableString and assigns it to the SourceCommitSha field.
+func (o *PlatformServiceAccount) SetSourceCommitSha(v string) {
+	o.SourceCommitSha.Set(&v)
+}
+
+// SetSourceCommitShaNil sets the value for SourceCommitSha to be an explicit nil
+func (o *PlatformServiceAccount) SetSourceCommitShaNil() {
+	o.SourceCommitSha.Set(nil)
+}
+
+// UnsetSourceCommitSha ensures that no value is present for SourceCommitSha, not even an explicit nil
+func (o *PlatformServiceAccount) UnsetSourceCommitSha() {
+	o.SourceCommitSha.Unset()
 }
 
 // GetRepositoryUrl returns the RepositoryUrl field value
@@ -689,6 +734,9 @@ func (o PlatformServiceAccount) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["created_by_user_id"] = o.CreatedByUserId.Get()
 	toSerialize["repository_id"] = o.RepositoryId.Get()
+	if o.SourceCommitSha.IsSet() {
+		toSerialize["source_commit_sha"] = o.SourceCommitSha.Get()
+	}
 	toSerialize["repository_url"] = o.RepositoryUrl.Get()
 	toSerialize["federated_credentials"] = o.FederatedCredentials
 	toSerialize["client_id"] = o.ClientId

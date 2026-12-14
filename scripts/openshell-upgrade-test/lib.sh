@@ -136,10 +136,21 @@ check() {
   log "${verdict}  [$1] $2 - $4"
 }
 
+kube_context() { kubectl config current-context 2>/dev/null; }
+
+# load_env: the stacks `build` recorded. Every phase after build stops when the
+# current kube context is not the one build ran with, so a context switch in
+# another terminal cannot send the Deployment swaps to a different cluster.
+# `report` and `doctor` read it with `load_env any`: they change nothing, and a
+# report must render anywhere.
 load_env() {
   [[ -f "${UPGRADE_TEST_DIR}/env" ]] || die "no build recorded; run: run.sh build --pr <number>"
   # shellcheck disable=SC1091
   source "${UPGRADE_TEST_DIR}/env"
+  [[ "${1:-}" == any ]] && return 0
+  if [[ -n "${KUBE_CONTEXT:-}" && "$(kube_context)" != "${KUBE_CONTEXT}" ]]; then
+    die "the kube context is '$(kube_context)' but build ran on '${KUBE_CONTEXT}'; switch back, or run build again for the new cluster"
+  fi
 }
 
 # token [issuer] [client id]: a bearer token for the test user.
@@ -275,21 +286,87 @@ allow_egress() {
     --binary /usr/bin/curl --wait 2>&1 | quiet | tail -1 >&2
 }
 
-# egress_code <sandbox> <host>: HTTP status of https://<host>/ from that
-# sandbox, or 000 when the connection is refused. Retries a few times, so a
-# slow first DNS lookup or policy load does not read as a refusal.
+# egress_try <sandbox> <host>: one curl to https://<host>/ from that sandbox.
+# Prints "<http code> <curl exit code>", for example "301 0" or "000 7", or
+# "none" when curl never ran (no such sandbox, gateway unreachable, no curl in
+# the image). The marker keeps CLI error text out of the result.
+egress_try() {
+  local out
+  out=$(osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "$1" -- \
+    curl -s -m 15 -o /dev/null -w 'curl=%{http_code}:%{exitcode}' "https://$2/" 2>/dev/null \
+    | grep -o 'curl=[0-9]*:[0-9]*' | tail -1)
+  if [[ -n "${out}" ]]; then out=${out#curl=}; echo "${out/:/ }"; else echo none; fi
+}
+
+# egress_code <sandbox> <host>: egress_try until the host answers. Retries a few
+# times, so a slow first DNS lookup or policy load does not read as a refusal.
 egress_code() {
-  local code="" _
+  local r="" _
   for _ in 1 2 3 4 5; do
-    code=$(osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "$1" -- \
-      curl -s -m 15 -o /dev/null -w '%{http_code}' "https://$2/" 2>/dev/null | quiet | tail -1 | tr -dc '0-9')
-    [[ "${code}" =~ ^[23] ]] && break
+    r=$(egress_try "$1" "$2")
+    reached "${r%% *}" && break
     sleep 3
   done
-  echo "${code:-000}"
+  echo "${r}"
 }
 
 reached() { [[ "$1" =~ ^[23][0-9][0-9]$ ]]; }   # any 2xx or 3xx answer
+
+# refused <egress_try result>: curl ran and could not reach the host. A result
+# of "none" is not a refusal: the probe itself failed.
+refused() { [[ "$1" =~ ^000\ [1-9][0-9]*$ ]]; }
+
+# sandbox_kernel <sandbox>: the kernel the sandbox runs on (its node's kernel).
+# Egress depends on it: OpenShell v0.1.10 broke egress below 6.4 only.
+sandbox_kernel() {
+  osh "${OSH_GW:-${GW_MAIN}}" sandbox exec -n "$1" -- uname -r 2>/dev/null | quiet | tail -1 | tr -cd '[:alnum:]._-'
+}
+
+# Sandbox service route fixture: an HTTP server in a sandbox, exposed through
+# the gateway (`openshell service expose`), reached from a pod in the gateway
+# namespace. It is the path whose bookkeeping OpenShell v0.1.12 rewrote
+# (route reports instead of serving leases).
+ROUTE_PORT=8000
+ROUTE_SERVICE=web
+
+# route_serve <sandbox>: start the server (if it does not answer yet) and expose it.
+route_serve() {
+  local sb=$1 gw=${OSH_GW:-${GW_MAIN}}
+  osh "${gw}" sandbox exec -n "${sb}" -- sh -c "mkdir -p /tmp/www && echo route-${sb} > /tmp/www/marker.txt; \
+    curl -s -m 3 -o /dev/null http://127.0.0.1:${ROUTE_PORT}/ \
+    || (cd /tmp/www && nohup python3 -m http.server ${ROUTE_PORT} >/dev/null 2>&1 &); sleep 1" >/dev/null 2>&1
+  osh "${gw}" service expose "${sb}" "${ROUTE_PORT}" "${ROUTE_SERVICE}" 2>&1 | quiet | tail -1 >&2
+}
+
+# route_probe <sandbox>: GET the sandbox's service through the gateway's HTTP
+# port, from a short-lived pod in the gateway namespace. Prints
+# "<code> <body>" for the service and, as a control, "control=<code>" for a
+# service that does not exist (the gateway answers 404 when it routes at all).
+route_probe() {
+  local sb=$1 gw=${OSH_GW:-${GW_MAIN}} ns host domain ip port pod
+  ns=$(gwfield "${gw}" .namespace)
+  host=$(osh "${gw}" service list 2>&1 | quiet | awk -v s="${sb}" -v n="${ROUTE_SERVICE}" '$1==s && $2==n {print $NF}' \
+    | sed -E 's#^https?://([^/:]+).*#\1#')
+  [[ -n "${host}" ]] || { echo "no route: the gateway lists no service ${ROUTE_SERVICE} on ${sb}"; return 0; }
+  domain=${host#*.}
+  ip=$(kubectl -n "${ns}" get svc openshell-gateway -o jsonpath='{.spec.clusterIP}')
+  port=$(kubectl -n "${ns}" get svc openshell-gateway -o jsonpath='{.spec.ports[?(@.name=="http")].port}')
+  [[ -n "${ip}" && -n "${port}" ]] || { echo "no route: service openshell-gateway has no http port"; return 0; }
+  pod="up-route-$(date +%s)-${RANDOM}"
+  jq -n --arg pod "${pod}" --arg ns "${ns}" --arg img "${ECHO_IMAGE}" --arg h "${host}" --arg d "${domain}" \
+    --arg ip "${ip}" --arg p "${port}" \
+    '{apiVersion:"v1",kind:"Pod",metadata:{name:$pod,namespace:$ns},spec:{restartPolicy:"Never",
+      securityContext:{runAsNonRoot:true,seccompProfile:{type:"RuntimeDefault"}},
+      containers:[{name:"curl",image:$img,command:["sh","-c",
+        ("c() { curl -sk -m 10 --resolve \"$1:" + $p + ":" + $ip + "\" -o /tmp/b -w \"%{http_code}\" \"https://$1:" + $p + "/marker.txt\"; }; "
+         + "t=$(c " + $h + "); echo \"$t $(head -c 60 /tmp/b 2>/dev/null)\"; "
+         + "echo \"control=$(c default--up-no-such-sandbox--none." + $d + ")\"")],
+        securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}}}]}}' \
+    | kubectl apply -f - >/dev/null || { echo "no route: cannot create a pod in ${ns}"; return 0; }
+  kubectl -n "${ns}" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/${pod}" --timeout=180s >/dev/null 2>&1
+  kubectl -n "${ns}" logs "${pod}" 2>&1
+  kubectl -n "${ns}" delete pod "${pod}" --wait=true >/dev/null 2>&1
+}
 
 # Drop the CLI's insecure-TLS warning and blank lines from its output.
 quiet() { grep -v 'TLS certificate verification' | grep -v '^$' || true; }
@@ -363,7 +440,7 @@ snapshot() {
   gateways_table > "${d}/gateways.tsv"
   for ns in $(env_namespaces all); do
     kubectl -n "${ns}" get pods -o json | jq -r '.items[]
-      | select(.metadata.name|startswith("up-psql-")|not)
+      | select(.metadata.name|test("^up-(psql|route)-")|not)
       | [.metadata.namespace,.metadata.name,.metadata.uid,
          ([.status.containerStatuses[]?.restartCount]|add|tostring),
          ([.spec.containers[].image]|join(","))] | @tsv'

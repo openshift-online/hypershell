@@ -17,11 +17,12 @@ func providerSpecToProto(ps *ProviderSpec) *pb.ProviderSpec {
 			Kind:      "ProviderSpec",
 			Href:      "/api/hypershell/ext/provider_specs/" + ps.ID,
 		},
-		Name:         ps.Name,
-		Category:     ps.Category,
-		Capability:   ps.Capability,
-		Profile:      ps.Profile,
-		RepositoryId: ps.RepositoryId,
-		Status:       ps.Status,
+		Name:            ps.Name,
+		Category:        ps.Category,
+		Capability:      ps.Capability,
+		Profile:         ps.Profile,
+		RepositoryId:    ps.RepositoryId,
+		SourceCommitSha: ps.SourceCommitSha,
+		Status:          ps.Status,
 	}
 }

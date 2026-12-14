@@ -1,8 +1,10 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -413,8 +415,8 @@ func Load() (*Config, error) {
 		GatewayInsecureTLS:             getEnvBool("HYPERSHELL_GATEWAY_INSECURE", true),
 		RepositoryImportEnabled:        getEnvBool("HYPERSHELL_REPOSITORY_IMPORT_ENABLED", false),
 		RepositoryImportInterval:       getEnvDuration("HYPERSHELL_REPOSITORY_IMPORT_INTERVAL", time.Hour),
-		GitHubAPIBase:                  getEnv("HYPERSHELL_GITHUB_API_BASE", ""),
-		GitHubTokenFile:                getEnv("HYPERSHELL_GITHUB_TOKEN_FILE", ""),
+		GitHubAPIBase:                  strings.TrimSpace(os.Getenv(GitHubAPIBaseSetting)),
+		GitHubTokenFile:                strings.TrimSpace(os.Getenv(GitHubTokenFileSetting)),
 	}
 
 	if cfg.GRPCServerAddr == "" {
@@ -523,7 +525,51 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	if err := validateGitHubAPIBase(cfg.GitHubAPIBase); err != nil {
+		return nil, err
+	}
+
 	return cfg, nil
+}
+
+// The forge settings of control-plane.spec.md CTRL-CORE-06 ("Forge settings").
+// Each one is optional, and an empty value counts as unset.
+const (
+	GitHubAPIBaseSetting   = "HYPERSHELL_GITHUB_API_BASE"
+	GitHubTokenFileSetting = "HYPERSHELL_GITHUB_TOKEN_FILE"
+	// DefaultGitHubAPIBase is the forge API base used when GitHubAPIBaseSetting
+	// is unset.
+	DefaultGitHubAPIBase = "https://api.github.com"
+)
+
+// validateGitHubAPIBase checks a set HYPERSHELL_GITHUB_API_BASE: it SHALL be an
+// absolute https or http URL, or the control plane stops at start with an error
+// that names the setting (CTRL-CORE-06.23). An empty value is unset and valid.
+func validateGitHubAPIBase(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("invalid %s %q: want an absolute https or http URL, for example %q",
+			GitHubAPIBaseSetting, raw, DefaultGitHubAPIBase)
+	}
+	return nil
+}
+
+// LogUnsetForgeSettings logs one line for each unset forge setting, naming the
+// setting and the behavior the control plane uses instead (CTRL-CORE-06,
+// "Forge settings"; CTRL-CORE-06.23).
+func (c *Config) LogUnsetForgeSettings(ctx context.Context) {
+	if c.GitHubAPIBase == "" {
+		slog.InfoContext(ctx, "Forge setting unset, reading the forge at the default API base",
+			"setting", GitHubAPIBaseSetting,
+			"default", DefaultGitHubAPIBase)
+	}
+	if c.GitHubTokenFile == "" {
+		slog.InfoContext(ctx, "Forge setting unset, reading the forge anonymously or with the secret_source_id credential of a Repository",
+			"setting", GitHubTokenFileSetting)
+	}
 }
 
 // loadPlatformServiceAccountIdentity reads and validates the settings of the

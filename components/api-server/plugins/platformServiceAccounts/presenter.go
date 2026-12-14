@@ -27,6 +27,9 @@ type itemResponse struct {
 	FederatedCredentials []federatedCredentialResponse `json:"federated_credentials"`
 	RepositoryID         *string                       `json:"repository_id"`
 	RepositoryURL        *string                       `json:"repository_url"`
+	// SourceCommitSha is the read-only import source commit (PLAT-DATA-11); null
+	// for a REST-created account.
+	SourceCommitSha *string `json:"source_commit_sha"`
 	// Conditions is always present: the observed state the control plane
 	// reports for an imported account, and empty for a REST-created account
 	// (PLAT-PSA-29).
@@ -128,7 +131,8 @@ func presentItem(account *PlatformServiceAccount) itemResponse {
 		CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt,
 		FederatedCredentials: presentFederatedCredentials(account.FederatedCredentials),
 		RepositoryID:         account.RepositoryID, RepositoryURL: account.RepositoryURL,
-		Conditions: presentConditions(account.Conditions),
+		SourceCommitSha: account.SourceCommitSha,
+		Conditions:      presentConditions(account.Conditions),
 	}
 }
 

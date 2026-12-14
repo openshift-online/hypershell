@@ -141,6 +141,7 @@ func init() {
 	db.RegisterMigration(migration())
 	db.RegisterMigration(migrationImportedAccounts())
 	db.RegisterMigration(migrationIdentityLifecycle())
+	db.RegisterMigration(migrationAddSourceCommit())
 }
 
 // importGRPCResources declares every method of the import write path

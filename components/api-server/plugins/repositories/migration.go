@@ -110,3 +110,30 @@ func verificationMigration() *gormigrate.Migration {
 		},
 	}
 }
+
+// pullRequestDisplayMigration adds the title and the author of the shown pull
+// request (PLAT-DATA-38, PLAT-DATA-40 "Pull request detection"). It is
+// additive: both are NULL until a report shows a pull request, and the
+// existing pull_request_number and pull_request_url columns are kept.
+func pullRequestDisplayMigration() *gormigrate.Migration {
+	columns := []string{"pull_request_title", "pull_request_author"}
+	return &gormigrate.Migration{
+		ID: "2026121112000001",
+		Migrate: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				if err := tx.Exec("ALTER TABLE repositories ADD COLUMN IF NOT EXISTS " + c + " text").Error; err != nil {
+					return fmt.Errorf("add repositories column %s: %w", c, err)
+				}
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			for _, c := range columns {
+				if err := tx.Exec("ALTER TABLE repositories DROP COLUMN IF EXISTS " + c).Error; err != nil {
+					return fmt.Errorf("drop repositories column %s: %w", c, err)
+				}
+			}
+			return nil
+		},
+	}
+}

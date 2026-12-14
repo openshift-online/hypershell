@@ -33,10 +33,16 @@ type ProviderSpec struct {
 	Profile    *string                `protobuf:"bytes,5,opt,name=profile,proto3,oneof" json:"profile,omitempty"`
 	// repository_id is the control-plane import ownership mark; read-only, set
 	// server-side, never by a client.
-	RepositoryId  *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
-	Status        *string `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepositoryId *string `protobuf:"bytes,6,opt,name=repository_id,json=repositoryId,proto3,oneof" json:"repository_id,omitempty"`
+	Status       *string `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,8,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ProviderSpec) Reset() {
@@ -114,6 +120,13 @@ func (x *ProviderSpec) GetRepositoryId() string {
 func (x *ProviderSpec) GetStatus() string {
 	if x != nil && x.Status != nil {
 		return *x.Status
+	}
+	return ""
+}
+
+func (x *ProviderSpec) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
 	}
 	return ""
 }
@@ -722,7 +735,7 @@ var File_hypershell_v1_provider_specs_proto protoreflect.FileDescriptor
 
 const file_hypershell_v1_provider_specs_proto_rawDesc = "" +
 	"\n" +
-	"\"hypershell/v1/provider_specs.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\xbd\x02\n" +
+	"\"hypershell/v1/provider_specs.proto\x12\rhypershell.v1\x1a\x1ahypershell/v1/common.proto\"\x84\x03\n" +
 	"\fProviderSpec\x12:\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1e.hypershell.v1.ObjectReferenceR\bmetadata\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -732,12 +745,14 @@ const file_hypershell_v1_provider_specs_proto_rawDesc = "" +
 	"capability\x88\x01\x01\x12\x1d\n" +
 	"\aprofile\x18\x05 \x01(\tH\x01R\aprofile\x88\x01\x01\x12(\n" +
 	"\rrepository_id\x18\x06 \x01(\tH\x02R\frepositoryId\x88\x01\x01\x12\x1b\n" +
-	"\x06status\x18\a \x01(\tH\x03R\x06status\x88\x01\x01B\r\n" +
+	"\x06status\x18\a \x01(\tH\x03R\x06status\x88\x01\x01\x12/\n" +
+	"\x11source_commit_sha\x18\b \x01(\tH\x04R\x0fsourceCommitSha\x88\x01\x01B\r\n" +
 	"\v_capabilityB\n" +
 	"\n" +
 	"\b_profileB\x10\n" +
 	"\x0e_repository_idB\t\n" +
-	"\a_status\"(\n" +
+	"\a_statusB\x14\n" +
+	"\x12_source_commit_sha\"(\n" +
 	"\x16GetProviderSpecRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"[\n" +
 	"\x17GetProviderSpecResponse\x12@\n" +

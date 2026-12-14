@@ -164,20 +164,31 @@ func (r repositoryImportResolver) RepositoryExists(ctx context.Context, reposito
 	return true, nil
 }
 
-// RepositoryImportAllowed reports the computed import_allowed of a Repository
-// (PLAT-DATA-38, PLAT-DATA-44). A Repository with no computed status (deleted)
-// is not allowed.
-func (r repositoryImportResolver) RepositoryImportAllowed(ctx context.Context, repositoryID string) (bool, error) {
+// RepositoryImport reports the computed import_source and the
+// verified_commit_sha of a Repository (PLAT-DATA-38, PLAT-DATA-44, PLAT-DATA-11
+// "Source commit"). import_source is computed as the Repository presenter
+// computes it (repositories.ImportSourceOf), so a Repository with no computed
+// status (deleted) has the import_source none.
+func (r repositoryImportResolver) RepositoryImport(ctx context.Context, repositoryID string) (pkgrbac.RepositoryImportState, error) {
 	svc := repositories.Service(r.envServices)
 	if svc == nil {
-		return false, fmt.Errorf("repository service is not available")
+		return pkgrbac.RepositoryImportState{}, fmt.Errorf("repository service is not available")
 	}
-	statuses, _, svcErr := svc.Statuses(ctx)
+	repository, svcErr := svc.Get(ctx, repositoryID)
 	if svcErr != nil {
-		return false, svcErr
+		if svcErr.Is404() {
+			return pkgrbac.RepositoryImportState{Source: pkgrbac.ImportSourceNone}, nil
+		}
+		return pkgrbac.RepositoryImportState{}, svcErr
 	}
-	st, ok := statuses[repositoryID]
-	return ok && st.ImportAllowed(), nil
+	statuses, vc, svcErr := svc.Statuses(ctx)
+	if svcErr != nil {
+		return pkgrbac.RepositoryImportState{}, svcErr
+	}
+	return pkgrbac.RepositoryImportState{
+		Source:            repositories.ImportSourceOf(repository, statuses, vc),
+		VerifiedCommitSHA: repository.VerifiedCommitSha,
+	}, nil
 }
 
 // dependencies resolves the authorizer's services from the environment. A

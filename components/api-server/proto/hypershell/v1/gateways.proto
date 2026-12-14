@@ -75,6 +75,12 @@ message Gateway {
   // gateway to run, "<bundle>[#<token>]" (PLAT-DATA-33). Set through REST PATCH
   // by platform:admin only; not writable through UpdateGateway.
   optional string target_bundle = 34;
+  // source_commit_sha is the 40-hex commit from which the declarative import last
+  // created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+  // commit"). Read-only: the API server sets it only from the
+  // x-hypershell-import-commit-sha metadata of an import write, never from a
+  // request body. Empty for a resource created through the REST API.
+  optional string source_commit_sha = 35;
 }
 
 message CreateGatewayRequest {

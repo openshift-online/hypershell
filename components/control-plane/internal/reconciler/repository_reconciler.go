@@ -152,7 +152,16 @@ type RepositoryReconciler struct {
 	// listPageSize bounds the Repository enumeration page.
 	listPageSize int32
 
-	// mu guards lastRevision, lastSeen, psaRelevant, forgeDefault, and repoLocks.
+	// forge reads the repository and its registration file for the verification
+	// pass and the `.hypershell` root at a verified commit, by forge repository ID;
+	// limits is the forge rate-limit backoff shared with the import reads
+	// (CTRL-CORE-06). A nil forge disables the verification pass.
+	forge  RepositoryForge
+	limits *ForgeRateLimits
+	now    func() time.Time
+
+	// mu guards lastRevision, lastSeen, psaRelevant, forgeDefault, repoLocks,
+	// postponed, and prSearch.
 	mu sync.Mutex
 	// lastRevision records the branch head revision last imported per Repository id,
 	// together with the content fields it was read with, so the conditional fetch can
@@ -162,7 +171,7 @@ type RepositoryReconciler struct {
 	// lastSeen records the content fields (contentKey) of each Repository as the
 	// reconciler last saw them, so an update event that changes only status does not
 	// force a full read (CTRL-CORE-06).
-	lastSeen map[string]string
+	lastSeen map[string]seenState
 	// psaRelevant records the Repositories that own or declare a
 	// PlatformServiceAccount; their forge default branch is read on every pass
 	// (PLAT-PSA-27). forgeDefault is the forge default branch read on the last pass.
@@ -172,6 +181,20 @@ type RepositoryReconciler struct {
 	// a concurrent watch event never race on list-then-write; distinct Repositories
 	// still reconcile concurrently.
 	repoLocks map[string]*sync.Mutex
+	// postponed holds at most one pass for each Repository that a core
+	// rate-limit backoff postponed (CTRL-CORE-06, "Forge rate limits").
+	postponed map[string]postponedPass
+	// prSearch caches the pull request search result of each Repository for 10
+	// minutes (CTRL-CORE-06, "Pull request search").
+	prSearch map[string]pullRequestSearchEntry
+}
+
+// seenState is what the reconciler last saw of a Repository: its content fields
+// (contentKey) and its verification_requested_at, so an update event can be
+// classified (CTRL-CORE-06, "Event-driven").
+type seenState struct {
+	key       string
+	requested string
 }
 
 // defaultDriftInterval is the periodic drift re-check cadence when the caller passes
@@ -194,10 +217,12 @@ func NewRepositoryReconciler(repos pb.RepositoryServiceClient, creds CredentialR
 		interval:     interval,
 		listPageSize: 100,
 		lastRevision: map[string]string{},
-		lastSeen:     map[string]string{},
+		lastSeen:     map[string]seenState{},
 		psaRelevant:  map[string]bool{},
 		forgeDefault: map[string]string{},
 		repoLocks:    map[string]*sync.Mutex{},
+		postponed:    map[string]postponedPass{},
+		prSearch:     map[string]pullRequestSearchEntry{},
 	}
 }
 
@@ -208,6 +233,9 @@ func NewRepositoryReconciler(repos pb.RepositoryServiceClient, creds CredentialR
 // handled by the watch stream through Handle, not this loop.
 func (r *RepositoryReconciler) Run(ctx context.Context) error {
 	slog.InfoContext(ctx, "Repository import reconciler started (event-driven via Repository watch)", "interval", r.interval)
+	// The passes that a core rate-limit backoff postponed run within seconds of
+	// its end, independent of the slow drift re-check below.
+	go r.runPostponedLoop(ctx)
 	r.reconcileOnce(ctx)
 	ticker := time.NewTicker(r.interval)
 	defer ticker.Stop()
@@ -221,16 +249,33 @@ func (r *RepositoryReconciler) Run(ctx context.Context) error {
 	}
 }
 
-// Handle imports a single Repository in response to a watch event, driving the
-// event-driven import. A create forces a full re-import (bypassing the conditional
-// revision check). An update forces one only when it changes a field that selects or
-// reaches the content (url, provider, secret_source_id, default_branch, import_path),
-// because such a change can select a different subtree even when the branch head
-// revision is unchanged. An update that changes only status - the import's own
-// status write (PLAT-PSA-27) - is handled as a periodic pass with the conditional
-// fetch (CTRL-CORE-06). With no record of the earlier fields, for example after a
-// restart, the update counts as a change. A delete drops the cached revision; pruning
-// a deleted Repository's resources is out of scope (the api-server blocks deleting a
+// runPostponedLoop runs the postponed passes once a core backoff ends, until ctx
+// is cancelled.
+func (r *RepositoryReconciler) runPostponedLoop(ctx context.Context) {
+	ticker := time.NewTicker(postponedPassPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			r.runPostponed(ctx)
+		}
+	}
+}
+
+// Handle reconciles a single Repository in response to a watch event
+// (CTRL-CORE-06, "Event-driven"). A create event, an update event that changes
+// verification_requested_at, and an update event with no record of the earlier
+// fields (for example after a restart) cause a verification pass without the
+// conditional fetch, followed by the import when the gate allows it; a
+// verification request also skips the cached pull request search. An update
+// that changes a content field (secret_source_id, or the import gate) forces a
+// full read with no verification read. Any other update, for example the
+// import's own status write or the API server's write of the verification
+// fields after a report, imports with the conditional fetch and makes no
+// verification read. A delete drops the per-Repository state; pruning a deleted
+// Repository's resources is out of scope (the api-server blocks deleting a
 // referenced Repository).
 func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*pb.Repository]) error {
 	repo := event.Resource
@@ -242,13 +287,40 @@ func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*
 		r.forget(repoID)
 		return nil
 	}
-	force := true
+	opts := passOptions{force: true, verify: true}
 	if event.Type == watcher.EventUpdated {
-		force = r.contentChanged(repoID, repo)
+		opts = r.classifyUpdate(repoID, repo)
 	}
 	// Return the error without logging it here: WatchRepositories logs a failed
 	// event-driven import once, so logging again would double-report it.
-	return r.reconcileRepository(ctx, repo, force)
+	return r.reconcileRepository(ctx, repo, opts)
+}
+
+// classifyUpdate selects the pass of an update event from what changed since
+// the reconciler last saw the Repository.
+func (r *RepositoryReconciler) classifyUpdate(repoID string, repo *pb.Repository) passOptions {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	prev, ok := r.lastSeen[repoID]
+	switch {
+	case !ok:
+		return passOptions{force: true, verify: true}
+	case prev.requested != requestedAt(repo):
+		return passOptions{force: true, verify: true, freshSearch: true}
+	case prev.key != contentKey(repo):
+		return passOptions{force: true}
+	}
+	return passOptions{}
+}
+
+// requestedAt is the verification_requested_at of repo as a comparable string,
+// "" when unset.
+func requestedAt(repo *pb.Repository) string {
+	ts := repo.GetVerificationRequestedAt()
+	if ts == nil {
+		return ""
+	}
+	return ts.AsTime().UTC().Format(time.RFC3339Nano)
 }
 
 // contentKey joins the Repository fields that select or reach the imported
@@ -257,7 +329,7 @@ func (r *RepositoryReconciler) Handle(ctx context.Context, event watcher.Event[*
 func contentKey(repo *pb.Repository) string {
 	return strings.Join([]string{
 		repo.GetUrl(), repo.GetProvider(), repo.GetSecretSourceId(),
-		repo.GetDefaultBranch(), repo.GetImportPath(),
+		repo.GetDefaultBranch(), repo.GetImportPath(), repo.GetImportSource(),
 		strconv.FormatBool(importRefused(repo)),
 	}, "\x00")
 }
@@ -285,15 +357,6 @@ func refusedImport(repo *pb.Repository, docs []RenderedResource) psaPassResult {
 	return res
 }
 
-// contentChanged reports whether repo's content fields differ from the ones the
-// reconciler last saw, or whether it has no record of them.
-func (r *RepositoryReconciler) contentChanged(repoID string, repo *pb.Repository) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	prev, ok := r.lastSeen[repoID]
-	return !ok || prev != contentKey(repo)
-}
-
 // reconcileOnce enumerates every registered Repository and reconciles each one. A
 // failure reconciling one Repository is logged and does not abort the others: the
 // loop is best-effort per Repository and retried on the next tick.
@@ -304,9 +367,10 @@ func (r *RepositoryReconciler) reconcileOnce(ctx context.Context) {
 		return
 	}
 	for _, repo := range repos {
-		// force=false: the periodic pass uses the conditional head-revision check and
-		// skips the heavy read when the subtree is unchanged.
-		if err := r.reconcileRepository(ctx, repo, false); err != nil {
+		// The periodic drift re-check makes a verification pass and uses the
+		// conditional fetch, which skips the heavy read when the subtree is
+		// unchanged (CTRL-CORE-06).
+		if err := r.reconcileRepository(ctx, repo, passOptions{verify: true}); err != nil {
 			slog.WarnContext(ctx, "Repository import: reconciling repository failed",
 				"name", repo.GetName(),
 				"repository_id", repo.GetMetadata().GetId(),
@@ -332,15 +396,19 @@ func (r *RepositoryReconciler) listRepositories(ctx context.Context) ([]*pb.Repo
 	return out, nil
 }
 
-// reconcileRepository performs the import for one Repository: resolve the
-// credential, (conditionally) read the subtree, render it, filter to the importable
-// Kinds, upsert each, then prune Repository-owned resources no longer present.
-// Errors from individual resources are collected so one bad declaration does not
-// hide the rest, and prune is scoped to this Repository only. When force is false
-// and the fetcher supports a head-revision probe, an unchanged subtree is skipped
-// before any heavy read. Reconciles of the same Repository are serialized so the
-// periodic pass and a concurrent watch event never race.
-func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb.Repository, force bool) error {
+// reconcileRepository performs one pass for one Repository: the verification
+// read and report (when opts.verify and verification applies), and the import of
+// the content that the import_source selects. Reconciles of the same Repository
+// are serialized so the periodic pass and a concurrent watch event never race.
+//
+// The order follows CTRL-CORE-06 ("Verification reads"): for the import_source
+// legacy the import goes first, so a verification read never delays or replaces
+// it; for verified_commit the import reads the `.hypershell` root at the commit
+// of the report of the same pass, and only when the response shows the
+// Repository Verified at that commit. A Superseded or Expired registration gets
+// no forge read and imports nothing. During a core rate-limit backoff the pass
+// is postponed, with no forge read and no report, and runs when it ends.
+func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb.Repository, opts passOptions) error {
 	repoID := repo.GetMetadata().GetId()
 	if repoID == "" {
 		return fmt.Errorf("repository %q has no id", repo.GetName())
@@ -348,46 +416,226 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 
 	unlock := r.lockRepository(repoID)
 	defer unlock()
-	key := contentKey(repo)
-	r.markSeen(repoID, key)
+	return r.reconcileLocked(ctx, repoID, repo, opts)
+}
+
+// reconcileLocked is one pass of reconcileRepository; the caller holds the
+// per-Repository lock.
+func (r *RepositoryReconciler) reconcileLocked(ctx context.Context, repoID string, repo *pb.Repository, opts passOptions) error {
+	r.markSeen(repoID, repo)
+
+	if closedRegistration(repo) {
+		return nil
+	}
+	if r.coreBlocked() {
+		r.postpone(repo, opts)
+		return nil
+	}
 
 	token, err := r.creds.Resolve(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("resolve credential: %w", err)
 	}
-	forge := newForgeDefaultLookup(r.fetcher, repo, token)
 
-	// Conditional upstream fetch: when the fetcher can report the branch head
-	// revision, skip the heavy tree+blob read if nothing changed since the last
-	// successful import. A forced reconcile (a content-field change) always reads in
-	// full because it can select a different subtree at the same revision. A probe
-	// failure is non-fatal: fall back to the full read. For a Repository that owns or
-	// declares a PlatformServiceAccount the forge default branch is read on every
-	// pass, and a change of it, or a failed read, forces the full read (PLAT-PSA-27).
-	var revision string
-	if cond, ok := r.fetcher.(ConditionalSubtreeFetcher); ok {
-		rev, revErr := cond.HeadRevision(ctx, repo, token)
-		if revErr != nil {
-			slog.WarnContext(ctx, "Repository import: head revision probe failed, reading in full",
-				"name", repo.GetName(),
-				"repository_id", repoID,
-				"error", revErr)
-		} else {
-			if !force && rev != "" && r.revisionUnchanged(repoID, rev, key) && !r.forgeDefaultMoved(ctx, repoID, forge) {
-				return nil
-			}
-			revision = rev
+	verify := opts.verify && r.verificationApplies(repo)
+	if !verify {
+		postponed, err := r.importContent(ctx, repo, token, opts.force, r.heldSource(repo))
+		if postponed {
+			r.postpone(repo, opts)
+			return nil
 		}
+		return err
 	}
 
-	fSys, root, err := r.fetcher.Fetch(ctx, repo, token)
+	if repo.GetImportSource() == importSourceLegacy {
+		// The legacy import first, with the Repository that the reconciler
+		// holds; it does not depend on the report (CTRL-CORE-06.20).
+		postponed, importErr := r.importContent(ctx, repo, token, opts.force, r.heldSource(repo))
+		if postponed {
+			r.postpone(repo, opts)
+			return nil
+		}
+		res, verifyErr := r.verify(ctx, repo, token, opts)
+		if res.postponed {
+			r.postpone(repo, passOptions{verify: true, freshSearch: opts.freshSearch})
+		}
+		if res.reported {
+			r.markReported(repoID, res.repo, repo)
+		}
+		return errors.Join(importErr, verifyErr)
+	}
+
+	res, err := r.verify(ctx, repo, token, opts)
 	if err != nil {
-		return fmt.Errorf("fetch import subtree: %w", err)
+		return err
+	}
+	if res.postponed {
+		r.postpone(repo, opts)
+		return nil
+	}
+	if !res.reported {
+		// No report: the forge could not be read or the API server refused the
+		// report. Nothing is imported at a new verified commit (CTRL-CORE-06.18).
+		return nil
+	}
+	cur := res.repo
+	r.markReported(repoID, cur, repo)
+	src := r.reportedSource(cur, res)
+	postponed, err := r.importContent(ctx, cur, token, opts.force, src)
+	if postponed {
+		// A core rate limit met the import read after the report: the import of
+		// this commit runs when the backoff ends, with no second report.
+		r.postpone(cur, passOptions{force: opts.force})
+		return nil
+	}
+	return err
+}
+
+// contentSource is the content that one import reads.
+type contentSource struct {
+	// atCommit reads the `.hypershell` root at commit by forge repository ID
+	// (the import_source verified_commit, CTRL-CORE-06 step 2); otherwise the
+	// import_path subtree at the head of default_branch is read (legacy).
+	atCommit    bool
+	forgeID     string
+	commit      string
+	forgeBranch string
+	// none reads nothing: a refused import with no content to evaluate.
+	none bool
+}
+
+// heldSource selects the content of a pass with no report of the same pass:
+// the verified_commit_sha for verified_commit, the legacy subtree for legacy
+// (and for an API server that predates verification). For a refused import it
+// selects the content that the PlatformServiceAccount reports are taken from
+// (PLAT-PSA-27, refusal 5), and never a commit that no report verified
+// (CTRL-CORE-06, step 2): the verified_commit_sha by forge repository ID when
+// there is one, else the legacy subtree unless the import_source is
+// verified_commit. A refused import writes nothing in any case. A refused
+// import of a Repository that the forge does not find by its ID, or reports as
+// not public, reads nothing: its content cannot be read anonymously, so the
+// pass keeps the PlatformServiceAccount reports of the last pass instead of
+// failing on each drift check (CTRL-CORE-06, step 2).
+func (r *RepositoryReconciler) heldSource(repo *pb.Repository) contentSource {
+	if importRefused(repo) && forgeUnreadable(repo) {
+		return contentSource{none: true}
+	}
+	verifiedAt := contentSource{atCommit: true, forgeID: repo.GetForgeRepositoryId(),
+		commit: repo.GetVerifiedCommitSha(), forgeBranch: repo.GetForgeDefaultBranch()}
+	hasVerified := r.forge != nil && verifiedAt.forgeID != "" && commitSHAPattern.MatchString(verifiedAt.commit)
+	switch {
+	case hasVerified && (importRefused(repo) || repo.GetImportSource() == importSourceVerifiedCommit):
+		return verifiedAt
+	case repo.GetImportSource() == importSourceVerifiedCommit:
+		return contentSource{none: true}
+	}
+	return contentSource{}
+}
+
+// forgeUnreadable reports whether the last report found that the forge does not
+// serve the repository anonymously: RepositoryNotFound or RepositoryNotPublic.
+func forgeUnreadable(repo *pb.Repository) bool {
+	switch repo.GetVerificationReason() {
+	case verificationReasonNotFound, verificationReasonNotPublic:
+		return true
+	}
+	return false
+}
+
+// reportedSource selects the content of a pass whose report the API server
+// accepted, from the Repository of its response: the reported commit when the
+// response shows the Repository Verified at it and allows the import, the
+// legacy subtree when the response says legacy, and otherwise what heldSource
+// selects for the response, so a refused import never reads the reported
+// commit that no report verified.
+func (r *RepositoryReconciler) reportedSource(cur *pb.Repository, res verificationResult) contentSource {
+	if cur.GetImportSource() == importSourceVerifiedCommit && !importRefused(cur) {
+		if res.forgeID != "" && commitSHAPattern.MatchString(res.commit) &&
+			cur.GetVerificationState() == verificationStateVerified && cur.GetVerifiedCommitSha() == res.commit {
+			return contentSource{atCommit: true, forgeID: res.forgeID, commit: res.commit, forgeBranch: res.forgeBranch}
+		}
+		return contentSource{none: true}
+	}
+	return r.heldSource(cur)
+}
+
+// importContent reads the content that src selects, renders it, filters to the
+// importable Kinds, upserts each, then prunes the Repository-owned resources no
+// longer present. Errors from individual resources are collected so one bad
+// declaration does not hide the rest, and prune is scoped to this Repository
+// only. When force is false the read is conditional: an unchanged commit (or
+// branch head) is skipped before any heavy read. A refused import creates,
+// changes, and prunes nothing. postponed is true when a core rate limit stopped
+// a read; the caller postpones the pass.
+func (r *RepositoryReconciler) importContent(ctx context.Context, repo *pb.Repository, token string, force bool, src contentSource) (postponed bool, err error) {
+	repoID := repo.GetMetadata().GetId()
+	if src.none {
+		return false, nil
+	}
+	key := contentKey(repo)
+
+	var (
+		forge    *forgeDefaultLookup
+		revision string
+		fSys     filesys.FileSystem
+		root     string
+	)
+	if src.atCommit {
+		// The `.hypershell` root of the forge default branch at one commit: the
+		// forge default branch is the one that the verification read returned,
+		// and the content is its root (PLAT-PSA-27, refusal 7 holds).
+		forge = &forgeDefaultLookup{done: true, branch: src.forgeBranch, rootOfForgeDefault: true}
+		revision = src.commit
+		if !force && r.revisionUnchanged(repoID, revision, key) {
+			return false, nil
+		}
+		fSys, root, err = r.readVerifiedCommit(ctx, src.forgeID, src.commit, token)
+	} else {
+		forge = newForgeDefaultLookup(r.fetcher, repo, token)
+		// Conditional upstream fetch: when the fetcher can report the branch head
+		// revision, skip the heavy tree+blob read if nothing changed since the last
+		// successful import. A forced reconcile always reads in full because it can
+		// select a different subtree at the same revision. A probe failure other than
+		// a core rate limit is non-fatal: fall back to the full read. For a
+		// Repository that owns or declares a PlatformServiceAccount the forge default
+		// branch is read on every pass, and a change of it, or a failed read, forces
+		// the full read (PLAT-PSA-27).
+		if cond, ok := r.fetcher.(ConditionalSubtreeFetcher); ok {
+			rev, revErr := cond.HeadRevision(ctx, repo, token)
+			switch {
+			case isCoreRateLimited(revErr):
+				return true, nil
+			case revErr != nil:
+				slog.WarnContext(ctx, "Repository import: head revision probe failed, reading in full",
+					"name", repo.GetName(),
+					"repository_id", repoID,
+					"error", revErr)
+			default:
+				if !force && rev != "" && r.revisionUnchanged(repoID, rev, key) && !r.forgeDefaultMoved(ctx, repoID, forge) {
+					return false, nil
+				}
+				revision = rev
+			}
+		}
+		// Read the subtree at the probed revision when the fetcher can, so the
+		// content and the commit recorded as its source are the same commit
+		// (PLAT-DATA-11, "Source commit").
+		if rf, ok := r.fetcher.(revisionFetcher); ok && commitSHAPattern.MatchString(revision) {
+			fSys, root, err = rf.FetchRevision(ctx, repo, token, revision)
+		} else {
+			fSys, root, err = r.fetcher.Fetch(ctx, repo, token)
+		}
+	}
+	if err != nil {
+		if isCoreRateLimited(err) {
+			return true, nil
+		}
+		return false, fmt.Errorf("fetch import subtree: %w", err)
 	}
 
 	rendered, err := renderImportables(fSys, root)
 	if err != nil {
-		return fmt.Errorf("render import subtree: %w", err)
+		return false, fmt.Errorf("render import subtree: %w", err)
 	}
 	desired, psaDocs := splitPSA(rendered)
 
@@ -398,7 +646,7 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 		// refusal 5): a Repository that may not import creates, changes, and
 		// prunes nothing, so a registration that is not the import holder never
 		// removes what it imported earlier (PLAT-DATA-44, "A change of import
-		// holder").
+		// holder"), and a removed proof prunes nothing (CTRL-CORE-06.15).
 		slog.InfoContext(ctx, "Repository import: refused, the Repository may not import",
 			"name", repo.GetName(),
 			"repository_id", repoID,
@@ -406,8 +654,14 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 			"import_source", repo.GetImportSource())
 		psa = refusedImport(repo, psaDocs)
 	} else {
-		errs = r.importExtResources(ctx, repoID, desired)
-		psa = r.importPlatformServiceAccounts(ctx, repo, psaDocs, forge)
+		// Every create and update carries the commit that the import read
+		// (PLAT-DATA-11, "Source commit"; SEC-RBAC-09).
+		wctx := ctx
+		if commitSHAPattern.MatchString(revision) {
+			wctx = withImportCommit(ctx, revision)
+		}
+		errs = r.importExtResources(wctx, repoID, desired)
+		psa = r.importPlatformServiceAccounts(wctx, repo, psaDocs, forge)
 	}
 	r.recordPSAState(repoID, psa)
 	errs = append(errs, psa.errs...)
@@ -430,7 +684,13 @@ func (r *RepositoryReconciler) reconcileRepository(ctx context.Context, repo *pb
 		r.recordRevision(repoID, revision, key)
 	}
 
-	return errors.Join(errs...)
+	return false, errors.Join(errs...)
+}
+
+// revisionFetcher is an OPTIONAL capability of a SubtreeFetcher: it reads the
+// import_path subtree at a given revision (a commit SHA).
+type revisionFetcher interface {
+	FetchRevision(ctx context.Context, repo *pb.Repository, token, ref string) (filesys.FileSystem, string, error)
 }
 
 // importExtResources upserts the rendered ext resources and prunes the
@@ -482,11 +742,33 @@ func (r *RepositoryReconciler) importExtResources(ctx context.Context, repoID st
 	return errs
 }
 
-// markSeen records the content fields of repoID as last seen.
-func (r *RepositoryReconciler) markSeen(repoID, key string) {
+// known reports whether a pass has seen repoID since it was last forgotten.
+// The caller holds the per-Repository lock, so a delete cannot run between the
+// check and the pass.
+func (r *RepositoryReconciler) known(repoID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.lastSeen[repoID] = key
+	_, ok := r.lastSeen[repoID]
+	return ok
+}
+
+// markSeen records the content fields and verification_requested_at of repo as
+// last seen.
+func (r *RepositoryReconciler) markSeen(repoID string, repo *pb.Repository) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lastSeen[repoID] = seenState{key: contentKey(repo), requested: requestedAt(repo)}
+}
+
+// markReported records the content fields of the report response, so the
+// update event of the report causes no second read, and keeps the
+// verification_requested_at of the Repository that the pass started with. A
+// verification request made while the pass ran is not served by it: its update
+// event still starts a pass with a fresh search (CTRL-CORE-06.27).
+func (r *RepositoryReconciler) markReported(repoID string, response, started *pb.Repository) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lastSeen[repoID] = seenState{key: contentKey(response), requested: requestedAt(started)}
 }
 
 // recordPSAState stores whether repoID owns or declares a PlatformServiceAccount
@@ -561,6 +843,8 @@ func (r *RepositoryReconciler) forget(repoID string) {
 	delete(r.psaRelevant, repoID)
 	delete(r.forgeDefault, repoID)
 	delete(r.repoLocks, repoID)
+	delete(r.postponed, repoID)
+	delete(r.prSearch, repoID)
 }
 
 // renderImportables renders the kustomize root and returns only the resources

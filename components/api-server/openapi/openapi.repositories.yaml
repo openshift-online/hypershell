@@ -364,13 +364,22 @@ components:
       type: object
       nullable: true
       readOnly: true
-      description: Open pull request that the last observation found for challenge_id; null when Verified
+      description: Open pull request that adds or changes the registration file with an entry for this registration (PLAT-DATA-40, "Pull request detection"). For display only; it never changes the state. Null when Verified.
       properties:
         number:
           type: integer
           format: int64
+        title:
+          type: string
+          readOnly: true
+          description: Title of the pull request as the forge reports it. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
+        author:
+          type: string
+          readOnly: true
+          description: Forge login of the pull request author. Untrusted plain text from the forge; clients show it as text, never as HTML, Markdown, or other markup.
         url:
           type: string
+          description: https://github.com/<forge_full_name>/pull/<number>, built by the API server. Clients take the link only from this field.
     RepositoryList:
       allOf:
         - $ref: 'openapi.yaml#/components/schemas/List'

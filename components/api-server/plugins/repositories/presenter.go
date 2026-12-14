@@ -123,10 +123,24 @@ func PresentRepository(r *Repository, v view, withChallenge bool) openapi.Reposi
 	out.VerifiedAt = *openapi.NewNullableTime(r.VerifiedAt)
 	out.VerificationRequestedAt = *openapi.NewNullableTime(r.VerificationRequestedAt)
 	if r.PullRequestNumber != nil && r.PullRequestUrl != nil && v.stateOf(r) != repoverify.StateVerified {
-		pr := openapi.RepositoryPullRequest{Number: openapi.PtrInt64(*r.PullRequestNumber), Url: openapi.PtrString(*r.PullRequestUrl)}
+		// title and author are untrusted plain text from the forge
+		// (PLAT-DATA-40, "Pull request detection").
+		pr := openapi.RepositoryPullRequest{
+			Number: openapi.PtrInt64(*r.PullRequestNumber),
+			Url:    openapi.PtrString(*r.PullRequestUrl),
+			Title:  openapi.PtrString(derefString(r.PullRequestTitle)),
+			Author: openapi.PtrString(derefString(r.PullRequestAuthor)),
+		}
 		out.PullRequest = *openapi.NewNullableRepositoryPullRequest(&pr)
 	} else {
 		out.PullRequest = *openapi.NewNullableRepositoryPullRequest(nil)
 	}
 	return out
+}
+
+// ImportSourceOf returns the import_source that the representation of r shows
+// (PLAT-DATA-44, "Import source"), from the computed statuses. The import gate
+// of SEC-RBAC-09 reads it, so the gate and the representation agree.
+func ImportSourceOf(r *Repository, statuses map[string]repoverify.Status, c repoverify.Context) string {
+	return viewOf(r, statuses, c).importSource()
 }

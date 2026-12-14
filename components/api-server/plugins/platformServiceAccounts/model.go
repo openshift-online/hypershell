@@ -37,7 +37,13 @@ type PlatformServiceAccount struct {
 	// set only by the import write path at create, never changes, and is the
 	// only record of the account's origin (PLAT-PSA-23). Nil for a
 	// REST-created account.
-	RepositoryID       *string    `json:"repository_id" gorm:"column:repository_id;index"`
+	RepositoryID *string `json:"repository_id" gorm:"column:repository_id;index"`
+	// SourceCommitSha is the 40-hex commit from which the declarative .hypershell
+	// import last created or changed this account (PLAT-DATA-11, "Source commit").
+	// It is read-only: set server-side only from the import metadata
+	// (x-hypershell-import-commit-sha), never from a client body, and nil for a
+	// REST-created account. A change of it alone does not increment Generation.
+	SourceCommitSha    *string    `json:"source_commit_sha" gorm:"column:source_commit_sha"`
 	KeycloakClientID   string     `json:"client_id" gorm:"not null;uniqueIndex"`
 	KeycloakClientUUID string     `json:"-" gorm:"column:keycloak_client_uuid"`
 	Subject            string     `json:"subject"`
