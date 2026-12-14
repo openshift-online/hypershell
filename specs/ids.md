@@ -51,7 +51,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `CLI-GWC` | `platform/hsctl-gateway-connection.spec.md` | 2 |
 | `CLI-PLC` | `platform/hsctl-placement.spec.md` | 5 |
 | `CLI-REL` | `platform/hsctl-release.spec.md` | 6 |
-| `CLI-RVER` | `platform/hsctl-repository-verification.spec.md` | 5 |
+| `CLI-RVER` | `platform/hsctl-repository-verification.spec.md` | 6 |
 | `CLI-TUI` | `platform/hsctl-terminal-ui.spec.md` | 4 |
 | `CLI-WASM` | `platform/hsctl-browser-build.spec.md` | 6 |
 
@@ -244,7 +244,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
-| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 11 |
+| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 13 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 14 |

@@ -2,8 +2,8 @@
 
 **ID prefix:** CLI-RVER
 
-**Related:** [`data-model.spec.md`](data-model.spec.md) (PLAT-DATA-38 verification
-states, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-42 `CITrust` and the
+**Related:** [`data-model.spec.md`](data-model.spec.md) (PLAT-DATA-10 `Repository`
+create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-42 `CITrust` and the
 verified `Repository`, PLAT-DATA-43 verification request, PLAT-DATA-44 verification
 mode, PLAT-DATA-45 registration guidance),
 [`hsctl-extension-commands.spec.md`](hsctl-extension-commands.spec.md) (the extension
@@ -18,11 +18,12 @@ same command tree),
 A `Repository` registration starts `Pending`. Only the repository itself can verify
 it: a maintainer commits `.hypershell/registration.yaml` with this instance, the
 recorded repository ID, and the challenge on the forge-reported default branch
-(PLAT-DATA-38, PLAT-DATA-39). This spec defines how `hsctl` guides a registration to
-`Verified`: it shows the registration guidance of PLAT-DATA-45 after `hsctl apply` and
-in `hsctl get repository`, it requests a verification with `hsctl verify repository`,
-and it explains a `CITrust` refusal for a repository that has no verified
-registration. The guidance content, the links, and the choice of guidance are defined
+(PLAT-DATA-38, PLAT-DATA-39). This spec defines how `hsctl` starts a registration and
+guides it to `Verified`: it creates a registration with `hsctl register repository`, it
+shows the registration guidance of PLAT-DATA-45 after `hsctl register repository` and
+`hsctl apply` and in `hsctl get repository`, it requests a verification with `hsctl
+verify repository`, and it explains a `CITrust` refusal for a repository that has no
+verified registration. The guidance content, the links, and the choice of guidance are defined
 once in PLAT-DATA-45. This spec defines where and how `hsctl` writes them.
 
 ## Requirements
@@ -210,7 +211,7 @@ report an error that:
 - says that a `CITrust` on this instance needs a `Verified` `Repository` registration
   of that repository;
 - gives the steps: `hsctl list repositories` shows the existing registrations and
-  their state; when none exists, `hsctl apply -f` with a `Repository` manifest
+  their state; when none exists, `hsctl register repository <url>` (CLI-RVER-06)
   registers the repository; a maintainer commits the file that `hsctl get repository
   <id>` shows (CLI-RVER-01); `hsctl verify repository <id>` requests the check
   (CLI-RVER-02); then the trust is created again.
@@ -245,7 +246,7 @@ longer be read or verified.
 - GIVEN an instance in the verification mode `enforce`, and no `Verified` `Repository` for `acme/app`
 - WHEN user-a runs `hsctl create ciTrust --repository acme/app` with a `github` `CIProvider`, and the API server returns `400` whose `reason` starts with `repository_not_registered:`
 - THEN the error SHALL name `acme/app` and `repository_not_registered`
-- AND it SHALL name `hsctl list repositories`, `hsctl apply -f`, `hsctl get repository <id>`, and `hsctl verify repository <id>` as the steps
+- AND it SHALL name `hsctl list repositories`, `hsctl register repository <url>`, `hsctl get repository <id>`, and `hsctl verify repository <id>` as the steps
 - AND the command SHALL exit with a non-zero status
 
 #### Scenario: CLI-RVER-03.02 -- Observe accepts the trust with an advisory
@@ -298,14 +299,98 @@ The CLI unit tests SHALL cover, against a fake API server:
 - standard output of `hsctl get repository` and of `hsctl apply -o json` as one JSON
   document;
 - each response row of CLI-RVER-02;
-- the `repository_not_registered` error and the `observe` advisory of CLI-RVER-03; and
-- the default columns of CLI-RVER-04.
+- the `repository_not_registered` error and the `observe` advisory of CLI-RVER-03;
+- the default columns of CLI-RVER-04; and
+- the argument check, the normalized URL and the default name, the request body, the
+  guidance on standard error, and each response row of CLI-RVER-06.
 
-The command tree tests SHALL show that `hsctl verify repository` exists in the native
-and the browser builds with no tree drift (`hsctl-browser-build.spec.md`, CLI-WASM-01).
+The command tree tests SHALL show that `hsctl verify repository` and `hsctl register
+repository` exist in the native and the browser builds with no tree drift
+(`hsctl-browser-build.spec.md`, CLI-WASM-01).
 
 #### Scenario: CLI-RVER-05.01 -- The CLI tests pass
 
 - GIVEN the CLI test suite
 - WHEN `cd components/cli && go test ./...` runs
 - THEN the tests of this specification SHALL pass, each with a `Verifies:` marker that names its CLI-RVER or PLAT-DATA-45 ID
+
+### Requirement: CLI-RVER-06 -- Register Command
+
+`hsctl` SHALL have the command `hsctl register repository <url>` (alias `hsctl register
+repositories <url>`), with the optional flag `--name`. It creates a `Repository`
+registration with one request, as the web console's register form does
+(`web-console/repository-registrations.spec.md`, WEB-REPO-12), so that a user does not
+need to write a `Repository` manifest. `register` is a hand-written top-level verb, as
+`verify` is; the generated parent command files SHALL NOT be edited for it
+(CLI-EXT-01). The browser build of `hsctl` SHALL have the same command
+(`hsctl-browser-build.spec.md`, CLI-WASM-01), and the web console's bounded terminal
+command paths SHALL include `register repository` (WEB-TERM-13).
+
+Before it sends a request, `hsctl` SHALL check that `<url>` is one of the accepted URL
+forms of PLAT-DATA-10 ("Accepted URL forms"). For any other value it SHALL exit with a
+non-zero status and a message that names the accepted forms, and SHALL send no request.
+It SHALL NOT refuse a host other than `github.com` itself, because the API server decides
+by the verification mode (PLAT-DATA-37, "Accepted host").
+
+The command SHALL send `POST /api/hypershell/ext/repositories` with:
+
+| Field | Value |
+| --- | --- |
+| `url` | `<url>`, normalized as PLAT-DATA-10 ("Normalized URL") defines |
+| `name` | The value of `--name`, trimmed; when `--name` is absent or empty after trimming, the repository path of the normalized `url`, without the leading `/` (for example `acme/app`) |
+| `provider` | `github` |
+
+The request SHALL NOT contain `secret_source_id`, `default_branch`, or `import_path`; a
+user who needs them uses `hsctl apply` with a `Repository` manifest.
+
+The command SHALL handle each response as follows. Each error message SHALL name the
+API error code when the response has one.
+
+| Response | Standard output | Standard error | Exit status |
+| --- | --- | --- | --- |
+| `201 Created` | The JSON object of the created `Repository` | The guidance of CLI-RVER-01 for the created `Repository`, as `hsctl get repository` writes it | `0` |
+| `400` `repository_not_public` | Nothing | That the repository is not public on GitHub, or cannot be read without signing in, and that only a public repository can be registered on this instance | Non-zero |
+| `400` `repository_url_not_canonical` | Nothing | That the repository has moved, and the command `hsctl register repository <canonical url>` with the URL that the `reason` names, when it names one | Non-zero |
+| `400` `repository_host_not_supported` | Nothing | That only repositories on `github.com` can be registered on this instance | Non-zero |
+| `409` `repository_url_conflict` | Nothing | That the repository already has a `Verified` registration, so it cannot be registered again, and that `hsctl list repositories` lists it | Non-zero |
+| `429` `repository_pending_limit` | Nothing | That the user already holds the most `Pending` registrations that are allowed (PLAT-DATA-38), and must delete one or verify it first | Non-zero |
+| `503` `forge_unavailable` | Nothing | That GitHub did not answer the check that the repository is public, and to try again later | Non-zero |
+| `403 Forbidden` | Nothing | A denied operation (`pkg/apierror`): gateway creators and platform admins register repositories | Non-zero |
+| Any other response | Nothing | The status and the API error `reason` | Non-zero |
+
+A `400`, `409`, `429`, or `503` whose API error code is not the one in its row is "Any
+other response". In the verification mode `observe`, the API server creates a
+registration for each request that it would refuse in `enforce` (PLAT-DATA-37.11); the
+command SHALL exit `0` for it, and its guidance shows the reason (CLI-RVER-01). A
+failure to write the guidance SHALL NOT change the exit status `0`, because the
+registration was created.
+
+#### Scenario: CLI-RVER-06.01 -- The registrant registers a repository and gets the guidance
+
+- GIVEN user-a with `gateway:creator`, and the API server returns `201 Created` with the `Pending` `Repository` R1 of PLAT-DATA-45.01
+- WHEN user-a runs `hsctl register repository git@github.com:acme/app.git`
+- THEN the request SHALL have `url` `https://github.com/acme/app`, `name` `acme/app`, and `provider` `github`
+- AND standard output SHALL be the JSON object of R1
+- AND standard error SHALL contain the file content and the new-file link of PLAT-DATA-45.01, and `hsctl verify repository <R1 id>`
+- AND the command SHALL exit `0`
+
+#### Scenario: CLI-RVER-06.02 -- A name and an invalid URL
+
+- GIVEN user-a with `gateway:creator`
+- WHEN user-a runs `hsctl register repository https://github.com/acme/app --name "App repo"`
+- THEN the request SHALL have `name` `App repo`
+- AND when user-a runs `hsctl register repository https://github.com/acme`, the command SHALL name the accepted URL forms, send no request, and exit with a non-zero status
+
+#### Scenario: CLI-RVER-06.03 -- A moved repository names the command with its current URL
+
+- GIVEN an instance in the verification mode `enforce`
+- WHEN user-a runs `hsctl register repository https://github.com/acme/old`, and the API server returns `400` whose `reason` is `repository_url_not_canonical: https://github.com/acme/old: register the canonical url https://github.com/acme/new`
+- THEN standard error SHALL name `repository_url_not_canonical` and contain `hsctl register repository https://github.com/acme/new`
+- AND standard output SHALL be empty, and the command SHALL exit with a non-zero status
+
+#### Scenario: CLI-RVER-06.04 -- A verified repository cannot be registered again
+
+- GIVEN a `Verified` `Repository` for `https://github.com/acme/tools`
+- WHEN user-a runs `hsctl register repository https://github.com/acme/tools`, and the API server returns `409` whose `reason` starts with `repository_url_conflict:`
+- THEN standard error SHALL say that the repository already has a verified registration, name `repository_url_conflict`, and name `hsctl list repositories`
+- AND the command SHALL exit with a non-zero status

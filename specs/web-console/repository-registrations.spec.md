@@ -2,14 +2,15 @@
 
 **ID prefix:** WEB-REPO
 
-**Date:** 2026-12-11
+**Date:** 2026-12-14
 **Status:** Draft
 **Applies to:** `components/web-console` (host routes, primary navigation, the repository registrations feature, API adapter, composition root, terminal command paths), `packages/gateway-management-ui` (shared resource table, status, and command components that this area reuses through the package's public exports)
 **Parent:** `web-console/architecture.spec.md` -- console stack, routing, BFF, and SDK boundary
-**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository`, PLAT-DATA-38 verification states, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-06 collection states precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
+**Related:** `platform/data-model.spec.md` (PLAT-DATA-10 `Repository` and its create, PLAT-DATA-37 create checks, PLAT-DATA-38 verification states and the pending limit, PLAT-DATA-39 registration file, PLAT-DATA-40 pull request, PLAT-DATA-41 access and challenge visibility, PLAT-DATA-43 verification request, PLAT-DATA-44 verification mode, PLAT-DATA-45 registration guidance); `platform/hsctl-repository-verification.spec.md` (CLI-RVER, the same guidance in `hsctl`, and `hsctl register repository`, CLI-RVER-06); `web-console/platform-service-accounts.spec.md` (WEB-PSA-01 navigation precedent, WEB-PSA-05 toolbar create action precedent, WEB-PSA-06 collection states precedent, WEB-PSA-09 create modal precedent); `web-console/platform-policy-admin.spec.md` (literal TSL search precedent); `web-console/gateway-list-detail.spec.md` (WEB-GLIS-01 primary navigation); `standards/ui/hexagonal-architecture.spec.md`, `standards/ui/domain-observability.spec.md`, `standards/ui/trust-performance.spec.md` (UIS-PERF-02), `standards/ui/content-localization.spec.md`, `standards/ui/accessibility.spec.md`, `standards/ui/patternfly.spec.md`; pattern library `specs/web-console/patterns/`
 **Design reference:** none. No approved mockup exists for this area, so this specification is written from the work item text and the pattern library, and no mockup parity check applies. The story names below are the state vocabulary for this area.
 
 - **Collection:** Default, Empty, Filtered empty, Loading, Load error, No access.
+- **Register:** Form, Validation error, Submitting, Not public, URL not canonical, Host not supported, Already verified, Pending limit, Forge unavailable, Denied, Request failed, No response, Success.
 - **Detail:** Add the file, Add the file in observe, Change the file, Invalid file, No valid owner, Pull request open, Hidden, Not read yet, Repository problem, Disabled, Closed, Verified, Verification requested, Rate limited, Loading, Not found.
 
 ---
@@ -25,11 +26,17 @@ the web console area that shows registrations and guides a registration to
 `Verified`: a primary navigation entry, a collection page, and a detail page with the
 registration guidance of PLAT-DATA-45 and a request to verify now.
 
+Registration is the entry point for all CI trust, so the area also starts a
+registration: a register action on the collection page opens a short form, creates the
+registration (PLAT-DATA-10), and opens its detail page, where the guidance is shown at
+once (WEB-REPO-12, WEB-REPO-13). `hsctl register repository` (CLI-RVER-06) and `hsctl
+apply` with a `Repository` manifest (CLI-RVER-01) create the same registration.
+
 The area is a presentation and workflow layer over the `Repository` API. It adds no
-authorization logic; the API server is authoritative. Registrations are created with
-`hsctl apply` (CLI-RVER-01). The console does not create, change, or delete a
-registration, and it makes no request to a forge: it builds the GitHub links from the
-`Repository` representation (PLAT-DATA-45).
+authorization logic; the API server is authoritative. The console does not change or
+delete a registration, and it makes no request to a forge: the API server makes the
+public check of a create (PLAT-DATA-37), and the console builds the GitHub links from
+the `Repository` representation (PLAT-DATA-45).
 
 ## Terminology
 
@@ -39,6 +46,8 @@ registration, and it makes no request to a forge: it builds the GitHub links fro
 - **Owner** is a user that the registration file lists (`owners`, PLAT-DATA-38).
 - **Registration file** is `.hypershell/registration.yaml` (PLAT-DATA-39).
 - **Verify now** is the verification request of PLAT-DATA-43.
+- **Register** is the create of a registration (PLAT-DATA-10). The register action and
+  the register form are the console surface for it (WEB-REPO-12).
 
 ## Data Sources
 
@@ -50,7 +59,9 @@ Every value, list, and count in this area comes from the `Repository` API (UIS-P
 | Registration detail, state, reason, mode, guidance inputs, and pull request | `GET /api/hypershell/ext/repositories/{id}` | Not applicable |
 | Owners | `owners` embedded in the detail response (at most 20, PLAT-DATA-39) | Not paged; bounded by the owner maximum |
 | Verify now | `POST /api/hypershell/ext/repositories/{id}/verify` (`202`, `429` with `Retry-After`, `409`, `503`, `403`, `404`) | Not applicable |
-| Navigation, access gate, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
+| Register | `POST /api/hypershell/ext/repositories` (`201` with the created `Repository`, `400`, `409`, `429`, `503`, `403`) | Not applicable |
+| The `Verified` registration that a `409 repository_url_conflict` names (WEB-REPO-13) | `GET /api/hypershell/ext/repositories` with `search` `url ilike '<url>' and verification_state = 'Verified'` and `size=1` | 1 |
+| Navigation, access gate, register action availability, Verify now availability, and the owners fallback of PLAT-DATA-45 | Session realm roles (`gateway:creator`, `platform:admin`) and the session username | Not applicable |
 
 ## Requirements
 
@@ -66,9 +77,9 @@ route under `/repositories`.
 For a user with neither role, the entry SHALL be hidden, and a direct navigation to any
 route under `/repositories` SHALL render the full-page access-denied state of the
 permission gate pattern (`patterns/permission-gate.md`) in place of registration data.
-The access-denied state SHALL explain who can see registrations, point to a platform
-admin for help, and offer a link to the gateway list. While the session is loading, the
-route SHALL show the permission gate's loading state. In no-auth development mode the
+The access-denied state SHALL explain who can see and register repositories (gateway
+creators and platform admins), point to a platform admin for help, and offer a link to
+the gateway list. While the session is loading, the route SHALL show the permission gate's loading state. In no-auth development mode the
 entry SHALL appear and the routes SHALL render, as for WEB-PSA-01.
 
 Hiding the entry SHALL NOT be the authorization boundary: the console SHALL treat a
@@ -136,7 +147,8 @@ to page 1. No URL of the area SHALL contain a challenge.
 The collection page SHALL use the collection page layout (`patterns/collection-table.md`,
 `foundations/page-layout.md`). Its intro text SHALL explain that a registration
 connects a repository to HyperShell, that the repository proves control by committing a
-registration file, and that registrations are created with `hsctl apply`. The header
+registration file, and that a user registers a repository with the register action
+(WEB-REPO-12) or with `hsctl register repository` (CLI-RVER-06). The header
 SHALL have a refresh control, with an accessible name that names the registrations, that
 refetches the list.
 
@@ -156,8 +168,8 @@ The table SHALL request one page of the list from the API, and SHALL render pagi
 controls above and below the table with shared state.
 
 **Search and filter.** The toolbar SHALL have, from start to end, a search input, a
-state filter, and the top pagination control (`patterns/filter-toolbar.md`). The search
-SHALL match the registration name or URL. The API adapter SHALL send it as the TSL
+state filter, the register action (WEB-REPO-12), and the top pagination control
+(`patterns/filter-toolbar.md`, WEB-PSA-05). The search SHALL match the registration name or URL. The API adapter SHALL send it as the TSL
 `search` `(name ilike '%<text>%' or url ilike '%<text>%')`, where `<text>` is the trimmed
 input cut to 50 characters with `'` doubled and `\`, `%`, and `_` escaped with `\`, so
 that the text is a literal (the gateways search of `platform-policy-admin.spec.md`). The
@@ -182,7 +194,7 @@ for retained rows, focus after clearing filters, and a page after the last page:
 | State | Condition | Presentation |
 | --- | --- | --- |
 | Loading | The first list request is in flight | A small empty state with a named spinner |
-| Empty | The list is empty and no search or filter is active | A small empty state that says no repository is registered, and that a registration is created with `hsctl apply` and a `Repository` manifest |
+| Empty | The list is empty and no search or filter is active | A small empty state that says no repository is registered, explains that a registration is the first step to trust the CI of a repository, and has the register action (WEB-REPO-12) as its primary action; it has no toolbar (WEB-PSA-06) |
 | Filtered empty | The list is empty and a search or filter is active | A small empty state that says no registration matches, with a clear-all-filters action |
 | Load error | The list request failed | An inline danger alert that says the registrations could not be loaded, with a retry action |
 | Access denied | WEB-REPO-01 | The permission gate's access-denied state |
@@ -453,6 +465,12 @@ request cancellation through abort signals.
 - A failed query SHALL be retried at most once, and SHALL NOT be retried after `403` or
   `404`.
 - The verification request SHALL NOT be retried automatically.
+- A successful register (WEB-REPO-13) SHALL put the created registration from the `201`
+  response in the detail query of its ID before it navigates, and SHALL invalidate the
+  list query, so that the detail page shows the guidance without a loading state and
+  the collection lists the new registration.
+- The register request and the lookup of the conflicting registration (WEB-REPO-13)
+  SHALL NOT be retried automatically.
 
 #### Scenario: WEB-REPO-08.01 -- Leaving the page stops the refetch
 
@@ -460,31 +478,64 @@ request cancellation through abort signals.
 - WHEN the user navigates to the collection page after 10 seconds
 - THEN the console SHALL send no further detail request for R1 from that refetch
 
+#### Scenario: WEB-REPO-08.02 -- The new registration needs no second request
+
+- GIVEN the register request for `https://github.com/acme/app` returns `201 Created` with the registration R1
+- WHEN the console opens the detail page of R1
+- THEN the page SHALL show the guidance of R1 from the `201` response without a loading state
+- AND the list query SHALL be invalidated
+
 ---
 
 ### Requirement: WEB-REPO-09 -- Hexagonal Boundary, Probes, Shared Components, and Security
 
 The area's workflows SHALL be application-owned operations on an application port
 named in domain language: `listRepositoryRegistrations`, `getRepositoryRegistration`,
-and `requestRepositoryVerification`. The guidance function of WEB-REPO-06 SHALL be part
-of the application core. React, TanStack Query, routing, the generated SDK, and the BFF
-SHALL stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
+`requestRepositoryVerification`, `registerRepository`, and
+`findVerifiedRepositoryRegistration`. The guidance function of WEB-REPO-06 and the
+register form functions of WEB-REPO-12 (URL validation, URL normalization, and the
+default name) SHALL be part of the application core. React, TanStack Query, routing,
+the generated SDK, and the BFF SHALL stay outside the application core (`standards/ui/hexagonal-architecture.spec.md`).
 
 The host API adapter SHALL map the `Repository` endpoints to domain types, including
 every field that PLAT-DATA-45 uses and `pull_request` with `number`, `url`, `title`, and
 `author`. It SHALL map transport errors to typed operation errors: `403` to denied, `404`
 to not found, `409` to conflicted with the API error code, `429` to rate limited with the
-`Retry-After` seconds, and `503` to unavailable with the API error code.
+API error code and the `Retry-After` seconds, `503` to unavailable with the API error
+code, and a `400` of a register request to invalid with the API error code. The API
+error code is the prefix of `reason` (for example `repository_not_public:`); a `400`
+whose `reason` starts with `invalid url:` SHALL map to the code `invalid_url`. For a
+register request the adapter SHALL also take from `reason`:
+
+- for `repository_url_conflict`, the conflicting URL: the text after the prefix, when it
+  is an absolute `https` URL (PLAT-DATA-10, "Unique among Verified registrations");
+- for `repository_url_not_canonical`, the canonical URL: the last whitespace-separated
+  word of `reason`, when it is an absolute `https` URL with the host `github.com` and a
+  path of two segments (PLAT-DATA-37, "Result by mode").
+
+When `reason` does not have that form, the error SHALL carry no URL, and WEB-REPO-13
+shows its message without one. `findVerifiedRepositoryRegistration` SHALL send the list
+request of the Data Sources table with `size=1`, where `<url>` is the conflicting URL
+with `'` doubled and `\`, `%`, and `_` escaped with `\`, so that the match is a literal
+compared without letter case (PLAT-DATA-10, "Normalized URL"). It SHALL return the `id`
+and `name` of the first row, or none. It SHALL send no request for a URL longer than
+200 characters, so that the request URL stays shorter than 2 KiB (UIS-PERF-02 rule 1).
 
 Every operation SHALL run through the shared use-case executor, so that each invocation
 publishes exactly one started fact and one terminal fact, and each API attempt publishes
 its dependency facts, through the fan-out probe port
 (`standards/ui/domain-observability.spec.md`). A `429` SHALL give a terminal fact that is
-not `succeeded` and that carries the typed refusal `rate_limited`. New action values
-SHALL be added to the action catalog and kept in agreement with the probe schema. No
-probe, log, error, URL, browser storage entry, or query key SHALL contain a challenge,
-the file content, the entry, the new-file link, a pull request title, or a pull request
-author. No `console.*` call or vendor telemetry SHALL appear in production code.
+not `succeeded` and that carries the typed refusal `rate_limited`. A refused register
+request SHALL give a terminal fact that is not `succeeded` and that carries its API error
+code from a bounded list (`invalid_url`, `repository_not_public`,
+`repository_url_not_canonical`, `repository_host_not_supported`,
+`repository_url_conflict`, `repository_pending_limit`, `forge_unavailable`), or `other`.
+New action values, including `register` and `find-verified`, SHALL be added to the
+action catalog and kept in agreement with the probe schema. No probe, log, error, URL,
+browser storage entry, or query key SHALL contain a challenge, the file content, the
+entry, the new-file link, a pull request title, or a pull request author. No probe SHALL
+contain a repository URL, a registration name, or a canonical URL. No `console.*` call
+or vendor telemetry SHALL appear in production code.
 
 The area SHALL reuse existing components in this order: canonical HyperShell
 components, then PatternFly 6 components. It SHALL reuse the shared resource table, the
@@ -496,7 +547,7 @@ the host copy it (WEB-PKG-04). Every external link SHALL open in a new tab with
 check-forbidden-dom-injection`).
 
 The web console's bounded terminal command paths SHALL include `verify repository`
-(CLI-RVER-02, WEB-TERM-13).
+(CLI-RVER-02) and `register repository` (CLI-RVER-06, WEB-TERM-13).
 
 #### Scenario: WEB-REPO-09.01 -- A rate-limited request publishes one terminal fact without secrets
 
@@ -505,16 +556,24 @@ The web console's bounded terminal command paths SHALL include `verify repositor
 - AND the adapter SHALL return a typed rate-limited error with 40 seconds
 - AND no published fact SHALL contain the challenge
 
+#### Scenario: WEB-REPO-09.02 -- A conflict carries the URL, and the probe does not
+
+- WHEN the register request runs and the API returns `409` whose `reason` is `repository_url_conflict: https://github.com/acme/app`
+- THEN the adapter SHALL return a typed conflicted error with the code `repository_url_conflict` and the URL `https://github.com/acme/app`
+- AND exactly one started fact and one terminal fact with the code `repository_url_conflict` SHALL be published
+- AND no published fact SHALL contain `https://github.com/acme/app` or `acme/app`
+
 ---
 
 ### Requirement: WEB-REPO-10 -- Localization, Accessibility, and Responsive Behavior
 
 All user-visible text in the area, including the navigation entry, titles, intro text,
 column headers, filter labels, state and reason labels and explanations, guidance text,
-alerts, button labels, and empty, loading, and error states, SHALL be React Intl message
-descriptors extracted into the web-console locale catalog
-(`standards/ui/content-localization.spec.md`). Registration names, repository names, and
-usernames SHALL be passed to messages as values. The file content, the entry, the commit
+alerts, button labels, the register form labels, helper text, and errors, and empty,
+loading, and error states, SHALL be React Intl message descriptors extracted into the
+web-console locale catalog (`standards/ui/content-localization.spec.md`). Registration names, repository names, and
+usernames SHALL be passed to messages as values, and so SHALL the repository URLs of
+the register form. The file content, the entry, the commit
 message, and the links are data of PLAT-DATA-45 and SHALL NOT be localized.
 
 The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec.md`):
@@ -530,9 +589,19 @@ The area SHALL meet the accessibility baseline (`standards/ui/accessibility.spec
 - The ordered steps of the guidance SHALL be an ordered list.
 - The expandable sections SHALL be operable with the keyboard and SHALL expose their
   expanded state.
+- In the register form, each field SHALL have a visible label that is associated with
+  it, with its helper text and its error text as its accessible description. The URL
+  field SHALL be marked required with the PatternFly required indicator and to
+  assistive technology. An error SHALL NOT be shown by color alone. An error SHALL be identified in text, with the
+  correction when it is known (the canonical URL). The form alert SHALL be announced
+  when it appears.
+- When the register form opens, focus SHALL move to the URL field. When it closes
+  without a registration, focus SHALL return to the register action that opened it.
+  After a registration, focus SHALL move to the heading of the new registration's
+  detail page (UIS-A11Y-03).
 
-At narrow widths the steps, the command blocks, and the buttons SHALL stack. A command
-block SHALL NOT insert characters or wrap a line in a way that changes the copied text;
+At narrow widths the steps, the command blocks, the buttons, and the register form
+fields and buttons SHALL stack. A command block SHALL NOT insert characters or wrap a line in a way that changes the copied text;
 when a line is wider than the block, the block SHALL scroll horizontally and its scroll
 region SHALL be reachable with the keyboard.
 
@@ -560,16 +629,28 @@ The area SHALL have component and use-case tests, run against fake adapters, for
   `challenge`, and with and without `pull_request`, including a title with markup;
 - the detail states (loading, not found, load error, access denied);
 - each response row of Verify now, the countdown, the refetch and its stop conditions,
-  and the availability of the button by user and state; and
+  and the availability of the button by user and state;
+- the register action in the toolbar and in the Empty state, for `gateway:creator`,
+  `platform:admin`, and no-auth development mode, and its absence for a user with
+  neither role (WEB-REPO-12);
+- the register form functions: every accepted and rejected URL form of PLAT-DATA-10.07
+  and PLAT-DATA-10.08, the normalized URL, and the default name;
+- the register form validation, the request body, each response row of WEB-REPO-13,
+  the lookup of the conflicting registration with and without a result, the kept
+  entries, the cache entry and navigation after `201`, and focus on open, close, error,
+  and success; and
 - probe emission, including the `429` refusal, and the absence of the challenge from
   probes, URLs, and query keys.
 
 The host API adapter SHALL have contract tests for every endpoint, field, and error code
-in this specification, and SHALL show that the longest search gives a request URL shorter
+in this specification, including the URLs that it takes from a register `reason` and a
+`reason` without them, and SHALL show that the longest search gives a request URL shorter
 than 2 KiB (UIS-PERF-02 rule 1).
 
-The collection page and the detail page SHALL have production Storybook stories for the
-states named in the design reference, and SHALL pass the web-console checks, including
+The collection page, the register form, and the detail page SHALL have production
+Storybook stories for the states named in the design reference (the Empty story shows
+the register action, and the Success story shows the detail page of the new
+registration with its guidance), and SHALL pass the web-console checks, including
 accessibility and `make check-forbidden-dom-injection`. The collection page SHALL have a
 high-volume test with a fixture of 500 registrations that asserts one list request with
 `size=20` on cold load, at most 20 rows transferred, and a longest request URL shorter
@@ -581,3 +662,185 @@ than 2 KiB.
 - WHEN the collection page cold-loads with the default page size
 - THEN the console SHALL issue one list request with `size=20`
 - AND it SHALL transfer at most 20 registrations
+
+---
+
+### Requirement: WEB-REPO-12 -- Register Action and Register Form
+
+The collection page SHALL have a primary register action that opens the register form.
+The action SHALL be in the table toolbar, between the state filter and the top
+pagination control, and in the Empty state, which has no toolbar (WEB-REPO-03,
+WEB-PSA-05, WEB-PSA-06). The action SHALL NOT depend on the list request: it SHALL be
+available whenever the toolbar or the Empty state is shown.
+
+**Availability.** The API allows a create to every caller that has `gateway:creator` or
+`platform:admin` (PLAT-DATA-41, SEC-RBAC-19). That is the rule of the access gate of
+WEB-REPO-01. So every user who sees the collection page SHALL see the register action,
+also in no-auth development mode, and a user with neither role SHALL see neither the page
+nor the action: the access-denied state of WEB-REPO-01 is the explanation, and it says
+who can register repositories. The console SHALL take the availability of the action and
+the access gate from the same session-role function, so that the two rules cannot
+differ. The console SHALL NOT show a disabled register action. Hiding the action SHALL
+NOT be the authorization boundary: the console SHALL handle a `403` as WEB-REPO-13
+requires (resolved gap of this spec change: the work item asks to hide the action, with
+an explanation, for a user who cannot create; because the create rule is the gate rule,
+the explanation is the access-denied state; source PLAT-DATA-41, WEB-REPO-01,
+`patterns/permission-gate.md`).
+
+**Form.** The action SHALL open a medium modal (`patterns/create-flow.md`,
+`patterns/form-section.md`, the create modal of WEB-PSA-09). Its description SHALL say
+that a registration connects the repository to HyperShell, that a maintainer of the
+repository then verifies it by committing a registration file, which the next page
+explains, and that only a public repository on `github.com` can verify (PLAT-DATA-37).
+The form SHALL have these fields, in this order:
+
+| Field | Required | Constraint shown before submission | Client validation |
+| --- | --- | --- | --- |
+| Repository URL | Yes | The URL of a public GitHub repository on `github.com`, with an example in the `https` form (`https://github.com/acme/app`); the Git form `git@github.com:acme/app.git` is also accepted | After trimming, one of the accepted URL forms of PLAT-DATA-10 ("Accepted URL forms") |
+| Name | No | A name for the registration in HyperShell; when it is empty, the name is the repository path (for example `acme/app`) | None |
+
+The form SHALL NOT have a field for `provider`, `secret_source_id`, `default_branch`, or
+`import_path`. The register request SHALL send `name`, `url`, and `provider` `github`,
+and SHALL omit the other fields, so that the API server and the import apply their
+defaults (PLAT-DATA-10).
+
+**Form functions.** One application function with no React dependency SHALL validate
+the URL as PLAT-DATA-10 ("Accepted URL forms") does, and SHALL normalize it as
+PLAT-DATA-10 ("Normalized URL") does. The register request SHALL send the normalized
+URL. The console SHALL NOT reject a host other than `github.com` before it sends the
+request, because the API server decides by the verification mode (PLAT-DATA-37,
+"Accepted host"): in `enforce` it refuses the create, and in `observe` it creates a
+registration with the reason `RepositoryHostNotSupported`. The name SHALL be the trimmed
+Name field, or, when that is empty, the repository path of the normalized URL: its path
+without the leading `/` (PLAT-DATA-10, "Normalized URL").
+
+**Validation and submission.** On submit, the console SHALL validate the URL. When it is
+not valid, the modal SHALL show a danger alert that summarizes the invalid field with a
+link to it, SHALL mark the URL field with an error that names the accepted forms, SHALL
+move focus to the URL field, and SHALL NOT send the request (WEB-PSA-09). The submit
+action SHALL show its progress while the request is in flight, SHALL NOT accept another
+submission, and the modal SHALL NOT close while the request is in flight. The modal
+SHALL have a cancel action, which closes it and sends nothing.
+
+#### Scenario: WEB-REPO-12.01 -- A gateway creator registers from the empty state
+
+- GIVEN a signed-in user whose session roles include `gateway:creator`, and no registration
+- WHEN the user opens the collection page
+- THEN the Empty state SHALL show the register action as its primary action
+- AND choosing it SHALL open the register form with focus in the URL field
+
+#### Scenario: WEB-REPO-12.02 -- The toolbar has the action for every user who sees the page
+
+- GIVEN registrations exist
+- WHEN a `gateway:creator`, a `platform:admin`, and a user in no-auth development mode each open the collection page
+- THEN the toolbar SHALL show the register action between the state filter and the top pagination control for each of them
+- AND a user with neither role SHALL get the access-denied state of WEB-REPO-01, which says who can register repositories, and no register action
+
+#### Scenario: WEB-REPO-12.03 -- An invalid URL is caught before the request
+
+- GIVEN the register form is open
+- WHEN the user enters `https://github.com/acme` and submits
+- THEN the modal SHALL show a summary alert with a link to the URL field
+- AND the URL field SHALL show an error that names the accepted forms, and SHALL have focus
+- AND the console SHALL NOT send a register request
+
+#### Scenario: WEB-REPO-12.04 -- The URL is normalized and the name defaults to the path
+
+- GIVEN the register form is open
+- WHEN the user enters ` git@GitHub.com:acme/app.git ` and an empty name, and submits
+- THEN the console SHALL send a register request with `url` `https://github.com/acme/app`, `name` `acme/app`, and `provider` `github`
+- AND the request SHALL NOT contain `secret_source_id`, `default_branch`, or `import_path`
+
+---
+
+### Requirement: WEB-REPO-13 -- Register Result and Errors
+
+The console SHALL handle each response of the register request as follows. In every row
+other than `201`, the modal SHALL stay open, SHALL keep every entry, and SHALL say that no
+registration was created, unless the row says otherwise. An error of a row that names the
+URL field SHALL be shown on that field, and focus SHALL move to the field; any other
+error SHALL be shown in a form alert above the fields.
+
+| Response | Result |
+| --- | --- |
+| `201 Created` | Close the modal, put the created registration in the detail query (WEB-REPO-08), and open `/repositories/{id}` of the new registration. The detail page SHALL show the mode and state alert and the Verification section of WEB-REPO-06 for it at once. |
+| `400` `repository_not_public` | On the URL field: the repository is not public on GitHub, or cannot be read without signing in, and only a public repository can be registered on this instance. |
+| `400` `repository_url_not_canonical` | On the URL field: the repository has moved, with the canonical URL from the error as text, and an action that puts the canonical URL in the URL field and sends nothing. When the error carries no canonical URL, the message SHALL say that the repository has moved, without a URL. |
+| `400` `repository_host_not_supported` | On the URL field: only repositories on `github.com` can be registered on this instance. |
+| `400` `invalid_url` | On the URL field: the error of WEB-REPO-12 that names the accepted forms. |
+| Another `400` | In the form alert: the API `reason`, as text. |
+| `409` `repository_url_conflict` | In the form alert: the repository already has a `Verified` registration, so it cannot be registered again, and a link to that registration (below). |
+| `429` `repository_pending_limit` | In the form alert: the user already holds the most `Pending` registrations that are allowed (PLAT-DATA-38), and must delete one or verify it before registering another, with a link to the collection page filtered to `Pending`. |
+| `503` `forge_unavailable` | In the form alert, as a danger alert: GitHub did not answer the check that the repository is public, so try again later. The submit action SHALL become a retry. |
+| `403 Forbidden` | In the form alert: the denied-operation message, which says that gateway creators and platform admins register repositories. |
+| `503` with another API error code, or with none, or another server error | In the form alert, as a danger alert: the request failed. The submit action SHALL become a retry. |
+| No response (network failure or timeout) | In the form alert, as a warning: the registration may have been created, with a link to the collection page to check. The submit action SHALL stay available. |
+
+The console SHALL render each API `reason` and URL only as React text, never as markup.
+
+**The conflicting registration.** After a `409` `repository_url_conflict` with a
+conflicting URL, the console SHALL call `findVerifiedRepositoryRegistration` once for
+that URL (WEB-REPO-09). When it returns a registration, the link SHALL open that
+registration's detail page and SHALL name it. When it returns none, when the request
+fails, or when the error carries no URL, the link SHALL open the collection page
+filtered to `Verified`. A registration can conflict by its forge repository ID and not
+by its URL (PLAT-DATA-10, "Unique among Verified registrations"); that case also uses
+the collection page link.
+
+A `Pending` registration of the same repository does not cause a `409`: the API server
+creates the new registration (PLAT-DATA-10.09), and the first registration that the
+repository verifies supersedes the other ones (PLAT-DATA-38.03). The console SHALL open
+the new registration as for any `201`.
+
+**Result by verification mode.** In the mode `observe` the API server creates a
+registration for each request that it would refuse in `enforce`, with the reason in
+`verification_reason` and in `enforce_would_block` (PLAT-DATA-37.11, PLAT-DATA-38.08).
+The console SHALL open such a registration as for any `201`, and its detail page SHALL
+show the guidance of its reason (WEB-REPO-06, for example the guidance kind Repository
+problem). When verification is disabled on the instance (PLAT-DATA-37.08), the create
+succeeds, and the detail page SHALL show the guidance kind Disabled.
+
+#### Scenario: WEB-REPO-13.01 -- A gateway creator registers and lands on the guidance
+
+- GIVEN an instance in the mode `enforce`, the signed-in user user-a with `gateway:creator`, and the public repository `acme/app`
+- WHEN user-a registers `https://github.com/acme/app` from the register form, and the API returns `201 Created` with the `Pending` registration R1 with `verification_reason` `AwaitingProof`
+- THEN the console SHALL open the detail page of R1, and focus SHALL move to its heading
+- AND the page SHALL show the `warning` alert with the expiry time, and the guidance kind Add the file with the file content and the new-file link of R1 (WEB-REPO-06)
+
+#### Scenario: WEB-REPO-13.02 -- A moved repository offers its current URL
+
+- GIVEN the register form with the URL `https://github.com/acme/old`
+- WHEN the API returns `400` whose `reason` is `repository_url_not_canonical: https://github.com/acme/old: register the canonical url https://github.com/acme/new`
+- THEN the URL field SHALL show that the repository has moved, with the text `https://github.com/acme/new`
+- AND choosing the action SHALL put `https://github.com/acme/new` in the URL field and SHALL send no request
+- AND the entered name SHALL be kept
+
+#### Scenario: WEB-REPO-13.03 -- A verified repository links to its registration
+
+- GIVEN the `Verified` registration `tools` with the ID `r-7` for `https://github.com/acme/tools`
+- WHEN a user registers `https://github.com/acme/tools`, and the API returns `409` whose `reason` is `repository_url_conflict: https://github.com/acme/tools`
+- THEN the console SHALL send one list request whose `search` is `url ilike 'https://github.com/acme/tools' and verification_state = 'Verified'` with `size=1`
+- AND the form alert SHALL say that the repository already has a verified registration, with a link named `tools` to `/repositories/r-7`
+- AND when the list request fails, the link SHALL open `/repositories?state=Verified`
+
+#### Scenario: WEB-REPO-13.04 -- A private repository is refused in enforce
+
+- GIVEN an instance in the mode `enforce`
+- WHEN a user registers `https://github.com/acme/secret`, and the API returns `400` whose `reason` starts with `repository_not_public:`
+- THEN the URL field SHALL say that the repository is not public on GitHub and that only a public repository can be registered
+- AND no detail page SHALL open, and the entries SHALL be kept
+
+#### Scenario: WEB-REPO-13.05 -- A forge outage can be retried
+
+- GIVEN the register form with valid entries
+- WHEN the API returns `503` whose `reason` starts with `forge_unavailable:`
+- THEN the form alert SHALL say that GitHub did not answer and that no registration was created
+- AND the submit action SHALL become a retry, and the entries SHALL be kept
+- AND when the BFF returns `503` with the code `session_store_unavailable`, the form alert SHALL say that the request failed, and SHALL NOT say that GitHub did not answer
+
+#### Scenario: WEB-REPO-13.06 -- Observe creates the registration and shows its problem
+
+- GIVEN an instance in the mode `observe`, and the private repository `acme/secret`
+- WHEN a user registers `https://github.com/acme/secret`, and the API returns `201 Created` with a `Pending` registration with `verification_reason` `RepositoryNotPublic`
+- THEN the console SHALL open its detail page
+- AND the page SHALL show the `info` alert of the mode `observe` and the guidance kind Repository problem (WEB-REPO-06)
