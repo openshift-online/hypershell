@@ -168,7 +168,9 @@ export function validateCiTrustForm(
   forge: CiForge | undefined,
 ): CiTrustFormError[] {
   const errors: CiTrustFormError[] = [];
-  if (values.providerId === "") {
+  // A provider whose forge the console does not know has no subject fields to
+  // offer, so it cannot be submitted (WEB-CIT-08).
+  if (values.providerId === "" || forge === undefined) {
     errors.push({ field: "providerId" });
   }
   if (ciForgeHasField(forge, "repository") && values.repository.trim() === "") {

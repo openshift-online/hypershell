@@ -39,9 +39,9 @@ import type {
   CiTrustRecord,
 } from "../application/ci-trust-types";
 import { useGatewayLink, useGatewayUi } from "../gateway-ui-provider";
+import { messages as commonMessages } from "../messages";
 import { ciTrustListQueryRoot, ciTrustOptionsQueryKey } from "./ci-trust-data";
 import { CiTrustEventsInput } from "./ci-trust-events-input";
-import { messages as commonMessages } from "../messages";
 import { ciTrustMessages as messages } from "./ci-trust-messages";
 
 export function ciForgeLabel(
@@ -535,6 +535,7 @@ export function CiTrustCreateDialog({
           ) : null}
           {has("events") ? (
             <FormGroup
+              fieldId={fieldId("eventsMode")}
               isStack
               label={intl.formatMessage(messages.fieldEvents)}
               role="radiogroup"
@@ -593,6 +594,7 @@ export function CiTrustCreateDialog({
             </FormGroup>
           ) : null}
           <FormGroup
+            fieldId={fieldId("role")}
             isRequired
             isStack
             label={intl.formatMessage(messages.fieldRole)}

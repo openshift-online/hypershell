@@ -94,6 +94,9 @@ describe("CI trust rules", () => {
       { field: "providerId" },
     ]);
     expect(
+      validateCiTrustForm({ ...empty, providerId: "prov-unknown" }, undefined),
+    ).toEqual([{ field: "providerId" }]);
+    expect(
       validateCiTrustForm(
         { ...empty, eventsMode: "choose", providerId: "prov-gh" },
         "github",

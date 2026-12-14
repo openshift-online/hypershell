@@ -162,12 +162,8 @@ describe("GatewayCiTrustsTab", () => {
       "Repository: acme/fullsend",
     ]);
     expect(within(rowOf("acme-ci")).getByText("Ready")).toBeTruthy();
-    expect(
-      within(rowOf("acme-ci")).getByText("Created directly"),
-    ).toBeTruthy();
-    expect(
-      within(rowOf("fullsend-main")).getByText("Setting up"),
-    ).toBeTruthy();
+    expect(within(rowOf("acme-ci")).getByText("Created directly")).toBeTruthy();
+    expect(within(rowOf("fullsend-main")).getByText("Setting up")).toBeTruthy();
     expect(
       within(rowOf("fullsend-main")).getByText("Repository-managed"),
     ).toBeTruthy();
@@ -293,17 +289,16 @@ describe("GatewayCiTrustsTab", () => {
     await waitFor(() => {
       expect(create).toHaveBeenCalledTimes(1);
     });
-    expect(create).toHaveBeenCalledWith(
-      {
-        ciProviderId: "prov-gh",
-        gatewayId: "gw-1",
-        role: "openshell-user",
-        subject: {
-          environment: "prod",
-          events: ["issues", "workflow_run"],
-          repository: "acme/app",
-        },
-      });
+    expect(create).toHaveBeenCalledWith({
+      ciProviderId: "prov-gh",
+      gatewayId: "gw-1",
+      role: "openshell-user",
+      subject: {
+        environment: "prod",
+        events: ["issues", "workflow_run"],
+        repository: "acme/app",
+      },
+    });
     expect(await screen.findByText("CI trust acme-app created")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => {

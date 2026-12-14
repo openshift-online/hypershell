@@ -63,6 +63,10 @@ func TestPresent_NoEventsIsUnset(t *testing.T) {
 // Verifies: PLAT-DATA-25.08
 // Verifies: PLAT-DATA-25.09
 // Verifies: PLAT-DATA-25.10
+// Verifies: PLAT-CITR-26.04
+//
+// The service has no broker dependency, so these refusals hold on an API
+// server with none of the broker settings (PLAT-CITR-26 "Ring safety").
 func TestServiceCreate_ValidatesEvents(t *testing.T) {
 	tooMany := make([]string, 21)
 	for i := range tooMany {
@@ -75,6 +79,7 @@ func TestServiceCreate_ValidatesEvents(t *testing.T) {
 		wantKey    string
 	}{
 		{"github merge_group accepted", githubTrust(eventsPtr("merge_group")), "", ""},
+		{"github issues accepted", githubTrust(eventsPtr("issues")), "", ""},
 		{"github pull_request_target refused", githubTrust(eventsPtr("push", "pull_request_target")), "event_not_allowed:", "subject.events"},
 		{"gitlab events refused", CITrust{CIProviderID: "cp-gitlab", SubjectProjectPath: strPtr("g/p"), SubjectEvents: eventsPtr("push")},
 			"field_not_supported_by_provider:", "subject.events"},
@@ -83,6 +88,7 @@ func TestServiceCreate_ValidatesEvents(t *testing.T) {
 		{"empty list", githubTrust(eventsPtr()), "subject.events", "subject.events"},
 		{"duplicate names", githubTrust(eventsPtr("push", "push")), "subject.events", "subject.events"},
 		{"upper case name", githubTrust(eventsPtr("Push")), "subject.events", "subject.events"},
+		{"hyphenated name", githubTrust(eventsPtr("pull-request")), "subject.events", "subject.events"},
 		{"more than 20 names", githubTrust(&tooMany), "subject.events", "subject.events"},
 		{"unsupported key before pull_request_target", CITrust{CIProviderID: "cp-gitlab", SubjectProjectPath: strPtr("g/p"),
 			SubjectEvents: eventsPtr("pull_request_target")}, "field_not_supported_by_provider:", "subject.events"},
@@ -382,6 +388,7 @@ func getOptions(t *testing.T, a *tenancyAuthorizer, dao *optionsFakeDao, query s
 
 // Verifies: PLAT-CITR-27.01
 // Verifies: PLAT-CITR-27.02
+// Verifies: SEC-RBAC-22.06
 func TestOptions(t *testing.T) {
 	gw := "gw-1"
 	dao := func() *optionsFakeDao {
