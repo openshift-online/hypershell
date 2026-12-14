@@ -24,15 +24,16 @@ type fakeClient struct {
 
 // fakeKeycloak records the order of calls and keeps clients in memory.
 type fakeKeycloak struct {
-	mu        sync.Mutex
-	calls     []string
-	clients   map[string]*fakeClient
-	next      int
-	idpExists bool
-	idpErr    error
-	listErr   error
-	convErr   error
-	deleteErr error
+	mu      sync.Mutex
+	calls   []string
+	clients map[string]*fakeClient
+	next    int
+	// idpRefused makes converge fail like a client write that Keycloak refuses
+	// with the identity-provider error: no client is created or changed.
+	idpRefused bool
+	listErr    error
+	convErr    error
+	deleteErr  error
 	// kube and namespace let converge assert that the ServiceAccount exists.
 	kube        kubernetes.Interface
 	namespace   string
@@ -42,7 +43,7 @@ type fakeKeycloak struct {
 var _ serviceaccountkeycloak.ImportedIdentityKeycloak = (*fakeKeycloak)(nil)
 
 func newFakeKeycloak() *fakeKeycloak {
-	return &fakeKeycloak{clients: map[string]*fakeClient{}, idpExists: true}
+	return &fakeKeycloak{clients: map[string]*fakeClient{}}
 }
 
 func (f *fakeKeycloak) record(call string) {
@@ -58,11 +59,6 @@ func (f *fakeKeycloak) Calls() []string {
 }
 
 func (f *fakeKeycloak) Configured() bool { return true }
-
-func (f *fakeKeycloak) KubernetesIdentityProviderExists(context.Context) (bool, error) {
-	f.record("idp")
-	return f.idpExists, f.idpErr
-}
 
 func (f *fakeKeycloak) EnsureTelemetryScope(context.Context) error {
 	f.record("telemetry")
@@ -94,16 +90,10 @@ func (f *fakeKeycloak) ConvergeImportedClient(ctx context.Context, spec servicea
 			f.mu.Unlock()
 		}
 	}
-	// Like the real client, converge reads the identity provider before any
-	// write.
-	f.record("idp")
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.idpErr != nil {
-		return nil, f.idpErr
-	}
-	if !f.idpExists {
-		return nil, serviceaccountkeycloak.ErrIdentityProviderMissing
+	if f.idpRefused {
+		return nil, fmt.Errorf("create client %s%s: %w", NamePrefix, spec.AccountID, serviceaccountkeycloak.ErrIdentityProviderMissing)
 	}
 	if f.convErr != nil {
 		return nil, f.convErr

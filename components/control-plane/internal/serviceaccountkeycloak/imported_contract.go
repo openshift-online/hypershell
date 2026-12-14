@@ -21,7 +21,9 @@ const (
 	TelemetryAudience  = "hypershell-sdlc-telemetry"
 
 	// KubernetesIdentityProviderAlias is the realm identity provider that
-	// trusts the hub cluster's service-account issuer.
+	// trusts the hub cluster's service-account issuer. It is a deployment
+	// prerequisite: the control plane never reads it, and only names it as the
+	// jwt.credential.issuer of the client (PLAT-PSA-29).
 	KubernetesIdentityProviderAlias = "kubernetes"
 
 	// FederatedJWTAuthenticator is the Keycloak federated client authenticator.
@@ -33,9 +35,12 @@ const (
 )
 
 var (
-	// ErrIdentityProviderMissing means the realm has no kubernetes identity
-	// provider; the client of an imported account cannot be converged.
-	ErrIdentityProviderMissing = errors.New("the realm has no kubernetes identity provider")
+	// ErrIdentityProviderMissing means Keycloak refused a create or an update
+	// of the client of an imported account with 400 Bad Request and an error
+	// that names the kubernetes identity provider or the jwt.credential.issuer
+	// attribute. The refusal is a known outcome, not a failed read
+	// (PLAT-PSA-29, Kubernetes identity provider).
+	ErrIdentityProviderMissing = errors.New("keycloak refused the client: the realm identity provider \"kubernetes\" (jwt.credential.issuer) is missing or invalid")
 	// ErrOriginMismatch means an existing client has the other origin. No
 	// operation converts an account to the other origin (PLAT-PSA-23).
 	ErrOriginMismatch = errors.New("the existing client has the other platform service-account origin")
@@ -96,9 +101,6 @@ type ImportedClientResult struct {
 // of the provisioner for imported accounts. *Client implements it.
 type ImportedIdentityKeycloak interface {
 	Configured() bool
-	// KubernetesIdentityProviderExists reads the realm identity provider
-	// "kubernetes". A failed read returns an error, never false.
-	KubernetesIdentityProviderExists(ctx context.Context) (bool, error)
 	// EnsureTelemetryScope creates or converges the telemetry client scope.
 	EnsureTelemetryScope(ctx context.Context) error
 	// ListImportedClients lists every client whose origin marker is imported.
@@ -107,7 +109,9 @@ type ImportedIdentityKeycloak interface {
 	// PLAT-PSA-29 on it, and reads it back. It makes no write when the client
 	// already matches. It returns ErrOriginMismatch for a client of the same
 	// client ID without the origin marker, and ErrIdentityProviderMissing when
-	// the realm has no kubernetes identity provider.
+	// Keycloak refuses the client write with an error that names the
+	// kubernetes identity provider. It makes no request to an identity-provider
+	// endpoint, so the administrator client needs no identity-provider role.
 	ConvergeImportedClient(ctx context.Context, spec ImportedClientSpec) (*ImportedClientResult, error)
 	// DeleteImportedClient deletes the client of the account and confirms it is
 	// absent. A client that is already absent is success.

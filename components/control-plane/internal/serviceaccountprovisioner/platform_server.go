@@ -188,9 +188,11 @@ func platformProviderError(ctx context.Context, operation, serviceAccountID stri
 }
 
 // provisionImported runs the per-account steps of PLAT-PSA-29 that the
-// identity reconciler shares: read the kubernetes identity provider, apply the
-// ServiceAccount, then create or converge the client, which the Keycloak layer
-// reads back. The response carries no client secret.
+// identity reconciler shares: apply the ServiceAccount, then create or converge
+// the client, which the Keycloak layer reads back. It makes no request to an
+// identity-provider endpoint of the Keycloak admin API; a client write that
+// Keycloak refuses with the identity-provider error returns FailedPrecondition.
+// The response carries no client secret.
 func (s *PlatformServer) provisionImported(ctx context.Context, spec *pb.PlatformServiceAccountSpec) (*pb.PlatformServiceAccountProvisionResponse, error) {
 	if s.identity == nil || s.identity.ServiceAccounts == nil || s.identity.Keycloak == nil {
 		return nil, status.Errorf(codes.FailedPrecondition,
@@ -200,16 +202,6 @@ func (s *PlatformServer) provisionImported(ctx context.Context, spec *pb.Platfor
 		return nil, status.Error(codes.Unavailable, "Keycloak service-account provisioning is unavailable")
 	}
 	accountID := spec.GetServiceAccountId()
-	// Step 1: read the kubernetes identity provider before any write.
-	exists, err := s.identity.Keycloak.KubernetesIdentityProviderExists(ctx)
-	if err != nil {
-		slog.WarnContext(ctx, "Imported platform service-account provision: identity provider read failed",
-			"service_account_id", accountID, "error", err)
-		return nil, status.Error(codes.Unavailable, "read of the realm kubernetes identity provider failed")
-	}
-	if !exists {
-		return nil, status.Error(codes.FailedPrecondition, "the realm has no kubernetes identity provider")
-	}
 	result, err := s.identity.Ensure(ctx, psaidentity.Account{
 		ID: accountID, Enabled: true, ExpectedIssuer: spec.GetExpectedIssuer(), DetachedCleanup: true,
 	})
@@ -246,7 +238,7 @@ func importedStepError(ctx context.Context, accountID string, err error) error {
 	}
 	switch step.Reason {
 	case psaidentity.ReasonIdentityProviderMissing:
-		return status.Error(codes.FailedPrecondition, "the realm has no kubernetes identity provider")
+		return status.Error(codes.FailedPrecondition, step.Message)
 	case psaidentity.ReasonNamespaceUnavailable, psaidentity.ReasonServiceAccountConflict:
 		return status.Error(codes.FailedPrecondition, step.Message)
 	case psaidentity.ReasonKeycloakClientPending:

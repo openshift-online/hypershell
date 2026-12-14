@@ -41,10 +41,12 @@ type importedKeycloak struct {
 	t      *testing.T
 	server *httptest.Server
 
-	mu             sync.Mutex
-	nextID         int
-	idpExists      bool
-	idpStatus      int
+	mu     sync.Mutex
+	nextID int
+	// idpRefusal, when set, is the 400 Bad Request body of every client create
+	// and update, like a realm without the kubernetes identity provider.
+	idpRefusal     string
+	idpRequests    int
 	searchAllowed  bool
 	clients        map[string]*importedFakeClient
 	scopes         map[string]*importedFakeScope
@@ -59,7 +61,7 @@ type importedKeycloak struct {
 func newImportedKeycloak(t *testing.T) *importedKeycloak {
 	t.Helper()
 	f := &importedKeycloak{
-		t: t, idpExists: true, searchAllowed: true,
+		t: t, searchAllowed: true,
 		clients: map[string]*importedFakeClient{}, scopes: map[string]*importedFakeScope{},
 		userRealmRoles: map[string][]kcRole{},
 	}
@@ -189,14 +191,11 @@ func (f *importedKeycloak) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	notFound := func() { http.Error(w, "not found", http.StatusNotFound) }
 	switch {
-	case path == "/identity-provider/instances/"+KubernetesIdentityProviderAlias:
-		if f.idpStatus != 0 {
-			http.Error(w, "failure", f.idpStatus)
-		} else if f.idpExists {
-			f.write(w, map[string]any{"alias": KubernetesIdentityProviderAlias})
-		} else {
-			notFound()
-		}
+	case parts[0] == "identity-provider":
+		// The control plane needs no identity-provider role (PLAT-PSA-29).
+		f.idpRequests++
+		f.t.Errorf("request to an identity-provider endpoint: %s %s", r.Method, r.URL.Path)
+		http.Error(w, `{"error":"HTTP 403 Forbidden"}`, http.StatusForbidden)
 	case parts[0] == "client-scopes":
 		f.serveScopes(w, r, parts)
 	case parts[0] == "clients":
@@ -347,6 +346,10 @@ func (f *importedKeycloak) serveClients(w http.ResponseWriter, r *http.Request, 
 		case http.MethodPost:
 			var rep kcClient
 			f.decode(r, &rep)
+			if f.idpRefusal != "" {
+				http.Error(w, f.idpRefusal, http.StatusBadRequest)
+				return
+			}
 			if f.clientByClientID(rep.ClientID) != nil {
 				w.WriteHeader(http.StatusConflict)
 				return
@@ -373,6 +376,10 @@ func (f *importedKeycloak) serveClients(w http.ResponseWriter, r *http.Request, 
 	case rest == "" && r.Method == http.MethodPut:
 		var raw map[string]any
 		f.decode(r, &raw)
+		if f.idpRefusal != "" {
+			http.Error(w, f.idpRefusal, http.StatusBadRequest)
+			return
+		}
 		encoded, _ := json.Marshal(raw)
 		var rep kcClient
 		if err := json.Unmarshal(encoded, &rep); err != nil {
@@ -567,25 +574,143 @@ func TestConvergeImportedClientRefusesClientOfTheOtherOrigin(t *testing.T) {
 	}
 }
 
+// A client create that Keycloak refuses with an error that names the
+// kubernetes identity provider or jwt.credential.issuer is
+// ErrIdentityProviderMissing and leaves no client. The identity provider is
+// never read.
 // Verifies: PLAT-PSA-29.15
-func TestConvergeImportedClientRequiresTheKubernetesIdentityProvider(t *testing.T) {
+func TestConvergeImportedClientRefusedForTheKubernetesIdentityProvider(t *testing.T) {
+	for _, body := range []string{
+		`{"error":"invalid_input","error_description":"Identity provider 'kubernetes' not found"}`,
+		`{"errorMessage":"Invalid value of jwt.credential.issuer"}`,
+		`{"error":"unknown kubernetes idp"}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			f := newImportedKeycloak(t)
+			f.idpRefusal = body
+			_, err := f.client().ConvergeImportedClient(t.Context(), f.spec())
+			if !errors.Is(err, ErrIdentityProviderMissing) {
+				t.Fatalf("ConvergeImportedClient() error = %v, want ErrIdentityProviderMissing", err)
+			}
+			if errors.Is(err, ErrImportedClientWrite) {
+				t.Fatalf("ConvergeImportedClient() error = %v; a refusal is a known outcome, not a pending write", err)
+			}
+			if !strings.Contains(err.Error(), `"kubernetes"`) {
+				t.Errorf("error %q does not name the alias kubernetes", err)
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if len(f.clients) != 0 {
+				t.Errorf("a refused create left clients %v", f.clients)
+			}
+			if f.idpRequests != 0 {
+				t.Errorf("identity-provider requests = %d, want 0", f.idpRequests)
+			}
+		})
+	}
+}
+
+// An existing client whose update Keycloak refuses with the identity-provider
+// error is ErrIdentityProviderMissing, and the client stays.
+// Verifies: PLAT-PSA-29.15
+func TestConvergeImportedClientUpdateRefusedForTheKubernetesIdentityProvider(t *testing.T) {
 	f := newImportedKeycloak(t)
-	f.idpExists = false
-	_, err := f.client().ConvergeImportedClient(t.Context(), f.spec())
+	if _, err := f.client().ConvergeImportedClient(t.Context(), f.spec()); err != nil {
+		t.Fatalf("first ConvergeImportedClient() error = %v", err)
+	}
+	disabled := f.spec()
+	disabled.Enabled = false
+	f.idpRefusal = `{"error":"invalid_input","error_description":"jwt.credential.issuer: identity provider kubernetes does not exist"}`
+	_, err := f.client().ConvergeImportedClient(t.Context(), disabled)
 	if !errors.Is(err, ErrIdentityProviderMissing) {
 		t.Fatalf("ConvergeImportedClient() error = %v, want ErrIdentityProviderMissing", err)
 	}
-	if writes := f.writeLog(); len(writes) != 0 || len(f.clients) != 0 {
-		t.Errorf("missing identity provider wrote %v", writes)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.clientByClientID(importedTestClientID) == nil {
+		t.Fatal("a refused update of an existing client deleted it")
 	}
+}
 
-	f.idpExists, f.idpStatus = true, http.StatusForbidden
-	exists, err := f.client().KubernetesIdentityProviderExists(t.Context())
-	if err == nil || exists {
-		t.Fatalf("KubernetesIdentityProviderExists() = %v, %v; want an error for a failed read", exists, err)
+// Any other refused client write is not the identity-provider outcome: it
+// carries ErrImportedClientWrite (KeycloakClientPending in the reconciler).
+// Verifies: PLAT-PSA-29.15
+func TestConvergeImportedClientOtherRefusalIsAPendingWrite(t *testing.T) {
+	for _, body := range []string{
+		`{"error":"invalid_input","error_description":"Invalid redirect uri"}`,
+		`{"errorMessage":"Client kubernetes-dashboard already uses that name"}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			f := newImportedKeycloak(t)
+			f.idpRefusal = body
+			_, err := f.client().ConvergeImportedClient(t.Context(), f.spec())
+			if errors.Is(err, ErrIdentityProviderMissing) {
+				t.Fatalf("ConvergeImportedClient() error = %v; another refusal is not ErrIdentityProviderMissing", err)
+			}
+			if !errors.Is(err, ErrImportedClientWrite) {
+				t.Fatalf("ConvergeImportedClient() error = %v, want ErrImportedClientWrite", err)
+			}
+		})
 	}
-	if _, err := f.client().ConvergeImportedClient(t.Context(), f.spec()); err == nil || errors.Is(err, ErrIdentityProviderMissing) {
-		t.Fatalf("ConvergeImportedClient() error = %v, want a read error, not absence", err)
+}
+
+func TestIdentityProviderRefusal(t *testing.T) {
+	cases := []struct {
+		status int
+		body   string
+		want   bool
+	}{
+		{http.StatusBadRequest, `{"error":"Identity Provider kubernetes not found"}`, true},
+		{http.StatusBadRequest, `{"error":"identity-provider kubernetes missing"}`, true},
+		{http.StatusBadRequest, `{"errorMessage":"invalid jwt.credential.issuer"}`, true},
+		{http.StatusBadRequest, `{"error":"identity provider not found"}`, false},
+		{http.StatusBadRequest, `{"error":"kubernetes"}`, false},
+		{http.StatusConflict, `{"error":"jwt.credential.issuer"}`, false},
+		{http.StatusInternalServerError, `{"error":"identity provider kubernetes"}`, false},
+	}
+	for _, tc := range cases {
+		if got := identityProviderRefusal(tc.status, []byte(tc.body)); got != tc.want {
+			t.Errorf("identityProviderRefusal(%d, %s) = %v, want %v", tc.status, tc.body, got, tc.want)
+		}
+	}
+}
+
+// No path of the Keycloak port that the identity reconciler and the provisioner
+// use makes a request to an identity-provider endpoint, so the administrator
+// client needs no identity-provider role.
+// Verifies: PLAT-PSA-29.21
+func TestImportedIdentityPortMakesNoIdentityProviderRequest(t *testing.T) {
+	f := newImportedKeycloak(t)
+	c := f.client()
+	ctx := t.Context()
+	if err := c.EnsureTelemetryScope(ctx); err != nil {
+		t.Fatalf("EnsureTelemetryScope() error = %v", err)
+	}
+	result, err := c.ConvergeImportedClient(ctx, f.spec())
+	if err != nil {
+		t.Fatalf("ConvergeImportedClient() create error = %v", err)
+	}
+	if _, err := c.ConvergeImportedClient(ctx, f.spec()); err != nil {
+		t.Fatalf("ConvergeImportedClient() no-op error = %v", err)
+	}
+	disabled := f.spec()
+	disabled.Enabled = false
+	if _, err := c.ConvergeImportedClient(ctx, disabled); err != nil {
+		t.Fatalf("ConvergeImportedClient() update error = %v", err)
+	}
+	if _, err := c.ListImportedClients(ctx); err != nil {
+		t.Fatalf("ListImportedClients() error = %v", err)
+	}
+	if _, _, err := c.IsImportedClient(ctx, result.ClientUUID, importedTestAccountID); err != nil {
+		t.Fatalf("IsImportedClient() error = %v", err)
+	}
+	if err := c.DeleteImportedClient(ctx, importedTestAccountID); err != nil {
+		t.Fatalf("DeleteImportedClient() error = %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.idpRequests != 0 {
+		t.Fatalf("identity-provider requests = %d, want 0", f.idpRequests)
 	}
 }
 
@@ -848,7 +973,7 @@ func TestConvergeImportedClientMarksWriteFailures(t *testing.T) {
 
 	f = newImportedKeycloak(t)
 	f.failMatch = func(method, path string) bool {
-		return method == http.MethodGet && strings.Contains(path, "/identity-provider/instances/")
+		return method == http.MethodGet && path == "/clients"
 	}
 	_, err = f.client().ConvergeImportedClient(t.Context(), f.spec())
 	if err == nil || errors.Is(err, ErrImportedClientWrite) {

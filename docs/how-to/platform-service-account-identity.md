@@ -294,9 +294,24 @@ subjects:
 ### Realm `kubernetes` identity provider
 
 The platform realm configuration owns the identity provider with the alias
-`kubernetes`. It trusts the service-account issuer of the hub cluster. The
-control plane reads it before it creates or converges a client, and reports
-`IdentityProviderMissing` when it does not exist. Example realm import excerpt
+`kubernetes`. It trusts the service-account issuer of the hub cluster. It is a
+deployment prerequisite, and the control plane does not read it. The control
+plane names the alias as the `jwt.credential.issuer` of each imported client,
+and learns about the provider only from the outcomes of its own writes:
+
+- When Keycloak refuses a create or an update of the client with
+  `400 Bad Request` and an error that names the `kubernetes` identity provider
+  or the `jwt.credential.issuer` attribute, the account reports
+  `IdentityProviderMissing`, and the provisioner returns `FailedPrecondition`.
+- When Keycloak accepts the client write, a missing or misconfigured provider
+  fails closed at the first federated exchange: Keycloak refuses the client
+  assertion (`invalid_client` or `unauthorized_client`), and no token is
+  issued. Keycloak 26.7 does not validate the issuer alias when it stores a
+  `federated-jwt` client, so expect this case: `IdentityReady` stays the
+  result of the client convergence. Check the provider when a CI exchange is
+  refused for an account that reports `Ready`.
+
+Example realm import excerpt
 (replace the issuer and JWKS URL with the values of the hub cluster, from
 `kubectl get --raw /.well-known/openid-configuration`):
 
@@ -326,20 +341,25 @@ control plane reads it before it creates or converges a client, and reports
   with `KC_FEATURES_DISABLED`.
 - **Control-plane administrator client.** The Keycloak client of the control
   plane (`hypershell-provisioner` in the Secret `hypershell-keycloak-admin`)
-  needs the `realm-management` role `view-identity-providers`, in addition to
-  `manage-clients`, `manage-users`, and `manage-authorization`, and a client
-  scope mapping that puts the role in its token. Without it the read of the
-  `kubernetes` identity provider fails, and no imported client converges. The
-  realm of this repository (`deploy/base/keycloak/keycloak.yaml`) grants it;
-  the platform realm in hypershell-gitops must grant it too.
+  needs the `realm-management` roles `manage-clients`, `manage-users`, and
+  `manage-authorization`, with a client scope mapping that puts them in its
+  token. Imported accounts need no identity-provider role
+  (`view-identity-providers` or `manage-identity-providers`): the control
+  plane makes no request to an identity-provider endpoint of the Keycloak
+  admin API. The realm of this repository (`deploy/base/keycloak/keycloak.yaml`)
+  grants none. A realm that still grants `view-identity-providers` for this
+  feature can remove it. A spoke that runs CI federation still needs the roles
+  of PLAT-CITR-14 (`specs/platform/ci-trust-ext-api.spec.md`) for that
+  feature.
 
 ## Test against a real Keycloak
 
-`make kind-psa-identity-it` runs the integration test of PLAT-PSA-29.02 and
-PLAT-PSA-29.03 against the Kind Keycloak and the Kind API server
-(`scripts/kind/psa-identity-it.sh`). It creates the namespace
+`make kind-psa-identity-it` runs the integration test of PLAT-PSA-29.02,
+PLAT-PSA-29.03, and PLAT-PSA-29.21 against the Kind Keycloak and the Kind API
+server (`scripts/kind/psa-identity-it.sh`). It creates the namespace
 `hypershell-psa-it` and the realm's `kubernetes` identity provider with the
-Kind service-account issuer, then shows that:
+Kind service-account issuer, checks that the control-plane administrator
+client has no identity-provider role, then shows that:
 
 - a Client Credentials grant with a client secret fails;
 - a grant for one account's client with the token of another account's
@@ -434,7 +454,7 @@ API (`GET /api/hypershell/v1/platform_service_accounts/{id}`, field
 | `False` | `NamespaceHardeningDrift` | The `ResourceQuota` `no-pods`, the `NetworkPolicy` `default-deny`, or an admission policy or binding is missing or changed. |
 | `False` | `ServiceAccountConflict` | An object named `hs-psa-<lowercase ID>` names another account ID. Remove or rename that object. |
 | `False` | `ServiceAccountPending` | The ServiceAccount does not exist or does not match yet. Check the control-plane Role. A field that another field manager owns, such as a `secrets` entry added out of band, keeps the account here, because server-side apply cannot remove it; remove the field by hand. |
-| `False` | `IdentityProviderMissing` | The realm has no `kubernetes` identity provider. |
+| `False` | `IdentityProviderMissing` | Keycloak refused the last create or update of the client with an error that names the `kubernetes` identity provider or the `jwt.credential.issuer` attribute. Create the realm `kubernetes` identity provider. |
 | `False` | `KeycloakClientPending` | The client does not exist or does not match yet. |
 | `False` | `Disabled` | The account is disabled; its client is disabled and its ServiceAccount exists. |
 | `True` | `Ready` | The ServiceAccount and the client exist and match. |

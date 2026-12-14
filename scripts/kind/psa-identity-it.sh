@@ -2,13 +2,15 @@
 # Real-Keycloak integration test of the client of an imported
 # PlatformServiceAccount on the Kind development cluster
 # (specs/platform/platform-service-accounts.spec.md, PLAT-PSA-18,
-# PLAT-PSA-29.02, PLAT-PSA-29.03).
+# PLAT-PSA-29.02, PLAT-PSA-29.03, PLAT-PSA-29.21).
 #
 # The test shows the issuer-and-subject lookup of Keycloak federated client
 # authentication against the real Kind Keycloak and the real Kind API server:
 # a client secret never authenticates an imported client, the token of another
 # account's ServiceAccount (or of the API server's own ServiceAccount) is
 # refused, and each account authenticates only with its own ServiceAccount.
+# The control plane's administrator client converges the clients without an
+# identity-provider role; the script fails when that client has one.
 #
 # The script prepares what the platform realm configuration (hypershell-gitops)
 # provides in a real deployment, then runs the Go test with
@@ -160,6 +162,40 @@ if [[ -z "${provisioner_id}" || -z "${provisioner_secret}" ]]; then
   error "Secret hypershell-keycloak-admin in ${KIND_NAMESPACE} has no client-id or client-secret"
   exit 1
 fi
+
+# The control plane converges imported clients without any identity-provider
+# role (PLAT-PSA-29.21): fail when its administrator client still has one, so
+# the test below proves the clients converge without it.
+header "Checking that ${provisioner_id} has no identity-provider role"
+status="$(kc_admin GET "/clients?clientId=realm-management")"
+realm_management_uuid="$(jq -r '.[0].id // empty' "${TMP_DIR}/response.json")"
+if [[ "${status}" != "200" || -z "${realm_management_uuid}" ]]; then
+  error "reading the realm-management client returned HTTP ${status}"
+  exit 1
+fi
+status="$(kc_admin GET "/clients?clientId=${provisioner_id}")"
+provisioner_uuid="$(jq -r '.[0].id // empty' "${TMP_DIR}/response.json")"
+if [[ "${status}" != "200" || -z "${provisioner_uuid}" ]]; then
+  error "reading the client ${provisioner_id} returned HTTP ${status}"
+  exit 1
+fi
+status="$(kc_admin GET "/clients/${provisioner_uuid}/service-account-user")"
+provisioner_user_id="$(jq -r '.id // empty' "${TMP_DIR}/response.json")"
+if [[ "${status}" != "200" || -z "${provisioner_user_id}" ]]; then
+  error "reading the service-account user of ${provisioner_id} returned HTTP ${status}"
+  exit 1
+fi
+status="$(kc_admin GET "/users/${provisioner_user_id}/role-mappings/clients/${realm_management_uuid}/composite")"
+if [[ "${status}" != "200" ]]; then
+  error "reading the realm-management roles of ${provisioner_id} returned HTTP ${status}"
+  exit 1
+fi
+idp_roles="$(jq -r '[.[].name | select(. == "view-identity-providers" or . == "manage-identity-providers")] | join(", ")' "${TMP_DIR}/response.json")"
+if [[ -n "${idp_roles}" ]]; then
+  error "${provisioner_id} holds ${idp_roles}; the control plane must converge imported clients without an identity-provider role (PLAT-PSA-29.21). A realm imported before this change keeps the role: redeploy, or restart the Keycloak deployment in ${KEYCLOAK_NAMESPACE} to import the current realm"
+  exit 1
+fi
+success "${provisioner_id} has no identity-provider role"
 
 header "Running the imported-client integration test against the Kind Keycloak"
 HYPERSHELL_REQUIRE_PSA_IDENTITY_IT=1 \
