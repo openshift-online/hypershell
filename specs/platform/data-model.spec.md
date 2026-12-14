@@ -17,7 +17,7 @@ Current model:
 - **OpenShellGatewayServiceAccount** - a creator-bound automation identity for one Gateway. It stores an OpenShell role and non-secret Keycloak lifecycle metadata.
 - **PlatformServiceAccount** - a platform-wide automation identity that acts like a user: it calls the management API, creates and owns Gateways, and can be granted access to other Gateways. It stores non-secret Keycloak lifecycle metadata and a list of human owners. Its origin sets how it authenticates: an account created over REST holds a client secret, and an account that a `Repository` declares in `.hypershell` has no client secret and lists federated credentials that let that repository's own CI act as it (see [`platform-service-accounts.spec.md`](./platform-service-accounts.spec.md), PLAT-PSA-23 to PLAT-PSA-27).
 - **AgentRuntime** - a scheduled autonomous AI agent, referencing a ManagedCluster, Gateway, and SandboxTemplate, and optionally a Repository. Owns exactly one AgentWorkspace and one or more SecretSources. An optional `selector` (a list of labels) turns the runtime into a repository scanner: it queries the referenced Repository for items carrying any selected label and fans out one sandbox per match.
-- **Repository** - a registration of a git repository (e.g. `https://github.com/openshift-online/hypershell`). The API server records its immutable forge identity (`forge_repository_id`, `forge_owner_id`) once, from the public metadata of the forge (PLAT-DATA-37). Any `gateway:creator` can start a registration, but only the repository can verify it: the registration stays `Pending` until the repository's default branch contains `.hypershell/registration.yaml` with the registration's challenge (PLAT-DATA-38, PLAT-DATA-39). The owners of a registration come from that file, not from the registrant. A normalized `url` is unique among `Verified` registrations. Each instance runs repository verification in the mode `observe` (the default) or `enforce` (PLAT-DATA-44). In `enforce`, the API server accepts only a public repository, and only a `Verified` registration is imported, after a grace import for the registrations that existed when the instance first ran in `enforce`. In `observe`, the states and the proof work, imports continue as before, and the status shows what `enforce` would block. The control-plane declarative-import reconciler renders the declarative HyperShell resources in the `.hypershell/` directory of each Repository whose import is allowed into the API. Registering a Repository gives the registrant no right on the resources it imports.
+- **Repository** - a registration of a git repository (e.g. `https://github.com/openshift-online/hypershell`). The API server records its immutable forge identity (`forge_repository_id`, `forge_owner_id`) once, from the public metadata of the forge (PLAT-DATA-37). Any `gateway:creator` can start a registration, but only the repository can verify it: the registration stays `Pending` until the repository's default branch contains `.hypershell/registration.yaml` with the registration's challenge (PLAT-DATA-38, PLAT-DATA-39). The owners of a registration come from that file, not from the registrant. Only the registrant, the owners, and a `platform:admin` see a registration (PLAT-DATA-41). A normalized `url` is unique among `Verified` registrations. Each instance runs repository verification in the mode `observe` (the default) or `enforce` (PLAT-DATA-44). In `enforce`, the API server accepts only a public repository, and only a `Verified` registration is imported, after a grace import for the registrations that existed when the instance first ran in `enforce`. In `observe`, the states and the proof work, imports continue as before, and the status shows what `enforce` would block. The control-plane declarative-import reconciler renders the declarative HyperShell resources in the `.hypershell/` directory of each Repository whose import is allowed into the API. Registering a Repository gives the registrant no right on the resources it imports.
 - **SandboxTemplate** - reusable OCI image + filesystem/network/process policy for agent worker sandboxes.
 - **ProviderSpec** - reusable capability definition (inference, source_control, or knowledge) shared across ProviderBindings.
 - **ProviderBinding** - wires a ProviderSpec into an AgentWorkspace with workspace-specific credential and refresh configuration.
@@ -1354,7 +1354,11 @@ another registration of the same repository, so that a registration that a squat
 starts cannot block the real one (PLAT-DATA-38). A create SHALL return `409 Conflict`
 and SHALL change nothing only when a `Verified` registration names the same
 repository. The 409 body SHALL be the ext API `Error` object, and its `reason` SHALL
-start with `repository_url_conflict:` and name the normalized `url`. The API server
+start with `repository_url_conflict:` and name the normalized `url` of the request. The
+409 body SHALL be the same for every caller, and SHALL NOT carry the `id`, `name`,
+`owners`, `registrant`, `verification_state`, or any other field of the existing
+registration, because that registration need not be visible to the caller
+(PLAT-DATA-41, "Visible registrations"). The API server
 SHALL make the check and the write in one atomic step, so that concurrent creates
 and verifications cannot give two `Verified` registrations of one repository.
 
@@ -1458,6 +1462,14 @@ needs no credential.
 - AND R1 SHALL be unchanged
 - AND a `PATCH` by maint-1 that sets `secret_source_id` to an existing `SecretSource` and sends `default_branch` `main` SHALL succeed and change only `secret_source_id`
 - AND a `PATCH` by maint-1 that sends `url` `git@github.com:acme/app.git` or `https://github.com/acme/app.git/` for R1 with `url` `https://github.com/acme/app` SHALL be accepted and leave `url` unchanged, and a `PATCH` that sends `url` `https://github.com/acme/other` SHALL return `400 Bad Request` whose `reason` starts with `repository_field_read_only:`
+
+#### Scenario: PLAT-DATA-10.11 -- A URL conflict shows nothing of the existing registration
+
+- GIVEN user-a registered the `Repository` R1 for `https://github.com/acme/app`, and R1 is `Verified` with `owners` `[maint-1]`
+- WHEN user-b, a `gateway:creator` who is not an owner of R1, creates a `Repository` with `url` `https://github.com/acme/app`
+- THEN the API server SHALL return `409 Conflict` whose `reason` is `repository_url_conflict: https://github.com/acme/app`
+- AND the body SHALL NOT contain the `id` or the `name` of R1, `user-a`, `maint-1`, or the verification state of R1
+- AND the same create by maint-1 SHALL get the same body
 
 **Anonymous-read rate limit.** The unauthenticated GitHub REST API is rate limited
 to roughly 60 requests per hour. A public-repository import loop that re-reads the
@@ -1751,9 +1763,9 @@ stored `Expired`.
 **Owners.** At each matching observation the API server SHALL set `owners` to the
 valid owners of the matching entry, in the order of the file (PLAT-DATA-39, "Owner
 validation"). An `Unverified` registration SHALL keep
-the owners of its last matching observation. The registrant SHALL get no right from
+the owners of its last matching observation. The registrant SHALL get no owner right from
 the registration unless the entry lists the registrant. The rights of the owners and
-of the registrant are in PLAT-DATA-41.
+of the registrant, including who sees a registration, are in PLAT-DATA-41.
 
 **Verification fields.** The REST and gRPC representations of a `Repository` SHALL
 carry these read-only fields. Only the API server writes them, from a create, an
@@ -2189,16 +2201,83 @@ The REST API SHALL authorize `Repository` requests as follows:
 
 | Operation | `gateway:creator` or `platform:admin` gate of SEC-RBAC-19 | Allowed callers |
 | --- | --- | --- |
-| List, get | Yes | Every caller that passes the gate |
-| Create | Yes | Every caller that passes the gate. The caller becomes the `registrant`. |
+| List | Yes | Every caller that passes the gate. The list returns only the registrations that are visible to the caller (see "Visible registrations" below). |
+| Get | Yes | A caller to whom the registration is visible: an owner of the registration, the `registrant`, or a `platform:admin`. Any other caller gets `404 Not Found`. |
+| Create | Yes | Every caller that passes the gate, and no other caller. The caller becomes the `registrant`. |
 | `PATCH` | Yes | An owner of the registration, or a `platform:admin`. The `PATCH` changes only `secret_source_id` (PLAT-DATA-10, "Writable after create"). |
 | Verification request (PLAT-DATA-43) | Yes | An owner of the registration, the `registrant`, or a `platform:admin` |
 | Delete | No | An owner of the registration, or a `platform:admin`. The `registrant` MAY also delete a registration that has no owners (a `Pending`, `Superseded`, or `Expired` registration that never verified). |
 
 A caller that the table does not allow SHALL get `403 Forbidden`, and the request
-SHALL change nothing. A user is an owner when the user's username is in `owners`
-(PLAT-DATA-38). Other changes to a registration come from the repository, through its
-registration file.
+SHALL change nothing, except for a get, which returns `404 Not Found` (see "Visible
+registrations" below). A caller that does not pass the gate SHALL get `403 Forbidden`
+for a list, a get, or a create, and a refused create SHALL write nothing. A `PATCH`, a
+verification request, or a delete by a caller that the table does not allow SHALL
+return `403 Forbidden` also when the registration is not visible to the caller, as a
+denied write of a `Gateway` does (`security/rbac-enforcement.spec.md`, SEC-RBAC-09). A
+user is an owner when the user's username is in `owners` (PLAT-DATA-38). Other changes
+to a registration come from the repository, through its registration file.
+
+**Visible registrations.** A registration SHALL be visible to a caller only when one of
+these holds:
+
+1. the caller's username equals the `registrant`;
+2. the caller's username equals one element of `owners`;
+3. the caller holds `platform:admin`, which sees every registration, as for gateways
+   (`gateway-access-management.spec.md`, GTW-ACC-08).
+
+Both comparisons SHALL be exact: the username and the stored value are equal byte for
+byte. A username that is only a part of an owner (`bob` and the owner `bobby`), or of
+the stored list of owners, SHALL NOT match. No other role SHALL make a registration
+visible: `gateway:creator`, `fleet:reader` (SEC-RBAC-29), `dashboard:viewer`
+(SEC-RBAC-37), and every other role see only the registrations of rules 1 and 2. A
+registration with an empty `registrant` and empty `owners`
+(`data-model.transitional.spec.md`, PLAT-DATT-01) is visible only to a `platform:admin`.
+When authentication is off, enforcement is off (`security/rbac-enforcement.spec.md`,
+SEC-RBAC-14), and every caller sees every registration.
+
+The registrant is a viewer because a `Pending` registration has no owners yet, and the
+registrant needs it to follow the registration guidance (PLAT-DATA-45). A registration
+tells who owns a repository and how far its verification got, so it is the information
+of its registrant and its owners.
+
+- **List.** The REST list SHALL return only the visible registrations. The API server
+  SHALL apply the visibility restriction in the database query, combined with the
+  caller's `search` with `and`, before it counts, sorts, and pages. Thus `total`,
+  `page`, `size`, `search`, and `orderBy` act only on the visible registrations, and a
+  page never has fewer rows because rows were removed after the query. A caller's
+  `search` SHALL NOT widen the restriction (`security/rbac-enforcement.spec.md`,
+  SEC-RBAC-10). A caller with no visible registration gets `200 OK` with an empty
+  `items` array and `total` `0`.
+- **Get.** A get of a registration that is not visible to the caller SHALL return
+  `404 Not Found` with the same body as a get of an ID that names no `Repository`
+  (SEC-RBAC-10).
+- **gRPC.** The gRPC `RepositoryService` SHALL show a user caller no registration that
+  this rule does not make visible. Its list, watch, and get SHALL be authorized for a
+  user caller only when the caller holds `platform:admin`, who sees every registration.
+  Every other user caller SHALL get `PermissionDenied` and no `Repository` data
+  (`security/rbac-enforcement.spec.md`, SEC-RBAC-09). A registered control-plane
+  identity SHALL list, watch, and get every `Repository`, so that the
+  `RepositoryReconciler` can import and verify each one.
+
+**References from other resources.** A response that refers to a `Repository` from
+another resource SHALL carry at most the `Repository` `id`, its `url`, and a
+verification state that the other resource defines. This covers the `repository_id`
+of an `AgentRuntime`, the `repository_id` and `repository_url` of a
+`PlatformServiceAccount` (`platform-service-accounts.spec.md`), the import-ownership
+`repository_id` of an imported resource (PLAT-DATA-11), the `registered_repository_id`,
+`repository_registration`, and `enforce_would_block` of a `CITrust` (PLAT-DATA-42), and
+the refusal of a `CITrust` write (PLAT-DATA-42). Such a response, and every error
+message of a request for another resource that names a `Repository`, SHALL NOT carry
+its `owners`, `registrant`, `challenge`, `challenge_id`, forge identity
+(`forge_repository_id`, `forge_owner_id`, `forge_full_name`, `forge_default_branch`),
+`verification_reason`, `pull_request`, or `status`, whether or not the registration is
+visible to the caller. A caller reads those fields only through a get or a list of the
+`Repository`. A list of another kind that a caller filters by `repository_id`, for
+example the `Gateway` list, SHALL return only the rows that the caller can see under
+the rules of that kind, selected by their stored `repository_id`. The filter SHALL NOT
+check whether the `Repository` exists or is visible to the caller, so that it shows
+nothing about a registration beyond the rows that the caller can already see.
 
 **Delete without `gateway:creator`.** A delete SHALL NOT require `gateway:creator`.
 The owners come from the registration file, not from HyperShell roles, so an owner who
@@ -2229,9 +2308,9 @@ as `CHALLENGE like 'hsrc_a%'` would reveal a challenge one character at a time.
 #### Scenario: PLAT-DATA-41.01 -- Only the registrant and the owners see the challenge
 
 - GIVEN the `Verified` `Repository` R1 with `registrant` `user-a` and `owners` `[maint-1]`
-- WHEN user-a, maint-1, user-b (a `gateway:creator`), and a `platform:admin` get R1
-- THEN the responses to user-a and maint-1 SHALL carry `challenge`
-- AND the responses to user-b and to the `platform:admin` SHALL NOT carry `challenge`, and the list responses SHALL NOT carry it for them
+- WHEN user-a, maint-1, and a `platform:admin` get R1 and list repositories
+- THEN the get and list responses to user-a and maint-1 SHALL carry `challenge`
+- AND the get and list responses to the `platform:admin` SHALL NOT carry `challenge`
 
 #### Scenario: PLAT-DATA-41.02 -- Only the owners delete a verified registration
 
@@ -2268,6 +2347,63 @@ as `CHALLENGE like 'hsrc_a%'` would reveal a challenge one character at a time.
 - WHEN user-b lists repositories with `search` `challenge like 'hsrc_a%'`, `CHALLENGE like 'hsrc_a%'`, `Challenge like 'hsrc_a%'`, or `repositories.Challenge = 'x'`, or with `orderBy` `challenge`, `CHALLENGE desc`, or `repositories.Challenge`
 - THEN each request SHALL return `400 Bad Request`
 - AND no response SHALL carry or order by the `challenge` of R1
+
+#### Scenario: PLAT-DATA-41.07 -- A registration is hidden from other users
+
+- GIVEN user-a registered the `Pending` `Repository` R1
+- AND user-b holds `gateway:creator`, `fleet:reader`, and `dashboard:viewer`, and is not the `registrant` or an owner of R1
+- WHEN user-b lists repositories over REST and gets R1
+- THEN the list response to user-b SHALL NOT contain R1
+- AND the get of R1 by user-b SHALL return `404 Not Found` with the same body as a get of an ID that names no `Repository`
+- AND a `platform:admin` SHALL see R1 in the list and SHALL get R1
+
+#### Scenario: PLAT-DATA-41.08 -- The owners and the registrant see a verified registration
+
+- GIVEN user-a registered the `Repository` R1, and a matching observation made R1 `Verified` with `owners` `[user-c, maint-1]`
+- WHEN user-a and user-c each list repositories and get R1
+- THEN each list response SHALL contain R1, and each get SHALL return R1
+- AND user-a SHALL see R1 as the `registrant`, although user-a is not in `owners`
+
+#### Scenario: PLAT-DATA-41.09 -- An owner matches only the exact username
+
+- GIVEN the `Verified` `Repository` R1 with `registrant` `alice` and `owners` `[bobby]`
+- WHEN user `bob`, a `gateway:creator`, lists repositories and gets R1
+- THEN the list response SHALL NOT contain R1
+- AND the get SHALL return `404 Not Found`
+
+#### Scenario: PLAT-DATA-41.10 -- Paging, search, and sort count only visible registrations
+
+- GIVEN 30 registrations, of which user-a is the `registrant` of 5 named `a-1` to `a-5`, an owner of 2 others, and neither of the other 23
+- WHEN user-a lists repositories with `size` `5`, `orderBy` `name asc`, and no `search`
+- THEN the response SHALL have `total` `7` and 5 rows, all visible to user-a
+- AND page 2 SHALL have the other 2 visible registrations
+- AND a list with `search` `name like 'a-%'` SHALL have `total` `5`
+- AND a list with `search` `name like 'a-%' or name like '%'` SHALL have `total` `7` and SHALL NOT return a registration that is not visible to user-a (SEC-RBAC-10)
+
+#### Scenario: PLAT-DATA-41.11 -- A create needs gateway:creator or platform:admin
+
+- GIVEN user-n is authenticated and holds no role, not even the realm default role
+- WHEN user-n creates a `Repository` for a public repository
+- THEN the API server SHALL return `403 Forbidden`
+- AND no `Repository` SHALL be written
+- AND the same create by a `gateway:creator` SHALL create a `Pending` `Repository` with `registrant` set to that user
+
+#### Scenario: PLAT-DATA-41.12 -- gRPC reads are for a platform:admin and the control plane
+
+- GIVEN user-a registered the `Repository` R1, and user-b is a `gateway:creator` who is not an owner of R1
+- WHEN user-b calls `ListRepositories`, `GetRepository` for R1, or `WatchRepositories`
+- THEN each call SHALL return `PermissionDenied` with no `Repository` data
+- AND the same calls by a `platform:admin` SHALL return R1
+- AND the control-plane identity SHALL list, get, and watch R1 and every other `Repository`
+
+#### Scenario: PLAT-DATA-41.13 -- A reference does not show the owners of a hidden registration
+
+- GIVEN the `Verified` `Repository` R1 with `registrant` `user-a` and `owners` `[maint-1]`
+- AND R1 imported the `PlatformServiceAccount` `ci-bot`, whose manifest names user-b as an owner, and a `CITrust` of the gateway `gw-1` that user-b owns, with `registered_repository_id` R1
+- WHEN user-b gets `ci-bot` and the `CITrust`
+- THEN the responses SHALL carry the `id` and the `url` of R1, and the `repository_registration` `verified` of the `CITrust`
+- AND no response SHALL carry `user-a`, `maint-1`, the `challenge`, or the forge identity of R1
+- AND a get of R1 by user-b SHALL return `404 Not Found`
 
 ### Requirement: PLAT-DATA-43 -- Repository Verification Request
 
@@ -2736,7 +2872,7 @@ and each row of the table "Guidance kind".
 #### Scenario: PLAT-DATA-45.03 -- A caller who cannot see the challenge gets no file content
 
 - GIVEN the `Pending` `Repository` R1 with `registrant` `user-a`
-- WHEN user-b, a `gateway:creator`, reads R1, and the representation has no `challenge`
+- WHEN a `platform:admin` who is not the `registrant` reads R1, and the representation has no `challenge` (PLAT-DATA-41)
 - THEN the guidance kind SHALL be Hidden
 - AND the client SHALL say that only the registrant and the owners see the file content
 - AND it SHALL show the state and the reason, and no file content, no entry, and no link
@@ -4427,6 +4563,7 @@ hsctl create gateway --name api-gateway --placement-selector provider/aws
 | Repository credential via OPTIONAL SecretSource FK | Reuses the existing abstract secret store model (Vault/AWS/Kubernetes) and the control plane's read-only store access, keeping provider material out of the database and consistent with every other credential in the platform. For a GitHub `Repository` the stored material is the durable App PEM; the `RepositoryReconciler` mints the short-lived installation token from it rather than storing a static token. The FK is OPTIONAL: a public repository needs no credential and is read anonymously, so requiring a `secret_source_id` would block registering a public repository. `SecretSource` ownership stays with `AgentRuntime` (a `Repository`-scoped `SecretSource` would have no cluster to late-bind a Vault to), so the public case is solved by making the `Repository` credential optional, not by loosening `SecretSource`. For verification the credential only raises the anonymous rate limit, because only a public repository can verify (PLAT-DATA-37). |
 | Public repositories only, with a recorded forge identity | Verification and import read the repository anonymously, so only a public repository can prove control of its registration without a HyperShell credential on the forge. A private repository would need a read-only HyperShell forge App, which is deferred. The forge identity (`forge_repository_id`, `forge_owner_id`) is recorded once, when the API server accepts the `Repository`, because a repository or organization name can be freed and taken by another user. CI trust and imported accounts take the IDs from their `Repository`, so no other write reads the forge (PLAT-DATA-37). |
 | Registration is proved by a challenge file on the default branch | `Repository` registration is the anchor of all CI trust (PLAT-DATA-42), so the registrant alone cannot be enough. Any `gateway:creator` can start a registration, and only a user who can change the repository's default branch can verify it. URL uniqueness applies only among `Verified` registrations, so a squatter's `Pending` registration blocks nobody and, in the mode `enforce`, expires after 14 days. The owners come from the file, not from the registrant. A lost proof stops the import but prunes nothing, so a mistaken edit does not delete resources (PLAT-DATA-38, PLAT-DATA-39). |
+| A registration is visible only to its registrant, its owners, and a `platform:admin` | A registration tells who owns a repository and how far its verification got. That is the information of the registrant and the owners, not of every user: every user who signs in gets `gateway:creator` through the realm default role (SEC-RBAC-13), so a rule for every caller that passes the gate would show it to everyone. Gateways follow the same rule (GTW-ACC-08). The registrant sees a `Pending` registration, which has no owners yet, so that the registrant can follow the guidance. A hidden registration gives `404` on get and is filtered in the database query, so `total` and the pages count only visible rows (PLAT-DATA-41). |
 | Owners from the file are validated; only the credential reference changes after create | The owners of a registration get rights on it (PLAT-DATA-41), so an owner SHALL be a person in the realm directory and not a PlatformServiceAccount user, as for an imported account (PLAT-PSA-27). An entry with no valid owner verifies nothing (`NoValidOwner`). `default_branch` and `import_path` select content only for the legacy import (PLAT-DATA-44), so they are set at create only; owners `PATCH` only `secret_source_id`. A delete needs no `gateway:creator`, because the owners come from the repository, not from HyperShell roles (PLAT-DATA-10, PLAT-DATA-39, PLAT-DATA-41). |
 | A verification request instead of a shorter drift re-check | A commit makes no `Repository` event, and a shorter re-check of every registration would use up the anonymous forge rate limit. A request that the owners or the registrant send, at most once per minute for each `Repository`, gives a fast first verification at a bounded forge cost (PLAT-DATA-43). |
 | Verification runs per instance in `observe` or `enforce` | Instances get a new release through normal promotion, but only some of them are ready for the verification rules. In `observe` (the default) every part of verification works and the status shows what `enforce` would block, but nothing is blocked, so an instance keeps working as before verification on the new release with no new setting. `enforce` applies the rules in full. The grace period of each existing registration starts at the first run in `enforce`, not at the migration, so that an instance that moves to `enforce` later still gets 14 days. An absent setting disables only its feature; only a set but invalid value stops the API server (PLAT-DATA-44). |

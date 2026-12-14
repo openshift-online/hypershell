@@ -119,7 +119,7 @@ is not the rollout path.
 - GIVEN the `Pending` `Repository` R1 with an empty `registrant` and empty `owners`
 - WHEN a `platform:admin` gets R1, and user-b, a `gateway:creator`, gets R1
 - THEN the response to the `platform:admin` SHALL carry the `challenge` of R1
-- AND the response to user-b SHALL NOT carry it
+- AND user-b SHALL get `404 Not Found`, because R1 is visible only to a `platform:admin` (`data-model.spec.md`, PLAT-DATA-41, "Visible registrations")
 - AND after a matching observation makes R1 `Verified` with `owners` `[maint-1]`, the response to the `platform:admin` SHALL NOT carry the `challenge` (PLAT-DATA-41)
 
 #### Scenario: PLAT-DATT-01.03 -- A duplicate from before the unique-URL rule keeps its import in observe

@@ -552,7 +552,11 @@ For a caller that is not a control-plane identity, the rules mirror HTTP:
 - Platform-wide ext kinds (`RepositoryService`, `SandboxTemplateService`, `ProviderSpecService`,
   `ProviderBindingService`, `InferenceRouteService`, `SecretSourceService`): list, watch,
   and get for `platform:admin`; all writes (create/update/delete) denied for user callers.
-  These kinds are platform-wide, so a user caller never writes them over gRPC. For the
+  These kinds are platform-wide, so a user caller never writes them over gRPC. A
+  `RepositoryService` read by a user caller other than a `platform:admin` SHALL return
+  `PermissionDenied`: the gRPC list and watch are not filtered by caller, so this is how
+  gRPC keeps the `Repository` visibility of `platform/data-model.spec.md` (PLAT-DATA-41,
+  "Visible registrations"). For the
   import-write kinds among them (all except `RepositoryService`), declarative-import writes
   are authorized only for the control-plane identity (see below); `RepositoryService` is NOT
   on the import-write path because the import never upserts `Repository` resources. The
@@ -941,8 +945,13 @@ their own gateways:
 - The `SecretSource` secret-store write SHALL happen only after the tenancy
   check passes; a rejected submission SHALL leave the store and the database
   unchanged.
-- `Repository` create SHALL be allowed for every caller that passes the gate, and the
-  caller becomes the registrant. `Repository` `PATCH` SHALL require an owner of the
+- `Repository` create SHALL require `gateway:creator` or `platform:admin` (the gate
+  above): a caller with neither role SHALL get `403 Forbidden`, and nothing SHALL be
+  written. The caller becomes the registrant. `Repository` list and get keep the gate,
+  and SHALL show a caller only the registrations visible to that caller: those where
+  the caller is the registrant or an owner, and every registration for a
+  `platform:admin`. A get of a registration that is not visible SHALL return `404`
+  (SEC-RBAC-10). `Repository` `PATCH` SHALL require an owner of the
   registration (a username in its `owners`, which come from the repository's
   registration file) or `platform:admin`, and SHALL change only `secret_source_id`.
   A `Repository` verification request SHALL require an owner, the registrant, or
@@ -1012,6 +1021,14 @@ writes its own paths over gRPC and is unaffected by this rule.
 - THEN the middleware gate SHALL pass the request and the handler SHALL authorize it
 - AND `GET`, `PATCH`, and `POST .../verify` for R1 by maint-1 SHALL return `403 Forbidden` at the gate
 - AND `DELETE` of R1 by an authenticated user who is not an owner, not the registrant, and not a `platform:admin` SHALL return `403 Forbidden` from the handler
+
+#### Scenario: SEC-RBAC-19.07 -- A Repository create needs gateway:creator or platform:admin
+
+- GIVEN user-n is authenticated and holds neither `gateway:creator` nor `platform:admin`, because the realm default role is not assigned to user-n
+- WHEN user-n sends `POST /api/hypershell/ext/repositories` with a valid `Repository`
+- THEN the response SHALL be `403 Forbidden`
+- AND no `Repository` SHALL be written
+- AND `GET /api/hypershell/ext/repositories` by user-n SHALL return `403 Forbidden` at the gate
 
 ### Requirement: SEC-RBAC-20 -- Gateway Dedicated Route Creator Role
 
@@ -1556,7 +1573,8 @@ A caller-supplied list filter (`search`) SHALL NOT widen what the caller can see
 server SHALL check the caller's `search` value on its own before combining it with the
 visibility restriction, and SHALL reject a value that is not a complete, valid
 expression by itself with 400. This covers every list that combines `search` with a
-visibility restriction, including `GET /gateways` and `GET /role_bindings`.
+visibility restriction, including `GET /gateways`, `GET /role_bindings`, and
+`GET /api/hypershell/ext/repositories` (`platform/data-model.spec.md`, PLAT-DATA-41).
 
 #### Scenario: SEC-RBAC-10.02 -- Gateway member sees that gateway's bindings only
 
