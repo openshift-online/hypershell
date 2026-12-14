@@ -83,16 +83,21 @@ function PendingBlock({
       : [...hereDocument.body.bodyLines, hereDocument.body.delimiter].map(
           (text) => ({ symbol: continuationSymbol, text }),
         );
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const regionRef = useRef<HTMLDivElement | null>(null);
   const lineCount = lines.length;
   useLayoutEffect(() => {
-    // Keep the newest line in view as the block grows.
-    endRef.current?.scrollIntoView?.({ block: "nearest" });
+    // Keep the newest line in view as the block grows. Scrolling the region
+    // itself leaves the page and the drawer where they are.
+    const region = regionRef.current;
+    if (region !== null) {
+      region.scrollTop = region.scrollHeight;
+    }
   }, [lineCount]);
   return (
     <div
       aria-label={intl.formatMessage(terminalMessages.pendingBlockLabel)}
       className={styles.pendingBlock}
+      ref={regionRef}
       role="region"
       // A scrollable block must be reachable by keyboard to scroll it (WCAG
       // 2.1.1); jsx-a11y treats the region role as non-interactive.
@@ -104,7 +109,6 @@ function PendingBlock({
           className={styles.line}
           // The block only grows or is replaced, so positions are stable.
           key={index}
-          ref={index === lines.length - 1 ? endRef : undefined}
         >
           <span aria-hidden="true" className={styles.prompt}>
             {line.symbol}

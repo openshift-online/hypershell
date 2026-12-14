@@ -366,4 +366,3 @@ describe("TerminalPrompt", () => {
     expect(props.onSubmit).not.toHaveBeenCalled();
   });
 });
-

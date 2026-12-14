@@ -606,6 +606,11 @@ export function createTerminalStore({
         text,
         collecting,
       );
+      if (plan.kind !== "line" && snapshot.running !== null) {
+        // Enter is refused while a command runs, so a paste that would open
+        // or change a here-document is refused the same way (WEB-TERM-15).
+        return { kind: "refused" };
+      }
       switch (plan.kind) {
         case "line":
           return { cursor: plan.cursor, kind: "edit", value: plan.value };

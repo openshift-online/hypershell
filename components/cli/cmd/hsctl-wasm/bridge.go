@@ -185,8 +185,12 @@ func (b *bridge) execute(argv []string, stdin string) (res result) {
 	// script (CLI-WASM-02). apply -f - reads the call's stdin from os.Stdin,
 	// which the capture serves.
 	b.root.SetIn(strings.NewReader(""))
+	commands.TakeHelpRefusal()
 	if err := b.root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		res.exitCode = 1
+	} else if commands.TakeHelpRefusal() {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", commands.ErrStdinNotRead)
 		res.exitCode = 1
 	}
 	return res

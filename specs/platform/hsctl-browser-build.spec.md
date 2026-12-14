@@ -157,8 +157,10 @@ A here-document body can be kept in the terminal's in-memory history and log
 (WEB-TERM-07), so `stdin` SHALL NOT be a way to give secret material. When
 `stdin` is not empty and the command is not `apply -f -`, the call SHALL fail
 before any request with exit code `1` and a message that says only `hsctl apply
--f -` reads a here-document in the browser terminal. A local-only command or
-flag keeps its local-only result whether or not `stdin` is given.
+-f -` reads a here-document in the browser terminal. This SHALL hold for a help
+request (`--help`, `-h`, or `help <command>`) too, which SHALL print no help. A
+local-only command or flag keeps its local-only result whether or not `stdin` is
+given.
 
 #### Scenario: CLI-WASM-04.01 -- login explains the browser session
 

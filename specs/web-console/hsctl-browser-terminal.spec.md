@@ -471,7 +471,12 @@ paste at the continuation prompt SHALL add its lines as body lines in the same
 way. Line breaks at the end of a paste SHALL be ignored. When a non-empty line
 follows the delimiter line in a paste, the terminal SHALL refuse the paste, keep
 the input and the pending block as they were, and say that a paste holds at most
-one command.
+one command. A line of only blanks counts as empty. The same refusal SHALL apply
+at the `$` prompt when the first pasted line opens no here-document but a later
+pasted line does, because joining the lines (WEB-TERM-04) would make that
+here-document part of the first command. While a command runs, a paste that would
+open, extend, or end a here-document SHALL leave the input and the pending block
+as they were, as `Enter` does while a command runs.
 
 **Checks before the run.** When the here-document is complete, and before the
 terminal calls the bridge, the terminal SHALL refuse an unquoted here-document
@@ -480,8 +485,9 @@ shell expands those characters and the terminal does not. The refusal SHALL tell
 the user to quote the delimiter. The body SHALL be at most 256 KiB, counted as
 UTF-8 bytes. As soon as the collected body is larger, the terminal SHALL discard
 the pending block, say that the here-document is larger than 256 KiB, and return
-to the `$` prompt. A refused here-document SHALL send no request and SHALL NOT
-call the bridge.
+to the `$` prompt. The recall list SHALL keep the command line of a discarded
+here-document, without its body (WEB-TERM-07). A refused here-document SHALL send
+no request and SHALL NOT call the bridge.
 
 **Cancel.** `Ctrl+C` at the continuation prompt SHALL move the pending block and
 the input line to the log followed by `^C`, discard the here-document, return to
@@ -499,9 +505,10 @@ that delimiter word, the terminal SHALL discard the recalled body and handle the
 line as typed. Recalling another entry or clearing the input with `Ctrl+C` SHALL
 discard the recalled body.
 
-The browser module decides which commands read standard input. A here-document
-on any command other than `apply -f -` fails there with no request
-(CLI-WASM-04).
+The browser module decides which commands read standard input. A non-empty
+here-document on any command other than `apply -f -` fails there with no request
+(CLI-WASM-04). An empty here-document gives no standard input, as in a POSIX
+shell.
 
 #### Scenario: WEB-TERM-15.01 -- A pasted block runs as one command
 
@@ -568,3 +575,11 @@ on any command other than `apply -f -` fails there with no request
 - WHEN the user pastes `apply -f - <<'EOF'`, one body line, `EOF`, and `hsctl list gateways`
 - THEN the terminal SHALL say that a paste holds at most one command
 - AND the input and the pending block SHALL stay as they were before the paste
+
+#### Scenario: WEB-TERM-15.09 -- A later here-document in a paste is refused
+
+- GIVEN a signed-in user at the `$` prompt with the runtime loaded
+- WHEN the user pastes `hsctl list gateways`, then `apply -f - <<'EOF'`, one body line, and `EOF`
+- THEN the terminal SHALL say that a paste holds at most one command
+- AND the input SHALL stay as it was before the paste
+- AND the bridge SHALL NOT be called

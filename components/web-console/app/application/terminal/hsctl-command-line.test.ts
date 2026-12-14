@@ -42,7 +42,6 @@ describe("splitCommandLine", () => {
   it("collapses whitespace and returns no words for a blank line", () => {
     expect(splitCommandLine("  \t ")).toEqual({
       hereDocument: null,
-      hereDocument: null,
       kind: "words",
       words: [],
     });
@@ -100,7 +99,6 @@ describe("analyzeCommandLine", () => {
     });
     expect(analyzeCommandLine("hsctl")).toEqual({
       argv: [],
-      hereDocument: null,
       hereDocument: null,
       kind: "run",
     });

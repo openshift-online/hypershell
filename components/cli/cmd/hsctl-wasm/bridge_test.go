@@ -833,6 +833,10 @@ func TestStdinIsRefusedOutsideApplyFromStdin(t *testing.T) {
 		{"list"},
 		{},
 		{"version"},
+		// Help skips the pre-run guard, so the help function refuses it.
+		{"list", "gateways", "--help"},
+		{"apply", "-h"},
+		{"help", "list"},
 	}
 	for _, argv := range notRead {
 		t.Run(strings.Join(argv, " "), func(t *testing.T) {
@@ -853,6 +857,29 @@ func TestStdinIsRefusedOutsideApplyFromStdin(t *testing.T) {
 	res := run(t, "delete", "gateway", "3f2a", "--yes")
 	if res.exitCode != 0 || !res.mutated {
 		t.Errorf("delete --yes without stdin = %+v, want success", res)
+	}
+}
+
+// Verifies: CLI-WASM-04, CLI-WASM-06
+func TestApplyFlagErrorsSendNoRequest(t *testing.T) {
+	rec := install(t)
+	for _, argv := range [][]string{
+		{"apply", "-f"},
+		{"apply", "-k"},
+		{"apply", "--no-such-flag"},
+	} {
+		t.Run(strings.Join(argv, " "), func(t *testing.T) {
+			res := run(t, argv...)
+			if res.exitCode != 1 || !strings.Contains(res.stderr, "flag") {
+				t.Errorf("result = %+v, want exit code 1 and a flag error", res)
+			}
+			if res.mutated {
+				t.Error("mutated = true, want false")
+			}
+		})
+	}
+	if sent := rec.sent(); len(sent) != 0 {
+		t.Errorf("sent %+v, want no request", sent)
 	}
 }
 

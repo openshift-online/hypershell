@@ -101,18 +101,34 @@ describe("planPaste", () => {
   });
 
   // Verifies: WEB-TERM-15.08
-  it("refuses a paste with a command after the delimiter line or a later here-document", () => {
+  it("refuses a paste with a command after the delimiter line", () => {
     expect(
       planPaste("", 0, 0, "apply -f - <<'EOF'\nx\nEOF\nlist gateways", null),
-    ).toEqual({ kind: "refused", reason: "multiple-commands" });
-    expect(
-      planPaste("", 0, 0, "list gateways\napply -f - <<'EOF'\nx\nEOF", null),
     ).toEqual({ kind: "refused", reason: "multiple-commands" });
     expect(
       planPaste("", 0, 0, "x\nEOF\nversion\n", {
         bodyBytes: 0,
         delimiter: "EOF",
       }),
+    ).toEqual({ kind: "refused", reason: "multiple-commands" });
+  });
+
+  // Verifies: WEB-TERM-15.08
+  it("treats a line of only blanks after the delimiter line as empty", () => {
+    expect(
+      planPaste("", 0, 0, "apply -f - <<'EOF'\nx\nEOF\n  \t\n", null),
+    ).toEqual({
+      bodyLines: ["x"],
+      commandLine: "apply -f - <<'EOF'",
+      input: "EOF",
+      kind: "body",
+    });
+  });
+
+  // Verifies: WEB-TERM-15.09
+  it("refuses a paste whose later line opens a here-document", () => {
+    expect(
+      planPaste("", 0, 0, "list gateways\napply -f - <<'EOF'\nx\nEOF", null),
     ).toEqual({ kind: "refused", reason: "multiple-commands" });
   });
 

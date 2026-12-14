@@ -6,7 +6,11 @@ import {
   createFakeTerminal,
   type FakeRuntimeScript,
 } from "../../application/terminal/testing/fake-terminal";
-import { addRecallEntry, createTerminalStore } from "./terminal-store";
+import {
+  addRecallEntry,
+  createTerminalStore,
+  type TerminalRecallEntry,
+} from "./terminal-store";
 
 const manifest = [
   "apiVersion: hypershell.io/v1alpha1",
@@ -345,6 +349,19 @@ describe("terminal store here-documents", () => {
 
     expect(store.getSnapshot().hereDocument).toBeNull();
   });
+
+  // Verifies: WEB-TERM-15
+  it("refuses a pasted block while a command runs", async () => {
+    const { store, terminal } = await setup({ respond: () => "forever" });
+    store.submit("list gateways");
+    expect(store.getSnapshot().running).not.toBeNull();
+
+    const outcome = paste(store, "apply -f - <<'EOF'\nkind: Repository\nEOF");
+
+    expect(outcome).toEqual({ kind: "refused" });
+    expect(store.getSnapshot().hereDocument).toBeNull();
+    expect(terminal.runtime.calls).toEqual([["list", "gateways"]]);
+  });
 });
 
 describe("addRecallEntry", () => {
@@ -355,10 +372,7 @@ describe("addRecallEntry", () => {
       bodyLines: [String(index)],
       delimiter: "EOF",
     });
-    let recall: readonly {
-      hereDocument: ReturnType<typeof body> | null;
-      line: string;
-    }[] = [];
+    let recall: readonly TerminalRecallEntry[] = [];
     for (let index = 0; index < 6; index += 1) {
       recall = addRecallEntry(recall, {
         hereDocument: body(index),

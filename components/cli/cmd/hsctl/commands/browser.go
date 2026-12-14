@@ -73,7 +73,35 @@ func NewBrowserRoot() *cobra.Command {
 	root.InitDefaultCompletionCmd()
 	rejectUnknownSubcommands(root)
 	applyLocalOnly(root)
+	refuseHelpWithStdin(root)
 	return root
+}
+
+// helpRefused reports that the current browser call asked for help with
+// standard input; the bridge reports ErrStdinNotRead for it.
+var helpRefused bool
+
+// refuseHelpWithStdin keeps --help and 'help <command>' from skipping the
+// standard input refusal (CLI-WASM-04): Cobra prints help instead of running
+// the pre-run guard, so the help function records the refusal and prints
+// nothing.
+func refuseHelpWithStdin(root *cobra.Command) {
+	help := root.HelpFunc()
+	root.SetHelpFunc(func(c *cobra.Command, args []string) {
+		if browserStdinGiven {
+			helpRefused = true
+			return
+		}
+		help(c, args)
+	})
+}
+
+// TakeHelpRefusal reports whether the call that just ran asked for help with
+// standard input, and clears the record for the next call.
+func TakeHelpRefusal() bool {
+	refused := helpRefused
+	helpRefused = false
+	return refused
 }
 
 // ErrEmptyApplyInput is the browser result of 'apply -f -' when the call has no
