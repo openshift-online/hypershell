@@ -129,7 +129,8 @@ func TestPSAImport_PullRequestTargetRefused(t *testing.T) {
 	}
 }
 
-// Verifies: PLAT-PSA-24 (refusal reason field_not_supported_by_provider)
+// Refusal reason field_not_supported_by_provider.
+// Verifies: PLAT-PSA-24
 func TestPSAImport_KeyNotDefinedForForgeRefused(t *testing.T) {
 	cases := []struct {
 		name, manifest, want string

@@ -296,6 +296,16 @@ const repositoryManagedAccount: PlatformServiceAccountDetail = {
           value:
             "openshift-online/hypershell/.github/workflows/fullsend.yml@refs/heads/main",
         },
+        {
+          key: "events",
+          value: [
+            "issues",
+            "push",
+            "schedule",
+            "workflow_dispatch",
+            "workflow_run",
+          ],
+        },
       ],
     },
     {

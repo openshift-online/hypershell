@@ -37,7 +37,8 @@ func storedImportTrust(events *pb.CISubjectEvents) *pb.CITrust {
 	return existing
 }
 
-// Verifies: PLAT-CITR-10, PLAT-DATA-25 (import create sends spec.subject.events)
+// Import create sends spec.subject.events.
+// Verifies: PLAT-CITR-10, PLAT-DATA-25
 func TestUpsertCITrust_CreateSendsEvents(t *testing.T) {
 	w, ctc := eventsWriter()
 	res := RenderedResource{Kind: "CITrust", Name: "ct-1", Spec: citrustSpecWithEvents("workflow_run", "issues")}
@@ -94,8 +95,9 @@ func TestUpsertCITrust_ChangedEventsUpdates(t *testing.T) {
 	}
 }
 
-// Verifies: PLAT-CITR-10 -- an import update replaces the whole subject, so a
+// An import update replaces the whole subject, so a
 // manifest that omits events clears the stored list.
+// Verifies: PLAT-CITR-10
 func TestUpsertCITrust_OmittedEventsClearsStoredList(t *testing.T) {
 	w, ctc := eventsWriter(storedImportTrust(&pb.CISubjectEvents{Names: []string{"issues"}}))
 	res := RenderedResource{Kind: "CITrust", Name: "ct-1", Spec: citrustSpec()}

@@ -1082,6 +1082,12 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     expect(
       screen.getByText(/from the HyperShell CI token broker/u),
     ).toBeTruthy();
+    // The intro names the default events of a GitHub credential.
+    expect(
+      screen.getByText(
+        /no event list accepts only push, scheduled, and manually dispatched runs \(push, schedule, workflow_dispatch\)\. pull_request_target runs never get a token\./u,
+      ),
+    ).toBeTruthy();
     const table = screen.getByLabelText(
       "Federated credentials of fullsend-hosted",
     );
@@ -1089,8 +1095,8 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     // Known keys in the order of PLAT-DATA-25, one per line.
     expect(subjectLines("fullsend-main")).toEqual([
       "Repository: openshift-online/hypershell",
-      "Environment: production",
-      "Workflow ref: acme/app/.github/workflows/ci.yml",
+      "Requires environment production",
+      "Workflow: acme/app/.github/workflows/ci.yml",
     ]);
     // A boolean is a localized yes or no; an unknown key keeps its name;
     // unset keys get no line.
@@ -1105,6 +1111,49 @@ describe("PlatformServiceAccountDetailPage repository-managed accounts", () => {
     expect(screen.queryByLabelText("Copy hsctl login command")).toBeNull();
     expect(document.body.textContent).not.toMatch(/hsctl login/u);
     expect(screen.getByText("This account has no client secret")).toBeTruthy();
+  });
+
+  // Verifies: WEB-PSA-25.10
+  it("shows the required environment and the listed events", async () => {
+    operations.getPlatformServiceAccount.mockResolvedValue(
+      repositoryAccount({
+        federatedCredentials: [
+          {
+            name: "fullsend-main",
+            provider: "github-actions",
+            subject: [
+              {
+                key: "events",
+                value: [
+                  "issues",
+                  "push",
+                  "schedule",
+                  "workflow_dispatch",
+                  "workflow_run",
+                ],
+              },
+              { key: "environment", value: "fullsend" },
+              { key: "repository", value: "openshift-online/hypershell" },
+            ],
+          },
+        ],
+      }),
+    );
+    renderPage();
+
+    await screen.findByText("fullsend-main");
+    // Event names are literal, in API order, after the other known keys.
+    expect(subjectLines("fullsend-main")).toEqual([
+      "Repository: openshift-online/hypershell",
+      "Requires environment fullsend",
+      "Events: issues, push, schedule, workflow_dispatch, workflow_run",
+    ]);
+    const row = screen.getByText("fullsend-main").closest("tr");
+    expect(row).not.toBeNull();
+    // Neither value can be changed from the console.
+    expect(within(row as HTMLElement).queryByRole("textbox")).toBeNull();
+    expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+    expect(within(row as HTMLElement).queryByRole("link")).toBeNull();
   });
 
   // Verifies: WEB-PSA-25

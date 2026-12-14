@@ -1,0 +1,119 @@
+import { Label, LabelGroup, TextInput } from "@patternfly/react-core";
+import { type KeyboardEvent, type RefObject, useState } from "react";
+import { useIntl } from "react-intl";
+
+import { ciTrustMessages as messages } from "./ci-trust-messages";
+
+/**
+ * The multi-value event name input of WEB-CIT-09: the user types a name and
+ * adds it with Enter or a comma; each name is a removable label whose remove
+ * control names the event. The console keeps no list of GitHub events and
+ * offers no suggestions. Every add and remove is announced (WEB-CIT-13).
+ */
+export function CiTrustEventsInput({
+  describedBy,
+  events,
+  id,
+  inputRef,
+  isDisabled,
+  isInvalid,
+  onChange,
+}: {
+  describedBy?: string;
+  events: readonly string[];
+  id: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  isDisabled?: boolean;
+  isInvalid?: boolean;
+  onChange: (events: readonly string[]) => void;
+}) {
+  const intl = useIntl();
+  const [text, setText] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+
+  const add = (raw: string) => {
+    const names = raw
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name.length > 0);
+    if (names.length === 0) {
+      return;
+    }
+    onChange([...events, ...names]);
+    setAnnouncement(
+      names
+        .map((event) => intl.formatMessage(messages.eventAdded, { event }))
+        .join(" "),
+    );
+  };
+
+  const remove = (index: number) => {
+    const event = events[index];
+    if (event === undefined) {
+      return;
+    }
+    onChange(events.filter((_name, position) => position !== index));
+    setAnnouncement(intl.formatMessage(messages.eventRemoved, { event }));
+    inputRef.current?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      // Enter adds the typed name and never submits the form.
+      event.preventDefault();
+      add(text);
+      setText("");
+    }
+  };
+
+  return (
+    <>
+      <TextInput
+        aria-describedby={describedBy}
+        aria-label={intl.formatMessage(messages.eventsInput)}
+        id={id}
+        isDisabled={isDisabled}
+        onChange={(_event, value) => {
+          if (value.includes(",")) {
+            add(value);
+            setText("");
+            return;
+          }
+          setText(value);
+        }}
+        onKeyDown={onKeyDown}
+        ref={inputRef}
+        validated={isInvalid ? "error" : "default"}
+        value={text}
+      />
+      {events.length > 0 ? (
+        <LabelGroup
+          aria-label={intl.formatMessage(messages.eventsListLabel)}
+          numLabels={events.length}
+        >
+          {events.map((event, index) => (
+            <Label
+              closeBtnAriaLabel={intl.formatMessage(messages.removeEvent, {
+                event,
+              })}
+              key={`${event}-${String(index)}`}
+              onClose={
+                isDisabled
+                  ? undefined
+                  : () => {
+                      remove(index);
+                    }
+              }
+              variant="outline"
+            >
+              {event}
+            </Label>
+          ))}
+        </LabelGroup>
+      ) : null}
+      <div aria-live="polite" className="pf-v6-screen-reader" role="status">
+        {announcement}
+      </div>
+    </>
+  );
+}

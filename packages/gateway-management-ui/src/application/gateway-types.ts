@@ -1,3 +1,10 @@
+import type {
+  CiTrustCreateInput,
+  CiTrustListRequest,
+  CiTrustOptions,
+  CiTrustPage,
+  CiTrustRecord,
+} from "./ci-trust-types";
 import type { GatewayEffectivePolicies } from "./policy-types";
 
 export type ProvisioningConditionStatus =
@@ -415,7 +422,13 @@ export const defaultGatewayAccessListRequest: Readonly<GatewayAccessListRequest>
   });
 
 export type GatewayFailureKind =
-  "cancelled" | "conflict" | "denied" | "not-found" | "unavailable" | "unknown";
+  | "cancelled"
+  | "conflict"
+  | "denied"
+  | "invalid"
+  | "not-found"
+  | "unavailable"
+  | "unknown";
 
 export type GatewayFailureCode =
   "role-not-allowed" | "service-account-name-exists";
@@ -525,6 +538,25 @@ export interface GatewayControlPlane {
     gatewayId: string,
     context: GatewayInvocationContext,
   ): Promise<GatewayEffectivePolicies>;
+  /** Lists one page of a gateway's CI trusts, by name (WEB-CIT-02). */
+  listCiTrusts?(
+    gatewayId: string,
+    request: CiTrustListRequest,
+    context: GatewayInvocationContext,
+  ): Promise<CiTrustPage>;
+  /** Reads the CI trust options of a gateway (PLAT-CITR-27). */
+  getCiTrustOptions?(
+    gatewayId: string,
+    context: GatewayInvocationContext,
+  ): Promise<CiTrustOptions>;
+  createCiTrust?(
+    input: CiTrustCreateInput,
+    context: GatewayInvocationContext,
+  ): Promise<CiTrustRecord>;
+  deleteCiTrust?(
+    ciTrustId: string,
+    context: GatewayInvocationContext,
+  ): Promise<void>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,
@@ -637,6 +669,20 @@ export interface GatewayOperations {
     gatewayId: string,
     signal?: AbortSignal,
   ): Promise<GatewayEffectivePolicies>;
+  listCiTrusts?(
+    gatewayId: string,
+    request: CiTrustListRequest,
+    signal?: AbortSignal,
+  ): Promise<CiTrustPage>;
+  getCiTrustOptions?(
+    gatewayId: string,
+    signal?: AbortSignal,
+  ): Promise<CiTrustOptions>;
+  createCiTrust?(
+    input: CiTrustCreateInput,
+    signal?: AbortSignal,
+  ): Promise<CiTrustRecord>;
+  deleteCiTrust?(ciTrustId: string, signal?: AbortSignal): Promise<void>;
   getOpenShellGatewayServiceAccount(
     gatewayId: string,
     serviceAccountId: string,

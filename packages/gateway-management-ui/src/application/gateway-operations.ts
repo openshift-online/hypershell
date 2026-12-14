@@ -73,6 +73,12 @@ function probe(
   });
 }
 
+function ciTrustsUnavailable(): never {
+  throw new GatewayOperationError("unknown", {
+    cause: new Error("CI trusts are unavailable"),
+  });
+}
+
 export function createGatewayOperations({
   controlPlane,
   probes,
@@ -258,6 +264,30 @@ export function createGatewayOperations({
         }
         return controlPlane.getGatewayEffectivePolicies(gatewayId, context);
       }),
+    listCiTrusts: (gatewayId, request, signal) =>
+      execute("list-ci-trusts", signal, (context) =>
+        controlPlane.listCiTrusts
+          ? controlPlane.listCiTrusts(gatewayId, request, context)
+          : ciTrustsUnavailable(),
+      ),
+    getCiTrustOptions: (gatewayId, signal) =>
+      execute("get-ci-trust-options", signal, (context) =>
+        controlPlane.getCiTrustOptions
+          ? controlPlane.getCiTrustOptions(gatewayId, context)
+          : ciTrustsUnavailable(),
+      ),
+    createCiTrust: (input, signal) =>
+      execute("create-ci-trust", signal, (context) =>
+        controlPlane.createCiTrust
+          ? controlPlane.createCiTrust(input, context)
+          : ciTrustsUnavailable(),
+      ),
+    deleteCiTrust: (ciTrustId, signal) =>
+      execute("delete-ci-trust", signal, (context) =>
+        controlPlane.deleteCiTrust
+          ? controlPlane.deleteCiTrust(ciTrustId, context)
+          : ciTrustsUnavailable(),
+      ),
     grantGatewayAccess: (gatewayId, input, signal) =>
       execute("grant-access", signal, (context) =>
         controlPlane.grantGatewayAccess(gatewayId, input, context),
