@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # HI pins are the per-arch manifests from hi/nodejs:24.18.1-builder, hi/nodejs:24.18.1
-# and hi/go:1.26.7 (the hsctl browser module).
+# and hi/go:1.27.5 (the hsctl browser module).
 # BUILDARCH selects a native Node toolchain so vite/esbuild are not qemu-emulated.
 # TARGETARCH selects production native addons (sodium-native) and the runtime.
 # Bump amd64 and arm64 together when changing tags.
@@ -20,11 +20,11 @@ ARG BUILD_TIME=unknown
 # CLI-WASM-05): hsctl.wasm built from components/cli at the same source commit,
 # and wasm_exec.js from the same Go toolchain. GOOS=js GOARCH=wasm output does
 # not depend on the build architecture, so the native BUILDARCH toolchain builds
-# it. HI pins are the per-arch manifests from hi/go:1.26.7; bump them with
+# it. HI pins are the per-arch manifests from hi/go:1.27.5; bump them with
 # components/cli/Dockerfile and components/fleet-dashboard/Dockerfile.
 # ---------------------------------------------------------------------------
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:2a2215ce496fdd33fdc19739eaadde902f7719c8be222f22f92fd7da02c889cb AS go-amd64
-FROM registry.access.redhat.com/hi/go:1.26.7@sha256:ba850dda34c47052bb8db5561c80c43fb08d0f9a729c90fddd755a2d5b46f74b AS go-arm64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:e067a7891a37f02ca140589a788a4880a12a5e06491582702d8ab37dbfe0b3e9 AS go-amd64
+FROM registry.access.redhat.com/hi/go:1.27.5@sha256:49f223652a2f4c1f1b53463fe54f4b9311ed8c0c536bbf3d7617c0235a586251 AS go-arm64
 FROM go-${BUILDARCH} AS hsctl-wasm
 
 WORKDIR /workspace

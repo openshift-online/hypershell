@@ -8,7 +8,7 @@
 // modules so buf's dependency pins do not perturb any product module graph.
 //
 // Version note: pinned to buf v1.75.0, whose `go` directive (1.26.7) is within
-// the repository's go1.26.7 build toolchain.
+// the previous Go 1.26.7 build toolchain.
 module github.com/openshift-online/hypershell/components/agents/tools/buf
 
 go 1.26.7

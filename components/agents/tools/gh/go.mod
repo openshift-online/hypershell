@@ -7,9 +7,8 @@
 // intentionally isolated from the repository's product modules so gh's dependency
 // pins do not perturb any product module graph.
 //
-// Version note: pinned to gh v2.100.0, the newest release whose `go` directive is
-// still within the repository's go1.26.7 build toolchain (v2.101.0+ require
-// go 1.27). A single shared version is built into all three agent images; see
+// Version note: gh v2.100.0 was selected for compatibility with the previous
+// Go 1.26.7 build toolchain (v2.101.0+ require Go 1.27). A single shared version is built into all three agent images; see
 // specs/platform/konflux-enterprise-contract-conformance.spec.md (CICD-ECC-02).
 module github.com/openshift-online/hypershell/components/agents/tools/gh
 
