@@ -796,7 +796,10 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 		if method == http.MethodGet {
 			// dashboard:viewer reads ManagedClusters for the dashboard's
 			// platform overview (SEC-RBAC-37); it gains no write.
-			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings)
+			// fleet:reader reads them so the outside prober can attribute each
+			// gateway to its managed cluster (SEC-RBAC-29, OBS-PRB-02); it gains
+			// no write.
+			return hasDashboardInventoryAccess(bindings, jwtRoles) || hasDashboardViewer(bindings) || hasFleetReader(bindings)
 		}
 		return hasPlatformAdmin(bindings)
 	}

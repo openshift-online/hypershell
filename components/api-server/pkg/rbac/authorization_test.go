@@ -470,15 +470,29 @@ func TestIsAuthorized_FleetReaderCannotManageGatewayAccess(t *testing.T) {
 	}
 }
 
-// fleet:reader is a gateway-only read role (SEC-RBAC-29): it grants no
-// ManagedCluster visibility, so even a read of the cluster inventory is denied.
-func TestIsAuthorized_FleetReaderCannotViewManagedClusters(t *testing.T) {
+// Verifies: SEC-RBAC-29.06
+// fleet:reader may read the ManagedCluster inventory so the outside prober can
+// attribute each gateway to its managed cluster (SEC-RBAC-29, OBS-PRB-02). It
+// gains no ManagedCluster write.
+func TestIsAuthorized_FleetReaderCanReadButNotWriteManagedClusters(t *testing.T) {
 	bindings := []BindingSummary{
 		{RoleName: "fleet:reader", Scope: "global"},
 	}
 
-	if isAuthorized(http.MethodGet, "managed_clusters", "", "", bindings, []string{"fleet:reader"}, false) {
-		t.Error("fleet:reader must not be authorized to view ManagedClusters")
+	if !isAuthorized(http.MethodGet, "managed_clusters", "", "", bindings, []string{"fleet:reader"}, false) {
+		t.Error("fleet:reader must be authorized to list ManagedClusters")
+	}
+	if !isAuthorized(http.MethodGet, "managed_clusters", "cluster-1", "", bindings, []string{"fleet:reader"}, false) {
+		t.Error("fleet:reader must be authorized to read a ManagedCluster")
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete} {
+		id := "cluster-1"
+		if method == http.MethodPost {
+			id = ""
+		}
+		if isAuthorized(method, "managed_clusters", id, "", bindings, []string{"fleet:reader"}, false) {
+			t.Errorf("fleet:reader must not be authorized to %s ManagedClusters", method)
+		}
 	}
 }
 
