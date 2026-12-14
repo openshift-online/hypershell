@@ -173,25 +173,30 @@ export const platformServiceAccountsMessages = defineMessages({
     defaultMessage: "Close notification",
     description: "Accessible name of the control that closes a toast.",
   },
-  accessCheckingSession: {
-    id: "app.platformServiceAccounts.access.loading",
-    defaultMessage: "Checking access to platform service accounts",
-    description: "Screen reader label of the spinner while the session loads.",
+  accessArea: {
+    id: "app.platformServiceAccounts.access.area",
+    defaultMessage: "platform service accounts",
+    description:
+      "Area name in the access gate sentences of the platform service account routes, as in 'You don't have access to platform service accounts'.",
   },
-  accessDeniedTitle: {
-    id: "app.platformServiceAccounts.access.deniedTitle",
-    defaultMessage: "You cannot use platform service accounts",
-    description: "Title of the access-denied state.",
-  },
-  accessDeniedBody: {
-    id: "app.platformServiceAccounts.access.deniedBody",
+  accessSignedOutBody: {
+    id: "app.platformServiceAccounts.access.signedOutBody",
     defaultMessage:
-      "Platform service accounts are available to gateway creators and platform admins. Ask a platform admin if you need access. For automation on one gateway, use that gateway's service accounts instead.",
-    description: "Body of the access-denied state.",
+      "Platform service accounts are available to gateway creators and platform administrators.",
+    description:
+      "Shown to a signed-out user on a platform service account route, before the Log in action.",
   },
-  accessDeniedGatewaysLink: {
+  accessNoRoleBody: {
+    id: "app.platformServiceAccounts.access.noRoleBody",
+    defaultMessage:
+      "They're available to gateway creators and platform administrators. Ask a platform administrator for access. For automation on one gateway, use that gateway's service accounts.",
+    description:
+      "Shown to a signed-in user without gateway:creator or platform:admin on a platform service account route.",
+  },
+  accessGatewaysLink: {
     id: "app.platformServiceAccounts.access.gatewaysLink",
     defaultMessage: "Go to gateways",
-    description: "Link from the access-denied state to the gateway list.",
+    description:
+      "Link from the access gate's No role state to the gateway list.",
   },
 });
