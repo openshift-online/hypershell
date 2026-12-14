@@ -41,6 +41,7 @@ func (l LogProbe) Decision(ctx context.Context, fact Fact) {
 	attrs := []any{"outcome", fact.Outcome, "path", fact.Path}
 	optional := []struct{ key, value string }{
 		{"provider", fact.Provider}, {"repository", fact.Repository},
+		{"event_name", fact.EventName},
 		{"audience_kind", fact.AudienceKind}, {"gateway_id", fact.GatewayID},
 		{"matched_kind", fact.MatchedKind}, {"matched_id", fact.MatchedID},
 		{"reason", fact.Reason},

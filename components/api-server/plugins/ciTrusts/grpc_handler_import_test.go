@@ -34,6 +34,9 @@ type captureCITrustService struct {
 	gatewayFound      bool
 	gatewayOwnerErr   *errors.ServiceError
 	lastGatewayLookup string
+	options           *Options
+	optionsFound      bool
+	optionsErr        *errors.ServiceError
 }
 
 func (s *captureCITrustService) Get(context.Context, string) (*CITrust, *errors.ServiceError) {
@@ -311,4 +314,7 @@ func TestDeleteCITrust_AllowsOwnedPrune(t *testing.T) {
 	if svc.deletedID != "ct-1" {
 		t.Fatalf("deleted id = %q, want ct-1", svc.deletedID)
 	}
+}
+func (s *captureCITrustService) Options(context.Context, string) (*Options, bool, *errors.ServiceError) {
+	return s.options, s.optionsFound, s.optionsErr
 }

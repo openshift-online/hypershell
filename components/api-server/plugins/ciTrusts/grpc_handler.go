@@ -67,6 +67,7 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 		SubjectEnvironment:  req.SubjectEnvironment,
 		SubjectRefProtected: req.SubjectRefProtected,
 		SubjectWorkflowRef:  req.SubjectWorkflowRef,
+		SubjectEvents:       eventsFromProto(req.SubjectEvents),
 		Role:                req.Role,
 		// Import ownership is set server-side from trusted metadata; a client-supplied
 		// repository_id is ignored so ownership cannot be forged (SEC-RBAC-26).
@@ -84,6 +85,11 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCITrustRequest) (*pb.UpdateCITrustResponse, error) {
 	if err := grpcutil.ValidateRequiredID(req.Id); err != nil {
 		return nil, err
+	}
+	// clear_subject_events and subject_events contradict each other
+	// (PLAT-DATA-25): refuse the request before anything is read or changed.
+	if req.ClearSubjectEvents && req.SubjectEvents != nil {
+		return nil, status.Error(codes.InvalidArgument, "clear_subject_events and subject_events are mutually exclusive")
 	}
 	found, svcErr := h.service.Get(ctx, req.Id)
 	if svcErr != nil {
@@ -113,6 +119,9 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 		found.SubjectEnvironment = req.SubjectEnvironment
 		found.SubjectRefProtected = req.SubjectRefProtected
 		found.SubjectWorkflowRef = req.SubjectWorkflowRef
+		// The event list is replaced too: a manifest that omits events (nil,
+		// or clear_subject_events) clears the stored list (PLAT-CITR-10).
+		found.SubjectEvents = eventsFromProto(req.SubjectEvents)
 		if req.Role != nil {
 			found.Role = *req.Role
 		}
@@ -143,6 +152,13 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 		}
 		if req.SubjectWorkflowRef != nil {
 			found.SubjectWorkflowRef = req.SubjectWorkflowRef
+		}
+		// A set list replaces the stored list; clear_subject_events removes
+		// it; neither keeps it (PLAT-DATA-25).
+		if req.SubjectEvents != nil {
+			found.SubjectEvents = eventsFromProto(req.SubjectEvents)
+		} else if req.ClearSubjectEvents {
+			found.SubjectEvents = nil
 		}
 		if req.Role != nil {
 			found.Role = *req.Role

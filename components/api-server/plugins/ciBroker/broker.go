@@ -63,6 +63,7 @@ const (
 	reasonRepositoryNotVerified = "repository_not_verified"
 	reasonTrustNotReady         = "trust_not_ready"
 	reasonForgeIdentityMismatch = "forge_identity_mismatch"
+	reasonEventNotListed        = "event_not_listed"
 	reasonNoMatch               = "no_match"
 	reasonAudienceNotAllowed    = "audience_not_allowed"
 	reasonNoGatewayRole         = "no_gateway_role"
@@ -89,8 +90,14 @@ const eventPullRequestTarget = "pull_request_target"
 
 // subjectDenials are the denied reasons that a matched subject can still
 // get, in the order of the PLAT-CITR-18 table. The fact carries the first
-// that applies.
-var subjectDenials = []string{reasonRepositoryNotVerified, reasonTrustNotReady, reasonForgeIdentityMismatch}
+// that applies. event_not_listed is a subject that matches in every key but
+// the event rule (PLAT-DATA-25), so any denial of a fully matched subject
+// comes before it, and it replaces no_match.
+var subjectDenials = []string{reasonRepositoryNotVerified, reasonTrustNotReady, reasonForgeIdentityMismatch, reasonEventNotListed}
+
+// maxEventNameBytes is the most bytes of the event_name claim that a
+// decision fact carries (PLAT-CITR-18).
+const maxEventNameBytes = 64
 
 // Request is a valid broker request body (PLAT-CITR-17).
 type Request struct {
@@ -194,6 +201,7 @@ func (b *Broker) Exchange(ctx context.Context, req Request) Result {
 		return finish(fact, outcomeDenied, reasonSignature)
 	}
 	fact.Repository = repositoryClaim(provider.Forge, claims)
+	fact.EventName = eventNameClaim(claims)
 
 	// PLAT-CITR-17 step 2: no setting or trust allows a pull_request_target run.
 	if event, _ := claims["event_name"].(string); event == eventPullRequestTarget {
@@ -223,6 +231,16 @@ func fail(fact Fact, outcome, reason string, err error) Result {
 	r := finish(fact, outcome, reason)
 	r.Err = err
 	return r
+}
+
+// eventNameClaim returns the first 64 bytes of a verified token's string
+// event_name claim, or "" when it has none (PLAT-CITR-18).
+func eventNameClaim(claims map[string]any) string {
+	s, _ := claims["event_name"].(string)
+	if len(s) > maxEventNameBytes {
+		s = s[:maxEventNameBytes]
+	}
+	return s
 }
 
 func repositoryClaim(forge string, claims map[string]any) string {
@@ -354,7 +372,11 @@ func (b *Broker) exchangeCITrust(ctx context.Context, req Request, p *Provider, 
 	why := newFirstDenial()
 	for i := range trusts {
 		t := &trusts[i]
-		if !cisubject.Matches(t.Subject, claims) {
+		switch cisubject.Match(p.Forge, t.Subject, claims) {
+		case cisubject.NoMatch:
+			continue
+		case cisubject.EventNotListed:
+			why.add(reasonEventNotListed)
 			continue
 		}
 		ready := t.Realized && p.IdpAlias != ""
@@ -561,7 +583,14 @@ func (b *Broker) exchangeAccount(ctx context.Context, req Request, p *Provider, 
 	matched := false
 	why := newFirstDenial()
 	for _, c := range account.Credentials {
-		if c.CIProviderID != p.ID || !cisubject.Matches(c.Subject, claims) {
+		if c.CIProviderID != p.ID {
+			continue
+		}
+		switch cisubject.Match(p.Forge, c.Subject, claims) {
+		case cisubject.NoMatch:
+			continue
+		case cisubject.EventNotListed:
+			why.add(reasonEventNotListed)
 			continue
 		}
 		if denial := repositoryDenial(enforce, p.Forge, account.Repository, true, claims); denial != "" {

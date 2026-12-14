@@ -312,7 +312,11 @@ func resolvePSACredentials(decl psaDeclaration, providers []*pb.CIProvider) ([]*
 			return nil, err
 		}
 		if err := cisubject.Validate(provider.GetForge(), subject); err != nil {
-			return nil, fmt.Errorf("credential %q: %w", c.Name, err)
+			return nil, credentialSubjectError(c.Name, err)
+		}
+		var events *pb.CISubjectEvents
+		if subject.Events != nil {
+			events = &pb.CISubjectEvents{Names: append([]string(nil), *subject.Events...)}
 		}
 		out = append(out, &pb.PlatformServiceAccountFederatedCredential{
 			Name:                c.Name,
@@ -323,9 +327,42 @@ func resolvePSACredentials(decl psaDeclaration, providers []*pb.CIProvider) ([]*
 			SubjectEnvironment:  subject.Environment,
 			SubjectWorkflowRef:  subject.WorkflowRef,
 			SubjectRefProtected: subject.RefProtected,
+			SubjectEvents:       events,
 		})
 	}
 	return out, nil
+}
+
+// psaContentError is an invalid content report whose reason code is not
+// invalid_content: field_not_supported_by_provider or event_not_allowed, the
+// codes PLAT-PSA-24 names for a subject failure (PLAT-PSA-27 refusal 6).
+type psaContentError struct {
+	reason string
+	detail string
+}
+
+func (e *psaContentError) Error() string { return e.detail }
+
+// credentialSubjectError wraps a subject validation failure of the named
+// credential. A failure with a PLAT-DATA-25 reason code keeps that code as the
+// report reason, and the detail names the credential without repeating the code.
+func credentialSubjectError(credential string, err error) error {
+	var ve *cisubject.ValidationError
+	if errors.As(err, &ve) && ve.Code != "" {
+		detail := strings.TrimPrefix(ve.Error(), ve.Code+": ")
+		return &psaContentError{reason: ve.Code, detail: fmt.Sprintf("credential %q: %s", credential, detail)}
+	}
+	return fmt.Errorf("credential %q: %w", credential, err)
+}
+
+// psaContentReason returns the report reason and detail of a failed content
+// check: the code of a psaContentError, or invalid_content.
+func psaContentReason(err error) (reason, detail string) {
+	var ce *psaContentError
+	if errors.As(err, &ce) {
+		return ce.reason, ce.detail
+	}
+	return psaReasonInvalidContent, err.Error()
 }
 
 // psaSubject maps the declared subject keys to a cisubject.Subject. A key that
@@ -339,6 +376,22 @@ func psaSubject(c psaCredentialDeclaration) (cisubject.Subject, error) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		raw := c.Subject[key]
+		if key == cisubject.KeyEvents {
+			list, ok := raw.([]interface{})
+			if !ok {
+				return s, fmt.Errorf("credential %q: subject.%s must be a list of event names", c.Name, key)
+			}
+			events := make([]string, 0, len(list))
+			for i, item := range list {
+				name, ok := item.(string)
+				if !ok {
+					return s, fmt.Errorf("credential %q: subject.%s[%d] must be a string", c.Name, key, i)
+				}
+				events = append(events, name)
+			}
+			s.Events = &events
+			continue
+		}
 		if key == cisubject.KeyRefProtected {
 			v, ok := raw.(bool)
 			if !ok {
@@ -381,10 +434,47 @@ func psaRefusal(err error) (reason, message string, ok bool) {
 	for _, detail := range st.Details() {
 		info, isInfo := detail.(*errdetails.ErrorInfo)
 		if isInfo && info.GetDomain() == psaErrorDomain && info.GetReason() != "" {
-			return info.GetReason(), st.Message(), true
+			reason, message := subjectRefusalReason(info.GetReason(), st.Message())
+			return reason, message, true
 		}
 	}
 	return "", "", false
+}
+
+// psaSubjectReasons are the subject validation codes of PLAT-DATA-25 that a
+// refusal reports instead of invalid_content (PLAT-PSA-27 refusal 6).
+var psaSubjectReasons = []string{cisubject.CodeFieldNotSupported, cisubject.CodeEventNotAllowed}
+
+// subjectRefusalReason takes the subject validation code from an
+// invalid_content refusal whose message carries it: a message that starts with
+// the code, or that has it after a ": " separator, for example
+// `platform service account "a": credential "c": event_not_allowed: ...`. The
+// returned message drops the code so the status line names it once. Any other
+// refusal is returned unchanged.
+func subjectRefusalReason(reason, message string) (string, string) {
+	for _, code := range psaSubjectReasons {
+		if reason == code {
+			return reason, stripReasonCode(message, code)
+		}
+	}
+	if reason != psaReasonInvalidContent {
+		return reason, message
+	}
+	for _, code := range psaSubjectReasons {
+		if strings.HasPrefix(message, code) || strings.Contains(message, ": "+code+":") {
+			return code, stripReasonCode(message, code)
+		}
+	}
+	return reason, message
+}
+
+// stripReasonCode removes the first `<code>: ` (or a bare leading code) from
+// message.
+func stripReasonCode(message, code string) string {
+	if strings.HasPrefix(message, code) {
+		return strings.TrimLeft(strings.TrimPrefix(strings.TrimPrefix(message, code), ":"), " ")
+	}
+	return strings.Replace(message, ": "+code+": ", ": ", 1)
 }
 
 // normalizeImportPath strips a leading `./` and leading and trailing `/` as
@@ -536,7 +626,8 @@ func (r *RepositoryReconciler) importPlatformServiceAccounts(ctx context.Context
 		}
 		credentials, err := resolvePSACredentials(decl, providers)
 		if err != nil {
-			res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: psaReasonInvalidContent, Detail: err.Error()})
+			reason, detail := psaContentReason(err)
+			res.reports = append(res.reports, psaReport{Name: doc.Name, Reason: reason, Detail: detail})
 			continue
 		}
 		existing, exists := ownedByName[decl.Name]
@@ -629,7 +720,8 @@ func psaMatchesDeclaration(account *pb.PlatformServiceAccount, decl psaDeclarati
 			!stringPtrEqual(have.SubjectRef, want.SubjectRef) ||
 			!stringPtrEqual(have.SubjectEnvironment, want.SubjectEnvironment) ||
 			!stringPtrEqual(have.SubjectWorkflowRef, want.SubjectWorkflowRef) ||
-			!boolPtrEqual(have.SubjectRefProtected, want.SubjectRefProtected) {
+			!boolPtrEqual(have.SubjectRefProtected, want.SubjectRefProtected) ||
+			!subjectEventsEqual(have.GetSubjectEvents(), want.GetSubjectEvents()) {
 			return false
 		}
 	}

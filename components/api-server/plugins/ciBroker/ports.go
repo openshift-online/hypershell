@@ -148,10 +148,13 @@ type ServiceAccountTokens interface {
 // Fact is the decision fact of one broker request (PLAT-CITR-18). It never
 // carries a token.
 type Fact struct {
-	Outcome      string
-	Path         string
-	Provider     string
-	Repository   string
+	Outcome    string
+	Path       string
+	Provider   string
+	Repository string
+	// EventName is the first 64 bytes of the verified CI token's event_name
+	// claim. It is never a metric label (PLAT-CITR-18).
+	EventName    string
 	AudienceKind string
 	GatewayID    string
 	MatchedKind  string

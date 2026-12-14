@@ -493,6 +493,39 @@ func TestEveryDenialLooksTheSame(t *testing.T) {
 	}{
 		{name: "wrong repository", claims: mod(githubClaims, "repository", "other/repo"), reason: reasonNoMatch},
 		{name: "environment differs", claims: mod(githubClaims, "environment", "staging"), reason: reasonNoMatch},
+		// Verifies: PLAT-CITR-23, PLAT-CITR-26.01
+		{name: "environment claim missing for a subject that sets environment", claims: mod(githubClaims, "environment", nil), reason: reasonNoMatch},
+		// Verifies: PLAT-CITR-23, PLAT-DATA-25.11
+		{name: "event_name not in the events list", claims: githubClaims, setup: func(h *harness) {
+			setGitHubSubject(h, func(s *cisubject.Subject) { s.Events = eventList("issues") })
+		}, reason: reasonEventNotListed},
+		{name: "default events refuse issues", claims: mod(githubClaims, "event_name", "issues"), reason: reasonEventNotListed},
+		{name: "default events refuse issue_comment", claims: mod(githubClaims, "event_name", "issue_comment"), reason: reasonEventNotListed},
+		{name: "default events refuse pull_request", claims: mod(githubClaims, "event_name", "pull_request"), reason: reasonEventNotListed},
+		{name: "default events refuse workflow_run", claims: mod(githubClaims, "event_name", "workflow_run"), reason: reasonEventNotListed},
+		{name: "event_name compares case-sensitively", claims: mod(githubClaims, "event_name", "Push"), reason: reasonEventNotListed},
+		{name: "event_name not a string", claims: mod(githubClaims, "event_name", 7), reason: reasonEventNotListed},
+		{name: "event_name missing, subject without events", claims: mod(githubClaims, "event_name", nil), reason: reasonEventNotListed},
+		{name: "event_name missing, subject with events", claims: mod(githubClaims, "event_name", nil), setup: func(h *harness) {
+			setGitHubSubject(h, func(s *cisubject.Subject) { s.Events = eventList("issues", "push") })
+		}, reason: reasonEventNotListed},
+		// A key other than the event rule fails: no_match, not event_not_listed.
+		{name: "wrong repository and unlisted event", claims: func() jwt.MapClaims {
+			c := githubClaims()
+			c["repository"] = "other/repo"
+			c["event_name"] = "issues"
+			return c
+		}, reason: reasonNoMatch},
+		// PLAT-CITR-18: a denial of a fully matched subject wins over
+		// event_not_listed of another subject.
+		{name: "forge identity mismatch wins over event_not_listed", claims: mod(githubClaims, "repository_id", "999"), setup: func(h *harness) {
+			second := h.store.trusts[0]
+			second.ID = "prov-gh/trust-issues"
+			second.Subject.Events = eventList("issues")
+			h.store.trusts = append([]Trust{second}, h.store.trusts...)
+			a := h.store.accounts["ci-bot"]
+			a.Credentials = append([]Credential{{ID: "cred-issues", CIProviderID: "prov-gh", Subject: second.Subject}}, a.Credentials...)
+		}, reason: reasonForgeIdentityMismatch},
 		{name: "job_workflow_ref differs", claims: mod(githubClaims, "job_workflow_ref", "acme/app/.github/workflows/other.yml@refs/heads/main"), reason: reasonNoMatch},
 		{name: "ref_protected not true", claims: mod(githubClaims, "ref_protected", "false"), reason: reasonNoMatch},
 		{name: "repository_id differs (reused name)", claims: mod(githubClaims, "repository_id", "999"), reason: reasonForgeIdentityMismatch},
@@ -1226,5 +1259,266 @@ func TestMetricProviderLabelIsBounded(t *testing.T) {
 	_ = metrics.counter.WithLabelValues(outcomeDenied, "made-up", pathCITrust).Write(m)
 	if m.GetCounter().GetValue() != 0 {
 		t.Fatal("an unknown provider name became a label value")
+	}
+}
+
+// --- event rule and required environment (PLAT-DATA-25, PLAT-CITR-26) ---
+
+func eventList(names ...string) *[]string { return &names }
+
+// setGitHubSubject changes the subject of the github CITrust on gw-1 and of
+// the github federated credential of ci-bot, so that both paths see the same
+// subject. The credential slice is copied: the harness accounts share it.
+func setGitHubSubject(h *harness, mut func(s *cisubject.Subject)) {
+	s := h.store.trusts[0].Subject
+	mut(&s)
+	h.store.trusts[0].Subject = s
+	a := h.store.accounts["ci-bot"]
+	creds := append([]Credential(nil), a.Credentials...)
+	creds[0].Subject = s
+	a.Credentials = creds
+}
+
+// bothPaths are the CITrust path (audience gw-1) and the account path
+// (service_account ci-bot or gl-bot) of one provider.
+func bothPaths(provider string) []struct{ name, audience, account string } {
+	return []struct{ name, audience, account string }{
+		{pathCITrust, "gw-1", ""},
+		{pathServiceAccount, AudienceManagement, accountFor(provider)},
+	}
+}
+
+// Verifies: PLAT-CITR-23, PLAT-DATA-25.11, PLAT-CITR-26
+// On both paths: a subject with no events accepts exactly the default list,
+// a subject whose events list issues accepts issues and refuses push, a
+// subject that requires environment prod accepts a token in prod, and a
+// gitlab subject has no event rule.
+func TestEventRuleMatrix(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider string
+		subject  func(s *cisubject.Subject)
+		claims   func() jwt.MapClaims
+		allowed  bool
+	}{
+		{name: "no events/push", claims: withEvent("push"), allowed: true},
+		{name: "no events/schedule", claims: withEvent("schedule"), allowed: true},
+		{name: "no events/workflow_dispatch", claims: withEvent("workflow_dispatch"), allowed: true},
+		{name: "no events/issues", claims: withEvent("issues")},
+		{name: "no events/issue_comment", claims: withEvent("issue_comment")},
+		{name: "no events/pull_request", claims: withEvent("pull_request")},
+		{name: "no events/workflow_run", claims: withEvent("workflow_run")},
+		{name: "no events/no event_name", claims: withEvent("")},
+		{name: "events [issues]/issues", subject: func(s *cisubject.Subject) { s.Events = eventList("issues") }, claims: withEvent("issues"), allowed: true},
+		{name: "events [issues]/push", subject: func(s *cisubject.Subject) { s.Events = eventList("issues") }, claims: withEvent("push")},
+		{name: "events [issues]/no event_name", subject: func(s *cisubject.Subject) { s.Events = eventList("issues") }, claims: withEvent("")},
+		{name: "environment prod/token in prod", subject: func(s *cisubject.Subject) {
+			*s = cisubject.Subject{Repository: sp("acme/app"), Environment: sp("prod")}
+		}, claims: withEvent("push"), allowed: true},
+		{name: "gitlab/no event_name", provider: "gitlab", claims: gitlabClaims, allowed: true},
+		{name: "gitlab/event_name issues", provider: "gitlab", claims: func() jwt.MapClaims {
+			c := gitlabClaims()
+			c["event_name"] = "issues"
+			return c
+		}, allowed: true},
+	}
+	for _, c := range cases {
+		provider := c.provider
+		if provider == "" {
+			provider = "github-actions"
+		}
+		for _, path := range bothPaths(provider) {
+			t.Run(c.name+"/"+path.name, func(t *testing.T) {
+				h := newHarness(t)
+				if c.subject != nil {
+					setGitHubSubject(h, c.subject)
+				}
+				rec := h.post(reqBody(provider, h.token(c.claims()), path.audience, path.account))
+				f := h.lastFact()
+				if c.allowed {
+					if rec.Code != http.StatusOK || f.Outcome != outcomeAllowed {
+						t.Fatalf("status = %d, fact %+v; want 200 allowed; body %s", rec.Code, f, rec.Body)
+					}
+					return
+				}
+				if rec.Code != http.StatusForbidden || rec.Body.String() != rejectedBody {
+					t.Fatalf("status = %d, body %q; want 403 %q", rec.Code, rec.Body, rejectedBody)
+				}
+				if len(h.keycloak.forms) != 0 || len(h.k8s.calls) != 0 {
+					t.Fatalf("keycloak calls = %d, kubernetes calls = %d, want 0 and 0", len(h.keycloak.forms), len(h.k8s.calls))
+				}
+				if f.Outcome != outcomeDenied || f.Path != path.name || f.Reason != reasonEventNotListed {
+					t.Fatalf("fact = %+v, want denied/%s/%s", f, path.name, reasonEventNotListed)
+				}
+			})
+		}
+	}
+}
+
+// withEvent returns githubClaims with event_name set to event, or without
+// event_name when event is empty.
+func withEvent(event string) func() jwt.MapClaims {
+	return func() jwt.MapClaims {
+		c := githubClaims()
+		if event == "" {
+			delete(c, "event_name")
+		} else {
+			c["event_name"] = event
+		}
+		return c
+	}
+}
+
+// Verifies: PLAT-CITR-26.01, PLAT-CITR-26.02
+func TestRequiredEnvironment(t *testing.T) {
+	fullsend := func(h *harness) {
+		setGitHubSubject(h, func(s *cisubject.Subject) {
+			*s = cisubject.Subject{Repository: sp("acme/app"), Environment: sp("fullsend")}
+		})
+	}
+	t.Run("PLAT-CITR-26.01 no environment or another one is refused", func(t *testing.T) {
+		for name, env := range map[string]any{"no environment": nil, "environment staging": "staging"} {
+			for _, path := range bothPaths("github-actions") {
+				t.Run(name+"/"+path.name, func(t *testing.T) {
+					h := newHarness(t)
+					fullsend(h)
+					c := githubClaims()
+					if env == nil {
+						delete(c, "environment")
+					} else {
+						c["environment"] = env
+					}
+					rec := h.post(reqBody("github-actions", h.token(c), path.audience, path.account))
+					if rec.Code != http.StatusForbidden || rec.Body.String() != rejectedBody {
+						t.Fatalf("status = %d, body %q; want 403 %q", rec.Code, rec.Body, rejectedBody)
+					}
+					if len(h.keycloak.forms) != 0 || len(h.k8s.calls) != 0 {
+						t.Fatalf("keycloak calls = %d, kubernetes calls = %d, want 0 and 0", len(h.keycloak.forms), len(h.k8s.calls))
+					}
+					if f := h.lastFact(); f.Outcome != outcomeDenied || f.Reason != reasonNoMatch {
+						t.Fatalf("fact = %+v, want denied/%s", f, reasonNoMatch)
+					}
+				})
+			}
+		}
+	})
+	t.Run("PLAT-CITR-26.02 an issues job in the environment gets an account token", func(t *testing.T) {
+		h := newHarness(t)
+		fullsend(h)
+		a := h.store.accounts["ci-bot"]
+		a.Credentials[0].Subject.Events = eventList("issues", "workflow_run", "push", "schedule", "workflow_dispatch")
+		job := func() jwt.MapClaims {
+			c := githubClaims()
+			c["environment"] = "fullsend"
+			c["event_name"] = "issues"
+			return c
+		}
+		rec := h.post(reqBody("github-actions", h.token(job()), AudienceManagement, "ci-bot"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("service_account status = %d, want 200; body %s", rec.Code, rec.Body)
+		}
+		if f := h.lastFact(); f.Outcome != outcomeAllowed || f.MatchedKind != matchedAccount || f.MatchedID != testAccountID {
+			t.Fatalf("fact = %+v", f)
+		}
+		// The CITrust does not list issues.
+		rec = h.post(reqBody("github-actions", h.token(job()), "gw-1", ""))
+		if rec.Code != http.StatusForbidden || rec.Body.String() != rejectedBody {
+			t.Fatalf("citrust status = %d, body %q; want 403 %q", rec.Code, rec.Body, rejectedBody)
+		}
+		if f := h.lastFact(); f.Reason != reasonEventNotListed || f.Path != pathCITrust {
+			t.Fatalf("fact = %+v, want citrust/%s", f, reasonEventNotListed)
+		}
+	})
+}
+
+// Verifies: PLAT-CITR-18.05, PLAT-CITR-23
+// The decision fact carries event_name and the event_not_listed reason, the
+// log record carries event_name, and no metric label carries it.
+func TestDecisionFactEventName(t *testing.T) {
+	h := newHarness(t)
+	setGitHubSubject(h, func(s *cisubject.Subject) {
+		*s = cisubject.Subject{Repository: sp("acme/app")}
+	})
+	rec := h.post(reqBody("github-actions", h.token(withEvent("issues")()), "gw-1", ""))
+	if rec.Code != http.StatusForbidden || rec.Body.String() != rejectedBody {
+		t.Fatalf("status = %d, body %q; want 403 %q", rec.Code, rec.Body, rejectedBody)
+	}
+	f := h.lastFact()
+	if f.Outcome != outcomeDenied || f.Path != pathCITrust || f.EventName != "issues" || f.Reason != reasonEventNotListed {
+		t.Fatalf("fact = %+v, want denied/citrust/event_name issues/%s", f, reasonEventNotListed)
+	}
+	var record map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(h.logs.String())), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record["event_name"] != "issues" || record["reason"] != reasonEventNotListed {
+		t.Fatalf("log record = %v, want event_name issues and reason %s", record, reasonEventNotListed)
+	}
+
+	// The account path records the same reason.
+	h.post(reqBody("github-actions", h.token(withEvent("issues")()), AudienceManagement, "ci-bot"))
+	if f := h.lastFact(); f.Path != pathServiceAccount || f.EventName != "issues" || f.Reason != reasonEventNotListed {
+		t.Fatalf("account fact = %+v, want service_account/event_name issues/%s", f, reasonEventNotListed)
+	}
+
+	// An allowed request carries event_name too.
+	h.post(reqBody("github-actions", h.token(withEvent("push")()), "gw-1", ""))
+	if f := h.lastFact(); f.Outcome != outcomeAllowed || f.EventName != "push" {
+		t.Fatalf("allowed fact = %+v, want event_name push", f)
+	}
+
+	ch := make(chan prometheus.Metric, 16)
+	h.metrics.counter.Collect(ch)
+	close(ch)
+	for m := range ch {
+		var d dto.Metric
+		if err := m.Write(&d); err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range d.GetLabel() {
+			if strings.Contains(l.GetValue(), "issues") || strings.Contains(l.GetValue(), "push") {
+				t.Fatalf("metric label %s = %q carries the event name", l.GetName(), l.GetValue())
+			}
+		}
+	}
+}
+
+// Verifies: PLAT-CITR-18
+// event_name is cut to its first 64 bytes, and is absent when the claim is
+// not a string or the token did not verify.
+func TestDecisionFactEventNameBounds(t *testing.T) {
+	long := strings.Repeat("e", 100)
+	cases := []struct {
+		name   string
+		event  any
+		sign   func(h *harness, c jwt.MapClaims) string
+		want   string
+		reason string
+	}{
+		{name: "longer than 64 bytes", event: long, want: long[:64], reason: reasonEventNotListed},
+		{name: "exactly 64 bytes", event: long[:64], want: long[:64], reason: reasonEventNotListed},
+		{name: "not a string", event: 7, want: "", reason: reasonEventNotListed},
+		{name: "token did not verify", event: "issues", sign: func(h *harness, c jwt.MapClaims) string {
+			return h.keys.sign(h.t, c, "k1", h.keys.stranger)
+		}, want: "", reason: reasonSignature},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			claims := githubClaims()
+			claims["event_name"] = c.event
+			tok := ""
+			if c.sign != nil {
+				tok = c.sign(h, claims)
+			} else {
+				tok = h.token(claims)
+			}
+			if rec := h.post(reqBody("github-actions", tok, "gw-1", "")); rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403", rec.Code)
+			}
+			if f := h.lastFact(); f.EventName != c.want || f.Reason != c.reason {
+				t.Fatalf("fact = %+v, want event_name %q and reason %s", f, c.want, c.reason)
+			}
+		})
 	}
 }
