@@ -66,6 +66,10 @@ type RepositoryService interface {
 	Delete(ctx context.Context, id string) *errors.ServiceError
 	All(ctx context.Context) (RepositoryList, *errors.ServiceError)
 	FindByIDs(ctx context.Context, ids []string) (RepositoryList, *errors.ServiceError)
+	// VisibleIDs returns the ids of the registrations that are visible to
+	// username without platform:admin: the registrant or an owner, matched
+	// exactly (PLAT-DATA-41, "Visible registrations").
+	VisibleIDs(ctx context.Context, username string) ([]string, *errors.ServiceError)
 	// Statuses returns the computed status of every live Repository and the
 	// context of the computation (PLAT-DATA-44).
 	Statuses(ctx context.Context) (map[string]repoverify.Status, repoverify.Context, *errors.ServiceError)
@@ -116,6 +120,14 @@ func (s *sqlRepositoryService) Get(ctx context.Context, id string) (*Repository,
 		return nil, services.HandleGetError("Repository", "id", id, err)
 	}
 	return item, nil
+}
+
+func (s *sqlRepositoryService) VisibleIDs(ctx context.Context, username string) ([]string, *errors.ServiceError) {
+	ids, err := s.dao.VisibleIDs(ctx, username)
+	if err != nil {
+		return nil, errors.GeneralError("unable to resolve the visible repository registrations: %s", err)
+	}
+	return ids, nil
 }
 
 // validate enforces the provider vocabulary and the SecretSource foreign key.

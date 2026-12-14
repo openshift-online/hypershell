@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -240,6 +241,18 @@ func (d *vfDao) All(_ context.Context) (RepositoryList, error) {
 		out = append(out, vfClone(d.repos[id]))
 	}
 	return out, nil
+}
+
+func (d *vfDao) VisibleIDs(_ context.Context, username string) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ids := []string{}
+	for _, id := range d.sortedIDs() {
+		if visibleWithoutAdmin(username, d.repos[id]) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 func (d *vfDao) SecretSourceExists(_ context.Context, id string) (bool, error) {
@@ -557,15 +570,46 @@ func vfCtx(user string) context.Context {
 }
 
 // vfGeneric is the list service of the handler over a vfDao.
-type vfGeneric struct{ dao *vfDao }
+type vfGeneric struct {
+	dao *vfDao
+	// searches records the search of each list call.
+	searches *[]string
+}
 
-func (g vfGeneric) List(ctx context.Context, _ string, _ *services.ListArguments, resourceList interface{}) (*api.PagingMeta, *errors.ServiceError) {
+func (g vfGeneric) List(ctx context.Context, _ string, args *services.ListArguments, resourceList interface{}) (*api.PagingMeta, *errors.ServiceError) {
+	if g.searches != nil {
+		*g.searches = append(*g.searches, args.Search)
+	}
 	all, _ := g.dao.All(ctx)
+	allowed, restricted := vfVisibleIDsOf(args.Search)
 	items := resourceList.(*[]Repository)
 	for _, r := range all {
+		if restricted && !allowed[r.ID] {
+			continue
+		}
 		*items = append(*items, *r)
 	}
-	return &api.PagingMeta{Page: 1, Size: int64(len(all)), Total: int64(len(all))}, nil
+	return &api.PagingMeta{Page: 1, Size: int64(len(*items)), Total: int64(len(*items))}, nil
+}
+
+// vfVisibleIDsRe matches the visibility clause that the handler appends to
+// the search (visibleIDsFilter).
+var vfVisibleIDsRe = regexp.MustCompile(`id in \(([^)]*)\)$`)
+
+// vfVisibleIDsOf returns the ids of the visibility clause at the end of
+// search, and whether there is one. The fake applies only that clause.
+func vfVisibleIDsOf(search string) (map[string]bool, bool) {
+	m := vfVisibleIDsRe.FindStringSubmatch(search)
+	if m == nil {
+		return nil, false
+	}
+	out := map[string]bool{}
+	for _, part := range strings.Split(m[1], ",") {
+		if id := strings.Trim(strings.TrimSpace(part), "'"); id != "" {
+			out[id] = true
+		}
+	}
+	return out, true
 }
 
 // vfFixture is a service and a handler over one vfDao.
@@ -574,14 +618,18 @@ type vfFixture struct {
 	events  *vfEvents
 	svc     RepositoryService
 	handler *repositoryHandler
+	// searches holds the search of each list call that reached the list
+	// service.
+	searches []string
 }
 
 func newVFFixture(owners ownerChecker) *vfFixture {
 	dao := newVFDao()
 	events := &vfEvents{}
 	svc := NewRepositoryServiceWithOwners(dao, events, owners)
-	h := NewRepositoryHandler(svc, vfGeneric{dao: dao}, &accessResolver{bindings: vfStandardLookup()})
-	return &vfFixture{dao: dao, events: events, svc: svc, handler: h}
+	f := &vfFixture{dao: dao, events: events, svc: svc}
+	f.handler = NewRepositoryHandler(svc, vfGeneric{dao: dao, searches: &f.searches}, &accessResolver{bindings: vfStandardLookup()})
+	return f
 }
 
 // do sends one REST request of op ("get", "list", "create", "patch",

@@ -10,8 +10,10 @@ import (
 	"strings"
 
 	"github.com/gorilla/mux"
+	"gorm.io/gorm"
 
 	"github.com/openshift-online/hypershell/components/api-server/pkg/api/openapi"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/extsearch"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api/presenters"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/handlers"
@@ -89,6 +91,9 @@ func (h *repositoryHandler) List(w http.ResponseWriter, r *http.Request) {
 				return nil, svcErr
 			}
 			listArgs := services.NewListArguments(r.URL.Query())
+			if svcErr := h.restrictToVisible(ctx, c, listArgs); svcErr != nil {
+				return nil, svcErr
+			}
 			var items []Repository
 			paging, err := h.generic.List(ctx, "id", listArgs, &items)
 			if err != nil {
@@ -132,14 +137,71 @@ func (h *repositoryHandler) Get(w http.ResponseWriter, r *http.Request) {
 		Action: func() (interface{}, *errors.ServiceError) {
 			id := mux.Vars(r)["id"]
 			ctx := r.Context()
+			c, svcErr := h.access.resolve(ctx)
+			if svcErr != nil {
+				return nil, svcErr
+			}
 			item, err := h.service.Get(ctx, id)
 			if err != nil {
 				return nil, err
+			}
+			if !c.sees(item) {
+				// The same 404 as for an id that names no Repository, so
+				// the response does not tell that the registration exists
+				// (PLAT-DATA-41, SEC-RBAC-10).
+				return nil, notFound(id)
 			}
 			return h.present(ctx, item)
 		},
 	}
 	handlers.HandleGet(w, r, cfg)
+}
+
+// notFound is the error of a get of a Repository id that does not exist.
+func notFound(id string) *errors.ServiceError {
+	return services.HandleGetError("Repository", "id", id, gorm.ErrRecordNotFound)
+}
+
+// restrictToVisible limits a list of a caller without platform:admin to the
+// registrations that are visible to the caller (PLAT-DATA-41, "Visible
+// registrations"). The restriction is part of the search, so the database
+// query applies it before it counts, sorts, and pages: total, page, size,
+// search, and orderBy act only on the visible rows. The caller's search is
+// checked on its own first, so it cannot widen the restriction
+// (SEC-RBAC-10).
+func (h *repositoryHandler) restrictToVisible(ctx context.Context, c caller, listArgs *services.ListArguments) *errors.ServiceError {
+	if c.admin {
+		return nil
+	}
+	if svcErr := extsearch.ValidateKindSearch(listArgs.Search, &Repository{}); svcErr != nil {
+		return svcErr
+	}
+	ids, svcErr := h.service.VisibleIDs(ctx, c.username)
+	if svcErr != nil {
+		return svcErr
+	}
+	filter := visibleIDsFilter(ids)
+	if strings.TrimSpace(listArgs.Search) == "" {
+		listArgs.Search = filter
+	} else {
+		listArgs.Search = "(" + listArgs.Search + ") and " + filter
+	}
+	return nil
+}
+
+// visibleIDsFilter is the search clause that selects the Repositories ids.
+// With no id it selects nothing: no Repository has an empty id, and the
+// query still runs, so the list keeps its paging fields and its search and
+// orderBy checks.
+func visibleIDsFilter(ids []string) string {
+	if len(ids) == 0 {
+		return "id in ('')"
+	}
+	quoted := make([]string, len(ids))
+	for i, id := range ids {
+		quoted[i] = "'" + strings.ReplaceAll(id, "'", "''") + "'"
+	}
+	return "id in (" + strings.Join(quoted, ", ") + ")"
 }
 
 func (h *repositoryHandler) Create(w http.ResponseWriter, r *http.Request) {

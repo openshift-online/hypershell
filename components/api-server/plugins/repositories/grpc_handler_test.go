@@ -83,6 +83,9 @@ func (s *stubRepositoryService) All(ctx context.Context) (RepositoryList, *error
 func (s *stubRepositoryService) FindByIDs(ctx context.Context, ids []string) (RepositoryList, *errors.ServiceError) {
 	return RepositoryList{}, s.err
 }
+func (s *stubRepositoryService) VisibleIDs(ctx context.Context, username string) ([]string, *errors.ServiceError) {
+	return []string{}, s.err
+}
 
 func sampleRepository() *Repository {
 	r := &Repository{Name: "hypershell", Url: "https://github.com/openshift-online/hypershell", Provider: "github", SecretSourceId: "ss-1"}

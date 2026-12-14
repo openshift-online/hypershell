@@ -162,6 +162,10 @@ func (f *fakeRepositoryDao) All(ctx context.Context) (repositories.RepositoryLis
 	return repositories.RepositoryList{}, nil
 }
 
+func (f *fakeRepositoryDao) VisibleIDs(ctx context.Context, username string) ([]string, error) {
+	return []string{}, nil
+}
+
 func (f *fakeRepositoryDao) SecretSourceExists(ctx context.Context, id string) (bool, error) {
 	return f.secretSourceExists, nil
 }
