@@ -122,6 +122,17 @@ export const AddTheFile: Story = {
   name: "Add the file",
 };
 
+export const AddTheFileManually: Story = {
+  args: { repository: base },
+  name: "Add the file manually",
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Add the file manually" }),
+    );
+  },
+};
+
 export const AddTheFileInObserve: Story = {
   args: {
     repository: {

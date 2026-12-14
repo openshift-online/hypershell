@@ -410,7 +410,10 @@ dark theme.
 section for a repository that already has the file, and the example of a valid file)
 SHALL start collapsed when the page loads, SHALL keep the expanded state that the user
 chose while the page stays open, also when the registration refetches, and SHALL NOT
-store that state in the URL.
+store that state in the URL. The expanded state SHALL belong to one registration: when
+the user opens the detail page of another registration, each expandable section SHALL
+start collapsed again (source: spec review of issue #1408, from this rule and the local
+per-component state of the guidance).
 
 **Pull request.** When `pull_request` is not `null`, the section SHALL show, above the
 steps, an inline status (`patterns/inline-status.md`) that pull request `number` is open,
@@ -472,6 +475,14 @@ placeholder.
 - AND the owners note SHALL be next to the file content
 - AND the two steps SHALL keep their order, and the new-file link button SHALL stay the primary action
 - AND when R1 refetches, the manual alternative SHALL stay expanded
+
+#### Scenario: WEB-REPO-06.07 -- Another registration starts collapsed
+
+- GIVEN the detail page of R1 of PLAT-DATA-45.01, opened by user-a, with the manual alternative expanded
+- AND a registration R2 in the state `Pending` with the reason `AwaitingProof`, registered by user-a
+- WHEN user-a opens the detail page of R2 without reloading the console
+- THEN the manual alternative of R2 SHALL be collapsed, and its toggle SHALL expose the collapsed state
+- AND no file content SHALL be visible
 
 ---
 
@@ -755,7 +766,8 @@ The area SHALL have component and use-case tests, run against fake adapters, for
 - the detail page for each guidance kind, in `observe` and in `enforce`, with and without
   `challenge`, and with and without `pull_request`, including a title with markup;
 - the order of the Add the file steps, the primary new-file link, the collapsed default
-  of each expandable section, and the expanded manual alternative;
+  of each expandable section, also after opening another registration, and the expanded
+  manual alternative;
 - the detail states (loading, not found, load error, access denied), including the Not
   found state for a registration of another user (WEB-REPO-04.02);
 - each response row of Verify now, the countdown, the refetch and its stop conditions,
