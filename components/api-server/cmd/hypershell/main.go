@@ -11,6 +11,7 @@ import (
 	localapi "github.com/openshift-online/hypershell/components/api-server/pkg/api"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/logging"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/gateways"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
 	pkgcmd "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/cmd"
@@ -21,7 +22,6 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/agentWorkspaces"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/ciTrusts"
-	_ "github.com/openshift-online/hypershell/components/api-server/plugins/gatewayAccess"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/inferenceRoutes"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/managedClusters"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/otel"
@@ -34,7 +34,7 @@ import (
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/roles"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/sandboxTemplates"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/secretSources"
-	_ "github.com/openshift-online/hypershell/components/api-server/plugins/serviceAccounts"
+	"github.com/openshift-online/hypershell/components/api-server/plugins/serviceAccounts"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/users"
 	_ "github.com/openshift-online/hypershell/components/api-server/plugins/workspaceMemberships"
 	_ "github.com/openshift-online/rh-trex-ai/components/api-server/plugins/events"
@@ -66,12 +66,27 @@ func main() {
 		if err := repoverify.Configure(os.Getenv); err != nil {
 			return fmt.Errorf("configure repository verification: %w", err)
 		}
+		// Read the dependency deadline of the gateway access facade. A set but
+		// invalid value stops the start with an error that names the setting
+		// (GTW-ACC-17).
+		if err := gatewayAccess.ConfigureDependencyDeadline(os.Getenv); err != nil {
+			return fmt.Errorf("configure gateway access: %w", err)
+		}
 		repositories.StartVerificationSweeper(context.Background(), pkgenv.Environment())
 		// Launch the change-convergence deadline sweep so a stalled change is
 		// resolved and counted at its ten-minute deadline even when no status write
 		// arrives (OBS-SLI-02). It runs on one replica at a time via an advisory
 		// lock and is serve-only (migrate never reaches here).
 		gateways.StartConvergenceDeadlineSweeper(context.Background(), pkgenv.Environment())
+		// Launch the default-workspace membership worker: a grant commits its
+		// RoleBinding and answers at once, and this worker adds the OpenShell
+		// member afterwards, with retry and backoff (GTW-ACC-19). Replicas share
+		// the work through row leases (serve-only).
+		gatewayAccess.StartDefaultWorkspaceReconciler(context.Background(), pkgenv.Environment())
+		// The same model covers an openshell-user service account: Create
+		// commits the account and answers with its credential, and this worker
+		// adds the account's subject to the default workspace (GTW-BOOT-04).
+		serviceAccounts.StartDefaultWorkspaceReconciler(context.Background(), pkgenv.Environment())
 		return nil
 	}
 	rootCmd.AddCommand(
