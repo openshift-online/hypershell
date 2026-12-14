@@ -9,7 +9,8 @@
       ".github/scripts/detect-components.sh",
       ".github/workflows/checks.yml",
       ".github/workflows/unit-tests.yml",
-      ".github/workflows/tests.yml"
+      ".github/workflows/tests.yml",
+      "tests/fixtures/registration-guidance/**"
     ],
     "unit_tested": true
   },
@@ -208,7 +209,8 @@
       "scripts/trex-checkout.sh",
       "scripts/build-hsctl-wasm.sh",
       "scripts/check-hsctl-wasm-size.sh",
-      ".node-version"
+      ".node-version",
+      "tests/fixtures/registration-guidance/**"
     ],
     "unit_tested": true
   },
@@ -253,7 +255,8 @@
       ".node-version",
       "scripts/bootstrap_pnpm.sh",
       "components/cli/**",
-      "scripts/build-hsctl-wasm.sh"
+      "scripts/build-hsctl-wasm.sh",
+      "tests/fixtures/registration-guidance/**"
     ],
     "unit_tested": true
   },
