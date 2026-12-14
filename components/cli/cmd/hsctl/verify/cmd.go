@@ -103,8 +103,9 @@ func AcceptedMessage(id string) string {
 }
 
 // RefusalError is the error of each refused verification request of
-// CLI-RVER-02. It names the API error code: the code of the reason, or the code
-// that PLAT-DATA-43 gives the status when the body has none.
+// CLI-RVER-02. It names the API error code: the code of the reason, or, for a
+// 429 whose body has none, the code that PLAT-DATA-43 gives that status. A 409
+// or 503 gets its own message only with its own code.
 func RefusalError(id string, status int, retryAfter string, body []byte) error {
 	problem := repoverify.ParseProblem(body)
 	code := registrationguidance.Plain(problem.ErrorCode())

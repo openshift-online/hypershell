@@ -280,6 +280,17 @@ describe("RepositoryRegistrationDetailPage", () => {
     ).toBeTruthy();
   });
 
+  // Verifies: WEB-REPO-04, WEB-REPO-10
+  it("names the repository link by its visible URL", async () => {
+    renderPage();
+    const link = await screen.findByRole("link", {
+      name: "https://github.com/acme/app (opens in a new tab)",
+    });
+    expect(link.textContent).toContain("https://github.com/acme/app");
+    expect(link.getAttribute("href")).toBe("https://github.com/acme/app");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
   // Verifies: WEB-REPO-04
   it("shows the not found state", async () => {
     operations.getRepositoryRegistration.mockRejectedValue(
