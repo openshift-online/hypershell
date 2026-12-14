@@ -268,6 +268,9 @@ func CanRequestGatewayOperatorWorkspace(bindings []BindingSummary) bool {
 	return hasPlatformAdmin(bindings) || hasGatewayOperatorWorkspaceCreator(bindings)
 }
 
+// IsPlatformAdmin reports whether bindings hold platform:admin.
+func IsPlatformAdmin(bindings []BindingSummary) bool { return hasPlatformAdmin(bindings) }
+
 func hasPlatformAdmin(bindings []BindingSummary) bool {
 	for _, b := range bindings {
 		if b.RoleName == "platform:admin" {
@@ -460,6 +463,14 @@ func ExtKinds() []string {
 	}
 	sort.Strings(kinds)
 	return kinds
+}
+
+// IsExtKind reports whether kind is a registered Extension API kind plural
+// name (an extKinds allow-list key). The shared list search path uses it to
+// fail closed on an ext Kind that has no searchable-field registration
+// (STD-API-04).
+func IsExtKind(kind string) bool {
+	return extKinds[kind]
 }
 
 // extRequestSurface reports whether the request path targets the Extension
@@ -740,6 +751,17 @@ func isAuthorized(method string, resource string, resourceID string, gatewayID s
 			// binding on the referenced gateway is admitted here but rejected
 			// in-handler.
 			return hasAnyGatewayBinding(bindings) || hasGatewayCreator(bindings) || hasPlatformAdmin(bindings)
+		case "repositories":
+			// A Repository delete does not require gateway:creator: the owners
+			// come from the registration file, not from HyperShell roles, so an
+			// owner without a role can remove the registration. The handler
+			// allows only an owner, the registrant of a registration with no
+			// owners, or platform:admin (PLAT-DATA-41, SEC-RBAC-19). Every other
+			// Repository request keeps the gateway:creator gate.
+			if method == http.MethodDelete {
+				return true
+			}
+			return hasDashboardInventoryAccess(bindings, jwtRoles)
 		default:
 			// Every method requires gateway:creator or platform:admin at this gate
 			// (the authoring posture of "these kinds are authored over HTTP",

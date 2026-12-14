@@ -3,10 +3,12 @@ package ciTrusts
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/db"
 )
@@ -28,6 +30,16 @@ type CITrustDao interface {
 	// CITrust tenancy gate (SEC-RBAC-26): an import may author a CITrust only on a
 	// gateway owned by the same reconciled Repository.
 	GatewayRepositoryID(ctx context.Context, gatewayID string) (repositoryID *string, found bool, err error)
+	// VerifiedRepositoryID returns the id of the live Verified Repository of
+	// provider whose repository path equals path, compared ASCII
+	// case-insensitively (PLAT-DATA-42, "Repository lookup"). It returns ""
+	// when there is none.
+	VerifiedRepositoryID(ctx context.Context, provider, path string) (string, error)
+	// SetRegisteredRepository stores the result of the repository lookup.
+	SetRegisteredRepository(ctx context.Context, id, repositoryID string) error
+	// RepositoryStates returns the verification state of each live Repository
+	// among ids. A deleted or unknown id is absent from the map.
+	RepositoryStates(ctx context.Context, ids []string) (map[string]string, error)
 }
 
 var _ CITrustDao = &sqlCITrustDao{}
@@ -60,7 +72,10 @@ func (d *sqlCITrustDao) Create(ctx context.Context, ciTrust *CITrust) (*CITrust,
 
 func (d *sqlCITrustDao) Replace(ctx context.Context, ciTrust *CITrust) (*CITrust, error) {
 	g2 := (*d.sessionFactory).New(ctx)
-	if err := g2.Omit(clause.Associations).Save(ciTrust).Error; err != nil {
+	// registered_repository_id is written only by SetRegisteredRepository and
+	// the link on verification (PLAT-DATA-42), so an update that loaded the row
+	// before a concurrent link does not clear the link.
+	if err := g2.Omit(clause.Associations, "registered_repository_id").Save(ciTrust).Error; err != nil {
 		db.MarkForRollback(ctx, err)
 		return nil, err
 	}
@@ -137,4 +152,66 @@ func (d *sqlCITrustDao) GatewayRepositoryID(ctx context.Context, gatewayID strin
 		return nil, false, err
 	}
 	return row.RepositoryID, true, nil
+}
+
+// VerifiedRepositoryID first takes the repository url lock in the caller's
+// transaction, the lock that a move to Verified takes before it links the
+// unlinked trusts of its repository (PLAT-DATA-42). Thus a trust written at
+// the same time as a verification is either found by that link or finds the
+// Verified registration here; it never stays unlinked.
+func (d *sqlCITrustDao) VerifiedRepositoryID(ctx context.Context, provider, path string) (string, error) {
+	g2 := (*d.sessionFactory).New(ctx)
+	if err := g2.Exec("SELECT pg_advisory_xact_lock(?)", repoverify.URLLockKey).Error; err != nil {
+		return "", fmt.Errorf("take the repository url lock: %w", err)
+	}
+	var rows []struct {
+		ID  string
+		URL string `gorm:"column:url"`
+	}
+	if err := g2.Table("repositories").
+		Select("id, url").
+		Where("deleted_at IS NULL AND verification_state = ? AND lower(provider) = lower(?)", repoverify.StateVerified, provider).
+		Order("id").
+		Scan(&rows).Error; err != nil {
+		return "", err
+	}
+	want := repoverify.LowerASCII(path)
+	for _, row := range rows {
+		if want != "" && repoverify.LowerASCII(repoverify.RepositoryPath(row.URL)) == want {
+			return row.ID, nil
+		}
+	}
+	return "", nil
+}
+
+func (d *sqlCITrustDao) RepositoryStates(ctx context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	g2 := (*d.sessionFactory).New(ctx)
+	var rows []struct {
+		ID                string
+		VerificationState string
+	}
+	if err := g2.Table("repositories").
+		Select("id, verification_state").
+		Where("deleted_at IS NULL AND id IN ?", ids).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ID] = row.VerificationState
+	}
+	return out, nil
+}
+
+func (d *sqlCITrustDao) SetRegisteredRepository(ctx context.Context, id, repositoryID string) error {
+	g2 := (*d.sessionFactory).New(ctx)
+	if err := g2.Table("ci_trusts").Where("id = ?", id).
+		Update("registered_repository_id", repositoryID).Error; err != nil {
+		db.MarkForRollback(ctx, err)
+		return err
+	}
+	return nil
 }

@@ -118,6 +118,8 @@ paths:
     $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories'
   /api/hypershell/ext/repositories/{id}:
     $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories~1{id}'
+  /api/hypershell/ext/repositories/{id}/verify:
+    $ref: 'openapi.repositories.yaml#/paths/~1api~1hypershell~1ext~1repositories~1{id}~1verify'
   /api/hypershell/ext/agent_workspaces:
     $ref: 'openapi.agentWorkspaces.yaml#/paths/~1api~1hypershell~1ext~1agent_workspaces'
   /api/hypershell/ext/agent_workspaces/{id}:

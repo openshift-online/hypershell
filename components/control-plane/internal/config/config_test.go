@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -471,4 +474,57 @@ func TestLoadSelfCheckInterval(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestForgeSettings covers the optional forge settings (CTRL-CORE-06, "Forge
+// settings"): with neither set the control plane starts and logs one line for
+// each; an empty value counts as unset; a base that is not an absolute https or
+// http URL fails startup with an error that names the setting.
+// Verifies: CTRL-CORE-06.23
+func TestForgeSettings(t *testing.T) {
+	captureLog := func(t *testing.T, fn func()) string {
+		t.Helper()
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(prev)
+		fn()
+		return buf.String()
+	}
+	t.Run("unset settings start and log one line each", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(GitHubAPIBaseSetting, "")
+		t.Setenv(GitHubTokenFileSetting, "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() with no forge settings: %v", err)
+		}
+		out := captureLog(t, func() { cfg.LogUnsetForgeSettings(context.Background()) })
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], GitHubAPIBaseSetting) ||
+			!strings.Contains(lines[0], DefaultGitHubAPIBase) || !strings.Contains(lines[1], GitHubTokenFileSetting) {
+			t.Fatalf("log = %q, want one line for each unset setting", out)
+		}
+	})
+	t.Run("set settings log nothing", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv(GitHubAPIBaseSetting, "https://ghe.example.com/api/v3")
+		t.Setenv(GitHubTokenFileSetting, "/var/run/secrets/github/token")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load(): %v", err)
+		}
+		if out := captureLog(t, func() { cfg.LogUnsetForgeSettings(context.Background()) }); out != "" {
+			t.Fatalf("log = %q, want nothing for set settings", out)
+		}
+	})
+	t.Run("a base that is not an absolute URL fails startup", func(t *testing.T) {
+		for _, bad := range []string{"api.github.com", "https://", "github.com/api/v3"} {
+			setRequiredEnv(t)
+			t.Setenv(GitHubAPIBaseSetting, bad)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), GitHubAPIBaseSetting) {
+				t.Fatalf("Load() with %s=%q: err = %v, want an error naming the setting", GitHubAPIBaseSetting, bad, err)
+			}
+		}
+	})
 }

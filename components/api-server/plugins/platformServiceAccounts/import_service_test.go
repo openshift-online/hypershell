@@ -39,7 +39,7 @@ func reasonOf(t *testing.T, err error) (codes.Code, string) {
 func TestCheckDeclaration_AcceptsSelfTrustingAccount(t *testing.T) {
 	repo, forges, decl := importFixture()
 	decl.FederatedCredentials[0].SubjectRepository = ptr("ACME/App")
-	if problem := checkDeclaration(true, &decl, repo, []string{"https://github.com/acme/other"}, forges); problem != nil {
+	if problem := checkDeclaration(true, &decl, repo, true, forges); problem != nil {
 		t.Fatalf("checkDeclaration = %v, want nil", problem)
 	}
 }
@@ -51,36 +51,36 @@ func TestCheckDeclaration_OrderAndReasons(t *testing.T) {
 	tests := []struct {
 		name    string
 		create  bool
-		others  []string
+		blocked bool
 		mutate  func(*importDeclaration)
 		code    codes.Code
 		reason  string
 		mention string
 	}{
-		{"foreign repository", true, nil, func(d *importDeclaration) { d.FederatedCredentials[0].SubjectRepository = ptr("acme/other") }, codes.PermissionDenied, ReasonForeignRepository, `"main"`},
-		{"forge differs from the repository provider", true, nil, func(d *importDeclaration) {
+		{"foreign repository", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].SubjectRepository = ptr("acme/other") }, codes.PermissionDenied, ReasonForeignRepository, `"main"`},
+		{"forge differs from the repository provider", true, false, func(d *importDeclaration) {
 			d.FederatedCredentials[0] = FederatedCredential{Name: "gl", CIProviderID: "cp-gl", SubjectProjectPath: ptr("acme/app")}
 		}, codes.PermissionDenied, ReasonForeignRepository, `"gl"`},
-		{"repository url not unique wins over a manifest break", true, []string{"git@github.com:ACME/app.git"}, func(d *importDeclaration) { d.Owners = nil }, codes.FailedPrecondition, ReasonRepositoryURLNotUnique, `"fullsend-hosted"`},
-		{"name missing on create", true, nil, func(d *importDeclaration) { d.Name = " " }, codes.InvalidArgument, ReasonInvalidManifest, "name"},
-		{"no owners", true, nil, func(d *importDeclaration) { d.Owners = nil }, codes.InvalidArgument, ReasonInvalidManifest, "owners"},
-		{"duplicate owners ignore case", false, nil, func(d *importDeclaration) { d.Owners = []string{"Dana", "dana"} }, codes.InvalidArgument, ReasonInvalidManifest, `"dana"`},
-		{"too many owners", true, nil, func(d *importDeclaration) {
+		{"repository not verified wins over a manifest break", true, true, func(d *importDeclaration) { d.Owners = nil }, codes.FailedPrecondition, ReasonRepositoryNotVerified, `"fullsend-hosted"`},
+		{"name missing on create", true, false, func(d *importDeclaration) { d.Name = " " }, codes.InvalidArgument, ReasonInvalidManifest, "name"},
+		{"no owners", true, false, func(d *importDeclaration) { d.Owners = nil }, codes.InvalidArgument, ReasonInvalidManifest, "owners"},
+		{"duplicate owners ignore case", false, false, func(d *importDeclaration) { d.Owners = []string{"Dana", "dana"} }, codes.InvalidArgument, ReasonInvalidManifest, `"dana"`},
+		{"too many owners", true, false, func(d *importDeclaration) {
 			d.Owners = nil
 			for i := 0; i < MaxOwners+1; i++ {
 				d.Owners = append(d.Owners, "user-"+string(rune('a'+i)))
 			}
 		}, codes.InvalidArgument, ReasonInvalidManifest, "owners"},
-		{"manifest break wins over content", true, nil, func(d *importDeclaration) { d.Owners = nil; d.CostCenter = ptr("bad value") }, codes.InvalidArgument, ReasonInvalidManifest, "owners"},
-		{"cost center format", true, nil, func(d *importDeclaration) { d.CostCenter = ptr("bad value") }, codes.InvalidArgument, ReasonInvalidContent, "cost_center"},
-		{"no credentials", true, nil, func(d *importDeclaration) { d.FederatedCredentials = nil }, codes.InvalidArgument, ReasonInvalidContent, "federated_credentials"},
-		{"credential name format", true, nil, func(d *importDeclaration) { d.FederatedCredentials[0].Name = "Main-" }, codes.InvalidArgument, ReasonInvalidContent, `"Main-"`},
-		{"duplicate credential name", true, nil, func(d *importDeclaration) {
+		{"manifest break wins over content", true, false, func(d *importDeclaration) { d.Owners = nil; d.CostCenter = ptr("bad value") }, codes.InvalidArgument, ReasonInvalidManifest, "owners"},
+		{"cost center format", true, false, func(d *importDeclaration) { d.CostCenter = ptr("bad value") }, codes.InvalidArgument, ReasonInvalidContent, "cost_center"},
+		{"no credentials", true, false, func(d *importDeclaration) { d.FederatedCredentials = nil }, codes.InvalidArgument, ReasonInvalidContent, "federated_credentials"},
+		{"credential name format", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].Name = "Main-" }, codes.InvalidArgument, ReasonInvalidContent, `"Main-"`},
+		{"duplicate credential name", true, false, func(d *importDeclaration) {
 			d.FederatedCredentials = append(d.FederatedCredentials, d.FederatedCredentials[0])
 		}, codes.InvalidArgument, ReasonInvalidContent, `"main"`},
-		{"unknown provider", true, nil, func(d *importDeclaration) { d.FederatedCredentials[0].CIProviderID = "missing" }, codes.InvalidArgument, ReasonInvalidContent, `"main"`},
-		{"subject invalid for forge", true, nil, func(d *importDeclaration) { d.FederatedCredentials[0].SubjectProjectPath = ptr("acme/app") }, codes.InvalidArgument, ReasonInvalidContent, "project_path"},
-		{"content break wins over foreign repository", true, nil, func(d *importDeclaration) {
+		{"unknown provider", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].CIProviderID = "missing" }, codes.InvalidArgument, ReasonInvalidContent, `"main"`},
+		{"subject invalid for forge", true, false, func(d *importDeclaration) { d.FederatedCredentials[0].SubjectProjectPath = ptr("acme/app") }, codes.InvalidArgument, ReasonInvalidContent, "project_path"},
+		{"content break wins over foreign repository", true, false, func(d *importDeclaration) {
 			d.FederatedCredentials[0].SubjectRepository = ptr("acme/other")
 			d.CostCenter = ptr("bad value")
 		}, codes.InvalidArgument, ReasonInvalidContent, "cost_center"},
@@ -89,7 +89,7 @@ func TestCheckDeclaration_OrderAndReasons(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, forges, decl := importFixture()
 			tt.mutate(&decl)
-			problem := checkDeclaration(tt.create, &decl, repo, tt.others, forges)
+			problem := checkDeclaration(tt.create, &decl, repo, !tt.blocked, forges)
 			if problem == nil {
 				t.Fatal("checkDeclaration = nil, want a refusal")
 			}
@@ -108,7 +108,7 @@ func TestCheckDeclaration_OrderAndReasons(t *testing.T) {
 func TestCheckDeclaration_EmptyOptionalClears(t *testing.T) {
 	repo, forges, decl := importFixture()
 	decl.Description, decl.CostCenter = ptr(""), ptr("")
-	if problem := checkDeclaration(false, &decl, repo, nil, forges); problem != nil {
+	if problem := checkDeclaration(false, &decl, repo, true, forges); problem != nil {
 		t.Fatalf("checkDeclaration = %v", problem)
 	}
 	if decl.Description != nil || decl.CostCenter != nil {

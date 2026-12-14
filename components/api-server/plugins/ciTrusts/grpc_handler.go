@@ -3,6 +3,7 @@ package ciTrusts
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -11,6 +12,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	pkgrbac "github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/api"
+	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/errors"
 	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server/grpcutil"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/services"
@@ -69,10 +71,12 @@ func (h *ciTrustGRPCHandler) CreateCITrust(ctx context.Context, req *pb.CreateCI
 		// Import ownership is set server-side from trusted metadata; a client-supplied
 		// repository_id is ignored so ownership cannot be forged (SEC-RBAC-26).
 		RepositoryID: pkgrbac.ImportOwnershipMark(ctx),
+		// PLAT-DATA-11 source commit, from the import metadata only.
+		SourceCommitSha: pkgrbac.ImportSourceCommit(ctx, nil),
 	}
 	created, svcErr := h.service.Create(ctx, item)
 	if svcErr != nil {
-		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		return nil, writeErrorToGRPC(svcErr)
 	}
 	return &pb.CreateCITrustResponse{CiTrust: ciTrustToProto(created)}, nil
 }
@@ -91,6 +95,10 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 	if err := pkgrbac.EnforceImportOwnership(ctx, found.RepositoryID); err != nil {
 		return nil, err
 	}
+	// PLAT-DATA-11 source commit: an import write stores its metadata commit (nil
+	// for a legacy import); a non-import write (the CITrust reconciler's status
+	// write-back, a human PATCH) keeps the stored value.
+	found.SourceCommitSha = pkgrbac.ImportSourceCommit(ctx, found.SourceCommitSha)
 	if pkgrbac.ImportRepositoryIDFromContext(ctx) != "" {
 		// Declarative import is DESIRED STATE: the mutable subject predicate and role
 		// are REPLACED wholesale with the manifest's values, so a subject field the
@@ -151,7 +159,7 @@ func (h *ciTrustGRPCHandler) UpdateCITrust(ctx context.Context, req *pb.UpdateCI
 	}
 	updated, svcErr := h.service.Replace(ctx, found)
 	if svcErr != nil {
-		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+		return nil, writeErrorToGRPC(svcErr)
 	}
 	return &pb.UpdateCITrustResponse{CiTrust: ciTrustToProto(updated)}, nil
 }
@@ -208,6 +216,13 @@ func (h *ciTrustGRPCHandler) ListCITrusts(ctx context.Context, req *pb.ListCITru
 		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
 	}
 
+	ptrs := make([]*CITrust, len(items))
+	for i := range items {
+		ptrs[i] = &items[i]
+	}
+	if svcErr := h.service.Annotate(ctx, ptrs...); svcErr != nil {
+		return nil, grpcutil.ServiceErrorToGRPC(svcErr)
+	}
 	out := make([]*pb.CITrust, len(items))
 	for i := range items {
 		out[i] = ciTrustToProto(&items[i])
@@ -266,4 +281,14 @@ func (h *ciTrustGRPCHandler) WatchCITrusts(_ *pb.WatchCITrustsRequest, stream gr
 			}
 		}
 	}
+}
+
+// writeErrorToGRPC maps a write error. A write that the repository lookup
+// refuses is FailedPrecondition whose message starts with
+// repository_not_registered (PLAT-DATA-42).
+func writeErrorToGRPC(svcErr *errors.ServiceError) error {
+	if strings.HasPrefix(svcErr.Reason, NotRegisteredReasonPrefix) {
+		return status.Error(codes.FailedPrecondition, svcErr.Reason)
+	}
+	return grpcutil.ServiceErrorToGRPC(svcErr)
 }

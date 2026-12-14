@@ -467,6 +467,11 @@ addition to the per-Kind `name` column above, so that this class of failure can
 never return a 500 again: even a Kind that legitimately lacks a searched column
 SHALL answer with a 400, not a `25P02`.
 
+**Extension Kinds: search accepts only representation fields.** For every `ext`
+Kind, the shared list path SHALL also refuse a `search` or `orderBy` field that
+is a column but is not one of the Kind's searchable fields (STD-API-04). It
+SHALL refuse such a column with the same `400` form as an unknown column.
+
 The create -> get -> list -> delete conformance round-trip of SDLC-CONF-06 and
 the upgrade-path conformance test of SDLC-CONF-12 SHALL include a find-by-name
 search list step (`GET /api/hypershell/ext/<kinds>?search=name = '<created-name>'`)
@@ -548,3 +553,15 @@ for every registered `ext` Kind, not only the Kind a change happened to touch.
   row that makes find-by-name ambiguous
 - AND a distinct instance registered under a distinct `name` SHALL still succeed
   (PLAT-CITR-07 multi-instance support)
+
+#### Scenario: SDLC-CONF-13.09 -- Search conformance covers every hidden column and every searchable field of every ext Kind
+
+- GIVEN every registered `ext` Kind, enumerated as in SDLC-CONF-01
+- WHEN the search conformance table test runs
+- THEN for each Kind, a `search` on each column that the Kind's representation
+  does not return (including every `json:"-"` column) SHALL be refused with `400`
+  (STD-API-04)
+- AND for each Kind, a `search` on each searchable field SHALL be accepted
+- AND the test SHALL take the Kinds and their columns from the registrations and
+  the models, so a new `ext` Kind or a new column is covered with no new
+  hand-written row

@@ -16,6 +16,7 @@ import (
 	pb "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/directory"
 	"github.com/openshift-online/hypershell/components/api-server/pkg/rbac"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/repoverify"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/ciProviders"
 	psa "github.com/openshift-online/hypershell/components/api-server/plugins/platformServiceAccounts"
 	"github.com/openshift-online/hypershell/components/api-server/plugins/repositories"
@@ -71,7 +72,10 @@ func githubProvider(t *testing.T, session *gorm.DB) string {
 
 func repository(t *testing.T, session *gorm.DB, url string) string {
 	t.Helper()
-	repo := repositories.Repository{Name: "repo-" + api.NewID(), Url: url, Provider: "github", SecretSourceId: "ss-" + api.NewID()}
+	// A Verified Repository is the import holder of its repository, so its import
+	// is allowed in both verification modes (PLAT-PSA-28 step 3).
+	repo := repositories.Repository{Name: "repo-" + api.NewID(), Url: url, Provider: "github", SecretSourceId: "ss-" + api.NewID(),
+		VerificationState: repoverify.StateVerified}
 	Expect(session.Create(&repo).Error).To(Succeed())
 	return repo.ID
 }

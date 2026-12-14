@@ -78,6 +78,44 @@ func withOwnership(ctx context.Context, repoID string) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, importRepositoryMetadataKey, repoID)
 }
 
+// importCommitMetadataKey is the gRPC metadata header that carries the commit
+// an import create or update was read from, which the API server records as the
+// resource's source_commit_sha (data-model.spec.md PLAT-DATA-11, "Source
+// commit"; control-plane.spec.md CTRL-CORE-06, step 4). It MUST stay identical to
+// the API server constant of the same header.
+const importCommitMetadataKey = "x-hypershell-import-commit-sha"
+
+// importCommitKey is the context key of the commit the current import pass read.
+type importCommitKey struct{}
+
+// withImportCommit records on ctx the commit the import pass read: the verified
+// commit for the import_source verified_commit, or the head SHA of
+// default_branch for legacy. An empty sha records nothing.
+func withImportCommit(ctx context.Context, sha string) context.Context {
+	if sha == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, importCommitKey{}, sha)
+}
+
+// importCommitFrom returns the commit recorded by withImportCommit, or "".
+func importCommitFrom(ctx context.Context) string {
+	sha, _ := ctx.Value(importCommitKey{}).(string)
+	return sha
+}
+
+// withImportWrite is the context of an import create or update: the ownership
+// binding of withOwnership plus, when the pass recorded one, the commit
+// metadata. List, delete, and disable calls use withOwnership only: the API
+// server needs no commit for them (PLAT-DATA-11).
+func withImportWrite(ctx context.Context, repoID string) context.Context {
+	octx := withOwnership(ctx, repoID)
+	if sha := importCommitFrom(ctx); sha != "" {
+		octx = metadata.AppendToOutgoingContext(octx, importCommitMetadataKey, sha)
+	}
+	return octx
+}
+
 func (w *grpcImportWriter) ListOwned(ctx context.Context, repoID string, cache *citrustPassCache) ([]ResourceRef, error) {
 	if cache == nil {
 		cache = &citrustPassCache{}
@@ -291,7 +329,7 @@ func (w *grpcImportWriter) upsertSandboxTemplate(ctx context.Context, repoID str
 			stringPtrEqual(existing.Policy, policy) {
 			return nil
 		}
-		_, err := w.sandboxTemplates.UpdateSandboxTemplate(withOwnership(ctx, repoID), &pb.UpdateSandboxTemplateRequest{
+		_, err := w.sandboxTemplates.UpdateSandboxTemplate(withImportWrite(ctx, repoID), &pb.UpdateSandboxTemplateRequest{
 			Id:         existing.GetMetadata().GetId(),
 			Image:      &image,
 			NamePrefix: namePrefix,
@@ -299,7 +337,7 @@ func (w *grpcImportWriter) upsertSandboxTemplate(ctx context.Context, repoID str
 		})
 		return err
 	}
-	_, err = w.sandboxTemplates.CreateSandboxTemplate(withOwnership(ctx, repoID), &pb.CreateSandboxTemplateRequest{
+	_, err = w.sandboxTemplates.CreateSandboxTemplate(withImportWrite(ctx, repoID), &pb.CreateSandboxTemplateRequest{
 		Name:       res.Name,
 		Image:      image,
 		NamePrefix: namePrefix,
@@ -347,14 +385,14 @@ func (w *grpcImportWriter) upsertProviderSpec(ctx context.Context, repoID string
 		if stringPtrEqual(existing.Capability, capability) && stringPtrEqual(existing.Profile, profile) {
 			return nil
 		}
-		_, err := w.providerSpecs.UpdateProviderSpec(withOwnership(ctx, repoID), &pb.UpdateProviderSpecRequest{
+		_, err := w.providerSpecs.UpdateProviderSpec(withImportWrite(ctx, repoID), &pb.UpdateProviderSpecRequest{
 			Id:         existing.GetMetadata().GetId(),
 			Capability: capability,
 			Profile:    profile,
 		})
 		return err
 	}
-	_, err = w.providerSpecs.CreateProviderSpec(withOwnership(ctx, repoID), &pb.CreateProviderSpecRequest{
+	_, err = w.providerSpecs.CreateProviderSpec(withImportWrite(ctx, repoID), &pb.CreateProviderSpecRequest{
 		Name:       res.Name,
 		Category:   category,
 		Capability: capability,
@@ -403,14 +441,14 @@ func (w *grpcImportWriter) upsertProviderBinding(ctx context.Context, repoID str
 		if stringPtrEqual(existing.SecretSourceId, secretSourceID) && stringPtrEqual(existing.RefreshStrategy, refreshStrategy) {
 			return nil
 		}
-		_, err := w.providerBindings.UpdateProviderBinding(withOwnership(ctx, repoID), &pb.UpdateProviderBindingRequest{
+		_, err := w.providerBindings.UpdateProviderBinding(withImportWrite(ctx, repoID), &pb.UpdateProviderBindingRequest{
 			Id:              existing.GetMetadata().GetId(),
 			SecretSourceId:  secretSourceID,
 			RefreshStrategy: refreshStrategy,
 		})
 		return err
 	}
-	_, err = w.providerBindings.CreateProviderBinding(withOwnership(ctx, repoID), &pb.CreateProviderBindingRequest{
+	_, err = w.providerBindings.CreateProviderBinding(withImportWrite(ctx, repoID), &pb.CreateProviderBindingRequest{
 		Name:            res.Name,
 		WorkspaceId:     workspaceID,
 		ProviderSpecId:  providerSpecID,
@@ -461,7 +499,7 @@ func (w *grpcImportWriter) upsertSecretSource(ctx context.Context, repoID string
 			stringPtrEqual(existing.KeyMappings, keyMappings) {
 			return nil
 		}
-		_, err := w.secretSources.UpdateSecretSource(withOwnership(ctx, repoID), &pb.UpdateSecretSourceRequest{
+		_, err := w.secretSources.UpdateSecretSource(withImportWrite(ctx, repoID), &pb.UpdateSecretSourceRequest{
 			Id:          existing.GetMetadata().GetId(),
 			Purpose:     &purpose,
 			Backend:     &backend,
@@ -470,7 +508,7 @@ func (w *grpcImportWriter) upsertSecretSource(ctx context.Context, repoID string
 		})
 		return err
 	}
-	_, err = w.secretSources.CreateSecretSource(withOwnership(ctx, repoID), &pb.CreateSecretSourceRequest{
+	_, err = w.secretSources.CreateSecretSource(withImportWrite(ctx, repoID), &pb.CreateSecretSourceRequest{
 		Name:           res.Name,
 		AgentRuntimeId: specString(res.Spec, "agent_runtime_id"),
 		Purpose:        purpose,
@@ -521,7 +559,7 @@ func (w *grpcImportWriter) upsertInferenceRoute(ctx context.Context, repoID stri
 			return nil
 		}
 	}
-	_, err = w.inferenceRoutes.CreateInferenceRoute(withOwnership(ctx, repoID), &pb.CreateInferenceRouteRequest{
+	_, err = w.inferenceRoutes.CreateInferenceRoute(withImportWrite(ctx, repoID), &pb.CreateInferenceRouteRequest{
 		WorkspaceId:       workspaceID,
 		ProviderBindingId: providerBindingID,
 		Model:             model,
@@ -614,7 +652,7 @@ func (w *grpcImportWriter) upsertGateway(ctx context.Context, repoID string, res
 	// sent; the control plane authors those itself (PLAT-DATA-23, CTRL-CORE-15). The
 	// API server rejects an import pin by cluster_id (SEC-RBAC-34.04); its error is
 	// returned as the import failure for this resource.
-	_, err = w.gateways.CreateGateway(withOwnership(ctx, repoID), &pb.CreateGatewayRequest{
+	_, err = w.gateways.CreateGateway(withImportWrite(ctx, repoID), &pb.CreateGatewayRequest{
 		Name:      res.Name,
 		ClusterId: clusterID,
 		Placement: placement,
@@ -702,7 +740,7 @@ func (w *grpcImportWriter) upsertAgentRuntime(ctx context.Context, repoID string
 			stringPtrEqual(existing.Parameters, parameters) {
 			return nil
 		}
-		_, err := w.agentRuntimes.UpdateAgentRuntime(withOwnership(ctx, repoID), &pb.UpdateAgentRuntimeRequest{
+		_, err := w.agentRuntimes.UpdateAgentRuntime(withImportWrite(ctx, repoID), &pb.UpdateAgentRuntimeRequest{
 			Id:                  existing.GetMetadata().GetId(),
 			GatewayId:           &gatewayID,
 			SandboxTemplateId:   &sandboxTemplateID,
@@ -717,7 +755,7 @@ func (w *grpcImportWriter) upsertAgentRuntime(ctx context.Context, repoID string
 		})
 		return err
 	}
-	_, err = w.agentRuntimes.CreateAgentRuntime(withOwnership(ctx, repoID), &pb.CreateAgentRuntimeRequest{
+	_, err = w.agentRuntimes.CreateAgentRuntime(withImportWrite(ctx, repoID), &pb.CreateAgentRuntimeRequest{
 		Name:                res.Name,
 		GatewayId:           gatewayID,
 		SandboxTemplateId:   sandboxTemplateID,
@@ -931,7 +969,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 			boolPtrEqual(existing.SubjectRefProtected, subjectRefProtected) {
 			return nil
 		}
-		_, err := w.ciTrusts.UpdateCITrust(withOwnership(ctx, repoID), &pb.UpdateCITrustRequest{
+		_, err := w.ciTrusts.UpdateCITrust(withImportWrite(ctx, repoID), &pb.UpdateCITrustRequest{
 			Id:                  existing.GetMetadata().GetId(),
 			Role:                &role,
 			SubjectRepository:   subjectRepository,
@@ -954,7 +992,7 @@ func (w *grpcImportWriter) upsertCITrust(ctx context.Context, repoID string, res
 		}
 	}
 	name := res.Name
-	_, err = w.ciTrusts.CreateCITrust(withOwnership(ctx, repoID), &pb.CreateCITrustRequest{
+	_, err = w.ciTrusts.CreateCITrust(withImportWrite(ctx, repoID), &pb.CreateCITrustRequest{
 		Name:                &name,
 		CiProviderId:        ciProviderID,
 		GatewayId:           gatewayID,

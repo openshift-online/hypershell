@@ -90,8 +90,15 @@ func (h *ciTrustHandler) List(w http.ResponseWriter, r *http.Request) {
 				Total: &totalVal,
 				Items: []openapi.CITrust{},
 			}
-			for _, item := range items {
-				list.Items = append(list.Items, PresentCITrust(&item))
+			ptrs := make([]*CITrust, len(items))
+			for i := range items {
+				ptrs[i] = &items[i]
+			}
+			if svcErr := h.service.Annotate(ctx, ptrs...); svcErr != nil {
+				return nil, svcErr
+			}
+			for i := range items {
+				list.Items = append(list.Items, PresentCITrust(&items[i]))
 			}
 			if listArgs.Fields != nil {
 				filteredItems, err := presenters.SliceFilter(listArgs.Fields, list.Items)

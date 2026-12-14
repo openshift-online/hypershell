@@ -4,6 +4,7 @@ package hypershell.v1;
 
 option go_package = "github.com/openshift-online/hypershell/components/api-server/pkg/api/grpc/hypershell/v1;hypershell_v1";
 
+import "google/protobuf/timestamp.proto";
 import "hypershell/v1/common.proto";
 
 // CIProvider is a registered CI OIDC issuer (GitHub Actions, GitLab CI/CD,
@@ -27,6 +28,19 @@ message CIProvider {
   // forge and issuer (PLAT-DATA-24, PLAT-CITR-01). Distinct from status_idp_alias,
   // which records the alias actually realized.
   string idp_alias = 9;
+  // conditions are the status conditions that the control plane reports, for
+  // example BrokerOnlyExchange (PLAT-CITR-21). Report-only.
+  repeated CIProviderCondition conditions = 10;
+}
+
+// CIProviderCondition is one status condition of a CIProvider.
+message CIProviderCondition {
+  string type = 1;
+  // status is True, False, or Unknown.
+  string status = 2;
+  string reason = 3;
+  string message = 4;
+  google.protobuf.Timestamp last_transition_time = 5;
 }
 
 message GetCIProviderRequest {
@@ -56,6 +70,9 @@ message UpdateCIProviderRequest {
   optional string jwks_url = 2;
   optional string status = 3;
   optional string status_idp_alias = 4;
+  // conditions, when set, upserts each condition by type (status-only; the
+  // control plane is the only writer).
+  repeated CIProviderCondition conditions = 5;
 }
 
 message UpdateCIProviderResponse {

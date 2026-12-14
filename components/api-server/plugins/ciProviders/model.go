@@ -35,6 +35,12 @@ type CIProvider struct {
 	// which records the alias actually realized.
 	IdpAlias       string  `json:"idp_alias"`
 	StatusIdpAlias *string `json:"status_idp_alias"`
+	// Conditions is the JSON array of status conditions that the control plane
+	// writes, at most one per type (PLAT-DATA-24), for example BrokerOnlyExchange
+	// (PLAT-CITR-21). It is read-only over REST and holds no secret or token.
+	// migrationAddConditions adds the column on upgraded hubs; the tag gives a
+	// fresh CreateTable the same NOT NULL DEFAULT '[]' column.
+	Conditions string `json:"conditions" gorm:"type:jsonb;not null;default:'[]'"`
 }
 
 // TableName pins the table to the clean plural "ci_providers" that the OpenAPI
@@ -59,6 +65,15 @@ func (d *CIProvider) BeforeCreate(tx *gorm.DB) error {
 	// mirrors the migration backfill for pre-existing rows (SDLC-CONF-13).
 	if d.Name == "" {
 		d.Name = d.Forge
+	}
+	return nil
+}
+
+// BeforeSave keeps the conditions column valid JSON on every create and
+// save: an empty Go string is not a valid jsonb value.
+func (d *CIProvider) BeforeSave(tx *gorm.DB) error {
+	if d.Conditions == "" {
+		d.Conditions = emptyConditions
 	}
 	return nil
 }

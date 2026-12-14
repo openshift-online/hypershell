@@ -26,6 +26,33 @@ type subjectFakeDao struct {
 	stored    *CITrust
 	creates   int
 	replaces  int
+	// verified maps "provider/lowercased path" to the id of its Verified
+	// Repository; states maps a live Repository id to its state (PLAT-DATA-42).
+	verified map[string]string
+	states   map[string]string
+	linkSets int
+}
+
+func (d *subjectFakeDao) VerifiedRepositoryID(_ context.Context, provider, path string) (string, error) {
+	return d.verified[provider+"/"+strings.ToLower(path)], nil
+}
+
+func (d *subjectFakeDao) RepositoryStates(_ context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		if st, ok := d.states[id]; ok {
+			out[id] = st
+		}
+	}
+	return out, nil
+}
+
+func (d *subjectFakeDao) SetRegisteredRepository(_ context.Context, _ string, repositoryID string) error {
+	d.linkSets++
+	if d.stored != nil {
+		d.stored.RegisteredRepositoryID = repositoryID
+	}
+	return nil
 }
 
 func (d *subjectFakeDao) CIProviderForge(_ context.Context, id string) (string, bool, error) {

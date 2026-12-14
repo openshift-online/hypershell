@@ -543,6 +543,15 @@ patch is present, not that it renders correctly; run
    git diff <CURRENT_TAG> <TARGET_TAG> -- proto/ | grep -E '^-[^-]' | grep -v '^-\s*//'
    ```
 
+   NVIDIA release notes overstate what a midstream bump brings. The midstream
+   merges upstream `main` continuously, so a feature in NVIDIA's `vX.Y.Z` notes
+   can already be in an older `rhaiv` tag. Before calling a release-note item
+   new, check that its upstream PR is not in the current tag:
+
+   ```bash
+   git log --oneline <CURRENT_TAG> | grep '(#<upstream PR>)'   # a hit: not new
+   ```
+
    Classify each change against the [Contract surfaces](#contract-surfaces-to-triage).
    Produce a short **impact report**: `mechanical` (tag bump is enough) vs
    `needs-decision` (upstream changed a contract HyperShell renders, or shipped a
@@ -734,6 +743,15 @@ patch is present, not that it renders correctly; run
    the body, and open follow-up issues for any `needs-decision` item deferred for
    a maintainer call. If this run was triggered by a pending `needs-decision` issue
    (Step 0), close it now with a link to the PR.
+
+9. **Live-test the upgrade.** CI creates every gateway fresh on the new
+   version, so it cannot show that existing gateways survive the bump. Run
+   [`test-openshell-upgrade`](../test-openshell-upgrade/SKILL.md) on the PR's
+   own environment and judge its report. Give it the behaviours triage flagged
+   (its step 5), in particular release notes that limit rollback or require
+   gateways and supervisors to move together. Its CI job tests from
+   `origin/main`, so when a previous bump PR is still open, merge that one
+   first or the test starts from the older pin.
 
 ## Contract surfaces to triage
 

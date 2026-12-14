@@ -140,8 +140,14 @@ type PlatformServiceAccount struct {
 	DisabledAt           *timestamppb.Timestamp                       `protobuf:"bytes,9,opt,name=disabled_at,json=disabledAt,proto3" json:"disabled_at,omitempty"`
 	CreatedAt            *timestamppb.Timestamp                       `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt            *timestamppb.Timestamp                       `protobuf:"bytes,11,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// source_commit_sha is the 40-hex commit from which the declarative import last
+	// created or changed the resource (data-model.spec.md PLAT-DATA-11, "Source
+	// commit"). Read-only: the API server sets it only from the
+	// x-hypershell-import-commit-sha metadata of an import write, never from a
+	// request body. Empty for a resource created through the REST API.
+	SourceCommitSha *string `protobuf:"bytes,12,opt,name=source_commit_sha,json=sourceCommitSha,proto3,oneof" json:"source_commit_sha,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PlatformServiceAccount) Reset() {
@@ -249,6 +255,13 @@ func (x *PlatformServiceAccount) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *PlatformServiceAccount) GetSourceCommitSha() string {
+	if x != nil && x.SourceCommitSha != nil {
+		return *x.SourceCommitSha
+	}
+	return ""
 }
 
 type ListPlatformServiceAccountsRequest struct {
@@ -873,7 +886,7 @@ const file_hypershell_v1_platform_service_accounts_proto_rawDesc = "" +
 	"\f_subject_refB\x16\n" +
 	"\x14_subject_environmentB\x17\n" +
 	"\x15_subject_workflow_refB\x18\n" +
-	"\x16_subject_ref_protected\"\xb7\x04\n" +
+	"\x16_subject_ref_protected\"\xfe\x04\n" +
 	"\x16PlatformServiceAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
@@ -890,10 +903,12 @@ const file_hypershell_v1_platform_service_accounts_proto_rawDesc = "" +
 	"created_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAtB\x0e\n" +
+	"updated_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12/\n" +
+	"\x11source_commit_sha\x18\f \x01(\tH\x03R\x0fsourceCommitSha\x88\x01\x01B\x0e\n" +
 	"\f_descriptionB\x0e\n" +
 	"\f_cost_centerB\x10\n" +
-	"\x0e_repository_id\"L\n" +
+	"\x0e_repository_idB\x14\n" +
+	"\x12_source_commit_sha\"L\n" +
 	"\"ListPlatformServiceAccountsRequest\x12\x12\n" +
 	"\x04page\x18\x01 \x01(\x05R\x04page\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x05R\x04size\"\x97\x01\n" +

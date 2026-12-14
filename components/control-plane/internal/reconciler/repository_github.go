@@ -42,6 +42,17 @@ type httpDoer interface {
 type GitHubSubtreeFetcher struct {
 	client  httpDoer
 	apiBase string
+	// limits is the forge rate-limit backoff shared with the verification reads
+	// (CTRL-CORE-06, "Forge rate limits"); nil applies no backoff.
+	limits *ForgeRateLimits
+}
+
+// WithRateLimits makes every read of f honor and update the shared forge
+// rate-limit backoff, so the import reads and the verification reads respect
+// one backoff per rate-limit class. It returns f.
+func (f *GitHubSubtreeFetcher) WithRateLimits(limits *ForgeRateLimits) *GitHubSubtreeFetcher {
+	f.limits = limits
+	return f
 }
 
 // NewGitHubSubtreeFetcher builds a fetcher against apiBase (default
@@ -51,7 +62,7 @@ func NewGitHubSubtreeFetcher(client httpDoer, apiBase string) *GitHubSubtreeFetc
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
 	if apiBase == "" {
-		apiBase = "https://api.github.com"
+		apiBase = defaultGitHubAPIBase
 	}
 	return &GitHubSubtreeFetcher{client: client, apiBase: strings.TrimRight(apiBase, "/")}
 }
@@ -78,27 +89,42 @@ type gitBlobResponse struct {
 // in-memory filesystem rooted at "/" containing the subtree re-rooted to the
 // import path, plus the kustomize root path within it ("/").
 func (f *GitHubSubtreeFetcher) Fetch(ctx context.Context, repo *pb.Repository, token string) (filesys.FileSystem, string, error) {
-	owner, name, err := parseGitHubOwnerRepo(repo.GetUrl())
-	if err != nil {
-		return nil, "", err
-	}
 	branch := repo.GetDefaultBranch()
 	if branch == "" {
 		branch = defaultBranch
+	}
+	return f.FetchRevision(ctx, repo, token, branch)
+}
+
+// FetchRevision reads the Repository's import_path subtree at ref, a branch
+// name or a commit SHA. The legacy import reads it at the head revision that
+// HeadRevision returned, so the content and the commit it records in the import
+// commit metadata are the same commit (PLAT-DATA-11, "Source commit").
+func (f *GitHubSubtreeFetcher) FetchRevision(ctx context.Context, repo *pb.Repository, token, ref string) (filesys.FileSystem, string, error) {
+	owner, name, err := parseGitHubOwnerRepo(repo.GetUrl())
+	if err != nil {
+		return nil, "", err
 	}
 	importPath := strings.Trim(repo.GetImportPath(), "/")
 	if importPath == "" {
 		importPath = defaultImportPath
 	}
+	repoPath := fmt.Sprintf("/repos/%s/%s", url.PathEscape(owner), url.PathEscape(name))
+	return f.readSubtree(ctx, repoPath, owner+"/"+name, ref, importPath, token)
+}
 
-	tree, err := f.getTree(ctx, owner, name, branch, token)
+// readSubtree reads the importPath subtree of the repository at repoPath (for
+// example `/repos/acme/app` or `/repositories/123`) at ref into an in-memory
+// filesystem rooted at "/". label names the repository in errors.
+func (f *GitHubSubtreeFetcher) readSubtree(ctx context.Context, repoPath, label, ref, importPath, token string) (filesys.FileSystem, string, error) {
+	tree, err := f.getTree(ctx, repoPath, label, ref, token)
 	if err != nil {
 		return nil, "", err
 	}
 	if tree.Truncated {
 		// A truncated tree means we would silently miss files; fail loudly rather
 		// than render a partial kustomization.
-		return nil, "", fmt.Errorf("github tree for %s/%s@%s is truncated; repository too large to read the full subtree", owner, name, branch)
+		return nil, "", fmt.Errorf("github tree for %s@%s is truncated; repository too large to read the full subtree", label, ref)
 	}
 
 	prefix := importPath + "/"
@@ -117,7 +143,7 @@ func (f *GitHubSubtreeFetcher) Fetch(ctx context.Context, repo *pb.Repository, t
 			// is a directory.
 			continue
 		}
-		content, err := f.getBlob(ctx, owner, name, entry.SHA, token)
+		content, err := f.getBlob(ctx, repoPath, entry.SHA, token)
 		if err != nil {
 			return nil, "", fmt.Errorf("read %s: %w", entry.Path, err)
 		}
@@ -133,25 +159,23 @@ func (f *GitHubSubtreeFetcher) Fetch(ctx context.Context, repo *pb.Repository, t
 		found = true
 	}
 	if !found {
-		return nil, "", fmt.Errorf("no files found under import path %q in %s/%s@%s", importPath, owner, name, branch)
+		return nil, "", fmt.Errorf("no files found under import path %q in %s@%s", importPath, label, ref)
 	}
 
 	return fSys, "/", nil
 }
 
-func (f *GitHubSubtreeFetcher) getTree(ctx context.Context, owner, name, branch, token string) (*gitTreeResponse, error) {
-	endpoint := fmt.Sprintf("%s/repos/%s/%s/git/trees/%s?recursive=1",
-		f.apiBase, url.PathEscape(owner), url.PathEscape(name), url.PathEscape(branch))
+func (f *GitHubSubtreeFetcher) getTree(ctx context.Context, repoPath, label, ref, token string) (*gitTreeResponse, error) {
+	endpoint := fmt.Sprintf("%s%s/git/trees/%s?recursive=1", f.apiBase, repoPath, url.PathEscape(ref))
 	var out gitTreeResponse
 	if err := f.getJSON(ctx, endpoint, token, &out); err != nil {
-		return nil, fmt.Errorf("get git tree %s/%s@%s: %w", owner, name, branch, err)
+		return nil, fmt.Errorf("get git tree %s@%s: %w", label, ref, err)
 	}
 	return &out, nil
 }
 
-func (f *GitHubSubtreeFetcher) getBlob(ctx context.Context, owner, name, sha, token string) ([]byte, error) {
-	endpoint := fmt.Sprintf("%s/repos/%s/%s/git/blobs/%s",
-		f.apiBase, url.PathEscape(owner), url.PathEscape(name), url.PathEscape(sha))
+func (f *GitHubSubtreeFetcher) getBlob(ctx context.Context, repoPath, sha, token string) ([]byte, error) {
+	endpoint := fmt.Sprintf("%s%s/git/blobs/%s", f.apiBase, repoPath, url.PathEscape(sha))
 	var out gitBlobResponse
 	if err := f.getJSON(ctx, endpoint, token, &out); err != nil {
 		return nil, err
@@ -234,38 +258,21 @@ func (f *GitHubSubtreeFetcher) getJSON(ctx context.Context, endpoint, token stri
 	return nil
 }
 
-// doGet performs an authenticated GET against the GitHub API and returns the
-// response body, failing on any non-200 status. accept selects the media type
-// (JSON for tree/blob reads, the `.sha` type for the head-revision probe). The
-// GitHub error body never contains the credential, so a bounded snippet is safe to
-// surface for diagnosis.
+// doGet performs a GET against the GitHub API and returns the response body,
+// failing on any non-200 status with a *forgeError. accept selects the media
+// type (JSON for tree/blob reads, the `.sha` type for the head-revision probe).
+// The request honors the forge rate-limit backoff of f.limits (CTRL-CORE-06,
+// "Forge rate limits"). The GitHub error body never contains the credential, so
+// a bounded snippet is safe to surface for diagnosis.
 func (f *GitHubSubtreeFetcher) doGet(ctx context.Context, endpoint, accept, token string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	resp, err := f.request(ctx, endpoint, accept, token, "", maxForgeBody)
 	if err != nil {
-		return nil, fmt.Errorf("build request: %w", err)
+		return nil, err
 	}
-	req.Header.Set("Accept", accept)
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if resp.status != http.StatusOK {
+		return nil, newForgeStatusError(resp)
 	}
-	resp, err := f.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request %s: %w", endpoint, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		snippet := strings.TrimSpace(string(body))
-		if len(snippet) > 256 {
-			snippet = snippet[:256]
-		}
-		return nil, fmt.Errorf("github API returned %d: %s", resp.StatusCode, snippet)
-	}
-	return body, nil
+	return resp.body, nil
 }
 
 // parseGitHubOwnerRepo extracts the owner and repository name from a repository
