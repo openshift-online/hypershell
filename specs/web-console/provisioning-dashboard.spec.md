@@ -73,7 +73,8 @@ As a platform administrator, I want trend direction and percentile information t
 
 - **FR-001**: The web console SHALL expose the Provisioning dashboard at `/dashboard/provisioning`.
 - **FR-002**: The web console SHALL permit access to the Provisioning dashboard only for authenticated users with the `platform:admin` role when OIDC is enabled.
-- **FR-002a**: When an authenticated user without the `platform:admin` role requests `/dashboard/provisioning`, the web console SHALL redirect the user to `/dashboard`.
+- **FR-002a**: When an authenticated user without the `platform:admin` role requests `/dashboard/provisioning`, the web console SHALL redirect the user to `/dashboard`. When authentication is enabled and the user is not signed in, the web console SHALL also redirect to `/dashboard`, whose route permission gate offers the login (WEB-AUTH-05). This redirect is an approved exception to the `permission-gate` pattern, which otherwise shows a No role or Signed out state in place of the route (see Pattern Exceptions).
+- **FR-002b**: The route SHALL use the shared route permission gate (WEB-AUTH-05) for its other states. While the session is loading, it SHALL show the gate's Checking state for the Provisioning dashboard; when the session request fails, it SHALL show the gate's Access check failed state. It SHALL NOT render the dashboard page or request metrics until the user is authorized; the metrics query SHALL start only after the access decision resolves to allowed.
 - **FR-003**: The BFF SHALL enforce the same `platform:admin` authorization on every metrics route used exclusively by the Provisioning dashboard.
 - **FR-004**: The dashboard SHALL use hub-cluster infrastructure metrics for current and historical memory, CPU, node, and pod data; gateway provisioning metrics SHALL aggregate across the platform.
 - **FR-005**: The dashboard SHALL provide exactly two historical range options: Last 7 days and Last 30 days.
@@ -102,6 +103,14 @@ As a platform administrator, I want trend direction and percentile information t
 - **FR-022**: The dashboard SHALL not render `NaN`, `Infinity`, or `-Infinity`; non-finite values SHALL use the localized metric-unavailable state.
 - **FR-023**: All user-visible strings, chart labels, trend descriptions, error states, and accessible names SHALL use the web console localization system.
 - **FR-024**: The dashboard's design reference is the `Mockups/Dashboards/Provisioning` Storybook story at `specs/web-console/mockups/dashboards/hub-cluster-dashboard.stories.tsx`, sourced from GitHub issue #808 and pull request #816 (design intent, not a contract).
+
+### Pattern Exceptions
+
+| Exception | Pattern rule it departs from | Reason | Requirement |
+| --- | --- | --- | --- |
+| A signed-out user, or a signed-in user without the dashboard-operator role, is redirected to `/dashboard` instead of seeing the gate's Signed out or No role state. | `patterns/permission-gate.md` (replace the route with the Signed out or No role state) | The operational dashboard is the shared entry to every dashboard and is open to every signed-in user, so the redirect lands the user on a dashboard they can use. `/dashboard` shows the login when the user is signed out. | FR-002a |
+
+Audit record: `specs/web-console/audits/pattern-conformance.md` (`permission-gate` column, dashboard row).
 
 ### Data Contracts
 

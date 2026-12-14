@@ -38,6 +38,10 @@ The navigation SHALL show three primary destinations:
 2. **Gateways**: `/gateways` (gateway list)
 3. **Dashboard**: `/dashboard` (operational dashboard)
 
+Role-gated entries that other specifications define appear between Gateways and
+Dashboard, in this order: Platform service accounts (`platform-service-accounts.spec.md`,
+WEB-PSA-01), then Repositories (`repository-registrations.spec.md`, WEB-REPO-01).
+
 The active destination SHALL be marked with PatternFly's current navigation-item state. The active item SHALL be derived from the current route: gateway list, create, and detail routes SHALL be treated as the **Gateways** section; all dashboard routes SHALL be treated as the **Dashboard** section.
 
 On narrow viewports, the console SHALL use PatternFly's managed sidebar toggle rather than removing navigation.
@@ -1221,7 +1225,7 @@ The gateway detail tab for OpenShellGatewayServiceAccounts SHALL be named **Gate
 
 Every message on the tab that names the kind of account SHALL call it a gateway service account: the refresh control's accessible name, the table's accessible name, the provisioning alert (WEB-GLIS-17), the empty state, the no-matches state, the load error, the no-access alert (WEB-GLIS-27), the create-denied message, the note that the list contains only the gateway service accounts the caller created, and the expiring alerts and their action (WEB-GLIS-14). Messages that name one account (for example the setup modal title, Revoke service account, and Delete service account) MAY keep their current wording, because the account name and the tab give the context.
 
-The tab intro SHALL say that gateway service accounts are for automation on this gateway and that each one exchanges client credentials for short-lived tokens that work only with this gateway. It SHALL then say that automation that spans gateways uses a platform service account that is granted access on the User access tab. The words "platform service account" SHALL be a link to `/platform-service-accounts` (WEB-PSA-02). The link SHALL be shown to every user who can see the tab; a user without `gateway:creator` or `platform:admin` who follows it reaches the access-denied state of WEB-PSA-01, which explains who can use platform service accounts.
+The tab intro SHALL say that gateway service accounts are for automation on this gateway and that each one exchanges client credentials for short-lived tokens that work only with this gateway. It SHALL then say that automation that spans gateways uses a platform service account that is granted access on the User access tab. The words "platform service account" SHALL be a link to `/platform-service-accounts` (WEB-PSA-02). The link SHALL be shown to every user who can see the tab; a user without `gateway:creator` or `platform:admin` who follows it reaches the No role state of the WEB-PSA-01 route permission gate, which explains who can use platform service accounts.
 
 #### Scenario: WEB-GLIS-28.01 -- Tab, heading, and create action use the gateway service account name
 

@@ -156,7 +156,8 @@ PR opened/updated
     ├── scripts/kind/set-component-images.sh (swap in Konflux-built images by digest)
     │
     ├── Kind integration tests that change the platform's Keycloak realm
-    │     (make kind-psa-identity-it) finish first, or use a realm of their own
+    │     (make kind-realm-it: kind-psa-identity-it, kind-ci-broker-it) finish first,
+    │     or use a realm of their own
     │     (E2E-CORE-25.20)
     │
     ├── bash tests/e2e/run-parallel.sh: E2E_INFRA_DRIVER=kind go -C tests/e2e test . -run TestE2E

@@ -17,11 +17,11 @@ import (
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/gorilla/mux"
+	"github.com/openshift-online/hypershell/components/api-server/pkg/apiserver"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/audit"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/auth"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/config"
 	pkgenv "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/environments"
-	pkgserver "github.com/openshift-online/rh-trex-ai/components/api-server/pkg/server"
 	"github.com/openshift-online/rh-trex-ai/components/api-server/pkg/trex"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -364,10 +364,10 @@ const (
 
 var registerOTelPreAuthOnce sync.Once
 
-// TestCallerClassBehindFrameworkJWTHandler builds the framework's real HTTP server
-// (pkgserver.NewDefaultAPIServer) with JWT enabled and the otel handler registered
+// TestCallerClassBehindFrameworkJWTHandler builds the real HyperShell HTTP server
+// (apiserver.New, which mirrors the framework chain) with JWT enabled and the otel handler registered
 // as a pre-auth middleware, exactly as plugin.go registers it. It confirms that
-// the framework runs this middleware after the JWT handler, so the verified token
+// the server runs this middleware after the JWT handler, so the verified token
 // is what the classification reads (OBS-SLI-11.01, .02, .03, .04):
 //   - a verified prober token on an authenticated path records synthetic;
 //   - a verified user token records user;
@@ -398,7 +398,7 @@ func TestCallerClassBehindFrameworkJWTHandler(t *testing.T) {
 	jwkFile := writeJWKSet(t, testKID, &key.PublicKey)
 
 	registerOTelPreAuthOnce.Do(func() {
-		pkgserver.RegisterPreAuthMiddleware(newOTelHTTPHandler(parseSyntheticClientIDs("", false)))
+		apiserver.RegisterPreAuthMiddleware(newOTelHTTPHandler(parseSyntheticClientIDs("", false)))
 	})
 
 	reader := installManualReader(t)
@@ -413,7 +413,10 @@ func TestCallerClassBehindFrameworkJWTHandler(t *testing.T) {
 	cfg.Server.BindAddress = "127.0.0.1:0"
 	env := &pkgenv.Env{Config: cfg, Audit: audit.New(nil, nil)}
 
-	server := pkgserver.NewDefaultAPIServer(env, []byte(`{}`))
+	server, err := apiserver.New(env, []byte(`{}`))
+	if err != nil {
+		t.Fatalf("building the API server: %v", err)
+	}
 	listener, err := server.Listen()
 	if err != nil {
 		t.Fatalf("listening: %v", err)

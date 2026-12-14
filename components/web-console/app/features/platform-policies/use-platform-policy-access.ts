@@ -67,7 +67,11 @@ export function usePlatformPolicyAccess({
   }, [dataUpdatedAt, deniedInPage, queryClient]);
   return {
     isAuthorized: access.data === "authorized",
+    /** The check answered that the caller may not administer policies. */
+    isDenied: access.data === "denied",
     isError: access.isError,
+    /** The check is being requested, for example by Try again. */
+    isFetching: access.isFetching,
     isPending: isSessionPending || (signedIn && access.isPending),
     refetch: access.refetch,
   };

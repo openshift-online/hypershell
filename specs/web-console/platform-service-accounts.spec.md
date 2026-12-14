@@ -75,9 +75,17 @@ The work item author approved these departures from the issue text and the patte
 
 The primary navigation SHALL show a Platform service accounts entry to a signed-in user whose session realm roles include `gateway:creator` or `platform:admin`. The entry SHALL appear in the primary navigation list directly after the gateway destinations and before Dashboard (WEB-GLIS-01). It SHALL link to `/platform-service-accounts` and SHALL be marked current on every route under `/platform-service-accounts`.
 
-For a user with neither role, the entry SHALL be hidden, and a direct navigation to any route under `/platform-service-accounts` SHALL render the full-page access-denied state of the permission gate pattern (`patterns/permission-gate.md`) in place of account data. The access-denied state SHALL explain who can use platform service accounts, SHALL point to a platform admin for help, SHALL point to gateway service accounts for automation on one gateway, and SHALL offer a link to the gateway list. While the session is loading, the route SHALL show the permission gate's loading state.
+For a user with neither role, the entry SHALL be hidden. Every route under `/platform-service-accounts` SHALL use the shared route permission gate (`web-console/architecture.spec.md` WEB-AUTH-05, `patterns/permission-gate.md`) in place of account data, with these values:
 
-In no-auth development mode the console has no session roles and needs no sign-in, so the entry SHALL appear and the routes SHALL render, as the dashboard access gate does (`features/dashboard/require-dashboard-admin.tsx`, `features/docs/use-docs-session.ts`). The API server decides what the caller may do.
+- **Access rule:** a signed-in user whose session realm roles include `gateway:creator` or `platform:admin`.
+- **Area:** platform service accounts.
+- **Signed-out explanation:** platform service accounts are available to gateway creators and platform administrators.
+- **No-role explanation:** the user doesn't have access to platform service accounts; they are available to gateway creators and platform administrators; ask a platform administrator for access; for automation on one gateway, use that gateway's service accounts.
+- **Next action:** a link to the gateway list.
+
+While the session is loading, the route SHALL show the gate's Checking state. When the session request fails, the route SHALL show the gate's Access check failed state and SHALL NOT render account data.
+
+In no-auth development mode the console has no session roles and needs no sign-in, so the entry SHALL appear and the routes SHALL render, as the dashboard routes do (WEB-AUTH-05, `features/docs/use-docs-session.ts`). The API server decides what the caller may do.
 
 Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL remain the enforcement point (PLAT-PSA-06), and the console SHALL treat a `403` as a denied operation (WEB-PSA-22).
 
@@ -99,7 +107,7 @@ Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL r
 - GIVEN a signed-in user whose session roles include neither `gateway:creator` nor `platform:admin`
 - WHEN the console renders the primary navigation
 - THEN the Platform service accounts entry SHALL NOT appear
-- AND a direct navigation to `/platform-service-accounts` SHALL render the access-denied state with a link to the gateway list
+- AND a direct navigation to `/platform-service-accounts` SHALL render the gate's No role state with a link to the gateway list
 - AND the console SHALL NOT request the account list
 
 #### Scenario: WEB-PSA-01.04 -- No-auth development mode
@@ -108,6 +116,13 @@ Hiding the entry SHALL NOT be the authorization boundary. The API server SHALL r
 - WHEN the console renders the primary navigation
 - THEN the Platform service accounts entry SHALL appear
 - AND `/platform-service-accounts` SHALL render the collection page
+
+#### Scenario: WEB-PSA-01.05 -- Session request fails
+
+- GIVEN a user opens `/platform-service-accounts`
+- WHEN the session request fails
+- THEN the gate SHALL show the Access check failed state with a Try again action
+- AND the console SHALL NOT render the collection page or request the account list
 
 ---
 
@@ -276,7 +291,7 @@ The collection page SHALL present these states (`foundations/state-coverage.md`,
 | Empty | The list is empty and no search or filter is active | A small empty state that explains when to create a platform service account (automation such as CI that provisions gateways or works across gateways, and keeps working when people change teams), with the create action |
 | Filtered empty | The list is empty and a search or filter is active | A small empty state that says no accounts match, notes that the cost center matches the exact value, and offers to clear all filters; the toolbar stays visible |
 | Load error | The list request failed | An inline danger alert that says the accounts could not be loaded and that the accounts are not affected, with a retry action; the header stays visible |
-| Access denied | WEB-PSA-01 | The permission gate's access-denied state |
+| Access gate | WEB-PSA-01 | The shared route permission gate's Checking, Access check failed, Signed out, or No role state (WEB-AUTH-05) |
 
 Empty states SHALL use the small variant without an icon, to match the shared resource table. Retained rows SHALL stay visible while a later page, sort, or filter request is in flight.
 
@@ -732,7 +747,7 @@ The page SHALL present these states:
 | Not found | The account request returns `404` | A full-page empty state that says the account may have been deleted or the user may not be one of its owners, that only owners and platform admins can see a platform service account, and that offers a link back to the collection page |
 | Denied | The account request returns `403` | A full-page state with the denied-operation message (WEB-PSA-22) and a link back to the collection page; no retry, because a `403` is not retried |
 | Load error | The account request fails otherwise | An inline danger alert with a retry action |
-| Access denied | WEB-PSA-01 | The permission gate's access-denied state |
+| Access gate | WEB-PSA-01 | The shared route permission gate's Checking, Access check failed, Signed out, or No role state (WEB-AUTH-05) |
 
 These full-page states apply only while no account data is loaded. When a background refetch fails after the account has loaded (for example the refetch after a regenerate, or the 5-second poll of a transitional account), the page SHALL keep the loaded account, its tabs, and any open dialog, and SHALL show an inline warning alert above the tabs: the not found text for a `404`, the denied-operation message without a retry for a `403`, or a retry action for any other failure. An open one-time secret dialog SHALL NOT close because of a refetch failure (WEB-PSA-11).
 

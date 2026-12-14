@@ -51,6 +51,7 @@ listed in `specs/id-rename-map.md`, not here.
 | `CLI-GWC` | `platform/hsctl-gateway-connection.spec.md` | 2 |
 | `CLI-PLC` | `platform/hsctl-placement.spec.md` | 5 |
 | `CLI-REL` | `platform/hsctl-release.spec.md` | 6 |
+| `CLI-RVER` | `platform/hsctl-repository-verification.spec.md` | 5 |
 | `CLI-TUI` | `platform/hsctl-terminal-ui.spec.md` | 4 |
 | `CLI-WASM` | `platform/hsctl-browser-build.spec.md` | 6 |
 
@@ -152,10 +153,10 @@ listed in `specs/id-rename-map.md`, not here.
 | Prefix | File | Requirements |
 |--------|------|--------------|
 | `PLAT-ARCH` | `platform/global-architecture.spec.md` | 19 |
-| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 23 |
+| `PLAT-CITR` | `platform/ci-trust-ext-api.spec.md` | 25 |
 | `PLAT-CITT` | `platform/ci-trust-ext-api.transitional.spec.md` | 3 |
 | `PLAT-CLUS` | `platform/managed-cluster-registration.spec.md` | 15 |
-| `PLAT-DATA` | `platform/data-model.spec.md` | 44 |
+| `PLAT-DATA` | `platform/data-model.spec.md` | 45 |
 | `PLAT-DATT` | `platform/data-model.transitional.spec.md` | 1 |
 | `PLAT-HLTH` | `platform/managed-cluster-self-healthcheck.spec.md` | 7 |
 | `PLAT-INV` | `platform/platform-inventory.spec.md` | 10 |
@@ -227,7 +228,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-ACC` | `web-console/gateway-access-management.spec.md` | 13 |
 | `WEB-API` | `web-console/architecture.spec.md` | 1 |
 | `WEB-ARCH` | `web-console/architecture.spec.md` | 3 |
-| `WEB-AUTH` | `web-console/architecture.spec.md` | 4 |
+| `WEB-AUTH` | `web-console/architecture.spec.md` | 5 |
 | `WEB-BFF` | `web-console/architecture.spec.md` | 1 |
 | `WEB-COST` | `web-console/cost-dashboard.spec.md` | 10 |
 | `WEB-DATA` | `web-console/architecture.spec.md` | 4 |
@@ -243,6 +244,7 @@ the rest of `WEB` here for lookup convenience.
 | `WEB-PLC` | `web-console/gateway-provision-placement.spec.md` | 9 |
 | `WEB-PSA` | `web-console/platform-service-accounts.spec.md` | 25 |
 | `WEB-QUAL` | `web-console/architecture.spec.md` | 3 |
+| `WEB-REPO` | `web-console/repository-registrations.spec.md` | 11 |
 | `WEB-SDK` | `web-console/architecture.spec.md` | 1 |
 | `WEB-SEC` | `web-console/architecture.spec.md` | 1 |
 | `WEB-TERM` | `web-console/hsctl-browser-terminal.spec.md` | 14 |
