@@ -141,7 +141,10 @@ function readHereDocumentDelimiter(
     index -= 1;
   }
   const after = characters[index + 1];
-  if (delimiter.length === 0 || (after !== undefined && !whitespace.has(after))) {
+  if (
+    delimiter.length === 0 ||
+    (after !== undefined && !whitespace.has(after))
+  ) {
     return null;
   }
   return { end: index, operator: { delimiter, quoted } };

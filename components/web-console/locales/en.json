@@ -7971,6 +7971,10 @@
     "defaultMessage": "Enter an hsctl command, for example hsctl list gateways. Type clear to clear the log.",
     "description": "Accessible description of the terminal command input."
   },
+  "app.terminal.input.hereDocumentHelp": {
+    "defaultMessage": "Enter here-document lines. A line with only {delimiter} ends them and runs the command. Press Ctrl+C to cancel.",
+    "description": "Accessible description of the terminal input while it collects here-document lines. delimiter is the word that ends them, for example EOF."
+  },
   "app.terminal.input.label": {
     "defaultMessage": "hsctl command",
     "description": "Accessible name of the terminal command input."
@@ -7978,6 +7982,10 @@
   "app.terminal.input.notReady": {
     "defaultMessage": "hsctl isn't ready to run commands.",
     "description": "Accessible description of the terminal command input while the hsctl runtime is loading or could not be loaded."
+  },
+  "app.terminal.input.recalledHereDocumentHelp": {
+    "defaultMessage": "Recalled command with here-document lines that end with {delimiter}. Press Enter to run it with these lines, or Ctrl+C to discard them.",
+    "description": "Accessible description of the terminal input after recalling a command that had here-document lines. delimiter is the word that ends them, for example EOF."
   },
   "app.terminal.log.droppedLines": {
     "defaultMessage": "{count, plural, one {# older line was} other {# older lines were}} removed. The log keeps the latest {limit, number} lines.",
@@ -8007,6 +8015,18 @@
     "defaultMessage": "Exit code {exitCode, number}",
     "description": "Shown after the output of a command that failed."
   },
+  "app.terminal.notice.hereDocumentExpansion": {
+    "defaultMessage": "This here-document holds $, a backtick, or a backslash, which a shell would expand. Quote the delimiter, for example {example}, to send the lines as written.",
+    "description": "Shown when a here-document with an unquoted delimiter has characters a shell expands. The command does not run. example is a quoted here-document operator shown as written."
+  },
+  "app.terminal.notice.hereDocumentForms": {
+    "defaultMessage": "This here-document form is not supported. Use one here-document per command, written as {singleQuoted}, {doubleQuoted}, or {unquoted}. {dash}, {hereString}, and a second here-document only work in a local terminal.",
+    "description": "Shown when an input line has an unsupported here-document operator. The values are shell operators shown as written: singleQuoted, doubleQuoted, and unquoted are the supported forms with the example delimiter EOF; dash and hereString are unsupported operators."
+  },
+  "app.terminal.notice.hereDocumentTooLarge": {
+    "defaultMessage": "The here-document is larger than 256 KiB and was discarded. Use the installed hsctl for a larger manifest.",
+    "description": "Shown when here-document lines grow past the size limit. The lines are discarded and the command does not run. hsctl is the HyperShell CLI and is not translated."
+  },
   "app.terminal.notice.incompleteLine": {
     "defaultMessage": "The command has an unclosed quote or a trailing backslash.",
     "description": "Shown when an input line cannot be split into words."
@@ -8018,6 +8038,10 @@
   "app.terminal.notice.notHsctl": {
     "defaultMessage": "Only hsctl commands run here. Run {program} and other programs, such as openshell or kubectl, in a local terminal.",
     "description": "Shown when the first word of a line is not hsctl or an hsctl command. program is the word the user typed."
+  },
+  "app.terminal.notice.pasteMultipleCommands": {
+    "defaultMessage": "The paste was not added: a paste holds at most one command. Paste each command on its own.",
+    "description": "Shown when pasted text holds a second command, for example after the end of a here-document. The input stays as it was."
   },
   "app.terminal.notice.runtimeError": {
     "defaultMessage": "hsctl stopped unexpectedly. Run the command again.",
@@ -8034,6 +8058,10 @@
   "app.terminal.panel.close": {
     "defaultMessage": "Close terminal",
     "description": "Accessible name of the close button inside the drawer."
+  },
+  "app.terminal.pendingBlock.label": {
+    "defaultMessage": "Here-document lines",
+    "description": "Accessible name of the block above the terminal input that shows the here-document lines of the current command."
   },
   "app.terminal.region.label": {
     "defaultMessage": "hsctl terminal",

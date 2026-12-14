@@ -199,7 +199,10 @@ const refusals: Partial<
     { notice: TerminalNotice; reason: TerminalRefusalReason }
   >
 > = {
-  incomplete: { notice: { kind: "incomplete-line" }, reason: "incomplete-line" },
+  incomplete: {
+    notice: { kind: "incomplete-line" },
+    reason: "incomplete-line",
+  },
   "shell-operator": {
     notice: { kind: "shell-operators" },
     reason: "shell-operator",
