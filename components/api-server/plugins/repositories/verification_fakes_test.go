@@ -547,14 +547,17 @@ var (
 	vfAdmin   = rbac.BindingSummary{RoleName: "platform:admin", Scope: "global"}
 )
 
-// vfStandardLookup: user-a, user-b, and user-x are gateway:creator; user-p
-// is platform:admin; maint-1, maint-2, and user-c hold no role.
+// vfStandardLookup: user-a, user-b, user-x, alice, and bob are
+// gateway:creator; user-p is platform:admin; maint-1, maint-2, user-c, and
+// bobby hold no role.
 func vfStandardLookup() vfLookup {
 	return vfLookup{
 		"uid-user-a": {vfCreator},
 		"uid-user-b": {vfCreator},
 		"uid-user-x": {vfCreator},
 		"uid-user-p": {vfAdmin},
+		"uid-alice":  {vfCreator},
+		"uid-bob":    {vfCreator},
 	}
 }
 
@@ -633,7 +636,7 @@ func newVFFixture(owners ownerChecker) *vfFixture {
 }
 
 // do sends one REST request of op ("get", "list", "create", "patch",
-// "verify", "delete") as user.
+// "verify", "delete") as user. For "list", body is the raw query string.
 func (f *vfFixture) do(t *testing.T, op, user, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	method := map[string]string{
@@ -646,6 +649,10 @@ func (f *vfFixture) do(t *testing.T, op, user, id, body string) *httptest.Respon
 	}
 	if op == "verify" {
 		path += "/verify"
+	}
+	if op == "list" && body != "" {
+		path += "?" + body
+		body = ""
 	}
 	req := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(vfCtx(user))
 	if id != "" {

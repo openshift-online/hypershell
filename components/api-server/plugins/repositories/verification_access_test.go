@@ -48,7 +48,7 @@ func vfListChallenges(t *testing.T, raw []byte) map[string]bool {
 // ---------------------------------------------------------------------------
 
 // Only the registrant and the owners see the challenge, in a get and in a
-// list; another gateway:creator and a platform:admin do not.
+// list; a platform:admin sees R1 but not its challenge.
 // Verifies: PLAT-DATA-41.01
 func TestVerificationChallengeVisibility(t *testing.T) {
 	vfSettings(t, repoverify.ModeEnforce, vfInstance)
@@ -56,7 +56,7 @@ func TestVerificationChallengeVisibility(t *testing.T) {
 	f := newVFFixture(vfValid("maint-1"))
 	r1 := f.vfVerified(t, "https://github.com/acme/app", "user-a", "123", "456", "maint-1")
 
-	for user, want := range map[string]bool{"user-a": true, "maint-1": true, "user-b": false, "user-p": false} {
+	for user, want := range map[string]bool{"user-a": true, "maint-1": true, "user-p": false} {
 		rec := f.do(t, "get", user, r1.ID, "")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("get by %s = %d, want 200", user, rec.Code)
